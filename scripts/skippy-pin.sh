@@ -9,7 +9,9 @@ manifest="$REPO_ROOT/Cargo.toml"
 lock="$REPO_ROOT/Cargo.lock"
 # While a local checkout override is active, Cargo rewrites Cargo.lock to the
 # checkout; the saved copy still names the committed pin.
-[[ ! -f "$REPO_ROOT/.cargo/skippy-pinned.lock" ]] || lock="$REPO_ROOT/.cargo/skippy-pinned.lock"
+if [[ -f "$REPO_ROOT/.cargo/skippy-local.toml" && -f "$REPO_ROOT/.cargo/skippy-pinned.lock" ]]; then
+    lock="$REPO_ROOT/.cargo/skippy-pinned.lock"
+fi
 
 pin_url="$(sed -n 's/^skippy-ffi = .*git = "\([^"]*\)".*/\1/p' "$manifest")"
 [[ -n "$pin_url" ]] || {

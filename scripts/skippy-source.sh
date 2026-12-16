@@ -44,8 +44,8 @@ if [[ "$1" == "--pinned" ]]; then
         echo "cannot restore pinned Cargo.lock: $LOCK_BACKUP is missing" >&2
         exit 1
     }
-    rm -f "$OVERRIDE"
     cp "$LOCK_BACKUP" "$REPO_ROOT/Cargo.lock"
+    rm -f "$OVERRIDE"
     rm -f "$LOCK_BACKUP"
     echo "using pinned Skippy $pin_version ($pin_rev)"
     exit 0

@@ -108,6 +108,11 @@ cmp "$fixture/Cargo.lock" "$work/lock.before"
 [[ ! -e "$fixture/.cargo/skippy-pinned.lock" ]]
 "$fixture/scripts/skippy-source.sh" --pinned >/dev/null
 [[ "$(cat "$fixture/Cargo.lock")" == "$(cat "$work/lock.before")" ]]
+# A backup left after removing the override must not shadow the working pin.
+pinned="$("$fixture/scripts/skippy-pin.sh")"
+old_sha=1111111111111111111111111111111111111111
+sed "s/#$(git -C "$pin_repo" rev-parse HEAD)/#$old_sha/" "$work/lock.before" >"$fixture/.cargo/skippy-pinned.lock"
+[[ "$("$fixture/scripts/skippy-pin.sh")" == "$pinned" ]]
 mkdir -p "$work/windows-stubs"
 cat >"$work/windows-stubs/uname" <<'EOF'
 #!/bin/sh

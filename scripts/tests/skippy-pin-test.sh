@@ -12,7 +12,7 @@ if grep -q '^skippy-ffi = .*rev =' "$work/Cargo.toml"; then
     # CI overrides change the working manifest and lockfile, not the committed pin.
     git -C "$root" show HEAD:Cargo.toml >"$work/Cargo.toml"
     git -C "$root" show HEAD:Cargo.lock >"$work/Cargo.lock"
-elif [[ -f "$root/.cargo/skippy-pinned.lock" ]]; then
+elif [[ -f "$root/.cargo/skippy-local.toml" && -f "$root/.cargo/skippy-pinned.lock" ]]; then
     cp "$root/.cargo/skippy-pinned.lock" "$work/Cargo.lock"
 else
     cp "$root/Cargo.lock" "$work/Cargo.lock"

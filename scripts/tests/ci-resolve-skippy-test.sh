@@ -13,7 +13,7 @@ cp "$root/Cargo.toml" "$work/mesh/Cargo.toml"
 if grep -q '^skippy-ffi = .*rev =' "$work/mesh/Cargo.toml"; then
     git -C "$root" show HEAD:Cargo.toml >"$work/mesh/Cargo.toml"
     git -C "$root" show HEAD:Cargo.lock >"$work/mesh/Cargo.lock"
-elif [[ -f "$root/.cargo/skippy-pinned.lock" ]]; then
+elif [[ -f "$root/.cargo/skippy-local.toml" && -f "$root/.cargo/skippy-pinned.lock" ]]; then
     cp "$root/.cargo/skippy-pinned.lock" "$work/mesh/Cargo.lock"
 else
     cp "$root/Cargo.lock" "$work/mesh/Cargo.lock"
