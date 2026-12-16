@@ -603,6 +603,44 @@ async fn plugin_endpoint_non_final_status_names_no_serving_plugin() {
     assert!(wire.get("served_by_plugin").is_none());
 }
 
+/// A plugin endpoint that answers HTTP 200 with an OpenAI error envelope did
+/// not serve the exchange: the terminal event is an upstream error that still
+/// names the asker, claims no serving plugin and carries no provenance.
+#[tokio::test]
+async fn plugin_endpoint_error_body_under_http_200_is_an_upstream_error() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
+    let error_body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+    let outcome = proxy::delivered_outcome(
+        200,
+        None,
+        crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_body(error_body),
+    );
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &outcome,
+        RawProxyTerminalFacts {
+            served_locally: false,
+            request_digest: None,
+            requested_by_node_id: Some(&requester),
+            served_by_plugin: Some("ollama"),
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["status"], serde_json::json!(200));
+    assert_eq!(wire["failure_class"], serde_json::json!("upstream_error"));
+    assert_eq!(wire["requested_by_node_id"], serde_json::json!(requester));
+    assert!(wire.get("served_by_plugin").is_none());
+    assert!(wire.get("serving_provenance").is_none());
+}
+
 /// The plugin-endpoint call site hands the publisher the endpoint's plugin
 /// name and the authenticated asker, and never claims local serving.
 #[test]

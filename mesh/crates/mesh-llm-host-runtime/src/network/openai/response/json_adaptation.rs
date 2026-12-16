@@ -605,6 +605,71 @@ mod tests {
         );
     }
 
+    /// A backend can answer HTTP 200 with an OpenAI error envelope. The
+    /// normalizing relay (the one the plugin endpoint's chat completions take)
+    /// still hands the client that error body, and marks it so the terminal
+    /// event classes the exchange as failed.
+    #[tokio::test]
+    async fn relay_normalized_chat_completion_json_marks_an_error_body_under_http_200() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let header_end = header.len();
+        let server_task = tokio::spawn(async move {
+            let (client_socket, _) = listener.accept().await.unwrap();
+            let mut client_socket: ClientStream = client_socket.into();
+            let probe = ResponseProbe {
+                buffered: header.into_bytes(),
+                header_end,
+                status_code: 200,
+                retryable_context_overflow: false,
+            };
+            relay_normalized_chat_completion_json(
+                &mut client_socket,
+                &mut upstream_reader,
+                probe,
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .expect("relay")
+        });
+        upstream_writer.write_all(body).await.unwrap();
+        drop(upstream_writer);
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await.unwrap();
+        let route_result = server_task.await.expect("server task");
+
+        assert!(output.starts_with(b"HTTP/1.1 200"));
+        let body_start = output
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|index| index + 4)
+            .unwrap();
+        let sent: serde_json::Value = serde_json::from_slice(&output[body_start..]).unwrap();
+        assert_eq!(sent["error"]["message"], "model crashed");
+        let RouteAttemptResult::Delivered {
+            status_code,
+            output_digests,
+            ..
+        } = route_result
+        else {
+            panic!("expected Delivered, got {route_result:?}");
+        };
+        assert_eq!(status_code, 200);
+        assert!(output_digests.error_body);
+    }
+
     #[tokio::test]
     async fn relay_normalized_chat_completion_json_decodes_chunked_upstream_body() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};

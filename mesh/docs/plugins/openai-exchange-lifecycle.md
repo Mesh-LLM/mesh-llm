@@ -289,7 +289,12 @@ additive `failure_class` when the exchange did not complete:
 policy denial, a failed required hook, another 4xx), `upstream_error` (a 5xx,
 a transport failure, a stream that ended before its body), `timeout` (a 408 or
 504) or `dropped`. `status` cannot say this alone: a stream
-cut after its 200 headers terminates with status 200.
+cut after its 200 headers terminates with status 200, and so does a backend
+that answers HTTP 200 with an OpenAI error envelope (a top-level non-null
+`error` member), which is classed `upstream_error` while the client still
+receives the body unchanged. Only a body the host holds whole is inspected;
+a JSON body relayed without buffering (chunked, or over 1 MiB) and a stream are
+not.
 
 On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
 endpoint served, `requested_by_node_id` names the asking mesh node (lowercase
@@ -302,13 +307,15 @@ On a `raw_proxy` terminal for an exchange that a plugin endpoint served with a 2
 response (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
 any other plugin-served model), the optional `served_by_plugin` names the
 plugin whose inference endpoint served it, so an evidence plugin can skip its
-own by name and seal every other plugin-served model. A failed exchange never
-carries it. It is additive: older plugins ignore the key, and a host that
+own by name and seal every other plugin-served model. An exchange the host
+classed as failed never carries it. It is additive: older plugins ignore the key, and a host that
 predates it omits it, so its absence says nothing about who served. The terminal carries no `serving_provenance` on
 this path (the model is the provider's statement, not checked by the host), and
 `usage` is attached only when the backend reported it, never as zeros.
 
-On those two paths an absent `failure_class` means the exchange completed. The
+On those two paths an absent `failure_class` means the host saw no failure
+(a failure it does not inspect for, such as the unbuffered error body above, is
+not reported). The
 `typed_frontend` path does not set the field, so there its absence says
 nothing; the lifecycle service's `exchange_finished` callbacks do not carry
 it. Other phases never carry it, so existing consumers read what they read

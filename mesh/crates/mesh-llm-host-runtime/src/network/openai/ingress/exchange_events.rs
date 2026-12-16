@@ -40,6 +40,23 @@ pub(super) fn exchange_failure_class(
         proxy::RouteDispatchOutcome::PolicyDenied { status_code: 402 } => Some(PaymentRequired),
         proxy::RouteDispatchOutcome::PolicyDenied { .. }
         | proxy::RouteDispatchOutcome::RequiredHookFailed => Some(Refused),
+        // An OpenAI error envelope delivered under HTTP 200 is a failed
+        // exchange the client was told about; the status alone says success.
+        proxy::RouteDispatchOutcome::RespondedWithUsage {
+            output_digests:
+                crate::plugin::openai_exchange::ExchangeOutputDigests {
+                    error_body: true, ..
+                },
+            status_code: 200..=299,
+            ..
+        }
+        | proxy::RouteDispatchOutcome::RespondedWithDigests {
+            output_digests:
+                crate::plugin::openai_exchange::ExchangeOutputDigests {
+                    error_body: true, ..
+                },
+            status_code: 200..=299,
+        } => Some(UpstreamError),
         proxy::RouteDispatchOutcome::Responded(status)
         | proxy::RouteDispatchOutcome::RespondedWithUsage {
             status_code: status,
@@ -165,22 +182,23 @@ pub(super) fn exchange_usage_from_outcome(
 /// Whether a dispatch outcome actually means inference ran and a response
 /// body was returned to the client — the only case `ServingProvenance`'s
 /// contract ("what ran, at what fidelity, on whose hardware") can honestly
-/// describe. A 503/`Failed`/`Dropped` outcome served nothing, so attaching
-/// provenance there would be exactly the fabrication the envelope promises
-/// never to do.
+/// describe. A 503/`Failed`/`Dropped` outcome served nothing, nor did a 2xx
+/// whose body is an error envelope, so attaching provenance there would be
+/// exactly the fabrication the envelope promises never to do.
 fn outcome_was_served(outcome: &proxy::RouteDispatchOutcome) -> bool {
-    matches!(
-        outcome,
-        proxy::RouteDispatchOutcome::Responded(200..=299)
-            | proxy::RouteDispatchOutcome::RespondedWithDigests {
-                status_code: 200..=299,
-                ..
-            }
-            | proxy::RouteDispatchOutcome::RespondedWithUsage {
-                status_code: 200..=299,
-                ..
-            }
-    )
+    exchange_failure_class(outcome).is_none()
+        && matches!(
+            outcome,
+            proxy::RouteDispatchOutcome::Responded(200..=299)
+                | proxy::RouteDispatchOutcome::RespondedWithDigests {
+                    status_code: 200..=299,
+                    ..
+                }
+                | proxy::RouteDispatchOutcome::RespondedWithUsage {
+                    status_code: 200..=299,
+                    ..
+                }
+        )
 }
 
 /// The serving provenance a routing node can state for an exchange a peer
