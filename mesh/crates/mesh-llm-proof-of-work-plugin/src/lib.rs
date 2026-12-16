@@ -1,7 +1,8 @@
 //! A proof-of-work peer evidence plugin (host capability `peer_evidence.v1`):
 //! a node running it relays, lists and routes only to providers that
 //! published enough proof of work for their node ID, and with `--mine` it
-//! mines and publishes this node's own proof.
+//! mines and publishes this node's own proof. `mesh-llm` serves it as a
+//! built-in (`mesh-llm --plugin proof-of-work`); see the README for when.
 //!
 //! The proof is a nonce for which SHA-256 of a domain tag, the node ID and
 //! the nonce is below a target; `--bits` (default 42) sets the target as bits
@@ -53,12 +54,12 @@ const NAME: &str = PLUGIN_ID;
 const NAMESPACE: &str = "mesh.proof_of_work.v1";
 const HANDLER: &str = "verify_proof_of_work";
 /// About 30 minutes of an Apple M3 Max GPU at full speed (2.4 GH/s).
-const DEFAULT_BITS: f64 = 42.0;
+pub const DEFAULT_BITS: f64 = 42.0;
 /// Full speed: buyers that require proof of work admit the node only once
 /// its proof is done.
 const DEFAULT_GPU_SHARE: f64 = 1.0;
 /// There are 2^64 nonces, so no more work than this can be mined.
-const MAX_BITS: f64 = 64.0;
+pub const MAX_BITS: f64 = 64.0;
 /// A proof never expires, and the host caches verdicts per node ID and
 /// evidence, so any verdict can stand for a long time.
 const VERDICT_LIFETIME_SECS: u64 = 365 * 24 * 60 * 60;

@@ -4241,6 +4241,7 @@ dependencies = [
  "mesh-llm-node",
  "mesh-llm-plugin",
  "mesh-llm-plugin-manager",
+ "mesh-llm-proof-of-work-plugin",
  "mesh-llm-protocol",
  "mesh-llm-routing",
  "mesh-llm-runtime-event-contracts",
