@@ -481,7 +481,9 @@ mod receipt_evidence_dir_tests {
 
     #[test]
     fn a_scoped_identity_keeps_its_own_state_directory() {
-        let state = std::path::PathBuf::from("/scoped/state");
+        // a temporary directory's path is absolute on every platform
+        let temp = tempfile::tempdir().expect("state directory");
+        let state = temp.path().join("scoped");
         let identity = super::ScopedNodeIdentity {
             key: iroh::SecretKey::generate(),
             state_dir: state.clone(),
