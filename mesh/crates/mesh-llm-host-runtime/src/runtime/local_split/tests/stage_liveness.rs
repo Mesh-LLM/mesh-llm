@@ -55,15 +55,15 @@ fn a_missed_round_trip_makes_a_suspect_until_answered_or_lost() {
     assert!(!liveness.has_suspects());
 }
 
-/// Three stages, A (0), B (1) and C (2). B stays connected but a load for a
-/// second model holds its stage-control loop past both probe deadlines, so
-/// it is lost while A and C keep the split running. B never leaves, so
-/// `returning` never brings it back; the bounded retries on the liveness
-/// tick do, at the first retry after the load ends.
+/// Three stages, A (0), B (1) and C (2). B stays connected but stalls past
+/// both probe deadlines, status and gossip alike, so it is lost while A and
+/// C keep the split running. B never leaves, so `returning` never brings it
+/// back; the bounded retries on the liveness tick do, at the first retry
+/// after the stall ends.
 #[tokio::test(start_paused = true)]
-async fn a_busy_worker_that_stays_connected_rejoins_after_its_load() {
+async fn a_stalled_worker_that_stays_connected_rejoins_after_the_stall() {
     let started = tokio::time::Instant::now();
-    let busy_for = Duration::from_secs(100);
+    let stalled_for = Duration::from_secs(100);
     let connected = [0u8, 1, 2];
     let mut liveness = StageLiveness::default();
     liveness.record(1, false);
@@ -75,12 +75,12 @@ async fn a_busy_worker_that_stays_connected_rejoins_after_its_load() {
         let now = tokio::time::Instant::now();
         assert!(liveness.returning(&connected).is_empty());
         for (node, attempt) in liveness.due_retries(&connected, now) {
-            if started.elapsed() >= busy_for && liveness.accept_retry(&node, attempt) {
+            if started.elapsed() >= stalled_for && liveness.accept_retry(&node, attempt) {
                 rejoined_at.get_or_insert(started.elapsed());
             }
         }
     }
-    // Retries at 30 s and 90 s fall inside the load; the one at 210 s answers.
+    // Retries at 30 s and 90 s fall inside the stall; the one at 210 s answers.
     assert_eq!(rejoined_at, Some(Duration::from_secs(210)));
     assert!(liveness.lost().is_empty());
 }

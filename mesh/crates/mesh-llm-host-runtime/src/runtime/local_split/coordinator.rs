@@ -205,9 +205,9 @@ const STAGE_LIVENESS_FAILURES: u32 = 2;
 /// timeout (see [`stage_round_trip`]).
 pub(super) const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
 /// First retry of a lost stage whose node stayed connected, doubled after
-/// each miss. Such a node can be alive but busy: its stage-control loop runs
-/// one command at a time, so a long load for another model holds its status
-/// answers back.
+/// each miss. A node only busy with a load still answers gossip and is not
+/// lost; one lost while its connection stayed open, through a stall that
+/// held back both its status and its gossip answers, can answer again.
 const STAGE_LIVENESS_RETRY_FIRST: Duration = Duration::from_secs(30);
 /// Retries of a lost, still connected node: at 30 s, 1.5 min, 3.5 min and
 /// 7.5 min. After that it has to leave the mesh and come back.
@@ -859,8 +859,9 @@ impl SplitTopologyCoordinator {
     }
 
     /// Gives a lost stage whose node never left the mesh a bounded number of
-    /// spaced retries, so a worker that was only busy can rejoin. The probes
-    /// run in the background and report through `retries`.
+    /// spaced retries, so a worker that stalled and answers again can
+    /// rejoin. The probes run in the background and report through
+    /// `retries`.
     async fn start_lost_stage_retries(
         &mut self,
         retries: &tokio::sync::mpsc::UnboundedSender<LostStageRetryResult<iroh::EndpointId>>,
