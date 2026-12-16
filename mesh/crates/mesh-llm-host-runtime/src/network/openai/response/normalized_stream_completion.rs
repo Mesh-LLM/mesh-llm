@@ -46,8 +46,7 @@ pub(super) async fn finish_normalized_chat_stream(
     // count with the tokens delivered before the resume (continue_chunk), so the
     // parent completion event must report the same stitched numbers. Per-attempt
     // accounting in the Delivered result keeps the continuation's raw count.
-    let parent_usage = observed_usage
-        .map(|usage| parent_completion_usage(usage, stream_resume::prior_completion_tokens()));
+    let parent_usage = observed_usage.map(stream_resume::stitched_usage);
     route_observer.stream_completed(parent_usage);
     Ok(RouteAttemptResult::Delivered {
         status_code: 200,
@@ -55,16 +54,4 @@ pub(super) async fn finish_normalized_chat_stream(
         cache_cost: observed_cache_cost,
         output_digests: assembly.output_digests(),
     })
-}
-
-fn parent_completion_usage(usage: TokenUsage, prior_completion_tokens: u64) -> TokenUsage {
-    TokenUsage {
-        completion_tokens: usage
-            .completion_tokens
-            .map(|tokens| tokens.saturating_add(prior_completion_tokens)),
-        total_tokens: usage
-            .total_tokens
-            .map(|tokens| tokens.saturating_add(prior_completion_tokens)),
-        ..usage
-    }
 }

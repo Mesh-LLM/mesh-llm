@@ -97,6 +97,11 @@ impl StreamedChatAssembly {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
             return;
         };
+        self.ingest_value(&value);
+    }
+
+    /// [`Self::ingest_chunk`] for a frame the caller already parsed.
+    pub(super) fn ingest_value(&mut self, value: &serde_json::Value) {
         let Some(choices) = value.get("choices").and_then(|choices| choices.as_array()) else {
             return;
         };

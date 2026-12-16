@@ -991,3 +991,44 @@ async fn only_a_truncated_committed_stream_with_delivered_content_is_resumed() {
     })
     .await;
 }
+
+/// A held stream that is closed because the continuation was rejected or no
+/// target was left never reached `[DONE]`: its wire transcript must read as
+/// incomplete, not as a clean HTTP end.
+#[tokio::test]
+async fn closing_a_held_stream_leaves_an_incomplete_transcript() {
+    use skippy_inference_api::wire_bytes::{
+        WireBytesCommitment, WireBytesIncomplete, WireBytesObserver,
+    };
+    use std::sync::{Arc, Mutex};
+    use tokio::io::AsyncWriteExt;
+
+    #[derive(Default)]
+    struct Terminals(Mutex<Vec<WireBytesCommitment>>);
+    impl WireBytesObserver for Terminals {
+        fn try_chunk(&self, _offset: u64, _bytes: &[u8]) -> bool {
+            true
+        }
+        fn finish(&self, commitment: WireBytesCommitment) {
+            self.0.lock().unwrap().push(commitment);
+        }
+    }
+
+    let observer = Arc::new(Terminals::default());
+    let mut stream = ClientStream::null().with_wire_bytes_observer(observer.clone());
+    stream
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nf\r\ndata: partial\n\n\r\n",
+        )
+        .await
+        .unwrap();
+    close_held_stream(&mut stream).await;
+
+    let terminals = observer.0.lock().unwrap();
+    assert_eq!(terminals.len(), 1);
+    assert_eq!(
+        terminals[0].incomplete,
+        Some(WireBytesIncomplete::TransportError),
+        "a held stream closed without [DONE] read as a complete response"
+    );
+}

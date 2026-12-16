@@ -100,8 +100,12 @@ pub async fn route_model_request(
 }
 
 /// End a caller's stream that was held open for a resume that did not happen.
+/// The stream never reached `[DONE]`, so the wire transcript is marked
+/// incomplete before the terminating chunk, as a truncated relay does.
 async fn close_held_stream(tcp_stream: &mut ClientStream) {
     use tokio::io::AsyncWriteExt;
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
     let _ = tcp_stream.shutdown().await;
 }
@@ -449,12 +453,15 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
     // attempt here — including a timeout retry to a different target — forwards
     // the identical nonce instead of letting each target's frontend mint its own.
     // After a committed stream broke, the request rewritten to continue it.
-    let mut resumed_raw: Option<Vec<u8>> = None;
+    let mut resumed_request: Option<BufferedHttpRequest> = None;
     for (idx, target) in ordered.into_iter().enumerate() {
         if trust_policy_refuses(&node, request, model, &target, &mut state).await {
             continue;
         }
-        let forwarding_raw = resumed_raw.as_deref().unwrap_or(request.raw.as_slice());
+        // Admission and dispatch read the same request: the continuation's
+        // rewritten body once a committed stream broke, the original before.
+        let forwarding_request = resumed_request.as_ref().unwrap_or(request);
+        let forwarding_raw = forwarding_request.raw.as_slice();
         stream_resume::set_allowed(idx + 1 < total_targets, request.raw.as_slice());
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
@@ -468,7 +475,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         let mut retry_policy = ResponseRetryPolicy::next_target_available(
             idx + 1 < total_targets || automatic_retry.is_some(),
         )
-        .with_caller_completion_cap(request.completion_tokens);
+        .with_caller_completion_cap(forwarding_request.completion_tokens);
         // An answer the last host produced is terminal even for an automatic
         // directive: the model spill covers uncommitted exhaustion (busy,
         // unavailable, 402, context overflow), not a delivered response the
@@ -481,7 +488,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             match super::super::exchange_admission::admit_selected_candidate(
                 &node,
                 &mut tcp_stream,
-                request,
+                forwarding_request,
                 Some(model),
                 "mesh",
                 super::super::exchange_admission::SelectedRouteTarget::Mesh(&target),
@@ -574,7 +581,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         ) {
             RouteModelDisposition::Continue => continue,
             RouteModelDisposition::Resume(raw) => {
-                resumed_raw = Some(raw);
+                resumed_request = Some(request.forwarded_as(raw));
                 continue;
             }
             RouteModelDisposition::Return(result) => {
@@ -964,7 +971,15 @@ fn handle_delivered_route_model_attempt(
         route_ms = context.state.route_started.elapsed().as_millis(),
         "openai route_model_request delivered"
     );
-    RouteModelDisposition::Return(delivered_outcome(status_code, usage, output_digests))
+    // The cache evidence and prompt size above are this attempt's own; the
+    // exchange's terminal outcome reports what the caller received in all,
+    // the tokens delivered before a resume included.
+    let exchange_usage = usage.map(stream_resume::stitched_usage);
+    RouteModelDisposition::Return(delivered_outcome(
+        status_code,
+        exchange_usage,
+        output_digests,
+    ))
 }
 
 fn update_local_cache_evidence(

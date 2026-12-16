@@ -75,13 +75,30 @@ async fn flush_pending_usage(
 type StreamIdentity = (Option<Value>, Option<Value>, Option<Value>);
 
 /// Whether a continuation attempt can write into the caller's open stream:
-/// only a successful event stream can, never an error or a plain body.
+/// only a successful event stream whose target confirms it continued the
+/// delivered text can, never an error, a plain body, or a fresh answer (see
+/// [`stream_resume::PREFILL_HEADER`]).
 fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
     let streams = try_parse_response_headers(&probe.buffered)
         .ok()
         .flatten()
         .is_some_and(|parsed| response_is_event_stream(&parsed));
-    let relayable = (200..300).contains(&probe.status_code) && streams;
+    let continued = super::super::probe::peer_response_header_value(
+        &probe.buffered,
+        probe.header_end,
+        stream_resume::PREFILL_HEADER,
+    )
+    .is_some_and(|value| {
+        value
+            .trim()
+            .eq_ignore_ascii_case(stream_resume::PREFILL_CONTINUED)
+    });
+    if streams && !continued {
+        tracing::info!(
+            "openai continuation target did not confirm it continued the delivered text; not relayed"
+        );
+    }
+    let relayable = (200..300).contains(&probe.status_code) && streams && continued;
     if relayable {
         stream_resume::finish_continuation();
     }
@@ -145,13 +162,10 @@ impl DeliveredCount {
 
 /// Note the first chunk's identity and count the output it carried.
 fn track_stream_identity(
-    normalized: &str,
+    chunk: &Value,
     identity: &mut Option<StreamIdentity>,
     delivered: &mut DeliveredCount,
 ) {
-    let Ok(chunk) = serde_json::from_str::<Value>(normalized) else {
-        return;
-    };
     if identity.is_none() && chunk.get("choices").is_some() {
         *identity = Some((
             chunk.get("id").cloned(),
@@ -159,7 +173,24 @@ fn track_stream_identity(
             chunk.get("model").cloned(),
         ));
     }
-    delivered.observe(&chunk);
+    delivered.observe(chunk);
+}
+
+/// Fold one client-facing frame into the assembly, parsing it once, and,
+/// when the stream may be resumed (`tracking`), note its identity and count
+/// its output too.
+fn ingest_frame(
+    normalized: &str,
+    assembly: &mut StreamedChatAssembly,
+    tracking: Option<(&mut Option<StreamIdentity>, &mut DeliveredCount)>,
+) {
+    let Ok(chunk) = serde_json::from_str::<Value>(normalized) else {
+        return;
+    };
+    assembly.ingest_value(&chunk);
+    if let Some((identity, delivered)) = tracking {
+        track_stream_identity(&chunk, identity, delivered);
+    }
 }
 
 /// The frame as the caller gets it: unchanged, or rewritten into the stream
@@ -385,6 +416,10 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     .await?;
     let mut identity: Option<StreamIdentity> = None;
     let mut delivered = DeliveredCount::default();
+    // Resume settings hold for the whole request: read them once. A stream
+    // that can never be handed over skips the per-frame resume tracking.
+    let resume_tracked = stream_resume::allowed();
+    let idle_limit = stream_resume::idle_limit();
 
     let mut done_seen = false;
     let mut first_chunk_seen = false;
@@ -418,8 +453,11 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             observed_cache_cost =
                 observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
-            assembly.ingest_chunk(&normalized);
-            track_stream_identity(&normalized, &mut identity, &mut delivered);
+            ingest_frame(
+                &normalized,
+                &mut assembly,
+                resume_tracked.then_some((&mut identity, &mut delivered)),
+            );
             let Some(normalized) = continue_chunk(normalized, continuation.as_ref()) else {
                 continue;
             };
@@ -444,7 +482,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             &mut chunk,
             delivered.content_frames > 0,
             resumable,
-            stream_resume::idle_limit(),
+            idle_limit,
         )
         .await?;
         if n == 0 {
@@ -973,6 +1011,36 @@ mod tests {
         assert!(!wire.contains("[DONE]"));
     }
 
+    fn probe_of(head: &str) -> ResponseProbe {
+        ResponseProbe {
+            buffered: head.as_bytes().to_vec(),
+            header_end: head.len(),
+            status_code: 200,
+            retryable_context_overflow: false,
+        }
+    }
+
+    /// A target that rendered the prefill as a closed turn answers afresh;
+    /// relaying that would put a second answer under the caller's id. Only
+    /// a target that confirms it continued the delivered text is relayed.
+    #[test]
+    fn a_continuation_is_relayed_only_when_the_target_confirms_it_continued() {
+        let stream = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+        assert!(!begin_continuation_relay(&probe_of(&format!(
+            "{stream}\r\n"
+        ))));
+        assert!(!begin_continuation_relay(&probe_of(&format!(
+            "{stream}x-skippy-prefill: rendered\r\n\r\n"
+        ))));
+        assert!(begin_continuation_relay(&probe_of(&format!(
+            "{stream}X-Skippy-Prefill: continued\r\n\r\n"
+        ))));
+        // The confirmation does not make an error or a plain body relayable.
+        assert!(!begin_continuation_relay(&probe_of(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-skippy-prefill: continued\r\n\r\n"
+        )));
+    }
+
     #[tokio::test]
     async fn a_continuation_reports_stitched_usage_to_the_parent_event() {
         // The caller's terminal usage frame stitches the prior delivery onto
@@ -990,7 +1058,7 @@ mod tests {
         .expect("lifecycle should register");
         let attachment = OpenAiLifecycleAttachment::new(Some(parent));
         let header =
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();

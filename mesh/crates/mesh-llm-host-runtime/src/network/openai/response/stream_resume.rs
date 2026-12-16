@@ -10,6 +10,16 @@
 //! after what was already streamed. It is counted as `resumed` in the routing
 //! metrics, on its own and as a successful request.
 //!
+//! A request that sets `max_tokens` or `max_completion_tokens` resumes only
+//! when the stream carried an exact count of what the caller received: a
+//! usage frame sent after the last delivered content and before the break.
+//! A frame can carry several tokens, so counting frames cannot prove that
+//! budget remains. Skippy 0.80.16 sends its only usage frame after the
+//! finish frame, so a capped stream it serves never has that count and is
+//! not resumed: its failure stays visible to the caller. Uncapped requests
+//! need no count. Resuming capped streams needs a backend that sends usage
+//! frames during the answer.
+//!
 //! The state lives in a task-local the route loop scopes around its attempts,
 //! as `private_scope` and `probe` do for theirs: the relay records what the
 //! caller received and a later attempt runs as the continuation of that
@@ -17,6 +27,18 @@
 
 use serde_json::Value;
 use std::cell::RefCell;
+
+/// The response header a backend sets, with the value
+/// [`PREFILL_CONTINUED`], when it continued the request's
+/// `prefill_assistant` text instead of rendering it as a closed turn.
+/// Skippy falls back to a closed turn for templates that add a channel or
+/// header first (Harmony) or open a reasoning block, and that fallback is a
+/// fresh answer: relayed into the caller's stream it would be a second
+/// answer under the same id. A continuation is relayed only when the
+/// target confirms it continued; a backend that does not say so is treated
+/// as one that did not.
+pub(in crate::network::openai) const PREFILL_HEADER: &str = "x-skippy-prefill";
+pub(in crate::network::openai) const PREFILL_CONTINUED: &str = "continued";
 
 tokio::task_local! {
     static STREAM_RESUME: RefCell<StreamResume>;
@@ -92,7 +114,21 @@ const ENABLE_ENV: &str = "MESH_LLM_STREAM_RESUME";
 
 /// Whether this node resumes broken streams at all (`MESH_LLM_STREAM_RESUME=1`).
 fn enabled() -> bool {
+    #[cfg(test)]
+    if ENABLED_FOR_TEST
+        .try_with(|enabled| *enabled)
+        .unwrap_or(false)
+    {
+        return true;
+    }
     enabled_from(std::env::var(ENABLE_ENV).ok().as_deref())
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Turns resume on for one test task without touching the process
+    /// environment the other tests share.
+    pub(in crate::network::openai) static ENABLED_FOR_TEST: bool;
 }
 
 fn enabled_from(value: Option<&str>) -> bool {
@@ -248,6 +284,25 @@ pub(in crate::network::openai) fn begin_continuation(continuation: StreamContinu
 /// caller's stitched usage frames. Zero outside a continuation.
 pub(in crate::network::openai) fn prior_completion_tokens() -> u64 {
     with(|state| state.prior_completion_tokens).unwrap_or(0)
+}
+
+/// `usage` as the caller saw the whole answer: a continuation's raw count
+/// plus the completion tokens delivered before it. Records of the exchange
+/// (its completion event, its terminal outcome) use this; records of one
+/// attempt keep the raw count. Unchanged outside a continuation.
+pub(in crate::network::openai) fn stitched_usage(
+    usage: mesh_llm_events::logging::events::TokenUsage,
+) -> mesh_llm_events::logging::events::TokenUsage {
+    let prior = prior_completion_tokens();
+    mesh_llm_events::logging::events::TokenUsage {
+        completion_tokens: usage
+            .completion_tokens
+            .map(|tokens| tokens.saturating_add(prior)),
+        total_tokens: usage
+            .total_tokens
+            .map(|tokens| tokens.saturating_add(prior)),
+        ..usage
+    }
 }
 
 /// The continuation the next relayed attempt must apply, if any. It stays
