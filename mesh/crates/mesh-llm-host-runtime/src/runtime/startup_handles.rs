@@ -306,6 +306,7 @@ where
                 startup_reset_model_target(target_tx, model_name, console_state).await;
                 let since = *standby_since.get_or_insert(Instant::now());
                 if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
+                    && !runs_stage_assigned_by(node, model_ref, coordinator).await
                 {
                     return Err(anyhow::anyhow!(
                         "split coordinator {} assigned no stage within {}s",
@@ -391,6 +392,60 @@ pub(super) fn return_to_split_standby_expired(
 ) -> bool {
     restore_local_on_failure
         && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
+}
+
+/// Whether this node runs a stage of `model_ref` that `coordinator` assigned,
+/// still starting or ready. A participant keeps getting `Standby` after its
+/// stage was assigned, so the return-to-split deadline must not restore a
+/// full local copy next to that stage. The stage-control loop is asked, not
+/// the status cache: a newer coordinator's claim shuts down the older stages
+/// there, so a stage from an earlier coordinator or generation does not count.
+async fn runs_stage_assigned_by(
+    node: &mesh::Node,
+    model_ref: &str,
+    coordinator: iroh::EndpointId,
+) -> bool {
+    let Ok(statuses) = node
+        .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
+        .await
+    else {
+        return false;
+    };
+    holds_stage_assigned_by(
+        statuses.iter().map(|status| {
+            (
+                status.model_id.as_str(),
+                status.coordinator_id,
+                status.state,
+            )
+        }),
+        model_ref,
+        coordinator,
+    )
+}
+
+/// The decision of [`runs_stage_assigned_by`] over `(model, assigning
+/// coordinator, state)` triples.
+fn holds_stage_assigned_by<'s>(
+    stages: impl IntoIterator<
+        Item = (
+            &'s str,
+            Option<iroh::EndpointId>,
+            crate::inference::skippy::StageRuntimeState,
+        ),
+    >,
+    model_ref: &str,
+    coordinator: iroh::EndpointId,
+) -> bool {
+    stages.into_iter().any(|(model, assigned_by, state)| {
+        model == model_ref
+            && assigned_by == Some(coordinator)
+            && matches!(
+                state,
+                crate::inference::skippy::StageRuntimeState::Starting
+                    | crate::inference::skippy::StageRuntimeState::Ready
+            )
+    })
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -1279,6 +1334,43 @@ mod return_to_split_standby_tests {
             since,
             since + Duration::from_secs(90)
         ));
+    }
+
+    /// The coordinator changed from A to B while this node was standing by,
+    /// and B assigned it a stage that is ready. The next standby round
+    /// crosses the deadline: the node keeps its stage instead of loading a
+    /// local copy. A stage left from A, or one that failed, does not count.
+    #[test]
+    fn a_stage_from_the_current_coordinator_keeps_the_participant_standing_by() {
+        use crate::inference::skippy::StageRuntimeState::{Failed, Ready, Starting};
+        let key = |seed: u8| iroh::SecretKey::from_bytes(&[seed; 32]).public();
+        let (old, current) = (key(1), key(2));
+        let model = "model-a";
+
+        assert!(super::holds_stage_assigned_by(
+            [(model, Some(current), Ready)],
+            model,
+            current
+        ));
+        assert!(super::holds_stage_assigned_by(
+            [(model, Some(old), Ready), (model, Some(current), Starting)],
+            model,
+            current
+        ));
+        assert!(!super::holds_stage_assigned_by(
+            [(model, Some(old), Ready)],
+            model,
+            current
+        ));
+        assert!(!super::holds_stage_assigned_by(
+            [
+                (model, Some(current), Failed),
+                ("model-b", Some(current), Ready)
+            ],
+            model,
+            current
+        ));
+        assert!(!super::holds_stage_assigned_by([], model, current));
     }
 
     #[test]

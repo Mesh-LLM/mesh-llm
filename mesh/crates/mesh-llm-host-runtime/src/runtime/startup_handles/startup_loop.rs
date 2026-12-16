@@ -663,12 +663,17 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             mut coordinator_task,
             capacity_reservation,
         } = launch_handles;
+        let mut launch_kind = prepared.launch_kind;
         if let Some(pending) = pending_return.take() {
             // A split start brings its own coordinator; a restored local
             // runtime has none and takes back the one that asked to return.
             if let Some(rearmed) = pending.settle(coordinator_task.is_some()) {
                 coordinator_task = rearmed.coordinator_task;
                 split_event_rx = rearmed.split_event_rx;
+                // The split relaunch failed and the local fallback is back:
+                // the survey records it as the fallback it is, as
+                // `startup_fallback_survey_spec` does the first time.
+                launch_kind = survey::SurveyLaunchKind::MoeFallback;
             }
         }
         params
@@ -682,7 +687,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             model: &loaded_name,
             configured_model_selector: params.config_model_id.as_deref(),
             model_path: Some(&params.model_path),
-            launch_kind: prepared.launch_kind,
+            launch_kind,
             pinned_gpu: params.pinned_gpu.as_ref(),
             backend: Some(&handle.backend),
             context_length: Some(u64::from(handle.context_length)),
@@ -695,7 +700,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             &params,
             &prepared,
             runtime_data_producer.as_ref(),
-            prepared.launch_kind,
+            launch_kind,
         );
         publish_startup_local_model(
             &params,
