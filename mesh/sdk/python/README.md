@@ -9,6 +9,40 @@ The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore
 path through `ownerKeyPath`/`owner_key_path` if owner identity is required.
 
+## Configure a node in memory
+
+Start with `Node.from_config()` or pass a mapping with native startup options
+and a `mesh` section. It accepts the full Mesh configuration,
+including models, worker counts, plugins, and nested plugin settings.
+See the [in-memory configuration guide](../../docs/SDK.md#in-memory-node-configuration).
+
+## Discover every advertised workload
+
+`node.models` reads this node's primary mesh inventory in process, including
+local and remote non-LLM models. `node.inference.list_models()` remains the
+LLM-only compatibility list.
+
+```python
+page = await node.models.list()
+ocr = await node.models.list(workload_class="document_ocr", available=True)
+details = await node.models.get("org/model@revision#profile")
+if page.next_cursor is not None:
+    following = await node.models.list(cursor=page.next_cursor)
+```
+
+Filters combine with AND. Supplied filters are sent verbatim, so preserving them
+while continuing a cursor keeps the page consistent; restart the list without a
+cursor when the native snapshot expires. Unrecognized workloads arrive as
+`"unknown"`, and `kind`/`availability`/`workload_class` stay plain strings so an
+advertisement from a newer peer survives.
+
+Results are `MeshModelPage`, `MeshModel`, and `MeshModelProvider` dataclasses.
+Provider `capabilities`, `metadata`, `thinking`, and `requires` stay decoded
+JSON: the SDK does not interpret them, and absent facts remain `None` rather
+than defaults. `metadata` carries the runtime-reported facts, including
+`artifact_format`, `operations`, `input_modalities`, and `output_modalities`
+for ONNX task models.
+
 ## Local runtime capacity
 
 For a started serving node and an exact local serving ID:
@@ -72,7 +106,7 @@ for `mesh_ffi.py`, use the SHA-256 of
 `tools/xtask`; nothing replaces it yet.
 The component tests above use mock handles; the binding tests require the real
 sibling bridge and test checksum refusal and native version readback without
-constructing a node or starting services. Neither test suite qualifies model
+starting services. Neither test suite qualifies model
 serving or a published wheel.
 
 The SDK's source distribution includes the native bridge prepared by

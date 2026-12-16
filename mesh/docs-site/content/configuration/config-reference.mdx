@@ -36,6 +36,7 @@ built-in runtime default.
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
 | `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
 | `MESH_LLM_JOIN_FILE` | Path to a file holding the invite token; equivalent to `--join-file`, and re-read on every rejoin attempt |
+| `MESH_MOA_CAPTURE_PATH` | File the `mesh-moa` plugin appends synthesized committee turns to, one JSON line each and best effort (turns can be skipped); unset or empty records nothing. Records are raw and unredacted, so keep the file in a `0700` directory. See [Capturing committee turns](/docs/capabilities/automatic-routing/#capturing-committee-turns) |
 | `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | Whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
 
 When neither `--join-file` nor `MESH_LLM_JOIN_FILE` names a file, an
@@ -436,6 +437,7 @@ sampling at the backend when it selects mode `1` or `2`.
 | `plugin.<name>.allow_peer_blocks` | boolean | unset (`false`; the plugin's peer block requests are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.operation_bindings` | array of objects | empty; operator-fixed provider/profile, setup JSON and operation allowlist | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_inference_observation` | boolean | unset (`false`; the plugin's local inference observation subscription is refused until explicitly enabled) | plugin entry | plugin process restart | wired | none |
+| `plugin.<name>.allow_receipt_evidence` | boolean | unset (`false`; the plugin's requests for the kept evidence of a failed receipt audit are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.exclusive_gpu` | boolean | unset (`false`; routing to the plugin keeps on-demand native models resident unless explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.endpoints` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.phases` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |

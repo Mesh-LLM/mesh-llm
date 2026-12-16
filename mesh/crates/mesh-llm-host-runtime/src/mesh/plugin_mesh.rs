@@ -423,6 +423,28 @@ impl Node {
                 let _ = response_tx.send(response);
                 Ok(())
             }
+            crate::plugin::PluginMeshEvent::ReceiptEvidence {
+                plugin_id,
+                request,
+                response_tx,
+            } => {
+                // The transfer can take minutes and a slow plugin must not
+                // hold up the events behind it, so it runs on its own task.
+                let node = self.clone();
+                tokio::spawn(async move {
+                    let mut response_tx = response_tx;
+                    // Nobody waits for the answer once the forwarder gave up
+                    // (its own timeout, or the plugin connection ended).
+                    let response = tokio::select! {
+                        response = crate::network::receipt_audit::serve_receipt_evidence(
+                            &node, plugin_id, request,
+                        ) => response,
+                        () = response_tx.closed() => return,
+                    };
+                    let _ = response_tx.send(response);
+                });
+                Ok(())
+            }
             crate::plugin::PluginMeshEvent::ModelRequirementsWithdraw { plugin_id } => {
                 self.model_requirements.lock().await.remove(&plugin_id);
                 Ok(())

@@ -191,6 +191,10 @@ fn parse_query(params: BTreeMap<String, String>) -> Result<MeshModelQuery> {
                             | "decision"
                             | "speech_recognition"
                             | "document_ocr"
+                            | "image_text_similarity"
+                            | "depth_estimation"
+                            | "image_classification"
+                            | "transcription"
                             | "unknown"
                     ),
                     "invalid workload_class"
@@ -258,5 +262,23 @@ mod tests {
         );
         assert_eq!(query.available, Some(true));
         assert_eq!(query.limit, Some(5));
+    }
+
+    #[test]
+    fn filters_accept_every_onnx_workload_class() {
+        for workload_class in [
+            "document_ocr",
+            "image_text_similarity",
+            "depth_estimation",
+            "image_classification",
+            "transcription",
+            "embedding",
+        ] {
+            assert!(
+                parse_query(parse_params(&format!("workload_class={workload_class}")).unwrap())
+                    .is_ok(),
+                "{workload_class}"
+            );
+        }
     }
 }

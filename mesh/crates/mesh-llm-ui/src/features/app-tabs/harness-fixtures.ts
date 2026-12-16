@@ -10,7 +10,7 @@ import { CONFIGURATION_DEFAULTS } from './configuration-defaults'
 import { CFG_CATALOG, CFG_NODES, INITIAL_ASSIGNS } from './configuration-fixtures'
 import { MESH_NODES, MODELS, PEER_SUMMARY, PEERS, STATUS_METRICS } from './dashboard-fixtures'
 
-export const DASHBOARD_HARNESS: DashboardHarnessData = {
+export const DASHBOARD_HARNESS = {
   hero: {
     title: 'Your private mesh',
     description:
@@ -48,7 +48,7 @@ export const DASHBOARD_HARNESS: DashboardHarnessData = {
       wake_eta_secs: 420
     }
   ]
-}
+} satisfies DashboardHarnessData
 
 export const SHELL_HARNESS: ShellHarnessData = {
   productName: 'mesh-llm',

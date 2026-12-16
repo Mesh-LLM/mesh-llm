@@ -157,6 +157,7 @@ fn external_capability_plugin_is_an_ordinary_plugin() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/vault-provider".into()),
@@ -186,6 +187,7 @@ fn external_plugin_can_be_configured() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-demo".into()),
@@ -237,6 +239,7 @@ fn wallet_entry(enabled: Option<bool>) -> PluginConfigEntry {
         web_ui_primary_tab: None,
         allow_peer_blocks: None,
         allow_inference_observation: None,
+        allow_receipt_evidence: None,
         exclusive_gpu: None,
         openai_exchange_grant: None,
         operation_bindings: Vec::new(),
@@ -307,6 +310,7 @@ fn blobstore_can_be_disabled() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
@@ -335,6 +339,7 @@ fn external_plugin_receives_declared_settings() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("endpoint-plugin".into()),
@@ -371,6 +376,7 @@ fn external_plugin_can_be_enabled_with_command_args() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/endpoint-plugin".into()),
@@ -403,6 +409,7 @@ fn external_plugin_ignores_disabled_entry_without_install() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
@@ -449,6 +456,7 @@ fn resolves_external_plugin() {
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/tmp/demo".into()),
@@ -469,6 +477,7 @@ fn resolves_external_plugin() {
 
 #[tokio::test]
 async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
+    let install_dir = tempfile::tempdir().unwrap();
     let specs = ResolvedPlugins {
         externals: vec![ExternalPluginSpec {
             operation_bindings: Vec::new(),
@@ -488,6 +497,7 @@ async fn plugin_load_failure_keeps_declared_web_ui_metadata() {
             web_ui_primary_tab: None,
             endpoint_models: None,
             installed_metadata: Some(installed_metadata_with_web_ui(
+                install_dir.path().to_path_buf(),
                 InstalledPluginWebUiValidationStatus::Valid,
                 Some("web"),
             )),

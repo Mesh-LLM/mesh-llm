@@ -2,7 +2,7 @@ use super::*;
 #[test]
 fn config_sync_state_load() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
 
     std::fs::write(
         &config_path,
@@ -14,14 +14,12 @@ fn config_sync_state_load() {
     assert_eq!(state.revision(), 0);
     assert_eq!(state.config().version, Some(1));
     assert_eq!(state.config().gpu.assignment, GpuAssignment::Auto);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_apply_success() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
 
     let mut state = ConfigState::load(&config_path).expect("load");
     assert_eq!(state.revision(), 0);
@@ -48,14 +46,12 @@ fn config_sync_state_apply_success() {
     assert_eq!(sidecar_contents.trim(), "1");
 
     assert_eq!(state.revision(), 1);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_apply_preserves_additive_defaults_sections() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     std::fs::write(
         &config_path,
         r#"version = 1
@@ -126,14 +122,12 @@ reasoning_format = "qwen"
             .and_then(toml::Value::as_str),
         Some("qwen")
     );
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_conflict() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
 
     let mut state = ConfigState::load(&config_path).expect("load");
 
@@ -150,14 +144,12 @@ fn config_sync_state_conflict() {
         }
         other => panic!("expected RevisionConflict, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn prepared_apply_keeps_config_and_hash_atomic_until_persistence_completes() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     let initial_hash = *state.config_hash();
 
@@ -192,14 +184,12 @@ fn prepared_apply_keeps_config_and_hash_atomic_until_persistence_completes() {
         "commit should publish the persisted config atomically: {result:?}"
     );
     assert_ne!(*state.config_hash(), initial_hash);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn finish_apply_rejects_a_pending_revision_after_another_apply_wins() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     let initial_hash = *state.config_hash();
 
@@ -221,14 +211,12 @@ fn finish_apply_rejects_a_pending_revision_after_another_apply_wins() {
         }
     ));
     assert_eq!(*state.config_hash(), initial_hash);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_concurrent_applies() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).unwrap();
 
     let r1 = state.apply(minimal_valid_config(), 0);
@@ -247,14 +235,12 @@ fn config_sync_state_concurrent_applies() {
         ),
         "second apply with stale revision must conflict: {r2:?}"
     );
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_revision_monotonic() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).unwrap();
 
     let make_config = |model: &str| MeshConfig {
@@ -301,14 +287,12 @@ fn config_sync_state_revision_monotonic() {
     assert_eq!(state.revision(), 2);
     state.apply(make_config("model-c.gguf"), 2);
     assert_eq!(state.revision(), 3);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_hash_changes_on_different_config() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).unwrap();
     let initial_hash = *state.config_hash();
 
@@ -354,14 +338,12 @@ fn config_sync_state_hash_changes_on_different_config() {
         initial_hash, new_hash,
         "hash must change when config changes"
     );
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_state_apply_preserves_nested_sections_and_updates_hash() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
 
     let first = representative_nested_config();
@@ -409,24 +391,21 @@ fn config_sync_state_apply_preserves_nested_sections_and_updates_hash() {
         }
         other => panic!("expected Applied, got {other:?}"),
     }
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_load_propagates_invalid_toml_error() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     std::fs::write(&config_path, "this is [not valid toml !!!\n").expect("write bad toml");
     let result = ConfigState::load(&config_path);
     assert!(result.is_err(), "load must return Err on malformed TOML");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn config_sync_load_nested_validation_error_is_stable() {
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     std::fs::write(
         &config_path,
         r#"version = 1
@@ -451,8 +430,6 @@ reasoning_format = "mystery"
         ),
         "unexpected error: {message}"
     );
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
@@ -468,7 +445,7 @@ fn config_sync_apply_preserves_dns_fallback_override() {
         return;
     }
     let dir = test_dir();
-    let config_path = dir.join("config.toml");
+    let config_path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&config_path).expect("load");
     assert_eq!(
         state.config().network.effective_dns_fallback(),
@@ -484,6 +461,4 @@ fn config_sync_apply_preserves_dns_fallback_override() {
         Some(mesh_llm_config::DnsFallbackMode::Never),
         "an unrelated config apply must preserve the process MESH_LLM_DNS_FALLBACK override"
     );
-
-    std::fs::remove_dir_all(&dir).ok();
 }

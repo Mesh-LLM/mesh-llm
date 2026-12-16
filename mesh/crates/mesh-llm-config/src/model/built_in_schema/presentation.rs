@@ -401,7 +401,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             ATTESTATION_CATEGORY,
             20,
         )
-        .placeholder("0.81.0-rc.2")
+        .placeholder("0.81.0")
         .hint("text")),
         "mesh_requirements.min_protocol_version" => Some(sp(
             "Minimum protocol generation",
@@ -977,6 +977,15 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
                 "Let the plugin follow what this node executes: requests, timing and token counts, never prompts or answers. Off unless turned on.",
                 PLUGIN_HOST_CATEGORY,
                 18,
+            )
+            .hint("toggle"),
+        ),
+        "plugin.<plugin-name>.allow_receipt_evidence" => Some(
+            sp(
+                "Receipt evidence",
+                "Let the plugin fetch the kept evidence of a failed receipt audit by its digest. Evidence holds the turn's prompt token ids and activations. Off unless turned on.",
+                PLUGIN_HOST_CATEGORY,
+                20,
             )
             .hint("toggle"),
         ),

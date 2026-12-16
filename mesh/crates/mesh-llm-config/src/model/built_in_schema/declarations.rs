@@ -394,6 +394,17 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
             ConfigValueSchema::Boolean,
         ),
         {
+            // The host reads this on every request and during a transfer, so
+            // turning it off takes effect at once.
+            let mut setting = plugin_setting(
+                &format!("{plugin_prefix}.allow_receipt_evidence"),
+                ConfigValueSchema::Boolean,
+            );
+            setting.apply_mode = ConfigApplyMode::DynamicApply;
+            setting.restart_scope = ConfigRestartScope::None;
+            setting
+        },
+        {
             // Read on each plugin inference request, so toggling takes effect
             // immediately without restarting the node.
             let mut setting = plugin_setting(

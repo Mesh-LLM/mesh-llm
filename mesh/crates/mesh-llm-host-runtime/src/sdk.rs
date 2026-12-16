@@ -14,13 +14,11 @@ use skippy_inference_api::{
     InferenceBackend, MessageContent, generation::GenerationMessage, generation::GenerationRequest,
 };
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
-use tempfile::NamedTempFile;
 use tokio::sync::Mutex;
 
 pub mod capacity;
@@ -33,7 +31,9 @@ mod embedded_models;
 mod embedded_openai;
 pub(crate) mod embedded_shutdown;
 mod embedded_startup;
+mod embedded_startup_config;
 pub mod native;
+pub mod task;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 pub use embedded_config::*;
@@ -128,15 +128,10 @@ impl EmbeddedServeHandle {
 pub async fn start_embedded_node(
     mut config: EmbeddedMeshNodeConfig,
 ) -> Result<EmbeddedServeHandle> {
-    let isolated_config = prepare_isolated_config(&mut config)?;
-    let config_snapshot =
-        embedded_logging::snapshot_validated_config(config.storage.config_path.as_deref())?;
-    config.storage.config_path = Some(embedded_logging::snapshot_path(&config_snapshot));
-    embedded_startup::prepare_embedded_native_runtime(
-        &config.mode,
-        config.storage.config_path.as_deref(),
-    )?;
-    drop(isolated_config);
+    let startup_config = embedded_startup_config::PreparedConfig::new(&mut config)?;
+    embedded_startup::prepare_embedded_native_runtime(&config.mode, || {
+        startup_config.native_runtime_config()
+    })?;
     let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
     let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
     // Readiness is reported only by the worker itself, after it has bound its
@@ -146,6 +141,13 @@ pub async fn start_embedded_node(
     let worker_readiness_tx = readiness_tx.clone();
     let mut runtime_options = embedded_runtime_options(&config, Some(control_rx));
     runtime_options.embedded_readiness_tx = Some(readiness_tx);
+    let config_snapshot = match startup_config {
+        embedded_startup_config::PreparedConfig::Snapshot(snapshot) => Some(snapshot),
+        embedded_startup_config::PreparedConfig::InMemory(config) => {
+            runtime_options.memory_config = Some(config);
+            None
+        }
+    };
     let api_base_url = format!("http://127.0.0.1:{}/v1", config.http.api_port);
     let console_url = format!("http://127.0.0.1:{}", config.http.console_port);
     let startup_timeout = config.startup_timeout;
@@ -191,19 +193,6 @@ pub async fn start_embedded_node(
 
 pub async fn start_embedded_serve(config: EmbeddedServeConfig) -> Result<EmbeddedServeHandle> {
     start_embedded_node(config.into()).await
-}
-
-fn prepare_isolated_config(config: &mut EmbeddedMeshNodeConfig) -> Result<Option<NamedTempFile>> {
-    if config.storage.config_path.is_some() || !config.storage.isolated_config {
-        return Ok(None);
-    }
-    let mut file = NamedTempFile::new().context("create isolated embedded mesh config")?;
-    file.write_all(
-        b"[[plugin]]\nname = \"telemetry\"\nenabled = false\n\n[[plugin]]\nname = \"blobstore\"\nenabled = false\n",
-    )
-        .context("write isolated embedded mesh config")?;
-    config.storage.config_path = Some(file.path().to_path_buf());
-    Ok(Some(file))
 }
 
 fn embedded_runtime_options(
@@ -266,6 +255,7 @@ fn embedded_runtime_options(
                 .clone(),
         },
         config_path: config.storage.config_path.clone(),
+        memory_config: None,
         log_format: config.log_format.into(),
         headless: !config.http.console_ui,
         control_rx,
@@ -428,6 +418,9 @@ impl EmbeddedServingController {
             prompt_cache_retention: None,
             stream_options: None,
             extra: BTreeMap::new(),
+            // The backend stamps the accepted request's class from its own
+            // context, so an SDK caller leaves the default in place.
+            request_class: Default::default(),
         };
         let handle = loaded
             .handle
@@ -948,6 +941,7 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(runtime_event_engine_state)]
     async fn embedded_startup_rejects_foreign_console_on_requested_port() {
+        let _data_dir = IsolatedDataDir::new();
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let stub_body = r#"{"token":"foreign-stub-token"}"#;
@@ -975,9 +969,14 @@ mod tests {
             }
         });
 
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_port = free_local_port();
         let startup = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port,
             console_port,
             startup_timeout: Duration::from_secs(5),
@@ -1000,6 +999,7 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(runtime_event_engine_state)]
     async fn embedded_startup_fails_when_api_port_is_occupied() {
+        let _data_dir = IsolatedDataDir::new();
         let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_stub = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
@@ -1040,10 +1040,16 @@ mod tests {
     #[serial_test::serial(runtime_event_engine_state)]
     #[ignore = "opens localhost mesh runtime sockets"]
     async fn embedded_startup_reports_ready_from_in_process_worker() {
+        let _data_dir = IsolatedDataDir::new();
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_port = free_local_port();
         let console_port = free_local_port();
         let handle = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port,
             console_port,
             startup_timeout: Duration::from_secs(30),
@@ -1077,9 +1083,14 @@ mod tests {
     /// Starts a client node that times out at once and returns the startup
     /// error with the time until the worker was stopped and joined.
     async fn stop_during_startup(relay: Option<String>) -> (String, Duration) {
+        let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let started = Instant::now();
         let startup = start_embedded_serve(EmbeddedServeConfig {
             mode: EmbeddedMeshNodeMode::Client,
+            admission: EmbeddedMeshAdmissionConfig {
+                owner_key: Some(keystore_dir.path().join("owner-keystore.json")),
+                ..EmbeddedMeshAdmissionConfig::default()
+            },
             api_port: free_local_port(),
             console_port: free_local_port(),
             startup_timeout: Duration::from_millis(1),
@@ -1105,6 +1116,7 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(runtime_event_engine_state)]
     async fn embedded_startup_timeout_does_not_wait_out_the_relay_connection() {
+        let _data_dir = IsolatedDataDir::new();
         // Without relays the node skips its relay and net report waits; the
         // stop time there is this machine's baseline.
         let (_, baseline) = stop_during_startup(None).await;
@@ -1135,6 +1147,7 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(runtime_event_engine_state)]
     async fn embedded_startup_times_out_and_cleans_up_worker() {
+        let _data_dir = IsolatedDataDir::new();
         let keystore_dir = tempfile::tempdir().expect("isolated owner keystore");
         let api_port = free_local_port();
         let console_port = free_local_port();
@@ -1343,6 +1356,38 @@ mod tests {
 
     fn test_load_options() -> SkippyModelLoadOptions {
         SkippyModelLoadOptions::for_direct_gguf("test-model", PathBuf::from("/tmp/test.gguf"))
+    }
+
+    /// Points `MESH_LLM_DATA_DIR`, and with it the embedded runtime's log
+    /// store, at a temporary directory instead of the developer's home.
+    /// Callers are `#[serial]`.
+    struct IsolatedDataDir {
+        _root: tempfile::TempDir,
+        previous: Option<std::ffi::OsString>,
+    }
+
+    impl IsolatedDataDir {
+        fn new() -> Self {
+            let root = tempfile::tempdir().expect("isolated data dir");
+            let previous = std::env::var_os("MESH_LLM_DATA_DIR");
+            // SAFETY: callers are `#[serial]`, and Drop restores the previous value.
+            unsafe { std::env::set_var("MESH_LLM_DATA_DIR", root.path()) };
+            Self {
+                _root: root,
+                previous,
+            }
+        }
+    }
+
+    impl Drop for IsolatedDataDir {
+        fn drop(&mut self) {
+            match self.previous.take() {
+                // SAFETY: callers are `#[serial]`; this restores the value `new` replaced.
+                Some(value) => unsafe { std::env::set_var("MESH_LLM_DATA_DIR", value) },
+                // SAFETY: callers are `#[serial]`; this restores the value `new` replaced.
+                None => unsafe { std::env::remove_var("MESH_LLM_DATA_DIR") },
+            }
+        }
     }
 
     fn free_local_port() -> u16 {

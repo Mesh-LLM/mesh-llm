@@ -73,6 +73,7 @@ export const BOOLEAN_SUMMARY_TOKENS: ReadonlySet<string> = new Set([
   '--service',
   '--no-service',
   '--skip-runtime',
+  '--skip-plugin-install',
   '--verbose',
   '--dry-run',
   '--keep-cache',
