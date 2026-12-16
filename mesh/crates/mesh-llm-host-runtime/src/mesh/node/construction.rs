@@ -164,10 +164,8 @@ impl Node {
             explicit_model_interests: Arc::new(Mutex::new(Vec::new())),
             model_demand: Arc::new(std::sync::Mutex::new(HashMap::new())),
             requirement_mesh_state: Arc::new(Mutex::new(None)),
-            adopted_membership_file: identity
-                .as_ref()
-                .map(|identity| identity.state_dir.join("adopted_membership.json")),
-            identity_state_dir: identity.as_ref().map(|identity| identity.state_dir.clone()),
+            adopted_membership_file: state_dir.map(|dir| dir.join("adopted_membership.json")),
+            identity_state_dir: state_dir.map(std::path::Path::to_path_buf),
             receipt_evidence_dir: receipt_evidence_dir(identity.as_ref()),
             full_model_only: identity.is_some(),
             mesh_id: Arc::new(Mutex::new(None)),
