@@ -543,11 +543,14 @@ async fn answers_probe(
     )
 }
 
-/// Teardowns of retired generations, owned by the coordinator. Each runs on
-/// its own task; [`RetiredCleanups::finish`] waits for the ones still going
-/// when the coordinator ends, so their Stop requests are not cut short.
+/// Teardowns of retired generations. Each runs on its own task, which the
+/// coordinator tracks but does not own to the end: a coordinator that is
+/// aborted (a runtime unload) drops the handles, which detaches the tasks
+/// instead of cancelling them, so every Stop and bridge close still runs.
+/// A coordinator that ends normally waits for them in
+/// [`RetiredCleanups::finish`].
 #[derive(Default)]
-pub(super) struct RetiredCleanups(tokio::task::JoinSet<()>);
+pub(super) struct RetiredCleanups(Vec<tokio::task::JoinHandle<()>>);
 
 impl RetiredCleanups {
     /// Starts `cleanup` and returns at once.
@@ -556,23 +559,28 @@ impl RetiredCleanups {
         cleanup: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
         self.reap();
-        self.0.spawn(cleanup);
+        self.0.push(tokio::spawn(cleanup));
     }
 
     /// Forgets the cleanups that are done.
     pub(super) fn reap(&mut self) {
-        while self.0.try_join_next().is_some() {}
+        self.0.retain(|cleanup| !cleanup.is_finished());
     }
 
     /// Cleanups not finished yet.
     #[cfg(test)]
     pub(super) fn pending(&self) -> usize {
-        self.0.len()
+        self.0
+            .iter()
+            .filter(|cleanup| !cleanup.is_finished())
+            .count()
     }
 
     /// Waits for every cleanup still running.
     pub(super) async fn finish(&mut self) {
-        while self.0.join_next().await.is_some() {}
+        for cleanup in self.0.drain(..) {
+            let _ = cleanup.await;
+        }
     }
 }
 

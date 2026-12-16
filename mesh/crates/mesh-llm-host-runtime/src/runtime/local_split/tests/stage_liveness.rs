@@ -637,3 +637,34 @@ fn a_lost_stage_still_gets_a_stop_without_holding_the_teardown() {
         "a local stage is stopped in place even if listed"
     );
 }
+
+/// A coordinator aborted while a retired Stop is blocked (a runtime unload)
+/// does not cancel that cleanup: once the Stop is released, the rest of the
+/// teardown still runs.
+#[tokio::test]
+async fn an_aborted_coordinator_does_not_cancel_a_retired_cleanup() {
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let (done_tx, done_rx) = tokio::sync::oneshot::channel::<()>();
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel::<()>();
+    let coordinator = tokio::spawn(async move {
+        let mut cleanups = RetiredCleanups::default();
+        cleanups.start(async move {
+            // The first Stop stalls...
+            let _ = release_rx.await;
+            // ...then the bridge close and the later Stops run.
+            let _ = done_tx.send(());
+        });
+        let _ = started_tx.send(());
+        std::future::pending::<()>().await;
+        cleanups.finish().await;
+    });
+    started_rx.await.unwrap();
+    coordinator.abort();
+    assert!(coordinator.await.unwrap_err().is_cancelled());
+
+    release_tx.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), done_rx)
+        .await
+        .expect("the retired cleanup finishes after the abort")
+        .expect("the retired cleanup was not cancelled");
+}
