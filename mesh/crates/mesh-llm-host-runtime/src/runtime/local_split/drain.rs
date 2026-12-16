@@ -131,46 +131,99 @@ pub(super) async fn drain_for_cutover(
     }
 }
 
+/// Checks again whether a return to the split still holds, as the
+/// coordinator does before its first drain.
+pub(super) trait ReturnRecheck<T> {
+    fn recheck(&mut self) -> impl std::future::Future<Output = Option<T>> + Send + '_;
+}
+
+/// How a return to the split ended.
+pub(super) enum ReturnAttempt<T> {
+    /// The recheck failed: no `ReturnToSplit` was sent and the local model
+    /// serves.
+    NotViable,
+    /// No drain was acknowledged, so the model may still be taking
+    /// requests: no `ReturnToSplit` was sent, the local model serves, and the
+    /// caller backs off on these stage nodes.
+    Unacknowledged(T),
+    /// `ReturnToSplit` was sent for these stage nodes.
+    Requested(T, Result<bool>),
+}
+
 /// Drains the local fallback, checks the return again with `recheck` (peers
 /// may have changed during the wait), and asks the loop to relaunch the
-/// split. Returns the stage nodes and how the request ended, or `None` when
-/// the return no longer holds: no `ReturnToSplit` is sent and the local
-/// model serves again.
+/// split.
 ///
-/// A loop that refuses to drain lets the return go ahead with the nodes
-/// already checked, as before draining existed. A loop that does not answer
-/// in time is unknown, not a refusal: the return is checked again first.
-pub(super) async fn return_after_drain<T, F, Fut>(
+/// The relaunch only follows a drain the loop acknowledged, so nothing it
+/// admitted after the drain is shut down. A loop that does not answer in
+/// time is unknown, not a refusal: its late answer reopens admissions, so a
+/// return that still holds drains again, and if that drain is not
+/// acknowledged either the local model stays. A loop that refuses to drain
+/// is not admitting requests (its instance is not serving), so the return
+/// goes ahead with the nodes already checked, as before draining existed.
+pub(super) async fn return_after_drain<T, R: ReturnRecheck<T>>(
     event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
     model_ref: &str,
     reason: &'static str,
     timeout: Duration,
     stage_nodes: T,
-    recheck: F,
-) -> Option<(T, Result<bool>)>
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = Option<T>>,
-{
-    let stage_nodes = match drain_and_wait(event_tx, model_ref, reason, timeout).await {
-        DrainOutcome::Drained { lifecycle } => {
-            settle_after_drain(&lifecycle, recheck().await).await
+    recheck: &mut R,
+) -> ReturnAttempt<T> {
+    let mut stage_nodes = stage_nodes;
+    let mut unanswered = false;
+    loop {
+        match drain_and_wait(event_tx, model_ref, reason, timeout).await {
+            DrainOutcome::Drained { lifecycle } => {
+                let Some(nodes) = settle_after_drain(&lifecycle, recheck.recheck().await).await
+                else {
+                    log_return_fell_through(model_ref, reason);
+                    return ReturnAttempt::NotViable;
+                };
+                return request_return(event_tx, reason, nodes).await;
+            }
+            DrainOutcome::NotDraining => {
+                log_undrained_return(model_ref, reason);
+                return request_return(event_tx, reason, stage_nodes).await;
+            }
+            DrainOutcome::NoAnswer if unanswered => {
+                log_unacknowledged_return(model_ref, reason);
+                return ReturnAttempt::Unacknowledged(stage_nodes);
+            }
+            DrainOutcome::NoAnswer => {
+                let Some(nodes) = recheck.recheck().await else {
+                    log_return_fell_through(model_ref, reason);
+                    return ReturnAttempt::NotViable;
+                };
+                stage_nodes = nodes;
+                unanswered = true;
+            }
         }
-        DrainOutcome::NoAnswer => recheck().await,
-        DrainOutcome::NotDraining => {
-            tracing::warn!(
-                model_ref,
-                reason,
-                "local fallback could not drain before the split relaunch; in-flight requests may be cut"
-            );
-            Some(stage_nodes)
-        }
-    };
-    let Some(stage_nodes) = stage_nodes else {
-        log_return_fell_through(model_ref, reason);
-        return None;
-    };
-    Some((stage_nodes, request_return_to_split(event_tx, reason).await))
+    }
+}
+
+async fn request_return<T>(
+    event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
+    reason: &'static str,
+    stage_nodes: T,
+) -> ReturnAttempt<T> {
+    let requested = request_return_to_split(event_tx, reason).await;
+    ReturnAttempt::Requested(stage_nodes, requested)
+}
+
+fn log_undrained_return(model_ref: &str, reason: &'static str) {
+    tracing::warn!(
+        model_ref,
+        reason,
+        "local fallback could not drain before the split relaunch; it is not admitting requests"
+    );
+}
+
+fn log_unacknowledged_return(model_ref: &str, reason: &'static str) {
+    tracing::warn!(
+        model_ref,
+        reason,
+        "local fallback did not acknowledge a drain twice; keeping the local model"
+    );
 }
 
 fn log_return_fell_through(model_ref: &str, reason: &'static str) {

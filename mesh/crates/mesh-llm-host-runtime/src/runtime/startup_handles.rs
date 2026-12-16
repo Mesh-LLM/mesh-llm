@@ -274,7 +274,20 @@ where
 
     let mut peer_rx = node.peer_change_rx.clone();
     let mut standby_since = None;
+    let mut standby_coordinator = None;
     loop {
+        // The wait below wakes at the standby deadline: give up before
+        // another attempt (and its election delay) runs past it.
+        if let Some(err) = standby_limit_reached(
+            node,
+            model_ref,
+            restore_local_on_failure,
+            standby_since.zip(standby_coordinator),
+        )
+        .await
+        {
+            return Err(err);
+        }
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
@@ -296,23 +309,25 @@ where
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
-                let _ = emit_event(OutputEvent::Info {
-                    message: format!(
-                        "Split runtime coordinator is {}; standing by for stage assignment",
-                        coordinator.fmt_short()
-                    ),
-                    context: Some(format!("model={model_ref}")),
-                });
-                startup_reset_model_target(target_tx, model_name, console_state).await;
-                let since = *standby_since.get_or_insert(Instant::now());
-                if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
-                    && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
+                announce_split_standby(
+                    coordinator,
+                    model_ref,
+                    target_tx,
+                    model_name,
+                    console_state,
+                )
+                .await;
+                standby_since.get_or_insert(Instant::now());
+                standby_coordinator = Some(coordinator);
+                if let Some(err) = standby_limit_reached(
+                    node,
+                    model_ref,
+                    restore_local_on_failure,
+                    standby_since.zip(standby_coordinator),
+                )
+                .await
                 {
-                    return Err(anyhow::anyhow!(
-                        "split coordinator {} assigned no stage within {}s",
-                        coordinator.fmt_short(),
-                        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
-                    ));
+                    return Err(err);
                 }
             }
             Err(err) if restore_local_on_failure => {
@@ -378,7 +393,11 @@ where
                     }
                 }
             }
-            _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
+            _ = tokio::time::sleep(split_retry_wait(
+                restore_local_on_failure,
+                standby_since,
+                Instant::now(),
+            )) => {}
             result = stop_rx.changed() => {
                 if result.is_err() || *stop_rx.borrow() {
                     return Ok(None);
@@ -393,6 +412,85 @@ where
 /// runtime stopped for the relaunch, so an open-ended wait would leave a
 /// model that was working offline.
 pub(super) const RETURN_TO_SPLIT_STANDBY_LIMIT: Duration = Duration::from_secs(60);
+
+/// How long to wait before the next split start attempt: the usual retry
+/// interval, cut short so a return to the split standing by wakes at its
+/// deadline instead of up to one interval later.
+pub(super) fn split_retry_wait(
+    restore_local_on_failure: bool,
+    standby_since: Option<Instant>,
+    now: Instant,
+) -> Duration {
+    let Some(since) = standby_since.filter(|_| restore_local_on_failure) else {
+        return SPLIT_STANDBY_RETRY_INTERVAL;
+    };
+    let remaining =
+        RETURN_TO_SPLIT_STANDBY_LIMIT.saturating_sub(now.saturating_duration_since(since));
+    if remaining.is_zero() {
+        // Past the deadline yet still standing by: a stage runs here.
+        return SPLIT_STANDBY_RETRY_INTERVAL;
+    }
+    remaining.min(SPLIT_STANDBY_RETRY_INTERVAL)
+}
+
+/// Whether a return to the split that has stood by since `since` gives up
+/// and serves the model locally again: past the limit, with no stage of
+/// `coordinator` known to run here.
+async fn return_standby_gives_up(
+    node: &mesh::Node,
+    model_ref: &str,
+    restore_local_on_failure: bool,
+    since: Instant,
+    coordinator: iroh::EndpointId,
+) -> bool {
+    return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
+        && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
+}
+
+async fn announce_split_standby(
+    coordinator: iroh::EndpointId,
+    model_ref: &str,
+    target_tx: &Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
+    model_name: &str,
+    console_state: Option<&api::MeshApi>,
+) {
+    let _ = emit_event(OutputEvent::Info {
+        message: format!(
+            "Split runtime coordinator is {}; standing by for stage assignment",
+            coordinator.fmt_short()
+        ),
+        context: Some(format!("model={model_ref}")),
+    });
+    startup_reset_model_target(target_tx, model_name, console_state).await;
+}
+
+/// The error that ends a return to the split standing by since `standby`'s
+/// instant for `standby`'s coordinator, once it gives up.
+async fn standby_limit_reached(
+    node: &mesh::Node,
+    model_ref: &str,
+    restore_local_on_failure: bool,
+    standby: Option<(Instant, iroh::EndpointId)>,
+) -> Option<anyhow::Error> {
+    let (since, coordinator) = standby?;
+    return_standby_gives_up(
+        node,
+        model_ref,
+        restore_local_on_failure,
+        since,
+        coordinator,
+    )
+    .await
+    .then(|| standby_limit_error(coordinator))
+}
+
+fn standby_limit_error(coordinator: iroh::EndpointId) -> anyhow::Error {
+    anyhow::anyhow!(
+        "split coordinator {} assigned no stage within {}s",
+        coordinator.fmt_short(),
+        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
+    )
+}
 
 /// True when a return to the split has stood by since `since` for longer than
 /// [`RETURN_TO_SPLIT_STANDBY_LIMIT`]. A first split start has no local model
@@ -1360,8 +1458,46 @@ pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
 
 #[cfg(test)]
 mod return_to_split_standby_tests {
-    use super::{RETURN_TO_SPLIT_STANDBY_LIMIT, return_to_split_standby_expired};
+    use super::{
+        RETURN_TO_SPLIT_STANDBY_LIMIT, SPLIT_STANDBY_RETRY_INTERVAL,
+        return_to_split_standby_expired, split_retry_wait,
+    };
     use std::time::{Duration, Instant};
+
+    /// The first standby comes after an election delay, and retries are
+    /// 30 s apart: a return that stood by at 0 s and again at 38 s wakes at
+    /// the 60 s deadline, not at 68 s, so local service comes back on time.
+    #[test]
+    fn a_return_standing_by_wakes_at_its_deadline() {
+        let since = Instant::now();
+        let at = |secs| since + Duration::from_secs(secs);
+        assert_eq!(
+            split_retry_wait(true, Some(since), at(0)),
+            SPLIT_STANDBY_RETRY_INTERVAL
+        );
+        assert_eq!(
+            split_retry_wait(true, Some(since), at(38)),
+            Duration::from_secs(22)
+        );
+        assert_eq!(
+            split_retry_wait(true, Some(since), at(59)),
+            Duration::from_secs(1)
+        );
+        // Past the deadline, still standing by for a stage that runs here.
+        assert_eq!(
+            split_retry_wait(true, Some(since), at(61)),
+            SPLIT_STANDBY_RETRY_INTERVAL
+        );
+        // A first split start has nothing local to restore: no deadline.
+        assert_eq!(
+            split_retry_wait(false, Some(since), at(38)),
+            SPLIT_STANDBY_RETRY_INTERVAL
+        );
+        assert_eq!(
+            split_retry_wait(true, None, at(38)),
+            SPLIT_STANDBY_RETRY_INTERVAL
+        );
+    }
 
     #[test]
     fn repeated_standby_on_a_return_restores_local_once_the_limit_passes() {
