@@ -410,7 +410,6 @@ impl InstanceLifecycleRecord {
         self.history.push_back(TransitionEntry {
             from: InstanceLifecycleState::Draining,
             to: InstanceLifecycleState::Serving,
-            at: Instant::now(),
         });
         while self.history.len() > self.max_history {
             self.history.pop_front();
