@@ -184,6 +184,18 @@ pub(super) enum SplitReplanDecision {
     Candidate,
 }
 
+/// The coordinator a split relaunch would elect, when it is not `local`.
+/// The relaunch elects from the mesh membership, which can hold a peer the
+/// return check's inventory snapshot left out, such as a node with more VRAM
+/// that refuses downloads. That peer would win, this node would stand by, and
+/// the working local model would go offline for a split that may not form.
+pub(super) fn relaunch_elects_another(
+    local: iroh::EndpointId,
+    membership: &[SplitParticipant],
+) -> Option<iroh::EndpointId> {
+    super::canonical_split_coordinator(membership).filter(|elected| *elected != local)
+}
+
 pub(super) fn spawn_split_topology_coordinator(
     coordinator: SplitTopologyCoordinator,
 ) -> tokio::task::JoinHandle<()> {
@@ -744,12 +756,7 @@ impl SplitTopologyCoordinator {
             return true;
         };
         let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
-        if !self.return_retry.allows(&stage_nodes, Instant::now()) {
-            tracing::debug!(
-                model_ref = self.model_ref,
-                reason,
-                "split relaunch onto the plan that was just declined is backing off"
-            );
+        if self.return_held_back(reason, &stage_nodes).await {
             return true;
         }
         tracing::info!(
@@ -764,6 +771,53 @@ impl SplitTopologyCoordinator {
                 .record_decline(stage_nodes, Instant::now());
         }
         self.keep_watching_after_return_request(reason, requested)
+    }
+
+    /// Whether this return waits: the plan was just declined and is backing
+    /// off, or a relaunch would elect another coordinator (recorded as a
+    /// decline).
+    async fn return_held_back(
+        &mut self,
+        reason: &'static str,
+        stage_nodes: &[iroh::EndpointId],
+    ) -> bool {
+        if !self.return_retry.allows(stage_nodes, Instant::now()) {
+            tracing::debug!(
+                model_ref = self.model_ref,
+                reason,
+                "split relaunch onto the plan that was just declined is backing off"
+            );
+            return true;
+        }
+        if self.relaunch_would_elect_another(reason).await {
+            self.return_retry
+                .record_decline(stage_nodes.to_vec(), Instant::now());
+            return true;
+        }
+        false
+    }
+
+    /// Whether a relaunch would elect another node coordinator; see
+    /// [`relaunch_elects_another`]. Logs the reason the local model stays.
+    async fn relaunch_would_elect_another(&self, reason: &'static str) -> bool {
+        let membership = crate::runtime::local_package::collect_split_participant_membership(
+            &self.node,
+            &self.model_ref,
+            &self.model_ref,
+            self.local_source_required,
+        )
+        .await;
+        let Some(elected) = relaunch_elects_another(self.node.id(), &membership.participants)
+        else {
+            return false;
+        };
+        tracing::info!(
+            model_ref = self.model_ref,
+            reason,
+            elected = %elected.fmt_short(),
+            "split peers are back, but a relaunch would elect another coordinator; keeping the local model"
+        );
+        true
     }
 
     /// Whether to keep coordinating after a return-to-split request.
