@@ -49,7 +49,8 @@ pub(super) struct KeptEvidence {
 }
 
 impl EvidenceStore {
-    /// The store under `state_dir`, the node's identity state directory.
+    /// The store under `state_dir`, the directory the node resolved for its
+    /// evidence (its identity state directory).
     /// `None` when the node has none, or only one relative to the working
     /// directory: evidence is then not kept, never written where the
     /// process happens to run.
