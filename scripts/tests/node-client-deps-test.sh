@@ -23,3 +23,26 @@ for dependency in mesh-llm-host-runtime mesh-llm-ui skippy-inference-api ggml-sy
     fi
     grep -Fq "Client build includes serving dependencies: $dependency" "$work/error"
 done
+
+# Inspect the actual build flags without compiling or replacing any local addon.
+cat > "$CARGO" <<'CARGO'
+#!/usr/bin/env bash
+set -eu
+[[ "$1" == build ]]
+while [[ "$1" != --features ]]; do shift; done
+printf '%s\n' "$2" > "$TREE"
+exit 42
+CARGO
+check_features() {
+    local onnx="$1" expected="$2"
+    shift 2
+    if MESH_NODE_ONNX_TASK_RUNTIME="$onnx" node "$root/mesh/sdk/node/scripts/build-native.mjs" "$@"; then
+        exit 1
+    else
+        [[ $? == 42 ]]
+    fi
+    grep -Fxq "$expected" "$TREE"
+}
+check_features 0 embedded-runtime
+check_features 1 embedded-runtime,onnx-task-runtime
+check_features 1 client-only --client-only

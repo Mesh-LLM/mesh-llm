@@ -22,8 +22,12 @@ if (args.length && (args.length !== 1 || args[0] !== '--client-only')) {
   throw new Error('Usage: node scripts/build-native.mjs [--client-only]')
 }
 const clientOnly = args.length === 1
+const features = clientOnly ? ['client-only'] : ['embedded-runtime']
+if (!clientOnly && process.env.MESH_NODE_ONNX_TASK_RUNTIME === '1') {
+  features.push('onnx-task-runtime')
+}
 const cargoArgs = ['build', '--locked', '-p', 'mesh-llm-nodejs', '--no-default-features',
-  '--features', clientOnly ? 'client-only' : 'embedded-runtime']
+  '--features', features.join(',')]
 if (profile === 'release') cargoArgs.push('--release')
 if (profile === 'release' && platform === 'darwin') {
   // Avoid llvm-objcopy corrupting the LINKEDIT string pool in large Mach-O addons.
