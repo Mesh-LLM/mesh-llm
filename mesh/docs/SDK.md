@@ -201,7 +201,7 @@ CUDA and ROCm compatibility is encoded as structured backend metadata, not as
 free-form flavor matching. CUDA runtimes declare a toolkit major and optional
 SM architectures; ROCm runtimes can declare GFX targets.
 
-Build and package one flavor:
+The packaging scripts live in the [Skippy repository](https://github.com/Mesh-LLM/skippy/tree/main/scripts), not in this Mesh checkout. Build and package one flavor from a Skippy checkout:
 
 ```bash
 scripts/package-native-runtime.sh \
@@ -211,10 +211,11 @@ scripts/package-native-runtime.sh \
   --out dist/native-runtimes
 ```
 
-Set `MESH_LLM_CUDA_TOOLKIT_MAJOR=13` to emit a CUDA 13 lane. Use
-`--backend cuda-blackwell` for the CUDA 13 `sm120` lane.
+Use `--backend cuda-blackwell` for the CUDA 13 `sm120` lane. Mesh's
+[`scripts/build-skippy-runtime.sh`](../../scripts/build-skippy-runtime.sh) also
+invokes Skippy's packaging script from a pinned Skippy checkout.
 
-Verify produced artifacts:
+Verify produced artifacts from the same Skippy checkout:
 
 ```bash
 scripts/verify-native-runtime-package.sh dist/native-runtimes/*.tar.gz
