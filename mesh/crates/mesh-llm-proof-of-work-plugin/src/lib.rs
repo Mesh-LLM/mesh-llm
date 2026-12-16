@@ -11,13 +11,18 @@
 //! to, so every node in a mesh needs the same value: a buyer that requires
 //! more rejects the provider, and only the buyer's log says why.
 //!
-//! Mining runs on one CPU thread until the proof shows `--bits` of work, then
-//! publishes and stops. Each bit doubles the time, so this suits tests and
-//! small `--bits`; the log estimates the time as mining runs. The proof is
-//! kept next to the node key (`~/.mesh-llm/key.proof-of-work.json`, or beside
-//! `MESH_LLM_NODE_KEY_PATH`), or in `--proof-file`; a restart publishes it at
-//! once.
+//! Mining runs on the GPU through Metal on macOS, unless
+//! `--backend metal|cpu` names one. Metal is loaded at runtime and compiles
+//! the kernel (`native/`) for the GPU, so neither building nor running needs
+//! a GPU toolchain. It mines until the proof shows `--bits` of work, using
+//! `--gpu-share` of GPU time, then publishes and stops. Each bit doubles the
+//! time: 42 bits take about 30 minutes on an Apple M3 Max, and the log
+//! estimates it as mining runs. The proof is kept next to the node key
+//! (`~/.mesh-llm/key.proof-of-work.json`, or beside `MESH_LLM_NODE_KEY_PATH`),
+//! or in `--proof-file`; a restart publishes it at once.
 
+#[cfg(target_os = "macos")]
+mod metal;
 mod miner;
 mod proof;
 
@@ -30,7 +35,7 @@ use mesh_llm_plugin::{
     json_schema_operation, mesh_event_local_accepting, mesh_event_local_standby, operation,
     plugin_manifest, plugin_server_info, proto,
 };
-use miner::MineConfig;
+use miner::{BackendChoice, MineConfig};
 use proof::Proof;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -45,6 +50,9 @@ const NAMESPACE: &str = "mesh.proof_of_work.v1";
 const HANDLER: &str = "verify_proof_of_work";
 /// About 30 minutes of an Apple M3 Max GPU at full speed (2.4 GH/s).
 const DEFAULT_BITS: f64 = 42.0;
+/// Full speed: buyers that require proof of work admit the node only once
+/// its proof is done.
+const DEFAULT_GPU_SHARE: f64 = 1.0;
 /// There are 2^64 nonces, so no more work than this can be mined.
 const MAX_BITS: f64 = 64.0;
 /// A proof never expires, and the host caches verdicts per node ID and
@@ -87,7 +95,13 @@ fn settings(
         Some((flag, value)) if flag.starts_with("--") => vec![flag.into(), value.into()],
         _ => vec![arg],
     });
-    let (mut bits, mut mine, mut proof_file) = (DEFAULT_BITS, false, default_file);
+    let (mut bits, mut mine, mut share, mut proof_file, mut backend) = (
+        DEFAULT_BITS,
+        false,
+        DEFAULT_GPU_SHARE,
+        default_file,
+        BackendChoice::Auto,
+    );
     let mut mining_flag = None;
     let number = |flag: &str, value: Option<String>| -> Result<f64> {
         value
@@ -99,12 +113,20 @@ fn settings(
         match arg.as_str() {
             "--bits" => bits = number("--bits", args.next())?,
             "--mine" => mine = true,
+            "--gpu-share" => share = number("--gpu-share", args.next())?,
             "--proof-file" => {
                 proof_file = Some(args.next().context("--proof-file needs a path")?.into())
             }
+            "--backend" => {
+                backend = args
+                    .next()
+                    .context("--backend needs a name")?
+                    .parse()
+                    .map_err(anyhow::Error::msg)?
+            }
             other => bail!("unknown argument {other}"),
         }
-        if arg == "--proof-file" {
+        if matches!(arg.as_str(), "--gpu-share" | "--proof-file" | "--backend") {
             mining_flag = Some(arg);
         }
     }
@@ -115,11 +137,20 @@ fn settings(
         (0.0..=MAX_BITS).contains(&bits),
         "--bits must be between 0 and {MAX_BITS}"
     );
+    ensure!(
+        (0.01..=1.0).contains(&share),
+        "--gpu-share must be between 0.01 and 1"
+    );
     // The value the target uses (in steps of 1/16), so logs and reasons show it.
     let bits = proof::round_bits(bits);
     Ok(Settings {
         required_bits: bits,
-        mine: mine.then_some(MineConfig { bits, proof_file }),
+        mine: mine.then_some(MineConfig {
+            bits,
+            share,
+            proof_file,
+            backend,
+        }),
     })
 }
 
@@ -299,7 +330,9 @@ mod tests {
     fn mine_config(proof_file: Option<std::path::PathBuf>) -> MineConfig {
         MineConfig {
             bits: BITS,
+            share: 1.0,
             proof_file,
+            backend: BackendChoice::Cpu,
         }
     }
 
@@ -387,8 +420,9 @@ mod tests {
         assert!(buyer.mine.is_none());
         let seller = settings(args(&["--mine"]), default_file.clone()).unwrap();
         let mine = seller.mine.unwrap();
-        assert_eq!(mine.bits, DEFAULT_BITS);
+        assert_eq!((mine.bits, mine.share), (DEFAULT_BITS, DEFAULT_GPU_SHARE));
         assert_eq!(mine.proof_file, default_file);
+        assert_eq!(mine.backend, BackendChoice::Auto);
         let custom = settings(
             args(&[
                 "--mine",
@@ -396,20 +430,31 @@ mod tests {
                 "30.3",
                 "--proof-file",
                 "/srv/proof.json",
+                "--backend",
+                "metal",
             ]),
             default_file.clone(),
         )
         .unwrap();
         let mine = custom.mine.unwrap();
         assert_eq!(mine.bits, 30.3125); // the nearest 1/16
+        assert_eq!(mine.backend, BackendChoice::Metal);
         assert_eq!(mine.proof_file, Some(PathBuf::from("/srv/proof.json")));
+        assert!(settings(args(&["--mine", "--gpu-share", "0"]), default_file.clone()).is_err());
+        assert!(
+            settings(
+                args(&["--mine", "--backend", "opencl"]),
+                default_file.clone()
+            )
+            .is_err()
+        );
         // `--flag=value` works too, and mining flags need --mine.
         let equals = settings(args(&["--mine", "--bits=40"]), default_file.clone()).unwrap();
         assert_eq!(equals.mine.unwrap().bits, 40.0);
-        let error = settings(args(&["--proof-file", "/srv/proof.json"]), default_file)
+        let error = settings(args(&["--backend", "metal"]), default_file)
             .err()
             .unwrap();
-        assert_eq!(error.to_string(), "--proof-file only applies with --mine");
+        assert_eq!(error.to_string(), "--backend only applies with --mine");
     }
 
     #[test]
@@ -465,5 +510,30 @@ mod tests {
         // The new proof replaced the old one.
         assert_eq!(miner::run(NODE, &stronger).unwrap(), mined);
         std::fs::remove_file(file).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn finds_the_same_best_nonce_as_the_cpu(gpu: &dyn miner::Backend) {
+        // The last start wraps past the largest nonce.
+        let starts = [0u64, 0xffff_ff00, 1 << 40, u64::MAX - 100];
+        for (case, start) in starts.into_iter().enumerate() {
+            let midstate = proof::midstate(
+                &proof::parse_node_id(if case == 1 { OTHER } else { NODE }).unwrap(),
+            );
+            let batch = gpu.search(&midstate, start).unwrap();
+            let expected = (0..gpu.batch_size())
+                .map(|i| start.wrapping_add(i))
+                .map(|nonce| (proof::top(&proof::hash(&midstate, nonce)), nonce))
+                .min()
+                .unwrap();
+            assert_eq!((batch.top, batch.nonce), expected, "start {start:#x}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs a Metal GPU, and a process sandbox may block Metal"]
+    fn metal_finds_the_same_best_nonce_as_the_cpu() {
+        finds_the_same_best_nonce_as_the_cpu(&metal::Metal::new(64).unwrap());
     }
 }

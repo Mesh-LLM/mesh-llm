@@ -12,20 +12,92 @@ use serde::{Deserialize, Serialize};
 pub struct MineConfig {
     /// The work to mine for, in bits: what buyers require.
     pub bits: f64,
+    /// Share of GPU time to use while mining.
+    pub share: f64,
     pub proof_file: Option<PathBuf>,
+    pub backend: BackendChoice,
 }
 
-/// Nonces hashed between checks of the best one.
-const BATCH: u64 = 1 << 16;
+/// The best (lowest) 64-bit hash prefix a search found, and its nonce.
+pub struct Batch {
+    pub top: u64,
+    pub nonce: u64,
+    /// Device time the search took.
+    pub gpu_time: Duration,
+}
 
-/// The lowest 64-bit hash prefix among `BATCH` nonces from `start`, and its
-/// nonce.
-fn search(midstate: &[u32; 8], start: u64) -> (u64, u64) {
-    (0..BATCH)
-        .map(|i| start.wrapping_add(i))
-        .map(|nonce| (proof::top(&proof::hash(midstate, nonce)), nonce))
-        .min()
-        .unwrap()
+pub trait Backend {
+    fn name(&self) -> String;
+    fn batch_size(&self) -> u64;
+    fn search(&self, midstate: &[u32; 8], start: u64) -> Result<Batch, String>;
+}
+
+struct Cpu;
+
+impl Backend for Cpu {
+    fn name(&self) -> String {
+        "CPU (one thread)".into()
+    }
+    fn batch_size(&self) -> u64 {
+        1 << 16
+    }
+    fn search(&self, midstate: &[u32; 8], start: u64) -> Result<Batch, String> {
+        let started = Instant::now();
+        let (top, nonce) = (0..self.batch_size())
+            .map(|i| start.wrapping_add(i))
+            .map(|nonce| (proof::top(&proof::hash(midstate, nonce)), nonce))
+            .min()
+            .unwrap();
+        Ok(Batch {
+            top,
+            nonce,
+            gpu_time: started.elapsed(),
+        })
+    }
+}
+
+/// Where to mine, named as mesh names its native runtime backends.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BackendChoice {
+    /// The GPU backend this machine has: Metal on macOS. The CPU is never
+    /// picked: it would take weeks.
+    Auto,
+    Metal,
+    /// For development and tests.
+    Cpu,
+}
+
+impl std::str::FromStr for BackendChoice {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, String> {
+        match name {
+            "auto" => Ok(Self::Auto),
+            "metal" => Ok(Self::Metal),
+            "cpu" => Ok(Self::Cpu),
+            other => Err(format!("unknown backend {other} (auto, metal or cpu)")),
+        }
+    }
+}
+
+/// Nonces per Metal dispatch: a few milliseconds on a recent Apple GPU, so
+/// pausing between dispatches holds a share of GPU time finely.
+#[cfg(target_os = "macos")]
+const METAL_GROUPS: usize = 1 << 14;
+fn metal() -> Result<Box<dyn Backend>, String> {
+    #[cfg(target_os = "macos")]
+    return Ok(Box::new(crate::metal::Metal::new(METAL_GROUPS)?));
+    #[cfg(not(target_os = "macos"))]
+    Err("Metal is only available on macOS".into())
+}
+
+fn backend(choice: BackendChoice) -> Result<Box<dyn Backend>, String> {
+    match choice {
+        BackendChoice::Metal => metal(),
+        BackendChoice::Cpu => Ok(Box::new(Cpu)),
+        BackendChoice::Auto => metal()
+            .map_err(|error| format!("no GPU backend: {error} (--backend cpu mines on the CPU)")),
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -105,8 +177,10 @@ pub fn run(node_id: &str, config: &MineConfig) -> Result<Proof, String> {
         }
         None => eprintln!("{NAME}: no home directory, so the proof won't be saved"),
     }
+    let backend = backend(config.backend)?;
     eprintln!(
-        "{NAME}: preparing your node for discovery… mining on one CPU thread for {:.2} bits of work",
+        "{NAME}: preparing your node for discovery… mining on {} for {:.2} bits of work",
+        backend.name(),
         config.bits
     );
     let started = Instant::now();
@@ -115,25 +189,25 @@ pub fn run(node_id: &str, config: &MineConfig) -> Result<Proof, String> {
     let mut best = u64::MAX;
     let mut start = random_start();
     loop {
-        let (top, nonce) = search(&midstate, start);
-        start = start.wrapping_add(BATCH);
-        hashes += BATCH;
+        let batch = backend.search(&midstate, start)?;
+        start = start.wrapping_add(backend.batch_size());
+        hashes += backend.batch_size();
         let rate = hashes as f64 / started.elapsed().as_secs_f64();
-        if top <= best {
-            best = top;
-            // The search ranks by the first 64 bits; recheck the whole hash.
-            let hash = proof::hash(&midstate, nonce);
+        if batch.top <= best {
+            best = batch.top;
+            // The GPU ranks by the first 64 bits; recheck the whole hash.
+            let hash = proof::hash(&midstate, batch.nonce);
             if hash < target {
                 eprintln!(
                     "{NAME}: proof of work done after {:.0} min",
                     started.elapsed().as_secs_f64() / 60.0
                 );
                 if let Some(file) = &config.proof_file
-                    && let Err(error) = save(file, node_id, nonce)
+                    && let Err(error) = save(file, node_id, batch.nonce)
                 {
                     eprintln!("{NAME}: could not save the proof: {error}");
                 }
-                return Ok(Proof { nonce });
+                return Ok(Proof { nonce: batch.nonce });
             }
         }
         if last_log.elapsed() >= PROGRESS_EVERY {
@@ -145,6 +219,9 @@ pub fn run(node_id: &str, config: &MineConfig) -> Result<Proof, String> {
                 rate / 1e9
             );
             last_log = Instant::now();
+        }
+        if config.share < 1.0 {
+            std::thread::sleep(batch.gpu_time.mul_f64((1.0 - config.share) / config.share));
         }
     }
 }
