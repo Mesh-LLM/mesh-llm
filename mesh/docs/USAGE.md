@@ -1467,7 +1467,12 @@ A client (`mesh-llm client`) starts with an ephemeral key by default. Set
 `MESH_LLM_NODE_KEY_PATH` to give it a stable identity instead, for example a
 client that buys inference through a payment plugin: the seller binds each
 open paid request to the buyer's node id, so a restart with a new id strands
-it. `MESH_LLM_EPHEMERAL_KEY` still wins over the key path.
+it. `MESH_LLM_EPHEMERAL_KEY` still wins over the key path. Give the client its
+own path, not the one a `serve` on the same machine uses, or both processes
+present the same node id. Moving that client between a public mesh (`--auto`,
+`--publish`, `--discover`) and a private one still rotates the key, in either
+direction, to keep the two identities apart: settle open paid requests before
+switching, because the new id cannot claim them.
 
 `mesh-llm serve --join` now rejects an invite token that names the joiner's
 own node id with an explicit error, instead of failing silently.
