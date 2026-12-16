@@ -681,7 +681,7 @@ pub enum Command {
     Load {
         /// Model name/path/url to load
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Context size per lane, in tokens. Default: planned for this node.
@@ -696,13 +696,13 @@ pub enum Command {
     Unload {
         /// Model name to unload
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
     /// Show local model status on a running mesh-llm instance.
     Status {
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON output.
@@ -722,10 +722,10 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// API port for mesh-llm (default: 9337)
+        /// API port for mesh-llm
         #[arg(long, default_value = "9337")]
         port: u16,
-        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets (default: 3131)
+        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets
         #[arg(long, default_value = "3131")]
         console: u16,
     },
@@ -737,10 +737,10 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// API port for mesh-llm (default: 9337)
+        /// API port for mesh-llm
         #[arg(long, default_value = "9337")]
         port: u16,
-        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets (default: 3131)
+        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets
         #[arg(long, default_value = "3131")]
         console: u16,
     },
@@ -1672,6 +1672,15 @@ mod tests {
         assert!(help.contains("Terminal output format for app-owned runtime events"));
         assert!(help.contains("[default: pretty]"));
         assert!(help.contains("[possible values: pretty, json]"));
+    }
+
+    #[test]
+    fn load_help_shows_port_default_once() {
+        let help = Cli::try_parse_from(["mesh-llm", "load", "--help"])
+            .expect_err("help exits through clap")
+            .to_string();
+        assert_eq!(help.matches("[default: 3131]").count(), 1);
+        assert!(!help.contains("(default: 3131)"));
     }
 
     #[test]
