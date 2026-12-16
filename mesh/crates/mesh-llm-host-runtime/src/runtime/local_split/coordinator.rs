@@ -192,6 +192,14 @@ const STAGE_LIVENESS_FAILURES: u32 = 2;
 /// instead of a full interval later, so a dead stage is confirmed lost in
 /// about two probe timeouts rather than a timeout plus an interval.
 const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
+/// First retry of a lost stage whose node stayed connected, doubled after
+/// each miss. Such a node can be alive but busy: its stage-control loop runs
+/// one command at a time, so a long load for another model holds its status
+/// answers back.
+const STAGE_LIVENESS_RETRY_FIRST: Duration = Duration::from_secs(30);
+/// Retries of a lost, still connected node: at 30 s, 1.5 min, 3.5 min and
+/// 7.5 min. After that it has to leave the mesh and come back.
+const STAGE_LIVENESS_RETRIES: u32 = 4;
 
 /// What one liveness round found, while a replan collection is pending.
 pub(super) enum ProbeRound {
@@ -298,14 +306,17 @@ pub(super) async fn debounce_observing_membership<S, T>(
 
 /// Consecutive failed status round trips per remote stage, and the stages
 /// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
-/// the split falls back, or until its node leaves the mesh, comes back under
-/// the same ID and answers a status round trip again.
+/// the split falls back, until its node leaves the mesh, comes back under
+/// the same ID and answers a probe again, or until a node that stayed
+/// connected answers one of its bounded retries.
 #[derive(Debug)]
 pub(super) struct StageLiveness<K> {
     failures: std::collections::HashMap<K, u32>,
     lost: Vec<K>,
     /// Lost nodes seen absent from the mesh since they were declared lost.
     departed: std::collections::HashSet<K>,
+    /// Retries made so far, and when the next one is due, per lost node.
+    retries: std::collections::HashMap<K, (u32, tokio::time::Instant)>,
 }
 
 impl<K> Default for StageLiveness<K> {
@@ -314,6 +325,7 @@ impl<K> Default for StageLiveness<K> {
             failures: std::collections::HashMap::new(),
             lost: Vec::new(),
             departed: std::collections::HashSet::new(),
+            retries: std::collections::HashMap::new(),
         }
     }
 }
@@ -345,6 +357,10 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         let failures = *failures;
         self.failures.remove(&node);
         self.lost.push(node);
+        self.retries.insert(
+            node,
+            (0, tokio::time::Instant::now() + STAGE_LIVENESS_RETRY_FIRST),
+        );
         Some(failures)
     }
 
@@ -385,6 +401,31 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
             .collect()
     }
 
+    /// Lost nodes that stayed connected and are due for another try at
+    /// `now`. Each is counted as retried, and its next try waits twice as
+    /// long; after `STAGE_LIVENESS_RETRIES` a node is no longer returned.
+    /// Nodes that left the mesh are not retried here: `returning` takes them
+    /// back once they reconnect.
+    pub(super) fn due_retries(&mut self, connected: &[K], now: tokio::time::Instant) -> Vec<K> {
+        self.observe(connected);
+        let mut due = Vec::new();
+        for node in &self.lost {
+            if !connected.contains(node) || self.departed.contains(node) {
+                continue;
+            }
+            let Some((attempts, next_at)) = self.retries.get_mut(node) else {
+                continue;
+            };
+            if *attempts >= STAGE_LIVENESS_RETRIES || *next_at > now {
+                continue;
+            }
+            *attempts += 1;
+            *next_at = now + STAGE_LIVENESS_RETRY_FIRST * 2u32.pow(*attempts);
+            due.push(*node);
+        }
+        due
+    }
+
     /// Records which lost nodes are absent from `connected`. Called on every
     /// membership change, so a node that leaves and rejoins between two
     /// replans is still seen leaving.
@@ -402,12 +443,14 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         self.lost.retain(|lost| lost != node);
         self.departed.remove(node);
         self.failures.remove(node);
+        self.retries.remove(node);
     }
 
     pub(super) fn clear(&mut self) {
         self.failures.clear();
         self.lost.clear();
         self.departed.clear();
+        self.retries.clear();
     }
 }
 
@@ -523,10 +566,53 @@ impl SplitTopologyCoordinator {
     }
 
     async fn handle_liveness_tick(&mut self) -> bool {
-        if !self.probe_stage_liveness().await {
-            return true;
+        if self.probe_stage_liveness().await {
+            return self.evaluate_replan("stage_unreachable").await;
         }
-        self.evaluate_replan("stage_unreachable").await
+        if self.retry_lost_stages().await {
+            return self.evaluate_replan("stage_answering_again").await;
+        }
+        true
+    }
+
+    /// Gives a lost stage whose node never left the mesh a bounded number of
+    /// spaced retries, so a worker that was only busy can rejoin. Runs on
+    /// the liveness tick, never inside a replan. Returns true when one
+    /// answered.
+    async fn retry_lost_stages(&mut self) -> bool {
+        let connected = split_connected_node_ids(&self.node).await;
+        let due = self
+            .stage_liveness
+            .due_retries(&connected, tokio::time::Instant::now());
+        let mut answered = false;
+        for node_id in due {
+            if self.answers_returning_probe(node_id).await {
+                tracing::info!(
+                    model_ref = self.model_ref,
+                    node = %node_id.fmt_short(),
+                    "lost split stage node answers again; it can join the next plan"
+                );
+                self.stage_liveness.restore(&node_id);
+                answered = true;
+            }
+        }
+        answered
+    }
+
+    async fn answers_returning_probe(&self, node_id: iroh::EndpointId) -> bool {
+        let probe = self.node.send_stage_control(
+            node_id,
+            returning_stage_probe(
+                &self.model_ref,
+                &self.runtime_profile,
+                &self.package,
+                self.local_source_required,
+            ),
+        );
+        matches!(
+            tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
+            Ok(Ok(_))
+        )
     }
 
     /// Round-trips a status request to every remote stage. Returns true when a
@@ -577,19 +663,7 @@ impl SplitTopologyCoordinator {
     async fn revalidate_returning_stages(&mut self) {
         let connected = split_connected_node_ids(&self.node).await;
         for node_id in self.stage_liveness.returning(&connected) {
-            let probe = self.node.send_stage_control(
-                node_id,
-                returning_stage_probe(
-                    &self.model_ref,
-                    &self.runtime_profile,
-                    &self.package,
-                    self.local_source_required,
-                ),
-            );
-            if matches!(
-                tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
-                Ok(Ok(_))
-            ) {
+            if self.answers_returning_probe(node_id).await {
                 tracing::info!(
                     model_ref = self.model_ref,
                     node = %node_id.fmt_short(),

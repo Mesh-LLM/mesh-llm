@@ -55,6 +55,80 @@ fn a_missed_round_trip_makes_a_suspect_until_answered_or_lost() {
     assert!(!liveness.has_suspects());
 }
 
+/// Three stages, A (0), B (1) and C (2). B stays connected but a load for a
+/// second model holds its stage-control loop past both probe deadlines, so
+/// it is lost while A and C keep the split running. B never leaves, so
+/// `returning` never brings it back; the bounded retries on the liveness
+/// tick do, at the first retry after the load ends.
+#[tokio::test(start_paused = true)]
+async fn a_busy_worker_that_stays_connected_rejoins_after_its_load() {
+    let started = tokio::time::Instant::now();
+    let busy_for = Duration::from_secs(100);
+    let connected = [0u8, 1, 2];
+    let mut liveness = StageLiveness::default();
+    liveness.record(1, false);
+    assert_eq!(liveness.record(1, false), Some(2));
+
+    let mut rejoined_at = None;
+    while started.elapsed() < Duration::from_secs(600) {
+        tokio::time::advance(Duration::from_secs(5)).await;
+        let now = tokio::time::Instant::now();
+        assert!(liveness.returning(&connected).is_empty());
+        for node in liveness.due_retries(&connected, now) {
+            if started.elapsed() >= busy_for {
+                liveness.restore(&node);
+                rejoined_at.get_or_insert(started.elapsed());
+            }
+        }
+    }
+    // Retries at 30 s and 90 s fall inside the load; the one at 210 s answers.
+    assert_eq!(rejoined_at, Some(Duration::from_secs(210)));
+    assert!(liveness.lost().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_node_that_stays_connected_is_retried_a_bounded_number_of_times() {
+    let started = tokio::time::Instant::now();
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    let mut retried_at = Vec::new();
+    for _ in 0..900 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        if !liveness
+            .due_retries(&[0, 1], tokio::time::Instant::now())
+            .is_empty()
+        {
+            retried_at.push(started.elapsed().as_secs());
+        }
+    }
+    assert_eq!(retried_at, [30, 90, 210, 450]);
+    assert_eq!(liveness.lost(), &[1]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_lost_nodes_still_connected_are_retried() {
+    let mut liveness = StageLiveness::default();
+    for node in [1u8, 2] {
+        liveness.record(node, false);
+        liveness.record(node, false);
+    }
+    tokio::time::advance(Duration::from_secs(30)).await;
+    // 2 left the mesh: it comes back through `returning`, not a retry.
+    assert_eq!(
+        liveness.due_retries(&[0, 1], tokio::time::Instant::now()),
+        vec![1]
+    );
+    liveness.restore(&1);
+    tokio::time::advance(Duration::from_secs(600)).await;
+    assert!(
+        liveness
+            .due_retries(&[0, 1, 2], tokio::time::Instant::now())
+            .is_empty()
+    );
+    assert_eq!(liveness.returning(&[0, 1, 2]), vec![2]);
+}
+
 #[test]
 fn a_lost_node_that_stays_connected_is_not_returning() {
     let mut liveness = StageLiveness::default();
