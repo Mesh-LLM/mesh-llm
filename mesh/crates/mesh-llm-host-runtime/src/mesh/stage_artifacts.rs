@@ -148,11 +148,15 @@ impl Node {
     /// fenced, so a stage the new coordinator never loads cannot keep
     /// reading as live. Keeps everything when the loop cannot be asked.
     async fn retire_fenced_local_statuses(&self, model_id: &str) {
-        let all = crate::inference::skippy::StageStatusFilter::default();
-        let Ok(mut running) = self.query_local_stage_status(all.clone()).await else {
+        // Only the stage-control loop knows what still runs: the cache being
+        // pruned cannot vouch for itself. If the loop does not answer, keep
+        // the cache as it is.
+        let Ok(running) = self
+            .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
+            .await
+        else {
             return;
         };
-        running.extend(self.locally_executing_stage_statuses(&all).await);
         let running = running
             .iter()
             .map(|status| {

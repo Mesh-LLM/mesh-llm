@@ -853,6 +853,76 @@ fn an_accepted_claim_retires_the_fenced_local_statuses_of_its_model() {
     );
 }
 
+#[tokio::test]
+async fn an_accepted_claim_retires_a_cached_ready_stage_the_loop_no_longer_runs() -> Result<()> {
+    let node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(command) = rx.recv().await {
+            match command {
+                crate::inference::skippy::StageControlCommand::Execute { request, resp, .. } => {
+                    assert!(matches!(
+                        request,
+                        crate::inference::skippy::StageControlRequest::Status(_)
+                    ));
+                    let _ = resp.send(Ok(crate::inference::skippy::StageControlResponse::Status(
+                        Vec::new(),
+                    )));
+                }
+                crate::inference::skippy::StageControlCommand::ValidateLoad { resp, .. } => {
+                    let _ = resp.send(None);
+                }
+            }
+        }
+    });
+    *node.stage_control_tx.lock().await = Some(tx);
+    let ready = crate::inference::skippy::StageRuntimeState::Ready;
+    let fenced = test_stage_status(node.id(), "stage-1", 1, "127.0.0.1:51234", ready);
+    let mut other_model = test_stage_status(node.id(), "stage-1", 1, "127.0.0.1:51236", ready);
+    other_model.model_id = "model-b".to_string();
+    other_model.topology_id = "topology-b".to_string();
+    for status in [&fenced, &other_model] {
+        node.stage_topologies
+            .lock()
+            .await
+            .record_status(status.clone());
+    }
+
+    let claim = crate::inference::skippy::StageCoordinatorClaim {
+        model_id: "model-a".to_string(),
+        package_ref: fenced.package_ref.clone().unwrap_or_default(),
+        manifest_sha256: fenced.manifest_sha256.clone().unwrap_or_default(),
+        topology_id: "topology-c".to_string(),
+        run_id: "run-c".to_string(),
+        coordinator_id: node.id().to_string(),
+        coordinator_term: 2,
+        participant_set_hash: "participants".to_string(),
+        topology_hash: "topology".to_string(),
+        lease_until_unix_ms: u64::MAX,
+    };
+    node.record_stage_control_response(
+        &crate::inference::skippy::StageControlResponse::ClaimAccepted(
+            crate::inference::skippy::StageCoordinatorClaimAck {
+                accepted: true,
+                claim,
+                error: None,
+            },
+        ),
+    )
+    .await;
+
+    let left: Vec<_> = node
+        .stage_topologies
+        .lock()
+        .await
+        .runtime_statuses()
+        .into_iter()
+        .map(|status| status.model_id)
+        .collect();
+    assert_eq!(left, ["model-b"]);
+    Ok(())
+}
+
 #[test]
 fn empty_stage_status_snapshots_are_ignored() {
     let node_id = EndpointId::from(SecretKey::from_bytes(&[0x39; 32]).public());

@@ -11,7 +11,7 @@
 //! text. A start clears its own warnings, and the start failures that ended
 //! instances of the same model left behind.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -90,6 +90,53 @@ fn shorten(text: &str, max: usize) -> std::borrow::Cow<'_, str> {
 fn ended_failures() -> &'static Mutex<HashMap<String, Vec<String>>> {
     static ENDED: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
     ENDED.get_or_init(Default::default)
+}
+
+/// Stall clears that the full queue dropped after their tracker was gone,
+/// by instance. They are sent again by a background retry until accepted.
+fn pending_stall_clears() -> &'static Mutex<HashSet<String>> {
+    static PENDING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    PENDING.get_or_init(Default::default)
+}
+
+/// How often a pending stall clear is sent again.
+const PENDING_CLEAR_RETRY: Duration = Duration::from_secs(1);
+
+/// Keep a stall clear the engine dropped when its tracker went away, and
+/// start the retry task if none is running.
+fn keep_stall_clear(instance_id: &str) {
+    let first = {
+        let mut pending = pending_stall_clears()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first = pending.is_empty();
+        pending.insert(instance_id.to_string());
+        first
+    };
+    if !first {
+        return;
+    }
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(async {
+            loop {
+                tokio::time::sleep(PENDING_CLEAR_RETRY).await;
+                if !retry_pending_stall_clears() {
+                    break;
+                }
+            }
+        });
+    }
+}
+
+/// Send the pending stall clears again. Returns whether some are still
+/// pending; decided under the lock, so a clear kept after this returns
+/// false starts a new retry task.
+fn retry_pending_stall_clears() -> bool {
+    let mut pending = pending_stall_clears()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    pending.retain(|instance| !clear_split_standby_stalled(instance));
+    !pending.is_empty()
 }
 
 /// Report a split start that stopped with an error the loop will not retry.
@@ -394,9 +441,11 @@ impl StandbyStallTracker {
 }
 
 impl Drop for StandbyStallTracker {
+    /// No later round will retry a clear dropped here, so a dropped clear is
+    /// kept outside the tracker until the engine accepts it.
     fn drop(&mut self) {
-        if self.reported_for.is_some() {
-            clear_split_standby_stalled(&self.instance_id);
+        if self.reported_for.is_some() && !clear_split_standby_stalled(&self.instance_id) {
+            keep_stall_clear(&self.instance_id);
         }
     }
 }
@@ -432,6 +481,10 @@ mod tests {
     fn installed_engine() -> std::sync::Arc<RuntimeEventEngine> {
         clear_runtime_event_engine();
         ended_failures()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+        pending_stall_clears()
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
@@ -704,6 +757,42 @@ mod tests {
         assert!(active_warnings(&engine).is_empty());
 
         drop(tracker);
+        clear_runtime_event_engine();
+    }
+
+    /// A tracker dropped while the queue is full leaves its clear pending;
+    /// it goes through once ingress recovers, with no further round.
+    #[tokio::test(start_paused = true)]
+    #[serial_test::serial(runtime_event_engine_state)]
+    async fn a_stall_clear_dropped_with_its_tracker_goes_through_later() {
+        let engine = installed_engine();
+        let start = Instant::now();
+        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
+        tracker.apply_round("coord-a", false, start);
+        tracker.apply_round("coord-a", false, start + SPLIT_STANDBY_STALL_AFTER);
+        assert_eq!(
+            reasons(&active_warnings(&engine)),
+            [SPLIT_STANDBY_STALLED_REASON]
+        );
+
+        engine.set_progress_diagnostic_class_bypass(true);
+        drop(tracker);
+        tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
+        assert_eq!(
+            reasons(&active_warnings(&engine)),
+            [SPLIT_STANDBY_STALLED_REASON],
+            "the clear stays pending while the queue is full"
+        );
+
+        engine.set_progress_diagnostic_class_bypass(false);
+        tokio::time::sleep(PENDING_CLEAR_RETRY * 2).await;
+        assert!(active_warnings(&engine).is_empty());
+        assert!(
+            pending_stall_clears()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_empty()
+        );
         clear_runtime_event_engine();
     }
 
