@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ConfigurationPage as LiveConfigurationPage } from '@/features/configuration/pages/ConfigurationPage'
 import {
@@ -142,6 +142,62 @@ describe('ConfigurationPage plugin integrations', () => {
     expect(pluginsTab).not.toHaveAttribute('data-tab-dirty')
     expect(saveButton).toBeDisabled()
     expect(applyDefaults).not.toHaveBeenCalled()
+
+    useConfigQuerySpy.mockRestore()
+  })
+
+  it('shows the declared default of an unset plugin enum setting under its category heading', async () => {
+    const user = userEvent.setup()
+    const config = pluginOnlyMeshConfig()
+    const schema = {
+      ...PLUGIN_ONLY_SCHEMA,
+      settings: [
+        ...PLUGIN_ONLY_SCHEMA.settings,
+        {
+          ...PLUGIN_ONLY_SCHEMA.settings[0],
+          canonical_path: 'plugin.blackboard.settings.share_standard_history',
+          value_schema: { kind: 'enum', values: ['on', 'off'] },
+          description: 'Share standard history.',
+          presentation: {
+            label: 'Share standard history',
+            category_id: 'history',
+            category_label: 'History',
+            category_order: 20
+          },
+          default: 'on'
+        }
+      ]
+    } satisfies typeof PLUGIN_ONLY_SCHEMA
+    featureFlagMocks.integrationsEnabled = true
+    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockReturnValue({
+      data: pluginOnlyConfigurationData(config, schema),
+      isError: false,
+      isFetching: false,
+      isPending: false,
+      statusQuery: { refetch: vi.fn() } as never,
+      modelsQuery: { refetch: vi.fn() } as never,
+      controlConfigQuery: {
+        data: { ...liveControlConfigData(), schema, snapshot: { revision: 7, config } },
+        isError: false,
+        isFetching: false,
+        isPending: false
+      } as never,
+      applyDefaults: vi.fn()
+    })
+
+    render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="plugins" />, { dataMode: 'live' })
+
+    const pluginsTab = screen.getByRole('tab', { name: 'Plugins' })
+    const saveButton = screen.getByRole('button', { name: /save config/i })
+    const historySection = screen.getByRole('region', { name: 'Blackboard · History' })
+    expect(within(historySection).getByRole('radio', { name: 'on' })).toBeChecked()
+    expect(pluginsTab).not.toHaveAttribute('data-tab-dirty')
+    expect(saveButton).toBeDisabled()
+
+    await user.click(within(historySection).getByRole('radio', { name: 'off' }))
+
+    expect(pluginsTab).toHaveAttribute('data-tab-dirty', 'true')
+    expect(saveButton).toBeEnabled()
 
     useConfigQuerySpy.mockRestore()
   })
