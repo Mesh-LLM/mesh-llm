@@ -810,6 +810,49 @@ fn stage_topology_withdraw_removes_active_topology_and_statuses() {
     assert!(!state.withdraw_topology("topology-a", "run-a"));
 }
 
+/// A takeover: the new coordinator's claim fenced this node's old stage of
+/// the model and never sent a load. The old `Ready` must not stay cached as
+/// if the stage still ran; other models and other nodes keep theirs.
+#[test]
+fn an_accepted_claim_retires_the_fenced_local_statuses_of_its_model() {
+    let local = EndpointId::from(SecretKey::from_bytes(&[0x41; 32]).public());
+    let peer = EndpointId::from(SecretKey::from_bytes(&[0x42; 32]).public());
+    let ready = crate::inference::skippy::StageRuntimeState::Ready;
+    let mut state = StageTopologyState::default();
+    let fenced = test_stage_status(local, "stage-1", 1, "127.0.0.1:51234", ready);
+    let mut kept = test_stage_status(local, "stage-2", 2, "127.0.0.1:51235", ready);
+    kept.run_id = "run-b".to_string();
+    let mut other_model = test_stage_status(local, "stage-1", 1, "127.0.0.1:51236", ready);
+    other_model.model_id = "model-b".to_string();
+    other_model.topology_id = "topology-b".to_string();
+    let remote = test_stage_status(peer, "stage-0", 0, "127.0.0.1:51237", ready);
+    for status in [&fenced, &kept, &other_model, &remote] {
+        state.record_status(status.clone());
+    }
+    let running = std::collections::HashSet::from([stage_runtime_status_key(
+        &kept.topology_id,
+        &kept.run_id,
+        &kept.stage_id,
+    )]);
+
+    state.retire_local_statuses(local, "model-a", &running);
+
+    let mut left: Vec<_> = state
+        .runtime_statuses()
+        .into_iter()
+        .map(|status| (status.model_id, status.run_id, status.stage_id))
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [
+            ("model-a".into(), "run-a".into(), "stage-0".into()),
+            ("model-a".into(), "run-b".into(), "stage-2".into()),
+            ("model-b".into(), "run-a".into(), "stage-1".into()),
+        ]
+    );
+}
+
 #[test]
 fn empty_stage_status_snapshots_are_ignored() {
     let node_id = EndpointId::from(SecretKey::from_bytes(&[0x39; 32]).public());

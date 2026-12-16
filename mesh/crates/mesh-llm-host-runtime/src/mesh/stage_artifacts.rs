@@ -137,8 +137,37 @@ impl Node {
                         .await;
                 }
             }
+            crate::inference::skippy::StageControlResponse::ClaimAccepted(ack) if ack.accepted => {
+                self.retire_fenced_local_statuses(&ack.claim.model_id).await;
+            }
             _ => {}
         }
+    }
+
+    /// After an accepted claim, drop the cached statuses of the stages it
+    /// fenced, so a stage the new coordinator never loads cannot keep
+    /// reading as live. Keeps everything when the loop cannot be asked.
+    async fn retire_fenced_local_statuses(&self, model_id: &str) {
+        let all = crate::inference::skippy::StageStatusFilter::default();
+        let Ok(mut running) = self.query_local_stage_status(all.clone()).await else {
+            return;
+        };
+        running.extend(self.locally_executing_stage_statuses(&all).await);
+        let running = running
+            .iter()
+            .map(|status| {
+                crate::mesh::stage_proto::stage_runtime_status_key(
+                    &status.topology_id,
+                    &status.run_id,
+                    &status.stage_id,
+                )
+            })
+            .collect();
+        self.stage_topologies.lock().await.retire_local_statuses(
+            self.endpoint.id(),
+            model_id,
+            &running,
+        );
     }
 
     async fn execute_stage_control_request_with_sender(
