@@ -306,7 +306,7 @@ where
                 startup_reset_model_target(target_tx, model_name, console_state).await;
                 let since = *standby_since.get_or_insert(Instant::now());
                 if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
-                    && !runs_stage_assigned_by(node, model_ref, coordinator).await
+                    && standby_gives_up(stage_assigned_by(node, model_ref, coordinator).await)
                 {
                     return Err(anyhow::anyhow!(
                         "split coordinator {} assigned no stage within {}s",
@@ -400,18 +400,26 @@ pub(super) fn return_to_split_standby_expired(
 /// full local copy next to that stage. The stage-control loop is asked, not
 /// the status cache: a newer coordinator's claim shuts down the older stages
 /// there, so a stage from an earlier coordinator or generation does not count.
-async fn runs_stage_assigned_by(
+async fn stage_assigned_by(
     node: &mesh::Node,
     model_ref: &str,
     coordinator: iroh::EndpointId,
-) -> bool {
-    let Ok(statuses) = node
+) -> StageAssignment {
+    let statuses = match node
         .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
         .await
-    else {
-        return false;
+    {
+        Ok(statuses) => statuses,
+        Err(error) => {
+            tracing::debug!(
+                model_ref,
+                error = %format!("{error:#}"),
+                "stage status unknown past the standby deadline; standing by another round"
+            );
+            return StageAssignment::Unknown;
+        }
     };
-    holds_stage_assigned_by(
+    let held = holds_stage_assigned_by(
         statuses.iter().map(|status| {
             (
                 status.model_id.as_str(),
@@ -421,10 +429,36 @@ async fn runs_stage_assigned_by(
         }),
         model_ref,
         coordinator,
-    )
+    );
+    if held {
+        StageAssignment::Held
+    } else {
+        StageAssignment::None
+    }
 }
 
-/// The decision of [`runs_stage_assigned_by`] over `(model, assigning
+/// What the stage-control loop says about a stage assigned by the current
+/// coordinator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StageAssignment {
+    /// A `Starting` or `Ready` stage from that coordinator runs here.
+    Held,
+    /// The loop answered and runs no such stage.
+    None,
+    /// The loop did not answer (busy loading, or timed out): the stage may
+    /// well be there.
+    Unknown,
+}
+
+/// Whether a participant past the standby deadline gives up and serves the
+/// model locally. Only a loop that answered with no stage from the current
+/// coordinator counts; an unknown status stands by another round, so a stage
+/// whose status reply timed out never gets a local copy beside it.
+fn standby_gives_up(assignment: StageAssignment) -> bool {
+    assignment == StageAssignment::None
+}
+
+/// The decision of [`stage_assigned_by`] over `(model, assigning
 /// coordinator, state)` triples.
 fn holds_stage_assigned_by<'s>(
     stages: impl IntoIterator<
@@ -1340,6 +1374,50 @@ mod return_to_split_standby_tests {
     /// and B assigned it a stage that is ready. The next standby round
     /// crosses the deadline: the node keeps its stage instead of loading a
     /// local copy. A stage left from A, or one that failed, does not count.
+    /// Past the deadline, the first status query times out and the second
+    /// finds the stage Ready: neither round launches a local copy.
+    #[tokio::test(start_paused = true)]
+    async fn a_timed_out_status_query_does_not_launch_a_local_copy() {
+        use crate::inference::skippy::{StageControlCommand, StageControlResponse};
+        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        let coordinator = iroh::SecretKey::from_bytes(&[2; 32]).public();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let mut answered = 0;
+            while let Some(command) = rx.recv().await {
+                match command {
+                    StageControlCommand::Execute { resp, .. } => {
+                        answered += 1;
+                        if answered == 1 {
+                            // Busy loading: never replies, so the query times out.
+                            std::mem::forget(resp);
+                            continue;
+                        }
+                        let mut status = crate::inference::skippy::test_stage_status_snapshot();
+                        status.model_id = "model-a".into();
+                        status.coordinator_id = Some(coordinator);
+                        status.state = crate::inference::skippy::StageRuntimeState::Ready;
+                        let _ = resp.send(Ok(StageControlResponse::Status(vec![status])));
+                    }
+                    StageControlCommand::ValidateLoad { resp, .. } => {
+                        let _ = resp.send(None);
+                    }
+                }
+            }
+        });
+        *node.stage_control_tx.lock().await = Some(tx);
+
+        let first = super::stage_assigned_by(&node, "model-a", coordinator).await;
+        assert_eq!(first, super::StageAssignment::Unknown);
+        assert!(!super::standby_gives_up(first));
+        let second = super::stage_assigned_by(&node, "model-a", coordinator).await;
+        assert_eq!(second, super::StageAssignment::Held);
+        assert!(!super::standby_gives_up(second));
+        assert!(super::standby_gives_up(super::StageAssignment::None));
+    }
+
     #[test]
     fn a_stage_from_the_current_coordinator_keeps_the_participant_standing_by() {
         use crate::inference::skippy::StageRuntimeState::{Failed, Ready, Starting};
