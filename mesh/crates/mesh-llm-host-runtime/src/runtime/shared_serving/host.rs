@@ -249,6 +249,7 @@ impl SharedServingHost {
             admission: self.admission.clone(),
             queue_capacity: self.config.membership_queue_capacity,
             lan_only: self.config.lan_only,
+            relays: &self.config.relays,
             bind_ip: self.config.bind_ip,
             ingress_slots: self.ingress_slots.clone(),
             ingress_capacity: self.config.concurrency

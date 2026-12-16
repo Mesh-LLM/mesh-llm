@@ -34,15 +34,31 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 
     match options.discovery_mode {
         mesh_llm_cli::MeshDiscoveryMode::Nostr => {
-            let relays = discovery::discover_relays(options.relays, || {
-                load_config(options.config_path.as_deref())
-            })?;
+            let relays = discover_relays(options.relays, options.config_path.as_deref())?;
             run_nostr_discover(filter, options.auto_join, relays).await
         }
         mesh_llm_cli::MeshDiscoveryMode::Mdns => {
             run_lan_discover(filter, options.auto_join, options.supplied_join_tokens).await
         }
     }
+}
+
+/// The Nostr relays to search. `--relay` wins without reading the config.
+/// A missing implicit config falls back to the defaults, but a `--config`
+/// path that does not exist is an error: discovery would otherwise search
+/// the built-in relays when the file name has a typo.
+fn discover_relays(
+    cli_relays: Vec<String>,
+    config_path: Option<&std::path::Path>,
+) -> Result<Vec<String>> {
+    discovery::discover_relays(cli_relays, || {
+        if let Some(path) = config_path
+            && !path.exists()
+        {
+            anyhow::bail!("config file {} does not exist", path.display());
+        }
+        load_config(config_path)
+    })
 }
 
 /// Runs the Nostr discovery flow: lists matching meshes and joins when a
@@ -563,5 +579,42 @@ mod stop_tests {
         assert!(still.contains("(access denied)"));
         assert!(still.contains("schtasks -End -TN mesh-llm"));
         tally.finish().1.expect_err("the service is still running");
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_explicit_config_is_an_error_unless_relays_are_named() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("privat.toml");
+
+        let error = discover_relays(Vec::new(), Some(&missing)).unwrap_err();
+        let chain = format!("{error:#}");
+        assert!(chain.contains("does not exist"), "{chain}");
+        assert!(chain.contains("privat.toml"), "{chain}");
+
+        let named = vec!["wss://named.example".to_string()];
+        assert_eq!(
+            discover_relays(named.clone(), Some(&missing)).unwrap(),
+            named
+        );
+    }
+
+    #[test]
+    fn an_existing_explicit_config_supplies_its_relays() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("private.toml");
+        std::fs::write(
+            &config,
+            "[network]\nnostr_relays = ['wss://private.example']\n",
+        )
+        .unwrap();
+        assert_eq!(
+            discover_relays(Vec::new(), Some(&config)).unwrap(),
+            ["wss://private.example"]
+        );
     }
 }

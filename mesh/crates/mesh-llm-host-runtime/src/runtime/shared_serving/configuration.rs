@@ -68,6 +68,9 @@ pub struct SharedServingConfig {
     pub queue_capacity: usize,
     pub membership_queue_capacity: usize,
     pub lan_only: bool,
+    /// iroh relays for every membership attachment, from `--relay` or
+    /// `network.iroh_relays`. Empty means the managed public relays.
+    pub relays: Vec<String>,
     pub bind_ip: Option<std::net::IpAddr>,
     pub memberships: Vec<ServingMembershipConfig>,
 }
