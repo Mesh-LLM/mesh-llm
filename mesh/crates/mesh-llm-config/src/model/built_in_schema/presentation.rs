@@ -804,7 +804,7 @@ fn skippy_multimodal_presentation(rendered: &str) -> Option<SettingPresentation>
         .hint("range")),
         "defaults.skippy.generation_admission_timeout_secs" => Some(sp(
             "Generation admission timeout",
-            "Set how long a request may wait for a free generation lane. Skippy adds it to the prefill budget, so slow hosts can raise it to finish long prompts. 0 waits without limit.",
+            "Set how long a request may wait for a free generation lane. Skippy adds it to the prefill budget, so slow hosts can raise it to finish long prompts. 0 removes the lane-wait limit; the prefill budget still applies.",
             SKIPPY_CATEGORY,
             65,
         )

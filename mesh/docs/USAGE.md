@@ -610,8 +610,9 @@ prefill_chunking                = "fixed"   # fixed schedule none
 prefill_chunk_size              = 512       # tokens per prefill chunk
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
-# generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also extends the
-#                                           # prefill budget on hosts slower than 64 tok/s. 0 = no limit.
+# generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
+#                                           # prefill budget, which helps hosts slower than 64 tok/s.
+#                                           # 0 = no lane-wait limit; the prefill budget still applies.
 #                                           # A request served by another node still has to send its
 #                                           # first byte within the routing node's own 5 min limit.
 

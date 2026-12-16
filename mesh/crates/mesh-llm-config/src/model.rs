@@ -715,7 +715,8 @@ pub struct SkippyConfig {
     /// Seconds a generation request may wait for a runtime lane before it
     /// fails. Skippy adds this wait to the prompt-sized prefill budget, so a
     /// slow host that cannot prefill 64 tokens a second can raise it to let
-    /// long uncached prompts finish. `0`, the default, waits without limit.
+    /// long uncached prompts finish. `0`, the default, removes the lane-wait limit;
+    /// the prefill budget still applies.
     #[serde(default)]
     pub generation_admission_timeout_secs: Option<u64>,
     #[serde(default)]
