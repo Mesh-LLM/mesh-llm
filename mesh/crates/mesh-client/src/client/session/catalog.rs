@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn snapshot<'a>(
     client_id: &str,
-    peers: impl Iterator<Item = &'a Observation>,
+    peers: impl Iterator<Item = &'a std::sync::Arc<Observation>>,
 ) -> Vec<MeshModel> {
     let mut models = BTreeMap::new();
     for peer in peers.filter(|peer| peer.link.connection.close_reason().is_none()) {
@@ -144,7 +144,7 @@ pub(super) fn wire_id(
     peer: &PeerAnnouncement,
     descriptors: &[ServedModelDescriptor],
     id: &str,
-    path: &str,
+    eligible: impl Fn(&mesh_llm_types::models::discovery::MeshModelProvider) -> bool,
 ) -> String {
     use mesh_llm_types::mesh::model_names::{is_artifact_id, public_model_id_from_identity};
     let (base, profile) = id.rsplit_once('#').unwrap_or((id, ""));
@@ -194,11 +194,10 @@ pub(super) fn wire_id(
             public_name,
             None,
         );
-        if alias.get(id).is_some_and(|m| {
-            m.providers
-                .iter()
-                .any(|p| p.available && super::supports_path(p, path))
-        }) {
+        if alias
+            .get(id)
+            .is_some_and(|m| m.providers.iter().any(|p| p.available && eligible(p)))
+        {
             return runtime.clone();
         }
     }
@@ -242,7 +241,9 @@ mod tests {
             insert_peer(&mut models, &ann, &descriptors, "peer");
             assert!(models[artifact].providers.iter().any(|p| p.available));
             assert_eq!(
-                wire_id(&ann, &descriptors, artifact, "/v1/responses"),
+                wire_id(&ann, &descriptors, artifact, |p| {
+                    super::super::supports_path(p, "/v1/responses")
+                }),
                 "open"
             );
             ann.serving_models.reverse();
@@ -252,7 +253,9 @@ mod tests {
         insert_peer(&mut models, &ann, &descriptors, "peer");
         assert!(models[artifact].providers.iter().all(|p| !p.available));
         assert_eq!(
-            wire_id(&ann, &descriptors, artifact, "/v1/responses"),
+            wire_id(&ann, &descriptors, artifact, |p| {
+                super::super::supports_path(p, "/v1/responses")
+            }),
             artifact
         );
     }
@@ -363,11 +366,15 @@ mod tests {
         let artifact = "org/model:model.gguf";
         for _ in 0..2 {
             assert_eq!(
-                wire_id(&ann, &descriptors, artifact, "/v1/responses?trace=1"),
+                wire_id(&ann, &descriptors, artifact, |p| {
+                    super::super::supports_path(p, "/v1/responses?trace=1")
+                }),
                 "chat"
             );
             assert_eq!(
-                wire_id(&ann, &descriptors, artifact, "/v1/embeddings"),
+                wire_id(&ann, &descriptors, artifact, |p| {
+                    super::super::supports_path(p, "/v1/embeddings")
+                }),
                 "embed"
             );
             ann.serving_models.reverse();

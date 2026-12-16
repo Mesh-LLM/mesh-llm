@@ -6,6 +6,7 @@ use mesh_llm_protocol::{
     protocol::{NODE_PROTOCOL_GENERATION, STREAM_GOSSIP, read_len_prefixed, write_len_prefixed},
 };
 use prost::Message;
+mod dispatch;
 mod tunnel;
 
 async fn endpoint() -> Endpoint {
@@ -408,7 +409,7 @@ fn selected_artifact_routes_to_the_providers_own_runtime_name() {
             ann,
             &catalog::advertised_descriptors(ann).unwrap(),
             requested,
-            "/v1/responses",
+            |p| supports_path(p, "/v1/responses"),
         )
     };
     assert_eq!(wire_id(&announcement), "instruct#small");

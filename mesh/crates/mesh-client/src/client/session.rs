@@ -3,32 +3,36 @@
 mod admission;
 mod catalog;
 mod discovery;
+mod dispatch;
 mod gossip;
 
 use super::builder::{MAX_MESH_RESPONSE_BYTES, OpenAiResponse, openai_stream};
-use super::openai_wire::{http_post_request, parse_openai_response, prepare_openai_request};
+use super::openai_wire::{http_post_request, parse_openai_response};
 use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
 use crate::protocol::STREAM_TUNNEL_HTTP;
 use admission::{Invite, Scope};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use gossip::{Observation, observe};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId,
     endpoint::{Connection, RecvStream},
 };
-use mesh_llm_types::models::discovery::query::{lookup, query_models, resolve_model};
+use mesh_llm_types::models::discovery::query::{lookup, query_models};
 pub use mesh_llm_types::models::discovery::{MeshModel, MeshModelPage, MeshModelQuery};
-use serde_json::{Value, json};
-use std::{collections::BTreeMap, time::Duration};
+#[cfg(test)]
+use serde_json::Value;
+use serde_json::json;
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::{sync::Mutex, time::Instant};
 
 const REFRESH_AFTER: Duration = Duration::from_secs(2);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_CONCURRENT_PROBES: usize = 8;
 
+#[derive(Clone)]
 struct Directory {
     seeds: BTreeMap<EndpointId, EndpointAddr>,
-    peers: BTreeMap<EndpointId, Observation>,
+    peers: BTreeMap<EndpointId, Arc<Observation>>,
     scope: Scope,
     refreshed: Option<Instant>,
     invite_relays: iroh::RelayMap,
@@ -38,7 +42,8 @@ struct Directory {
 
 pub struct ClientSession {
     endpoint: Endpoint,
-    directory: Mutex<Directory>,
+    directory: Arc<Mutex<Directory>>,
+    writer: Arc<Mutex<()>>,
 }
 
 impl ClientSession {
@@ -61,7 +66,8 @@ impl ClientSession {
         }
         let session = Self {
             endpoint,
-            directory: Mutex::new(directory),
+            directory: Arc::new(Mutex::new(directory)),
+            writer: Arc::new(Mutex::new(())),
         };
         let mut joined = false;
         let mut offline = None;
@@ -91,7 +97,8 @@ impl ClientSession {
     }
 
     async fn join(&self, invite: Invite) -> Result<()> {
-        let mut directory = self.directory.lock().await;
+        let _writer = self.writer.lock().await;
+        let mut directory = self.directory.lock().await.clone();
         let mut scope = directory.scope.for_join(
             &invite.scope,
             !directory.seeds.is_empty() || directory.scope.mesh_id.is_some(),
@@ -119,7 +126,7 @@ impl ClientSession {
                         scope.mesh_id.clone_from(&peer.announcement.mesh_id);
                     }
                     directory.scope = scope;
-                    directory.peers.insert(addr.id, peer);
+                    directory.peers.insert(addr.id, Arc::new(peer));
                     directory.retry_after.remove(&addr.id);
                     for seed in invite.addresses {
                         directory
@@ -130,6 +137,7 @@ impl ClientSession {
                             .extend(seed.addrs);
                     }
                     directory.refreshed = None;
+                    *self.directory.lock().await = directory;
                     return Ok(());
                 }
                 Err(error) => {
@@ -151,75 +159,26 @@ impl ClientSession {
     }
 
     pub async fn models(&self) -> Result<Vec<MeshModel>> {
-        let mut directory = self.directory.lock().await;
-        directory.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
+        self.refresh().await?;
+        let directory = self.directory.lock().await;
         Ok(catalog::snapshot(
             &self.endpoint.id().to_string(),
             directory.peers.values(),
         ))
     }
 
-    async fn open_request(
-        &self,
-        path: &str,
-        body: &str,
-        stream: bool,
-    ) -> Result<Option<RecvStream>> {
-        let wire = prepare_openai_request(path, body, stream).map_err(|error| anyhow!(error))?;
-        let mut body: Value = serde_json::from_str(&wire)?;
-        let name = body
-            .get("model")
-            .map(|value| value.as_str().context("model must be a string"))
-            .transpose()?
-            .unwrap_or(mesh_llm_types::models::discovery::catalog::AUTOMATIC_MODEL);
-        if name.ends_with("@private") || name.ends_with("@incognito") {
-            return Ok(None);
-        }
-        let automatic = matches!(name, "auto" | "mesh");
-        if automatic && path_operation(path).is_none() {
-            return Ok(None);
-        }
-        let mut directory = self.directory.lock().await;
-        directory.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
-        let models = catalog::snapshot(&self.endpoint.id().to_string(), directory.peers.values());
-        let requested = resolve_model(&models, name);
-        let mut candidates = models
-            .iter()
-            .filter(|m| automatic || requested.is_some_and(|r| r.id == m.id));
-        let selected = candidates.find_map(|model| {
-            let peer = model
-                .providers
-                .iter()
-                .filter(|p| p.available && !p.local && supports_path(p, path))
-                .find_map(|p| {
-                    directory
-                        .peers
-                        .get(&p.provider_id.parse::<EndpointId>().ok()?)
-                })?;
-            Some((
-                catalog::wire_id(&peer.announcement, &peer.descriptors, &model.id, path),
-                peer.link.connection.clone(),
-            ))
-        });
-        drop(directory);
-        let Some((target, connection)) = selected else {
-            return Ok(None);
-        };
-        let request = if name != target {
-            body["model"] = Value::String(target);
-            serde_json::to_string(&body)?
-        } else {
-            wire
-        };
-        Ok(Some(send_request(&connection, path, request).await?))
-    }
-
     pub async fn request(&self, path: &str, body: &str) -> Result<OpenAiResponse> {
-        let Some(mut recv) = self.open_request(path, body, false).await? else {
-            return Ok(model_unavailable());
-        };
-        let response = recv.read_to_end(MAX_MESH_RESPONSE_BYTES).await?;
-        parse_openai_response(&response).map_err(|error| anyhow!(error))
+        let mut request = dispatch::Request::new(path, body, false)?;
+        let mut replicas = self.replicas(&request).await?.into_iter();
+        while let Some(replica) = replicas.next() {
+            let mut recv = request.send(replica).await?;
+            let bytes = recv.read_to_end(MAX_MESH_RESPONSE_BYTES).await?;
+            let response = parse_openai_response(&bytes).map_err(|error| anyhow!(error))?;
+            if replicas.len() == 0 || !dispatch::refused(response.status_code, &response.body) {
+                return Ok(response);
+            }
+        }
+        Ok(model_unavailable())
     }
 
     /// The caller owns cancellation: dropping this future drops the QUIC stream.
@@ -230,28 +189,41 @@ impl ClientSession {
         id: &str,
         listener: &dyn OpenAiStreamListener,
     ) -> Result<()> {
-        let Some(mut recv) = self.open_request(path, body, true).await? else {
-            let response = model_unavailable();
-            listener.on_event(OpenAiStreamEvent::Failed {
-                request_id: id.into(),
-                status_code: Some(response.status_code),
-                error: "model unavailable".into(),
-                body: Some(response.body),
-            });
+        let mut request = dispatch::Request::new(path, body, true)?;
+        let mut replicas = self.replicas(&request).await?.into_iter();
+        while let Some(replica) = replicas.next() {
+            let mut recv = request.send(replica).await?;
+            let event = match openai_stream::read_events(&mut recv, id, listener, || false).await {
+                Ok(()) => OpenAiStreamEvent::Completed {
+                    request_id: id.into(),
+                },
+                // read_events returns HTTP errors before emitting Started or any SSE data.
+                Err(failure)
+                    if replicas.len() > 0
+                        && failure
+                            .status_code
+                            .zip(failure.body.as_deref())
+                            .is_some_and(|(status, body)| dispatch::refused(status, body)) =>
+                {
+                    continue;
+                }
+                Err(failure) => OpenAiStreamEvent::Failed {
+                    request_id: id.into(),
+                    status_code: failure.status_code,
+                    error: failure.message,
+                    body: failure.body,
+                },
+            };
+            listener.on_event(event);
             return Ok(());
-        };
-        let event = match openai_stream::read_events(&mut recv, id, listener, || false).await {
-            Ok(()) => OpenAiStreamEvent::Completed {
-                request_id: id.into(),
-            },
-            Err(failure) => OpenAiStreamEvent::Failed {
-                request_id: id.into(),
-                status_code: failure.status_code,
-                error: failure.message,
-                body: failure.body,
-            },
-        };
-        listener.on_event(event);
+        }
+        let response = model_unavailable();
+        listener.on_event(OpenAiStreamEvent::Failed {
+            request_id: id.into(),
+            status_code: Some(response.status_code),
+            error: "model unavailable".into(),
+            body: Some(response.body),
+        });
         Ok(())
     }
 }

@@ -558,38 +558,16 @@ impl Node {
                 )
             })
             .collect();
-        hosts.sort_by_key(|(id, _)| *id);
-        let mut healthy = Vec::new();
-        let mut deprioritized = Vec::new();
-        for (id, is_deprioritized) in hosts {
-            if is_deprioritized {
-                deprioritized.push(id);
-            } else {
-                healthy.push(id);
-            }
-        }
-        // Rendezvous-order each health class independently. This keeps one
-        // origin sticky to one replica for KV reuse, spreads different origins,
-        // and when a replica becomes busy removes only that replica from the
-        // healthy ordering instead of rotating every remaining peer.
         let origin = self.endpoint.id();
-        let affinity_score = |peer: &EndpointId| {
-            origin
-                .as_bytes()
-                .iter()
-                .chain(peer.as_bytes())
-                .fold(0xcbf29ce484222325u64, |hash, &byte| {
-                    hash.wrapping_mul(0x100000001b3) ^ u64::from(byte)
-                })
-        };
-        healthy.sort_by_key(|peer| std::cmp::Reverse(affinity_score(peer)));
-        deprioritized.sort_by_key(|peer| std::cmp::Reverse(affinity_score(peer)));
-        healthy.extend(deprioritized);
+        hosts.sort_by_key(|&(id, deprioritized)| {
+            mesh_llm_routing::affinity::replica_order_key(origin, id, deprioritized)
+        });
+        let mut ordered: Vec<_> = hosts.into_iter().map(|(id, _)| id).collect();
         // The operator's local blocks apply to every routing path that reads
         // this list; see `network::peer_blocks`.
         self.peer_blocks
-            .retain_unblocked(&mut healthy, crate::network::peer_blocks::now_ms());
-        healthy
+            .retain_unblocked(&mut ordered, crate::network::peer_blocks::now_ms());
+        ordered
     }
 
     /// Find ANY host in the mesh (fallback when no model match). Peers the

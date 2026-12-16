@@ -1,0 +1,145 @@
+//! Route one request to replicas of one eligible model. Catalog ordering stays public and stable.
+use super::{Directory, catalog, path_operation, send_request, supports_path};
+use anyhow::{Context, Result, anyhow};
+use iroh::{
+    EndpointId,
+    endpoint::{Connection, RecvStream},
+};
+use mesh_llm_protocol::proto::node::InferenceAdmissionState;
+use mesh_llm_routing::affinity::replica_order_key;
+use mesh_llm_types::{
+    models::discovery::{MeshModelProvider, catalog::AUTOMATIC_MODEL, query::resolve_model},
+    router::{MediaRequirements, media_requirements, model_satisfies_media_requirements},
+};
+use serde_json::Value;
+
+pub(super) struct Request<'a> {
+    path: &'a str,
+    body: Value,
+    media: MediaRequirements,
+}
+
+pub(super) struct Replica {
+    connection: Connection,
+    target: String,
+}
+
+impl<'a> Request<'a> {
+    pub fn new(path: &'a str, body: &str, stream: bool) -> Result<Self> {
+        let body = super::super::openai_wire::prepare_openai_body(path, body, stream)
+            .map_err(|error| anyhow!(error))?;
+        if let Some(model) = body.get("model") {
+            model.as_str().context("model must be a string")?;
+        }
+        Ok(Self {
+            path,
+            media: media_requirements(&body),
+            body,
+        })
+    }
+
+    fn eligible(&self, provider: &MeshModelProvider) -> bool {
+        provider.available
+            && !provider.local
+            && supports_path(provider, self.path)
+            && (!self.media.requires_runtime_modality()
+                || provider
+                    .capabilities
+                    .as_ref()
+                    .is_some_and(|caps| model_satisfies_media_requirements(caps, &self.media)))
+    }
+
+    pub fn replicas(&self, origin: EndpointId, directory: &Directory) -> Vec<Replica> {
+        let name = self
+            .body
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or(AUTOMATIC_MODEL);
+        let automatic = matches!(name, "auto" | "mesh");
+        if name.ends_with("@private")
+            || name.ends_with("@incognito")
+            || (automatic && path_operation(self.path).is_none())
+        {
+            return Vec::new();
+        }
+        let models = catalog::snapshot(&origin.to_string(), directory.peers.values());
+        let requested = resolve_model(&models, name);
+        for model in models
+            .iter()
+            .filter(|model| automatic || requested.is_some_and(|r| r.id == model.id))
+        {
+            let mut peers: Vec<_> = model
+                .providers
+                .iter()
+                .filter(|provider| self.eligible(provider))
+                .filter_map(|p| {
+                    directory
+                        .peers
+                        .get(&p.provider_id.parse::<EndpointId>().ok()?)
+                })
+                .collect();
+            if peers.is_empty() {
+                continue;
+            }
+            peers.sort_by_key(|peer| {
+                replica_order_key(
+                    origin,
+                    peer.link.connection.remote_id(),
+                    peer.announcement.inference_admission_state()
+                        == InferenceAdmissionState::AcceptingDeprioritized,
+                )
+            });
+            // A peer can advertise several compatible workloads for the same artifact.
+            peers.dedup_by_key(|peer| peer.link.connection.remote_id());
+            return peers
+                .into_iter()
+                .map(|peer| Replica {
+                    connection: peer.link.connection.clone(),
+                    target: catalog::wire_id(
+                        &peer.announcement,
+                        &peer.descriptors,
+                        &model.id,
+                        |p| self.eligible(p),
+                    ),
+                })
+                .collect();
+        }
+        Vec::new()
+    }
+
+    pub async fn send(&mut self, replica: Replica) -> Result<RecvStream> {
+        self.body["model"] = Value::String(replica.target);
+        send_request(
+            &replica.connection,
+            self.path,
+            serde_json::to_string(&self.body)?,
+        )
+        .await
+    }
+}
+
+/// Only explicit pre-execution rejections are safe to replay. Older tunnel
+/// frontends use a generic code for admission refusals, so match their reason too.
+pub(super) fn refused(status: u16, body: &str) -> bool {
+    if status != 503 {
+        return false;
+    }
+    let Ok(response) = serde_json::from_str::<Value>(body) else {
+        return false;
+    };
+    let error = &response["error"];
+    match error["code"].as_str() {
+        Some("model_not_ready" | "model_unavailable") => true,
+        Some("service_unavailable") => error["message"].as_str().is_some_and(|message| {
+            message.starts_with("inference paused: ")
+                || (message.starts_with("model '")
+                    && message.ends_with("' is unavailable on this execution host"))
+                || matches!(
+                    message,
+                    "no local execution provider is ready"
+                        | "shared ingress capacity exhausted; retry later"
+                )
+        }),
+        _ => false,
+    }
+}

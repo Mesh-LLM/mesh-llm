@@ -79,7 +79,7 @@ async fn request_body(
     send
 }
 
-struct Events(mpsc::UnboundedSender<OpenAiStreamEvent>);
+pub(super) struct Events(pub(super) mpsc::UnboundedSender<OpenAiStreamEvent>);
 
 impl OpenAiStreamListener for Events {
     fn on_event(&self, event: OpenAiStreamEvent) {

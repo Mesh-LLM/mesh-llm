@@ -1,5 +1,6 @@
 use super::{
-    Directory, MAX_CONCURRENT_PROBES, REFRESH_AFTER,
+    ClientSession, DISCOVERY_TIMEOUT, Directory, MAX_CONCURRENT_PROBES, REFRESH_AFTER,
+    dispatch::{Replica, Request},
     gossip::{Observation, PeerLink, observe},
 };
 use anyhow::{Result, anyhow, ensure};
@@ -14,13 +15,75 @@ const RETRY_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Discovery {
-    peers: BTreeMap<EndpointId, Observation>,
+    peers: BTreeMap<EndpointId, Arc<Observation>>,
     hints: BTreeMap<EndpointId, EndpointAddr>,
     failure: Option<anyhow::Error>,
     has_provider: bool,
 }
 
+impl ClientSession {
+    pub(super) async fn replicas(&self, request: &Request<'_>) -> Result<Vec<Replica>> {
+        ensure!(!self.endpoint.is_closed(), "node is not running");
+        let directory = self.directory.lock().await;
+        let replicas = request.replicas(self.endpoint.id(), &directory);
+        if directory.fresh() {
+            return Ok(replicas);
+        }
+        if !replicas.is_empty() {
+            if let Ok(writer) = self.writer.clone().try_lock_owned() {
+                let endpoint = self.endpoint.clone();
+                let shared = self.directory.clone();
+                let snapshot = directory.clone();
+                tokio::spawn(async move {
+                    let _writer = writer;
+                    // A failed optional probe must leave the last usable routes intact.
+                    if let Err(error) = snapshot.publish(&endpoint, &shared).await {
+                        tracing::debug!(%error, "background mesh discovery failed");
+                    }
+                });
+            }
+            return Ok(replicas);
+        }
+        drop(directory);
+        self.refresh().await?;
+        let directory = self.directory.lock().await;
+        Ok(request.replicas(self.endpoint.id(), &directory))
+    }
+
+    // Serialize writers (including joins), never readers, across network I/O.
+    pub(super) async fn refresh(&self) -> Result<()> {
+        ensure!(!self.endpoint.is_closed(), "node is not running");
+        let _writer = self.writer.lock().await;
+        let directory = self.directory.lock().await;
+        if directory.fresh() {
+            return Ok(());
+        }
+        let snapshot = directory.clone();
+        drop(directory);
+        snapshot.publish(&self.endpoint, &self.directory).await
+    }
+}
+
 impl Directory {
+    async fn publish(
+        mut self,
+        endpoint: &Endpoint,
+        shared: &tokio::sync::Mutex<Self>,
+    ) -> Result<()> {
+        self.refresh(endpoint, DISCOVERY_TIMEOUT).await?;
+        *shared.lock().await = self;
+        Ok(())
+    }
+
+    fn fresh(&self) -> bool {
+        self.refreshed
+            .is_some_and(|last| last.elapsed() < REFRESH_AFTER)
+            && self
+                .peers
+                .values()
+                .all(|peer| peer.link.connection.close_reason().is_none())
+    }
+
     pub(super) fn new(invite_relays: iroh::RelayMap) -> Self {
         Self {
             seeds: BTreeMap::new(),
@@ -39,16 +102,6 @@ impl Directory {
 
     pub(super) async fn refresh(&mut self, endpoint: &Endpoint, budget: Duration) -> Result<()> {
         ensure!(!endpoint.is_closed(), "node is not running");
-        if self
-            .refreshed
-            .is_some_and(|last| last.elapsed() < REFRESH_AFTER)
-            && self
-                .peers
-                .values()
-                .all(|peer| peer.link.connection.close_reason().is_none())
-        {
-            return Ok(());
-        }
         let start = Instant::now();
         let deadline = start + budget;
         self.retry_after.retain(|_, until| *until > start);
@@ -119,7 +172,7 @@ impl Directory {
                     self.retry_after.remove(&id);
                     found.has_provider =
                         found.has_provider || super::catalog::has_available_model(&peer);
-                    found.peers.insert(id, peer);
+                    found.peers.insert(id, Arc::new(peer));
                     if self.scope.mesh_id.is_some() {
                         self.collect_hints(found, hints);
                     }

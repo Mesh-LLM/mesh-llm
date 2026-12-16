@@ -28,6 +28,15 @@ pub(super) fn prepare_openai_request(
     body_json: &str,
     stream: bool,
 ) -> Result<String, String> {
+    let body = prepare_openai_body(path, body_json, stream)?;
+    serde_json::to_string(&body).map_err(|error| format!("serialize JSON request body: {error}"))
+}
+
+pub(super) fn prepare_openai_body(
+    path: &str,
+    body_json: &str,
+    stream: bool,
+) -> Result<serde_json::Value, String> {
     validate_openai_path(path)?;
     let mut body = serde_json::from_str::<serde_json::Value>(body_json)
         .map_err(|error| format!("invalid JSON request body: {error}"))?;
@@ -35,7 +44,7 @@ pub(super) fn prepare_openai_request(
         .as_object_mut()
         .ok_or_else(|| "OpenAI request body must be a JSON object".to_string())?;
     object.insert("stream".to_string(), serde_json::Value::Bool(stream));
-    serde_json::to_string(&body).map_err(|error| format!("serialize JSON request body: {error}"))
+    Ok(body)
 }
 
 pub(super) fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, String> {
