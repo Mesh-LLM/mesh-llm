@@ -13,9 +13,10 @@ use super::{
     SplitCoordinatorReplaceEvent, SplitCoordinatorReturnEvent, SplitCoordinatorWithdrawEvent,
     SplitGenerationLoadSpec, SplitParticipant, SplitParticipantExclusion,
     SplitTopologyResourceInputs, collect_split_participants, load_split_runtime_generation,
-    model_fits_runtime_capacity, now_unix_nanos, plan_runtime_slice_topology_with_resources,
-    split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    model_fits_runtime_capacity, now_unix_nanos,
+    plan_runtime_slice_topology_with_resources_and_stage0, split_coordinator_lease_until_unix_ms,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use crate::inference::{election, skippy};
 use crate::mesh;
@@ -325,7 +326,7 @@ impl SplitTopologyCoordinator {
         let candidate = if self.topology_locked {
             None
         } else if pending_eligibility_nodes.is_empty() {
-            self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes)
+            self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes, None)
         } else {
             tracing::debug!(
                 model_ref = self.model_ref,
@@ -386,6 +387,7 @@ impl SplitTopologyCoordinator {
         reason: &'static str,
         snapshot: &SplitParticipantSnapshot,
         unavailable_stage_nodes: &[iroh::EndpointId],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Option<PlannedReplanCandidate> {
         let planned_participants =
             split_recovery_candidate_participants(&snapshot.participants, unavailable_stage_nodes);
@@ -398,7 +400,12 @@ impl SplitTopologyCoordinator {
             );
             return None;
         }
-        self.try_build_local_replan_candidate(reason, &planned_participants, &snapshot.excluded)
+        self.try_build_local_replan_candidate(
+            reason,
+            &planned_participants,
+            &snapshot.excluded,
+            required_stage0,
+        )
     }
 
     fn try_build_local_replan_candidate(
@@ -406,8 +413,9 @@ impl SplitTopologyCoordinator {
         reason: &'static str,
         planned_participants: &[SplitParticipant],
         excluded: &[SplitParticipantExclusion],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Option<PlannedReplanCandidate> {
-        match self.plan_replan_candidate(planned_participants) {
+        match self.plan_replan_candidate(planned_participants, required_stage0) {
             Ok(candidate)
                 if split_candidate_stage0_is_local(self.node.id(), &candidate.generation) =>
             {
@@ -752,7 +760,11 @@ impl SplitTopologyCoordinator {
             self.local_source_required,
         )
         .await;
-        let Some(candidate) = self.replan_candidate(reason, &snapshot, &[]) else {
+        // A relaunch plans with this node as stage 0, as the first split
+        // start does; planning the return the same way keeps a plan that
+        // would put stage 0 elsewhere from blocking the return for good.
+        let Some(candidate) = self.replan_candidate(reason, &snapshot, &[], Some(self.node.id()))
+        else {
             return true;
         };
         let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
@@ -881,6 +893,7 @@ impl SplitTopologyCoordinator {
     fn plan_replan_candidate(
         &self,
         planned_participants: &[SplitParticipant],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Result<PlannedReplanCandidate> {
         let generation = self.active.generation.saturating_add(1);
         let run_id = format!("mesh-split-{}-g{}", now_unix_nanos(), generation);
@@ -890,13 +903,14 @@ impl SplitTopologyCoordinator {
             parallel_override: Some(self.slots),
             ..self.topology_resources.clone()
         };
-        let planned = plan_runtime_slice_topology_with_resources(
+        let planned = plan_runtime_slice_topology_with_resources_and_stage0(
             &topology_id,
             &self.model_ref,
             &self.package,
             planned_participants,
             &[],
             resources,
+            required_stage0,
         )?;
         let stages = planned.stages.clone();
         let participants = split_participants_for_stages(planned_participants, &stages);

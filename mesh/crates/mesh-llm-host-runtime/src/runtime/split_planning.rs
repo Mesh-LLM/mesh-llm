@@ -323,6 +323,7 @@ pub(super) fn split_participants_for_stages(
         .collect()
 }
 
+#[cfg(test)]
 pub(super) fn plan_runtime_slice_topology_with_resources(
     topology_id: &str,
     model_ref: &str,
