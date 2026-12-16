@@ -218,6 +218,17 @@ impl ExchangeOutputDigests {
         Self::from_response_value_with_source(value, None)
     }
 
+    /// Mark the bundle when the body the client actually received (a
+    /// Responses or Anthropic reshape of the served chat completion) is an
+    /// error envelope, while the digests stay those of the served body. The
+    /// host can fail an exchange the backend answered with a plausible 200.
+    #[must_use]
+    pub(crate) fn with_client_visible_error(mut self, client_body: &[u8]) -> Self {
+        self.error_body |= serde_json::from_slice::<serde_json::Value>(client_body)
+            .is_ok_and(|value| value.get("error").is_some_and(|error| !error.is_null()));
+        self
+    }
+
     fn from_response_value_with_source(
         value: &serde_json::Value,
         source_json: Option<&[u8]>,

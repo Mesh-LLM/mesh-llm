@@ -308,7 +308,11 @@ response (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
 any other plugin-served model), the optional `served_by_plugin` names the
 plugin whose inference endpoint served it, so an evidence plugin can skip its
 own by name and seal every other plugin-served model. An exchange the host
-classed as failed never carries it. It is additive: older plugins ignore the key, and a host that
+classed as failed never carries it. It is attribution, not proof of inference: it
+names the endpoint the host routed the exchange to and saw end in a 2xx it did
+not class as failed, and a host does not inspect every body (see above), so a
+consumer that must assert successful inference needs its own completion
+evidence, such as the response digests. It is additive: older plugins ignore the key, and a host that
 predates it omits it, so its absence says nothing about who served. The terminal carries no `serving_provenance` on
 this path (the model is the provider's statement, not checked by the host), and
 `usage` is attached only when the backend reported it, never as zeros.

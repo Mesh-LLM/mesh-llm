@@ -191,9 +191,13 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     // matches it and every translated exchange reads as a disagreement.
     let served_chat_body =
         normalize_chat_completion_json_body(body).unwrap_or_else(|| body.to_vec());
+    // The digests stay those of the served body, but the exchange is failed
+    // when the reshape the client receives is an error (a failed Responses
+    // object, an Anthropic error) even though the backend's 200 looked fine.
     let output_digests = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_body(
         &served_chat_body,
-    );
+    )
+    .with_client_visible_error(&translated_body);
     let mut header = format!(
         "HTTP/1.1 {status_code} {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         translated_body.len()
@@ -668,6 +672,83 @@ mod tests {
         };
         assert_eq!(status_code, 200);
         assert!(output_digests.error_body);
+    }
+
+    /// A plausible 200 chat completion can still become a failed Responses
+    /// object (here the turn's `max_tool_calls` is exceeded). The client gets
+    /// that object under 200, the digests stay those of the served body, and
+    /// the delivered result is marked so the terminal event is not a success.
+    #[tokio::test]
+    async fn relay_translated_responses_json_marks_a_failed_translation() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let mut request = serde_json::json!({
+            "model":"qwen", "input":"one call only", "max_tool_calls":1,
+            "tools":[{"type":"function","name":"same"}]
+        });
+        let turn = skippy_inference_api::responses::ResponsesTurn::prepare(
+            &mut request,
+            skippy_inference_api::responses::ResponseContinuation::disabled(),
+        )
+        .unwrap();
+        let body = br#"{"choices":[{"message":{"role":"assistant","content":null,"tool_calls":[{"id":"call_a","type":"function","function":{"name":"same","arguments":"{}"}},{"id":"call_b","type":"function","function":{"name":"same","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}"#;
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let header_end = header.len();
+        let server_task = tokio::spawn(async move {
+            let (client_socket, _) = listener.accept().await.unwrap();
+            let mut client_socket: ClientStream = client_socket.into();
+            let probe = ResponseProbe {
+                buffered: header.into_bytes(),
+                header_end,
+                status_code: 200,
+                retryable_context_overflow: false,
+            };
+            relay_translated_responses_json(
+                &mut client_socket,
+                &mut upstream_reader,
+                probe,
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+                Some(&turn),
+            )
+            .await
+            .expect("relay")
+        });
+        upstream_writer.write_all(body).await.unwrap();
+        drop(upstream_writer);
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await.unwrap();
+        let route_result = server_task.await.expect("server task");
+
+        assert!(output.starts_with(b"HTTP/1.1 200"));
+        let body_start = output
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|index| index + 4)
+            .unwrap();
+        let sent: serde_json::Value = serde_json::from_slice(&output[body_start..]).unwrap();
+        assert_eq!(sent["status"], "failed");
+        let RouteAttemptResult::Delivered { output_digests, .. } = route_result else {
+            panic!("expected Delivered, got {route_result:?}");
+        };
+        assert!(output_digests.error_body);
+        assert_eq!(
+            output_digests.response.map(hex::encode),
+            crate::plugin::openai_exchange::request_body_digest(
+                &serde_json::from_slice::<serde_json::Value>(body).unwrap(),
+                Some(body),
+            ),
+            "the digest stays that of the served chat completion"
+        );
     }
 
     #[tokio::test]
