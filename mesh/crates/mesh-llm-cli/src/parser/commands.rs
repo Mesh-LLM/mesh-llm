@@ -20,6 +20,8 @@ pub enum BinaryFlavor {
     Rocm,
     Vulkan,
     Metal,
+    /// Tenstorrent (Wormhole/Blackhole) through tt-metal.
+    Metalium,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]

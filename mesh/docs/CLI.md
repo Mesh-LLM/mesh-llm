@@ -212,7 +212,7 @@ Switches:
 - `--region <REGION>`: region hint for discovery.
 - `--name <NAME>`: display name for this node.
 - `--max-vram <MAX_VRAM>`: cap VRAM used for planning and fit decisions. With `gpu.host_ram_offload = true` on a GPU host, the RAM-backed budget is added on top of the capped VRAM; on a CPU-only or unified-memory host the cap bounds the whole budget.
-- `--llama-flavor <LLAMA_FLAVOR>`: force backend binary flavor (`cpu|cuda|rocm|vulkan|metal`).
+- `--llama-flavor <LLAMA_FLAVOR>`: force backend binary flavor (`cpu|cuda|rocm|vulkan|metal|metalium`; `metalium` is Tenstorrent, see [TENSTORRENT.md](TENSTORRENT.md)).
 - `--config <CONFIG>`: explicit config file path. The file applies on future
   starts or owner-control reloads, not to already running sessions.
 - `--owner-key <OWNER_KEY>`: keystore used to attest this runtime node.

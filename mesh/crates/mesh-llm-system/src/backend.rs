@@ -13,15 +13,18 @@ pub enum BinaryFlavor {
     Rocm,
     Vulkan,
     Metal,
+    /// Tenstorrent through tt-metal. Built locally as a native runtime; there is no release bundle.
+    Metalium,
 }
 
 impl BinaryFlavor {
-    pub const ALL: [BinaryFlavor; 5] = [
+    pub const ALL: [BinaryFlavor; 6] = [
         BinaryFlavor::Cpu,
         BinaryFlavor::Cuda,
         BinaryFlavor::Rocm,
         BinaryFlavor::Vulkan,
         BinaryFlavor::Metal,
+        BinaryFlavor::Metalium,
     ];
 
     pub fn suffix(self) -> &'static str {
@@ -31,6 +34,7 @@ impl BinaryFlavor {
             BinaryFlavor::Rocm => "rocm",
             BinaryFlavor::Vulkan => "vulkan",
             BinaryFlavor::Metal => "metal",
+            BinaryFlavor::Metalium => "metalium",
         }
     }
 }
@@ -83,6 +87,7 @@ pub fn backend_device_for_flavor(index: usize, binary_flavor: BinaryFlavor) -> O
         BinaryFlavor::Rocm => Some(format!("ROCm{index}")),
         BinaryFlavor::Vulkan => Some(format!("Vulkan{index}")),
         BinaryFlavor::Metal => Some(format!("MTL{index}")),
+        BinaryFlavor::Metalium => Some(format!("METALIUM{index}")),
     }
 }
 

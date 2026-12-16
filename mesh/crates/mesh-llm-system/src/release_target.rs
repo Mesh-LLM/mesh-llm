@@ -207,6 +207,8 @@ impl ReleaseTarget {
             BinaryFlavor::Cuda => "-cuda",
             BinaryFlavor::Rocm => "-rocm",
             BinaryFlavor::Vulkan => "-vulkan",
+            // support_status() never reports Metalium as Supported, so no asset is named for it.
+            BinaryFlavor::Metalium => return None,
         };
 
         match release_tag {

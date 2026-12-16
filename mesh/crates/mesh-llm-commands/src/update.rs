@@ -166,6 +166,7 @@ fn binary_flavor_to_backend(flavor: Option<BinaryFlavor>) -> Option<backend::Bin
         BinaryFlavor::Rocm => backend::BinaryFlavor::Rocm,
         BinaryFlavor::Vulkan => backend::BinaryFlavor::Vulkan,
         BinaryFlavor::Metal => backend::BinaryFlavor::Metal,
+        BinaryFlavor::Metalium => backend::BinaryFlavor::Metalium,
     })
 }
 

@@ -70,6 +70,8 @@ fn flavor_supported_for_update(
         backend::BinaryFlavor::Vulkan => probe.vulkan,
         backend::BinaryFlavor::Metal => probe.metal,
         backend::BinaryFlavor::Cpu => true,
+        // No release bundle is published for Tenstorrent; it is installed as a locally built runtime.
+        backend::BinaryFlavor::Metalium => false,
     }
 }
 

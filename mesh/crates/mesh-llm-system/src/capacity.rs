@@ -46,6 +46,15 @@ fn unified_memory_only(hw: &HardwareSurvey) -> bool {
     hw.is_soc && (hw.gpus.is_empty() || hw.gpus.iter().all(|gpu| gpu.unified_memory))
 }
 
+/// Whether the host holds accelerator memory independent of its system RAM:
+/// only then can a model split between the two count each byte once. A
+/// unified-memory host serves both shares from the same physical memory, and
+/// a host without enumerated accelerator memory has no device share to split
+/// onto, so a per-share split there would count its RAM twice.
+pub fn has_independent_accelerator_memory(hw: &HardwareSurvey) -> bool {
+    !unified_memory_only(hw) && mesh_capacity_bytes(hw) > 0
+}
+
 pub fn capped_capacity_bytes(capacity_bytes: u64, max_vram_gb: Option<f64>) -> u64 {
     max_vram_gb
         .map(|cap| capacity_bytes.min((cap * 1e9) as u64))
@@ -263,6 +272,37 @@ mod tests {
             unified_memory,
             ..GpuFacts::default()
         }
+    }
+
+    #[test]
+    fn only_independent_accelerator_memory_admits_a_split() {
+        // A CPU-only host: no enumerated accelerator memory, RAM is the only
+        // memory it serves from, so a device share has nowhere to live.
+        let cpu_only = HardwareSurvey {
+            vram_bytes: 32_000_000_000,
+            system_ram_bytes: Some(32_000_000_000),
+            ram_offload_bytes: 32_000_000_000,
+            ..HardwareSurvey::default()
+        };
+        assert!(!has_independent_accelerator_memory(&cpu_only));
+
+        // A unified-memory SoC: the device share is the system memory.
+        let soc = HardwareSurvey {
+            vram_bytes: 16_000_000_000,
+            is_soc: true,
+            gpus: vec![gpu(16_000_000_000, None, true)],
+            ..HardwareSurvey::default()
+        };
+        assert!(!has_independent_accelerator_memory(&soc));
+
+        // A discrete card holds device memory of its own.
+        let discrete = HardwareSurvey {
+            vram_bytes: 12_000_000_000,
+            gpu_vram: vec![12_000_000_000],
+            gpus: vec![gpu(12_000_000_000, None, false)],
+            ..HardwareSurvey::default()
+        };
+        assert!(has_independent_accelerator_memory(&discrete));
     }
 
     #[test]
