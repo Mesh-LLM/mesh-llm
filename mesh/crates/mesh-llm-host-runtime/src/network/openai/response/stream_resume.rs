@@ -4,11 +4,15 @@
 //! A resumed answer is stitched from two hosts and is not bit-identical to what
 //! the lost host would have produced (#1233), so an operator opts into it.
 //!
-//! A resume is one more attempt of the same request: at most one per request,
-//! through the remaining targets in their usual order (the lost host is not
-//! retried), and the continuation's output cap is what the caller's cap leaves
-//! after what was already streamed. It is counted as `resumed` in the routing
-//! metrics, on its own and as a successful request.
+//! A request resumes at most once in all: one held caller stream, one
+//! continuation. That continuation goes to the remaining targets in their
+//! usual order (the lost host is not retried) until one commits: a target that
+//! is busy or failing passes it on, but a target that answers without
+//! confirming it continued (see [`PREFILL_HEADER`]) ends the resume, since the
+//! next one would be asked for the same thing. The continuation's output cap
+//! is what the caller's cap leaves after what was already streamed. A resumed
+//! request is counted as `resumed` in the routing metrics, on its own and as a
+//! successful request.
 //!
 //! A request that sets `max_tokens` or `max_completion_tokens` resumes only
 //! when the stream carried an exact count of what the caller received: a
@@ -286,20 +290,22 @@ pub(in crate::network::openai) fn prior_completion_tokens() -> u64 {
     with(|state| state.prior_completion_tokens).unwrap_or(0)
 }
 
-/// `usage` as the caller saw the whole answer: a continuation's raw count
-/// plus the completion tokens delivered before it. Records of the exchange
-/// (its completion event, its terminal outcome) use this; records of one
-/// attempt keep the raw count. Unchanged outside a continuation.
+/// `usage` as the caller saw the whole answer. The continuation read the
+/// delivered text as prefill, so its prompt counts those tokens and its
+/// completion does not: they move from the prompt to the completion, and the
+/// total stays the continuation's own. Records of the exchange (its
+/// completion event, its terminal outcome) use this; records of one attempt
+/// keep the raw count. Unchanged outside a continuation.
 pub(in crate::network::openai) fn stitched_usage(
     usage: mesh_llm_events::logging::events::TokenUsage,
 ) -> mesh_llm_events::logging::events::TokenUsage {
     let prior = prior_completion_tokens();
     mesh_llm_events::logging::events::TokenUsage {
+        prompt_tokens: usage
+            .prompt_tokens
+            .map(|tokens| tokens.saturating_sub(prior)),
         completion_tokens: usage
             .completion_tokens
-            .map(|tokens| tokens.saturating_add(prior)),
-        total_tokens: usage
-            .total_tokens
             .map(|tokens| tokens.saturating_add(prior)),
         ..usage
     }
@@ -350,7 +356,8 @@ pub(in crate::network::openai) fn finish_continuation() {
 
 /// Rewrite one client-facing chunk of the continuing stream into the
 /// caller's: drop the opening role frame, keep the first stream's identity,
-/// and count the first attempt's output in `usage`. `None` drops the frame.
+/// and count the first attempt's output in `usage` as completion rather than
+/// prompt (see [`stitched_usage`]). `None` drops the frame.
 pub(in crate::network::openai) fn rewrite_continuation_chunk(
     data: &str,
     continuation: &StreamContinuation,
@@ -389,10 +396,17 @@ pub(in crate::network::openai) fn rewrite_continuation_chunk(
         }
         if let Some(usage) = object.get_mut("usage").and_then(Value::as_object_mut) {
             let prior = continuation.prior_completion_tokens;
-            for key in ["completion_tokens", "total_tokens"] {
-                if let Some(count) = usage.get(key).and_then(Value::as_u64) {
-                    usage.insert(key.to_string(), Value::from(count + prior));
-                }
+            if let Some(count) = usage.get("prompt_tokens").and_then(Value::as_u64) {
+                usage.insert(
+                    "prompt_tokens".to_string(),
+                    Value::from(count.saturating_sub(prior)),
+                );
+            }
+            if let Some(count) = usage.get("completion_tokens").and_then(Value::as_u64) {
+                usage.insert(
+                    "completion_tokens".to_string(),
+                    Value::from(count.saturating_add(prior)),
+                );
             }
         }
     }
@@ -503,15 +517,32 @@ mod tests {
         assert_eq!(idle_limit_from(Some("soon")), Some(Duration::from_secs(10)));
     }
 
-    #[test]
-    fn usage_counts_both_attempts() {
+    /// The continuation's prompt already holds the 12 delivered tokens as
+    /// prefill: they count once, as completion, in the frame and the records.
+    #[tokio::test]
+    async fn usage_counts_the_delivered_text_once() {
         let usage = json!({"id":"x","choices":[],"usage":{"prompt_tokens":70,"completion_tokens":30,"total_tokens":100}});
         let rewritten: Value = serde_json::from_str(
             &rewrite_continuation_chunk(&usage.to_string(), &continuation()).unwrap(),
         )
         .unwrap();
+        assert_eq!(rewritten["usage"]["prompt_tokens"], 58);
         assert_eq!(rewritten["usage"]["completion_tokens"], 42);
-        assert_eq!(rewritten["usage"]["total_tokens"], 112);
+        assert_eq!(rewritten["usage"]["total_tokens"], 100);
+
+        with_stream_resume(async {
+            begin_continuation(continuation());
+            let stitched = stitched_usage(mesh_llm_events::logging::events::TokenUsage {
+                prompt_tokens: Some(70),
+                completion_tokens: Some(30),
+                total_tokens: Some(100),
+                ..Default::default()
+            });
+            assert_eq!(stitched.prompt_tokens, Some(58));
+            assert_eq!(stitched.completion_tokens, Some(42));
+            assert_eq!(stitched.total_tokens, Some(100));
+        })
+        .await;
     }
 
     #[test]

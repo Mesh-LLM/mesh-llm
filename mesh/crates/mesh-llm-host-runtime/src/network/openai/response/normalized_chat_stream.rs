@@ -83,12 +83,7 @@ fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
         .ok()
         .flatten()
         .is_some_and(|parsed| response_is_event_stream(&parsed));
-    let continued = super::super::probe::peer_response_header_value(
-        &probe.buffered,
-        probe.header_end,
-        stream_resume::PREFILL_HEADER,
-    )
-    .is_some_and(|value| {
+    let continued = prefill_confirmation(probe).is_some_and(|value| {
         value
             .trim()
             .eq_ignore_ascii_case(stream_resume::PREFILL_CONTINUED)
@@ -103,6 +98,32 @@ fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
         stream_resume::finish_continuation();
     }
     relayable
+}
+
+/// The backend's answer about the request's `prefill_assistant`
+/// ([`stream_resume::PREFILL_HEADER`]), as it sent it.
+fn prefill_confirmation(probe: &ResponseProbe) -> Option<String> {
+    super::super::probe::peer_response_header_value(
+        &probe.buffered,
+        probe.header_end,
+        stream_resume::PREFILL_HEADER,
+    )
+}
+
+/// What a continuation attempt the target did not confirm returns. A 5xx is
+/// the target failing, so the next target may still continue the stream.
+/// Anything else is an answer that is not a continuation: the target is
+/// healthy, and the next one would be asked for the same thing, so the
+/// resume stops here and the caller's stream ends incomplete.
+fn unconfirmed_continuation_result(status_code: u16) -> RouteAttemptResult {
+    if (500..600).contains(&status_code) {
+        RouteAttemptResult::RetryableUnavailable
+    } else {
+        RouteAttemptResult::CommittedStreamFailure {
+            status_code: 200,
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+        }
+    }
 }
 
 /// How much output the caller received, in completion tokens as far as the
@@ -305,9 +326,14 @@ async fn open_client_stream(
 /// events, and pick the response artifact capture: a continuation writes into
 /// the caller's already open stream, so it inherits the capture stashed when
 /// that stream was held for resume; a fresh attempt keeps the one it opened.
+///
+/// The header is rebuilt, so the backend's prefill confirmation is copied
+/// over: a host serving a peer's request relays through here, and the peer
+/// only resumes a stream on a target whose answer carries it.
 async fn open_relayed_stream(
     tcp_stream: &mut ClientStream,
     parsed: &crate::network::openai::response::probe::ParsedResponseHeaders,
+    prefill_confirmation: Option<&str>,
     served_by: Option<&str>,
     request_id: RequestId,
     continuing: bool,
@@ -322,6 +348,7 @@ async fn open_relayed_stream(
         parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
+    append_prefill_confirmation_header(&mut header, prefill_confirmation);
     append_mesh_served_by_header(&mut header, served_by);
     append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
@@ -331,6 +358,24 @@ async fn open_relayed_stream(
     } else {
         capture
     })
+}
+
+/// Echo the backend's prefill confirmation on a rebuilt response header. The
+/// value comes from a parsed header line, so it holds no line break; anything
+/// else unprintable is dropped rather than forwarded.
+fn append_prefill_confirmation_header(header: &mut String, value: Option<&str>) {
+    let Some(value) = value.map(str::trim).filter(|value| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    }) else {
+        return;
+    };
+    header.push_str(stream_resume::PREFILL_HEADER);
+    header.push_str(": ");
+    header.push_str(value);
+    header.push_str("\r\n");
 }
 
 /// The assembly a streaming attempt starts from: a continuation's digest must
@@ -367,7 +412,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     // neither relay an error response nor a non-stream body into it.
     let continuation = stream_resume::continuation();
     if continuation.is_some() && !begin_continuation_relay(&probe) {
-        return Ok(RouteAttemptResult::RetryableUnavailable);
+        return Ok(unconfirmed_continuation_result(probe.status_code));
     }
 
     if !(200..300).contains(&probe.status_code) {
@@ -405,9 +450,11 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut observed_usage = None;
     let mut pending_usage = None;
     let mut observed_cache_cost = None;
+    let prefill_confirmation = prefill_confirmation(&probe);
     let mut response_capture = open_relayed_stream(
         tcp_stream,
         &parsed,
+        prefill_confirmation.as_deref(),
         served_by,
         request_id,
         continuation.is_some(),
@@ -1041,10 +1088,76 @@ mod tests {
         )));
     }
 
+    /// A target that answers without confirming ends the resume without a
+    /// mark against its health; only a failing target (5xx) passes the
+    /// continuation on to the next one.
+    #[test]
+    fn an_unconfirmed_continuation_is_not_an_unavailable_target() {
+        for status_code in [200, 400, 404] {
+            let result = unconfirmed_continuation_result(status_code);
+            assert_eq!(
+                result,
+                RouteAttemptResult::CommittedStreamFailure {
+                    status_code: 200,
+                    cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+                },
+                "{status_code}"
+            );
+            assert_eq!(
+                crate::network::openai::response::target_health_outcome_for_attempt(&result),
+                crate::network::target_health::TargetHealthOutcome::Rejected
+            );
+        }
+        assert_eq!(
+            unconfirmed_continuation_result(500),
+            RouteAttemptResult::RetryableUnavailable
+        );
+    }
+
+    /// A host serving a peer's request relays its backend's stream through
+    /// a rebuilt header; the backend's prefill confirmation must be on it,
+    /// or the peer can never resume on that host.
+    #[tokio::test]
+    async fn the_relayed_header_keeps_the_prefill_confirmation() {
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut client = ClientStream::from(socket);
+        let mut reader = std::io::Cursor::new(
+            format!("data: {}\n\ndata: [DONE]\n\n", chunk("more")).into_bytes(),
+        );
+        let result = relay_normalized_chat_completion_stream(
+            &mut client,
+            &mut reader,
+            probe_of(header),
+            ResponseRetryPolicy::next_target_available(false),
+            None,
+            OpenAiRouteObserver::default(),
+            RequestId::new(),
+        )
+        .await;
+        assert!(matches!(result, Ok(RouteAttemptResult::Delivered { .. })));
+        drop(client);
+        let mut bytes = Vec::new();
+        let _ = caller.read_to_end(&mut bytes).await;
+        let wire = String::from_utf8_lossy(&bytes).into_owned();
+        let head = wire.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
+        assert!(head.contains("\r\nx-skippy-prefill: continued"), "{wire}");
+
+        let mut rebuilt = String::new();
+        append_prefill_confirmation_header(&mut rebuilt, Some("bad\u{7}value"));
+        append_prefill_confirmation_header(&mut rebuilt, None);
+        assert!(rebuilt.is_empty());
+    }
+
     #[tokio::test]
     async fn a_continuation_reports_stitched_usage_to_the_parent_event() {
         // The caller's terminal usage frame stitches the prior delivery onto
-        // the continuation's raw count (5 + 3 = 8). The parent completion
+        // the continuation's raw count (5 + 3 = 8), and takes it out of the
+        // continuation's prompt, which read it as prefill (7 - 5 = 2). The
+        // parent completion
         // event must report the same stitched numbers, while the per-attempt
         // Delivered result keeps the continuation's raw count for route
         // accounting.
@@ -1065,7 +1178,7 @@ mod tests {
         let body = format!(
             "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
             chunk("more"),
-            json!({"choices":[],"usage":{"prompt_tokens":2,"completion_tokens":3,"total_tokens":5}})
+            json!({"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}})
         );
         let continuation = stream_resume::StreamContinuation {
             id: Some(json!("chatcmpl-first")),
@@ -1105,7 +1218,7 @@ mod tests {
         };
         let usage = usage.expect("the continuation's usage frame is observed");
         assert_eq!(usage.completion_tokens, Some(3));
-        assert_eq!(usage.total_tokens, Some(5));
+        assert_eq!(usage.total_tokens, Some(10));
         let mut bytes = Vec::new();
         let _ = caller.read_to_end(&mut bytes).await;
         let wire = String::from_utf8_lossy(&bytes).into_owned();

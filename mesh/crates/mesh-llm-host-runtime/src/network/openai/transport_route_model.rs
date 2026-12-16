@@ -585,6 +585,10 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 continue;
             }
             RouteModelDisposition::Return(result) => {
+                // A held stream that no continuation committed to (the
+                // target would not confirm it continued) ends incomplete,
+                // as when no target is left.
+                close_uncontinued_stream(&mut tcp_stream, route_observer).await;
                 record_served_by_node_id(served_by_node_id, &result, &target);
                 return finalize_route_model_result(
                     &node,
@@ -669,14 +673,26 @@ async fn end_rejected_route(
     route_observer: OpenAiRouteObserver<'_>,
     outcome: RouteDispatchOutcome,
 ) -> RouteDispatchOutcome {
-    if stream_resume::continuation().is_some() {
-        // The held stream ends without completing: record that on the parent
-        // lifecycle, whose stream_error the hand-off deliberately skipped.
-        route_observer.stream_error("upstream_stream_incomplete");
-        close_held_stream(tcp_stream).await;
+    if close_uncontinued_stream(tcp_stream, route_observer).await {
         record_route_model_unavailable(node, model, state.attempts);
     }
     outcome
+}
+
+/// End the caller's stream if it is still held for a continuation that no
+/// target committed to; `true` when there was one.
+async fn close_uncontinued_stream(
+    tcp_stream: &mut ClientStream,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> bool {
+    if stream_resume::continuation().is_none() {
+        return false;
+    }
+    // The held stream ends without completing: record that on the parent
+    // lifecycle, whose stream_error the hand-off deliberately skipped.
+    route_observer.stream_error("upstream_stream_incomplete");
+    close_held_stream(tcp_stream).await;
+    true
 }
 
 struct ReservedModelRoute {
@@ -945,7 +961,10 @@ fn handle_delivered_route_model_attempt(
     output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
 ) -> RouteModelDisposition {
     update_local_cache_evidence(&context, status_code, usage.as_ref(), cache_cost);
+    // A continuation's prompt is the original one plus the delivered text as
+    // prefill, so its prompt tokens do not match the original body's bytes.
     if (200..300).contains(&status_code)
+        && !stream_resume::resumed()
         && let Some((bytes, tokens)) = context
             .state
             .prompt_bytes

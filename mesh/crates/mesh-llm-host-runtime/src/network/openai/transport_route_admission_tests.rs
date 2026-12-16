@@ -284,95 +284,112 @@ async fn read_request(stream: &mut tokio::net::TcpStream) -> (Vec<u8>, usize) {
     }
 }
 
-/// A capped stream that breaks after an exact count of 4 resumes on the
-/// other target with a cap of 36. The second admission hook must see the
-/// request that target actually receives (the delivered text as
-/// `prefill_assistant`, the cap left, the same wire digest), and the
-/// exchange's outcome must report the whole answer's usage (4 + 3).
-#[tokio::test]
-async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
-    use crate::network::openai::response::stream_resume::ENABLED_FOR_TEST;
-    use crate::plugin::selected_attempt_test_support::attempt_policy_probe;
-    use sha2::{Digest, Sha256};
-    use std::sync::{Arc, Mutex};
+const SSE_HEAD: &str =
+    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
 
-    const HEAD: &str =
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
-    let chunk = |id: &str, delta: serde_json::Value, finish: Option<&str>| {
-        serde_json::json!({"id":id,"object":"chat.completion.chunk","created":1,"model":MODEL,
-            "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
-    };
-    // Broken after an exact count: the usage watermark covers every
-    // delivered content frame, then the connection closes before [DONE].
-    let broken = format!(
-        "{HEAD}data: {}\n\ndata: {}\n\n",
-        chunk("c1", serde_json::json!({"content":"one two "}), None),
+fn sse_chunk(id: &str, delta: serde_json::Value, finish: Option<&str>) -> serde_json::Value {
+    serde_json::json!({"id":id,"object":"chat.completion.chunk","created":1,"model":MODEL,
+        "choices":[{"index":0,"delta":delta,"finish_reason":finish}]})
+}
+
+/// A stream broken after an exact count: the usage watermark covers every
+/// delivered content frame (4 tokens), then the connection closes before
+/// `[DONE]`.
+fn broken_stream() -> String {
+    format!(
+        "{SSE_HEAD}data: {}\n\ndata: {}\n\n",
+        sse_chunk("c1", serde_json::json!({"content":"one two "}), None),
         serde_json::json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}}),
-    );
-    // The continuing target confirms it continued the prefill, as the
-    // relay requires before writing into the caller's stream.
-    let continued_head = HEAD.replace("\r\n\r\n", "\r\nx-skippy-prefill: continued\r\n\r\n");
-    let continued = format!(
-        "{continued_head}data: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
-        chunk("c2", serde_json::json!({"content":"three"}), None),
-        chunk("c2", serde_json::json!({}), Some("stop")),
-        serde_json::json!({"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}),
-    );
+    )
+}
 
-    // Each backend answers once; whichever is asked first breaks, the one
-    // asked to continue (its body carries `prefill_assistant`) completes.
-    let continuation_body: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
-    let mut ports = Vec::new();
-    let mut tasks = Vec::new();
-    for _ in 0..2 {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        ports.push(listener.local_addr().unwrap().port());
-        let (broken, continued) = (broken.clone(), continued.clone());
-        let continuation_body = continuation_body.clone();
-        tasks.push(tokio::spawn(async move {
-            let (mut stream, _) = listener.accept().await.unwrap();
+/// A whole answer to the continuation request. Its prompt holds the 4
+/// delivered tokens as prefill (5 + 4). `confirmed` adds the header a target
+/// sends when it continued the prefill instead of answering afresh.
+fn continuation_stream(confirmed: bool, text: &str) -> String {
+    let head = if confirmed {
+        SSE_HEAD.replace("\r\n\r\n", "\r\nx-skippy-prefill: continued\r\n\r\n")
+    } else {
+        SSE_HEAD.to_owned()
+    };
+    format!(
+        "{head}data: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        sse_chunk("c2", serde_json::json!({"role":"assistant"}), None),
+        sse_chunk("c2", serde_json::json!({"content":text}), None),
+        sse_chunk("c2", serde_json::json!({}), Some("stop")),
+        serde_json::json!({"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":3,"total_tokens":12}}),
+    )
+}
+
+/// One request a backend received: its port and body.
+type Received = std::sync::Arc<std::sync::Mutex<Vec<(u16, Vec<u8>)>>>;
+
+/// A backend that answers each request: a fresh one with a broken stream, a
+/// continuation (its body carries `prefill_assistant`) with `continuation`.
+async fn resume_backend(continuation: String, received: Received) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
             let (request, body_start) = read_request(&mut stream).await;
             let body = request[body_start..].to_vec();
             let continuing = String::from_utf8_lossy(&body).contains("prefill_assistant");
-            if continuing {
-                *continuation_body.lock().unwrap() = Some(body);
-            }
-            let response = if continuing { continued } else { broken };
-            stream.write_all(response.as_bytes()).await.unwrap();
-            stream.shutdown().await.unwrap();
-        }));
-    }
-    let downstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = downstream.local_addr().unwrap();
-    let client = tokio::spawn(async move {
-        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-        let mut response = Vec::new();
-        stream.read_to_end(&mut response).await.unwrap();
-        String::from_utf8_lossy(&response).into_owned()
+            received.lock().unwrap().push((port, body));
+            let response = if continuing {
+                continuation.clone()
+            } else {
+                broken_stream()
+            };
+            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
     });
-    let (downstream_stream, _) = downstream.accept().await.unwrap();
+    port
+}
 
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+/// A mesh host in front of `backend`: it serves what reaches it as a request
+/// from a peer, through the same ingress a QUIC tunnel hands it to, and
+/// relays its backend's answer back.
+async fn peer_host(backend: u16) -> u16 {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .unwrap();
-    let (probe, _) = attempt_policy_probe(None, false).await;
-    node.set_plugin_manager(probe.manager.clone()).await;
-    let affinity = AffinityRouter::new();
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         MODEL.to_string(),
-        ports
-            .iter()
-            .map(|port| election::InferenceTarget::Local(*port))
-            .collect(),
+        vec![election::InferenceTarget::Local(backend)],
     );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let asking_peer = iroh::SecretKey::generate().public();
+    tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else {
+                return;
+            };
+            tokio::spawn(crate::network::openai::ingress::handle_remote_http_stream(
+                node.clone(),
+                stream.into(),
+                targets.clone(),
+                AffinityRouter::new(),
+                asking_peer,
+            ));
+        }
+    });
+    port
+}
+
+fn capped_stream_request() -> BufferedHttpRequest {
     let body = r#"{"model":"qwen","stream":true,"max_tokens":40,"messages":[{"role":"user","content":"count"}]}"#;
     let raw = format!(
         "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     )
     .into_bytes();
-    let request = BufferedHttpRequest {
+    BufferedHttpRequest {
         raw,
         method: "POST".to_owned(),
         path: "/v1/chat/completions".to_owned(),
@@ -394,13 +411,42 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
-    };
+    }
+}
+
+/// Route the capped stream request over the backends on `ports` with
+/// resume on. Returns the outcome and what the caller read.
+async fn route_with_resume(
+    node: &mesh::Node,
+    affinity: &AffinityRouter,
+    ports: &[u16],
+) -> (RouteDispatchOutcome, String) {
+    use crate::network::openai::response::stream_resume::ENABLED_FOR_TEST;
+
+    let downstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = downstream.local_addr().unwrap();
+    let client = tokio::spawn(async move {
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let mut response = Vec::new();
+        stream.read_to_end(&mut response).await.unwrap();
+        String::from_utf8_lossy(&response).into_owned()
+    });
+    let (downstream_stream, _) = downstream.accept().await.unwrap();
+    let mut targets = election::ModelTargets::default();
+    targets.targets.insert(
+        MODEL.to_string(),
+        ports
+            .iter()
+            .map(|port| election::InferenceTarget::Local(*port))
+            .collect(),
+    );
+    let request = capped_stream_request();
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         ENABLED_FOR_TEST.scope(
             true,
             route_model_request(
-                node,
+                node.clone(),
                 downstream_stream.into(),
                 &targets,
                 MODEL,
@@ -409,7 +455,7 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
                     local_execution_only: false,
                     automatic_retry: None,
                     required_tokens: None,
-                    affinity: &affinity,
+                    affinity,
                     route_observer: OpenAiRouteObserver::default(),
                     served_by_header: None,
                     peer_served_model_sink: None,
@@ -419,14 +465,37 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
         ),
     )
     .await
-    .expect("the resumed route must finish");
+    .expect("the route must finish");
     let wire = tokio::time::timeout(std::time::Duration::from_secs(20), client)
         .await
-        .expect("the client must receive the stitched stream")
+        .expect("the client's stream must end")
         .unwrap();
-    for task in tasks {
-        task.abort();
+    (outcome, wire)
+}
+
+/// A capped stream that breaks after an exact count of 4 resumes on the
+/// other target with a cap of 36. The second admission hook must see the
+/// request that target actually receives (the delivered text as
+/// `prefill_assistant`, the cap left, the same wire digest), and the
+/// exchange's outcome must report the whole answer's usage (4 + 3), the
+/// delivered tokens counted once.
+#[tokio::test]
+async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
+    use crate::plugin::selected_attempt_test_support::attempt_policy_probe;
+    use sha2::{Digest, Sha256};
+
+    let received = Received::default();
+    let mut ports = Vec::new();
+    for _ in 0..2 {
+        ports.push(resume_backend(continuation_stream(true, "three"), received.clone()).await);
     }
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let (probe, _) = attempt_policy_probe(None, false).await;
+    node.set_plugin_manager(probe.manager.clone()).await;
+    let affinity = AffinityRouter::new();
+    let (outcome, wire) = route_with_resume(&node, &affinity, &ports).await;
 
     // The caller got one answer: both parts, one usage frame, one [DONE].
     assert!(
@@ -435,13 +504,15 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
     );
     assert_eq!(wire.matches("[DONE]").count(), 1, "{wire}");
     assert!(wire.contains("\"completion_tokens\":7"), "{wire}");
+    assert!(wire.contains("\"prompt_tokens\":5"), "{wire}");
 
     // The exchange's terminal records read the outcome: the whole answer.
     let RouteDispatchOutcome::RespondedWithUsage { usage, .. } = outcome else {
         panic!("a resumed stream must end delivered with usage, got {outcome:?}");
     };
+    assert_eq!(usage.prompt_tokens, Some(5));
     assert_eq!(usage.completion_tokens, Some(7));
-    assert_eq!(usage.total_tokens, Some(14));
+    assert_eq!(usage.total_tokens, Some(12));
 
     // The second admission saw the request the second target received.
     let selected: Vec<serde_json::Value> = probe
@@ -454,10 +525,12 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
         .collect();
     assert_eq!(selected.len(), 2, "one admission per attempt");
     let second = &selected[1];
-    let received = continuation_body
+    let received = received
         .lock()
         .unwrap()
-        .clone()
+        .iter()
+        .map(|(_, body)| body.clone())
+        .find(|body| String::from_utf8_lossy(body).contains("prefill_assistant"))
         .expect("the second target was asked to continue");
     // The second target got the delivered text as the prefill and the cap
     // the first part left (40 - 4)...
@@ -473,4 +546,118 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
         second["effective_request_wire_digest"]["byte_count"],
         received.len()
     );
+}
+
+/// A target that answers the continuation afresh, without confirming it
+/// continued the delivered text, ends the resume: the caller's stream stays
+/// incomplete with no second answer in it, no later target is asked to
+/// generate another answer that would be thrown away, and the target that
+/// answered keeps its health, since it did nothing wrong.
+#[tokio::test]
+async fn an_unconfirmed_continuation_ends_the_resume_without_blaming_its_target() {
+    let received = Received::default();
+    let mut ports = Vec::new();
+    for _ in 0..3 {
+        ports.push(
+            resume_backend(
+                continuation_stream(false, "a second answer"),
+                received.clone(),
+            )
+            .await,
+        );
+    }
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let affinity = AffinityRouter::new();
+    let (outcome, wire) = route_with_resume(&node, &affinity, &ports).await;
+
+    assert!(wire.contains("one two "), "{wire}");
+    assert!(!wire.contains("a second answer"), "{wire}");
+    assert!(!wire.contains("[DONE]"), "{wire}");
+    assert!(
+        wire.ends_with("0\r\n\r\n"),
+        "the held stream must be ended: {wire}"
+    );
+    assert!(
+        matches!(
+            outcome,
+            RouteDispatchOutcome::FailedWithStatus {
+                status_code: 200,
+                reason: "continuation_not_confirmed",
+            }
+        ),
+        "{outcome:?}"
+    );
+
+    // One answer broke, one continuation was refused, and nobody else was
+    // asked for the same thing.
+    let received = received.lock().unwrap().clone();
+    assert_eq!(
+        received.len(),
+        2,
+        "the resume must stop at the first refusal"
+    );
+    let (refusing_port, _) = received
+        .iter()
+        .find(|(_, body)| String::from_utf8_lossy(body).contains("prefill_assistant"))
+        .expect("one target was asked to continue");
+    let refusing = election::InferenceTarget::Local(*refusing_port);
+
+    let metrics = node.routing_metrics.status_snapshot(0);
+    assert_eq!(metrics.resumed_requests, 0);
+    assert_eq!(metrics.successful_requests, 0);
+    assert_eq!(metrics.request_count, 1);
+    // The lost host carries its stream failure; the refusing one nothing.
+    assert_eq!(
+        affinity
+            .stats_snapshot()
+            .target_reputation
+            .penalized_targets,
+        1
+    );
+    assert_eq!(
+        affinity.route_strict_eligible_candidates(MODEL, std::slice::from_ref(&refusing)),
+        vec![refusing],
+        "the refusing target must not be cooling"
+    );
+}
+
+/// The confirmation must survive a peer host: a host serving a peer's
+/// request relays its backend's answer through a rebuilt response header,
+/// and the peer resumes only when that header still says the target
+/// continued. Both targets here are hosts in front of their own backend, so
+/// whichever is asked to continue answers through that relay.
+#[tokio::test]
+async fn a_peer_host_relays_the_continuation_confirmation() {
+    let received = Received::default();
+    let mut ports = Vec::new();
+    for _ in 0..2 {
+        let backend = resume_backend(continuation_stream(true, "three"), received.clone()).await;
+        ports.push(peer_host(backend).await);
+    }
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let affinity = AffinityRouter::new();
+    let (outcome, wire) = route_with_resume(&node, &affinity, &ports).await;
+
+    assert!(
+        received
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(_, body)| String::from_utf8_lossy(body).contains("prefill_assistant")),
+        "a backend behind a peer host must have been asked to continue"
+    );
+    assert!(
+        wire.contains("one two ") && wire.contains("three"),
+        "{wire}"
+    );
+    assert_eq!(wire.matches("[DONE]").count(), 1, "{wire}");
+    assert!(
+        matches!(outcome, RouteDispatchOutcome::RespondedWithUsage { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(node.routing_metrics.status_snapshot(0).resumed_requests, 1);
 }
