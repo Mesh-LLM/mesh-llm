@@ -3,6 +3,7 @@ mod activation_edge;
 mod attestation;
 mod auto_balance;
 mod coordinator;
+mod drain;
 mod loading;
 mod receipts;
 mod recovery;
@@ -29,7 +30,7 @@ use super::split_participant_settle::{
 };
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
-    plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
+    plan_locked_runtime_slice_topology_with_resources,
     plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
     split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
@@ -53,6 +54,7 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation, stop_split_generation_except,
 };
+pub(super) use drain::{DrainAnswer, answer_drain};
 use recovery::split_stages_meet_minimum;
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {

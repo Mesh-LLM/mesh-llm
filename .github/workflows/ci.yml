@@ -129,6 +129,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check the installer's notification-area icon steps
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-tray-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
@@ -196,7 +200,7 @@ jobs:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
   # Override builds use the same frozen Cargo inputs as lint and tests.
-  # Only smoke builds a native CPU runtime; ordinary runs download the release.
+  # Smoke builds the native CPU runtime from the selected Skippy source.
   smoke:
     needs: skippy
     name: Inference smoke (CPU)
@@ -219,23 +223,18 @@ jobs:
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
         run: echo "Skippy source = $SKIPPY_REPOSITORY@$SKIPPY_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The pinned Skippy release publishes the runtime; a named ref has
-      # none, so it is built here from that ref's source. Dispatching this
-      # workflow on main with a Skippy ref means you trust that code.
-      - name: Download the CPU runtime of the pinned Skippy release
-        if: needs.skippy.outputs.override != 'true'
-        run: scripts/fetch-skippy-runtime.sh skippy-runtime cpu
-
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: needs.skippy.outputs.override == 'true'
+      # The committed pin tracks Skippy main and normally has no published
+      # runtime, so smoke builds the CPU runtime from the selected source.
+      # Dispatching this workflow with a Skippy ref means you trust that code.
+      - name: Check out the selected Skippy source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: ${{ needs.skippy.outputs.repository }}
           ref: ${{ needs.skippy.outputs.sha }}
           path: .deps/skippy
           persist-credentials: false
 
-      - name: Build the CPU runtime from the named Skippy source
-        if: needs.skippy.outputs.override == 'true'
+      - name: Build the CPU runtime from the selected Skippy source
         env:
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
         run: scripts/ci-skippy-runtime.sh .deps/skippy "$SKIPPY_SHA" skippy-runtime
@@ -293,6 +292,14 @@ jobs:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
         run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
+      # The same split, with the other stage owner killed in the middle of a
+      # streamed answer: the stream must end without looking complete and
+      # the coordinator must serve the model again.
+      - name: Lose a split stage in the middle of a streamed answer
+        env:
+          MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
+        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
+
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked
 
@@ -301,22 +308,22 @@ jobs:
         env:
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
-          OVERRIDE: ${{ needs.skippy.outputs.override }}
         run: |
           {
             echo "Skippy source: $SKIPPY_REPOSITORY@$SKIPPY_SHA"
-            echo "Runtime from:  $([[ "$OVERRIDE" == true ]] && echo "built from that source" || echo "the published release")"
+            echo "Runtime from:  built from that source"
             for manifest in skippy-runtime/*/manifest.json; do
               echo "Runtime:       $(jq -r '.runtime.id' "$manifest") manifest sha256 $(sha256sum "$manifest" | cut -d ' ' -f 1)"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Exercise the MeshLLM host/runtime boundary with Skippy's published CPU
-  # package on the other desktop platforms. Skippy qualifies its own backend.
+  # Exercise the MeshLLM host/runtime boundary with a CPU runtime built from
+  # the committed Skippy pin on the other desktop platforms. Skippy qualifies
+  # its own backend.
   cpu_smoke_platforms:
     needs: skippy
-    # An arbitrary source ref has no published CPU packages for these platforms.
-    # These install-boundary checks remain mandatory in fresh pinned CI.
+    # Overrides are covered by the Linux smoke job; these install-boundary
+    # checks remain mandatory in fresh pinned CI.
     if: needs.skippy.outputs.override == 'false'
     name: CPU host smoke (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -351,21 +358,12 @@ jobs:
       - name: Check the test model
         shell: bash
         run: echo "$MODEL_SHA256  smoke-model.gguf" | sha256sum -c -
-      - name: Build MeshLLM host
-        if: matrix.os != 'windows-11-arm'
-        env:
-          MESH_LLM_SKIP_UI: "1"
-        run: just mesh debug
-      - name: Build MeshLLM with its adjacent ARM64 CPU runtime
-        if: matrix.os == 'windows-11-arm'
+      - name: Build MeshLLM with its adjacent CPU runtime
         env:
           MESH_LLM_SKIP_UI: "1"
         run: just build backend=cpu
-      - name: Run ARM64 CPU smoke from the build output
-        if: matrix.os == 'windows-11-arm'
+      - name: Run CPU host smoke from the build output
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf --adjacent-runtime
-      - name: Run CPU host smoke
-        run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf
 
   # The merge rule for main requires these five check names, which the old
   # per-platform workflows used to report. Keep the test-only override guard

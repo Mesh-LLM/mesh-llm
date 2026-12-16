@@ -230,8 +230,6 @@ pub(crate) struct TransitionEntry {
         expect(dead_code, reason = "transition history is test-observable")
     )]
     pub(crate) to: InstanceLifecycleState,
-    #[expect(dead_code, reason = "transition timestamps support bounded history")]
-    pub(crate) at: Instant,
 }
 
 /// Complete lifecycle record for a single runtime instance.
@@ -261,10 +259,6 @@ pub(crate) struct InstanceLifecycleRecord {
     /// Maximum number of transition entries to retain.
     max_history: usize,
 
-    /// Timestamp when the instance was created.
-    #[expect(dead_code, reason = "instance age is test-observable")]
-    created_at: Instant,
-
     /// Optional error message if state is `Failed`.
     #[cfg_attr(
         not(test),
@@ -283,7 +277,6 @@ impl InstanceLifecycleRecord {
             draining_initiated: false,
             history: VecDeque::with_capacity(max_history.max(1)),
             max_history: max_history.max(1),
-            created_at: Instant::now(),
             last_error: None,
         }
     }
@@ -402,6 +395,31 @@ impl InstanceLifecycleRecord {
         Ok(())
     }
 
+    /// Reopens a drained instance that goes on serving the same model:
+    /// back to `Serving`, keeping the same in-flight tracker, so a request
+    /// that outlived the drain deadline is still counted by the next drain.
+    /// `Draining` is otherwise one-way; only a drain that was abandoned
+    /// before the model went down may come back this way.
+    pub(crate) fn reopen_after_drain(&mut self) -> Result<(), InstanceLifecycleError> {
+        if self.state != InstanceLifecycleState::Draining {
+            return Err(InstanceLifecycleError::InvalidTransition {
+                from: self.state,
+                to: InstanceLifecycleState::Serving,
+            });
+        }
+        self.history.push_back(TransitionEntry {
+            from: InstanceLifecycleState::Draining,
+            to: InstanceLifecycleState::Serving,
+        });
+        while self.history.len() > self.max_history {
+            self.history.pop_front();
+        }
+        self.state = InstanceLifecycleState::Serving;
+        self.drain_deadline = None;
+        self.draining_initiated = false;
+        Ok(())
+    }
+
     /// Transition to a new state. Validates the transition and records history.
     pub(crate) fn transition_to(
         &mut self,
@@ -412,7 +430,6 @@ impl InstanceLifecycleRecord {
                 let entry = TransitionEntry {
                     from: prev,
                     to: next,
-                    at: Instant::now(),
                 };
                 self.history.push_back(entry);
                 while self.history.len() > self.max_history {
@@ -551,10 +568,6 @@ pub(crate) enum InstanceLifecycleError {
         in_flight: u64,
         deadline_expired: bool,
     },
-
-    #[error("instance already terminal (state={state:?})")]
-    #[expect(dead_code, reason = "reserved explicit terminal-state diagnostic")]
-    AlreadyTerminal { state: InstanceLifecycleState },
 
     #[error("model '{0}' has multiple loaded instances; specify instance ID to drain a single one")]
     #[cfg_attr(
@@ -1290,5 +1303,29 @@ mod tests {
 
         drop(target_request);
         drop(sibling_request);
+    }
+
+    #[test]
+    fn reopening_a_drain_keeps_the_in_flight_tracker() {
+        let mut record = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
+        record.admit_request();
+        let tracker = record.in_flight_tracker();
+        record
+            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        record.reopen_after_drain().unwrap();
+        assert!(record.is_accepting_work());
+        assert!(std::sync::Arc::ptr_eq(
+            &tracker,
+            &record.in_flight_tracker()
+        ));
+        assert_eq!(record.in_flight_count(), 1);
+        // A new drain may start again.
+        record
+            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        // Only a draining instance may reopen.
+        let mut serving = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
+        assert!(serving.reopen_after_drain().is_err());
     }
 }

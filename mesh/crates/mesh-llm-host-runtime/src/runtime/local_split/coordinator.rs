@@ -1,4 +1,5 @@
 use super::activation_codec::SplitActivationCodec;
+use super::drain::{RETURN_TO_SPLIT_DRAIN_TIMEOUT, drain_for_cutover, return_after_drain};
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
     SplitLossRecoveryDecision, SplitWithdrawGraceAction,
@@ -10,11 +11,11 @@ use super::recovery::{
 use super::{
     OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan, SPLIT_PARTICIPANT_STABLE_FOR,
     SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
-    SplitCoordinatorReplaceEvent, SplitCoordinatorReturnEvent, SplitCoordinatorWithdrawEvent,
-    SplitGenerationLoadSpec, SplitParticipant, SplitParticipantExclusion,
-    SplitTopologyResourceInputs, collect_split_participants, collect_split_participants_excluding,
+    SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
+    SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
+    collect_split_participants, collect_split_participants_excluding,
     load_split_runtime_generation, model_fits_runtime_capacity, now_unix_nanos,
-    plan_runtime_slice_topology_with_resources, split_coordinator_lease_until_unix_ms,
+    plan_runtime_slice_topology_with_resources_and_stage0, split_coordinator_lease_until_unix_ms,
     split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
     split_stage_plan_labels,
 };
@@ -706,6 +707,18 @@ pub(super) fn spawn_lost_stage_retries<K, P, F>(
     }
 }
 
+/// The coordinator a split relaunch would elect, when it is not `local`.
+/// The relaunch elects from the mesh membership, which can hold a peer the
+/// return check's inventory snapshot left out, such as a node with more VRAM
+/// that refuses downloads. That peer would win, this node would stand by, and
+/// the working local model would go offline for a split that may not form.
+pub(super) fn relaunch_elects_another(
+    local: iroh::EndpointId,
+    membership: &[SplitParticipant],
+) -> Option<iroh::EndpointId> {
+    super::canonical_split_coordinator(membership).filter(|elected| *elected != local)
+}
+
 pub(super) fn spawn_split_topology_coordinator(
     coordinator: SplitTopologyCoordinator,
 ) -> tokio::task::JoinHandle<()> {
@@ -1092,7 +1105,7 @@ impl SplitTopologyCoordinator {
         let candidate = if self.topology_locked {
             None
         } else if pending_eligibility_nodes.is_empty() {
-            self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes)
+            self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes, None)
         } else {
             tracing::debug!(
                 model_ref = self.model_ref,
@@ -1153,6 +1166,7 @@ impl SplitTopologyCoordinator {
         reason: &'static str,
         snapshot: &SplitParticipantSnapshot,
         unavailable_stage_nodes: &[iroh::EndpointId],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Option<PlannedReplanCandidate> {
         let planned_participants =
             split_recovery_candidate_participants(&snapshot.participants, unavailable_stage_nodes);
@@ -1165,7 +1179,12 @@ impl SplitTopologyCoordinator {
             );
             return None;
         }
-        self.try_build_local_replan_candidate(reason, &planned_participants, &snapshot.excluded)
+        self.try_build_local_replan_candidate(
+            reason,
+            &planned_participants,
+            &snapshot.excluded,
+            required_stage0,
+        )
     }
 
     fn try_build_local_replan_candidate(
@@ -1173,8 +1192,9 @@ impl SplitTopologyCoordinator {
         reason: &'static str,
         planned_participants: &[SplitParticipant],
         excluded: &[SplitParticipantExclusion],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Option<PlannedReplanCandidate> {
-        match self.plan_replan_candidate(planned_participants) {
+        match self.plan_replan_candidate(planned_participants, required_stage0) {
             Ok(candidate)
                 if split_candidate_stage0_is_local(self.node.id(), &candidate.generation) =>
             {
@@ -1534,6 +1554,35 @@ impl SplitTopologyCoordinator {
     /// can carry a full plan again. The relaunch starts a new coordinator, so
     /// this one ends once the runtime loop accepts the request.
     async fn evaluate_return_to_split(&mut self, reason: &'static str) -> bool {
+        let Some(stage_nodes) = self.viable_return(reason).await else {
+            return true;
+        };
+        let event_tx = self.event_tx.clone();
+        let model_ref = self.model_ref.clone();
+        let this = &mut *self;
+        let Some((stage_nodes, requested)) = return_after_drain(
+            &event_tx,
+            &model_ref,
+            reason,
+            RETURN_TO_SPLIT_DRAIN_TIMEOUT,
+            stage_nodes,
+            move || this.viable_return(reason),
+        )
+        .await
+        else {
+            return true;
+        };
+        if matches!(requested, Ok(false)) {
+            self.return_retry
+                .record_decline(stage_nodes, Instant::now());
+        }
+        self.keep_watching_after_return_request(reason, requested)
+    }
+
+    /// The stage nodes of a return to the split that can go ahead now: a plan
+    /// with this node as stage 0 exists, it is not backing off after a
+    /// decline, and a relaunch would elect this node. `None` otherwise.
+    async fn viable_return(&mut self, reason: &'static str) -> Option<Vec<iroh::EndpointId>> {
         let local_capacity_override = split_replan_local_capacity_override(
             self.capacity_budget_bytes,
             self.pinned_gpu
@@ -1550,11 +1599,32 @@ impl SplitTopologyCoordinator {
             self.local_source_required,
         )
         .await;
-        let Some(candidate) = self.replan_candidate(reason, &snapshot, &[]) else {
-            return true;
-        };
+        // A relaunch plans with this node as stage 0, as the first split
+        // start does; planning the return the same way keeps a plan that
+        // would put stage 0 elsewhere from blocking the return for good.
+        let candidate = self.replan_candidate(reason, &snapshot, &[], Some(self.node.id()))?;
         let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
-        if !self.return_retry.allows(&stage_nodes, Instant::now()) {
+        if self.return_held_back(reason, &stage_nodes).await {
+            return None;
+        }
+        tracing::info!(
+            model_ref = self.model_ref,
+            reason,
+            participants = ?split_participant_labels(&snapshot.participants),
+            "split peers are back after a local fallback; split relaunch is viable"
+        );
+        Some(stage_nodes)
+    }
+
+    /// Whether this return waits: the plan was just declined and is backing
+    /// off, or a relaunch would elect another coordinator (recorded as a
+    /// decline).
+    async fn return_held_back(
+        &mut self,
+        reason: &'static str,
+        stage_nodes: &[iroh::EndpointId],
+    ) -> bool {
+        if !self.return_retry.allows(stage_nodes, Instant::now()) {
             tracing::debug!(
                 model_ref = self.model_ref,
                 reason,
@@ -1562,18 +1632,35 @@ impl SplitTopologyCoordinator {
             );
             return true;
         }
+        if self.relaunch_would_elect_another(reason).await {
+            self.return_retry
+                .record_decline(stage_nodes.to_vec(), Instant::now());
+            return true;
+        }
+        false
+    }
+
+    /// Whether a relaunch would elect another node coordinator; see
+    /// [`relaunch_elects_another`]. Logs the reason the local model stays.
+    async fn relaunch_would_elect_another(&self, reason: &'static str) -> bool {
+        let membership = crate::runtime::local_package::collect_split_participant_membership(
+            &self.node,
+            &self.model_ref,
+            &self.model_ref,
+            self.local_source_required,
+        )
+        .await;
+        let Some(elected) = relaunch_elects_another(self.node.id(), &membership.participants)
+        else {
+            return false;
+        };
         tracing::info!(
             model_ref = self.model_ref,
             reason,
-            participants = ?split_participant_labels(&snapshot.participants),
-            "split peers are back after a local fallback; requesting split relaunch"
+            elected = %elected.fmt_short(),
+            "split peers are back, but a relaunch would elect another coordinator; keeping the local model"
         );
-        let requested = self.request_return_to_split(reason).await;
-        if matches!(requested, Ok(false)) {
-            self.return_retry
-                .record_decline(stage_nodes, Instant::now());
-        }
-        self.keep_watching_after_return_request(reason, requested)
+        true
     }
 
     /// Whether to keep coordinating after a return-to-split request.
@@ -1637,6 +1724,7 @@ impl SplitTopologyCoordinator {
     fn plan_replan_candidate(
         &self,
         planned_participants: &[SplitParticipant],
+        required_stage0: Option<iroh::EndpointId>,
     ) -> Result<PlannedReplanCandidate> {
         let generation = self.active.generation.saturating_add(1);
         let run_id = format!("mesh-split-{}-g{}", now_unix_nanos(), generation);
@@ -1646,13 +1734,14 @@ impl SplitTopologyCoordinator {
             parallel_override: Some(self.slots),
             ..self.topology_resources.clone()
         };
-        let planned = plan_runtime_slice_topology_with_resources(
+        let planned = plan_runtime_slice_topology_with_resources_and_stage0(
             &topology_id,
             &self.model_ref,
             &self.package,
             planned_participants,
             &[],
             resources,
+            required_stage0,
         )?;
         let stages = planned.stages.clone();
         let participants = split_participants_for_stages(planned_participants, &stages);
@@ -1842,27 +1931,6 @@ impl SplitTopologyCoordinator {
         }
     }
 
-    /// Returns whether the split started; `false` means the runtime loop
-    /// tried, failed, and serves the model locally again.
-    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<bool> {
-        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
-            reason,
-            ack: ack_tx,
-        });
-        if self.event_tx.send(event).await.is_err() {
-            anyhow::bail!("publish split relaunch to runtime loop: receiver closed");
-        }
-        match ack_rx.await {
-            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
-            Ok(SplitCoordinatorAck::Declined) => Ok(false),
-            Ok(SplitCoordinatorAck::Failed) => {
-                anyhow::bail!("runtime loop ended before the split relaunch")
-            }
-            Err(_) => anyhow::bail!("runtime loop dropped split relaunch ack"),
-        }
-    }
-
     async fn withdraw_active_generation(
         &mut self,
         reason: &'static str,
@@ -1909,12 +1977,6 @@ fn split_candidate_stage0_is_local(
         .is_some_and(|stage0| stage0.node_id == local_node_id)
 }
 
-/// Longest a planned performance cutover waits for in-flight requests.
-const AUTO_BALANCE_DRAIN_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// Lifecycle record the runtime loop hands back once a generation drained.
-type DrainAckLifecycle =
-    std::sync::Arc<tokio::sync::Mutex<crate::runtime::instance_lifecycle::InstanceLifecycleRecord>>;
 /// Smallest predicted bottleneck improvement worth a cutover.
 const AUTO_BALANCE_MIN_PREDICTED_GAIN: f64 = 0.10;
 
@@ -2137,7 +2199,8 @@ impl SplitTopologyCoordinator {
                 return false;
             }
         };
-        let Some(lifecycle) = self.drain_serving_generation(reason).await else {
+        let Some(lifecycle) = drain_for_cutover(&self.event_tx, &self.model_ref, reason).await
+        else {
             return false;
         };
         let previous_run_id = self.active.run_id.clone();
@@ -2153,60 +2216,12 @@ impl SplitTopologyCoordinator {
                     %error,
                     "auto-balance cutover load failed; resuming the current generation"
                 );
-                crate::runtime::startup_handles::rearm_lifecycle_for_cutover(&lifecycle).await;
-                let _ = lifecycle.lock().await.transition_to(
-                    crate::runtime::instance_lifecycle::InstanceLifecycleState::Serving,
-                );
+                // Same generation: keep its in-flight count, so a request
+                // that outlived the drain still holds the next one.
+                let _ = lifecycle.lock().await.reopen_after_drain();
                 false
             }
         }
-    }
-
-    /// Bounded wait for the runtime loop's drain acknowledgement. `None` when
-    /// the acknowledgement does not arrive within the cutover deadline.
-    async fn await_drain_ack(
-        &self,
-        reason: &'static str,
-        ack_rx: tokio::sync::oneshot::Receiver<Option<DrainAckLifecycle>>,
-    ) -> Option<DrainAckLifecycle> {
-        match tokio::time::timeout(AUTO_BALANCE_DRAIN_TIMEOUT, ack_rx).await {
-            Ok(Ok(Some(lifecycle))) => Some(lifecycle),
-            _ => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    "runtime loop did not acknowledge the drain within the cutover deadline"
-                );
-                None
-            }
-        }
-    }
-
-    /// Stop new admissions and wait (bounded) for in-flight requests.
-    async fn drain_serving_generation(&self, reason: &'static str) -> Option<DrainAckLifecycle> {
-        let (ack, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::Drain(super::SplitCoordinatorDrainEvent {
-            reason,
-            deadline: Instant::now() + AUTO_BALANCE_DRAIN_TIMEOUT,
-            ack,
-        });
-        self.event_tx.send(event).await.ok()?;
-        let lifecycle = self.await_drain_ack(reason, ack_rx).await?;
-        let started = Instant::now();
-        let result = crate::runtime::instance_lifecycle::DrainCoordinator::default()
-            .wait_for_unload_ready(&lifecycle)
-            .await;
-        tracing::info!(
-            model_ref = self.model_ref,
-            reason,
-            drain_ms = started.elapsed().as_millis() as u64,
-            graceful = matches!(
-                result,
-                crate::runtime::instance_lifecycle::DrainResult::Graceful
-            ),
-            "split generation drained for a planned cutover"
-        );
-        Some(lifecycle)
     }
 
     fn plan_boundary_candidate(

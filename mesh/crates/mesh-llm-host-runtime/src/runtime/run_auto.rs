@@ -1,3 +1,4 @@
+use super::config_state::ConfigState;
 use super::daemon_startup::{check_mode_conflicts, resolve_effective_mode};
 use super::embedded_readiness::EmbeddedReadinessTx;
 use super::failed_node_start::cleanup_failed_node_start;
@@ -16,11 +17,11 @@ use super::{
     StartupLocalModelTask, StartupMeshCreationState, StartupModelPlan, StartupModelSpec,
     StartupReadyReporter, bridge_skippy_native_logs, build_serving_list, cli_has_explicit_models,
     configure_skippy_native_logging, configure_startup_lifecycle_log_parser,
-    emit_configuration_ui_read_only_hint, initialize_embedded_runtime_entrypoint,
-    initialize_runtime_entrypoint, kv_disk_config::configure_node_kv_disk_cache,
-    maybe_discover_join_candidates, maybe_select_small_auto_contribution, next_runtime_instance_id,
-    nostr_rediscovery, nostr_relays, openai_guardrail_policy_handle, owner_runtime_config,
-    prepare_runtime_startup, publish_initial_openai_guardrails_status, record_first_joined_mesh_ts,
+    emit_configuration_ui_read_only_hint, initialize_runtime_entrypoint,
+    kv_disk_config::configure_node_kv_disk_cache, maybe_discover_join_candidates,
+    maybe_select_small_auto_contribution, next_runtime_instance_id, nostr_rediscovery,
+    nostr_relays, openai_guardrail_policy_handle, owner_runtime_config, prepare_runtime_startup,
+    publish_initial_openai_guardrails_status, record_first_joined_mesh_ts,
     record_runtime_operational_event, resolve_runtime_owner_key_path,
     resolve_startup_mesh_creation_state, run_auto_join_mesh_phase,
     run_auto_runtime_loop_and_shutdown, run_local_model_only, runtime_data_producer_for_console,
@@ -47,11 +48,10 @@ use crate::runtime::{
 };
 use crate::system::{autoupdate, benchmark, hardware};
 use anyhow::Result;
-use mesh_llm_events::{LogFormat, OutputEvent, emit_event, output_sink};
+use mesh_llm_events::{OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
@@ -70,61 +70,6 @@ pub(super) struct RuntimeUnloadCandidate {
     pub(super) instance_id: String,
     pub(super) model_name: String,
     pub(super) profile: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum EmbeddedRuntimeMode {
-    Serve,
-    Client,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum EmbeddedRuntimeDiscoveryMode {
-    Nostr,
-    Mdns,
-}
-
-pub(crate) struct EmbeddedRuntimeOptions {
-    pub(crate) mode: EmbeddedRuntimeMode,
-    pub(crate) models: Vec<String>,
-    pub(crate) join: Vec<String>,
-    pub(crate) auto: bool,
-    pub(crate) api_port: u16,
-    pub(crate) console_port: u16,
-    pub(crate) mesh_name: Option<String>,
-    pub(crate) max_vram_gb: Option<f64>,
-    pub(crate) publish: bool,
-    pub(crate) discovery_mode: EmbeddedRuntimeDiscoveryMode,
-    pub(crate) relay: Vec<String>,
-    pub(crate) relay_auth: Vec<(String, String)>,
-    pub(crate) disable_iroh_relays: bool,
-    pub(crate) nostr_relay: Vec<String>,
-    pub(crate) region: Option<String>,
-    pub(crate) node_name: Option<String>,
-    pub(crate) bind_ip: Option<IpAddr>,
-    pub(crate) bind_port: Option<u16>,
-    pub(crate) listen_all: bool,
-    pub(crate) enumerate_host: bool,
-    pub(crate) owner_key: Option<PathBuf>,
-    pub(crate) owner_required: bool,
-    pub(crate) node_label: Option<String>,
-    pub(crate) trust_policy: Option<crate::crypto::TrustPolicy>,
-    pub(crate) trust_owner: Vec<String>,
-    pub(crate) mesh_requirements: crate::plugin::MeshRequirementsConfig,
-    pub(crate) config_path: Option<PathBuf>,
-    pub(crate) log_format: LogFormat,
-    pub(crate) headless: bool,
-    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
-    pub(crate) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
-}
-
-impl EmbeddedRuntimeOptions {
-    pub(super) fn runtime_surface(&self) -> RuntimeSurface {
-        match self.mode {
-            EmbeddedRuntimeMode::Serve => RuntimeSurface::Serve,
-            EmbeddedRuntimeMode::Client => RuntimeSurface::Client,
-        }
-    }
 }
 
 pub(super) fn acquire_instance_runtime(
@@ -173,7 +118,7 @@ pub(super) fn write_runtime_owner_metadata(
 
 pub(crate) async fn run() -> Result<()> {
     initialize_runtime_entrypoint()?;
-    run_runtime_cli(RuntimeOptions::default(), None, None, None, None).await
+    run_runtime_cli(RuntimeOptions::default(), None, None, None, None, None).await
 }
 
 pub(crate) async fn run_cli(
@@ -189,73 +134,7 @@ pub(crate) async fn run_cli(
         );
         return super::shared_serving::configured::run(&options).await;
     }
-    run_runtime_cli(options, explicit_surface, legacy_warning, None, None).await
-}
-
-pub(crate) async fn run_embedded_runtime(mut options: EmbeddedRuntimeOptions) -> Result<()> {
-    initialize_embedded_runtime_entrypoint()?;
-    crate::sdk::embedded_logging::initialize_embedded_logging(options.config_path.as_deref())
-        .await?;
-
-    let surface = options.runtime_surface();
-    let control_rx = options.control_rx.take();
-    let embedded_readiness_tx = options.embedded_readiness_tx.take();
-    let options = options_from_embedded_options(options);
-    crate::sdk::embedded_shutdown::stopped_during_startup_is_ok(
-        run_runtime_cli(
-            options,
-            Some(surface),
-            None,
-            control_rx,
-            embedded_readiness_tx,
-        )
-        .await,
-    )
-}
-
-pub(super) fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) -> RuntimeOptions {
-    RuntimeOptions {
-        log_format: embedded.log_format,
-        client: matches!(embedded.mode, EmbeddedRuntimeMode::Client),
-        model: embedded.models.into_iter().map(PathBuf::from).collect(),
-        join: embedded.join,
-        join_files: Vec::new(),
-        auto: embedded.auto,
-        port: embedded.api_port,
-        console: embedded.console_port,
-        headless: embedded.headless,
-        publish: embedded.publish,
-        mesh_name: embedded.mesh_name,
-        max_vram: embedded.max_vram_gb,
-        mesh_discovery_mode: match embedded.discovery_mode {
-            EmbeddedRuntimeDiscoveryMode::Nostr => mesh_discovery::MeshDiscoveryMode::Nostr,
-            EmbeddedRuntimeDiscoveryMode::Mdns => mesh_discovery::MeshDiscoveryMode::Mdns,
-        },
-        relay: embedded.relay,
-        relay_auth: embedded.relay_auth,
-        disable_iroh_relays: embedded.disable_iroh_relays,
-        nostr_relay: embedded.nostr_relay,
-        region: embedded.region,
-        name: embedded.node_name,
-        bind_ip: embedded.bind_ip,
-        bind_port: embedded.bind_port,
-        listen_all: embedded.listen_all,
-        no_enumerate_host: !embedded.enumerate_host,
-        owner_key: embedded.owner_key,
-        owner_required: embedded.owner_required,
-        node_label: embedded.node_label,
-        trust_policy: embedded.trust_policy,
-        trust_owner: embedded.trust_owner,
-        min_node_version: embedded.mesh_requirements.min_node_version,
-        max_node_version: embedded.mesh_requirements.max_node_version,
-        min_protocol_version: embedded.mesh_requirements.min_protocol_version,
-        max_protocol_version: embedded.mesh_requirements.max_protocol_version,
-        require_release_attestation: embedded.mesh_requirements.require_release_attestation,
-        require_signed_gossip: embedded.mesh_requirements.require_signed_gossip,
-        release_signer_key: embedded.mesh_requirements.release_signer_keys,
-        config: embedded.config_path,
-        ..RuntimeOptions::default()
-    }
+    run_runtime_cli(options, explicit_surface, legacy_warning, None, None, None).await
 }
 
 /// Run the plugin process until it finishes or a termination signal arrives.
@@ -294,6 +173,7 @@ pub(super) async fn run_runtime_cli(
     legacy_warning: Option<String>,
     embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
     embedded_readiness_tx: Option<EmbeddedReadinessTx>,
+    memory_config: Option<Box<plugin::MeshConfig>>,
 ) -> Result<()> {
     // Register termination-signal handling before any startup work. Startup
     // publishes readiness well before the serving loops await the signal, so a
@@ -340,7 +220,13 @@ pub(super) async fn run_runtime_cli(
         })
         .await?;
 
-    let mut config = plugin::load_config(options.config.as_deref())?;
+    let (mut config, memory_config_state) = match memory_config {
+        Some(mesh) => {
+            let state = ConfigState::in_memory((*mesh).clone());
+            (*mesh, Some(Box::new(state)))
+        }
+        None => (plugin::load_config(options.config.as_deref())?, None),
+    };
 
     super::startup_update_check::announce_newer_release(&options, checked_updates, &config).await;
 
@@ -441,6 +327,7 @@ pub(super) async fn run_runtime_cli(
     run_auto(RunAutoContext {
         options,
         config,
+        memory_config_state,
         startup_mesh_creation_state,
         startup_specs,
         requested_model_names,
@@ -799,6 +686,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     resolved_plugins: &plugin::ResolvedPlugins,
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
+    memory_config_state: Option<Box<ConfigState>>,
 ) -> Result<(mesh::Node, mesh::TunnelChannels, plugin::PluginManager)> {
     let role = if options.client {
         NodeRole::Client
@@ -817,23 +705,25 @@ pub(super) async fn start_run_auto_node_and_plugins(
     };
     let relay_auths: std::collections::HashMap<String, String> =
         options.relay_auth.iter().cloned().collect();
-    let (node, channels) = mesh::Node::start(
+    let (node, channels) = mesh::Node::start_with_spec(mesh::NodeStartupSpec {
         role,
-        mesh::RelayConfig {
+        relay: mesh::RelayConfig {
             urls: &options.relay,
             auths: &relay_auths,
             policy: relay_policy_for_runtime_options(options),
         },
-        mesh::QuicBindSelection {
+        quic_bind: mesh::QuicBindSelection {
             ip: effective_quic_bind_ip(options),
             port: options.bind_port,
         },
-        max_vram,
-        !options.no_enumerate_host,
-        Some(owner_config),
-        options.config.as_deref(),
-        startup_mesh_creation_state.requirements.clone(),
-    )
+        max_vram_gb: max_vram,
+        enumerate_host: !options.no_enumerate_host,
+        owner_config: Some(owner_config),
+        config_path: options.config.as_deref(),
+        memory_config_state,
+        local_mesh_requirements: startup_mesh_creation_state.requirements.clone(),
+        identity: None,
+    })
     .await?;
     node.set_swarm_capture_recorder(swarm_capture);
     release_attestation::attach_to_node(&node, release_attestation::load_for_current_binary())
@@ -1042,6 +932,7 @@ pub(super) async fn build_run_auto_node_setup(
     bin_dir: &Path,
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
+    memory_config_state: Option<Box<ConfigState>>,
 ) -> Result<AutoRuntimeNodeSetup> {
     let console_port = Some(options.console);
     let is_client = options.client;
@@ -1058,6 +949,7 @@ pub(super) async fn build_run_auto_node_setup(
         resolved_plugins,
         swarm_capture,
         startup_mesh_creation_state,
+        memory_config_state,
     )
     .await?;
     let survey_hardware = run_auto_survey_hardware(is_client);
@@ -1190,6 +1082,22 @@ pub(super) async fn advertise_run_auto_models(
     node.set_models(all_declared).await;
     super::model_presentation::advertise_startup_sources(node, startup_models).await;
     node.regossip().await;
+}
+
+async fn register_startup_models(
+    node: &mesh::Node,
+    startup_specs: &[StartupModelSpec],
+    requested_model_names: &[String],
+) {
+    // A bare local GGUF has no stable mesh identity until its content scan
+    // completes. Do not advertise its node-local path as temporary demand.
+    let initial_requested_models =
+        initial_run_auto_requested_models(startup_specs, requested_model_names);
+    node.set_requested_models(initial_requested_models).await;
+    // Until they resolve, a request naming one of them gets a retryable 503
+    // rather than a 404.
+    node.set_startup_resolution(startup_resolution(startup_specs, requested_model_names))
+        .await;
 }
 
 fn initial_run_auto_requested_models(
@@ -1504,6 +1412,7 @@ pub(super) fn configure_swarm_capture(
 pub(super) struct RunAutoContext {
     pub(super) options: RuntimeOptions,
     pub(super) config: plugin::MeshConfig,
+    pub(super) memory_config_state: Option<Box<ConfigState>>,
     pub(super) startup_mesh_creation_state: StartupMeshCreationState,
     pub(super) startup_specs: Vec<StartupModelSpec>,
     pub(super) requested_model_names: Vec<String>,
@@ -1660,6 +1569,7 @@ async fn run_auto_inner(
     let RunAutoContext {
         mut options,
         config,
+        memory_config_state,
         startup_mesh_creation_state,
         startup_specs,
         requested_model_names,
@@ -1709,18 +1619,11 @@ async fn run_auto_inner(
         &bin_dir,
         swarm_capture,
         &startup_mesh_creation_state,
+        memory_config_state,
     )
     .await?;
 
-    // A bare local GGUF has no stable mesh identity until its content scan
-    // completes. Do not advertise its node-local path as temporary demand.
-    let initial_requested_models =
-        initial_run_auto_requested_models(&startup_specs, &requested_model_names);
-    node.set_requested_models(initial_requested_models).await;
-    // Until they resolve, a request naming one of them gets a retryable 503
-    // rather than a 404.
-    node.set_startup_resolution(startup_resolution(&startup_specs, &requested_model_names))
-        .await;
+    register_startup_models(&node, &startup_specs, &requested_model_names).await;
 
     // On cancellation, continue to the lifecycle owner below so it can run
     // the existing ordered cleanup for the node we have already created.
@@ -2043,6 +1946,7 @@ mod tests {
                 web_ui_primary_tab: None,
                 allow_peer_blocks: None,
                 allow_inference_observation: None,
+                allow_receipt_evidence: None,
                 exclusive_gpu: None,
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
@@ -2062,6 +1966,7 @@ mod tests {
         let result = run_auto(RunAutoContext {
             options: RuntimeOptions::default(),
             config,
+            memory_config_state: None,
             startup_mesh_creation_state,
             startup_specs: Vec::new(),
             requested_model_names: Vec::new(),

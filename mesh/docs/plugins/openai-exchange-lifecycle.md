@@ -166,7 +166,7 @@ reference the exact artifact for third-party rechecking (e.g., with
 | --- | --- |
 | `receipt_digest` | Lowercase hex SHA-256 of the signed receipt JSON bytes as received from the peer |
 | `receipt_version` | Wire version stated by the received receipt (for example, `7`) |
-| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside `peer_blocks_receipts.json`, when evidence was persisted |
+| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept under `receipt-evidence/` in the node's state directory, when evidence was persisted. A plugin the operator granted `allow_receipt_evidence` can fetch the file by this digest ([Receipt evidence](README.md#receipt-evidence)) |
 
 `exchange_finished` also says why a turn was not audited, or what this node
 did to the peer on a failure, in optional, additive fields:

@@ -128,8 +128,14 @@ function isBooleanToggleChoice(setting: ConfigurationDefaultsSetting): boolean {
     setting.control.kind === 'choice' &&
     setting.control.presentation === 'toggle' &&
     setting.control.options.length === 2 &&
-    setting.control.options.every((option) => option.value === 'on' || option.value === 'off')
+    setting.control.options.every((option) => option.value === 'on' || option.value === 'off') &&
+    !isStringEnumSchema(setting.valueSchema)
   )
+}
+
+// A plugin may declare a plain string enum such as ["on", "off"]; the backend rejects booleans for it.
+function isStringEnumSchema(schema: ConfigurationSettingValueSchema | undefined): boolean {
+  return hasSchemaKind(schema, 'enum') && !hasSchemaKind(schema, 'boolean')
 }
 
 const boolOrAutoSettingNames = new Set([
@@ -151,6 +157,7 @@ function isBooleanChoiceValue(setting: ConfigurationDefaultsSetting, value: stri
   if (value !== 'on' && value !== 'off') return false
   const optionValues = new Set(setting.control.options.map((option) => option.value))
   if (!optionValues.has('on') || !optionValues.has('off')) return false
+  if (isStringEnumSchema(setting.valueSchema)) return false
   if (hasSchemaKind(setting.valueSchema, 'boolean')) return true
   return 'name' in setting.control && boolOrAutoSettingNames.has(setting.control.name)
 }

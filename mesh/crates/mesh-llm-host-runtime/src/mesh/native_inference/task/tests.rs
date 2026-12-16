@@ -15,6 +15,8 @@ use skippy_inference_api::{
 };
 use std::sync::Mutex;
 
+mod routing;
+
 const MODEL: &str = "task-model";
 const PORT: u16 = 31337;
 const INSTANCE: &str = "instance-1";
@@ -451,6 +453,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     let embedded = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Embed {
                 input: vec!["alpha".into(), "beta".into()],
             },
@@ -469,6 +472,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     let reranked = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Rerank {
                 query: "alpha".into(),
                 documents: vec!["alpha".into(), "beta".into()],
@@ -491,6 +495,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     let spoken = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Synthesize {
                 input: "hello".into(),
                 voice: "alloy".into(),
@@ -509,7 +514,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     );
 
     let decided = node
-        .native_run_task(MODEL, decide(decision_schema()))
+        .native_run_task(MODEL, TaskRouting::LocalFirst, decide(decision_schema()))
         .await
         .unwrap();
     let TaskResponse::Decide {
@@ -524,6 +529,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     let transcribed = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Transcribe {
                 audio: upload(b"RIFF0000WAVE"),
                 language: None,
@@ -543,7 +549,7 @@ async fn every_task_family_runs_against_one_local_provider() {
     #[cfg(feature = "onnx-task-runtime")]
     {
         assert_eq!(
-            node.native_run_task(MODEL, ocr())
+            node.native_run_task(MODEL, TaskRouting::LocalFirst, ocr())
                 .await
                 .unwrap()
                 .operation(),
@@ -552,6 +558,7 @@ async fn every_task_family_runs_against_one_local_provider() {
         assert_eq!(
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalFirst,
                 TaskRequest::ImageSimilarity {
                     image: upload(b"\x89PNG"),
                     labels: vec!["invoice".into()],
@@ -571,6 +578,7 @@ async fn every_task_family_runs_against_one_local_provider() {
         assert_eq!(
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalFirst,
                 TaskRequest::Depth {
                     image: upload(b"\x89PNG"),
                     output_resolution: Some("input".into()),
@@ -595,6 +603,7 @@ async fn every_task_family_runs_against_one_local_provider() {
         assert_eq!(
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalFirst,
                 TaskRequest::Classify {
                     image: upload(b"\x89PNG"),
                     top_k: None,
@@ -640,57 +649,6 @@ async fn every_task_family_runs_against_one_local_provider() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_task_reaches_a_peer_and_the_requester_executes_nothing() {
-    let provider_backend = Arc::new(TaskBackend::new());
-    let provider_media = Arc::new(MediaRunner::new());
-    let provider = task_node(
-        ALL_OPERATIONS,
-        provider_backend.clone(),
-        Some(provider_media.clone()),
-    )
-    .await;
-    let requester = Node::new_for_tests(NodeRole::Client).await.unwrap();
-    connect_nodes(&requester, &provider).await;
-
-    let embedded = requester
-        .native_run_task(
-            MODEL,
-            TaskRequest::Embed {
-                input: vec!["alpha".into()],
-            },
-        )
-        .await
-        .unwrap();
-    assert!(matches!(embedded, TaskResponse::Embed { .. }));
-    #[cfg(feature = "onnx-task-runtime")]
-    {
-        assert_eq!(
-            requester
-                .native_run_task(MODEL, ocr())
-                .await
-                .unwrap()
-                .operation(),
-            TaskOperation::Ocr
-        );
-    }
-
-    // The provider executed the task, and the requester holds no backend of its
-    // own.
-    assert_eq!(provider_backend.calls(), vec!["embedding"]);
-    #[cfg(feature = "onnx-task-runtime")]
-    assert_eq!(provider_media.runs(), vec![TaskOperation::Ocr]);
-    #[cfg(not(feature = "onnx-task-runtime"))]
-    assert!(provider_media.runs().is_empty());
-    assert!(
-        requester.native_inference.backends.read().await.is_empty(),
-        "the requester must not register a backend it does not serve"
-    );
-
-    requester.endpoint.close().await;
-    provider.endpoint.close().await;
-}
-
 #[cfg(feature = "onnx-task-runtime")]
 #[tokio::test]
 async fn ggml_and_onnx_transcripts_share_one_response_shape() {
@@ -699,6 +657,7 @@ async fn ggml_and_onnx_transcripts_share_one_response_shape() {
     let from_ggml = ggml_node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Transcribe {
                 audio: upload(b"RIFF0000WAVE"),
                 language: Some("en".into()),
@@ -718,6 +677,7 @@ async fn ggml_and_onnx_transcripts_share_one_response_shape() {
     let from_onnx = onnx_node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Transcribe {
                 audio: upload(b"RIFF0000WAVE"),
                 language: Some("en".into()),
@@ -763,7 +723,7 @@ async fn a_decision_answer_is_accepted_only_when_it_conforms() {
     let backend = Arc::new(TaskBackend::new());
     let (node, _) = full_node(backend.clone()).await;
     let accepted = node
-        .native_run_task(MODEL, decide(decision_schema()))
+        .native_run_task(MODEL, TaskRouting::LocalFirst, decide(decision_schema()))
         .await
         .unwrap();
     assert_eq!(accepted.operation(), TaskOperation::Decide);
@@ -771,7 +731,7 @@ async fn a_decision_answer_is_accepted_only_when_it_conforms() {
     // A value outside the request's enum never reaches the caller.
     *backend.choice.lock().unwrap() = "extreme".into();
     let rejected = node
-        .native_run_task(MODEL, decide(decision_schema()))
+        .native_run_task(MODEL, TaskRouting::LocalFirst, decide(decision_schema()))
         .await
         .unwrap_err();
     assert!(
@@ -786,6 +746,7 @@ async fn a_decision_answer_is_accepted_only_when_it_conforms() {
     let violation = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             decide(json!({
                 "type": "object",
                 "required": ["allow", "risk"],
@@ -807,6 +768,7 @@ async fn a_model_is_named_with_the_operations_it_does_advertise() {
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Rerank {
                 query: "alpha".into(),
                 documents: vec!["alpha".into()],
@@ -828,6 +790,7 @@ async fn a_model_is_named_with_the_operations_it_does_advertise() {
     let unknown = node
         .native_run_task(
             "no-such-model",
+            TaskRouting::LocalFirst,
             TaskRequest::Embed {
                 input: vec!["alpha".into()],
             },
@@ -845,7 +808,10 @@ async fn a_model_is_named_with_the_operations_it_does_advertise() {
 #[tokio::test]
 async fn a_media_task_never_blames_the_model_for_a_missing_feature() {
     let node = task_node(ALL_OPERATIONS, Arc::new(TaskBackend::new()), None).await;
-    let error = node.native_run_task(MODEL, ocr()).await.unwrap_err();
+    let error = node
+        .native_run_task(MODEL, TaskRouting::LocalFirst, ocr())
+        .await
+        .unwrap_err();
     assert!(
         error.message.contains("document_ocr"),
         "the error must name the operation: {}",
@@ -916,6 +882,7 @@ async fn an_on_demand_model_holds_residency_for_the_task_and_releases_it() {
     let response = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalOnly,
             TaskRequest::Embed {
                 input: vec!["alpha".into()],
             },
@@ -950,6 +917,7 @@ async fn an_on_demand_model_holds_residency_for_the_task_and_releases_it() {
         tokio::spawn(async move {
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalOnly,
                 TaskRequest::Embed {
                     input: vec!["alpha".into()],
                 },
@@ -993,6 +961,7 @@ async fn cold_load_failure(load_failure: anyhow::Error) -> TaskError {
         tokio::spawn(async move {
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalFirst,
                 TaskRequest::Embed {
                     input: vec!["alpha".into()],
                 },
@@ -1072,6 +1041,7 @@ async fn dropping_a_task_future_releases_its_admission_slot() {
         tokio::spawn(async move {
             node.native_run_task(
                 MODEL,
+                TaskRouting::LocalFirst,
                 TaskRequest::Embed {
                     input: vec!["alpha".into()],
                 },
@@ -1107,13 +1077,18 @@ async fn requests_are_validated_before_any_model_is_touched() {
     let backend = Arc::new(TaskBackend::new());
     let (node, _) = full_node(backend.clone()).await;
     let error = node
-        .native_run_task(MODEL, TaskRequest::Embed { input: Vec::new() })
+        .native_run_task(
+            MODEL,
+            TaskRouting::LocalFirst,
+            TaskRequest::Embed { input: Vec::new() },
+        )
         .await
         .unwrap_err();
     assert_eq!(error.kind, TaskErrorKind::InvalidRequest);
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Ocr {
                 document: TaskUpload::new(Vec::new()),
                 pages: Some("1-2".into()),
@@ -1132,6 +1107,7 @@ async fn a_backend_failure_names_the_model_it_was_asked_to_run() {
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Embed {
                 input: vec!["alpha".into()],
             },
@@ -1155,6 +1131,7 @@ async fn a_provider_out_of_room_reports_capacity_and_keeps_its_admission_slot() 
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Embed {
                 input: vec!["alpha".into()],
             },
@@ -1178,6 +1155,7 @@ async fn a_failed_task_returns_its_admission_slot() {
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Rerank {
                 query: "alpha".into(),
                 documents: vec!["alpha".into()],
@@ -1201,7 +1179,10 @@ async fn concurrent_tasks_share_the_admission_budget() {
     while let Ok(permit) = node.native_inference.slots.clone().try_acquire_owned() {
         held.push(permit);
     }
-    let error = node.native_run_task(MODEL, embed()).await.unwrap_err();
+    let error = node
+        .native_run_task(MODEL, TaskRouting::LocalFirst, embed())
+        .await
+        .unwrap_err();
     assert_eq!(error.kind, TaskErrorKind::Capacity);
     assert!(
         error.message.contains("capacity"),
@@ -1210,7 +1191,7 @@ async fn concurrent_tasks_share_the_admission_budget() {
     );
     drop(held);
     assert_eq!(
-        node.native_run_task(MODEL, embed())
+        node.native_run_task(MODEL, TaskRouting::LocalFirst, embed())
             .await
             .unwrap()
             .operation(),
@@ -1293,6 +1274,7 @@ async fn a_typed_failure_survives_the_mesh_frame() {
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Rerank {
                 query: "alpha".into(),
                 documents: vec!["alpha".into()],
@@ -1334,6 +1316,7 @@ async fn an_unregistered_instance_is_unavailable_not_unsupported() {
     let error = node
         .native_run_task(
             MODEL,
+            TaskRouting::LocalFirst,
             TaskRequest::Embed {
                 input: vec!["alpha".into()],
             },

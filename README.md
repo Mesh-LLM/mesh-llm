@@ -17,15 +17,15 @@ execution and OpenAI serving. It lives in its own repository,
 adds peer discovery, transport, routing, plugins and the console around the
 same Skippy serving implementation.
 
-This repository holds Mesh only: the host, console, website and SDKs. It uses
-the Skippy crates from crates.io at the exact version pinned in the root
-`Cargo.toml`, and loads Skippy's native runtime at run time instead of linking
-it.
+This repository holds Mesh only: the host, console, website and SDKs. It
+tracks the Skippy crates on Skippy's `main` branch, with the resolved commit
+pinned in the root `Cargo.toml` and `Cargo.lock`, and loads Skippy's native
+runtime at run time instead of linking it.
 
 Bare `just` (or `just build`) builds everything needed to run a model: it
-downloads the native runtime the pinned Skippy release published for this
-machine (or builds it from source when there is none), then builds the MeshLLM
-host and console. Another runtime can be
+builds the native runtime from source at the Skippy commit pinned in
+`Cargo.lock` (or downloads a published release runtime when that commit is a
+release), then builds the MeshLLM host and console. Another runtime can be
 supplied with `--runtime-bundle`. See
 [Skippy configuration](https://github.com/Mesh-LLM/skippy/blob/main/docs/CONFIGURATION.md)
 and [split serving](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
@@ -253,10 +253,10 @@ loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004
 
 Tagged releases package one MeshLLM host payload per platform for Apple Silicon,
 Linux x86_64 and ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
-Linux and Windows archives include a CPU runtime. The host can also download
-compatible runtimes from the pinned Skippy release. CUDA is available for
-Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
-Linux and Windows x86_64.
+Linux and Windows archives include a CPU runtime built from the pinned Skippy
+commit. The host can also install compatible published runtimes from Skippy.
+CUDA is available for Linux x86_64 and ARM64 and Windows x86_64. ROCm and
+Vulkan are available for Linux and Windows x86_64.
 
 The Windows ARM64 archive is `mesh-llm-aarch64-pc-windows-msvc.zip`.
 The Linux ARM64 archive is `mesh-llm-aarch64-unknown-linux-gnu.tar.gz`.
@@ -276,8 +276,8 @@ Source builds require `just`, `cmake`, Rust, `sccache`, the platform fast linker
 these defaults from the checked-in configuration, including plain `cargo
 build`. See [CONTRIBUTING.md](CONTRIBUTING.md) for installation commands and
 linker fallback behavior. To exercise the release boundary locally, build the
-neutral host and point it at a Skippy runtime bundle built or downloaded from
-the Skippy repository:
+neutral host and point it at a Skippy runtime bundle built from the pinned
+Skippy commit or from the Skippy repository:
 
 ```bash
 just release-host-build

@@ -93,7 +93,7 @@ class OpenAIStreamException(
 class Node internal constructor(private val handle: MeshNodeHandleInterface) {
     companion object {
         /** Pass the complete snake_case Rust config to native defaults/validation. */
-        fun fromConfig(config: JsonObject): Node = fromConfig(config, ::createNodeConfigJson)
+        fun fromConfig(config: JsonObject = JsonObject(emptyMap())): Node = fromConfig(config, ::createNodeConfigJson)
 
         internal fun fromConfig(config: JsonObject, create: (String) -> MeshNodeHandleInterface): Node =
             Node(create(config.toString()))

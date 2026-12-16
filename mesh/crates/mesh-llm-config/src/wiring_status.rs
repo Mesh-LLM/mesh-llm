@@ -1786,6 +1786,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "plugin.<name>.allow_receipt_evidence",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "plugin.<name>.exclusive_gpu",
         status: WiringStatus::Wired,
         owner: "n/a",

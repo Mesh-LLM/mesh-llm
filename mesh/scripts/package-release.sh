@@ -2,8 +2,8 @@
 # Package the Mesh host into the per-platform release archives.
 #
 # The Skippy native runtime is not built here. MESH_LLM_NATIVE_RUNTIME_DIR must
-# name one already-downloaded runtime directory (with its schema 2
-# manifest.json); it is bundled under native-runtimes/ and described in
+# name one prepared runtime directory (with its schema 2 manifest.json), built
+# from source or downloaded; it is bundled under native-runtimes/ and described in
 # product-manifest.json, which install.sh and self-update require.
 #
 # Signing: with MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE and

@@ -1,6 +1,7 @@
 //! Native model discovery and provider-specific inference.
 
 use super::EmbeddedServeHandle;
+use super::task::{TaskError, TaskErrorKind, TaskRequest, TaskResponse, TaskRouting};
 pub mod transcription;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -189,9 +190,20 @@ impl EmbeddedServeHandle {
     pub async fn run_task(
         &self,
         model: &str,
-        request: crate::sdk::task::TaskRequest,
-    ) -> std::result::Result<crate::sdk::task::TaskResponse, crate::sdk::task::TaskError> {
-        self.run_task_cancellable(model, request, std::future::pending())
+        request: TaskRequest,
+    ) -> std::result::Result<TaskResponse, TaskError> {
+        self.run_task_with_routing(model, request, TaskRouting::LocalFirst)
+            .await
+    }
+
+    /// Run one typed task using the caller's provider routing policy.
+    pub async fn run_task_with_routing(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+    ) -> std::result::Result<TaskResponse, TaskError> {
+        self.run_task_with_routing_cancellable(model, request, routing, std::future::pending())
             .await
     }
 
@@ -202,10 +214,21 @@ impl EmbeddedServeHandle {
     pub async fn run_task_cancellable(
         &self,
         model: &str,
-        request: crate::sdk::task::TaskRequest,
+        request: TaskRequest,
         cancelled: impl std::future::Future<Output = ()> + Send,
-    ) -> std::result::Result<crate::sdk::task::TaskResponse, crate::sdk::task::TaskError> {
-        use crate::sdk::task::{TaskError, TaskResponse};
+    ) -> std::result::Result<TaskResponse, TaskError> {
+        self.run_task_with_routing_cancellable(model, request, TaskRouting::LocalFirst, cancelled)
+            .await
+    }
+
+    /// Run one typed task using the supplied routing policy until `cancelled` resolves.
+    pub async fn run_task_with_routing_cancellable(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> std::result::Result<TaskResponse, TaskError> {
         let node = self.native_node().map_err(TaskError::from_anyhow)?;
         let mut shutdown = self.shutdown.subscribe();
         let task: std::pin::Pin<
@@ -214,12 +237,12 @@ impl EmbeddedServeHandle {
                     + Send
                     + '_,
             >,
-        > = Box::pin(node.native_run_task(model, request));
+        > = Box::pin(node.native_run_task(model, routing, request));
         tokio::pin!(cancelled);
         tokio::select! {
             biased;
             _ = shutdown.changed() => Err(TaskError::new(
-                crate::sdk::task::TaskErrorKind::Cancelled,
+                TaskErrorKind::Cancelled,
                 "embedded runtime is shutting down",
             )),
             _ = &mut cancelled => Err(TaskError::cancelled()),
