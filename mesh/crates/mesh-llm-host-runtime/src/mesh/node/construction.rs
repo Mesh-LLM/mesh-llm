@@ -296,25 +296,26 @@ impl Node {
 /// directory, keeps no evidence: the cause is logged here, once, and each
 /// failed audit then says its evidence was not kept.
 fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::path::PathBuf> {
-    if let Some(identity) = identity {
-        return Some(identity.state_dir.clone());
+    let directory = match identity {
+        Some(identity) => identity.state_dir.clone(),
+        None => match crate::mesh::identity_state_dir() {
+            Ok(directory) => directory,
+            Err(error) => {
+                tracing::warn!(
+                    "receipt evidence: no state directory ({error}); failed-audit evidence will not be kept"
+                );
+                return None;
+            }
+        },
+    };
+    if !directory.is_absolute() {
+        tracing::warn!(
+            "receipt evidence: the state directory {} is not absolute; failed-audit evidence will not be kept",
+            directory.display()
+        );
+        return None;
     }
-    match crate::mesh::identity_state_dir() {
-        Ok(directory) if directory.is_absolute() => Some(directory),
-        Ok(directory) => {
-            tracing::warn!(
-                "receipt evidence: the state directory {} is not absolute; failed-audit evidence will not be kept",
-                directory.display()
-            );
-            None
-        }
-        Err(error) => {
-            tracing::warn!(
-                "receipt evidence: no state directory ({error}); failed-audit evidence will not be kept"
-            );
-            None
-        }
-    }
+    Some(directory)
 }
 
 fn hardware_for_identity(
@@ -432,10 +433,8 @@ mod receipt_evidence_dir_tests {
 
     #[test]
     fn a_custom_key_selects_its_own_state_directory() {
-        let key = tempfile::tempdir()
-            .expect("key directory")
-            .keep()
-            .join("node.key");
+        let key_directory = tempfile::tempdir().expect("key directory");
+        let key = key_directory.path().join("node.key");
         if !env_override_in_child_for_test(
             concat!(
                 module_path!(),
@@ -471,6 +470,15 @@ mod receipt_evidence_dir_tests {
             return;
         }
         assert_eq!(receipt_evidence_dir(None), None);
+    }
+
+    #[test]
+    fn a_scoped_identity_with_a_relative_state_directory_keeps_no_evidence() {
+        let identity = super::ScopedNodeIdentity {
+            key: iroh::SecretKey::generate(),
+            state_dir: std::path::PathBuf::from("relative/state"),
+        };
+        assert_eq!(receipt_evidence_dir(Some(&identity)), None);
     }
 
     #[test]

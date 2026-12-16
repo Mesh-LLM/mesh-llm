@@ -2,8 +2,6 @@
 //! a failed audit and serves it to a granted plugin by the digest it reported,
 //! and a node with no usable state directory keeps none.
 
-use sha2::{Digest, Sha256};
-
 use super::enforcement::{Subject, conclude_for};
 use super::peer_text::Shown;
 use super::test_support::{ASKED_ID, TOY_MODEL, client_key, toy_peer, toy_turn};
@@ -17,6 +15,7 @@ fn failed() -> Verdict {
     }
 }
 
+#[cfg(unix)]
 fn kept_files(state: &std::path::Path) -> Vec<std::path::PathBuf> {
     match std::fs::read_dir(state.join("receipt-evidence")) {
         Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
@@ -26,7 +25,8 @@ fn kept_files(state: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 /// The node the host starts without a scoped identity, with its state under
 /// a temporary home.
-async fn ordinary_node() -> mesh::Node {
+#[cfg(unix)]
+async fn ordinary_node(config: &std::path::Path) -> mesh::Node {
     let relay_urls = Vec::new();
     let relay_auths = std::collections::HashMap::new();
     let (node, _channels) = mesh::Node::start(
@@ -43,7 +43,7 @@ async fn ordinary_node() -> mesh::Node {
         Some(0.0),
         false,
         None,
-        None,
+        Some(config),
         crate::MeshRequirements::unrestricted(),
     )
     .await
@@ -57,6 +57,7 @@ async fn ordinary_node() -> mesh::Node {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_ordinary_node_keeps_evidence_and_a_plugin_fetches_it_by_the_reported_digest() {
+    use sha2::{Digest, Sha256};
     use tokio::io::AsyncReadExt;
     let home = tempfile::tempdir().expect("home");
     if !mesh_llm_config::env_override_in_child_for_test(
@@ -71,7 +72,7 @@ async fn an_ordinary_node_keeps_evidence_and_a_plugin_fetches_it_by_the_reported
     }
     // the child made its own `home`: the directory it was given is in the environment
     let home = std::path::PathBuf::from(std::env::var_os("MESH_LLM_TEST_HOME").expect("test home"));
-    let node = ordinary_node().await;
+    let node = ordinary_node(&home.join("startup.toml")).await;
     let state = node
         .receipt_evidence_dir
         .clone()
