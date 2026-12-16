@@ -1,5 +1,8 @@
 use super::activation_codec::SplitActivationCodec;
-use super::drain::{RETURN_TO_SPLIT_DRAIN_TIMEOUT, drain_for_cutover, return_after_drain};
+use super::drain::{
+    RETURN_TO_SPLIT_DRAIN_TIMEOUT, ReturnAttempt, ReturnRecheck, drain_for_cutover,
+    return_after_drain,
+};
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
     SplitLossRecoveryDecision, SplitWithdrawGraceAction,
@@ -749,18 +752,27 @@ impl SplitTopologyCoordinator {
         };
         let event_tx = self.event_tx.clone();
         let model_ref = self.model_ref.clone();
-        let this = &mut *self;
-        let Some((stage_nodes, requested)) = return_after_drain(
+        let attempt = return_after_drain(
             &event_tx,
             &model_ref,
             reason,
             RETURN_TO_SPLIT_DRAIN_TIMEOUT,
             stage_nodes,
-            move || this.viable_return(reason),
+            &mut CoordinatorReturnRecheck {
+                coordinator: self,
+                reason,
+            },
         )
-        .await
-        else {
-            return true;
+        .await;
+        let (stage_nodes, requested) = match attempt {
+            ReturnAttempt::NotViable => return true,
+            ReturnAttempt::Unacknowledged(stage_nodes) => {
+                // The local model serves on; back off as after a decline.
+                self.return_retry
+                    .record_decline(stage_nodes, Instant::now());
+                return true;
+            }
+            ReturnAttempt::Requested(stage_nodes, requested) => (stage_nodes, requested),
         };
         if matches!(requested, Ok(false)) {
             self.return_retry
@@ -1133,6 +1145,20 @@ impl SplitTopologyCoordinator {
             }
             Err(_) => anyhow::bail!("runtime loop dropped split topology withdrawal ack"),
         }
+    }
+}
+
+/// The coordinator's return check, run again after a drain wait.
+struct CoordinatorReturnRecheck<'a> {
+    coordinator: &'a mut SplitTopologyCoordinator,
+    reason: &'static str,
+}
+
+impl ReturnRecheck<Vec<iroh::EndpointId>> for CoordinatorReturnRecheck<'_> {
+    fn recheck(
+        &mut self,
+    ) -> impl std::future::Future<Output = Option<Vec<iroh::EndpointId>>> + Send + '_ {
+        self.coordinator.viable_return(self.reason)
     }
 }
 
