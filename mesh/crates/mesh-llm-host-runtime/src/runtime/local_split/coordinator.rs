@@ -1077,6 +1077,17 @@ impl SplitTopologyCoordinator {
     /// Returns whether the split started; `false` means the runtime loop
     /// tried, failed, and serves the model locally again.
     async fn request_return_to_split(&mut self, reason: &'static str) -> Result<bool> {
+        // The relaunch stops the local model; let its requests finish first.
+        if drain_before_return(&self.event_tx, reason, RETURN_TO_SPLIT_DRAIN_TIMEOUT)
+            .await
+            .is_none()
+        {
+            tracing::warn!(
+                model_ref = self.model_ref,
+                reason,
+                "local fallback could not drain before the split relaunch; in-flight requests may be cut"
+            );
+        }
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
             reason,
@@ -1143,6 +1154,34 @@ fn split_candidate_stage0_is_local(
 
 /// Longest a planned performance cutover waits for in-flight requests.
 const AUTO_BALANCE_DRAIN_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Longest a return to the split waits for the local fallback's in-flight
+/// requests: the same bound as a planned cutover.
+const RETURN_TO_SPLIT_DRAIN_TIMEOUT: Duration = AUTO_BALANCE_DRAIN_TIMEOUT;
+
+/// Ask the runtime loop to stop admitting requests to the local fallback,
+/// then wait up to `timeout` for the ones in flight. `None` when the loop
+/// did not enter draining (or did not answer in time); the caller relaunches
+/// anyway, as it did before draining existed.
+pub(super) async fn drain_before_return(
+    event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
+    reason: &'static str,
+    timeout: Duration,
+) -> Option<crate::runtime::instance_lifecycle::DrainResult> {
+    let (ack, ack_rx) = tokio::sync::oneshot::channel();
+    let event = SplitCoordinatorEvent::Drain(super::SplitCoordinatorDrainEvent {
+        reason,
+        deadline: Instant::now() + timeout,
+        ack,
+    });
+    event_tx.send(event).await.ok()?;
+    let lifecycle = tokio::time::timeout(timeout, ack_rx).await.ok()?.ok()??;
+    Some(
+        crate::runtime::instance_lifecycle::DrainCoordinator::default()
+            .wait_for_unload_ready(&lifecycle)
+            .await,
+    )
+}
 
 /// Lifecycle record the runtime loop hands back once a generation drained.
 type DrainAckLifecycle =
