@@ -15,24 +15,37 @@ They are built separately.
 
 ## Shortest build
 
+Needs Rust, `git`, Node.js 24 or newer and pnpm 10.
+
 ```bash
 pnpm --dir mesh/crates/mesh-llm-ui install --frozen-lockfile
 cargo fetch --locked
 
 # From here on no network is needed.
 pnpm --dir mesh/crates/mesh-llm-ui build
-cargo build --frozen --release --package mesh-llm --bin mesh-llm
+cargo build --frozen --release --package mesh-llm --bin mesh-llm \
+  --no-default-features --features web-ui,dynamic-native-runtime
 ```
 
-`just mesh release` runs the same host-only build. Plain `just build` also
-builds or downloads a Skippy runtime next to the binary, which a package does
-not want.
+The feature list leaves out `onnx-task-runtime`, which the default build has.
+With it, a dependency's build script downloads a prebuilt ONNX Runtime during
+`cargo build`; without it, the node routes ONNX task requests to peers.
+
+`pnpm install` runs the install script of `onnxruntime-node`, which downloads
+its native library. The repository's own build sets
+`ONNXRUNTIME_NODE_INSTALL_CUDA=skip` for it, so no CUDA libraries are fetched.
 
 The Skippy crates are a git dependency: `cargo fetch` (or `cargo vendor`)
-clones the Skippy repository at the commit in `Cargo.lock`.
+clones the Skippy repository at the commit in `Cargo.lock`, with the `git`
+program.
+
+`just mesh release` is the repository's own host-only build, with ONNX. Plain
+`just build` also builds or downloads a Skippy runtime next to the binary,
+which a package does not want.
 
 The repository's Cargo configuration compiles through `sccache` and its own
-linker scripts. To use the plain compiler and linker:
+linker scripts. To use the plain compiler and linker, here on x86_64 (the
+variable is named after the target):
 
 ```bash
 export CARGO_BUILD_RUSTC_WRAPPER=
@@ -41,12 +54,15 @@ export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc
 
 ## What mesh-llm does with the runtime
 
-mesh-llm loads a native runtime at startup and serves models through it. Each
-mesh-llm version works with the Skippy it was built against:
-`scripts/skippy-pin.sh` prints that Skippy's repository, commit and package
-version. mesh-llm follows Skippy's `main` branch, so the commit is not always
-a tagged Skippy release. Build the runtime from that commit and make the
-mesh-llm package depend on it.
+mesh-llm loads a native runtime at startup and serves models through it. It
+accepts a runtime whose manifest names the Skippy package version and ABI that
+mesh-llm was built with. `scripts/skippy-pin.sh` prints that Skippy's
+repository, commit and package version.
+
+mesh-llm follows Skippy's `main` branch, and Skippy's tagged releases carry
+their own versions, so a runtime from a tagged release only loads when the
+pinned commit is that release. Build the runtime from the pinned commit and
+make the mesh-llm package depend on it.
 
 Runtimes are looked up in the order listed in the
 [CLI reference](/docs/reference/cli/). For a package, two places matter:
@@ -55,12 +71,16 @@ Runtimes are looked up in the order listed in the
   under the install prefix, for example `/usr/lib/skippy/native-runtimes` for
   `/usr/bin/mesh-llm`;
 - any directory in `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR`, for layouts that fit
-  neither.
+  neither. Every directory named there must exist, so don't list the directory
+  of an optional runtime package.
 
-`mesh-llm runtime list` shows what was found. Skippy's
-`scripts/package-native-runtime.sh` builds a runtime; its `--id-suffix` marks
-your build in that list, and `SKIPPY_NATIVE_RUNTIME_RANK` makes it preferred
-over a downloaded one.
+`mesh-llm runtime list` shows what was found. In the Skippy repository,
+`scripts/package-native-runtime.sh --build --backend <name>` builds and
+packages a runtime. Its `--id-suffix` appends a name to the runtime id, so your
+build is told apart in that list. A packaged runtime already wins over a
+downloaded one for the same backend. `SKIPPY_NATIVE_RUNTIME_RANK`, set when
+packaging, is added to the backend's own rank: give every packaged runtime the
+same value and they also win over a downloadable runtime for a faster backend.
 
 ## Defaults a package should set
 
@@ -68,17 +88,25 @@ over a downloaded one.
 |---|---|---|
 | Startup downloads a missing runtime, for example a GPU runtime the package did not install | on | `MESH_LLM_NO_RUNTIME_DOWNLOAD=1` or `runtime.native_runtime.download = false` |
 | Startup checks for a newer release | on | `MESH_LLM_NO_UPDATE_CHECK=1` or `updates.check = false` |
-| The new-version notice and `mesh-llm update` | suggest and run a self-update | build with `MESH_LLM_UPDATE_HINT="Update mesh-llm with <your tool>."`: the notice shows that text, and `mesh-llm update` refuses to replace the binary |
-| Anonymous analytics | off in a source build | nothing to do: only builds with a compiled-in key report, see [Analytics](/docs/reference/analytics/) |
+| The new-version notice, `mesh-llm update` and `--auto-update` | the notice suggests a self-update, or the package manager when the binary's directory isn't writable | build with `MESH_LLM_UPDATE_HINT="Update mesh-llm with <your tool>."`: the notice shows that text, and `mesh-llm update` and `--auto-update` refuse to replace the binary |
+| Anonymous analytics | off in a build without a key | nothing to do: a node reports only with `MESH_LLM_POSTHOG_KEY` set at build or run time, see [Analytics](/docs/reference/analytics/) |
 
-The two `MESH_LLM_NO_*` variables are read at run time, so a package sets them
-in its service unit or a wrapper. `MESH_LLM_UPDATE_HINT` is read at build time.
+The two `MESH_LLM_NO_*` variables are read at run time and accept only `0` and
+`1`. A service unit sets them for the service; a wrapper or a shipped
+`config.toml` also covers commands a user runs. `MESH_LLM_UPDATE_HINT` is read
+at build time.
+
+Runtimes are downloaded from the Skippy release named by the pinned package
+version. When the pinned commit is not a published Skippy release there is
+nothing to download, and every backend users need has to come from a package.
 
 ## Running as a system service
 
 `mesh-llm setup --service` installs a service for the current user. A package
 that ships a system service gives it a home directory of its own, because
-mesh-llm keeps its identity, configuration and model cache under `HOME`:
+mesh-llm keeps its identity and configuration in `~/.mesh-llm` and its model
+and runtime caches under `~/.cache` (or `XDG_CACHE_HOME`, `HF_HOME`,
+`HF_HUB_CACHE` when set):
 
 ```ini
 [Service]
@@ -91,21 +119,19 @@ ExecStart=/usr/bin/mesh-llm serve
 ## What commonly goes wrong
 
 - **A test fails in a clean build environment.**
-  `cargo test --frozen --package mesh-llm` is meant to pass offline. Report a
-  test that needs the network, the real home directory or a CA bundle as a bug.
+  `cargo test --frozen --package mesh-llm` with the features above is meant to
+  pass offline. Report a test that needs the network, the real home directory
+  or a CA bundle as a bug.
 - **A GPU is present but unused.** mesh-llm warns when a GPU has no matching
   runtime installed. Ship one runtime package per backend and let users pick.
 - **Users run `mesh-llm update` or `mesh-llm runtime install`.** Both write
   outside the package manager. `MESH_LLM_UPDATE_HINT` (above) stops the first;
   `runtime install` downloads into the user's runtime cache, so say in the
   package's install notes to get runtimes from the package manager.
-- **The runtime is slow on CPU.** A runtime built from source with
-  `SOURCE_DATE_EPOCH` set loses its x86 SIMD code paths
-  ([Mesh-LLM/skippy#467](https://github.com/Mesh-LLM/skippy/pull/467)).
 
 ## Where the details are
 
 - Runtime lookup order and `runtime` commands: [CLI reference](/docs/reference/cli/)
 - Every setting and its environment override: [Configuration reference](/docs/configuration/config-reference/)
 - Updating an installed mesh-llm: [Updating Mesh](/docs/getting-started/updating-mesh/)
-- License: `Apache-2.0 OR MIT`, text in `LICENSE`
+- License: `MIT OR Apache-2.0`
