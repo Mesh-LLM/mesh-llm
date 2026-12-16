@@ -569,16 +569,32 @@ jobs:
           test -s sdk-swift/assets/MeshLLMFFI.xcframework.zip
           scripts/verify-swift-package-manifest.sh "$RELEASE_TAG" sdk-swift/assets/MeshLLMFFI.xcframework.zip sdk-swift/source/Package.swift
           cd sdk-artifacts
+          # An SDK producer (Depot once both runner flags are enabled) must
+          # not gain influence over host release assets: only the expected
+          # SDK files may merge, under their own names, and nothing may
+          # overwrite a file the build job produced.
+          expected=()
           for target in darwin-arm64 linux-x64 linux-arm64 win32-x64; do
-            test -s "mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            archive="mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            test -s "$archive"
+            expected+=("$archive" "$archive.sha256")
           done
           for id in darwin-aarch64-metal linux-x86_64-cpu linux-aarch64-cpu; do
-            test -s "meshllm-native-$id.tar.gz"
+            archive="meshllm-native-$id.tar.gz"
+            test -s "$archive"
+            expected+=("$archive" "$archive.sha256")
           done
           for file in *; do
             [[ "$file" == *.sha256 ]] && continue
             test -s "$file.sha256" || { echo "$file has no checksum" >&2; exit 1; }
             sha256sum -c "$file.sha256"
+          done
+          for file in *; do
+            case " ${expected[*]} " in
+              *" $file "*) ;;
+              *) echo "unexpected SDK artifact file: $file" >&2; exit 1 ;;
+            esac
+            [[ -e "../release-artifacts/$file" ]] && { echo "SDK artifact would overwrite a release asset: $file" >&2; exit 1; }
           done
           cp ./* ../release-artifacts/
           cp ../sdk-swift/assets/MeshLLMFFI.xcframework.zip ../release-artifacts/
