@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
@@ -276,10 +277,51 @@ async fn run_lan_discover(
 /// Stop all mesh-llm instances tracked in the runtime root.
 pub(crate) fn run_stop() -> Result<()> {
     let mut err = mesh_llm_events::console_err();
-    run_stop_with_root(discovery::runtime_root(), &mut err)
+    run_stop_with_root(discovery::runtime_root(), &WindowsService, &mut err)
 }
 
-fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) -> Result<()> {
+/// The Windows background service that `mesh-llm setup` installs, as `stop`
+/// sees it.
+trait BackgroundService {
+    fn is_running(&self) -> bool;
+    /// The runtime root its node uses; an error when that cannot be told.
+    fn runtime_root(&self) -> Result<PathBuf>;
+    fn end(&self) -> mesh_llm_commands::uninstall::BackgroundServiceStop;
+}
+
+struct WindowsService;
+
+impl BackgroundService for WindowsService {
+    fn is_running(&self) -> bool {
+        mesh_llm_commands::uninstall::background_service_running()
+    }
+
+    /// The task starts with the saved environment, not this shell's.
+    fn runtime_root(&self) -> Result<PathBuf> {
+        discovery::runtime_root_with_env(|name| {
+            Ok(mesh_llm_commands::uninstall::saved_environment_variable(name)?.map(Into::into))
+        })
+    }
+
+    fn end(&self) -> mesh_llm_commands::uninstall::BackgroundServiceStop {
+        mesh_llm_commands::uninstall::end_background_service()
+    }
+}
+
+/// Whether two runtime roots are one directory, however they are spelled.
+fn same_root(left: &Path, right: &Path) -> bool {
+    left == right
+        || matches!(
+            (std::fs::canonicalize(left), std::fs::canonicalize(right)),
+            (Ok(left), Ok(right)) if left == right
+        )
+}
+
+fn run_stop_with_root(
+    root: Result<PathBuf>,
+    service: &dyn BackgroundService,
+    err: &mut impl Write,
+) -> Result<()> {
     const CLIENT_COVERAGE_NOTE: &str =
         "Note: mesh-llm client processes are not covered by this command and keep running.";
     let root = match root {
@@ -292,11 +334,20 @@ fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) ->
     };
 
     let mut tally = StopTally::default();
-    // First, so the service host cannot restart the node stopped below.
-    writeln_some(
-        err,
-        tally.record_service(mesh_llm_commands::uninstall::end_background_service()),
-    )?;
+    // First, so the service host cannot restart the node stopped below. Only
+    // when its node uses this runtime root: a `stop` aimed at another root
+    // (MESH_LLM_RUNTIME_ROOT, as the tests set it) must not end the machine's
+    // node. A root that cannot be told ends the service, as before.
+    if service.is_running() {
+        match service.runtime_root() {
+            Ok(service_root) if !same_root(&service_root, &root) => writeln!(
+                err,
+                "  Left the background service running: its node uses the runtime root {}",
+                service_root.display()
+            )?,
+            _ => writeln_some(err, tally.record_service(service.end()))?,
+        }
+    }
     let targets = discovery::collect_runtime_stop_targets(&root)?;
     for target in targets {
         let outcome = backend::terminate_process_blocking(
@@ -441,16 +492,129 @@ mod stop_tests {
         lines
     }
 
+    /// A background service whose runtime root is `root` (`None`: it cannot
+    /// be told), recording whether `stop` ended it.
+    struct FakeService {
+        running: bool,
+        root: Option<PathBuf>,
+        ended: std::cell::Cell<bool>,
+    }
+
+    impl FakeService {
+        fn running_with_root(root: Option<&Path>) -> Self {
+            Self {
+                running: true,
+                root: root.map(Path::to_owned),
+                ended: std::cell::Cell::new(false),
+            }
+        }
+
+        fn not_running() -> Self {
+            Self {
+                running: false,
+                ..Self::running_with_root(None)
+            }
+        }
+    }
+
+    impl BackgroundService for FakeService {
+        fn is_running(&self) -> bool {
+            self.running
+        }
+
+        fn runtime_root(&self) -> Result<PathBuf> {
+            self.root
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("the saved environment could not be read"))
+        }
+
+        fn end(&self) -> mesh_llm_commands::uninstall::BackgroundServiceStop {
+            self.ended.set(true);
+            mesh_llm_commands::uninstall::BackgroundServiceStop::Ended
+        }
+    }
+
+    /// `stop` on `root` with `service` installed: its output, and whether it
+    /// ended the service.
+    fn stop_with_service(root: &Path, service: &FakeService) -> (String, bool) {
+        let mut out = Vec::new();
+        run_stop_with_root(Ok(root.to_owned()), service, &mut out).unwrap();
+        (String::from_utf8(out).unwrap(), service.ended.get())
+    }
+
     #[test]
     fn unavailable_runtime_root_has_the_same_coverage_as_an_empty_root() {
         let root = tempfile::tempdir().unwrap();
         let mut empty = Vec::new();
-        run_stop_with_root(Ok(root.path().to_owned()), &mut empty).unwrap();
+        run_stop_with_root(
+            Ok(root.path().to_owned()),
+            &FakeService::not_running(),
+            &mut empty,
+        )
+        .unwrap();
         let mut unavailable = Vec::new();
 
-        run_stop_with_root(Err(anyhow::anyhow!("no runtime root")), &mut unavailable).unwrap();
+        run_stop_with_root(
+            Err(anyhow::anyhow!("no runtime root")),
+            &FakeService::not_running(),
+            &mut unavailable,
+        )
+        .unwrap();
 
         assert_eq!(unavailable, empty);
+    }
+
+    /// What `cargo test` did on a machine with the service installed: the
+    /// stop test aims MESH_LLM_RUNTIME_ROOT at a temporary directory, and
+    /// `stop` ended the machine's real node.
+    #[test]
+    fn a_service_whose_node_uses_another_runtime_root_is_left_running() {
+        let root = tempfile::tempdir().unwrap();
+        let service_root = tempfile::tempdir().unwrap();
+        let service = FakeService::running_with_root(Some(service_root.path()));
+
+        let (out, ended) = stop_with_service(root.path(), &service);
+
+        assert!(
+            !ended,
+            "stop ended a service that serves another root: {out}"
+        );
+        assert!(out.contains("Left the background service running"), "{out}");
+        assert!(out.contains("Nothing running."), "{out}");
+    }
+
+    #[test]
+    fn the_service_whose_node_uses_this_runtime_root_is_ended() {
+        let root = tempfile::tempdir().unwrap();
+        let service = FakeService::running_with_root(Some(root.path()));
+
+        let (out, ended) = stop_with_service(root.path(), &service);
+
+        assert!(ended, "{out}");
+        assert!(out.contains("Ended the background service"), "{out}");
+    }
+
+    /// Unknown is not "elsewhere": a service whose root cannot be read is
+    /// ended, as before this check, so it cannot restart the node `stop` ends.
+    #[test]
+    fn a_service_whose_runtime_root_cannot_be_told_is_ended() {
+        let root = tempfile::tempdir().unwrap();
+        let service = FakeService::running_with_root(None);
+
+        let (out, ended) = stop_with_service(root.path(), &service);
+
+        assert!(ended, "{out}");
+    }
+
+    #[test]
+    fn a_service_that_is_not_running_is_neither_ended_nor_mentioned() {
+        let root = tempfile::tempdir().unwrap();
+        let service = FakeService::not_running();
+
+        let (out, ended) = stop_with_service(root.path(), &service);
+
+        assert!(!ended);
+        assert!(!out.contains("background service"), "{out}");
     }
 
     #[test]

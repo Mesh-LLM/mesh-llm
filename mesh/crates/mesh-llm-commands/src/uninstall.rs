@@ -1,6 +1,9 @@
 mod windows_task;
 
-pub use windows_task::{BackgroundServiceStop, end_background_service};
+pub use windows_task::{
+    BackgroundServiceStop, background_service_running, end_background_service,
+    saved_environment_variable,
+};
 
 use crate::terminal::{self, ConfirmDefault, style_muted, style_ok, style_warn};
 use anyhow::{Context, Result, bail};

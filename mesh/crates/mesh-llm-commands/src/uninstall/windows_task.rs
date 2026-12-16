@@ -363,13 +363,30 @@ pub enum BackgroundServiceStop {
 /// task, as uninstall does; the host's job takes the node down with it. The
 /// task stays registered and starts again at the next logon.
 pub fn end_background_service() -> BackgroundServiceStop {
-    // Only Windows installs this service; `stop` calls this on every platform.
-    if !cfg!(windows) {
-        return BackgroundServiceStop::NotRunning;
-    }
-    let Some(local_data_root) = dirs::data_local_dir() else {
+    let Some((record, binary_name)) = service_host_record() else {
         return BackgroundServiceStop::NotRunning;
     };
+    end_recorded_service(&record, &binary_name, || {
+        let _ = Command::new("schtasks")
+            .args(["/End", "/TN", SERVICE_NAME])
+            .output();
+    })
+}
+
+/// Whether the recorded service host still runs; for `mesh-llm stop`, which
+/// says so when it leaves the service alone.
+pub fn background_service_running() -> bool {
+    service_host_record()
+        .is_some_and(|(record, binary_name)| recorded_service_host(&record, &binary_name).is_some())
+}
+
+/// Where the service host records itself, and the binary name it runs as.
+fn service_host_record() -> Option<(PathBuf, String)> {
+    // Only Windows installs this service; `stop` calls this on every platform.
+    if !cfg!(windows) {
+        return None;
+    }
+    let local_data_root = dirs::data_local_dir()?;
     let record = windows_service_log_dir(&local_data_root).join(WINDOWS_SERVICE_HOST_RECORD);
     let binary_name = std::env::current_exe()
         .ok()
@@ -378,11 +395,73 @@ pub fn end_background_service() -> BackgroundServiceStop {
                 .map(|stem| stem.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| SERVICE_NAME.to_string());
-    end_recorded_service(&record, &binary_name, || {
-        let _ = Command::new("schtasks")
-            .args(["/End", "/TN", SERVICE_NAME])
-            .output();
-    })
+    Some((record, binary_name))
+}
+
+/// The recorded service host, while that process still runs.
+fn recorded_service_host(record: &Path, binary_name: &str) -> Option<u32> {
+    let (pid, started_at_unix) = fs::read_to_string(record)
+        .ok()
+        .and_then(|record| parse_service_host_record(&record))?;
+    mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix).then_some(pid)
+}
+
+/// Registry keys holding the environment the scheduled task starts with, the
+/// user's before the system's: Task Scheduler gives the task the saved
+/// variables, not those of the shell that runs `mesh-llm`.
+const SAVED_ENVIRONMENT_KEYS: [&str; 2] = [
+    r"HKCU\Environment",
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment",
+];
+
+/// The value of `name` that the background service starts with, read with
+/// `reg query`; `None` when neither key saves it. An error when `reg` could
+/// not be run or the value is not plain text, so the caller does not mistake
+/// a value it could not read for an unset one.
+pub fn saved_environment_variable(name: &str) -> anyhow::Result<Option<String>> {
+    for key in SAVED_ENVIRONMENT_KEYS {
+        let output = Command::new("reg")
+            .args(["query", key, "/v", name])
+            .output()
+            .map_err(|error| anyhow::anyhow!("run `reg query {key}`: {error}"))?;
+        // `reg query` exits 1, printing nothing, when the value is absent.
+        if !output.status.success() {
+            continue;
+        }
+        let value = parse_reg_query(&String::from_utf8_lossy(&output.stdout), name)?;
+        if value.is_some() {
+            return Ok(value);
+        }
+    }
+    Ok(None)
+}
+
+/// The value line of `reg query KEY /v NAME`: `    NAME    REG_SZ    value`.
+/// A `REG_EXPAND_SZ` value with `%VAR%` is an error rather than a guess at
+/// what the task expands it to.
+fn parse_reg_query(output: &str, name: &str) -> anyhow::Result<Option<String>> {
+    for line in output.lines() {
+        let line = line.trim_start();
+        let Some(rest) = line
+            .get(..name.len())
+            .filter(|found| found.eq_ignore_ascii_case(name))
+            .map(|_| &line[name.len()..])
+            .filter(|rest| rest.starts_with([' ', '\t']))
+        else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let (kind, value) = rest.split_once([' ', '\t']).unwrap_or((rest, ""));
+        let value = value.trim();
+        if kind != "REG_SZ" && kind != "REG_EXPAND_SZ" {
+            anyhow::bail!("{name} is saved as {kind}, not text");
+        }
+        if value.contains('%') {
+            anyhow::bail!("{name} contains `%` ({value}), which the task expands");
+        }
+        return Ok(Some(value.to_string()));
+    }
+    Ok(None)
 }
 
 fn end_recorded_service(
@@ -390,15 +469,9 @@ fn end_recorded_service(
     binary_name: &str,
     end_task: impl FnOnce(),
 ) -> BackgroundServiceStop {
-    let Some((pid, started_at_unix)) = fs::read_to_string(record)
-        .ok()
-        .and_then(|record| parse_service_host_record(&record))
-    else {
+    let Some(pid) = recorded_service_host(record, binary_name) else {
         return BackgroundServiceStop::NotRunning;
     };
-    if !mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix) {
-        return BackgroundServiceStop::NotRunning;
-    }
     end_task();
     if ends_within_five_seconds(pid) {
         return BackgroundServiceStop::Ended;
@@ -435,6 +508,23 @@ mod tests {
     use super::*;
     use crate::uninstall::tests::{env, options};
     use crate::uninstall::{UninstallPlatform, plan_uninstall};
+
+    #[test]
+    fn reg_query_output_is_read_as_the_task_sees_it() {
+        let name = "MESH_LLM_RUNTIME_ROOT";
+        let out = "\r\nHKEY_CURRENT_USER\\Environment\r\n    MESH_LLM_RUNTIME_ROOT    REG_SZ    D:\\mesh root\r\n\r\n";
+        assert_eq!(
+            parse_reg_query(out, name).unwrap().as_deref(),
+            Some("D:\\mesh root")
+        );
+        // Another variable that starts with the same name is not this one.
+        let longer = "    MESH_LLM_RUNTIME_ROOT_X    REG_SZ    D:\\x\r\n";
+        assert_eq!(parse_reg_query(longer, name).unwrap(), None);
+        let expand = "    MESH_LLM_RUNTIME_ROOT    REG_EXPAND_SZ    %TEMP%\\r\r\n";
+        assert!(parse_reg_query(expand, name).is_err());
+        let dword = "    MESH_LLM_RUNTIME_ROOT    REG_DWORD    0x1\r\n";
+        assert!(parse_reg_query(dword, name).is_err());
+    }
 
     #[cfg(windows)]
     fn empty_outcome() -> UninstallOutcome {
