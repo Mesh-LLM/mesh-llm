@@ -615,6 +615,9 @@ lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
 #                                           # 0 = no lane-wait limit; the prefill budget still applies.
 #                                           # A request served by another node still has to send its
 #                                           # first byte within the routing node's own 5 min limit.
+#                                           # A local request is also cut after 10 min without a first
+#                                           # byte unless MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS and
+#                                           # MESH_OPENAI_BACKEND_TIMEOUT_SECS are raised too.
 
 # Staged-only / manual topology (set by planner; override carefully)
 # stage_model_path       = "/packages/stage-0.pkg"
