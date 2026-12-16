@@ -84,24 +84,19 @@ fn plugin_brief(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> Option<Strin
         _ => crate::plugin_sets::RECOMMENDED_SET,
     };
     match &plan.plugins {
-        super::SetupPluginPlan::Install(_) | super::SetupPluginPlan::Offer => {
-            Some(match actions.plugin_outcome {
-                SetupPluginOutcome::Installed(count) => format!("installed {count}"),
-                SetupPluginOutcome::Incomplete => {
-                    format!(
-                        "{} incomplete; retry with `mesh-llm plugins sets install {set_name}`",
-                        style_warn("installation")
-                    )
-                }
-                SetupPluginOutcome::Skipped | SetupPluginOutcome::NotRequested => {
-                    "skipped".to_string()
-                }
-            })
-        }
-        super::SetupPluginPlan::Skip(reason) => match reason {
-            super::SetupPluginSkipReason::ExplicitSkip => Some("skipped".to_string()),
-            super::SetupPluginSkipReason::HiddenPrompt => None,
-        },
+        super::SetupPluginPlan::Install(_)
+        | super::SetupPluginPlan::Offer
+        | super::SetupPluginPlan::InstallRecommended => Some(match actions.plugin_outcome {
+            SetupPluginOutcome::Installed(count) => format!("installed {count}"),
+            SetupPluginOutcome::Incomplete => {
+                format!(
+                    "{} incomplete; retry with `mesh-llm plugins sets install {set_name}`",
+                    style_warn("installation")
+                )
+            }
+            SetupPluginOutcome::Skipped | SetupPluginOutcome::NotRequested => "skipped".to_string(),
+        }),
+        super::SetupPluginPlan::Skip => Some("skipped".to_string()),
     }
 }
 
@@ -113,15 +108,13 @@ fn plugin_summary(plan: &SetupPlan, actions: &CliSetupActions<'_>) -> String {
             match &plan.plugins {
                 super::SetupPluginPlan::Install(name) => format!("--plugin-set {name}"),
                 super::SetupPluginPlan::Offer => "recommended offer".to_string(),
-                super::SetupPluginPlan::Skip(reason) => match reason {
-                    super::SetupPluginSkipReason::ExplicitSkip => {
-                        "--skip-plugin-install".to_string()
-                    }
-                    super::SetupPluginSkipReason::HiddenPrompt => "no prompt available".to_string(),
-                },
+                super::SetupPluginPlan::InstallRecommended => {
+                    "recommended set, unattended".to_string()
+                }
+                super::SetupPluginPlan::Skip => "--skip-plugin-install".to_string(),
             }
         ),
-        None => "none (no prompt available and no set selected)".to_string(),
+        None => "none".to_string(),
     }
 }
 

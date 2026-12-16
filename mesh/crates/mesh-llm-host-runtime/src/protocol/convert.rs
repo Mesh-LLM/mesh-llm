@@ -1369,6 +1369,7 @@ fn legacy_proto_config_to_mesh(
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: p.command.clone(),

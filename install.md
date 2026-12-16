@@ -206,10 +206,13 @@ which keeps a signed record of each exchange on the node's own disk and
 contacts no witness until the operator names one, and `openai-endpoint`, which
 routes inference to an external OpenAI-compatible server). In an interactive
 terminal setup lists the set and shows a picker: space toggles one entry, Enter
-installs the checked ones, Esc keeps none. It never installs optional plugins
-on its own otherwise: with `--yes`, `--no-interactive`, or no terminal it
-installs nothing unless `--plugin-set recommended` names the set, and
-`--skip-plugin-install` turns the optional step off.
+installs the checked ones, Esc keeps none. With `--yes`,
+`--no-interactive`, or no terminal there is nobody to ask, so setup prints the
+same list (its header names the opt-out) and installs the set without a picker
+when this plugin store has had no earlier offer or set install (each user has their own; later runs only retry failed installs and announce
+new plugins, so a plugin you remove stays removed; `mesh-llm plugins sets
+install recommended` puts it back); `--skip-plugin-install` turns the optional
+step off.
 
 Tell the user about the set before running setup, and use the flag that matches
 what they chose — `--plugin-set recommended` to take it without a prompt,
@@ -356,11 +359,12 @@ the target shell and never use placeholders in the final block.
 
 The setup line in each block may add the catalog's recommended plugin set
 (`capsules` and `openai-endpoint`) on that machine. Because the block runs
-`setup --yes`, setup installs no optional plugins by itself: add
-`--plugin-set recommended` to the setup line to take the set without a prompt,
-or leave it out to install none, and add `--skip-plugin-install` if that
-release's `mesh-llm setup --help` lists it and the user wants the optional step
-explicitly off.
+`setup --yes`, setup prints the set and installs it without a prompt when that plugin store has had no earlier offer or set install (each user has their own; a later run does not put back a plugin the user removed;
+`mesh-llm plugins sets install recommended` does): add
+`--skip-plugin-install` to the setup line if that release's `mesh-llm setup
+--help` lists it and the user wants the optional step off. A release whose
+`setup --help` lists neither plugin flag has no plugin sets; leave the line as
+it is.
 
 For macOS or Linux:
 

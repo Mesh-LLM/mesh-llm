@@ -27,8 +27,8 @@ runners.
 | Console | `ubuntu-24.04` | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` | `scripts/ci-website.sh` |
-| Inference smoke (CPU) | `ubuntu-24.04` | Download release runtime or `scripts/ci-skippy-runtime.sh`; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `just test-with-runtime --locked` |
-| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `scripts/ci-cpu-host-smoke.py` installs and uses the published CPU runtime. Windows ARM64 also exercises `just build backend=cpu` and starts with its adjacent runtime and an empty cache. |
+| Inference smoke (CPU) | `ubuntu-24.04` | `scripts/ci-skippy-runtime.sh` builds the runtime from the selected Skippy source; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `scripts/ci-split-stage-loss-smoke.py` (the same split; the other stage owner is killed mid-stream and the coordinator must serve again), `just test-with-runtime --locked` |
+| CPU host smoke | `macos-15`, `windows-2022`, `windows-11-arm` | Pinned runs only: `just build backend=cpu` builds the host with its adjacent source-built CPU runtime, then `scripts/ci-cpu-host-smoke.py --adjacent-runtime` uses it with an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
@@ -40,10 +40,11 @@ the SDK contract and Node tests (including platform-specific client packaging), 
 For overrides, the selection job freezes a Git SHA plus a temporary root
 `Cargo.toml` and `Cargo.lock` in a three-day artifact. Lint, all OS tests,
 the website CLI generator and Linux smoke download that exact artifact ID
-and retain `--locked`. Ordinary runs use the committed files. Only override smoke checks out `.deps/skippy` and
-builds a CPU runtime; ordinary smoke downloads the pinned release runtime.
-The test model is SHA-256 checked and cached. Compiler caching uses sccache's
-GitHub backend; override runtimes are not placed in a shared runtime cache.
+and retain `--locked`. Ordinary runs use the committed files. Smoke checks out
+the selected Skippy source and builds a CPU runtime from it at the selected
+commit. The test model is SHA-256 checked and cached. Compiler caching uses
+sccache's GitHub backend; override runtimes are not placed in a shared runtime
+cache.
 
 The workflow has `contents: read`; the required-check job also has
 `pull-requests: read` to check the current description using `GITHUB_TOKEN`.
@@ -52,8 +53,7 @@ The existing five `PR / ...` names remain the required checks; they deliberately
 fail for test-only overrides even when all tests pass. No ruleset change is
 needed for repositories already requiring those five names.
 
-The macOS and Windows CPU install/serving smokes run only against the pinned
-release: an arbitrary source revision has no published packages to install.
+The macOS and Windows CPU host smokes run only against the committed pin.
 Override runs skip that matrix rather than compile hosts against a different
 Skippy revision. All five required PR checks still require it, and the public
 website job, to pass in the fresh pinned run before merging.
@@ -75,10 +75,13 @@ website job, to pass in the fresh pinned run before merging.
 
 The publish job calls `scripts/create-compatibility-aliases.sh` for the
 0.80.0 CUDA, ROCm and Vulkan archive names. The aliases rely on GPU packages
-from the pinned Skippy release.
-The build matrix runs short CPU host smokes on Linux x86_64, macOS and Windows.
-Linux arm64 validates its archive without repeating inference. The macOS and
-Windows smokes install the pinned Skippy CPU package into a private cache.
+from Skippy.
+The build matrix uses `scripts/release-skippy-runtime.sh` to build and select
+each platform's default runtime from the pinned Skippy commit. Short CPU host
+smokes run on Linux x86_64, macOS and Windows. Linux arm64 validates its archive
+without repeating inference. The script gives the macOS smoke the CPU bundle
+directory to install into a private cache. Windows uses its adjacent archive
+runtime.
 The [GPU host smoke results](../../../../RELEASE.md#gpu-host-smokes) include
 the passing CUDA test and the [ROCm receipt for Skippy v0.80.13](../../../../RELEASE.md#rocm-smoke-receipt),
 the version pinned on `main` by [MeshLLM #3327](https://github.com/Mesh-LLM/mesh-llm/pull/3327).

@@ -2,7 +2,7 @@
 
 ## Repository and instruction scope
 
-This repository is MeshLLM. Its product tree is `mesh/`, and product guidance is in `mesh/AGENTS.md`. Skippy, the inference runtime, lives in its own repository and is built, tested and released there. MeshLLM depends on exact Skippy crates.io versions pinned in the root `Cargo.toml` and `Cargo.lock`; `scripts/skippy-pin.sh` names the matching source commit for runtime fallback builds. MeshLLM loads a packaged Skippy runtime at run time. Do not add Skippy source, llama.cpp patches, GPU runtime builds or Skippy tests here.
+This repository is MeshLLM. Its product tree is `mesh/`, and product guidance is in `mesh/AGENTS.md`. Skippy, the inference runtime, lives in its own repository and is built, tested and released there. MeshLLM depends on the Skippy crates from Skippy's `main` branch, with the resolved commit and package version pinned in the root `Cargo.toml` and `Cargo.lock`; `scripts/skippy-pin.sh` reads that pin for runtime builds. MeshLLM loads a packaged Skippy runtime at run time. Do not add Skippy source, llama.cpp patches, GPU runtime builds or Skippy tests here.
 
 Root `Cargo.toml`, `Cargo.lock`, `.cargo/`, `just/`, `scripts/` and `.github/` are shared infrastructure. There is no `shared/` product tree. Some root scripts forward to `mesh/scripts/`. Build outputs remain at root `target/`, and CI checks Skippy out under `.deps/skippy`. The generated website output is root `docs/`; do not hand-edit it.
 
@@ -21,11 +21,11 @@ The canonical repo-local skills live under `.agents/skills/`; the selectable rel
 
 ## Building
 
-Always use `just`. Never build manually. Bare `just` (or `just build`) downloads the runtime published by the pinned Skippy release (into `target/debug/native-runtimes`), then the MeshLLM host and its console; `just mesh` builds the host alone. The runtime is built from source instead when the pinned release has no package for the machine and backend, when another Skippy source is selected, or with `MESH_LLM_RUNTIME_FROM_SOURCE=1`. `just release-build` builds the release host and no runtime.
+Always use `just`. Never build manually. Bare `just` (or `just build`) builds the Skippy runtime from source at the commit pinned in `Cargo.lock` into `target/debug/native-runtimes` (or downloads a published release runtime when that commit is a release), then the MeshLLM host and its console; `just mesh` builds the host alone. Another Skippy source is selected with `scripts/skippy-source.sh`, and `MESH_LLM_RUNTIME_FROM_SOURCE=1` forces a source build. `just release-build` builds the release host and no runtime.
 
 `cargo check` and `cargo build` do not count as complete product builds: they skip the console, and `cargo check` produces no binary. See `mesh/AGENTS.md` for packaging commands and `CONTRIBUTING.md` for the full workflow.
 
-To build against a local Skippy checkout instead of the pinned release, run `scripts/skippy-source.sh <checkout>`, or `scripts/skippy-source.sh --ref <branch|tag|commit|pull/N> [repository-url]` to have it fetched; `scripts/skippy-source.sh --pinned` goes back. The override is `.cargo/skippy-local.toml`, which is not committed. A checkout at another version temporarily changes `Cargo.toml`; do not commit it or the `Cargo.lock` it produces.
+To build against a local Skippy checkout instead of the committed pin, run `scripts/skippy-source.sh <checkout>`, or `scripts/skippy-source.sh --ref <branch|tag|commit|pull/N> [repository-url]` to have it fetched; `scripts/skippy-source.sh --pinned` goes back. The override is `.cargo/skippy-local.toml`, which is not committed; it patches the git source and temporarily rewrites `Cargo.lock` to the checkout. Do not commit either the override or the rewritten lock; `--pinned` restores `Cargo.lock`.
 
 For CI cross-repository testing, put `Skippy-Ref: <branch|tag|full-SHA|pull/N>` in the PR description. All Rust checks use that revision, but it is **test-only**: required merge checks stay red until the directive is removed and fresh CI passes against the committed pin. See `.agents/skills/manage-ci/SKILL.md` before using or changing this flow.
 
@@ -121,7 +121,7 @@ Run Cargo commands serially. Do not run multiple Cargo commands in parallel: thi
 - `just test-all` runs what a pull request must pass except the inference smoke: `just lint`, `just test-rust` and `just test-ui`. Use it for a broad change, and when you change a `just` recipe or a script that CI calls.
 - `--lib` skips the integration-test binaries and the doc tests, and CI runs both, so a `--lib`-only run can be green while CI is red.
 - `cargo clippy --all-targets` type-checks test code but never executes it, so a green Clippy run is not a test run either. Treat a failure caught locally as cheap and a failure caught by pushed CI as expensive.
-- CI's inference smoke (`just smoke <runtime-dir> <model.gguf>`, Unix only) needs a packaged Skippy CPU runtime and a GGUF model. `scripts/fetch-skippy-runtime.sh <dir> cpu` downloads the one the pinned Skippy release published, which is what CI does; `scripts/ci-skippy-runtime.sh` builds it from a Skippy checkout, which CI does only for a named `Skippy-Ref`.
+- CI's inference smoke (`just smoke <runtime-dir> <model.gguf>`, Unix only) needs a packaged Skippy CPU runtime and a GGUF model. `scripts/ci-skippy-runtime.sh` builds it from the selected Skippy checkout at the pinned or overridden commit; `scripts/fetch-skippy-runtime.sh <dir> cpu` downloads a published release only when the pinned commit is a release.
 - For broad refactors, fall back to `cargo check --workspace` (serially).
 - Follow the owning product's additional test and compatibility guidance.
 - When CI fails on a PR, first confirm the failing run belongs to the current head commit and

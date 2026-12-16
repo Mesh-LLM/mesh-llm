@@ -74,6 +74,11 @@ function hasSchemaKind(
   return false
 }
 
+// A plugin may declare a plain string enum such as ["on", "off"]; the backend rejects booleans for it.
+function isStringEnumSchema(schema: ConfigurationSettingValueSchema | undefined): boolean {
+  return schema !== undefined && hasSchemaKind(schema, 'enum') && !hasSchemaKind(schema, 'boolean')
+}
+
 function normalizedChoiceValue(value: string) {
   if (value === 'true') return 'on'
   if (value === 'false') return 'off'
@@ -133,6 +138,7 @@ function parseArrayItemValue(schema: ConfigurationSettingValueSchema, value: str
 function parseDefaultSettingValue(setting: ConfigurationDefaultsSetting, value: string): unknown {
   if (setting.control.kind === 'choice') {
     const optionValues = new Set(setting.control.options.map((option) => option.value))
+    if (isStringEnumSchema(setting.valueSchema)) return value
     if (optionValues.has('on') && optionValues.has('off')) {
       if (value === 'on') return true
       if (value === 'off') return false

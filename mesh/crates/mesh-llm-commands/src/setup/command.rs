@@ -6,7 +6,7 @@ use super::summary::{
 };
 use super::{
     SetupActions, SetupConfirmPrompt, SetupEnvironment, SetupGitHubStarPlan, SetupOptions,
-    SetupPlan, SetupPluginPlan, SetupPluginSkipReason, SetupPrompter, SetupStep,
+    SetupPlan, SetupPluginPlan, SetupPrompter, SetupStep,
     github::{SetupGitHubOutcome, execute_github_star_plan},
     github_runner::{GhCommandRunner, ProcessGhCommandRunner},
     plan_setup,
@@ -325,14 +325,14 @@ impl SetupActions for CliSetupActions<'_> {
                 SetupPluginPlan::Offer => crate::plugin_sets::OptionalPluginPlan::Offer(
                     crate::plugin_sets::RECOMMENDED_SET.to_string(),
                 ),
-                SetupPluginPlan::Skip(reason) => {
-                    crate::plugin_sets::OptionalPluginPlan::Skip(match reason {
-                        SetupPluginSkipReason::ExplicitSkip => {
-                            Some("Optional plugin installation skipped.".to_string())
-                        }
-                        SetupPluginSkipReason::HiddenPrompt => None,
-                    })
+                SetupPluginPlan::InstallRecommended => {
+                    crate::plugin_sets::OptionalPluginPlan::InstallRecommended(
+                        crate::plugin_sets::RECOMMENDED_SET.to_string(),
+                    )
                 }
+                SetupPluginPlan::Skip => crate::plugin_sets::OptionalPluginPlan::Skip(Some(
+                    "Optional plugin installation skipped.".to_string(),
+                )),
             };
             // A skip prints its line; nothing there can fail. An offer runs
             // the disclosure and, attended, the picker, which reads the
@@ -343,7 +343,7 @@ impl SetupActions for CliSetupActions<'_> {
             )
             .await
             .unwrap_or_else(|error| {
-                if matches!(plan, SetupPluginPlan::Skip(_)) {
+                if matches!(plan, SetupPluginPlan::Skip) {
                     crate::plugin_sets::OptionalPluginResult::Skipped
                 } else {
                     // The core steps already succeeded; optional selection and

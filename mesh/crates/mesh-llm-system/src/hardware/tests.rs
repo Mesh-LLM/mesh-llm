@@ -1467,6 +1467,33 @@ fn test_windows_zero_vram_adapter_does_not_shift_vram_onto_wrong_gpu() {
     assert_eq!(survey.gpus[1].vram_bytes, 4_293_918_720);
 }
 
+/// The API read gives a plausible total, within the memory installed in the
+/// machine.
+#[cfg(target_os = "windows")]
+#[test]
+fn windows_total_ram_comes_from_the_memory_api() {
+    use windows_sys::Win32::System::SystemInformation::GetPhysicallyInstalledSystemMemory;
+
+    let total = read_windows_total_ram_bytes().expect("Windows reports its physical memory");
+    assert!(total >= 512 * 1024 * 1024, "implausible total RAM: {total}");
+    let mut installed_kib = 0_u64;
+    // SAFETY: the API writes one u64 through the pointer it is given.
+    if unsafe { GetPhysicallyInstalledSystemMemory(&mut installed_kib) } != 0 {
+        assert!(total <= installed_kib.saturating_mul(1024));
+    }
+}
+
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
+#[test]
+fn windows_powershell_resolves_from_the_system_directory() {
+    let powershell = windows_powershell_path().expect("system directory");
+    assert!(powershell.is_absolute());
+    assert!(powershell.is_file(), "{} is missing", powershell.display());
+}
+
 #[test]
 fn test_parse_windows_total_physical_memory() {
     assert_eq!(

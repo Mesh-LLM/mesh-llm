@@ -1,10 +1,9 @@
 # Releasing mesh-llm
 
 A release is one MeshLLM host per platform, plus the Swift, Kotlin and Node
-SDK artifacts. MeshLLM does not build inference runtimes: each archive carries
-the default Skippy runtime for its platform, downloaded from the Skippy release
-this source pins, and the host downloads a GPU runtime from Skippy when a
-machine needs one.
+SDK artifacts. Each archive carries the default Skippy runtime for its platform,
+built from source at the Skippy commit this source pins, and the host downloads
+a GPU runtime from Skippy when a machine needs one.
 
 Install plugin binaries from [catalog plugin sets](mesh/docs/plugins/README.md).
 Setup and update can offer the `recommended` set. Catalog installs verify the
@@ -48,9 +47,10 @@ publication:
   the [v0.81.0-rc.2 release run](https://github.com/Mesh-LLM/mesh-llm/actions/runs/47430924303/attempts/2).
   The Windows check reads imports with `llvm-objdump` from Rust's
   `llvm-tools-preview` component.
-- **The pinned Skippy release must remain available.** The build downloads
-  the runtime from `https://github.com/Mesh-LLM/skippy/releases` and stops
-  when it cannot.
+- **The pinned Skippy source must remain available.** The build fetches the
+  pinned Skippy commit from `https://github.com/Mesh-LLM/skippy` and builds
+  the runtime from source; a published release runtime is used only when the
+  pinned commit is a release.
 - **`runtime_download_gate`** runs the runtime download tests, including the
   check that refuses an archive whose runtime differs from its catalog entry.
 
@@ -99,16 +99,18 @@ just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host 
    pushes it to `main` if the version update changes tracked files. The
    version pull request prepares those files before dispatch. A canary leaves
    `main` alone.
-2. **Builds each platform.** It downloads that platform's default runtime with
-   MeshLLM's own installer, builds the host with `just release-build`, signs
-   and packages it with `just release-bundle`, then unpacks the archive it will
-   publish and checks the signature, the signed commit and target, that the
-   host links no inference backend and stays within the Linux glibc floor,
-   that `host-imports.json` in the archive describes that exact host, and
-   a short CPU inference request from the Linux x86_64, macOS and Windows
-   hosts. The macOS and Windows smokes install the pinned Skippy CPU package
-   into a private cache. Linux arm64 is checked for packaging, signatures
-   and imports without repeating inference.
+2. **Builds each platform.** It builds that platform's default runtime from
+   source at the pinned Skippy commit with `scripts/build-skippy-runtime.sh`,
+   builds the host with `just release-build`, signs and packages it with
+   `just release-bundle`, then unpacks the archive it will publish and checks
+   the signature, the signed commit and target, that the host links no
+   inference backend and stays within the Linux glibc floor, that
+   `host-imports.json` in the archive describes that exact host, and a short
+   CPU inference request from the Linux x86_64, macOS and Windows hosts. The
+   macOS smoke builds a CPU runtime from the pinned source and installs it from
+   its directory into a private cache; Windows uses the CPU runtime in its
+   archive. Linux arm64 is checked for packaging, signatures and imports
+   without repeating inference.
 3. **Builds the SDKs**, each in its own job: the Swift XCFramework and
    `Package.swift`, the Kotlin native library for three targets, and the Node
    addons for four. Each Node target installs both npm packages from their tarballs and imports them before staging the embedded addon.
@@ -127,8 +129,8 @@ rolling preview.
 
 For one transition release only, the Linux and Windows host archives are also
 published under the CUDA, ROCm and Vulkan archive names that 0.80.0 used
-(`-cuda-12`, `-cuda-13`, `-rocm`, `-vulkan`) where the pinned Skippy release
-publishes the matching runtime. A 0.80.0 install on one of those GPU machines
+(`-cuda-12`, `-cuda-13`, `-rocm`, `-vulkan`) where Skippy publishes the
+matching runtime. A 0.80.0 install on one of those GPU machines
 asks for those names when it updates.
 
 Each one is a byte-for-byte copy of the plain host archive. It is not a GPU
@@ -160,11 +162,13 @@ from `release.yml` after that release.
 - Repository secrets `MESH_RELEASE_ATTESTATION_SIGNING_KEY_FILE` and
   `MESH_RELEASE_ATTESTATION_PUBLIC_KEY_FILE` (below).
 - Repository secret `MESH_LLM_POSTHOG_KEY` (optional, below).
-- A published Skippy release whose version is the pinned crates.io version
-  (`skippy-native-runtime` in `Cargo.lock`). That version is the runtime
-  release: hosts download its runtime and never reuse one cached by an earlier
-  Skippy. A host upgraded without network access needs that runtime supplied
-  first (`MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR`).
+- A Skippy commit reachable from the pinned repository, normally on `main`,
+  whose package version (`skippy-native-runtime` in `Cargo.lock`) is the
+  runtime release. Hosts download GPU runtimes from that Skippy release and
+  never reuse one cached by an earlier Skippy; a host upgraded without network
+  access needs a matching runtime supplied first
+  (`MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR`). The optional packaging dispatch
+  additionally requires a published Skippy release at the exact pinned commit.
 - `gh` authenticated with permission to dispatch workflows on `main`.
 
 ## Release Attestation Signing Keys

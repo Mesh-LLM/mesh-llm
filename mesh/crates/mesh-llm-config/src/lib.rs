@@ -975,6 +975,10 @@ gpu_id = "pci:0000:65:00.0"
                 vec!["plugin.<plugin-name>.allow_inference_observation"],
             ),
             (
+                "PluginConfigEditor::allow_receipt_evidence",
+                vec!["plugin.<plugin-name>.allow_receipt_evidence"],
+            ),
+            (
                 "PluginConfigEditor::exclusive_gpu",
                 vec!["plugin.<plugin-name>.exclusive_gpu"],
             ),
