@@ -1,4 +1,5 @@
 use super::activation_codec::SplitActivationCodec;
+use super::drain::{RETURN_TO_SPLIT_DRAIN_TIMEOUT, drain_for_cutover, return_after_drain};
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
     SplitLossRecoveryDecision, SplitWithdrawGraceAction,
@@ -10,13 +11,12 @@ use super::recovery::{
 use super::{
     OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan, SPLIT_PARTICIPANT_STABLE_FOR,
     SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
-    SplitCoordinatorReplaceEvent, SplitCoordinatorReturnEvent, SplitCoordinatorWithdrawEvent,
-    SplitGenerationLoadSpec, SplitParticipant, SplitParticipantExclusion,
-    SplitTopologyResourceInputs, collect_split_participants, load_split_runtime_generation,
-    model_fits_runtime_capacity, now_unix_nanos,
-    plan_runtime_slice_topology_with_resources_and_stage0, split_coordinator_lease_until_unix_ms,
-    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
-    split_stage_plan_labels,
+    SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
+    SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
+    collect_split_participants, load_split_runtime_generation, model_fits_runtime_capacity,
+    now_unix_nanos, plan_runtime_slice_topology_with_resources_and_stage0,
+    split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
+    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
 use crate::inference::{election, skippy};
 use crate::mesh;
@@ -747,46 +747,26 @@ impl SplitTopologyCoordinator {
         let Some(stage_nodes) = self.viable_return(reason).await else {
             return true;
         };
-        let Some(stage_nodes) = self.drain_and_recheck_return(reason, stage_nodes).await else {
+        let event_tx = self.event_tx.clone();
+        let model_ref = self.model_ref.clone();
+        let this = &mut *self;
+        let Some((stage_nodes, requested)) = return_after_drain(
+            &event_tx,
+            &model_ref,
+            reason,
+            RETURN_TO_SPLIT_DRAIN_TIMEOUT,
+            stage_nodes,
+            move || this.viable_return(reason),
+        )
+        .await
+        else {
             return true;
         };
-        let requested = self.request_return_to_split(reason).await;
         if matches!(requested, Ok(false)) {
             self.return_retry
                 .record_decline(stage_nodes, Instant::now());
         }
         self.keep_watching_after_return_request(reason, requested)
-    }
-
-    /// Lets the local model's requests finish before the relaunch stops it,
-    /// then checks the return again, since peers may have changed during
-    /// the wait. `None` when it no longer holds; the local model then serves
-    /// again. A loop that cannot drain keeps `stage_nodes` as they were.
-    async fn drain_and_recheck_return(
-        &mut self,
-        reason: &'static str,
-        stage_nodes: Vec<iroh::EndpointId>,
-    ) -> Option<Vec<iroh::EndpointId>> {
-        let Some((lifecycle, _)) =
-            drain_before_return(&self.event_tx, reason, RETURN_TO_SPLIT_DRAIN_TIMEOUT).await
-        else {
-            tracing::warn!(
-                model_ref = self.model_ref,
-                reason,
-                "local fallback could not drain before the split relaunch; in-flight requests may be cut"
-            );
-            return Some(stage_nodes);
-        };
-        let recheck = self.viable_return(reason).await;
-        let settled = settle_after_drain(&lifecycle, recheck).await;
-        if settled.is_none() {
-            tracing::info!(
-                model_ref = self.model_ref,
-                reason,
-                "split return no longer viable after draining; the local model serves again"
-            );
-        }
-        settled
     }
 
     /// The stage nodes of a return to the split that can go ahead now: a plan
@@ -1129,27 +1109,6 @@ impl SplitTopologyCoordinator {
         }
     }
 
-    /// Returns whether the split started; `false` means the runtime loop
-    /// tried, failed, and serves the model locally again.
-    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<bool> {
-        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
-            reason,
-            ack: ack_tx,
-        });
-        if self.event_tx.send(event).await.is_err() {
-            anyhow::bail!("publish split relaunch to runtime loop: receiver closed");
-        }
-        match ack_rx.await {
-            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
-            Ok(SplitCoordinatorAck::Declined) => Ok(false),
-            Ok(SplitCoordinatorAck::Failed) => {
-                anyhow::bail!("runtime loop ended before the split relaunch")
-            }
-            Err(_) => anyhow::bail!("runtime loop dropped split relaunch ack"),
-        }
-    }
-
     async fn withdraw_active_generation(
         &mut self,
         reason: &'static str,
@@ -1196,57 +1155,6 @@ fn split_candidate_stage0_is_local(
         .is_some_and(|stage0| stage0.node_id == local_node_id)
 }
 
-/// Longest a planned performance cutover waits for in-flight requests.
-const AUTO_BALANCE_DRAIN_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// Longest a return to the split waits for the local fallback's in-flight
-/// requests: the same bound as a planned cutover.
-const RETURN_TO_SPLIT_DRAIN_TIMEOUT: Duration = AUTO_BALANCE_DRAIN_TIMEOUT;
-
-/// Ask the runtime loop to stop admitting requests to the local fallback,
-/// then wait up to `timeout` for the ones in flight. Returns the draining
-/// lifecycle, so the caller can resume it, and how the wait ended. `None`
-/// when the loop did not enter draining (or did not answer in time); the
-/// caller relaunches anyway, as it did before draining existed.
-pub(super) async fn drain_before_return(
-    event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
-    reason: &'static str,
-    timeout: Duration,
-) -> Option<(
-    DrainAckLifecycle,
-    crate::runtime::instance_lifecycle::DrainResult,
-)> {
-    let (ack, ack_rx) = tokio::sync::oneshot::channel();
-    let event = SplitCoordinatorEvent::Drain(super::SplitCoordinatorDrainEvent {
-        reason,
-        deadline: Instant::now() + timeout,
-        ack,
-    });
-    event_tx.send(event).await.ok()?;
-    let lifecycle = tokio::time::timeout(timeout, ack_rx).await.ok()?.ok()??;
-    let result = crate::runtime::instance_lifecycle::DrainCoordinator::default()
-        .wait_for_unload_ready(&lifecycle)
-        .await;
-    Some((lifecycle, result))
-}
-
-/// After a drain, keeps the return going when `recheck` still finds it
-/// viable. When it does not, the drained local model takes requests again
-/// with its in-flight count kept, the way a failed planned cutover resumes
-/// its generation, and `None` is returned.
-pub(super) async fn settle_after_drain<T>(
-    lifecycle: &DrainAckLifecycle,
-    recheck: Option<T>,
-) -> Option<T> {
-    if recheck.is_none() {
-        let _ = lifecycle.lock().await.reopen_after_drain();
-    }
-    recheck
-}
-
-/// Lifecycle record the runtime loop hands back once a generation drained.
-pub(super) type DrainAckLifecycle =
-    std::sync::Arc<tokio::sync::Mutex<crate::runtime::instance_lifecycle::InstanceLifecycleRecord>>;
 /// Smallest predicted bottleneck improvement worth a cutover.
 const AUTO_BALANCE_MIN_PREDICTED_GAIN: f64 = 0.10;
 
@@ -1469,7 +1377,8 @@ impl SplitTopologyCoordinator {
                 return false;
             }
         };
-        let Some(lifecycle) = self.drain_serving_generation(reason).await else {
+        let Some(lifecycle) = drain_for_cutover(&self.event_tx, &self.model_ref, reason).await
+        else {
             return false;
         };
         let previous_run_id = self.active.run_id.clone();
@@ -1491,53 +1400,6 @@ impl SplitTopologyCoordinator {
                 false
             }
         }
-    }
-
-    /// Bounded wait for the runtime loop's drain acknowledgement. `None` when
-    /// the acknowledgement does not arrive within the cutover deadline.
-    async fn await_drain_ack(
-        &self,
-        reason: &'static str,
-        ack_rx: tokio::sync::oneshot::Receiver<Option<DrainAckLifecycle>>,
-    ) -> Option<DrainAckLifecycle> {
-        match tokio::time::timeout(AUTO_BALANCE_DRAIN_TIMEOUT, ack_rx).await {
-            Ok(Ok(Some(lifecycle))) => Some(lifecycle),
-            _ => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    "runtime loop did not acknowledge the drain within the cutover deadline"
-                );
-                None
-            }
-        }
-    }
-
-    /// Stop new admissions and wait (bounded) for in-flight requests.
-    async fn drain_serving_generation(&self, reason: &'static str) -> Option<DrainAckLifecycle> {
-        let (ack, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::Drain(super::SplitCoordinatorDrainEvent {
-            reason,
-            deadline: Instant::now() + AUTO_BALANCE_DRAIN_TIMEOUT,
-            ack,
-        });
-        self.event_tx.send(event).await.ok()?;
-        let lifecycle = self.await_drain_ack(reason, ack_rx).await?;
-        let started = Instant::now();
-        let result = crate::runtime::instance_lifecycle::DrainCoordinator::default()
-            .wait_for_unload_ready(&lifecycle)
-            .await;
-        tracing::info!(
-            model_ref = self.model_ref,
-            reason,
-            drain_ms = started.elapsed().as_millis() as u64,
-            graceful = matches!(
-                result,
-                crate::runtime::instance_lifecycle::DrainResult::Graceful
-            ),
-            "split generation drained for a planned cutover"
-        );
-        Some(lifecycle)
     }
 
     fn plan_boundary_candidate(

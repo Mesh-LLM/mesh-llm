@@ -3,6 +3,7 @@ mod activation_edge;
 mod attestation;
 mod auto_balance;
 mod coordinator;
+mod drain;
 mod loading;
 mod receipts;
 mod recovery;
@@ -53,6 +54,7 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation,
 };
+pub(super) use drain::{DrainAnswer, answer_drain};
 use recovery::split_stages_meet_minimum;
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {

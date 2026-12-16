@@ -27,7 +27,6 @@ mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
-mod return_drain;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
