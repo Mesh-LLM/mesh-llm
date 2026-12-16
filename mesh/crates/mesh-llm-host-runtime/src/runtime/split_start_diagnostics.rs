@@ -15,15 +15,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use mesh_llm_runtime_event_contracts::{
-    BoundedNumericSummaries, DiagnosticEventKind, DiagnosticFact, FactData, HumanSummary,
-    NumericSummary, NumericSummaryKey, NumericValue, OperationId, OperationScope, ReasonCode,
-    RuntimeEventIngress, RuntimeFact, SubmitOutcome, UnknownReasonCode,
-};
+use mesh_llm_runtime_event_contracts::{DiagnosticEventKind, ReasonCode, UnknownReasonCode};
 
 use super::local_split::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
-use crate::runtime::tracing_writer::stable_message_id;
-use crate::runtime_events::reducer::WARNING_CORRELATION_KEY;
+use super::tracing_writer::submit_warning;
 
 /// The split start stopped on this node with an error it will not retry.
 const SPLIT_START_FAILED_REASON: &str = "split_start_failed";
@@ -93,50 +88,88 @@ fn ended_failures() -> &'static Mutex<HashMap<String, Vec<String>>> {
 }
 
 /// Stall clears that the full queue dropped after their tracker was gone,
-/// by instance. They are sent again by a background retry until accepted.
-fn pending_stall_clears() -> &'static Mutex<HashSet<String>> {
-    static PENDING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+/// and the retry task that sends them again until accepted.
+#[derive(Debug, Default)]
+struct PendingStallClears {
+    instances: HashSet<String>,
+    /// The running retry task, if any. Set only once a task is spawned, so a
+    /// clear kept where no runtime could take a task does not stop the next
+    /// one from starting it.
+    retry_task: Option<u64>,
+    next_task: u64,
+}
+
+fn pending_stall_clears() -> &'static Mutex<PendingStallClears> {
+    static PENDING: OnceLock<Mutex<PendingStallClears>> = OnceLock::new();
     PENDING.get_or_init(Default::default)
+}
+
+fn lock_pending_stall_clears() -> std::sync::MutexGuard<'static, PendingStallClears> {
+    pending_stall_clears()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// How often a pending stall clear is sent again.
 const PENDING_CLEAR_RETRY: Duration = Duration::from_secs(1);
 
-/// Keep a stall clear the engine dropped when its tracker went away, and
-/// start the retry task if none is running.
-fn keep_stall_clear(instance_id: &str) {
-    let first = {
-        let mut pending = pending_stall_clears()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let first = pending.is_empty();
-        pending.insert(instance_id.to_string());
-        first
-    };
-    if !first {
-        return;
-    }
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(async {
-            loop {
-                tokio::time::sleep(PENDING_CLEAR_RETRY).await;
-                if !retry_pending_stall_clears() {
-                    break;
-                }
-            }
-        });
+/// Frees the retry slot when its task ends, including when the runtime drops
+/// the task before it finishes, so a later clear starts a new task.
+struct RetryTaskSlot(u64);
+
+impl Drop for RetryTaskSlot {
+    fn drop(&mut self) {
+        let mut pending = lock_pending_stall_clears();
+        if pending.retry_task == Some(self.0) {
+            pending.retry_task = None;
+        }
     }
 }
 
-/// Send the pending stall clears again. Returns whether some are still
-/// pending; decided under the lock, so a clear kept after this returns
-/// false starts a new retry task.
-fn retry_pending_stall_clears() -> bool {
-    let mut pending = pending_stall_clears()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    pending.retain(|instance| !clear_split_standby_stalled(instance));
-    !pending.is_empty()
+/// Keep a stall clear the engine dropped when its tracker went away, and
+/// start the retry task if none is running.
+fn keep_stall_clear(instance_id: &str) {
+    let mut pending = lock_pending_stall_clears();
+    pending.instances.insert(instance_id.to_string());
+    if pending.retry_task.is_some() {
+        return;
+    }
+    // Without a runtime the clear stays kept, and the next kept clear
+    // starts the task for both.
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let task = pending.next_task;
+    pending.next_task = pending.next_task.wrapping_add(1);
+    pending.retry_task = Some(task);
+    drop(pending);
+    let slot = RetryTaskSlot(task);
+    runtime.spawn(async move {
+        let _slot = slot;
+        loop {
+            tokio::time::sleep(PENDING_CLEAR_RETRY).await;
+            if !retry_pending_stall_clears(task) {
+                break;
+            }
+        }
+    });
+}
+
+/// Send the pending stall clears again from retry task `task`. Returns
+/// whether some are still pending. When none are, the task gives up its slot
+/// under the same lock, so a clear kept right after starts a new task.
+fn retry_pending_stall_clears(task: u64) -> bool {
+    let mut pending = lock_pending_stall_clears();
+    pending
+        .instances
+        .retain(|instance| !clear_split_standby_stalled(instance));
+    if !pending.instances.is_empty() {
+        return true;
+    }
+    if pending.retry_task == Some(task) {
+        pending.retry_task = None;
+    }
+    false
 }
 
 /// Report a split start that stopped with an error the loop will not retry.
@@ -277,42 +310,17 @@ async fn coordinator_hosts_model(
     })
 }
 
-/// Hand one warning change to the event engine. Returns false when the
-/// engine dropped it (its diagnostic queue was full), so the caller keeps the
-/// change pending and tries again; true when it was accepted or there is no
-/// engine to tell.
+/// Hand one warning change, keyed by `instance_id`, to the event engine.
+/// Returns false when the engine dropped it, so the caller keeps it pending.
 fn submit(
     kind: DiagnosticEventKind,
     reason: &str,
     instance_id: &str,
     message: Option<&str>,
 ) -> bool {
-    let Some(engine) = crate::runtime_events::runtime_event_engine() else {
-        return true;
-    };
-    let fact = RuntimeFact::Diagnostic(DiagnosticFact::with_data(
-        kind,
-        FactData {
-            reason: UnknownReasonCode::new(reason).ok().map(ReasonCode::Unknown),
-            summary: message.and_then(|message| HumanSummary::new(message).ok()),
-            // The key is the runtime instance, not the message, so a cleared
-            // or repeated warning finds the one already raised for it.
-            numeric_summaries: NumericSummaryKey::new(WARNING_CORRELATION_KEY)
-                .ok()
-                .map(|key| {
-                    NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(instance_id)))
-                })
-                .and_then(|summary| BoundedNumericSummaries::new(vec![summary]).ok())
-                .unwrap_or_default(),
-            ..FactData::default()
-        },
-    ));
-    !matches!(
-        engine
-            .unreserved_ingress(OperationScope::root_only(OperationId::new()))
-            .try_submit(fact),
-        SubmitOutcome::DroppedDiagnostic
-    )
+    let reason =
+        UnknownReasonCode::new(reason).expect("the reason code is within the contract bound");
+    submit_warning(kind, ReasonCode::Unknown(reason), instance_id, message)
 }
 
 /// What the start loop should do with the stall warning after one standby round.
@@ -484,10 +492,10 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
-        pending_stall_clears()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+        let mut pending = lock_pending_stall_clears();
+        pending.instances.clear();
+        pending.retry_task = None;
+        drop(pending);
         let engine = RuntimeEventEngine::new();
         install_runtime_event_engine(engine.clone());
         engine
@@ -787,12 +795,69 @@ mod tests {
         engine.set_progress_diagnostic_class_bypass(false);
         tokio::time::sleep(PENDING_CLEAR_RETRY * 2).await;
         assert!(active_warnings(&engine).is_empty());
-        assert!(
-            pending_stall_clears()
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_empty()
-        );
+        assert!(lock_pending_stall_clears().instances.is_empty());
+        clear_runtime_event_engine();
+    }
+
+    /// A tracker whose stall warning is raised for `coord-a`.
+    fn stalled_tracker(instance_id: &str) -> StandbyStallTracker {
+        let start = Instant::now();
+        let mut tracker = StandbyStallTracker::new(instance_id, MODEL, "GLM");
+        tracker.apply_round("coord-a", false, start);
+        tracker.apply_round("coord-a", false, start + SPLIT_STANDBY_STALL_AFTER);
+        assert_eq!(tracker.reported_for.as_deref(), Some("coord-a"));
+        tracker
+    }
+
+    fn paused_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .start_paused(true)
+            .build()
+            .expect("test runtime")
+    }
+
+    /// A stall clear kept where no runtime could take the retry task is not
+    /// stranded: the next kept clear starts the task, which sends both.
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    fn a_stall_clear_kept_without_a_runtime_goes_through_with_the_next_one() {
+        let engine = installed_engine();
+        let first = stalled_tracker("runtime-1");
+        let second = stalled_tracker("runtime-2");
+
+        engine.set_progress_diagnostic_class_bypass(true);
+        drop(first);
+        paused_runtime().block_on(async {
+            drop(second);
+            engine.set_progress_diagnostic_class_bypass(false);
+            tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
+        });
+        assert!(active_warnings(&engine).is_empty());
+        assert!(lock_pending_stall_clears().instances.is_empty());
+        clear_runtime_event_engine();
+    }
+
+    /// A runtime that shuts down drops its retry task; a clear kept later
+    /// starts a new one instead of waiting on the dead task.
+    #[test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    fn a_stall_clear_outlives_a_runtime_that_dropped_its_retry_task() {
+        let engine = installed_engine();
+        let first = stalled_tracker("runtime-1");
+        let second = stalled_tracker("runtime-2");
+
+        engine.set_progress_diagnostic_class_bypass(true);
+        let old = paused_runtime();
+        old.block_on(async { drop(first) });
+        drop(old);
+        paused_runtime().block_on(async {
+            drop(second);
+            engine.set_progress_diagnostic_class_bypass(false);
+            tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
+        });
+        assert!(active_warnings(&engine).is_empty());
+        assert!(lock_pending_stall_clears().instances.is_empty());
         clear_runtime_event_engine();
     }
 

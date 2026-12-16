@@ -323,35 +323,15 @@ pub(super) fn configure_lifecycle_log_parser(
 /// identifier. Each message carries a stable correlation value derived from
 /// its text, so every disabled family keeps its own active warning.
 pub(super) fn submit_capability_probe_warnings(messages: &[String]) {
-    use crate::runtime_events::reducer::WARNING_CORRELATION_KEY;
-    use mesh_llm_runtime_event_contracts::{
-        BoundedNumericSummaries, DiagnosticEventKind, DiagnosticFact, FactData, HumanSummary,
-        NumericSummary, NumericSummaryKey, NumericValue, OperationId, OperationScope, ReasonCode,
-        RuntimeEventIngress, RuntimeFact,
-    };
+    use mesh_llm_runtime_event_contracts::{DiagnosticEventKind, ReasonCode};
 
-    let Some(engine) = crate::runtime_events::runtime_event_engine() else {
-        return;
-    };
     for message in messages {
-        let fact = RuntimeFact::Diagnostic(DiagnosticFact::with_data(
+        submit_warning(
             DiagnosticEventKind::WarningRaised,
-            FactData {
-                reason: Some(ReasonCode::UnsupportedCapability),
-                summary: HumanSummary::new(message).ok(),
-                numeric_summaries: NumericSummaryKey::new(WARNING_CORRELATION_KEY)
-                    .ok()
-                    .map(|key| {
-                        NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(message)))
-                    })
-                    .and_then(|summary| BoundedNumericSummaries::new(vec![summary]).ok())
-                    .unwrap_or_default(),
-                ..FactData::default()
-            },
-        ));
-        let _ = engine
-            .unreserved_ingress(OperationScope::root_only(OperationId::new()))
-            .try_submit(fact);
+            ReasonCode::UnsupportedCapability,
+            message,
+            Some(message),
+        );
     }
 }
 
@@ -361,6 +341,51 @@ pub(crate) fn stable_message_id(message: &str) -> u64 {
     message.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
         (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
     })
+}
+
+/// Hand one active-warning change to the runtime-event engine. The warning is
+/// keyed by `correlation` (through [`stable_message_id`]), so a later raise
+/// or clear with the same correlation finds the one already raised. Returns
+/// false only when the engine dropped the change because its diagnostic queue
+/// was full, so a caller that must deliver it can try again; true when it was
+/// accepted or no engine is installed.
+pub(super) fn submit_warning(
+    kind: mesh_llm_runtime_event_contracts::DiagnosticEventKind,
+    reason: mesh_llm_runtime_event_contracts::ReasonCode,
+    correlation: &str,
+    summary: Option<&str>,
+) -> bool {
+    use crate::runtime_events::reducer::WARNING_CORRELATION_KEY;
+    use mesh_llm_runtime_event_contracts::{
+        BoundedNumericSummaries, DiagnosticFact, FactData, HumanSummary, NumericSummary,
+        NumericSummaryKey, NumericValue, OperationId, OperationScope, RuntimeEventIngress,
+        RuntimeFact, SubmitOutcome,
+    };
+
+    let Some(engine) = crate::runtime_events::runtime_event_engine() else {
+        return true;
+    };
+    let fact = RuntimeFact::Diagnostic(DiagnosticFact::with_data(
+        kind,
+        FactData {
+            reason: Some(reason),
+            summary: summary.and_then(|summary| HumanSummary::new(summary).ok()),
+            numeric_summaries: NumericSummaryKey::new(WARNING_CORRELATION_KEY)
+                .ok()
+                .map(|key| {
+                    NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(correlation)))
+                })
+                .and_then(|summary| BoundedNumericSummaries::new(vec![summary]).ok())
+                .unwrap_or_default(),
+            ..FactData::default()
+        },
+    ));
+    !matches!(
+        engine
+            .unreserved_ingress(OperationScope::root_only(OperationId::new()))
+            .try_submit(fact),
+        SubmitOutcome::DroppedDiagnostic
+    )
 }
 
 pub(super) fn bridge_skippy_native_logs(
