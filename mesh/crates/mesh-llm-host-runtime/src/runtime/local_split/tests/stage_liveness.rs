@@ -877,3 +877,52 @@ async fn an_aborted_coordinator_does_not_cancel_a_retired_cleanup() {
         .expect("the retired cleanup finishes after the abort")
         .expect("the retired cleanup was not cancelled");
 }
+
+/// A locked topology withdraws 75 s after a stage loss. A lost worker that
+/// stayed connected misses its 30 s retry and recovers at 40 s; its next
+/// retry by backoff would come at 90 s, after the withdrawal. The retry
+/// pulled before the grace ends brings it back in time.
+#[tokio::test(start_paused = true)]
+async fn a_locked_split_retries_a_lost_worker_before_its_withdrawal() {
+    let lost_at = tokio::time::Instant::now();
+    let connected = [0u8, 1];
+    let mut liveness = StageLiveness::default();
+    liveness.record(1, false);
+    liveness.record(1, false);
+    // What the coordinator asks while it holds the topology through the grace.
+    liveness.retry_by(lost_at + Duration::from_secs(75) - STAGE_LIVENESS_RETRY_BEFORE_WITHDRAWAL);
+
+    let mut restored_at = None;
+    while lost_at.elapsed() < Duration::from_secs(75) {
+        tokio::time::advance(Duration::from_secs(5)).await;
+        for (node, probe_id) in liveness.due_retries(&connected, tokio::time::Instant::now()) {
+            let answers = lost_at.elapsed() >= Duration::from_secs(40);
+            if answers && liveness.accept_retry(&node, probe_id) {
+                restored_at.get_or_insert(lost_at.elapsed());
+            }
+        }
+    }
+    assert_eq!(restored_at, Some(Duration::from_secs(65)));
+}
+
+/// The pulled retry still counts against the cap, and once its deadline
+/// has passed the backoff applies again.
+#[tokio::test(start_paused = true)]
+async fn a_pulled_retry_keeps_the_backoff_after_its_deadline() {
+    let lost_at = tokio::time::Instant::now();
+    let mut liveness = StageLiveness::default();
+    liveness.record(1u8, false);
+    liveness.record(1, false);
+    liveness.retry_by(lost_at + Duration::from_secs(65));
+    let mut retried_at = Vec::new();
+    for _ in 0..900 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        if !liveness
+            .due_retries(&[0, 1], tokio::time::Instant::now())
+            .is_empty()
+        {
+            retried_at.push(lost_at.elapsed().as_secs());
+        }
+    }
+    assert_eq!(retried_at, [30, 65, 185, 425]);
+}

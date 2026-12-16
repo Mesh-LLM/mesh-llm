@@ -211,6 +211,10 @@ const STAGE_LIVENESS_RETRY_FIRST: Duration = Duration::from_secs(30);
 /// Retries of a lost, still connected node: at 30 s, 1.5 min, 3.5 min and
 /// 7.5 min. After that it has to leave the mesh and come back.
 const STAGE_LIVENESS_RETRIES: u32 = 4;
+/// How long before a locked topology's withdrawal grace ends a lost node
+/// that stayed connected gets its last retry: time for the probe and for a
+/// replan once it answers.
+pub(super) const STAGE_LIVENESS_RETRY_BEFORE_WITHDRAWAL: Duration = Duration::from_secs(10);
 
 /// What one liveness round found, while a replan collection is pending.
 pub(super) enum ProbeRound {
@@ -337,6 +341,8 @@ pub(super) struct StageLiveness<K> {
     /// collection probes on this deadline instead of starting a fresh
     /// interval, so a suspect's quick re-probe is not pushed back.
     next_round_at: Option<tokio::time::Instant>,
+    /// No retry of a lost node waits past this, see [`Self::retry_by`].
+    retry_deadline: Option<tokio::time::Instant>,
 }
 
 /// Retry state of one lost node.
@@ -356,6 +362,7 @@ impl<K> Default for StageLiveness<K> {
             retries: std::collections::HashMap::new(),
             last_probe_id: 0,
             next_round_at: None,
+            retry_deadline: None,
         }
     }
 }
@@ -476,11 +483,26 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
             }
             retry.attempts += 1;
             retry.next_at = now + STAGE_LIVENESS_RETRY_FIRST * 2u32.pow(retry.attempts);
+            if let Some(by) = self.retry_deadline
+                && by > now
+            {
+                retry.next_at = retry.next_at.min(by);
+            }
             self.last_probe_id += 1;
             retry.probe_id = Some(self.last_probe_id);
             due.push((*node, self.last_probe_id));
         }
         due
+    }
+
+    /// Brings the next retry of every lost node forward to `by` at the
+    /// latest, now and after each retry until `by` passes. The retry count
+    /// still caps them.
+    pub(super) fn retry_by(&mut self, by: tokio::time::Instant) {
+        self.retry_deadline = Some(by);
+        for retry in self.retries.values_mut() {
+            retry.next_at = retry.next_at.min(by);
+        }
     }
 
     /// The background retry `probe_id` of `node` answered. Restores the node
@@ -525,6 +547,7 @@ impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
         self.departed.clear();
         self.retries.clear();
         self.next_round_at = None;
+        self.retry_deadline = None;
     }
 }
 
@@ -1264,6 +1287,7 @@ impl SplitTopologyCoordinator {
                             grace_secs = SPLIT_STAGE_LOSS_WITHDRAW_GRACE.as_secs(),
                             "split topology lost an active stage peer; holding topology through grace period before withdrawing"
                         );
+                        self.retry_lost_stages_before_withdrawal();
                         Some(true)
                     }
                     SplitWithdrawGraceAction::Withdraw => {
@@ -1280,6 +1304,21 @@ impl SplitTopologyCoordinator {
                 }
             }
         }
+    }
+
+    /// Makes sure every lost node that stayed connected gets one retry
+    /// before the withdrawal grace ends, however far its backoff has pushed
+    /// its next one: a node that recovers between two retries would
+    /// otherwise be retried only after the topology is withdrawn.
+    fn retry_lost_stages_before_withdrawal(&mut self) {
+        let Some(first_seen) = self.stage_loss_first_seen else {
+            return;
+        };
+        let left = SPLIT_STAGE_LOSS_WITHDRAW_GRACE
+            .saturating_sub(first_seen.elapsed())
+            .saturating_sub(STAGE_LIVENESS_RETRY_BEFORE_WITHDRAWAL);
+        self.stage_liveness
+            .retry_by(tokio::time::Instant::now() + left);
     }
 
     async fn handle_replacement_split_loss(
