@@ -1484,6 +1484,57 @@ the operator can change or undo any block. An opted-in plugin can block any
 peer, including all of them; blocks stay local to this node and the operator
 can lift them.
 
+### Receipt evidence
+
+When a receipt audit fails, the node keeps the evidence of the audited turn
+(see [RECEIPTS.md](../RECEIPTS.md)), and `exchange_finished` names the file by
+`receipt_evidence_digest`, the SHA-256 of its bytes. A plugin may fetch that
+file with `PluginContext::request_receipt_evidence(digest, &mut out)`, so a
+third party can recheck what the plugin recorded. The evidence holds the
+audited turn's prompt token ids and activations, so the operator must opt that
+plugin in, and installing a plugin never does:
+
+```toml
+[[plugin]]
+name = "example"
+allow_receipt_evidence = true
+```
+
+- The plugin must see the `receipt_evidence.v1` host capability; on an older
+  host the call fails before anything is sent.
+- The plugin binds a side stream (`bind_side_stream`) and names it in a
+  `ReceiptEvidenceRequest`. The host connects, writes the file's bytes, closes
+  the stream and then answers with the byte count. The SDK hashes the bytes as
+  they arrive and returns an error unless they match the digest and the count.
+  A file can be up to 384 MiB: write it to a file, not to memory.
+- No path leaves the host. The host reads only files its evidence store
+  named, found by the digest of their bytes, answers "not found" for a
+  well-formed digest that was never kept or was already pruned, and refuses a
+  malformed one (anything but 64 lowercase hex characters). The side stream
+  must be a local Unix socket path. On Windows the host refuses named pipes for now (it cannot yet check the account of the pipe server), so the call fails there with that reason. The
+  request also needs a plugin process the host authenticated by operating
+  system credentials, and a connection has at most two requests open.
+- Retention does not change: the node still keeps 64 files and 1 GiB, oldest
+  removed first, so fetch right after the event.
+- An `exchange_finished` without `receipt_evidence_digest` has nothing to
+  fetch: a node with no state directory, a failed write or a strike returns no
+  digest. A plugin must handle an absent digest. A failed write removes its
+  partial file, but if that removal also fails the partial file stays on disk
+  (the evidence directory is owner-only), so the operator should treat the
+  directory as sensitive either way.
+- The setting is read on every request and about every quarter second while
+  one runs: turning it off aborts a transfer in flight. Turning it off takes
+  effect once the config is applied to the running node (an owner-control
+  config apply is live) or the node restarts; editing the file alone does not
+  revoke access on a node that keeps running. A request also stops
+  after 10 minutes, when the plugin stops reading for 30 seconds, or when the
+  plugin disconnects. A plugin has one request at a time.
+- A `{"refused_receipt": ...}` file is returned as stored;
+  `skippy recheck-receipt --evidence` cannot read that form.
+- The grant limits what the host API hands out. Plugins run as the node's
+  operating-system account, so it is not a sandbox against a plugin that
+  reads the state directory itself.
+
 The host advertises the `peer_blocks.v1` host capability in its
 `InitializeRequest`. Against a host without it, `request_peer_block` fails at
 once with an "unsupported by host" error instead of waiting; every request is

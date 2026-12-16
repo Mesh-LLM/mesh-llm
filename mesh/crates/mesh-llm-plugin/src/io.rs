@@ -204,7 +204,10 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
             sanitize_component(plugin_id),
             sanitize_component(stream_id)
         );
+        // The first instance of the name: another account that already made it
+        // makes this fail, rather than receive what the host sends here.
         let server = tokio::net::windows::named_pipe::ServerOptions::new()
+            .first_pipe_instance(true)
             .create(&endpoint)
             .with_context(|| format!("Failed to create side stream pipe {endpoint}"))?;
         Ok(LocalListener::Pipe(endpoint, server))
