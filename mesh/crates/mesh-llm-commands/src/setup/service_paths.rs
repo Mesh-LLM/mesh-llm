@@ -61,6 +61,8 @@ pub(crate) const WINDOWS_TASK_DEFINITION_FILE: &str = "mesh-llm-task.xml";
 pub(crate) const WINDOWS_SERVICE_LOG_FILE: &str = "service.log";
 /// The running service host's id and start time, beside its log.
 pub(crate) const WINDOWS_SERVICE_HOST_RECORD: &str = "service-host.pid";
+/// The runtime root of the running service host's node, beside its record.
+pub(crate) const WINDOWS_SERVICE_HOST_ROOT_RECORD: &str = "service-host.root";
 
 /// Where the Windows service host writes the node's output.
 pub(crate) fn windows_service_log_dir(local_data_root: &Path) -> PathBuf {

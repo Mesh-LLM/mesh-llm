@@ -120,19 +120,6 @@ pub fn runtime_root() -> Result<PathBuf> {
     runtime_root_with_home(dirs::home_dir())
 }
 
-/// [`runtime_root`] for a process started with another environment than this
-/// one, as the Windows background service is: `var` gives that environment's
-/// value of a variable, or fails when it cannot be told.
-pub fn runtime_root_with_env(
-    var: impl Fn(&str) -> Result<Option<std::ffi::OsString>>,
-) -> Result<PathBuf> {
-    runtime_root_from(
-        var("MESH_LLM_RUNTIME_ROOT")?,
-        var("XDG_RUNTIME_DIR")?,
-        dirs::home_dir(),
-    )
-}
-
 fn runtime_root_with_home(home: Option<PathBuf>) -> Result<PathBuf> {
     // A non-UTF-8 value stays unset, as before.
     runtime_root_from(

@@ -2,9 +2,10 @@
 //! `mesh-llm serve` child, and the process-lifetime pieces from
 //! `mesh_llm_system::process_lifetime`.
 
-use super::service_host::render_service_host_record;
+use super::service_host::{render_service_host_record, render_service_root_record};
 use super::service_paths::{
-    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_LOG_FILE, windows_service_log_dir,
+    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_HOST_ROOT_RECORD, WINDOWS_SERVICE_LOG_FILE,
+    windows_service_log_dir,
 };
 use super::service_supervisor::{
     Backoff, ConsoleHost, FIRST_RESTART_DELAY, HostOutcome, MAX_RESTARTS, RunningServe, STABLE_RUN,
@@ -26,7 +27,7 @@ const PREVIOUS_LOG_FILE: &str = "service.previous.log";
 /// twice this size.
 const LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
 
-pub(super) fn run() -> Result<()> {
+pub(super) fn run(runtime_root: Result<PathBuf>) -> Result<()> {
     let binary = std::env::current_exe().context("could not determine the mesh-llm binary")?;
     let home = dirs::home_dir().context("could not determine the home directory")?;
     let local_data = dirs::data_local_dir().context("could not determine %LOCALAPPDATA%")?;
@@ -34,10 +35,12 @@ pub(super) fn run() -> Result<()> {
     let mut log = ServiceLog::open(&log_dir, LOG_ROTATE_BYTES)?;
 
     // From here on the log is the only place a failure can be reported.
-    if let Err(error) = record_this_host(&log_dir) {
+    if let Err(error) = record_this_host(&log_dir, runtime_root, &home) {
         note(
             &mut log,
-            &format!("warning: could not record this service host for uninstall: {error:#}"),
+            &format!(
+                "warning: could not record this service host for stop and uninstall: {error:#}"
+            ),
         );
     }
     let result = host(binary, home, &mut log);
@@ -68,12 +71,21 @@ fn host(binary: PathBuf, home: PathBuf, log: &mut ServiceLog) -> Result<()> {
     }
 }
 
-fn record_this_host(log_dir: &Path) -> Result<()> {
+/// Records this host's id and start time, then the runtime root its node
+/// uses: `serve` runs with this environment, in `home`. Without that root
+/// (or with one an earlier host left), `stop` ends the service whatever root
+/// it targets.
+fn record_this_host(log_dir: &Path, runtime_root: Result<PathBuf>, home: &Path) -> Result<()> {
+    let pid = std::process::id();
     let started_at_unix = mesh_llm_system::process::current_process_start_time_unix()?;
     fs::write(
         log_dir.join(WINDOWS_SERVICE_HOST_RECORD),
-        render_service_host_record(std::process::id(), started_at_unix),
+        render_service_host_record(pid, started_at_unix),
     )?;
+    let root = runtime_root.context("could not determine the node's runtime root")?;
+    let record = render_service_root_record(pid, started_at_unix, &root, home)
+        .with_context(|| format!("the runtime root {} is not Unicode", root.display()))?;
+    fs::write(log_dir.join(WINDOWS_SERVICE_HOST_ROOT_RECORD), record)?;
     Ok(())
 }
 
