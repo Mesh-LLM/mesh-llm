@@ -332,7 +332,7 @@ mod tests {
         use std::ffi::OsStr;
         let temp = tempfile::tempdir().expect("tempdir");
         let env = super::super::service_env::parse_service_env(
-            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=--auto --model Qwen3-8B-Q4_K_M\n",
+            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=--auto --model \"C:\\Program Files\\m.gguf\"\n",
         )
         .expect("parses");
         let launcher = ServeCommand {
@@ -346,7 +346,7 @@ mod tests {
 
         assert_eq!(
             serve.get_args().collect::<Vec<_>>(),
-            ["serve", "--auto", "--model", "Qwen3-8B-Q4_K_M"]
+            ["serve", "--auto", "--model", "C:\\Program Files\\m.gguf"]
         );
         assert_eq!(
             serve.get_envs().collect::<Vec<_>>(),

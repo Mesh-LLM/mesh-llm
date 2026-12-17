@@ -16,13 +16,18 @@
 //!
 //! `MESH_LLM_SERVE_ARGS` is the service host's own: flags for `serve`, which
 //! has no environment variable for `--auto`, `--model` or `--publish`. On
-//! Linux and macOS they go in the generated unit or runner instead.
+//! Linux and macOS they go in the generated unit or runner instead. Its value
+//! is split at whitespace, and a run in double or single quotes stays one
+//! argument, so a path with spaces is written `--model "C:\Program
+//! Files\m.gguf"`. Backslashes stay literal there too; a quote that is not
+//! closed stops the service rather than start `serve` with part of its flags.
 
 use anyhow::{Context, Result, anyhow, bail};
 use std::ffi::OsString;
 use std::path::Path;
 
-/// Flags the Windows service host adds after `serve`, split at whitespace.
+/// Flags the Windows service host adds after `serve`, split at whitespace
+/// outside quotes.
 pub(crate) const SERVE_ARGS_VAR: &str = "MESH_LLM_SERVE_ARGS";
 
 /// What `service.env` asks of the Windows service.
@@ -83,23 +88,55 @@ pub(crate) fn parse_service_env(contents: &str) -> Result<ServiceEnv> {
         if !is_variable_name(key) {
             bail!("line {number} is not a KEY=value assignment");
         }
-        let value = unquote(value.trim())
-            .ok_or_else(|| anyhow!("line {number}: quotes inside a value are not read"))?;
+        let value = value.trim();
         if value.contains('%') {
             bail!("line {number}: `%` is not expanded by the service; write the value in full");
         }
         if key == SERVE_ARGS_VAR {
-            serve_args = Some(value.to_string());
+            // Quotes around the whole value go, as for any other variable,
+            // when no other quote is in it; the quotes left group arguments.
+            let text = unquote(value).unwrap_or(value);
+            let args = split_serve_args(text).ok_or_else(|| {
+                anyhow!("line {number}: a quote in {SERVE_ARGS_VAR} is not closed")
+            })?;
+            serve_args = Some(args);
         } else {
+            let value = unquote(value)
+                .ok_or_else(|| anyhow!("line {number}: quotes inside a value are not read"))?;
             env.vars.push((key.to_string(), value.to_string()));
         }
     }
-    env.serve_args = serve_args
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(OsString::from)
-        .collect();
+    env.serve_args = serve_args.unwrap_or_default();
     Ok(env)
+}
+
+/// `MESH_LLM_SERVE_ARGS` as arguments: whitespace separates them, and a run
+/// in double or single quotes is kept whole, spaces included, without its
+/// quotes. Quoted and unquoted runs that touch make one argument, so
+/// `--model="C:\a b\m.gguf"` is one, and `""` is an empty one. Nothing is
+/// escaped: a backslash is always literal, so `"C:\models\"` ends at its
+/// second quote. `None` when a quote is not closed.
+fn split_serve_args(text: &str) -> Option<Vec<OsString>> {
+    let mut args = Vec::new();
+    let mut current: Option<String> = None;
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' | '\'' => {
+                let arg = current.get_or_insert_with(String::new);
+                loop {
+                    match chars.next()? {
+                        next if next == c => break,
+                        next => arg.push(next),
+                    }
+                }
+            }
+            c if c.is_whitespace() => args.extend(current.take().map(OsString::from)),
+            c => current.get_or_insert_with(String::new).push(c),
+        }
+    }
+    args.extend(current.map(OsString::from));
+    Some(args)
 }
 
 fn is_variable_name(key: &str) -> bool {
@@ -172,6 +209,65 @@ mod tests {
         .expect("parses");
         assert_eq!(env.serve_args, ["--auto", "--model", "Qwen3-8B-Q4_K_M"]);
         assert!(env.vars.is_empty());
+    }
+
+    #[test]
+    fn a_quoted_path_with_spaces_stays_one_argument() {
+        let env = parse_service_env(
+            "MESH_LLM_SERVE_ARGS=--auto --model \"C:\\Users\\a b\\m.gguf\" --publish\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            env.serve_args,
+            ["--auto", "--model", "C:\\Users\\a b\\m.gguf", "--publish"]
+        );
+    }
+
+    #[test]
+    fn serve_args_quotes_group_without_escapes() {
+        for (value, args) in [
+            // Single quotes, and an `=` flag with a quoted part.
+            (
+                "--model 'C:\\Program Files\\m.gguf' --join-file=\"C:\\a b\\t.token\"",
+                &[
+                    "--model",
+                    "C:\\Program Files\\m.gguf",
+                    "--join-file=C:\\a b\\t.token",
+                ][..],
+            ),
+            // A trailing backslash is literal: the quote after it closes.
+            (
+                "--model-dir \"C:\\my models\\\" --auto",
+                &["--model-dir", "C:\\my models\\", "--auto"],
+            ),
+            // Empty quotes are an empty argument.
+            ("--name \"\" --auto ''", &["--name", "", "--auto", ""]),
+            // Each kind of quote may hold the other.
+            ("--name \"it's\" 'a \"b\"'", &["--name", "it's", "a \"b\""]),
+            // Quotes around the whole value, with none inside, are removed
+            // first, as for any other variable.
+            ("'--auto --publish'", &["--auto", "--publish"]),
+        ] {
+            let env = parse_service_env(&format!("MESH_LLM_SERVE_ARGS={value}\n"))
+                .unwrap_or_else(|error| panic!("{value}: {error:#}"));
+            assert_eq!(env.serve_args, args, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_quote_left_open_in_serve_args_is_an_error_that_hides_the_value() {
+        for contents in [
+            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=--auto --join-file \"C:\\secret dir\\t.token\n",
+            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=--join 'secret-token\n",
+            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=\"--join secret-token\" \"\n",
+        ] {
+            let error = format!("{:#}", parse_service_env(contents).unwrap_err());
+            assert!(
+                error.contains("line 2") && error.contains("not closed"),
+                "{contents}: {error}"
+            );
+            assert!(!error.contains("secret"), "{contents}: {error}");
+        }
     }
 
     #[test]

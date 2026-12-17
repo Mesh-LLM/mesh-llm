@@ -430,6 +430,10 @@ On Windows, `setup --service` registers a per-user scheduled task named
 are taken literally (no `%VAR%`, no escapes) and go into the environment of
 `serve`. A line such as `MESH_LLM_SERVE_ARGS=--auto` adds flags to `serve`
 (Windows only: on Linux and macOS, flags go in the generated unit or runner).
+Those flags are split at spaces, so put an argument that has spaces in double
+or single quotes, backslashes as they are:
+`MESH_LLM_SERVE_ARGS=--auto --model "C:\Program Files\models\model.gguf"`.
+A quote left open stops the service, with the line number in its log.
 For a private mesh, write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
 the default location. A node that started without any token starts its own
 mesh and does not look for one later, so after writing the first token restart

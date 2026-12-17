@@ -209,11 +209,16 @@ and holds the node in a kill-on-close job. The node reads its TOML config and
 `invite.token` beside it. Setup creates `%APPDATA%\mesh-llm\service.env`
 owner-only, as on Linux and macOS, and the service host reads it when it
 starts: its `KEY=value` lines go into the environment of `serve`, and
-`MESH_LLM_SERVE_ARGS` adds flags to `serve` (split at whitespace), since
-flags such as `--auto` have no variable. Values are literal: no `%VAR%`
-expansion, no escapes, matching outer quotes removed. A file that cannot be
-read, or a line that is not an assignment, stops the service with the line
-number in the log, without quoting the line. When the user has no
+`MESH_LLM_SERVE_ARGS` adds flags to `serve`, since flags such as `--auto`
+have no variable. Values are literal: no `%VAR%` expansion, no escapes,
+matching outer quotes removed. `MESH_LLM_SERVE_ARGS` is split at whitespace
+outside quotes: a run in double or single quotes stays in one argument
+without its quotes (`--model "C:\Program Files\m.gguf"`), `""` is an empty
+argument, and backslashes are literal, so `"C:\models\"` ends at its second
+quote. Quotes around the whole value are removed first when it holds no
+other quote. A file that cannot be read, a line that is not an assignment,
+or a quote left open in `MESH_LLM_SERVE_ARGS` stops the service with the
+line number in the log, without quoting the line. When the user has no
 desktop session, as when setup runs over SSH, the task cannot start until the
 next logon; setup reads the task's last result and reports that, instead of
 reporting a start that did not happen.

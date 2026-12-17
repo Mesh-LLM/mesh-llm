@@ -22,9 +22,10 @@ pub(crate) fn render_service_env_file() -> String {
         "# On Windows the service reads this file itself when it starts:",
         "# values are taken literally (no %VARIABLES%, no escapes), and quotes",
         "# around a value are removed. Flags for `mesh-llm serve` go in",
-        "# MESH_LLM_SERVE_ARGS, split at spaces (Windows only: on Linux and macOS,",
+        "# MESH_LLM_SERVE_ARGS, split at spaces; put an argument with spaces in",
+        "# quotes, backslashes as they are (Windows only: on Linux and macOS,",
         "# add them to the generated unit or runner).",
-        "# MESH_LLM_SERVE_ARGS=--auto --model <model ref>",
+        "# MESH_LLM_SERVE_ARGS=--auto --model \"C:\\Program Files\\model.gguf\"",
         "",
     ]
     .join("\n")
