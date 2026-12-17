@@ -915,8 +915,9 @@ Use this to turn anonymous usage reporting on by writing
 `MESH_LLM_ANALYTICS`, when set, is checked before the saved preference and
 overrides it. If the variable is set to a falsey value such as `0`, reporting
 stays off even after `analytics enable`; unset it to let the saved setting take
-effect. Run `mesh-llm analytics status` to confirm the effective state and its
-reason.
+effect. `mesh-llm analytics status` reports the environment and saved config of
+the shell where it runs, not a running node's state; use it to confirm that
+shell's effective state and reason.
 
 ### `analytics disable`
 
@@ -926,7 +927,10 @@ nodes keep reporting until they restart.
 
 `MESH_LLM_ANALYTICS`, when set, overrides the saved preference. A truthy value
 such as `1` keeps reporting on after a restart, so unset the variable or set it
-to `0` to stop reporting, then check `mesh-llm analytics status`.
+to `0` in the environment where the node runs and restart the node to stop its
+reporting. `mesh-llm analytics status` checks only the environment where that
+command runs, so another shell may show reporting off while a running node still
+reports.
 
 ### `load`
 
