@@ -102,6 +102,7 @@ schema row or stale manifest row from passing review:
 `skippy.stage_topology`, `skippy.activation_wire_dtype`,
 `skippy.binary_stage_transport`, `skippy.lifecycle_startup_timeout_ms`,
 `skippy.lifecycle_health_interval_ms`,
+`skippy.generation_admission_timeout_secs`,
 `skippy.prefill_chunking`, `skippy.prefill_chunk_size`,
 `skippy.prefill_chunk_schedule`, `skippy.activation_codec`, `speculative.strategy`,
 `speculative.mode`,

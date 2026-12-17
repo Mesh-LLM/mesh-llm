@@ -363,8 +363,10 @@ impl ResolvedSkippyConfig {
             // Mesh has no request tiers, so no part of the KV budget is reserved
             // for a `local` tier. See mesh/docs/specs/request-tiers.md.
             local_kv_reserve_percent: 0,
-            generation_admission_timeout_secs:
-                skippy_serving::DEFAULT_GENERATION_ADMISSION_TIMEOUT_SECS,
+            generation_admission_timeout_secs: self
+                .skippy
+                .generation_admission_timeout_secs
+                .unwrap_or(skippy_serving::DEFAULT_GENERATION_ADMISSION_TIMEOUT_SECS),
             prefill_chunk_size: self.skippy.prefill_chunk_size,
             prefill_chunk_policy: resolve_prefill_chunk_policy(&self.skippy.prefill_chunking),
             prefill_chunk_schedule: self.skippy.prefill_chunk_schedule.clone(),

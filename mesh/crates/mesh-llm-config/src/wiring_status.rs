@@ -1135,6 +1135,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "skippy.generation_admission_timeout_secs",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "skippy.prefill_chunking",
         status: WiringStatus::Wired,
         owner: "n/a",
