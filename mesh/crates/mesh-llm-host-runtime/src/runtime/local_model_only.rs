@@ -224,7 +224,8 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?;
+    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?
+        .with_clef_context(model.ctx_size)?;
     let model_bytes = sizing.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,

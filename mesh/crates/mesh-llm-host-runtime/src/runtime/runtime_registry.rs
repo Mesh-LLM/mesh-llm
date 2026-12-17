@@ -82,6 +82,11 @@ pub(super) fn runtime_capacity_pool_for_model(
     if cpu_onnx {
         return host_ram_pool_or_node(cpu_onnx_capacity_bytes);
     }
+    if super::local_clef::is_clef(compact_meta)
+        && device_override.is_some_and(|device| device.eq_ignore_ascii_case("cpu"))
+    {
+        return host_ram_pool_or_node(host_ram_capacity_bytes);
+    }
     if super::local_laya::is_laya(compact_meta) {
         if device_override.is_none_or(|device| device.eq_ignore_ascii_case("cpu")) {
             return host_ram_pool_or_node(host_ram_capacity_bytes);

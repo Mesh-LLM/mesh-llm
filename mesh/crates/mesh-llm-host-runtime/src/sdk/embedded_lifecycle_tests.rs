@@ -204,6 +204,115 @@ fn cancelled_download_can_restart_and_generate() {
     );
 }
 
+#[tokio::test]
+#[serial_test::serial]
+#[ignore = "native serving; requires MESH_TEST_CHAT_GGUF and MESH_TEST_CLEF_REF"]
+async fn clef_loads_on_demand_alongside_chat() {
+    use super::native::Model;
+    use super::task::{TaskRequest, TaskResponse, TaskRouting};
+    use mesh_llm_types::mesh::ModelWorkloadClass;
+    use serde_json::json;
+
+    let state = tempfile::tempdir().unwrap();
+    let chat = std::env::var("MESH_TEST_CHAT_GGUF").expect("local chat GGUF");
+    let clef = std::env::var("MESH_TEST_CLEF_REF").expect("Clef GGUF reference");
+    let mut document = EmbeddedMeshConfigDocument::default();
+    document
+        .edit_mesh(|mesh| {
+            mesh.upsert_model(&chat, String::new())?
+                .context_size(8192)
+                .parallel(1);
+            mesh.upsert_model(&clef, String::new())?
+                .context_size(2048)
+                .parallel(1);
+            mesh.disable_plugin("telemetry")?
+                .disable_plugin("blobstore")?;
+            Ok(())
+        })
+        .unwrap();
+    let clef_config = &mut document.mesh_mut().models[1];
+    clef_config.lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    clef_config.lifecycle.prefetch = false;
+    let api = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let console = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let (api_port, console_port) = (
+        api.local_addr().unwrap().port(),
+        console.local_addr().unwrap().port(),
+    );
+    drop((api, console));
+    let node = start_embedded_node(
+        document
+            .into_builder()
+            .serve()
+            .api_port(api_port)
+            .console_port(console_port)
+            .disable_iroh_relays(true)
+            .state_dir(state.path())
+            .publish(false)
+            .auto_join(false)
+            .build(),
+    )
+    .await
+    .unwrap();
+
+    let models = tokio::time::timeout(Duration::from_secs(360), async {
+        loop {
+            let models = node.models().await.unwrap();
+            if !models.is_empty() {
+                break models;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    let models = match models {
+        Ok(models) => models,
+        Err(error) => panic!(
+            "chat model did not become ready: {error}; {:?}",
+            node.status().await
+        ),
+    };
+    let is_decision = |model: &Model| {
+        model
+            .descriptor
+            .metadata
+            .as_ref()
+            .and_then(|meta| meta.workload_class)
+            == Some(ModelWorkloadClass::Decision)
+    };
+    assert_eq!(models.len(), 1);
+    assert!(!models.iter().any(is_decision));
+    let chat_target = &models[0].target;
+
+    let request = TaskRequest::Decide {
+        input: "I was charged twice for one order and need a refund.".into(),
+        schema: json!({
+            "type":"object",
+            "additionalProperties":false,
+            "required":["team"],
+            "properties":{"team":{"type":"string","enum":["billing","technical"]}}
+        }),
+        steps: None,
+        samples: None,
+        think: None,
+    };
+    let result = tokio::time::timeout(
+        Duration::from_secs(300),
+        node.run_task_with_routing(&clef, request, TaskRouting::LocalOnly),
+    )
+    .await
+    .expect("on-demand Clef decision")
+    .unwrap();
+    let TaskResponse::Decide { value, .. } = result else {
+        panic!("expected a decision response, got {result:?}");
+    };
+    assert_eq!(value, json!({"team":"billing"}));
+    let models = node.models().await.unwrap();
+    assert!(models.iter().any(is_decision));
+    assert!(models.iter().any(|model| &model.target == chat_target));
+    node.stop().await.unwrap();
+}
+
 async fn inference_scenario() {
     use sha2::Digest;
     let model =

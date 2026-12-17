@@ -671,7 +671,11 @@ pub(crate) async fn run_auto_load_runtime_model(
     // (local path or remote catalog ref), before any native load work.
     load_op.resolution_completed(&runtime_model_name);
     let requested_model = spec.clone();
-    let sizing = plan_runtime_model_sizing(&model_path, &requested_model).await;
+    let (ctx_size_override, parallel_override) =
+        resolve_runtime_load_sizing(ctx, requested, model_overrides);
+    let sizing = plan_runtime_model_sizing(&model_path, &requested_model)
+        .await
+        .with_clef_context(ctx_size_override)?;
     let model_bytes = sizing.model_bytes;
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
@@ -695,8 +699,6 @@ pub(crate) async fn run_auto_load_runtime_model(
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
         cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
     };
-    let (ctx_size_override, parallel_override) =
-        resolve_runtime_load_sizing(ctx, requested, model_overrides);
     let capacity_reservation = reserve_audited_runtime_capacity(
         ctx,
         &instance_id,

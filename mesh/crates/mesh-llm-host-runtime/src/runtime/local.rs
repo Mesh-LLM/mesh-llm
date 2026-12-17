@@ -45,7 +45,7 @@ pub(super) use model_loaded_analytics::{
 
 pub(super) use super::local_package::{
     RuntimeModelSizing, SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipant,
-    SplitParticipantExclusion, runtime_model_sizing, scan_layer_package_metadata,
+    SplitParticipantExclusion, runtime_model_sizing,
 };
 pub(super) use super::local_split::{
     SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
@@ -115,6 +115,7 @@ pub(super) enum LocalRuntimeBackendHandle {
 /// The native model behind a dedicated backend. Its HTTP server holds
 /// another reference; the model is freed once both are dropped.
 pub(super) enum DedicatedModel {
+    Clef(Arc<skippy_runtime::ClefModel>),
     Laya(Arc<skippy_runtime::LayaModel>),
     Speech(Arc<skippy_runtime::SpeechRecognitionModel>),
     /// An ONNX task model, held by the Skippy managed-model registry that also
@@ -271,6 +272,7 @@ impl LocalRuntimeModelHandle {
                 // then release this handle's reference.
                 let _ = http.shutdown().await;
                 match model {
+                    DedicatedModel::Clef(model) => drop(model),
                     DedicatedModel::Laya(model) => drop(model),
                     DedicatedModel::Speech(model) => drop(model),
                     #[cfg(feature = "onnx-task-runtime")]
@@ -1062,38 +1064,16 @@ async fn start_local_native_model(
     // comes from the shared metadata file inside the package. Runs on a blocking
     // thread because the underlying calls do filesystem I/O (stat, open, read
     // GGUF headers).
-    let compact_meta = {
-        let package_clone = package.clone();
-        let model_path = spec.model_path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            if let Some(ref package) = package_clone {
-                scan_layer_package_metadata(package)
-            } else {
-                models::gguf::scan_gguf_compact_meta(&model_path)
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-    };
+    let compact_meta =
+        super::local_package::local_gguf_metadata(spec.model_path, package.as_ref()).await;
 
-    if let Some(meta) = compact_meta
+    if let Some(decision) = compact_meta
         .as_ref()
-        .filter(|meta| super::local_laya::is_laya(Some(meta)))
+        .and_then(super::local_decision::LocalDecision::from_metadata)
     {
-        // Laya has no stages, sessions, or KV cache for a layer package to
-        // carry; it opens from one GGUF file.
-        anyhow::ensure!(
-            package.is_none(),
-            "Laya models must be served from a GGUF file, not a layer package"
-        );
-        return super::local_laya::start_local_laya_model(
-            spec,
-            model_name,
-            total_model_bytes,
-            meta,
-        )
-        .await;
+        return decision
+            .start(spec, model_name, total_model_bytes, package.is_some())
+            .await;
     }
 
     let kv_cache = skippy::KvCachePolicy::from_publisher_defaults(

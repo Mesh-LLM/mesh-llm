@@ -753,7 +753,19 @@ pub(super) async fn startup_prepare_launch(
             ctx.node.advertised_memory.ram_offload_bytes,
         ),
     };
-    let runtime_plan = if super::local_onnx::bundle(ctx.model_path)
+    let runtime_plan = if super::local_clef::is_clef(sizing.compact_meta.as_ref()) {
+        if ctx.split {
+            startup_emit_model_inspection_failure(
+                ctx.target_tx,
+                ctx.model_name,
+                &anyhow::anyhow!("Clef requires a complete local GGUF file"),
+                ctx.console_state,
+            )
+            .await;
+            return None;
+        }
+        StartupRuntimePlan::Local
+    } else if super::local_onnx::bundle(ctx.model_path)
         .ok()
         .flatten()
         .is_some()
@@ -788,10 +800,13 @@ pub(super) async fn startup_planning_model_sizing(
     ctx: &StartupPrepareLaunchContext<'_>,
 ) -> Option<RuntimeModelSizing> {
     let model_path_for_sizing = ctx.model_path.to_path_buf();
-    match tokio::task::spawn_blocking(move || runtime_model_sizing(&model_path_for_sizing))
-        .await
-        .context("join runtime model sizing task")
-        .and_then(|result| result)
+    let context = ctx.ctx_size;
+    match tokio::task::spawn_blocking(move || {
+        runtime_model_sizing(&model_path_for_sizing)?.with_clef_context(context)
+    })
+    .await
+    .context("join runtime model sizing task")
+    .and_then(|result| result)
     {
         Ok(sizing) => Some(sizing),
         Err(err) => {
