@@ -787,9 +787,11 @@ The JSON report uses this shape:
     {
       "code": "missing_required_value",
       "severity": "error",
-      "source": "schema",
-      "path": "plugin[\"example\"].settings.api_key",
-      "message": "required plugin setting is missing"
+      "source": "plugin",
+      "schema_source": "plugin",
+      "path": "plugin.example.settings.api_key",
+      "canonical_path": "plugin.example.settings.api_key",
+      "message": "plugin 'example' requires [[plugin]].settings.api_key to be set"
     }
   ]
 }
@@ -910,11 +912,21 @@ Switches:
 Use this to turn anonymous usage reporting on by writing
 `[analytics] enabled = true` to the configured `config.toml`.
 
+`MESH_LLM_ANALYTICS`, when set, is checked before the saved preference and
+overrides it. If the variable is set to a falsey value such as `0`, reporting
+stays off even after `analytics enable`; unset it to let the saved setting take
+effect. Run `mesh-llm analytics status` to confirm the effective state and its
+reason.
+
 ### `analytics disable`
 
 Use this to turn anonymous usage reporting off by writing
 `[analytics] enabled = false` to the configured `config.toml`. Already running
 nodes keep reporting until they restart.
+
+`MESH_LLM_ANALYTICS`, when set, overrides the saved preference. A truthy value
+such as `1` keeps reporting on after a restart, so unset the variable or set it
+to `0` to stop reporting, then check `mesh-llm analytics status`.
 
 ### `load`
 
