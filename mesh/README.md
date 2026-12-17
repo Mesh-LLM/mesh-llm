@@ -37,7 +37,7 @@ development workflow.
 | [`deploy/`](deploy/) | Service and platform deployment assets |
 | [`evals/`](evals/) | Mesh-level evaluations and benchmark scenarios |
 | [`scripts/`](scripts/) | Mesh-owned build, test, release, and maintenance scripts |
-| [`docs-site/`](docs-site/) | Public website source; generated output is written to root `docs/` |
+| [`docs-site/`](docs-site/) | Public website source; generated output is written to `mesh/docs-site/out/` |
 
 The shipped `mesh-llm` binary is assembled in
 [`crates/mesh-llm`](crates/mesh-llm/). Most runtime behavior lives in
