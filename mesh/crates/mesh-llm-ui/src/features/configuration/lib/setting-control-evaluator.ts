@@ -30,6 +30,16 @@ export function getSettingBaselineValue(setting: ConfigurationDefaultsSetting) {
   return setting.baselineValue ?? setting.control.value
 }
 
+function keepsStoredValue(setting: ConfigurationDefaultsSetting) {
+  return setting.keepsStoredValue === true && setting.storedValue !== undefined
+}
+
+// True when saving this value leaves the key out of the config: it equals the baseline and no stored value
+// has to be kept.
+export function isUnwrittenBaselineValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
+  return value === getSettingBaselineValue(setting) && !keepsStoredValue(setting)
+}
+
 function currentSettingPath(setting: ConfigurationDefaultsSetting) {
   return setting.canonicalPath ?? setting.id
 }
@@ -215,8 +225,14 @@ export function getSettingWriteDisposition(
     return evaluation.write_policy === 'preserve_existing' ? 'preserve' : 'omit'
   }
 
-  if (nextValue === getSettingBaselineValue(setting)) return 'omit'
-  if (setting.control.kind === 'text' && nextValue.trim().length === 0) return 'omit'
+  if (isUnwrittenBaselineValue(setting, nextValue)) return 'omit'
+  if (
+    setting.control.kind === 'text' &&
+    nextValue.trim().length === 0 &&
+    !(keepsStoredValue(setting) && nextValue === setting.storedValue)
+  ) {
+    return 'omit'
+  }
   return 'write'
 }
 

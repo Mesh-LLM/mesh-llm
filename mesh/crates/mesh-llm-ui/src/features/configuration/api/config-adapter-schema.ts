@@ -406,7 +406,7 @@ function withDeclaredDefault(
   if (setting.control.kind === 'choice' && !setting.control.options.some((option) => option.value === value)) {
     return setting
   }
-  return { ...setting, control: { ...setting.control, value } }
+  return { ...setting, declaredDefault: value, control: { ...setting.control, value } }
 }
 
 function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): ConfigurationDefaultsSetting {
@@ -748,6 +748,7 @@ export function createConfigurationIntegrationsFromSchema(
     })
     settings.push({
       ...setting,
+      keepsStoredValue: true,
       tomlSection: `plugin.${pluginName}.settings`,
       tomlKey: pluginSettingKeyFromPath(entry.canonical_path, pluginName)
     })

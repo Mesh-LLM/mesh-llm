@@ -213,20 +213,25 @@ function mergeConfigurationPluginSettingsIntoMeshConfig(
   if (!integrations) return []
   const instances = schema ? pluginInstanceByName(schema) : new Map<string, RuntimeConfigPluginInstance>()
   const diagnostics: RuntimeControlDiagnostic[] = []
+  // Read what the config holds before any write, so every decision below sees the same stored values.
+  const settings = integrations.settings.map((setting) => ({
+    ...setting,
+    storedValue: serializeDefaultSettingValue(setting, readPluginConfigPath(config, setting))
+  }))
 
-  for (const setting of integrations.settings) {
+  for (const setting of settings) {
     const parsed = parsePluginCanonicalPath(setting)
     if (!parsed) continue
 
     const instance = instances.get(parsed.pluginName)
     const nextValue = values[setting.id]
     const currentPlugin = pluginEntryByName(config, parsed.pluginName)
-    const currentValue = serializeDefaultSettingValue(setting, readPluginConfigPath(config, setting))
-    const writeDisposition = settingWriteDisposition(setting, integrations.settings, values)
+    const currentValue = setting.storedValue
+    const writeDisposition = settingWriteDisposition(setting, settings, values)
 
     if (writeDisposition === 'reject') {
-      if (shouldPreserveRejectedDisabledWrite(currentValue, nextValue)) continue
-      diagnostics.push(disabledWriteRejectedDiagnostic(setting, integrations.settings, values))
+      if (shouldPreserveRejectedPluginWrite(setting, currentValue, nextValue)) continue
+      diagnostics.push(disabledWriteRejectedDiagnostic(setting, settings, values))
       continue
     }
 
@@ -348,6 +353,20 @@ function disabledWriteRejectedDiagnostic(
 
 function shouldPreserveRejectedDisabledWrite(currentValue: string | undefined, nextValue: string | undefined): boolean {
   return nextValue == null || currentValue === nextValue
+}
+
+// A disabled plugin setting is only rejected when saving would change the config. An unset setting that still
+// shows its baseline, such as a declared default, writes nothing, so it does not block the save.
+function shouldPreserveRejectedPluginWrite(
+  setting: ConfigurationDefaultsSetting,
+  currentValue: string | undefined,
+  nextValue: string | undefined
+): boolean {
+  if (shouldPreserveRejectedDisabledWrite(currentValue, nextValue)) return true
+  if (currentValue !== undefined || nextValue == null) return false
+  return (
+    nextValue === getSettingBaselineValue(setting) || (setting.control.kind === 'text' && nextValue.trim().length === 0)
+  )
 }
 
 function currentBuiltInSettingValue(

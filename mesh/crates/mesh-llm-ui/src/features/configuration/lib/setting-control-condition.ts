@@ -74,8 +74,14 @@ function hasPresentValue(value: string | undefined) {
   return value != null && value.trim().length > 0
 }
 
-function getSettingValue(setting: ConfigurationDefaultsSetting, values: ConfigurationDefaultsValues) {
-  return values[setting.id] ?? setting.control.value
+// Conditions judge what the config will hold. A declared default that is only shown (the key is not stored and
+// the value still equals that default, so saving leaves the key out) counts as not set.
+function getConditionValue(setting: ConfigurationDefaultsSetting, values: ConfigurationDefaultsValues) {
+  const value = values[setting.id] ?? setting.control.value
+  if (setting.declaredDefault !== undefined && setting.storedValue === undefined && value === setting.declaredDefault) {
+    return undefined
+  }
+  return value
 }
 
 function valueForComparison(
@@ -116,7 +122,7 @@ export function evaluateControlCondition(
 ) {
   const resolvedPath = conditionPathKey(condition, currentSetting)
   const referencedSetting = findSettingByPath(resolvedPath, allSettings)
-  const rawValue = referencedSetting ? getSettingValue(referencedSetting, values) : values[resolvedPath]
+  const rawValue = referencedSetting ? getConditionValue(referencedSetting, values) : values[resolvedPath]
   const expectedValues = condition.values ?? []
 
   switch (condition.operator) {

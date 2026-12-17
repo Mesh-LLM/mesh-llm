@@ -3,8 +3,8 @@ import { isUnifiedMemoryNode } from '@/features/configuration/lib/config-math'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
   evaluateSettingControlState,
-  getSettingBaselineValue,
-  getSettingValue
+  getSettingValue,
+  isUnwrittenBaselineValue
 } from '@/features/configuration/lib/settings-utils'
 import type {
   ConfigAssign,
@@ -595,7 +595,7 @@ export function buildTOML(
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
       const value = getSettingValue(setting, defaultsValues)
-      if (value === getSettingBaselineValue(setting)) continue
+      if (isUnwrittenBaselineValue(setting, value)) continue
       if (shouldOmitDefaultSettingValue(setting, value)) continue
 
       const pluginPath = pluginPathParts(setting)
