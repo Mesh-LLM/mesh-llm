@@ -21,6 +21,10 @@ on:
         required: true
         default: false
         type: boolean
+      depot_canary:
+        description: Use Depot for this non-publishing canary.
+        default: false
+        type: boolean
 
 concurrency:
   group: release-${{ github.repository }}
@@ -55,6 +59,14 @@ jobs:
             echo "Releases must be dispatched from refs/heads/main, not $GITHUB_REF." >&2
             exit 1
           fi
+      - name: Validate Depot canary dispatch
+        if: >-
+          inputs.depot_canary &&
+          (!inputs.canary || vars.DEPOT_RUNNERS_ENABLED != 'true' ||
+           github.repository != 'Mesh-LLM/mesh-llm' || !github.ref_protected)
+        run: |
+          echo "A Depot canary requires canary=true and Depot access on protected MeshLLM main." >&2
+          exit 1
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -78,6 +90,10 @@ jobs:
       prerelease: ${{ needs.release_readiness.outputs.prerelease }}
       source_sha: ${{ steps.source.outputs.sha }}
       release_notes_base: ${{ steps.source.outputs.release_notes_base }}
+      use_depot: >-
+        ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+          github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+          (vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' || (inputs.canary && inputs.depot_canary)) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -145,7 +161,8 @@ jobs:
   runtime_download_gate:
     name: Refuse runtimes that differ from their catalog entry
     needs: metadata
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ needs.metadata.outputs.use_depot == 'true' && 'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -356,29 +373,18 @@ jobs:
   swift_sdk:
     name: Swift SDK
     needs: metadata
-    runs-on: macos-15
+    runs-on: >-
+      ${{ needs.metadata.outputs.use_depot == 'true' && 'depot-macos-15' || 'macos-15' }}
     timeout-minutes: 120
-    env:
-      RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ needs.metadata.outputs.source_sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: ./.github/actions/prepare-swift-release
         with:
-          version: 10.34.5
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: 24.20.0
-          package-manager-cache: false
-      - run: scripts/release-version.sh "$RELEASE_TAG"
-      # Builds the console and every Apple target, zips the XCFramework,
-      # verifies it, and writes its URL and checksum into Package.swift.
-      - run: scripts/prepare-swift-package-release.sh "$RELEASE_TAG"
-      - name: Check that all four Apple targets are in the artifact
-        run: scripts/verify-swift-release-artifact.sh dist/MeshLLMFFI.xcframework.zip full
+          tag: ${{ needs.metadata.outputs.tag }}
       - name: Stage what the release publishes and what the tag commit carries
         run: |
           set -euo pipefail
@@ -400,10 +406,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, target: aarch64-apple-darwin, backend: metal }
-          - { runner: ubuntu-24.04, target: x86_64-unknown-linux-gnu, backend: cpu }
-          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, backend: cpu }
-    runs-on: ${{ matrix.runner }}
+          - { runner: macos-15, depot_runner: depot-macos-15, target: aarch64-apple-darwin, backend: metal }
+          - { runner: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8, target: x86_64-unknown-linux-gnu, backend: cpu }
+          - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: aarch64-unknown-linux-gnu, backend: cpu }
+    runs-on: >-
+      ${{ needs.metadata.outputs.use_depot == 'true' && matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     env:
       RELEASE_TAG: ${{ needs.metadata.outputs.tag }}
@@ -441,11 +448,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, target: darwin-arm64 }
-          - { runner: ubuntu-24.04, target: linux-x64 }
-          - { runner: ubuntu-24.04-arm, target: linux-arm64 }
-          - { runner: windows-2022, target: win32-x64 }
-    runs-on: ${{ matrix.runner }}
+          - { runner: macos-15, depot_runner: depot-macos-15, target: darwin-arm64 }
+          - { runner: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8, target: linux-x64 }
+          - { runner: ubuntu-24.04-arm, depot_runner: depot-ubuntu-24.04-arm-4, target: linux-arm64 }
+          - { runner: windows-2022, depot_runner: depot-windows-2022-8, target: win32-x64 }
+    runs-on: >-
+      ${{ needs.metadata.outputs.use_depot == 'true' && matrix.depot_runner || matrix.runner }}
     timeout-minutes: 90
     defaults:
       run:
@@ -561,16 +569,36 @@ jobs:
           test -s sdk-swift/assets/MeshLLMFFI.xcframework.zip
           scripts/verify-swift-package-manifest.sh "$RELEASE_TAG" sdk-swift/assets/MeshLLMFFI.xcframework.zip sdk-swift/source/Package.swift
           cd sdk-artifacts
+          # An SDK producer (Depot once both runner flags are enabled) must
+          # not gain influence over host release assets: only the expected
+          # SDK files may merge, under their own names, and nothing may
+          # overwrite a file the build job produced.
+          expected=()
           for target in darwin-arm64 linux-x64 linux-arm64 win32-x64; do
-            test -s "mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            archive="mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            test -s "$archive"
+            expected+=("$archive" "$archive.sha256")
           done
           for id in darwin-aarch64-metal linux-x86_64-cpu linux-aarch64-cpu; do
-            test -s "meshllm-native-$id.tar.gz"
+            archive="meshllm-native-$id.tar.gz"
+            test -s "$archive"
+            expected+=("$archive" "$archive.sha256")
           done
           for file in *; do
             [[ "$file" == *.sha256 ]] && continue
             test -s "$file.sha256" || { echo "$file has no checksum" >&2; exit 1; }
             sha256sum -c "$file.sha256"
+          done
+          for file in *; do
+            # Compare against each expected name exactly: a membership test
+            # on the space-joined list would also match a crafted file name
+            # made of two expected names.
+            allowed=""
+            for name in "${expected[@]}"; do
+              [[ "$file" == "$name" ]] && { allowed=1; break; }
+            done
+            [[ -n "$allowed" ]] || { echo "unexpected SDK artifact file: $file" >&2; exit 1; }
+            [[ -e "../release-artifacts/$file" ]] && { echo "SDK artifact would overwrite a release asset: $file" >&2; exit 1; }
           done
           cp ./* ../release-artifacts/
           cp ../sdk-swift/assets/MeshLLMFFI.xcframework.zip ../release-artifacts/
