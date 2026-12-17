@@ -70,8 +70,8 @@ pub fn version_allowed_for_rebroadcast(version: Option<&str>) -> bool {
 /// Returns `true` if the announcement describes a peer the mesh has no
 /// observable use for via transitive gossip: a `Client`-role peer that
 /// advertises **no identity** (no hostname), has **never been directly
-/// measured** by any peer in the mesh, and has **no model interests**
-/// (no requested/serving/hosted models).
+/// measured** by any peer in the mesh, and has **no models to serve**
+/// (no serving/hosted models).
 ///
 /// Three independent signals must all be absent before we treat a peer
 /// as a gossip-only ghost:
@@ -87,15 +87,13 @@ pub fn version_allowed_for_rebroadcast(version: Option<&str>) -> bool {
 ///    `latency_source = Unknown`; no peer has ever directly contacted
 ///    one.
 ///
-/// 3. model interests (`requested`/`serving`/`hosted`) — any of these
-///    being populated makes the peer useful to the mesh (demand signal
-///    or routable capacity).
+/// 3. models to serve (`serving`/`hosted`): either being populated makes
+///    the peer routable capacity. Requested models do not count: a
+///    receiver ignores them on a relayed entry.
 ///
-/// A peer that fails all three is invisible to routing, untraceable on
-/// the network, and contributes no demand signal. Real idle clients
-/// survive: they have a hostname. Real reachable clients survive: they
-/// have a direct measurement. Real demand-signaling clients survive:
-/// they have a requested model.
+/// A peer that fails all three is invisible to routing and untraceable
+/// on the network. Real idle clients survive: they have a hostname. Real
+/// reachable clients survive: they have a direct measurement.
 ///
 /// Direct ingest in `add_peer` ignores this check — a client we actually
 /// connect to is admitted regardless of what they advertise.
@@ -107,7 +105,6 @@ pub fn peer_is_idle_transitive_client(ann: &PeerAnnouncement) -> bool {
     matches!(ann.role, NodeRole::Client)
         && ann.hostname.is_none()
         && !directly_measured
-        && ann.requested_models.is_empty()
         && ann.serving_models.is_empty()
         && ann
             .hosted_models
@@ -232,8 +229,10 @@ pub fn apply_transitive_ann(
     }
     existing.models = ann.models.clone();
     existing.available_models.clear();
-    existing.requested_models = ann.requested_models.clone();
-    existing.explicit_model_interests = ann.explicit_model_interests.clone();
+    // A peer's requested models and model interests are for its direct
+    // peers to see: a relay's copy, signed or not, is ignored.
+    existing.requested_models.clear();
+    existing.explicit_model_interests.clear();
     existing.owner_attestation = ann.owner_attestation.clone();
     if ann.model_source.is_some() {
         existing.model_source = ann.model_source.clone();
@@ -312,8 +311,9 @@ pub fn announcement_from_peer(peer: &PeerInfo) -> PeerAnnouncement {
         serving_models: peer.serving_models.clone(),
         hosted_models: peer.hosted_models_known.then(|| peer.hosted_models.clone()),
         available_models: peer.available_models.clone(),
-        requested_models: peer.requested_models.clone(),
-        explicit_model_interests: peer.explicit_model_interests.clone(),
+        // Not relayed, so older receivers do not take them up either.
+        requested_models: Vec::new(),
+        explicit_model_interests: Vec::new(),
         version: peer.version.clone(),
         model_demand: HashMap::new(),
         mesh_id: peer.mesh_id.clone(),

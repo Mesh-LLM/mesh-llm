@@ -935,6 +935,7 @@ fn transitive_peer_update_refreshes_metadata_fields() {
     existing.available_models = vec!["OldModel-Q4_K_M".to_string()];
     existing.models = vec!["OldModel-Q4_K_M".to_string()];
     existing.requested_models = vec!["OldModel-Q4_K_M".to_string()];
+    existing.explicit_model_interests = vec!["Org/OldModel-GGUF@main:Q4_K_M".to_string()];
 
     let meta = CompactModelMetadata {
         model_key: "NewModel-Q4_K_M".to_string(),
@@ -1031,15 +1032,13 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         vec!["NewModel-Q4_K_M".to_string()],
         "models must be refreshed from transitive gossip"
     );
-    assert_eq!(
-        existing.requested_models,
-        vec!["NewModel-Q4_K_M".to_string()],
-        "requested_models must be refreshed from transitive gossip"
+    assert!(
+        existing.requested_models.is_empty(),
+        "remote requested_models must be ignored during transitive gossip merge"
     );
-    assert_eq!(
-        existing.explicit_model_interests,
-        vec!["Org/NewModel-GGUF@main:Q4_K_M".to_string()],
-        "explicit_model_interests must be refreshed from transitive gossip"
+    assert!(
+        existing.explicit_model_interests.is_empty(),
+        "remote explicit_model_interests must be ignored during transitive gossip merge"
     );
     assert!(existing.available_model_metadata.is_empty());
     assert!(existing.available_model_sizes.is_empty());

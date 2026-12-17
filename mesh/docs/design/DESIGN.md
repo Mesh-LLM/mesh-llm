@@ -394,9 +394,11 @@ provides the same read-only model search payload as `mesh-llm models search --js
 to operators and future UI flows without requiring CLI output parsing.
 `/api/model-interests` is intentionally local-node-only in phase 2: it stores
 explicit interest on the connected host and advertises those canonical refs
-through gossip for read-only mesh target ranking. `/api/model-targets` combines
-local and peer explicit interest with active demand and current serving
-visibility; it does not launch, unload, or auto-assign models by itself. Entries
+through gossip for read-only target ranking. Only direct peers use them: a
+relayed signed record still carries them, but only older nodes apply them.
+`/api/model-targets` combines local and peer explicit interest with active
+demand and current serving visibility; it does not launch, unload, or
+auto-assign models by itself. Entries
 should use canonical refs such as `org/repo@rev:variant`. Mesh management works
 without the HTML via curl/scripts.
 
@@ -413,10 +415,10 @@ reconciliation does not download models, start split serving, or act on
 requested-only seed interest.
 
 `/api/model-targets` keeps raw inputs and computed hints separate. Each target
-reports `signals` from observed state (`explicit_interest_count` and
-`serving_node_count` across the mesh; `request_count`, `last_active_secs_ago`,
-and `requested` from this node) alongside `derived` hints (`target_rank`,
-`wanted`, and optional
+reports `signals` from observed state (`explicit_interest_count` from this
+node and its direct peers; `serving_node_count` across the mesh;
+`request_count`, `last_active_secs_ago`, and `requested` from this node)
+alongside `derived` hints (`target_rank`, `wanted`, and optional
 `wanted_reason`) plus `capacity_advice`. Capacity advice is also advisory: it
 uses existing catalog size and node VRAM signals to report whether a target is
 already served, has a single-node fit, is a split-capable aggregate candidate,

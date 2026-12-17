@@ -1153,11 +1153,10 @@ impl Node {
         // /api/status, the UI, and routing all stop seeing them.
         let version_filtered = !version_allowed_for_rebroadcast(ann.version.as_deref());
         // Refuse transitive ingest of idle clients — clients that aren't
-        // asking for any model, aren't serving anything, and aren't hosting
-        // anything. They contribute nothing the mesh can use:
+        // serving anything and aren't hosting anything. They contribute
+        // nothing the mesh can use:
         //   - not routable to (no model to serve)
         //   - not findable (clients-don't-dial-clients by design)
-        //   - no demand signal (empty requested_models)
         //   - not relaying for us (no connection — purely transitive)
         // The moment any of those become non-empty, this filter stops firing
         // and the peer is admitted normally. Direct connections (`add_peer`)

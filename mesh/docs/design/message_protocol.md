@@ -507,7 +507,7 @@ Each `PeerAnnouncement` describes one node's state. Fields:
 | `available_models` | Models on disk, available to serve |
 | `catalog_models` | This node's contribution to the mesh model catalog |
 | `mesh_id` | Stable mesh identity (self entry only) |
-| `requested_models` | Models this node has requested to load |
+| `requested_models` | Models this node has requested to load. Only its direct peers use them: a receiver ignores them on a third-party entry or a relayed `NodeRecord`. Relays leave them out of unsigned copies, but a relayed `NodeRecord` still carries the origin's list, which older receivers apply |
 | `experts_summary` | legacy expert usage summary (`ExpertsSummary`; self entry only) |
 | `rtt_ms` | Round-trip time to the reporting node in milliseconds |
 | `demand` | Sent empty and ignored on receipt: a node's demand holds only requests it saw itself. Older nodes may still fill it on their self entry |
