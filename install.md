@@ -425,8 +425,12 @@ systemctl --user restart mesh-llm.service
 ```
 
 On Windows, `setup --service` registers a per-user scheduled task named
-`mesh-llm` that runs a bare `serve` through `mesh-llm service-host`. There is
-no `service.env`: write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
+`mesh-llm` that runs `serve` through `mesh-llm service-host`, which reads
+`%APPDATA%\mesh-llm\service.env` when the task starts. Its `KEY=value` lines
+are taken literally (no `%VAR%`, no escapes) and go into the environment of
+`serve`. A line such as `MESH_LLM_SERVE_ARGS=--auto` adds flags to `serve`
+(Windows only: on Linux and macOS, flags go in the generated unit or runner).
+For a private mesh, write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
 the default location. A node that started without any token starts its own
 mesh and does not look for one later, so after writing the first token restart
 the task: `schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm`. From

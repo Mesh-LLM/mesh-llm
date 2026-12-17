@@ -29,6 +29,8 @@ pub fn runtime_surface_help(surface: RuntimeSurface) -> String {
             "Joining a private mesh: pass --join <TOKEN>, or --join-file <PATH> to keep the invite token\n",
             "out of argv. With 'setup --service', put MESH_LLM_JOIN_FILE in the service env file\n",
             "(~/.config/mesh-llm/service.env) so the generated unit needs no hand-editing.\n",
+            "On Windows the file is %APPDATA%\\mesh-llm\\service.env, and MESH_LLM_SERVE_ARGS there\n",
+            "adds flags to the service's serve, such as --auto.\n",
             "Run `mesh-llm --help-advanced` for the full runtime option surface.\n"
         )
         .to_string(),

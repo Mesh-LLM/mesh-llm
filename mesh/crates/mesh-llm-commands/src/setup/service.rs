@@ -17,7 +17,8 @@ pub(crate) struct ServiceInstallReport {
     pub(crate) summary: String,
     pub(crate) messages: Vec<String>,
     pub(crate) service_file: std::path::PathBuf,
-    /// `service.env`; Windows has none, the node reads its TOML config.
+    /// `service.env`: loaded by systemd and the launchd runner, and read by
+    /// the Windows service host when it starts.
     pub(crate) env_file: Option<std::path::PathBuf>,
     pub(crate) runner_file: Option<std::path::PathBuf>,
 }
@@ -300,6 +301,7 @@ fn install_windows_task(
             "the background service needs a mesh-llm binary name without spaces or quotes: {binary_file_name}"
         );
     }
+    ensure_service_env_file(&paths.service_env_file)?;
     write_windows_task_definition(
         &paths.windows_task_definition,
         &render_windows_task_xml(&context.user_id, binary_dir, binary_file_name),
@@ -388,6 +390,10 @@ fn install_windows_task(
         paths.mesh_config_file.display()
     ));
     messages.push(format!(
+        "Optional env: {} (read when the task starts; MESH_LLM_SERVE_ARGS adds flags to serve, such as --auto)",
+        paths.service_env_file.display()
+    ));
+    messages.push(format!(
         "Private mesh: write the invite token to {}, then restart the task (schtasks /End /TN {SERVICE_NAME}, then schtasks /Run /TN {SERVICE_NAME}): a node that started without a token starts its own mesh, and once it has one the file is re-read on every rejoin",
         paths
             .mesh_config_file
@@ -409,7 +415,7 @@ fn install_windows_task(
         .to_string(),
         messages,
         service_file: paths.windows_task_definition,
-        env_file: None,
+        env_file: Some(paths.service_env_file),
         runner_file: None,
     })
 }

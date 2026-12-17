@@ -236,7 +236,8 @@ that file exists — an operator who created it gets a startup error if it is
 empty or unreadable, rather than a node that quietly serves standalone.
 
 `mesh-llm setup --service` installs a unit that runs a bare `serve` and loads
-`~/.config/mesh-llm/service.env`, so writing the token to
+`~/.config/mesh-llm/service.env` (`%APPDATA%\mesh-llm\service.env` on Windows,
+read by the service host when the task starts), so writing the token to
 `~/.mesh-llm/invite.token` is enough to run a node joining that mesh as a service
 with no unit edits and no env line at all;
 `MESH_LLM_JOIN_FILE=/path/to/invite.token` remains available when the token

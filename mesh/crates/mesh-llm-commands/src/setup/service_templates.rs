@@ -19,6 +19,13 @@ pub(crate) fn render_service_env_file() -> String {
         "# MESH_LLM_JOIN_FILE=/home/you/.mesh-llm/invite.token",
         "# MESH_LLM_JOIN=<complete invite token>",
         "",
+        "# On Windows the service reads this file itself when it starts:",
+        "# values are taken literally (no %VARIABLES%, no escapes), and quotes",
+        "# around a value are removed. Flags for `mesh-llm serve` go in",
+        "# MESH_LLM_SERVE_ARGS, split at spaces (Windows only: on Linux and macOS,",
+        "# add them to the generated unit or runner).",
+        "# MESH_LLM_SERVE_ARGS=--auto --model <model ref>",
+        "",
     ]
     .join("\n")
 }

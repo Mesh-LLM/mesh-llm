@@ -206,7 +206,14 @@ it when the task ends. The log moves to `service.previous.log` at each start
 and once it would pass 10 MiB, so the two stay under 20 MiB. Ending a
 task only ends its own process, so the service host watches that console host
 and holds the node in a kill-on-close job. The node reads its TOML config and
-`invite.token` beside it; Windows has no `service.env`. When the user has no
+`invite.token` beside it. Setup creates `%APPDATA%\mesh-llm\service.env`
+owner-only, as on Linux and macOS, and the service host reads it when it
+starts: its `KEY=value` lines go into the environment of `serve`, and
+`MESH_LLM_SERVE_ARGS` adds flags to `serve` (split at whitespace), since
+flags such as `--auto` have no variable. Values are literal: no `%VAR%`
+expansion, no escapes, matching outer quotes removed. A file that cannot be
+read, or a line that is not an assignment, stops the service with the line
+number in the log, without quoting the line. When the user has no
 desktop session, as when setup runs over SSH, the task cannot start until the
 next logon; setup reads the task's last result and reports that, instead of
 reporting a start that did not happen.

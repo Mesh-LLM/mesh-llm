@@ -68,7 +68,7 @@ fn rendered_templates_match_existing_unix_service_behavior() {
 
     assert_eq!(
         render_service_env_file(),
-        "# Optional environment variables for mesh-llm.\n# Use plain KEY=value lines.\n# Example:\n# RUST_LOG=mesh_inference=debug\n\n# Join a private mesh without editing the generated unit.\n# The token file is re-read on every rejoin, so rotating the invite\n# token is just replacing the file's contents.\n# A token at the default location needs no line here at all: an\n# invite.token beside the resolved config file, which is\n# ~/.mesh-llm/invite.token for the default config path.\n# MESH_LLM_JOIN_FILE=/home/you/.mesh-llm/invite.token\n# MESH_LLM_JOIN=<complete invite token>\n"
+        "# Optional environment variables for mesh-llm.\n# Use plain KEY=value lines.\n# Example:\n# RUST_LOG=mesh_inference=debug\n\n# Join a private mesh without editing the generated unit.\n# The token file is re-read on every rejoin, so rotating the invite\n# token is just replacing the file's contents.\n# A token at the default location needs no line here at all: an\n# invite.token beside the resolved config file, which is\n# ~/.mesh-llm/invite.token for the default config path.\n# MESH_LLM_JOIN_FILE=/home/you/.mesh-llm/invite.token\n# MESH_LLM_JOIN=<complete invite token>\n\n# On Windows the service reads this file itself when it starts:\n# values are taken literally (no %VARIABLES%, no escapes), and quotes\n# around a value are removed. Flags for `mesh-llm serve` go in\n# MESH_LLM_SERVE_ARGS, split at spaces (Windows only: on Linux and macOS,\n# add them to the generated unit or runner).\n# MESH_LLM_SERVE_ARGS=--auto --model <model ref>\n"
     );
     assert_eq!(
         render_service_runner(&binary_path, &env_file),
@@ -382,6 +382,26 @@ fn a_symlinked_service_env_file_is_rejected() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn a_new_windows_service_env_file_is_owner_only_and_an_existing_one_is_kept() {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let env_file = temp.path().join("mesh-llm").join("service.env");
+    super::service_files::ensure_service_env_file(&env_file).expect("env file");
+    // Reads only a file whose DACL allows the current user alone.
+    assert_eq!(
+        mesh_llm_config::read_private_file(&env_file).expect("owner-only service.env"),
+        render_service_env_file().as_bytes()
+    );
+
+    fs::write(&env_file, "MESH_LLM_SERVE_ARGS=--auto\n").expect("edit env file");
+    super::service_files::ensure_service_env_file(&env_file).expect("env file");
+    assert_eq!(
+        fs::read_to_string(&env_file).expect("env file contents"),
+        "MESH_LLM_SERVE_ARGS=--auto\n"
+    );
+}
+
 const TEST_SID: &str = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 
 fn windows_context(root: &Path, binary_name: &str, start_service: bool) -> ServiceInstallContext {
@@ -486,7 +506,17 @@ fn windows_service_install_registers_and_starts_the_task() {
     assert_eq!(report.service_file, definition);
     assert_eq!(report.status, ServiceInstallStatus::Started);
     assert_eq!(report.summary, "installed and started");
-    assert!(report.env_file.is_none());
+    // The service host reads it, as systemd and the launchd runner do.
+    let env_file = temp
+        .path()
+        .join("config")
+        .join("mesh-llm")
+        .join("service.env");
+    assert_eq!(report.env_file.as_deref(), Some(env_file.as_path()));
+    assert_eq!(
+        fs::read_to_string(&env_file).expect("setup writes service.env"),
+        render_service_env_file()
+    );
     assert!(report.runner_file.is_none());
     assert_eq!(
         read_utf16_with_bom(&definition),
@@ -520,6 +550,10 @@ fn windows_service_install_registers_and_starts_the_task() {
             invite.display()
         ),
         "Stop it with: schtasks /End /TN mesh-llm".to_string(),
+        format!(
+            "Optional env: {} (read when the task starts; MESH_LLM_SERVE_ARGS adds flags to serve, such as --auto)",
+            env_file.display()
+        ),
     ] {
         assert!(
             report.messages.contains(&expected),
