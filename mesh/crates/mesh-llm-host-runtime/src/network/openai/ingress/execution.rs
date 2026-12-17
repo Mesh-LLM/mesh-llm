@@ -40,7 +40,28 @@ pub(super) async fn execute_peer_request(
         exchange_channel: ctx.exchange_channel,
     };
     let required_tokens = proxy::request_context_budget(request);
-    ctx.node.record_request(&model);
+    // Peers are routed here only for models this node can run: one it serves
+    // now, an on-demand model it loads for the request, or one a local plugin
+    // serves. Any other name would let a peer fill the demand map with models
+    // it made up.
+    let runs_here = has_available_candidates(&targets, &model)
+        || ctx
+            .node
+            .native_model_lifecycle
+            .get()
+            .is_some_and(|lifecycle| lifecycle.manages(&model))
+        || match ctx.plugin_manager {
+            Some(manager) => matches!(
+                manager
+                    .inference_endpoint_for_request(&model, &request.client_path)
+                    .await,
+                Ok(Some(_))
+            ),
+            None => false,
+        };
+    if runs_here {
+        ctx.node.record_request(&model);
+    }
     route_request(
         true,
         stream,

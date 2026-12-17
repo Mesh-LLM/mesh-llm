@@ -591,6 +591,44 @@ async fn a_request_a_peer_assigned_is_executed_here_under_no_policy() {
     assert_eq!(ingress.served_here(), 1);
 }
 
+/// A peer request counts as demand only for a model this node runs, so a
+/// peer cannot fill the demand map with names it made up, or with models
+/// other nodes serve.
+#[tokio::test]
+async fn a_peer_request_counts_as_demand_only_for_a_model_hosted_here() {
+    let mut ingress = Ingress::serving(false).await;
+    ingress.targets.targets.insert(
+        "elsewhere-model".to_owned(),
+        vec![election::InferenceTarget::Remote(test_endpoint_id(0x0a))],
+    );
+    let sender = test_endpoint_id(0x09);
+    let request_for = |model: &str| {
+        post(
+            CHAT,
+            "",
+            &format!(r#"{{"model":"{model}","messages":[{{"role":"user","content":"hi"}}]}}"#),
+        )
+    };
+    for request in [
+        request_for("invented-model"),
+        request_for("elsewhere-model"),
+        chat(""),
+    ] {
+        ingress
+            .send_from(
+                request,
+                crate::runtime::IngressType::RemoteQuicHttp,
+                Some(sender),
+            )
+            .await;
+    }
+
+    let demand = ingress.node.active_demand().await;
+    assert!(!demand.contains_key("invented-model"), "{demand:?}");
+    assert!(!demand.contains_key("elsewhere-model"), "{demand:?}");
+    assert_eq!(demand.len(), 1, "the hosted model is recorded: {demand:?}");
+}
+
 /// A client may send 64 headers, and ingress adds its own to the request it
 /// keeps. The policy header is one of the 64 and must still be read: a
 /// request this full used to lose it, and was served as if under no policy.

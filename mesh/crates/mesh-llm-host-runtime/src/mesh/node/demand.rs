@@ -3,7 +3,8 @@ use super::*;
 
 impl Node {
     /// Record a request for a model — updates the demand map.
-    /// Called from API proxy on every request (including misses for unserved models).
+    /// Called from API proxy on every request (including misses for unserved
+    /// models), and for peer requests naming a model this node can run.
     /// Uses std::sync::Mutex (not tokio) so it can be called from sync context too.
     pub fn record_request(&self, model: &str) {
         // "auto" is a routing directive, not a real model — don't pollute demand
