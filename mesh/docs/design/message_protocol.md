@@ -435,7 +435,7 @@ entry for connection-authenticated state, admission proof, claimed log head,
 and plugin keys. Hop measurements remain the relay's observations, not
 assertions authenticated by the origin.
 
-A host with a [peer evidence verifier](../../crates/mesh-llm-host-runtime/README.md#provider-evidence) receives gossip this way in either mode, but still sends third-party copies when the mesh does not require signed gossip. It relays neither copies nor signed records of a provider whose evidence it has not accepted.
+A host with a [peer evidence verifier](../../crates/mesh-llm-host-runtime/README.md#provider-evidence) receives gossip this way in either mode, but still sends third-party copies when the mesh does not require signed gossip. It relays neither copies nor signed records of a client, or of a provider whose evidence it has not accepted.
 
 The cutover is explicit mesh creation, after all intended participants support
 this requirement. Set `[mesh_requirements] require_signed_gossip = true`,

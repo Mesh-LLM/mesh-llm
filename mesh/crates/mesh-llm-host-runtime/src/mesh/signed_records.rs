@@ -67,9 +67,9 @@ impl Node {
 
     /// This node's own records plus every held record for a peer we are
     /// rebroadcasting. Each relayed node record carries our latency view of
-    /// that peer as unsigned hop data. While a verifier is loaded, a provider
-    /// is rebroadcast only once its evidence is accepted, so an unverified
-    /// provider reaches only its direct peers.
+    /// that peer as unsigned hop data. While a verifier is loaded, only
+    /// providers whose evidence it accepts are rebroadcast: an unverified
+    /// provider, and any client, reach only their direct peers.
     async fn collect_signed_records(
         &self,
         announcements: &mut Vec<PeerAnnouncement>,
@@ -106,7 +106,7 @@ impl Node {
             announcements.retain(|ann| {
                 ann.addr.id == local_id
                     || state.peers.get(&ann.addr.id).is_some_and(|peer| {
-                        gate.admits(peer, state.node_records.fresh(&ann.addr.id, now))
+                        gate.relays(peer, state.node_records.fresh(&ann.addr.id, now))
                     })
             });
         }

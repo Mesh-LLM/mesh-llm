@@ -1579,10 +1579,11 @@ without the evidence may rely on it until its verdict expires.
 
 While a verifier is loaded, the host takes third-party peer descriptions only
 from origin-signed records, and relays, lists and routes inference only to
-providers whose evidence the verifier currently accepts; pure clients need no
-verdict. This applies to the node's own mesh: additional mesh memberships do
-not apply the verifier. Verification runs in the background and routing reads
-cached verdicts.
+providers whose evidence the verifier currently accepts. Pure clients need no
+verdict to use the mesh, but the host does not relay them to other nodes. This
+applies to the node's own mesh: additional mesh memberships do not apply the
+verifier. Verification runs in the background and routing reads cached
+verdicts.
 If the verifier never initializes, the node runs without one, so no provider
 is checked; once it has initialized, the node keeps enforcing its declaration,
 even while the plugin restarts.

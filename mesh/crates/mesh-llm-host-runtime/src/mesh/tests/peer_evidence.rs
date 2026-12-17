@@ -253,6 +253,64 @@ async fn peer_evidence_gates_relay_and_routing_to_providers() -> Result<()> {
     Ok(())
 }
 
+/// A buyer with a fresh identity reaches only the peers it connects to: a
+/// node with a verifier relays accepted providers, never clients.
+#[tokio::test]
+async fn a_verifier_relays_accepted_providers_but_no_clients() -> Result<()> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (observer, _) = observer(&calls).await?;
+    let accepted = provider(None).await?;
+    let buyer = make_test_node(LocalRole::Client).await?;
+    buyer.set_mesh_id(MESH.into()).await;
+    buyer.start_accepting();
+    let maintenance = {
+        let observer = observer.clone();
+        tokio::spawn(async move { observer.maintain_peer_evidence().await })
+    };
+    for node in [&accepted, &buyer] {
+        observer
+            .connect_to_peer(node.endpoint_addr_for_advertisement())
+            .await?;
+    }
+    wait_for_routable(&observer, accepted.id()).await;
+    assert!(
+        observer
+            .peers()
+            .await
+            .iter()
+            .any(|peer| peer.id == buyer.id()),
+        "the buyer is a direct peer of the observer"
+    );
+
+    let buyer_record = {
+        let state = observer.state.lock().await;
+        let now = crate::mesh::requirements::current_time_unix_ms();
+        state
+            .node_records
+            .fresh(&buyer.id(), now)
+            .expect("the observer holds the buyer's own signed record")
+            .signature()
+            .to_vec()
+    };
+    let gossip = observer.collect_outbound_gossip().await;
+    let relayed = |id| gossip.announcements.iter().any(|ann| ann.addr.id == id);
+    assert!(relayed(accepted.id()));
+    assert!(!relayed(buyer.id()));
+    assert!(
+        !gossip
+            .signed_records
+            .iter()
+            .any(|record| record.signature == buyer_record),
+        "the buyer's signed record is not relayed either"
+    );
+
+    maintenance.abort();
+    for node in [&observer, &accepted, &buyer] {
+        node.close_endpoint().await;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn peer_evidence_ignores_providers_without_a_signed_record() -> Result<()> {
     let calls = Arc::new(AtomicUsize::new(0));

@@ -57,6 +57,19 @@ impl EvidenceGate {
             None => !is_provider(peer),
         }
     }
+
+    /// Whether this node passes the peer on to others: only a provider whose
+    /// signed `record` carries evidence the verifier currently accepts. A
+    /// client needs no verdict to use the mesh, but it is not relayed, so it
+    /// reaches only the peers it connects to itself.
+    pub(super) fn relays(&self, peer: &PeerInfo, record: Option<&VerifiedRecord>) -> bool {
+        record
+            .and_then(|held| NodeRecord::decode(held.body()).ok())
+            .is_some_and(|record| {
+                (is_provider(peer) || record_is_provider(&record))
+                    && self.accepts_provider_record(peer.id, &record)
+            })
+    }
 }
 
 impl Node {
