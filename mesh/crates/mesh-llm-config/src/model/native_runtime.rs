@@ -4,14 +4,19 @@ use serde::{Deserialize, Serialize};
 /// (`MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`): startup then downloads none
 /// unless the setting or its override turns downloads on. Like the override,
 /// any value but `0` and `1` is refused, here by failing the build.
-const BUILD_NO_RUNTIME_DOWNLOAD: bool = match option_env!("MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD") {
-    None => false,
-    Some(value) => match value.as_bytes() {
-        [b'0'] => false,
-        [b'1'] => true,
-        _ => panic!("MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD must be 0 or 1"),
-    },
-};
+const BUILD_NO_RUNTIME_DOWNLOAD: bool =
+    build_flag(option_env!("MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD"));
+
+const fn build_flag(value: Option<&str>) -> bool {
+    match value {
+        None => false,
+        Some(value) => match value.as_bytes() {
+            [b'0'] => false,
+            [b'1'] => true,
+            _ => panic!("MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD must be 0 or 1"),
+        },
+    }
+}
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 pub struct NativeRuntimeConfig {
@@ -53,7 +58,7 @@ impl NativeRuntimeConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::NativeRuntimeConfig;
+    use super::{NativeRuntimeConfig, build_flag};
 
     fn config(download: Option<bool>, download_override: Option<bool>) -> NativeRuntimeConfig {
         NativeRuntimeConfig {
@@ -61,6 +66,19 @@ mod tests {
             download_override,
             ..NativeRuntimeConfig::default()
         }
+    }
+
+    #[test]
+    fn the_build_variable_turns_downloads_off_only_as_1() {
+        assert!(!build_flag(None));
+        assert!(!build_flag(Some("0")));
+        assert!(build_flag(Some("1")));
+    }
+
+    #[test]
+    #[should_panic(expected = "must be 0 or 1")]
+    fn any_other_build_value_is_refused() {
+        build_flag(Some("true"));
     }
 
     #[test]
