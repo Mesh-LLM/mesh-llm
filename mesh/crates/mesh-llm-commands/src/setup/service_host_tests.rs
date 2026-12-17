@@ -9,10 +9,21 @@ use super::service_supervisor::{
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 const QUICK: Duration = Duration::from_secs(1);
+
+/// A fixed absolute Unicode home: these tests do no I/O, and the temp dir
+/// may be relative or not Unicode.
+fn fixed_home() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\Users\mesh")
+    } else {
+        PathBuf::from("/home/mesh")
+    }
+}
 
 fn backoff() -> Backoff {
     Backoff::new(FIRST_RESTART_DELAY, MAX_RESTARTS, STABLE_RUN)
@@ -40,7 +51,7 @@ fn the_service_host_record_round_trips_and_rejects_anything_else() {
 
 #[test]
 fn the_root_record_names_the_host_and_an_absolute_root() {
-    let home = std::env::temp_dir();
+    let home = fixed_home();
     let root = home.join("mesh root");
     let record = render_service_root_record(4321, 1_790_000_000, &root, &home).unwrap();
     assert_eq!(
@@ -61,7 +72,7 @@ fn the_root_record_names_the_host_and_an_absolute_root() {
 /// `stop` later runs from.
 #[test]
 fn a_relative_root_is_recorded_from_the_nodes_working_directory() {
-    let home = std::env::temp_dir().join("service-home");
+    let home = fixed_home().join("service-home");
 
     let record = render_service_root_record(4321, 1_790_000_000, "state".as_ref(), &home).unwrap();
 
