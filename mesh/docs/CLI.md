@@ -691,7 +691,12 @@ Usage:
 ```bash
 mesh-llm analytics status
 mesh-llm analytics status --json
+mesh-llm --config <node-config> analytics status
 ```
+
+Pass the node's config with `--config <node-config>` to read that file's
+`[analytics]` setting. Status still uses the command's environment, not the
+running node's environment.
 
 Switches:
 
