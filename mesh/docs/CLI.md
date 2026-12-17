@@ -716,10 +716,14 @@ Use this to turn anonymous usage reporting off by writing
 nodes keep reporting until they restart.
 
 `MESH_LLM_ANALYTICS`, when set, overrides the saved preference. A truthy value
-such as `1` keeps reporting on after a restart, so unset the variable or set it
-to `0` in the environment where the node runs and restart the node to stop its
-reporting. `mesh-llm analytics status` checks only the environment where that
-command runs, so another shell may show reporting off while a running node still
+such as `1` keeps reporting on after a restart, so set it to `0` in the
+environment where the node runs and restart the node, or unset it and restart.
+Before unsetting the variable, run
+`mesh-llm --config <node-config> analytics disable` so the node's own config
+file records reporting off; otherwise unsetting it can leave reporting enabled
+if the node uses a different config file from the earlier `analytics disable`.
+`mesh-llm analytics status` checks only the environment where that command
+runs, so another shell may show reporting off while a running node still
 reports.
 
 ### `benchmark tune`
