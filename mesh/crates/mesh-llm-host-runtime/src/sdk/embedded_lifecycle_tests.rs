@@ -210,9 +210,26 @@ fn cancelled_download_can_restart_and_generate() {
 async fn clef_loads_on_demand_alongside_chat() {
     use super::native::Model;
     use super::task::{TaskRequest, TaskResponse, TaskRouting};
+    use mesh_llm_config::{PrefixCacheConfig, SpeculativeConfig};
+    use mesh_llm_events::{OutputEvent, OutputSink, set_output_sink};
     use mesh_llm_types::mesh::ModelWorkloadClass;
     use serde_json::json;
 
+    struct ModelEvents;
+    impl OutputSink for ModelEvents {
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            match event {
+                OutputEvent::Error { message, .. }
+                | OutputEvent::Fatal { message, .. }
+                | OutputEvent::Warning { message, .. } => eprintln!("{message}"),
+                OutputEvent::ModelReady { model, .. } => eprintln!("Ready {model}"),
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    set_output_sink(std::sync::Arc::new(ModelEvents));
     let state = tempfile::tempdir().unwrap();
     let chat = std::env::var("MESH_TEST_CHAT_GGUF").expect("local chat GGUF");
     let clef = std::env::var("MESH_TEST_CLEF_REF").expect("Clef GGUF reference");
@@ -230,7 +247,22 @@ async fn clef_loads_on_demand_alongside_chat() {
             Ok(())
         })
         .unwrap();
-    let clef_config = &mut document.mesh_mut().models[1];
+    let mesh = document.mesh_mut();
+    let defaults = mesh.defaults.get_or_insert_with(Default::default);
+    let fit = defaults.model_fit.get_or_insert_with(Default::default);
+    fit.cache_type_k = Some("q8_0".into());
+    fit.cache_type_v = Some("q8_0".into());
+    fit.prefix_cache = Some(PrefixCacheConfig {
+        enabled: Some(true),
+        ..Default::default()
+    });
+    let speculative = defaults
+        .speculative
+        .get_or_insert_with(SpeculativeConfig::default);
+    speculative.mode = Some("disabled".into());
+    speculative.strategy = Some("disabled".into());
+    speculative.pairing_fault = Some("warn_disable".into());
+    let clef_config = &mut mesh.models[1];
     clef_config.lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
     clef_config.lifecycle.prefetch = false;
     let api = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -267,10 +299,7 @@ async fn clef_loads_on_demand_alongside_chat() {
     .await;
     let models = match models {
         Ok(models) => models,
-        Err(error) => panic!(
-            "chat model did not become ready: {error}; {:?}",
-            node.status().await
-        ),
+        Err(error) => panic!("chat model did not become ready: {error}"),
     };
     let is_decision = |model: &Model| {
         model
@@ -283,6 +312,7 @@ async fn clef_loads_on_demand_alongside_chat() {
     assert_eq!(models.len(), 1);
     assert!(!models.iter().any(is_decision));
     let chat_target = &models[0].target;
+    eprintln!("Chat model is ready, requesting a Clef decision");
 
     let request = TaskRequest::Decide {
         input: "I was charged twice for one order and need a refund.".into(),
@@ -308,9 +338,14 @@ async fn clef_loads_on_demand_alongside_chat() {
     };
     assert_eq!(value, json!({"team":"billing"}));
     let models = node.models().await.unwrap();
-    assert!(models.iter().any(is_decision));
+    assert!(
+        models.iter().any(is_decision),
+        "catalog after Clef decision: {models:?}"
+    );
     assert!(models.iter().any(|model| &model.target == chat_target));
+    eprintln!("Clef returned {value}; the chat target is still registered");
     node.stop().await.unwrap();
+    mesh_llm_events::clear_output_sink();
 }
 
 async fn inference_scenario() {
