@@ -74,7 +74,9 @@ Runtimes are looked up in the order listed in the
   neither. Every directory named there must exist, so don't list the directory
   of an optional runtime package.
 
-`mesh-llm runtime list` shows what was found. In the Skippy repository,
+`mesh-llm runtime list` shows what was found. It also lists a runtime whose
+version doesn't match; the host still refuses to load that one ("no compatible
+native runtime"). In the Skippy repository,
 `scripts/package-native-runtime.sh --build --backend <name>` builds and
 packages a runtime. Its `--id-suffix` appends a name to the runtime id, so your
 build is told apart in that list. A packaged runtime already wins over a
