@@ -613,7 +613,7 @@ Switches:
 
 ### `kv-cache`
 
-Inspect and manage the node-local durable prompt cache. See [KV caching](/docs/capabilities/kv-caching/).
+Inspect and manage the node-local durable prompt cache. See [KV caching](https://meshllm.cloud/docs/capabilities/kv-caching/).
 
 Usage:
 
@@ -632,11 +632,18 @@ Switches:
 - `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
 - `--yes` (`prune`, `clear`): confirm the requested eviction.
 
-`status` reports configured and effective state. `prune` evicts least-recently-used inactive entries; `clear` removes inactive entries while inference falls back to cold prefill.
+`status` reports configured and effective state. `prune` evicts least-recently-used
+inactive entries. Without `--target`, it targets 85% of the configured cache budget.
+If the local console has no cache budget (budget is `0`), pruning requires
+an explicit `--target`.
+
+`clear` removes inactive entries for the specified model, or across the
+entire cache root if `--model-identity` is omitted. Inference can then fall
+back to cold prefill.
 
 ### `analytics`
 
-Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
+Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](https://meshllm.cloud/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
 
 Usage:
 
