@@ -15,7 +15,7 @@ use super::{
     record_runtime_operational_event, record_runtime_operational_event_with_context,
     refresh_dashboard_context_usage, register_runtime_instance, remove_dashboard_context_usage,
     remove_dashboard_process, remove_runtime_local_target, reserve_runtime_capacity_for_model,
-    runtime_capacity_pool_for_model, runtime_model_required_bytes, runtime_model_sizing,
+    runtime_capacity_for_model, runtime_model_required_bytes, runtime_model_sizing,
     runtime_process_payload_with_status, start_runtime_local_model, start_runtime_split_model,
     startup_runtime_plan, stop_split_generation_cleanup, unregister_runtime_instance,
     update_pi_models_json, upsert_dashboard_process,
@@ -735,23 +735,23 @@ pub(super) async fn startup_prepare_launch(
     } else {
         false
     };
-    let capacity_pool = runtime_capacity_pool_for_model(
-        sizing.compact_meta.as_ref(),
-        ctx.pinned_gpu,
-        device_override.as_deref(),
+    let (capacity_pool, capacity_bytes) = runtime_capacity_for_model(RuntimeCapacityTarget {
+        compact_meta: sizing.compact_meta.as_ref(),
+        pinned_gpu: ctx.pinned_gpu,
+        device_override: device_override.as_deref(),
         cpu_onnx,
-        ctx.node.host_ram_capacity_bytes,
-        ctx.node.cpu_onnx_capacity_bytes,
-    );
-    let local_capacity = match capacity_pool {
-        RuntimeCapacityPool::HostRam if cpu_onnx => ctx.node.cpu_onnx_capacity_bytes,
-        RuntimeCapacityPool::HostRam => ctx.node.host_ram_capacity_bytes,
-        RuntimeCapacityPool::Node => ctx.node.local_runtime_capacity_bytes(),
-        RuntimeCapacityPool::PinnedGpu(_) => startup_local_capacity_bytes(
+        node_capacity_bytes: ctx.node.local_runtime_capacity_bytes(),
+        host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
+    });
+    let local_capacity = if matches!(capacity_pool, RuntimeCapacityPool::PinnedGpu(_)) {
+        startup_local_capacity_bytes(
             ctx.pinned_gpu,
-            ctx.node.local_runtime_capacity_bytes(),
+            capacity_bytes,
             ctx.node.advertised_memory.ram_offload_bytes,
-        ),
+        )
+    } else {
+        capacity_bytes
     };
     let runtime_plan = if super::local_clef::is_clef(sizing.compact_meta.as_ref()) {
         if ctx.split {

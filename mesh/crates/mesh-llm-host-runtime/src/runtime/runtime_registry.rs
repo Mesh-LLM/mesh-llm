@@ -71,56 +71,37 @@ pub(super) fn runtime_capacity_pool(
         .unwrap_or(RuntimeCapacityPool::Node)
 }
 
-pub(super) fn runtime_capacity_pool_for_model(
-    compact_meta: Option<&models::gguf::GgufCompactMeta>,
-    pinned_gpu: Option<&StartupPinnedGpuTarget>,
-    device_override: Option<&str>,
-    cpu_onnx: bool,
-    host_ram_capacity_bytes: u64,
-    cpu_onnx_capacity_bytes: u64,
-) -> RuntimeCapacityPool {
-    if cpu_onnx {
-        return host_ram_pool_or_node(cpu_onnx_capacity_bytes);
-    }
-    if super::local_clef::uses_cpu(compact_meta, device_override) {
-        return host_ram_pool_or_node(host_ram_capacity_bytes);
-    }
-    if super::local_laya::is_laya(compact_meta) {
-        if device_override.is_none_or(|device| device.eq_ignore_ascii_case("cpu")) {
-            return host_ram_pool_or_node(host_ram_capacity_bytes);
-        }
-        if pinned_gpu
-            .zip(device_override)
-            .is_some_and(|(gpu, device)| gpu.backend_device.eq_ignore_ascii_case(device))
+pub(super) fn runtime_capacity_for_model(
+    target: RuntimeCapacityTarget<'_>,
+) -> (RuntimeCapacityPool, u64) {
+    let host_ram_capacity = if target.cpu_onnx
+        || super::local_clef::uses_cpu(target.compact_meta, target.device_override)
+    {
+        target.cpu_onnx_capacity_bytes
+    } else if super::local_laya::is_laya(target.compact_meta) {
+        if let Some(device) = target.device_override
+            && !device.eq_ignore_ascii_case("cpu")
         {
-            return runtime_capacity_pool(pinned_gpu);
+            let pinned_gpu = target
+                .pinned_gpu
+                .filter(|gpu| gpu.backend_device.eq_ignore_ascii_case(device));
+            return (
+                runtime_capacity_pool(pinned_gpu),
+                target.node_capacity_bytes,
+            );
         }
-        return RuntimeCapacityPool::Node;
-    }
-
-    runtime_capacity_pool(pinned_gpu)
-}
-
-fn host_ram_pool_or_node(host_ram_capacity_bytes: u64) -> RuntimeCapacityPool {
-    if host_ram_capacity_bytes > 0 {
-        RuntimeCapacityPool::HostRam
+        target.host_ram_capacity_bytes
     } else {
-        RuntimeCapacityPool::Node
-    }
-}
+        return (
+            runtime_capacity_pool(target.pinned_gpu),
+            target.node_capacity_bytes,
+        );
+    };
 
-pub(super) fn runtime_capacity_limit_for_model(target: RuntimeCapacityTarget<'_>) -> u64 {
-    match runtime_capacity_pool_for_model(
-        target.compact_meta,
-        target.pinned_gpu,
-        target.device_override,
-        target.cpu_onnx,
-        target.host_ram_capacity_bytes,
-        target.cpu_onnx_capacity_bytes,
-    ) {
-        RuntimeCapacityPool::HostRam if target.cpu_onnx => target.cpu_onnx_capacity_bytes,
-        RuntimeCapacityPool::HostRam => target.host_ram_capacity_bytes,
-        RuntimeCapacityPool::Node | RuntimeCapacityPool::PinnedGpu(_) => target.node_capacity_bytes,
+    if host_ram_capacity > 0 {
+        (RuntimeCapacityPool::HostRam, host_ram_capacity)
+    } else {
+        (RuntimeCapacityPool::Node, target.node_capacity_bytes)
     }
 }
 
@@ -130,18 +111,11 @@ pub(super) fn runtime_capacity_request_for_model(
     target: RuntimeCapacityTarget<'_>,
     model_bytes: u64,
 ) -> RuntimeCapacityRequest {
-    let pool = runtime_capacity_pool_for_model(
-        target.compact_meta,
-        target.pinned_gpu,
-        target.device_override,
-        target.cpu_onnx,
-        target.host_ram_capacity_bytes,
-        target.cpu_onnx_capacity_bytes,
-    );
+    let (pool, capacity_bytes) = runtime_capacity_for_model(target);
     RuntimeCapacityRequest {
         instance_id: instance_id.to_string(),
         model_name: model_name.to_string(),
-        capacity_bytes: runtime_capacity_limit_for_model(target),
+        capacity_bytes,
         pool,
         required_bytes: runtime_model_required_bytes(model_bytes),
     }
@@ -538,61 +512,87 @@ mod tests {
             reserved_bytes: None,
         };
 
+        let target = RuntimeCapacityTarget {
+            compact_meta: Some(&laya),
+            pinned_gpu: None,
+            device_override: None,
+            cpu_onnx: false,
+            node_capacity_bytes: 1_000,
+            host_ram_capacity_bytes: 800,
+            cpu_onnx_capacity_bytes: 0,
+        };
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 800, 0),
-            RuntimeCapacityPool::HostRam
+            runtime_capacity_for_model(target),
+            (RuntimeCapacityPool::HostRam, 800)
         );
         assert_eq!(
-            runtime_capacity_limit_for_model(RuntimeCapacityTarget {
-                compact_meta: Some(&laya),
-                pinned_gpu: None,
-                device_override: None,
-                cpu_onnx: false,
-                node_capacity_bytes: 1_000,
-                host_ram_capacity_bytes: 800,
-                cpu_onnx_capacity_bytes: 0,
+            runtime_capacity_for_model(RuntimeCapacityTarget {
+                device_override: Some("auto"),
+                ..target
             }),
-            800,
-        );
-        assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, Some("auto"), false, 800, 0),
-            RuntimeCapacityPool::Node,
+            (RuntimeCapacityPool::Node, 1_000),
             "the resolved accelerator target must use accelerator capacity"
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CUDA0"), false, 800, 0),
-            RuntimeCapacityPool::PinnedGpu("gpu-a".to_string())
+            runtime_capacity_for_model(RuntimeCapacityTarget {
+                pinned_gpu: Some(&gpu),
+                device_override: Some("CUDA0"),
+                ..target
+            }),
+            (RuntimeCapacityPool::PinnedGpu("gpu-a".to_string()), 1_000)
         );
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), Some(&gpu), Some("CPU"), false, 800, 0),
-            RuntimeCapacityPool::HostRam
-        );
-        assert_eq!(
-            runtime_capacity_pool_for_model(Some(&llama_named_laya), None, None, false, 800, 0),
-            RuntimeCapacityPool::Node,
-            "a display name cannot turn a non-Laya architecture into a Laya runtime"
+            runtime_capacity_for_model(RuntimeCapacityTarget {
+                pinned_gpu: Some(&gpu),
+                device_override: Some("CPU"),
+                ..target
+            }),
+            (RuntimeCapacityPool::HostRam, 800)
         );
         let named_laya_request = runtime_capacity_request_for_model(
             "llama",
             "Laya-compatible display name",
             RuntimeCapacityTarget {
                 compact_meta: Some(&llama_named_laya),
-                pinned_gpu: None,
-                device_override: None,
-                cpu_onnx: false,
-                node_capacity_bytes: 1_000,
-                host_ram_capacity_bytes: 800,
-                cpu_onnx_capacity_bytes: 0,
+                ..target
             },
             700,
         );
         assert_eq!(named_laya_request.pool, RuntimeCapacityPool::Node);
         assert_eq!(named_laya_request.capacity_bytes, 1_000);
         assert_eq!(
-            runtime_capacity_pool_for_model(Some(&laya), None, None, false, 0, 0),
-            RuntimeCapacityPool::Node,
+            runtime_capacity_for_model(RuntimeCapacityTarget {
+                host_ram_capacity_bytes: 0,
+                ..target
+            }),
+            (RuntimeCapacityPool::Node, 1_000),
             "missing host-RAM capacity remains unknown"
         );
+    }
+
+    #[test]
+    fn cpu_clef_uses_the_capped_host_ram_budget_with_or_without_offload() {
+        let clef = metadata(super::super::local_clef::CLEF_ARCHITECTURE);
+        let ledger = RuntimeCapacityLedger::default();
+        for host_ram_capacity_bytes in [32_000, 0] {
+            let target = RuntimeCapacityTarget {
+                compact_meta: Some(&clef),
+                pinned_gpu: None,
+                device_override: Some("CPU"),
+                cpu_onnx: false,
+                node_capacity_bytes: 16_000,
+                host_ram_capacity_bytes,
+                cpu_onnx_capacity_bytes: 4_000,
+            };
+            assert_eq!(
+                runtime_capacity_for_model(target),
+                (RuntimeCapacityPool::HostRam, 4_000)
+            );
+            let request = runtime_capacity_request_for_model("clef", "clef", target, 5_000);
+            let error = ledger.reserve(request).unwrap_err();
+            assert_eq!(error.pool, RuntimeCapacityPool::HostRam);
+            assert_eq!(error.capacity_bytes, 4_000);
+        }
     }
 
     #[test]
