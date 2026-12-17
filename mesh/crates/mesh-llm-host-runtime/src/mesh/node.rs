@@ -1,6 +1,6 @@
 use super::*;
 use mesh_llm_membership::adopted_membership::RequirementAwareMeshState;
-use mesh_llm_types::mesh::{DEMAND_TTL_SECS, merge_demand};
+use mesh_llm_types::mesh::DEMAND_TTL_SECS;
 use serde_json::json;
 use std::net::SocketAddr;
 
@@ -123,8 +123,8 @@ pub struct Node {
     /// See `Node::startup_model_may_be`.
     pub(crate) startup_models_resolving: Arc<Mutex<StartupResolution>>,
     pub(crate) explicit_model_interests: Arc<Mutex<Vec<String>>>,
-    /// Mesh-wide demand map — merged from gossip + local API requests.
-    /// This is the single source of truth for "what does the mesh want?"
+    /// Demand this node saw itself, from its API and peer requests. It is
+    /// not gossiped, so it says what this node was asked for, not the mesh.
     pub(crate) model_demand: Arc<std::sync::Mutex<HashMap<String, ModelDemand>>>,
     pub(crate) requirement_mesh_state: Arc<Mutex<Option<RequirementAwareMeshState>>>,
     /// Tests opt into membership persistence with an explicit temporary file.

@@ -114,7 +114,7 @@ Single QUIC connection per peer, multiplexed by 1-byte prefix:
 
 | Byte | Type | Purpose | Format |
 |------|------|---------|--------|
-| 0x01 | GOSSIP | Peer announcements (role, serving, VRAM, models, explicit interest, demand, mesh_id) | protobuf `GossipFrame` |
+| 0x01 | GOSSIP | Peer announcements (role, serving, VRAM, models, explicit interest, mesh_id) | protobuf `GossipFrame` |
 | 0x02 | TUNNEL | TCP relay for remote runtime compute traffic | raw TCP relay |
 | 0x03 | TUNNEL_MAP | B2B tunnel port map exchange | protobuf `TunnelMap` |
 | 0x04 | TUNNEL_HTTP | TCP relay to a remote node's HTTP API | raw TCP relay |
@@ -413,9 +413,10 @@ reconciliation does not download models, start split serving, or act on
 requested-only seed interest.
 
 `/api/model-targets` keeps raw inputs and computed hints separate. Each target
-reports `signals` from observed mesh state (`explicit_interest_count`,
-`request_count`, `last_active_secs_ago`, `serving_node_count`, and `requested`)
-alongside `derived` hints (`target_rank`, `wanted`, and optional
+reports `signals` from observed state (`explicit_interest_count` and
+`serving_node_count` across the mesh; `request_count`, `last_active_secs_ago`,
+and `requested` from this node) alongside `derived` hints (`target_rank`,
+`wanted`, and optional
 `wanted_reason`) plus `capacity_advice`. Capacity advice is also advisory: it
 uses existing catalog size and node VRAM signals to report whether a target is
 already served, has a single-node fit, is a split-capable aggregate candidate,
@@ -510,7 +511,7 @@ backend reports no selectable GPU.
 | `available_model_metadata` | `repeated CompactModelMetadata` | GGUF-derived metadata per available model |
 | `available_model_sizes` | `map<string, uint64>` | File sizes in bytes per model name |
 | `mesh_id` | `optional string` | Stable mesh identity (self entry only) |
-| `demand` | `repeated ModelDemandEntry` | Per-model demand entries (self entry only) |
+| `demand` | `repeated ModelDemandEntry` | Sent empty and ignored on receipt; older nodes may still fill it (self entry only) |
 
 GGUF-derived metadata (architecture, quantization type, tokenizer, RoPE parameters, expert counts) is transported via `CompactModelMetadata` in the `available_model_metadata` field. This lets peers learn model capabilities without downloading the file. The `ScannedModel` type in the proto schema carries the same information for catalog-level model listings. Current gossip sanitization still strips `available_models`, `available_model_metadata`, and `available_model_sizes` before sending announcements on the wire, so these schema fields remain compatibility surface rather than a second transitive model-inventory source.
 

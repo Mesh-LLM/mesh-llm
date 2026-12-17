@@ -40,8 +40,8 @@ impl Node {
         let (signed_records, signed_cache_affinity) =
             self.collect_signed_records(&mut announcements).await;
         if self.requires_signed_gossip().await {
-            // The direct entry retains merged demand, admission proof and
-            // plugin keys. Third-party descriptions travel only as signed bytes.
+            // The direct entry retains admission proof and plugin keys.
+            // Third-party descriptions travel only as signed bytes.
             announcements.retain(|ann| ann.addr.id == self.id());
         }
         OutboundGossip {

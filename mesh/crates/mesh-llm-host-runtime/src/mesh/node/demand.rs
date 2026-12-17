@@ -1,4 +1,4 @@
-//! The mesh-wide model demand map, and the models this node requests.
+//! This node's model demand map, and the models this node requests.
 use super::*;
 
 impl Node {
@@ -17,15 +17,11 @@ impl Node {
         entry.request_count += 1;
     }
 
-    /// Get the current demand map (for gossip and assignment decisions).
+    /// Get the current demand map. It holds only requests this node saw
+    /// itself; demand is not gossiped.
+    #[cfg(test)]
     pub fn get_demand(&self) -> HashMap<String, ModelDemand> {
         self.model_demand.lock().unwrap().clone()
-    }
-
-    /// Merge incoming demand from gossip into our local map.
-    pub fn merge_remote_demand(&self, remote: &HashMap<String, ModelDemand>) {
-        let mut demand = self.model_demand.lock().unwrap();
-        merge_demand(&mut demand, remote);
     }
 
     /// Remove demand entries that have expired (past TTL and not pinned).

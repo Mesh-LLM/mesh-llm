@@ -248,7 +248,6 @@ impl Node {
                 if let Some(ref their_id) = ann.mesh_id {
                     self.set_mesh_id(their_id.clone()).await;
                 }
-                self.merge_remote_demand(&ann.model_demand);
                 if let Some(rtt_ms) = context.rtt_ms {
                     self.update_peer_rtt(remote, rtt_ms).await;
                 }

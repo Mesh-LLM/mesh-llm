@@ -429,7 +429,7 @@ fn runtime_policy_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "runtime.reconcile_model_targets" => Some(sp(
             "Reconcile model targets",
-            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
+            "Allow the runtime loop to reconcile configured model targets against the demand this node sees.",
             RUNTIME_POLICY_CATEGORY,
             10,
         )
