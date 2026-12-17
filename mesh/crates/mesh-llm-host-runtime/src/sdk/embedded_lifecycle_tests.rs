@@ -204,10 +204,19 @@ fn cancelled_download_can_restart_and_generate() {
     );
 }
 
-#[tokio::test]
+#[test]
 #[serial_test::serial]
 #[ignore = "native serving; requires MESH_TEST_CHAT_GGUF and MESH_TEST_CLEF_REF"]
-async fn clef_loads_on_demand_alongside_chat() {
+fn clef_loads_on_demand_alongside_chat() {
+    isolated_with_hub(
+        "clef_loads_on_demand_alongside_chat",
+        clef_alongside_chat_scenario,
+        Duration::from_secs(780),
+        TestHub::Configured,
+    );
+}
+
+async fn clef_alongside_chat_scenario() {
     use super::native::Model;
     use super::task::{TaskRequest, TaskResponse, TaskRouting};
     use mesh_llm_config::{PrefixCacheConfig, SpeculativeConfig};
@@ -414,7 +423,22 @@ async fn inference_scenario() {
         .unwrap();
 }
 
+enum TestHub {
+    Fixture,
+    Configured,
+}
+
 fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F) {
+    // The offline scenarios have shorter waits for startup, restart and teardown.
+    isolated_with_hub(name, scenario, Duration::from_secs(150), TestHub::Fixture);
+}
+
+fn isolated_with_hub<F: std::future::Future<Output = ()>>(
+    name: &str,
+    scenario: fn() -> F,
+    timeout: Duration,
+    hub: TestHub,
+) {
     if std::env::var_os(CHILD).is_some() {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -450,11 +474,20 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
         isolated_executable
     };
     let log = std::fs::File::create(temp.path().join("child.log")).unwrap();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
     let home = temp.path().join("home");
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    if matches!(hub, TestHub::Fixture) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        command
+            .env("HF_ENDPOINT", endpoint)
+            .env("HF_HOME", temp.path().join("hf"))
+            .env("HF_HUB_CACHE", temp.path().join("hf/hub"))
+            .env("HF_XET_CACHE", temp.path().join("hf/xet"))
+            .env_remove("HF_TOKEN")
+            .env_remove("HUGGING_FACE_HUB_TOKEN");
+    }
+    let mut child = command
         .args([
             "--exact",
             &format!("sdk::embedded_lifecycle_tests::{name}"),
@@ -462,13 +495,8 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
             "--nocapture",
         ])
         .env(CHILD, temp.path())
-        // Lifecycle barriers use local fixtures, not the availability of GitHub.
         .env(mesh_llm_config::MESH_LLM_NO_UPDATE_CHECK_ENV, "1")
-        .env("HF_ENDPOINT", endpoint)
         .env("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", runtime_cache)
-        .env("HF_HOME", temp.path().join("hf"))
-        .env("HF_HUB_CACHE", temp.path().join("hf/hub"))
-        .env("HF_XET_CACHE", temp.path().join("hf/xet"))
         .env("MESH_LLM_RUNTIME_ROOT", temp.path().join("runtime"))
         .env("MESH_LLM_NODE_KEY_PATH", temp.path().join("node.key"))
         .env("MESH_LLM_DATA_DIR", temp.path().join("data"))
@@ -480,15 +508,11 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
         .env("HOME", &home)
         .env("MESH_LLM_TEST_HOME", &home)
         .env("MESH_LLM_NODE_KEY_PATH", home.join(".mesh-llm").join("key"))
-        .env_remove("HF_TOKEN")
-        .env_remove("HUGGING_FACE_HUB_TOKEN")
         .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log))
         .spawn()
         .unwrap();
-    // Slowest scenario waits sequentially: dial 30s + port release 5s + restart
-    // startup 30s + stop 5s (+ teardown). Individual waits stay bounded above.
-    let deadline = Instant::now() + Duration::from_secs(150);
+    let deadline = Instant::now() + timeout;
     let result = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break Some(status);

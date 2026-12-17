@@ -18,6 +18,10 @@ pub(super) fn is_clef(meta: Option<&models::gguf::GgufCompactMeta>) -> bool {
     meta.is_some_and(|meta| meta.architecture == CLEF_ARCHITECTURE)
 }
 
+pub(super) fn uses_cpu(meta: Option<&models::gguf::GgufCompactMeta>, device: Option<&str>) -> bool {
+    is_clef(meta) && device.is_some_and(|device| device.eq_ignore_ascii_case("cpu"))
+}
+
 fn context_tokens(
     meta: &models::gguf::GgufCompactMeta,
     override_tokens: Option<u32>,
@@ -93,6 +97,10 @@ pub(super) async fn start_local_clef_model(
         model.clone(),
     ));
     let http = skippy::start_dedicated_http_on(&model_name, backend, spec.http_bind_addr);
+    let _ = emit_event(OutputEvent::Info {
+        message: "Clef validates decisions against the System One schema. OpenAI guardrails apply to chat and completion requests.".into(),
+        context: Some(format!("model={model_name}")),
+    });
     let _ = emit_event(OutputEvent::ModelLoaded {
         model: model_name.clone(),
         bytes: None,
