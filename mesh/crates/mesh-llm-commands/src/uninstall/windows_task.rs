@@ -337,6 +337,15 @@ fn stop_recorded_service_host(record: &Path, binary_name: &str, outcome: &mut Un
     else {
         return;
     };
+    stop_service_host(pid, started_at_unix, binary_name, outcome);
+}
+
+fn stop_service_host(
+    pid: u32,
+    started_at_unix: i64,
+    binary_name: &str,
+    outcome: &mut UninstallOutcome,
+) {
     if !mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix) {
         return;
     }
@@ -419,14 +428,47 @@ fn end_recorded_service_for_root(
     root: &Path,
     end_task: impl FnOnce(),
 ) -> BackgroundServiceForRoot {
-    let Some(host) = recorded_service_host(record, binary_name) else {
-        return BackgroundServiceForRoot::NotRunning;
-    };
-    match recorded_service_root(root_record, host) {
-        Some(service_root) if !same_root(&service_root, root) => {
-            BackgroundServiceForRoot::LeftRunning(service_root)
+    end_service_host_for_root(
+        || recorded_service_host(record, binary_name),
+        |host| recorded_service_root(root_record, host),
+        root,
+        |host| end_service_host(host, binary_name, end_task),
+    )
+}
+
+/// How many times the root decision is made again when the recorded host
+/// changes under it (the task was restarted meanwhile).
+const ROOT_DECISION_ATTEMPTS: usize = 3;
+
+/// Decides about one host and acts on that same host. The decision holds
+/// only while the host it was made for is still the recorded one, so the
+/// record is read again just before acting: a successor started in between
+/// (it may serve another root) gets a decision of its own. A host that keeps
+/// changing is unknown, and unknown is ended, as before the root check.
+fn end_service_host_for_root(
+    mut read_host: impl FnMut() -> Option<(u32, i64)>,
+    mut read_root: impl FnMut((u32, i64)) -> Option<PathBuf>,
+    root: &Path,
+    end_host: impl FnOnce((u32, i64)) -> BackgroundServiceStop,
+) -> BackgroundServiceForRoot {
+    for _ in 0..ROOT_DECISION_ATTEMPTS {
+        let Some(host) = read_host() else {
+            return BackgroundServiceForRoot::NotRunning;
+        };
+        let service_root = read_root(host);
+        if read_host() != Some(host) {
+            continue;
         }
-        _ => BackgroundServiceForRoot::Ended(end_recorded_service(record, binary_name, end_task)),
+        return match service_root {
+            Some(service_root) if !same_root(&service_root, root) => {
+                BackgroundServiceForRoot::LeftRunning(service_root)
+            }
+            _ => BackgroundServiceForRoot::Ended(end_host(host)),
+        };
+    }
+    match read_host() {
+        Some(host) => BackgroundServiceForRoot::Ended(end_host(host)),
+        None => BackgroundServiceForRoot::NotRunning,
     }
 }
 
@@ -458,14 +500,27 @@ fn same_root(left: &Path, right: &Path) -> bool {
         )
 }
 
+/// The recorded host, ended as `end_service_host` does.
+#[cfg(test)]
 fn end_recorded_service(
     record: &Path,
     binary_name: &str,
     end_task: impl FnOnce(),
 ) -> BackgroundServiceStop {
-    let Some((pid, _)) = recorded_service_host(record, binary_name) else {
+    let Some(host) = recorded_service_host(record, binary_name) else {
         return BackgroundServiceStop::NotRunning;
     };
+    end_service_host(host, binary_name, end_task)
+}
+
+/// Ends the task, then the host `host` itself if it outlived its task. Only
+/// that host: a successor that replaced the record meanwhile is not killed
+/// in its place.
+fn end_service_host(
+    (pid, started_at_unix): (u32, i64),
+    binary_name: &str,
+    end_task: impl FnOnce(),
+) -> BackgroundServiceStop {
     end_task();
     if ends_within_five_seconds(pid) {
         return BackgroundServiceStop::Ended;
@@ -477,7 +532,7 @@ fn end_recorded_service(
         already_absent: Vec::new(),
         warnings: Vec::new(),
     };
-    stop_recorded_service_host(record, binary_name, &mut outcome);
+    stop_service_host(pid, started_at_unix, binary_name, &mut outcome);
     if ends_within_five_seconds(pid) {
         BackgroundServiceStop::Ended
     } else {
@@ -1084,5 +1139,120 @@ mod tests {
 
         assert_eq!(stop, BackgroundServiceForRoot::NotRunning);
         assert_eq!(task_ended, 0);
+    }
+
+    /// The record read by read after read: each call returns the next host,
+    /// the last one from then on.
+    fn hosts(sequence: &[(u32, i64)]) -> impl FnMut() -> Option<(u32, i64)> + '_ {
+        let mut next = 0;
+        move || {
+            let host = sequence.get(next.min(sequence.len() - 1)).copied();
+            next += 1;
+            host
+        }
+    }
+
+    const FIRST: (u32, i64) = (100, 1_000);
+    const SUCCESSOR: (u32, i64) = (200, 2_000);
+
+    /// The task was restarted after `stop` read the first host's root: the
+    /// first host served this root, its successor serves another. The
+    /// successor is not ended on the first host's decision.
+    #[test]
+    fn a_successor_serving_another_root_is_not_ended_on_the_first_hosts_decision() {
+        let stopped = Path::new("/roots/stopped");
+        let elsewhere = PathBuf::from("/roots/elsewhere");
+        let mut ended = Vec::new();
+
+        let stop = end_service_host_for_root(
+            hosts(&[FIRST, SUCCESSOR]),
+            |host| {
+                Some(if host == FIRST {
+                    stopped.to_owned()
+                } else {
+                    elsewhere.clone()
+                })
+            },
+            stopped,
+            |host| {
+                ended.push(host);
+                BackgroundServiceStop::Ended
+            },
+        );
+
+        assert_eq!(stop, BackgroundServiceForRoot::LeftRunning(elsewhere));
+        assert!(ended.is_empty(), "ended {ended:?}");
+    }
+
+    /// The other way round: the first host served another root, its
+    /// successor serves this one. The successor is ended, so it cannot
+    /// restart the node `stop` ends next.
+    #[test]
+    fn a_successor_serving_this_root_is_ended_despite_the_first_hosts_decision() {
+        let stopped = Path::new("/roots/stopped");
+        let mut ended = Vec::new();
+
+        let stop = end_service_host_for_root(
+            hosts(&[FIRST, SUCCESSOR]),
+            |host| {
+                Some(PathBuf::from(if host == FIRST {
+                    "/roots/elsewhere"
+                } else {
+                    "/roots/stopped"
+                }))
+            },
+            stopped,
+            |host| {
+                ended.push(host);
+                BackgroundServiceStop::Ended
+            },
+        );
+
+        assert_eq!(
+            stop,
+            BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended)
+        );
+        assert_eq!(ended, [SUCCESSOR]);
+    }
+
+    /// A host that changes at every read is unknown, and unknown is ended,
+    /// as `stop` did before it looked at roots; it is the last host read
+    /// that is ended.
+    #[test]
+    fn a_host_that_keeps_changing_is_ended() {
+        let sequence: Vec<(u32, i64)> = (1..=10).map(|n| (n, i64::from(n))).collect();
+        let mut ended = Vec::new();
+
+        let stop = end_service_host_for_root(
+            hosts(&sequence),
+            |_| Some(PathBuf::from("/roots/elsewhere")),
+            Path::new("/roots/stopped"),
+            |host| {
+                ended.push(host);
+                BackgroundServiceStop::Ended
+            },
+        );
+
+        assert_eq!(
+            stop,
+            BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended)
+        );
+        assert_eq!(ended, [sequence[2 * ROOT_DECISION_ATTEMPTS]]);
+    }
+
+    #[test]
+    fn a_host_that_exits_during_the_decision_is_not_running() {
+        let mut reads = 0;
+        let stop = end_service_host_for_root(
+            || {
+                reads += 1;
+                (reads == 1).then_some(FIRST)
+            },
+            |_| Some(PathBuf::from("/roots/stopped")),
+            Path::new("/roots/stopped"),
+            |_| panic!("no host left to end"),
+        );
+
+        assert_eq!(stop, BackgroundServiceForRoot::NotRunning);
     }
 }
