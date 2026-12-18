@@ -1410,6 +1410,7 @@ impl PluginManager {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
                 proto::ServiceKind::RequestTransform => "request_transform/invoke",
+                proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
                 }

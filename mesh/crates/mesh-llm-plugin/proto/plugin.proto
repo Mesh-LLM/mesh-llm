@@ -243,6 +243,35 @@ message PluginManifest {
   optional PluginGrantRequests grant_requests = 17;
   // Optional peer evidence verifier served by one of this plugin's operations.
   optional PeerEvidenceVerifierManifest peer_evidence_verifier = 18;
+  // Optional model source provider (model_source.v1). Declarations are not
+  // grants: the operator configures `[downloads].sources` or per-model
+  // `download_sources` to opt a plugin into model acquisition.
+  optional ModelSourceManifest model_source = 19;
+}
+
+message ModelSourceManifest {
+  // Optional direct URI schemes this plugin resolves on local opt-in
+  // (for example "s3", "oci", "nas", "bt", "magnet", "ipfs"). Never invoked
+  // on peer stage-fetch paths.
+  repeated string uri_schemes = 1;
+  // Whether this plugin supports `describe` (repo file list, resolved commit,
+  // and optional branch membership checks for receipt audits).
+  bool supports_describe = 2;
+  // Whether this plugin wants best-effort `notify_cached` callbacks after the
+  // host commits a verified model into local cache (for opt-in seeding/gossip).
+  bool supports_notify_cached = 3;
+  // Refuse to initialize on a host that does not list the `model_source.v1`
+  // host capability.
+  bool required = 4;
+  // Whether this plugin supports `resolve` (mapping a direct URI to an
+  // immutable content_id / ETag / digest before fetching).
+  bool supports_resolve = 5;
+  // Whether this plugin supports `search` (discovering models that may not
+  // exist on Hugging Face, such as private corporate repos or local NAS shares).
+  bool supports_search = 6;
+  // Whether this plugin supports `read_range` (sparse byte-range reads for
+  // CDNs, S3, NAS, or private mirrors).
+  bool supports_range_read = 7;
 }
 
 message InferenceObservationManifest {
@@ -581,6 +610,9 @@ enum ServiceKind {
   // Host-private request transform (request_transform.v1), never projected
   // as MCP or plugin HTTP.
   SERVICE_KIND_REQUEST_TRANSFORM = 7;
+  // Host-private model source (model_source.v1), never projected as MCP or
+  // plugin HTTP.
+  SERVICE_KIND_MODEL_SOURCE = 8;
 }
 
 message InvokeServiceRequest {
