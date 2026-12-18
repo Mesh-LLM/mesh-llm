@@ -819,7 +819,7 @@ Switches:
 - `--json`: print machine-readable output.
 - `--target <SIZE>` (`prune` only): target size with an IEC suffix, such as `16GiB`.
 - `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
-- `--yes` (`prune`, `clear`): confirm the requested eviction.
+- `--yes` (`prune`, `clear`): skip the interactive confirmation prompt; required when stdin is not a terminal.
 
 `status` reports configured and effective state. `prune` evicts least-recently-used
 inactive entries. Without `--target`, it targets 85% of the configured cache budget.
