@@ -689,6 +689,43 @@ fn schtasks_csv_line_yields_the_last_result() {
     assert_eq!(windows_task_last_result(""), None);
 }
 
+/// The task ran but the service host ended without starting serve: setup
+/// reports a follow-up need and points at the log, not a start.
+#[cfg(windows)]
+#[test]
+fn windows_service_host_that_stopped_before_serving_is_not_reported_started() {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let mut runner = FakeRunner::default();
+    runner.respond(TASK_STATUS_QUERY, &task_csv("1"));
+
+    let report = install_service(&context, &mut runner).expect("registration still succeeds");
+
+    assert_eq!(report.status, ServiceInstallStatus::NeedsManualStart);
+    assert!(
+        report
+            .messages
+            .iter()
+            .any(|message| message.contains("stopped before starting serve")),
+        "{:#?}",
+        report.messages
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_service_start_reports_a_stopped_host_with_no_desktop_session() {
+    // The host ran and ended cleanly: that is a start, unlike a refusal.
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let mut runner = FakeRunner::default();
+    runner.respond(TASK_STATUS_QUERY, &task_csv("0"));
+
+    let report = install_service(&context, &mut runner).expect("registration still succeeds");
+
+    assert_eq!(report.status, ServiceInstallStatus::Started);
+}
+
 #[test]
 fn whoami_csv_line_yields_the_user_sid() {
     assert_eq!(

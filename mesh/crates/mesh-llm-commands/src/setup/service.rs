@@ -312,7 +312,7 @@ fn install_windows_task(
         "Start it with: schtasks /Create /TN {SERVICE_NAME} /XML \"{definition}\" /F, then schtasks /Run /TN {SERVICE_NAME}"
     );
     let mut warnings = Vec::new();
-    let status = if context.start_service {
+    let task_start = if context.start_service {
         // A running instance would keep the old binary and its ports, and the
         // task ignores a second start while one runs. Ending the task ends its
         // service host, which takes the node down with it.
@@ -350,13 +350,18 @@ fn install_windows_task(
                 ["/Run", "/TN", SERVICE_NAME],
             ))
             .with_context(|| format!("start scheduled task {SERVICE_NAME}"))?;
-        if windows_task_started(runner) {
-            ServiceInstallStatus::Started
-        } else {
-            ServiceInstallStatus::StartsAtLogon
-        }
+        Some(windows_task_start(runner))
     } else {
-        ServiceInstallStatus::NeedsManualStart
+        // Setup did not start the task at all.
+        None
+    };
+    let status = match task_start {
+        Some(WindowsTaskStart::Started) => ServiceInstallStatus::Started,
+        // The host ran and refused its configuration or serve failed: report
+        // that rather than a start that did not happen.
+        Some(WindowsTaskStart::StoppedBeforeServing) => ServiceInstallStatus::NeedsManualStart,
+        Some(WindowsTaskStart::HasNotRun) => ServiceInstallStatus::StartsAtLogon,
+        None => ServiceInstallStatus::NeedsManualStart,
     };
 
     let mut messages = Vec::new();
@@ -368,9 +373,11 @@ fn install_windows_task(
             messages.push(format!(
                 "Installed scheduled task: {SERVICE_NAME}; it starts at your next logon"
             ));
-            messages.push(format!(
-                "It could not start now: this account has no desktop session (setup over SSH, for example). Once signed in, start it with: schtasks /Run /TN {SERVICE_NAME}"
-            ));
+            if task_start == Some(WindowsTaskStart::HasNotRun) {
+                messages.push(format!(
+                    "It could not start now: this account has no desktop session (setup over SSH, for example). Once signed in, start it with: schtasks /Run /TN {SERVICE_NAME}"
+                ));
+            }
         }
         ServiceInstallStatus::NeedsManualStart => {
             messages.push(format!(
@@ -379,6 +386,12 @@ fn install_windows_task(
             ));
             messages.push(manual_start_hint);
         }
+    }
+    if task_start == Some(WindowsTaskStart::StoppedBeforeServing) {
+        messages.push(format!(
+            "The task ran, but the service host stopped before starting serve: see {} (its last lines say why; a service.env another principal can read or replace, or a line it cannot read, is refused)",
+            paths.windows_log_file.display()
+        ));
     }
     messages.extend(warnings);
     messages.push(format!(
@@ -420,12 +433,29 @@ fn install_windows_task(
     })
 }
 
-/// `schtasks /Run` succeeds even when the task cannot start, as when setup runs
-/// over SSH and the account has no desktop session: the task's last result then
-/// stays "has not run" (SCHED_S_TASK_HAS_NOT_RUN, 0x41303). That code, unlike
-/// the status column, reads the same in every display language.
-fn windows_task_started(runner: &mut dyn ServiceCommandRunner) -> bool {
+/// How the task's last result answers the start.
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum WindowsTaskStart {
+    /// The host is running, or ended cleanly after `serve` did.
+    Started,
+    /// The host ran and ended with a failure result: it refused its
+    /// configuration or `serve` failed, so a start did not happen.
+    StoppedBeforeServing,
+    /// The task has not run, as when setup runs over SSH and the account has
+    /// no desktop session.
+    HasNotRun,
+}
+
+/// `schtasks /Run` succeeds even when the task cannot start, as when setup
+/// runs over SSH and the account has no desktop session: the task's last
+/// result then stays "has not run" (SCHED_S_TASK_HAS_NOT_RUN, 0x41303), and
+/// while the task runs it is "task running" (SCHED_S_TASK_RUNNING, 0x41301).
+/// Those codes, unlike the status column, read the same in every display
+/// language. Any other final result is the host's exit code: a host that
+/// refuses its configuration ends before it starts `serve`.
+fn windows_task_start(runner: &mut dyn ServiceCommandRunner) -> WindowsTaskStart {
     const TASK_HAS_NOT_RUN: &str = "267011";
+    const TASK_RUNNING: &str = "267009";
     let query = ServiceCommand::new(
         "schtasks",
         ["/Query", "/TN", SERVICE_NAME, "/FO", "CSV", "/NH", "/V"],
@@ -436,13 +466,18 @@ fn windows_task_started(runner: &mut dyn ServiceCommandRunner) -> bool {
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         let Ok(csv) = runner.output(&query) else {
-            return false;
+            return WindowsTaskStart::HasNotRun;
         };
-        if windows_task_last_result(&csv).is_some_and(|result| result != TASK_HAS_NOT_RUN) {
-            return true;
-        }
+        let Some(result) = windows_task_last_result(&csv) else {
+            continue;
+        };
+        return match result {
+            TASK_RUNNING | "0" => WindowsTaskStart::Started,
+            TASK_HAS_NOT_RUN => WindowsTaskStart::HasNotRun,
+            _ => WindowsTaskStart::StoppedBeforeServing,
+        };
     }
-    false
+    WindowsTaskStart::HasNotRun
 }
 
 /// The last-result column of `schtasks /Query /FO CSV /NH /V`.

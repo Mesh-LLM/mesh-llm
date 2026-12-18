@@ -11,8 +11,10 @@
 //! quote is what sits inside the matching close, quotes of the other kind
 //! included; a value without a leading quote is taken as written, quotes
 //! inside it included. Nothing is expanded: a `%NAME%` run is refused rather
-//! than passed on unexpanded, a stray `%` passes through. A line it cannot
-//! read stops the service with the line number, never skipped: a node
+//! than passed on unexpanded, a stray `%` passes through. The file may hold
+//! a token, so it is read only when just the service user can open it: one
+//! another principal can read or replace is refused, not adopted. A line it
+//! cannot read stops the service with the line number, never skipped: a node
 //! started without a variable the operator wrote (the private mesh to join,
 //! say) would quietly run as something else. Errors never quote the line,
 //! which may hold a token.
@@ -61,6 +63,21 @@ impl ServiceEnv {
 /// Reads `path`. A missing file asks for nothing; one that cannot be read or
 /// has a line that is not an assignment is an error.
 pub(crate) fn read_service_env(path: &Path) -> Result<ServiceEnv> {
+    // The file may hold a token, so it is trusted only when just the service
+    // user can open it: a file another principal can read or replace must not
+    // set the service's variables.
+    match mesh_llm_config::verify_private_file_path(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => {
+            return Err(error).with_context(|| {
+                format!(
+                    "{} is not readable by this user alone; refusing to adopt it",
+                    path.display()
+                )
+            });
+        }
+    }
     let contents = match std::fs::read_to_string(path) {
         Ok(contents) => contents,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -410,8 +427,13 @@ mod tests {
         let path = temp.path().join("service.env");
         assert_eq!(read_service_env(&path).unwrap(), ServiceEnv::default());
 
-        // Notepad's "UTF-16 LE": not text the service can read.
-        std::fs::write(&path, [0xFF, 0xFE, b'A', 0, b'=', 0, b'1', 0]).expect("write");
+        // Notepad's "UTF-16 LE": not text the service can read. A private
+        // file, so the privacy check passes and the content error surfaces.
+        mesh_llm_config::create_private_file_if_absent(
+            &path,
+            &[0xFF, 0xFE, b'A', 0, b'=', 0, b'1', 0],
+        )
+        .expect("write");
         let error = format!("{:#}", read_service_env(&path).unwrap_err());
         assert!(error.contains("service.env"), "{error}");
 
@@ -419,5 +441,21 @@ mod tests {
         let dir = temp.path().join("dir.env");
         std::fs::create_dir(&dir).expect("dir");
         assert!(read_service_env(&dir).is_err());
+    }
+
+    #[test]
+    fn a_service_env_others_can_open_is_refused_not_adopted() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("service.env");
+        std::fs::write(&path, b"RUST_LOG=info\n").expect("write");
+        #[cfg(unix)]
+        {
+            use std::fs::Permissions;
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, Permissions::from_mode(0o644)).expect("chmod");
+        }
+        let error = format!("{:#}", read_service_env(&path).unwrap_err());
+        assert!(error.contains("not readable by this user alone"), "{error}");
+        assert!(!error.contains("RUST_LOG"), "{error}");
     }
 }
