@@ -28,6 +28,12 @@ hosting, and built-in plugin wiring should remain in the host crate for now and
 move later to a dedicated plugin-host crate. Keep this crate focused on the
 stable API and protocol surface that plugin authors can depend on.
 
+## Stage sessions
+
+Use [`stage_session`](src/stage_session.rs) to authorize split inference and
+record completed work per stage. See the [plugin contract](../../docs/plugins/stage-sessions.md)
+and [test fixture](examples/stage-session.rs).
+
 ## Invocation callbacks
 
 Hosts and SDK runtimes negotiate `invocation_callbacks.v1` during initialization.

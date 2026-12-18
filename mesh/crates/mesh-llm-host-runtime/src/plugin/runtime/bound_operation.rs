@@ -15,10 +15,27 @@ impl ExternalPlugin {
         Some(runtime.generation)
     }
 
-    pub(crate) async fn admit_bound_operation(
+    pub(in crate::plugin) async fn stage_session_generation(&self) -> Option<u64> {
+        let runtime = self.runtime.lock().await;
+        let runtime = runtime.as_ref()?;
+        if !runtime.started || !runtime.authenticated_peer {
+            return None;
+        }
+        self.manifest
+            .lock()
+            .await
+            .as_ref()?
+            .capabilities
+            .iter()
+            .any(|capability| capability == mesh_llm_plugin::stage_session::CAPABILITY)
+            .then_some(runtime.generation)
+    }
+
+    pub(in crate::plugin) async fn admit_bound_service(
         &self,
         generation: u64,
-        operation: &str,
+        kind: proto::ServiceKind,
+        service_name: &str,
         input_json: &str,
         deadline: Instant,
     ) -> Result<BoundAdmission, Response> {
@@ -61,8 +78,8 @@ impl ExternalPlugin {
             request_id,
             payload: Some(proto::envelope::Payload::InvokeServiceRequest(
                 proto::InvokeServiceRequest {
-                    kind: proto::ServiceKind::Operation as i32,
-                    service_name: operation.into(),
+                    kind: kind as i32,
+                    service_name: service_name.into(),
                     input_json: input_json.into(),
                     invocation_id: None,
                 },

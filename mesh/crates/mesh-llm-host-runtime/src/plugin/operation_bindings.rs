@@ -183,7 +183,13 @@ impl PluginManager {
         }
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
         let admission = match provider
-            .admit_bound_operation(generation, &operation, &input, deadline)
+            .admit_bound_service(
+                generation,
+                super::proto::ServiceKind::Operation,
+                &operation,
+                &input,
+                deadline,
+            )
             .await
         {
             Ok(admission) => admission,

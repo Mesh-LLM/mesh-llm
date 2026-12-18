@@ -25,6 +25,7 @@ mod tests;
 mod types;
 
 use super::StageSourceFetch;
+use crate::mesh::stage_sessions::SessionRegistry;
 use inventory::{layer_ranges, local_only_package_layers, resolve_inventory_source};
 pub(crate) use types::*;
 
@@ -37,6 +38,7 @@ struct RunningStage {
 
 #[derive(Default)]
 struct StageControlState {
+    sessions: Option<SessionRegistry>,
     stages: HashMap<String, RunningStage>,
     coordinator_claims: ClaimFence,
     readiness_probe: Option<StageReadinessProbe>,
@@ -44,6 +46,7 @@ struct StageControlState {
 }
 
 pub(crate) struct StageControlHandle {
+    pub(crate) sessions: Option<SessionRegistry>,
     sender: mpsc::UnboundedSender<StageControlCommand>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<Result<()>>,
@@ -58,20 +61,33 @@ impl StageControlHandle {
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
+        if let Some(sessions) = self.sessions {
+            sessions.shutdown().await;
+        }
         self.task.await.context("join stage control loop")?
     }
 }
 
+#[cfg(test)]
 pub(crate) fn spawn_stage_control_loop(
     telemetry: super::SkippyTelemetryOptions,
 ) -> StageControlHandle {
+    spawn_stage_control_with_sessions(telemetry, None)
+}
+
+pub(crate) fn spawn_stage_control_with_sessions(
+    telemetry: super::SkippyTelemetryOptions,
+    sessions: Option<SessionRegistry>,
+) -> StageControlHandle {
     spawn_stage_control_loop_with_state(StageControlState {
+        sessions,
         telemetry,
         ..Default::default()
     })
 }
 
 fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageControlHandle {
+    let sessions = state.sessions.clone();
     let (tx, mut rx) = mpsc::unbounded_channel::<StageControlCommand>();
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
@@ -106,6 +122,7 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
         state.shutdown().await
     });
     StageControlHandle {
+        sessions,
         sender: tx,
         shutdown: Some(shutdown_tx),
         task,
@@ -409,6 +426,15 @@ impl StageControlState {
             effective_load.source_model_bytes = package.source_model_bytes;
             resolved_package = Some(package);
         }
+        let sessions = self
+            .sessions
+            .as_ref()
+            .map(|registry| {
+                registry
+                    .prepare(&effective_load, requester)
+                    .map(|stage| (registry, stage))
+            })
+            .transpose()?;
         // Stop a running stage only once its replacement's files are on disk,
         // so a replacement that cannot resolve (a refused fetch, a network
         // error) leaves the running stage serving.
@@ -419,28 +445,32 @@ impl StageControlState {
         effective_load.bind_addr = bind_addr.to_string();
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
         let compute_meter = Arc::new(skippy_serving::compute_meter::StageComputeMeter::default());
-        let server = skippy_serving::start_binary_stage(BinaryStageOptions {
-            tuning: Default::default(),
-            config,
-            topology: None,
-            bind_addr,
-            metrics_otlp_grpc: self.telemetry.metrics_otlp_grpc.clone(),
-            telemetry_queue_capacity: self.telemetry.queue_capacity,
-            telemetry_level: self.telemetry.level,
-            max_inflight: effective_load.lane_count as usize,
-            reply_credit_limit: None,
-            async_prefill_forward: true,
-            downstream_wire_condition: super::benchmark_downstream_wire_condition()?,
-            downstream_connect_timeout_secs: 30,
-            native_mtp_enabled: effective_load.native_mtp_enabled,
-            continuous_batching: effective_load.continuous_batching,
-            last_stage_decode_batch: effective_load.last_stage_decode_batch,
-            openai: None,
-            l3_manager: crate::runtime::kv_disk_config::node_kv_disk_manager(),
-            receipts: super::receipts::later_stage_options(&effective_load),
-            compute_meter: Some(compute_meter.clone()),
-            split_dflash: effective_load.dflash.clone(),
-        });
+        let sessions = sessions.map(|(registry, stage)| registry.register(stage));
+        let server = skippy_serving::start_binary_stage_with_sessions(
+            BinaryStageOptions {
+                tuning: Default::default(),
+                config,
+                topology: None,
+                bind_addr,
+                metrics_otlp_grpc: self.telemetry.metrics_otlp_grpc.clone(),
+                telemetry_queue_capacity: self.telemetry.queue_capacity,
+                telemetry_level: self.telemetry.level,
+                max_inflight: effective_load.lane_count as usize,
+                reply_credit_limit: None,
+                async_prefill_forward: true,
+                downstream_wire_condition: super::benchmark_downstream_wire_condition()?,
+                downstream_connect_timeout_secs: 30,
+                native_mtp_enabled: effective_load.native_mtp_enabled,
+                continuous_batching: effective_load.continuous_batching,
+                last_stage_decode_batch: effective_load.last_stage_decode_batch,
+                openai: None,
+                l3_manager: crate::runtime::kv_disk_config::node_kv_disk_manager(),
+                receipts: super::receipts::later_stage_options(&effective_load),
+                compute_meter: Some(compute_meter.clone()),
+                split_dflash: effective_load.dflash.clone(),
+            },
+            sessions,
+        );
         self.stages.insert(
             key.clone(),
             RunningStage {

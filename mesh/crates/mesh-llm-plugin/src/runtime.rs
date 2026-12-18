@@ -466,10 +466,34 @@ pub trait Plugin: Send {
                     None => Ok(None),
                 }
             }
+            proto::ServiceKind::StageSession => {
+                if request.service_name != crate::stage_session::CAPABILITY {
+                    return Err(PluginError::invalid_request(
+                        "Unknown stage session service",
+                    ));
+                }
+                let event = parse_service_input(&request.input_json)?;
+                match self.stage_session(event, context).await? {
+                    Some(decision) => Ok(Some(proto::InvokeServiceResponse {
+                        output_json: serialize_service_output(&decision)?,
+                        is_error: false,
+                    })),
+                    None => Ok(None),
+                }
+            }
             proto::ServiceKind::Unspecified => Err(PluginError::invalid_request(
                 "Service invocation kind is required",
             )),
         }
+    }
+
+    /// Host-private stage session handler. It is not included in MCP tools.
+    async fn stage_session(
+        &mut self,
+        _event: crate::stage_session::StageSessionEvent,
+        _context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::stage_session::StageSessionDecision>> {
+        Ok(None)
     }
 
     /// Host-private request transform. It is not included in MCP tools.
