@@ -14,7 +14,9 @@ mod identity_registration;
 mod identity_registry;
 mod identity_transport;
 pub(crate) mod inference_routing;
-mod model_assets;
+pub(crate) mod model_assets;
+pub(crate) mod model_source;
+pub use model_source::ModelSourceRangeRead;
 pub(crate) mod peer_evidence;
 #[cfg(test)]
 pub(crate) mod selected_attempt_test_support;

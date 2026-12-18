@@ -163,25 +163,35 @@ pub async fn download_model_ref_with_progress_details_direct(
     progress: bool,
     direct: bool,
 ) -> Result<ModelDownload> {
-    let details = if progress {
-        let mut spinner = start_spinner(&format!("Resolving {input}"));
-        let details = show_exact_model(input).await.ok();
-        spinner.finish();
-        details
-    } else {
-        show_exact_model(input).await.ok()
-    };
-    let download_ref = details
-        .as_ref()
-        .map(|detail| detail.download_url.as_str())
-        .unwrap_or(input);
-    let download = download_exact_ref_with_progress_direct(download_ref, progress, direct).await?;
-    Ok(ModelDownload {
-        path: download.path,
-        paths: download.paths,
-        details,
-        transfer_stats: download.transfer_stats,
+    // Capture the selected download sources for the configured model identity
+    // BEFORE `show_exact_model` resolves it to an HF URL, and carry them
+    // through discovery, the primary fetch, split shards, and sidecars so
+    // distinct per-model policies on one repo (e.g. `org/repo:Q4_K_M` vs
+    // `org/repo:Q8_0`) never collapse to an ambiguous repo lookup.
+    let selected_sources = super::download_policy::effective_sources_for_target(Some(input), None);
+    super::download_policy::with_scoped_download_sources(selected_sources, async {
+        let details = if progress {
+            let mut spinner = start_spinner(&format!("Resolving {input}"));
+            let details = show_exact_model(input).await.ok();
+            spinner.finish();
+            details
+        } else {
+            show_exact_model(input).await.ok()
+        };
+        let download_ref = details
+            .as_ref()
+            .map(|detail| detail.download_url.as_str())
+            .unwrap_or(input);
+        let download =
+            download_exact_ref_with_progress_direct(download_ref, progress, direct).await?;
+        Ok(ModelDownload {
+            path: download.path,
+            paths: download.paths,
+            details,
+            transfer_stats: download.transfer_stats,
+        })
     })
+    .await
 }
 
 pub async fn download_exact_ref_with_progress(input: &str, progress: bool) -> Result<PathBuf> {
@@ -204,38 +214,53 @@ async fn download_exact_ref_with_progress_direct(
     progress: bool,
     direct: bool,
 ) -> Result<catalog::HfDownload> {
-    let mut err = mesh_llm_events::console_err();
-    let input = canonicalize_model_ref_input(input).await?;
-    match parse_exact_model_ref(&input)? {
-        ExactModelRef::Catalog(model) => download_remote_catalog_model(&model, progress).await,
-        ExactModelRef::HuggingFace {
-            repo,
-            revision,
-            file,
-        } => {
-            let file = resolve_huggingface_file(&repo, revision.as_deref(), &file).await?;
-            if !direct
-                && let Some(model) = matching_remote_catalog_primary_for_huggingface(
+    let selected_sources = super::download_policy::effective_sources_for_target(Some(input), None);
+    let allow_hf_catalog_fetch = !super::download_policy::is_offline_mode()
+        && selected_sources
+            .iter()
+            .any(|source| super::download_policy::is_huggingface_source(source));
+    super::download_policy::with_scoped_download_sources(selected_sources, async {
+        let mut err = mesh_llm_events::console_err();
+        let input = canonicalize_model_ref_input(input).await?;
+        match parse_exact_model_ref(&input)? {
+            ExactModelRef::Catalog(model) => download_remote_catalog_model(&model, progress).await,
+            ExactModelRef::HuggingFace {
+                repo,
+                revision,
+                file,
+            } => {
+                let file = resolve_huggingface_file(
                     &repo,
                     revision.as_deref(),
                     &file,
+                    Some(input.as_str()),
                 )
-            {
-                if progress {
-                    writeln!(err, "ℹ Using repackaged model from catalog: {}", model.name)?;
+                .await?;
+                if !direct
+                    && allow_hf_catalog_fetch
+                    && let Some(model) = matching_remote_catalog_primary_for_huggingface(
+                        &repo,
+                        revision.as_deref(),
+                        &file,
+                    )
+                {
+                    if progress {
+                        writeln!(err, "ℹ Using repackaged model from catalog: {}", model.name)?;
+                    }
+                    return download_remote_catalog_model(&model, progress).await;
                 }
-                return download_remote_catalog_model(&model, progress).await;
+                catalog::download_hf_repo_file_with_progress_label(
+                    &repo,
+                    revision.as_deref(),
+                    &file,
+                    &input,
+                    progress,
+                )
+                .await
             }
-            catalog::download_hf_repo_file_with_progress_label(
-                &repo,
-                revision.as_deref(),
-                &file,
-                &input,
-                progress,
-            )
-            .await
         }
-    }
+    })
+    .await
 }
 
 mod onnx;
@@ -246,7 +271,64 @@ pub async fn resolve_model_spec(input: &Path) -> Result<PathBuf> {
     resolve_model_spec_with_progress(input, true).await
 }
 
+/// Resolve a model specification requested by a remote mesh peer (split stage
+/// load). Peer-originated loads unconditionally exclude `model_source.v1`
+/// plugins for both direct URI schemes and repo-addressed fallback so a remote
+/// peer can never trigger a plugin download on this node.
+pub async fn resolve_model_spec_for_peer(input: &Path) -> Result<PathBuf> {
+    super::download_policy::with_peer_originated_download(resolve_model_spec_inner(
+        input, true, false,
+    ))
+    .await
+}
+
 pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> Result<PathBuf> {
+    resolve_model_spec_inner(input, progress, true).await
+}
+
+/// Resolve and fetch a local direct plugin URI (for example `bt://...` or
+/// `magnet:?...`) with an optional file/quant selector.
+pub async fn download_direct_uri_with_file(
+    uri: &str,
+    file_selector: Option<&str>,
+) -> Result<PathBuf> {
+    let download = download_direct_uri_with_file_details(uri, file_selector).await?;
+    Ok(download.path)
+}
+
+/// Resolve and fetch a local direct plugin URI, validating that the primary
+/// artifact is a supported GGUF model file and returning all installed paths
+/// (including split GGUF shards / sidecars) and transfer statistics.
+pub async fn download_direct_uri_with_file_details(
+    uri: &str,
+    file_selector: Option<&str>,
+) -> Result<ModelDownload> {
+    let (committed, transfer_stats) =
+        source_chain::download_direct_uri_via_plugin(uri, file_selector, Some(uri)).await?;
+    let is_gguf = committed
+        .primary_path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
+    if !is_gguf {
+        bail!(
+            "Direct URI {uri:?} resolved to unsupported primary model format {} (expected a .gguf file)",
+            committed.primary_path.display()
+        );
+    }
+    Ok(ModelDownload {
+        path: committed.primary_path,
+        paths: committed.paths,
+        details: None,
+        transfer_stats,
+    })
+}
+
+async fn resolve_model_spec_inner(
+    input: &Path,
+    progress: bool,
+    allow_direct_uri: bool,
+) -> Result<PathBuf> {
     use skippy_model_resolver::startup::StartupModelSource;
 
     let mut err = mesh_llm_events::console_err();
@@ -255,6 +337,14 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
         && let Some(reference) = parse_onnx_model_ref(&raw)
     {
         return onnx::resolve_onnx_bundle(&reference).await;
+    }
+    if super::download_policy::parse_direct_uri_scheme(&raw).is_some() {
+        if !allow_direct_uri {
+            bail!("Direct model source URIs are not permitted on peer stage-fetch paths: {raw}");
+        }
+        let (committed, _) =
+            source_chain::download_direct_uri_via_plugin(&raw, None, Some(raw.as_ref())).await?;
+        return Ok(committed.primary_path);
     }
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
@@ -320,6 +410,8 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 }
 
 mod downloaded_path;
+pub(crate) mod source_chain;
+pub use source_chain::read_repo_range_via_plugin;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
 
@@ -351,28 +443,55 @@ pub async fn show_exact_model(input: &str) -> Result<ModelDetails> {
             revision,
             file,
         } => {
-            let file = resolve_huggingface_file(&repo, revision.as_deref(), &file).await?;
+            let file =
+                resolve_huggingface_file(&repo, revision.as_deref(), &file, Some(input.as_str()))
+                    .await?;
             let exact_ref = format_huggingface_display_ref(&repo, revision.as_deref(), &file);
-            let catalog =
-                matching_remote_catalog_model_for_huggingface(&repo, revision.as_deref(), &file);
             let download_url = huggingface_resolve_url(&repo, revision.as_deref(), &file);
+            let allow_hf_probe = !super::download_policy::is_offline_mode()
+                && super::download_policy::effective_sources_for_target(
+                    Some(input.as_str()),
+                    Some(&repo),
+                )
+                .iter()
+                .any(|source| {
+                    source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE)
+                });
+            let catalog = if allow_hf_probe {
+                matching_remote_catalog_model_for_huggingface(&repo, revision.as_deref(), &file)
+            } else {
+                None
+            };
             let size_label = match catalog {
                 Some(ref model) => model.size.clone(),
-                None => remote_size_label(&download_url).await,
+                None if allow_hf_probe => {
+                    let probe_url = huggingface_probe_url(&download_url);
+                    remote_size_label(&probe_url).await
+                }
+                None => None,
             };
             let capabilities = match catalog {
                 Some(ref model) => {
                     let base = capabilities::infer_remote_catalog_capabilities(model);
-                    let remote = capabilities::infer_remote_hf_capabilities(
-                        &repo,
-                        revision.as_deref(),
-                        &file,
-                        None,
-                    )
-                    .await;
+                    let remote = if allow_hf_probe {
+                        capabilities::infer_remote_hf_capabilities(
+                            &repo,
+                            revision.as_deref(),
+                            &file,
+                            None,
+                        )
+                        .await
+                    } else {
+                        capabilities::infer_remote_hf_capabilities_with_metadata(
+                            &repo,
+                            &file,
+                            None,
+                            &[],
+                        )
+                    };
                     merge_capabilities(base, remote)
                 }
-                None => {
+                None if allow_hf_probe => {
                     capabilities::infer_remote_hf_capabilities(
                         &repo,
                         revision.as_deref(),
@@ -381,6 +500,12 @@ pub async fn show_exact_model(input: &str) -> Result<ModelDetails> {
                     )
                     .await
                 }
+                None => capabilities::infer_remote_hf_capabilities_with_metadata(
+                    &repo,
+                    &file,
+                    None,
+                    &[],
+                ),
             };
             Ok(ModelDetails {
                 display_name: Path::new(&file)
@@ -414,7 +539,8 @@ where
         return Ok(None);
     };
     let revision_ref = revision.as_deref().unwrap_or("main");
-    let sibling_entries = fetch_repo_sibling_entries(&repo, revision_ref).await?;
+    let sibling_entries =
+        fetch_repo_sibling_entries(&repo, revision_ref, Some(input.as_str())).await?;
     let available_bytes =
         mesh_llm_system::capacity::local_fit_budget_bytes(&crate::system::hardware::survey());
     let variants = collect_show_gguf_variants_from_siblings(&sibling_entries, available_bytes);
@@ -432,6 +558,10 @@ where
         total,
     });
 
+    let allow_hf_size_probe = !super::download_policy::is_offline_mode()
+        && super::download_policy::effective_sources_for_target(Some(input.as_str()), Some(&repo))
+            .iter()
+            .any(|source| source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE));
     let mut seen_refs = HashSet::new();
     let mut out = Vec::new();
     for (idx, (file, size_bytes)) in quant_variants.into_iter().enumerate() {
@@ -445,9 +575,15 @@ where
         }
         let size_label = match size_bytes {
             Some(bytes) => Some(format_size_bytes(bytes)),
-            None => {
-                remote_size_label(&huggingface_resolve_url(&repo, revision.as_deref(), &file)).await
+            None if allow_hf_size_probe => {
+                let probe_url = huggingface_probe_url(&huggingface_resolve_url(
+                    &repo,
+                    revision.as_deref(),
+                    &file,
+                ));
+                remote_size_label(&probe_url).await
             }
+            None => None,
         };
         out.push(ModelDetails {
             display_name: Path::new(&file)
@@ -856,6 +992,7 @@ async fn select_default_hf_file_fit_aware(
     repo: &str,
     revision: Option<&str>,
     siblings: &[(String, Option<u64>)],
+    model_id: Option<&str>,
 ) -> Option<String> {
     let mut gguf_candidates: Vec<(String, Option<u64>)> = Vec::new();
     for (file, api_size) in siblings {
@@ -886,19 +1023,28 @@ async fn select_default_hf_file_fit_aware(
         return gguf_candidates.first().map(|(f, _)| f.clone());
     }
 
-    // Prefer API-provided sizes; only fall back to HEAD for files missing a size.
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(300))
-        .connect_timeout(std::time::Duration::from_secs(30))
-        .user_agent(format!("mesh-llm/{}", crate::VERSION))
-        .build()
-        .ok();
+    let allow_hf_size_probe = !super::download_policy::is_offline_mode()
+        && super::download_policy::effective_sources_for_target(model_id, Some(repo))
+            .iter()
+            .any(|source| source.eq_ignore_ascii_case(mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE));
+    // Prefer API-provided sizes; only fall back to HEAD for files missing a size
+    // when Hugging Face probing is permitted by the active download policy.
+    let client = if allow_hf_size_probe {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(300))
+            .connect_timeout(std::time::Duration::from_secs(30))
+            .user_agent(format!("mesh-llm/{}", crate::VERSION))
+            .build()
+            .ok()
+    } else {
+        None
+    };
     let mut scored: Vec<(String, Option<u64>)> = Vec::with_capacity(gguf_candidates.len());
     for (file, api_size) in gguf_candidates {
         let size = if api_size.is_some() {
             api_size
         } else if let Some(ref c) = client {
-            let url = huggingface_resolve_url(repo, revision, &file);
+            let url = huggingface_probe_url(&huggingface_resolve_url(repo, revision, &file));
             c.head(&url)
                 .send()
                 .await
@@ -961,6 +1107,7 @@ impl Drop for RepoSiblingEntriesOverrideGuard {
 async fn fetch_repo_sibling_entries(
     repo: &str,
     revision: &str,
+    model_id: Option<&str>,
 ) -> Result<Vec<(String, Option<u64>)>> {
     #[cfg(test)]
     {
@@ -972,6 +1119,45 @@ async fn fetch_repo_sibling_entries(
         }
     }
 
+    let sources = super::download_policy::effective_sources_for_target(model_id, Some(repo));
+    let mut last_error: Option<anyhow::Error> = None;
+
+    for source in &sources {
+        if super::download_policy::is_huggingface_source(source) {
+            match fetch_repo_sibling_entries_from_hf(repo, revision).await {
+                Ok(entries) => return Ok(entries),
+                Err(err) => {
+                    if !source_chain::should_fallback_hf_error_to_plugin(&err) {
+                        return Err(err);
+                    }
+                    last_error = Some(err);
+                }
+            }
+        } else {
+            match source_chain::describe_repo_siblings_via_plugins(
+                repo,
+                Some(revision),
+                std::slice::from_ref(source),
+            )
+            .await
+            {
+                Ok(entries) => return Ok(entries),
+                Err(err) => {
+                    last_error = Some(err);
+                }
+            }
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        anyhow::anyhow!("No configured download source could inspect repository {repo}@{revision}")
+    }))
+}
+
+async fn fetch_repo_sibling_entries_from_hf(
+    repo: &str,
+    revision: &str,
+) -> Result<Vec<(String, Option<u64>)>> {
     let api = super::build_hf_tokio_api(false)?;
     let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
     let detail = api
@@ -998,11 +1184,29 @@ async fn fetch_repo_sibling_entries(
         .unwrap_or(siblings))
 }
 
+#[cfg(test)]
 pub(crate) async fn resolve_huggingface_file_from_sibling_entries(
     repo: &str,
     revision: Option<&str>,
     file: &str,
     sibling_entries: &[(String, Option<u64>)],
+) -> Result<String> {
+    resolve_huggingface_file_from_sibling_entries_for_model(
+        repo,
+        revision,
+        file,
+        sibling_entries,
+        None,
+    )
+    .await
+}
+
+async fn resolve_huggingface_file_from_sibling_entries_for_model(
+    repo: &str,
+    revision: Option<&str>,
+    file: &str,
+    sibling_entries: &[(String, Option<u64>)],
+    model_id: Option<&str>,
 ) -> Result<String> {
     if skippy_model_ref::is_safetensors_model_ref(file) {
         bail!(
@@ -1027,7 +1231,7 @@ pub(crate) async fn resolve_huggingface_file_from_sibling_entries(
 
     if file.is_empty() {
         if let Some(resolved) =
-            select_default_hf_file_fit_aware(repo, Some(revision), sibling_entries).await
+            select_default_hf_file_fit_aware(repo, Some(revision), sibling_entries, model_id).await
         {
             return Ok(resolved);
         }
@@ -1050,15 +1254,50 @@ async fn resolve_huggingface_file(
     repo: &str,
     revision: Option<&str>,
     file: &str,
+    model_id: Option<&str>,
 ) -> Result<String> {
+    if skippy_model_ref::is_safetensors_model_ref(file) {
+        bail!(
+            "{repo}/{file}: {}",
+            skippy_model_ref::SAFETENSORS_SERVING_GUIDANCE
+        );
+    }
+    // An explicitly named `.gguf` needs no sibling listing — allowing
+    // fetch-only `model_source.v1` plugins (without `describe`) to serve it.
+    if file.ends_with(".gguf") {
+        return Ok(file.to_string());
+    }
     let revision = revision.unwrap_or("main");
-    let sibling_entries = fetch_repo_sibling_entries(repo, revision).await?;
-    resolve_huggingface_file_from_sibling_entries(repo, Some(revision), file, &sibling_entries)
-        .await
+    let sibling_entries = fetch_repo_sibling_entries(repo, revision, model_id).await?;
+    resolve_huggingface_file_from_sibling_entries_for_model(
+        repo,
+        Some(revision),
+        file,
+        &sibling_entries,
+        model_id,
+    )
+    .await
 }
 
 pub(super) fn huggingface_resolve_url(repo: &str, revision: Option<&str>, file: &str) -> String {
     skippy_model_resolver::huggingface_resolve_url(repo, revision, file)
+}
+
+fn huggingface_probe_url(download_url: &str) -> String {
+    let endpoint = std::env::var("HF_ENDPOINT")
+        .ok()
+        .map(|value| value.trim().trim_end_matches('/').to_string())
+        .filter(|value| !value.is_empty());
+    match endpoint {
+        Some(base) => {
+            if let Some(rest) = download_url.strip_prefix("https://huggingface.co") {
+                format!("{base}{rest}")
+            } else {
+                download_url.to_string()
+            }
+        }
+        None => download_url.to_string(),
+    }
 }
 
 pub(super) fn file_preference_score(file: &str) -> usize {

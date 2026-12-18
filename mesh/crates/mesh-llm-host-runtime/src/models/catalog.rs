@@ -964,6 +964,35 @@ async fn fetch_hf_repo_file(
     label: &str,
     progress: bool,
 ) -> Result<HfDownload> {
+    let revision_name = revision.unwrap_or("main").to_string();
+    let asset = HfAsset {
+        repo: repo.to_string(),
+        revision: revision_name,
+        file: file.to_string(),
+    };
+    let required_files = initial_download_plan_for_assets(vec![asset])?
+        .into_iter()
+        .filter(|(required, _)| *required)
+        .map(|(_, item)| item.file)
+        .collect::<Vec<_>>();
+    super::resolve::source_chain::fetch_hf_repo_file_across_sources(
+        repo,
+        revision,
+        file,
+        label,
+        required_files,
+        || fetch_hf_repo_file_from_huggingface(repo, revision, file, label, progress),
+    )
+    .await
+}
+
+async fn fetch_hf_repo_file_from_huggingface(
+    repo: &str,
+    revision: Option<&str>,
+    file: &str,
+    label: &str,
+    progress: bool,
+) -> Result<HfDownload> {
     let revision = revision.unwrap_or("main").to_string();
     let asset = HfAsset {
         repo: repo.to_string(),

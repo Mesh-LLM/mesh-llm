@@ -91,3 +91,233 @@ fn add_command_hints(payload: &mut Value) {
         result["download"] = format!("mesh-llm models download {model_ref}").into();
     }
 }
+
+/// Maximum concurrent availability lookups per search request.
+const SEARCH_AVAILABILITY_MAX_CONCURRENCY: usize = 8;
+/// Overall wall-clock budget for annotating search results with plugin availability.
+const SEARCH_AVAILABILITY_OVERALL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Best-effort annotation of search results with availability metadata from
+/// configured and active `model_source.v1` plugins (for example CDN region,
+/// NAS mount status, or BitTorrent seeder counts in `metadata`).
+///
+/// When no `model_source.v1` plugins are configured or active (the default),
+/// or when `HF_HUB_OFFLINE=1`, this is a no-op and leaves `payload` untouched.
+/// Plugin errors or timeouts are ignored so search never fails because of an
+/// external model source.
+pub async fn annotate_search_payload_with_model_sources(payload: &mut Value) {
+    if super::download_policy::is_offline_mode() {
+        return;
+    }
+    let configured_plugins = super::download_policy::configured_plugin_sources(None);
+    if configured_plugins.is_empty() {
+        return;
+    }
+    let Some(manager) = super::download_policy::active_plugin_manager() else {
+        return;
+    };
+    let Ok(installed) = manager.model_source_plugins().await else {
+        return;
+    };
+    let active_sources: Vec<String> = configured_plugins
+        .into_iter()
+        .filter_map(|configured| {
+            installed
+                .iter()
+                .find(|plugin| {
+                    plugin.available && plugin.plugin_name.eq_ignore_ascii_case(&configured)
+                })
+                .map(|plugin| plugin.plugin_name.clone())
+        })
+        .collect();
+    if active_sources.is_empty() {
+        return;
+    }
+
+    let Some(results) = payload["results"].as_array_mut() else {
+        return;
+    };
+
+    let targets: Vec<(usize, String, Option<String>)> = results
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| {
+            let repo = extract_search_result_repo(item)?;
+            let file = item.get("file").and_then(Value::as_str).map(str::to_string);
+            Some((idx, repo, file))
+        })
+        .collect();
+    if targets.is_empty() {
+        return;
+    }
+
+    let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(
+        SEARCH_AVAILABILITY_MAX_CONCURRENCY,
+    ));
+    let mut tasks = tokio::task::JoinSet::new();
+    for (idx, repo, file) in targets {
+        for source_name in &active_sources {
+            let manager = manager.clone();
+            let semaphore = semaphore.clone();
+            let source_name = source_name.clone();
+            let repo = repo.clone();
+            let file = file.clone();
+            tasks.spawn(async move {
+                let _permit = semaphore.acquire_owned().await.ok()?;
+                let availability = manager
+                    .model_source_availability(
+                        &source_name,
+                        &repo,
+                        None,
+                        file.as_deref(),
+                        crate::plugin::model_source::MODEL_SOURCE_SEARCH_TIMEOUT,
+                    )
+                    .await
+                    .ok()?;
+                let value = serde_json::to_value(availability).ok()?;
+                Some((idx, source_name, value))
+            });
+        }
+    }
+
+    let _ = tokio::time::timeout(SEARCH_AVAILABILITY_OVERALL_DEADLINE, async {
+        while let Some(joined) = tasks.join_next().await {
+            if let Ok(Some((idx, source_name, value))) = joined
+                && let Some(item) = results.get_mut(idx)
+                && let Some(obj) = item.as_object_mut()
+            {
+                let sources_entry = obj
+                    .entry("sources")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()));
+                if let Some(sources_map) = sources_entry.as_object_mut() {
+                    sources_map.insert(source_name, value);
+                }
+            }
+        }
+    })
+    .await;
+    tasks.abort_all();
+}
+
+/// Best-effort discovery of private/non-Hugging-Face models from opted-in
+/// `model_source.v1` plugins that declare `supports_search = true` (for
+/// example private corporate registries, S3 buckets, or local NAS shares).
+pub async fn append_model_source_search_hits(payload: &mut Value, query: &str, limit: usize) {
+    if super::download_policy::is_offline_mode() {
+        return;
+    }
+    let configured_plugins = super::download_policy::configured_plugin_sources(None);
+    if configured_plugins.is_empty() || limit == 0 {
+        return;
+    }
+    let Some(manager) = super::download_policy::active_plugin_manager() else {
+        return;
+    };
+    let Ok(installed) = manager.model_source_plugins().await else {
+        return;
+    };
+    let search_plugins: Vec<String> = configured_plugins
+        .into_iter()
+        .filter_map(|configured| {
+            installed
+                .iter()
+                .find(|plugin| {
+                    plugin.available
+                        && plugin.supports_search
+                        && plugin.plugin_name.eq_ignore_ascii_case(&configured)
+                })
+                .map(|plugin| plugin.plugin_name.clone())
+        })
+        .collect();
+    if search_plugins.is_empty() {
+        return;
+    }
+
+    let limit_u32 = u32::try_from(limit).unwrap_or(u32::MAX);
+    let mut tasks = tokio::task::JoinSet::new();
+    for plugin_name in search_plugins {
+        let manager = manager.clone();
+        let query = query.to_string();
+        tasks.spawn(async move {
+            let results = manager
+                .model_source_search(
+                    &plugin_name,
+                    &query,
+                    limit_u32,
+                    crate::plugin::model_source::MODEL_SOURCE_SEARCH_TIMEOUT,
+                )
+                .await
+                .ok()?;
+            Some((plugin_name, results.hits))
+        });
+    }
+
+    let Some(results) = payload["results"].as_array_mut() else {
+        return;
+    };
+    let mut existing_refs: std::collections::BTreeSet<String> = results
+        .iter()
+        .filter_map(|item| item.get("ref").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect();
+
+    while let Some(joined) = tasks.join_next().await {
+        if results.len() >= limit {
+            break;
+        }
+        if let Ok(Some((plugin_name, hits))) = joined {
+            for hit in hits {
+                if results.len() >= limit {
+                    break;
+                }
+                let model_ref = hit.model_ref.trim();
+                if model_ref.is_empty() || !existing_refs.insert(model_ref.to_string()) {
+                    continue;
+                }
+                let mut entry = serde_json::json!({
+                    "ref": model_ref,
+                    "source": plugin_name,
+                    "show": format!("mesh-llm models show {model_ref}"),
+                    "download": format!("mesh-llm models download {model_ref}"),
+                });
+                if let Some(name) = hit.name {
+                    entry["name"] = name.into();
+                }
+                if let Some(description) = hit.description {
+                    entry["description"] = description.into();
+                }
+                if let Some(size_bytes) = hit.size_bytes {
+                    entry["size_bytes"] = size_bytes.into();
+                }
+                if let Some(revision) = hit.revision {
+                    entry["revision"] = revision.into();
+                }
+                if !hit.metadata.is_empty()
+                    && let Ok(meta) = serde_json::to_value(&hit.metadata)
+                {
+                    entry["metadata"] = meta;
+                }
+                results.push(entry);
+            }
+        }
+    }
+}
+
+fn extract_search_result_repo(item: &Value) -> Option<String> {
+    if let Some(repo) = item.get("repo").and_then(Value::as_str)
+        && repo.contains('/')
+    {
+        return Some(repo.to_string());
+    }
+    let model_ref = item.get("ref").and_then(Value::as_str)?;
+    let before_selector = model_ref.split(':').next().unwrap_or(model_ref);
+    let before_rev = before_selector.split('@').next().unwrap_or(before_selector);
+    let mut parts = before_rev.split('/');
+    let (Some(org), Some(name)) = (parts.next(), parts.next()) else {
+        return None;
+    };
+    if org.is_empty() || name.is_empty() {
+        return None;
+    }
+    Some(format!("{org}/{name}"))
+}

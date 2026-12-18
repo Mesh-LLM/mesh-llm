@@ -470,6 +470,43 @@ pub fn load_resolved_plugins(options: &RuntimeOptions) -> Result<plugin::Resolve
     resolve_plugins_from_config(&config, options)
 }
 
+/// Resolve only configured plugin entries whose names appear in `plugin_names`
+/// (case-insensitively), so one-shot CLI download commands never fail because
+/// of an unrelated broken or uninstalled plugin in `~/.mesh-llm/config.toml`.
+pub fn load_resolved_plugins_for_names(
+    options: &RuntimeOptions,
+    plugin_names: &[String],
+) -> Result<plugin::ResolvedPlugins> {
+    let mut config = plugin::load_config(options.config.as_deref())?;
+    config.plugins.retain(|entry| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&entry.name))
+    });
+    // Also scope managed-model provider references to the selected plugins so
+    // an unrelated managed model backed by a local-command serving plugin does
+    // not trigger missing-provider validation errors during one-shot downloads.
+    config.models.retain(|model| {
+        model.provider.as_deref().is_none_or(|provider| {
+            plugin_names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(provider))
+        })
+    });
+    let mut resolved = resolve_plugins_from_config(&config, options)?;
+    resolved.externals.retain(|spec| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&spec.name))
+    });
+    resolved.inactive.retain(|summary| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&summary.name))
+    });
+    Ok(resolved)
+}
+
 pub(super) fn resolve_plugins_from_config(
     config: &plugin::MeshConfig,
     options: &RuntimeOptions,
@@ -566,6 +603,10 @@ pub(super) fn configure_run_auto_process_state(
 
     let native_log_rx = skippy_runtime::register_filtered_native_logs();
     configure_startup_lifecycle_log_parser(config.runtime.lifecycle_log_parser_selection());
+    crate::models::download_policy::configure_download_policy(
+        config,
+        options.download_source.as_deref(),
+    );
     bridge_skippy_native_logs(native_log_rx);
     skippy::configure_materialized_stage_cache();
     configure_skippy_native_logging(runtime.as_ref().map(|runtime| runtime.dir()));
@@ -687,7 +728,12 @@ pub(super) async fn start_run_auto_node_and_plugins(
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
     memory_config_state: Option<Box<ConfigState>>,
-) -> Result<(mesh::Node, mesh::TunnelChannels, plugin::PluginManager)> {
+) -> Result<(
+    mesh::Node,
+    mesh::TunnelChannels,
+    plugin::PluginManager,
+    crate::models::download_policy::ActivePluginManagerGuard,
+)> {
     let role = if options.client {
         NodeRole::Client
     } else {
@@ -747,9 +793,12 @@ pub(super) async fn start_run_auto_node_and_plugins(
         Ok(manager) => manager,
         Err(error) => return Err(cleanup_failed_node_start(&node, error).await),
     };
+    let active_model_source_plugins =
+        crate::models::download_policy::install_active_plugin_manager(plugin_manager.clone());
     if let Err(error) =
         crate::system::native_runtime_requirement::confirm_external_provider(&plugin_manager).await
     {
+        drop(active_model_source_plugins);
         plugin_manager.shutdown().await;
         return Err(cleanup_failed_node_start(&node, error).await);
     }
@@ -759,7 +808,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
     node.start_accepting();
-    Ok((node, channels, plugin_manager))
+    Ok((node, channels, plugin_manager, active_model_source_plugins))
 }
 
 pub(super) fn register_pre_accept_local_source_policies(
@@ -943,15 +992,16 @@ pub(super) async fn build_run_auto_node_setup(
         models::scan_local_models()
     };
     tracing::info!("Local models on disk: {:?}", local_models);
-    let (node, channels, plugin_manager) = start_run_auto_node_and_plugins(
-        options,
-        config,
-        resolved_plugins,
-        swarm_capture,
-        startup_mesh_creation_state,
-        memory_config_state,
-    )
-    .await?;
+    let (node, channels, plugin_manager, active_model_source_plugins) =
+        start_run_auto_node_and_plugins(
+            options,
+            config,
+            resolved_plugins,
+            swarm_capture,
+            startup_mesh_creation_state,
+            memory_config_state,
+        )
+        .await?;
     let survey_hardware = run_auto_survey_hardware(is_client);
     let survey_telemetry = survey::SurveyTelemetry::start(
         config,
@@ -991,6 +1041,7 @@ pub(super) async fn build_run_auto_node_setup(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins: active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     })
@@ -1558,6 +1609,36 @@ pub(super) async fn run_auto(ctx: RunAutoContext) -> Result<()> {
     result
 }
 
+async fn prepare_run_auto_startup_state(
+    options: &RuntimeOptions,
+    config: &plugin::MeshConfig,
+    startup_specs: &[StartupModelSpec],
+    startup_mesh_creation_state: &StartupMeshCreationState,
+    runtime: Option<&std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
+) -> Result<(
+    plugin::ResolvedPlugins,
+    Option<crate::capture::SwarmCaptureRecorder>,
+)> {
+    // Do not create the mesh node or detached role watchers until a slow
+    // termination-signal observer has either registered every required stream
+    // or reported a terminal registration failure.
+    super::shutdown_signal::wait_for_shutdown_signal_installation().await?;
+    super::node_lifecycle_events::emit_node_starting();
+    // Stage-control starts accepting before eager model resolution. Register
+    // every spelling that can become the model's runtime identity now so a
+    // legacy/profile-unaware request cannot bypass local-required policy in
+    // that window. False entries deliberately clear stale in-process policy.
+    register_pre_accept_local_source_policies(config, startup_specs);
+    let resolved_plugins = resolve_plugins_from_config(config, options)?;
+    let swarm_capture = configure_swarm_capture(options)?;
+    tracing::debug!(
+        mesh_requirements = ?runtime_startup_requirements(startup_mesh_creation_state),
+        "loaded creation-time mesh requirements into runtime startup state"
+    );
+    configure_run_auto_process_state(options, runtime, config);
+    Ok((resolved_plugins, swarm_capture))
+}
+
 #[expect(
     clippy::cognitive_complexity,
     reason = "run_auto is the top-level runtime orchestration path and preserves startup/shutdown ordering"
@@ -1579,24 +1660,15 @@ async fn run_auto_inner(
         mut embedded_control_rx,
         embedded_readiness_tx,
     } = ctx;
-    // Do not create the mesh node or detached role watchers until a slow
-    // termination-signal observer has either registered every required stream
-    // or reported a terminal registration failure.
-    super::shutdown_signal::wait_for_shutdown_signal_installation().await?;
-    super::node_lifecycle_events::emit_node_starting();
-    // Stage-control starts accepting before eager model resolution. Register
-    // every spelling that can become the model's runtime identity now so a
-    // legacy/profile-unaware request cannot bypass local-required policy in
-    // that window. False entries deliberately clear stale in-process policy.
-    register_pre_accept_local_source_policies(&config, &startup_specs);
-    let resolved_plugins = resolve_plugins_from_config(&config, &options)?;
-    let swarm_capture = configure_swarm_capture(&options)?;
-    tracing::debug!(
-        mesh_requirements = ?runtime_startup_requirements(&startup_mesh_creation_state),
-        "loaded creation-time mesh requirements into runtime startup state"
-    );
+    let (resolved_plugins, swarm_capture) = prepare_run_auto_startup_state(
+        &options,
+        &config,
+        &startup_specs,
+        &startup_mesh_creation_state,
+        runtime.as_ref(),
+    )
+    .await?;
     let api_port = options.port;
-    configure_run_auto_process_state(&options, runtime.as_ref(), &config);
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
     // Embedded native logs are process-global and are redirected to the runtime log
     // file before model load. We also forward the filtered, aggregated model-loading
@@ -1610,6 +1682,7 @@ async fn run_auto_inner(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     } = build_run_auto_node_setup(
