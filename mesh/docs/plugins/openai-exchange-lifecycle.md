@@ -294,8 +294,12 @@ that answers HTTP 200 with an OpenAI error envelope (a top-level non-null
 `error` member), which is classed `upstream_error` while the client still
 receives the body unchanged. The host inspects a body it holds whole and each
 SSE data frame of a chat completion stream, so a 200 stream that carries an
-error frame is classed `upstream_error` too; a JSON body relayed without
-buffering (chunked, or over 1 MiB) is not inspected.
+error frame is classed `upstream_error` too. A JSON body relayed without
+buffering (chunked, or no `Content-Length`) is inspected as it passes: the host
+keeps a copy of at most 1 MiB of it and applies the same top-level non-null
+`error` check once the body ends, without delaying the relay. A body over
+1 MiB is not inspected, and a stream that carries an error object other than
+as an SSE data frame of a chat completion is not either.
 
 On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
 endpoint served, `requested_by_node_id` names the asking mesh node (lowercase

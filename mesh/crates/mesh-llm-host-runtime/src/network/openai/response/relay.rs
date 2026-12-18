@@ -404,8 +404,12 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
         status_code: probe.status_code,
         usage: copy_outcome.usage,
         cache_cost: None,
-        // Body was too large to bound/buffer for metrics; not digested.
-        output_digests: Default::default(),
+        // Body was not buffered, so it is not digested; only whether it was
+        // an error envelope under 2xx is known (bounded inspection).
+        output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests {
+            error_body: copy_outcome.error_body,
+            ..Default::default()
+        },
     })
 }
 
@@ -709,6 +713,107 @@ mod tests {
         };
         assert_eq!(status_code, 200);
         assert!(output_digests.error_body);
+    }
+
+    /// Relays one chunked (unbuffered, no `Content-Length`) 2xx response whose
+    /// entity is `body`, sent as two chunks, and returns the delivery result.
+    async fn relay_chunked_json_success(body: &[u8], content_type: &str) -> RouteAttemptResult {
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nTransfer-Encoding: chunked\r\n\r\n"
+        );
+        let content_type_owned = content_type.to_owned();
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked: true,
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length: None,
+                    content_type: Some(content_type_owned),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        let split = body.len() / 2;
+        for part in [&body[..split], &body[split..]] {
+            upstream_writer
+                .write_all(format!("{:x}\r\n", part.len()).as_bytes())
+                .await
+                .unwrap();
+            upstream_writer.write_all(part).await.unwrap();
+            upstream_writer.write_all(b"\r\n").await.unwrap();
+        }
+        upstream_writer.write_all(b"0\r\n\r\n").await.unwrap();
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        task.await.unwrap()
+    }
+
+    fn delivered_error_body(result: RouteAttemptResult) -> bool {
+        let RouteAttemptResult::Delivered {
+            status_code,
+            output_digests,
+            ..
+        } = result
+        else {
+            panic!("expected a delivered result");
+        };
+        assert_eq!(status_code, 200);
+        output_digests.error_body
+    }
+
+    #[tokio::test]
+    async fn unbuffered_chunked_2xx_error_envelope_is_marked() {
+        for body in [
+            &br#"{"error":"failed"}"#[..],
+            &br#"{"error":{"message":"model crashed","type":"server_error"}}"#[..],
+        ] {
+            let result = relay_chunked_json_success(body, "application/json").await;
+            assert!(
+                delivered_error_body(result),
+                "body {:?} must be marked",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn unbuffered_chunked_2xx_without_an_error_envelope_is_not_marked() {
+        for body in [
+            &br#"{"error":null,"id":"chatcmpl-ok"}"#[..],
+            &br#"{"id":"chatcmpl-ok","choices":[{"message":{"content":"the error is fixed"}}]}"#[..],
+            &b"not json at all"[..],
+        ] {
+            let result = relay_chunked_json_success(body, "application/json").await;
+            assert!(
+                !delivered_error_body(result),
+                "body {:?} must not be marked",
+                String::from_utf8_lossy(body)
+            );
+        }
     }
 
     #[tokio::test]
