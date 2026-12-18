@@ -89,7 +89,7 @@ On a running local node, look for `pay.ln.v1` in each model provider's
 `requires[].channel` gossip. The same model can have free and paid providers.
 
 ```sh
-curl -fsS 'http://127.0.0.1:3131/mesh/v1/models?limit=500' |
+curl -fsS 'http://127.0.0.1:9337/mesh/v1/models?limit=500' |
   jq '.data[] | .id as $model | .providers[]
       | select(any(.requires[]?; .channel == "pay.ln.v1"))
       | {model:$model, node:.provider_id, available}'
