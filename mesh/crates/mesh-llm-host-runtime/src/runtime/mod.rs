@@ -143,8 +143,8 @@ pub(crate) use self::operational_logging::{
 };
 use self::pi_models::update_pi_models_json;
 use self::publication::*;
-pub use self::run_auto::load_resolved_plugins;
 use self::run_auto::*;
+pub use self::run_auto::{load_resolved_plugins, load_resolved_plugins_for_names};
 pub(crate) use self::run_auto::{run, run_cli};
 use self::runtime_registry::*;
 use self::serving_surface::*;
