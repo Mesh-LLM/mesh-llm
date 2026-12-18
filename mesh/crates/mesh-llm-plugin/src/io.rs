@@ -291,8 +291,8 @@ fn side_stream_path(
 }
 
 /// A per-user directory like tmux's `/tmp/tmux-<uid>`, created on first use.
-/// Anything another user could have planted (another owner, group or other
-/// access, a symlink or a file) is refused, and so is one we can't bind in.
+/// Anything another user could have planted (another owner, any mode but
+/// 0700, a symlink or a file) is refused, and so is one we can't bind in.
 #[cfg(unix)]
 fn ensure_private_dir(dir: &Path, uid: u32) -> bool {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -303,7 +303,7 @@ fn ensure_private_dir(dir: &Path, uid: u32) -> bool {
         Err(_) => return false,
     }
     std::fs::symlink_metadata(dir).is_ok_and(|metadata| {
-        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o777 == 0o700
+        metadata.is_dir() && metadata.uid() == uid && metadata.mode() & 0o7777 == 0o700
     })
 }
 
@@ -454,10 +454,10 @@ mod side_stream_path_tests {
     impl TestDir {
         /// A new, empty directory of exactly `len` bytes; removed on drop.
         fn new(len: usize) -> Self {
-            // Sandboxed builds can have a long $TMPDIR; /tmp is short. Up to 32
-            // bytes, `<base>/private/<hashed name>` still fits macOS's sun_path.
+            // Sandboxed builds can have a long $TMPDIR; /tmp is short. Up to 40
+            // bytes, `<base>/p/<hashed name>` still fits macOS's sun_path.
             let root = std::env::temp_dir();
-            let root = if root.as_os_str().len() <= 32 {
+            let root = if root.as_os_str().len() <= 40 {
                 root
             } else {
                 PathBuf::from("/tmp")
@@ -549,7 +549,7 @@ mod side_stream_path_tests {
         use std::os::unix::fs::PermissionsExt;
 
         let root = TestDir::new(0);
-        let fallback = root.path.join("private");
+        let fallback = root.path.join("p");
         let listener =
             bind_side_stream_in(&too_long_dir(), &fallback, uid(), "demo", UUID).unwrap();
         let endpoint = PathBuf::from(listener.endpoint());
@@ -667,6 +667,17 @@ mod side_stream_path_tests {
         let private = root.path.join("p");
         std::fs::create_dir(&private).unwrap();
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o500)).unwrap();
+        assert!(!ensure_private_dir(&private, uid()));
+    }
+
+    #[test]
+    fn a_private_dir_with_special_bits_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let root = TestDir::new(0);
+        let private = root.path.join("p");
+        std::fs::create_dir(&private).unwrap();
+        std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o1700)).unwrap();
         assert!(!ensure_private_dir(&private, uid()));
     }
 
