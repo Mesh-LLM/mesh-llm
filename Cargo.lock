@@ -4412,6 +4412,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "hex",
+ "libc",
  "mesh-llm-identity",
  "mesh-llm-plugin-config",
  "prost",
