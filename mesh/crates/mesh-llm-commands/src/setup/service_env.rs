@@ -6,13 +6,16 @@
 //! variables to `mesh-llm serve`.
 //!
 //! It reads the plain `KEY=value` lines the template asks for: blank lines and
-//! `#` comments are skipped, matching single or double quotes around a value
-//! are removed, and the rest is taken literally, backslashes included, so a
-//! Windows path needs no escaping. Nothing is expanded, and a value with `%`
-//! is refused rather than passed on unexpanded. A line it cannot read stops
-//! the service with the line number, never skipped: a node started without a
-//! variable the operator wrote (the private mesh to join, say) would quietly
-//! run as something else. Errors never quote the line, which may hold a token.
+//! `#` comments are skipped, and the rest is taken literally, backslashes
+//! included, so a Windows path needs no escaping. A value that starts with a
+//! quote is what sits inside the matching close, quotes of the other kind
+//! included; a value without a leading quote is taken as written, quotes
+//! inside it included. Nothing is expanded: a `%NAME%` run is refused rather
+//! than passed on unexpanded, a stray `%` passes through. A line it cannot
+//! read stops the service with the line number, never skipped: a node
+//! started without a variable the operator wrote (the private mesh to join,
+//! say) would quietly run as something else. Errors never quote the line,
+//! which may hold a token.
 //!
 //! `MESH_LLM_SERVE_ARGS` is the service host's own: flags for `serve`, which
 //! has no environment variable for `--auto`, `--model` or `--publish`. On
@@ -89,8 +92,8 @@ pub(crate) fn parse_service_env(contents: &str) -> Result<ServiceEnv> {
             bail!("line {number} is not a KEY=value assignment");
         }
         let value = value.trim();
-        if value.contains('%') {
-            bail!("line {number}: `%` is not expanded by the service; write the value in full");
+        if looks_like_expansion(value) {
+            bail!("line {number}: `%VAR%` is not expanded by the service; write the value in full");
         }
         if key == SERVE_ARGS_VAR {
             // Quotes around the whole value go, as for any other variable,
@@ -101,8 +104,11 @@ pub(crate) fn parse_service_env(contents: &str) -> Result<ServiceEnv> {
             })?;
             serve_args = Some(args);
         } else {
-            let value = unquote(value)
-                .ok_or_else(|| anyhow!("line {number}: quotes inside a value are not read"))?;
+            let value = unquote(value).ok_or_else(|| {
+                anyhow!(
+                    "line {number}: a value that starts with a quote needs its close at the end"
+                )
+            })?;
             env.vars.push((key.to_string(), value.to_string()));
         }
     }
@@ -139,6 +145,33 @@ fn split_serve_args(text: &str) -> Option<Vec<OsString>> {
     Some(args)
 }
 
+/// A `%NAME%` run, what the Windows shell expands in a command line. The
+/// service expands nothing, so such a value is refused rather than passed
+/// on unexpanded; a `%` that does not name a variable that way is literal.
+fn looks_like_expansion(value: &str) -> bool {
+    for (start, c) in value.char_indices() {
+        if c != '%' {
+            continue;
+        }
+        let body = &value[start + 1..];
+        let mut end = 0;
+        for (offset, c) in body.char_indices() {
+            if c == '%' {
+                end = offset;
+                break;
+            }
+            if !c.is_ascii_alphanumeric() && c != '_' {
+                end = offset;
+                break;
+            }
+        }
+        if end > 0 && body[end..].starts_with('%') {
+            return true;
+        }
+    }
+    false
+}
+
 fn is_variable_name(key: &str) -> bool {
     let mut chars = key.chars();
     chars
@@ -147,18 +180,20 @@ fn is_variable_name(key: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// The value without matching outer quotes; `None` when a quote is left
-/// inside it, which a shell or systemd would read in ways this does not.
+/// The value as written unless it starts with a quote: then it is what sits
+/// inside the matching close, quotes of the other kind included, and `None`
+/// when that quote never closes or text follows it. A value without a
+/// leading quote is literal, any quote inside it included.
 fn unquote(value: &str) -> Option<&str> {
-    let inner = ['"', '\'']
-        .into_iter()
-        .find_map(|quote| {
-            value
-                .strip_prefix(quote)
-                .and_then(|rest| rest.strip_suffix(quote))
-        })
-        .unwrap_or(value);
-    (!inner.contains(['"', '\''])).then_some(inner)
+    let quote = match value.chars().next() {
+        Some(quote @ ('"' | '\'')) => quote,
+        _ => return Some(value),
+    };
+    let rest = &value[quote.len_utf8()..];
+    match rest.find(quote) {
+        Some(index) if index + 1 == rest.len() => Some(&rest[..index]),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -209,6 +244,68 @@ mod tests {
         .expect("parses");
         assert_eq!(env.serve_args, ["--auto", "--model", "Qwen3-8B-Q4_K_M"]);
         assert!(env.vars.is_empty());
+    }
+
+    #[test]
+    fn a_literal_value_with_percent_and_an_apostrophe_is_read_as_written() {
+        let env = parse_service_env(
+            "MESH_LLM_JOIN_FILE=C:\\tokens\\100%\\invite.token\nMESH_LLM_JOIN=C:\\Users\\O'Brien\\.mesh-llm\\invite.token\nMESH_LLM_SERVE_ARGS=--auto\n",
+        )
+        .expect("parses");
+        assert_eq!(
+            vars(&env),
+            [
+                ("MESH_LLM_JOIN_FILE", "C:\\tokens\\100%\\invite.token"),
+                (
+                    "MESH_LLM_JOIN",
+                    "C:\\Users\\O'Brien\\.mesh-llm\\invite.token"
+                ),
+            ]
+        );
+        assert_eq!(env.serve_args, ["--auto"]);
+    }
+
+    #[test]
+    fn a_quoted_value_keeps_the_other_kind_of_quote_inside_it() {
+        for (value, read) in [
+            (
+                "\"C:\\Users\\O'Brien\\.mesh-llm\\invite.token\"",
+                "C:\\Users\\O'Brien\\.mesh-llm\\invite.token",
+            ),
+            ("'a \"b\"'", "a \"b\""),
+            ("\"\"", ""),
+            ("plain'quote", "plain'quote"),
+        ] {
+            let env = parse_service_env(&format!("KEY={value}\n"))
+                .unwrap_or_else(|error| panic!("{value}: {error:#}"));
+            assert_eq!(vars(&env), [("KEY", read)], "{value}");
+        }
+    }
+
+    #[test]
+    fn a_value_that_looks_like_an_expansion_is_refused() {
+        for value in ["%USERPROFILE%\\invite.token", "a%USERPROFILE%b"] {
+            let error = format!(
+                "{:#}",
+                parse_service_env(&format!("KEY={value}\n")).unwrap_err()
+            );
+            assert!(error.contains("not expanded"), "{value}: {error}");
+        }
+    }
+
+    #[test]
+    fn a_leading_quote_left_open_or_followed_by_text_is_an_error() {
+        for (contents, line) in [
+            ("MESH_LLM_JOIN='secret-token\n", 1),
+            ("MESH_LLM_JOIN=\"secret-token\" extra\n", 1),
+        ] {
+            let error = format!("{:#}", parse_service_env(contents).unwrap_err());
+            assert!(
+                error.contains(&format!("line {line}")) && error.contains("close"),
+                "{contents}: {error}"
+            );
+            assert!(!error.contains("secret"), "{contents}: {error}");
+        }
     }
 
     #[test]
@@ -278,7 +375,6 @@ mod tests {
             ("1KEY=secret-token\n", 1),
             ("=secret-token\n", 1),
             ("MESH_LLM_JOIN='secret-token\n", 1),
-            ("MESH_LLM_JOIN=secret'\"token\n", 1),
             ("MESH_LLM_JOIN_FILE=%USERPROFILE%\\secret-token\n", 1),
         ] {
             let error = format!("{:#}", parse_service_env(contents).unwrap_err());

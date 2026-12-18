@@ -427,8 +427,11 @@ systemctl --user restart mesh-llm.service
 On Windows, `setup --service` registers a per-user scheduled task named
 `mesh-llm` that runs `serve` through `mesh-llm service-host`, which reads
 `%APPDATA%\mesh-llm\service.env` when the task starts. Its `KEY=value` lines
-are taken literally (no `%VAR%`, no escapes) and go into the environment of
-`serve`. A line such as `MESH_LLM_SERVE_ARGS=--auto` adds flags to `serve`
+are taken literally (no `%VAR%` expansion, no escapes: a `%` that is not a
+`%NAME%` pair passes through) and go into the environment of `serve`. A value
+that starts with a quote keeps what sits inside its matching close, quotes of
+the other kind included; a value without a leading quote is taken as written.
+A line such as `MESH_LLM_SERVE_ARGS=--auto` adds flags to `serve`
 (Windows only: on Linux and macOS, flags go in the generated unit or runner).
 Those flags are split at spaces, so put an argument that has spaces in double
 or single quotes, backslashes as they are:

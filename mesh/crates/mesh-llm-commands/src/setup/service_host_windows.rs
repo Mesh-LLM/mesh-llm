@@ -32,10 +32,24 @@ pub(super) fn run() -> Result<()> {
     let binary = std::env::current_exe().context("could not determine the mesh-llm binary")?;
     let home = dirs::home_dir().context("could not determine the home directory")?;
     let local_data = dirs::data_local_dir().context("could not determine %LOCALAPPDATA%")?;
-    // Where `setup` puts `service.env`: its `config_root` is this directory.
-    let config_root = dirs::config_dir().context("could not determine %APPDATA%")?;
     let log_dir = windows_service_log_dir(&local_data);
     let mut log = ServiceLog::open(&log_dir, LOG_ROTATE_BYTES)?;
+
+    // Where `setup` puts `service.env`: its `config_root` is this directory
+    // when %APPDATA% resolves, the home `.config` directory when it does not,
+    // so the host resolves the file the same way `ServiceInstallContext`
+    // does. A lookup that fails is logged: from here on the log is the only
+    // place a failure can be reported.
+    let config_root = match dirs::config_dir() {
+        Some(config_root) => config_root,
+        None => {
+            note(
+                &mut log,
+                "warning: could not determine %APPDATA%; reading service.env from the home .config directory, as setup wrote it",
+            );
+            home.join(".config")
+        }
+    };
 
     // From here on the log is the only place a failure can be reported.
     if let Err(error) = record_this_host(&log_dir) {
