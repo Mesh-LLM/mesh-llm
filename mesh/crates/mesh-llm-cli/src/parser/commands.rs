@@ -753,7 +753,7 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// mesh-llm host or URL for Pi (default: 127.0.0.1:9337)
+        /// mesh-llm host or URL for Pi
         #[arg(long, default_value = "127.0.0.1:9337")]
         host: String,
         /// Write the mesh provider config to Pi's models.json instead of launching.
@@ -768,7 +768,7 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// mesh-llm host or URL for OpenCode (default: 127.0.0.1:9337)
+        /// mesh-llm host or URL for OpenCode
         #[arg(long, default_value = "127.0.0.1:9337")]
         host: String,
         /// Write the mesh provider config to opencode's config file instead of launching.
