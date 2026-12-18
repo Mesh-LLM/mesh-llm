@@ -441,7 +441,6 @@ mod side_stream_path_tests {
             .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 
-    /// A new, empty directory of exactly `len` bytes; removed on drop.
     fn uid() -> u32 {
         // SAFETY: geteuid has no arguments and no preconditions.
         unsafe { libc::geteuid() }
@@ -453,10 +452,12 @@ mod side_stream_path_tests {
     }
 
     impl TestDir {
+        /// A new, empty directory of exactly `len` bytes; removed on drop.
         fn new(len: usize) -> Self {
-            // Sandboxed builds can have a long $TMPDIR; /tmp is short.
+            // Sandboxed builds can have a long $TMPDIR; /tmp is short. Up to 32
+            // bytes, `<base>/private/<hashed name>` still fits macOS's sun_path.
             let root = std::env::temp_dir();
-            let root = if root.as_os_str().len() <= 40 {
+            let root = if root.as_os_str().len() <= 32 {
                 root
             } else {
                 PathBuf::from("/tmp")
