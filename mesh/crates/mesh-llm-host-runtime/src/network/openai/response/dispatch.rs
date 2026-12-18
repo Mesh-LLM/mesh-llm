@@ -36,10 +36,11 @@ pub(super) struct UnboundedBodyCopyOutcome {
     pub(super) saw_error: bool,
     pub(super) saw_done: bool,
     pub(super) chunked_framing_complete: bool,
-    /// The body was a non-SSE JSON body that fit the inspection bound and
-    /// carried a top-level non-null `error` member (an OpenAI error envelope
-    /// delivered under a 2xx status).
-    pub(super) error_body: bool,
+    /// The collected non-SSE body, for the caller to evaluate with
+    /// [`JsonErrorEnvelopeProbe::finish`] once the client has been shut down:
+    /// a close-delimited response is only complete for the client at EOF, so
+    /// the parse must not run before it.
+    pub(super) json_probe: Option<JsonErrorEnvelopeProbe>,
 }
 
 /// Largest unbuffered non-SSE body inspected for an error envelope. A larger
@@ -50,8 +51,8 @@ const MAX_ERROR_ENVELOPE_INSPECT_BYTES: usize = 1024 * 1024;
 /// [`MAX_ERROR_ENVELOPE_INSPECT_BYTES`], so the relay can tell afterwards
 /// whether it was an error envelope. It only copies bytes the relay has
 /// already written; it never delays or alters the stream.
-#[derive(Default)]
-struct JsonErrorEnvelopeProbe {
+#[derive(Debug, Default)]
+pub(super) struct JsonErrorEnvelopeProbe {
     body: Vec<u8>,
     overflowed: bool,
 }
@@ -71,7 +72,7 @@ impl JsonErrorEnvelopeProbe {
 
     /// Same predicate as the buffered relays, so both paths classify a body
     /// the same way.
-    fn finish(self) -> bool {
+    pub(super) fn finish(self) -> bool {
         !self.overflowed
             && crate::plugin::openai_exchange::ExchangeOutputDigests::default()
                 .with_client_visible_error(&self.body)
@@ -161,7 +162,7 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
         saw_error: sse_outcome.saw_error,
         saw_done: sse_outcome.saw_done,
         chunked_framing_complete,
-        error_body: json_probe.is_some_and(JsonErrorEnvelopeProbe::finish),
+        json_probe,
     })
 }
 

@@ -297,9 +297,11 @@ SSE data frame of a chat completion stream, so a 200 stream that carries an
 error frame is classed `upstream_error` too. A JSON body relayed without
 buffering (chunked, or no `Content-Length`) is inspected as it passes: the host
 keeps a copy of at most 1 MiB of it and applies the same top-level non-null
-`error` check once the body ends, without delaying the relay. A body over
-1 MiB is not inspected, and a stream that carries an error object other than
-as an SSE data frame of a chat completion is not either.
+`error` check after the relay has finished, so it never delays the client. On
+this passthrough path a body over 1 MiB is not inspected (a response the host
+reshapes, such as a Responses or Anthropic translation, is inspected up to its
+larger reshape limit); an SSE stream is checked for `error` data frames and
+`event: error` events only, not for an error object elsewhere in it.
 
 On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
 endpoint served, `requested_by_node_id` names the asking mesh node (lowercase

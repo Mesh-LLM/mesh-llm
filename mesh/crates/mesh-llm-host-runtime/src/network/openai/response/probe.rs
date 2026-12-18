@@ -564,6 +564,18 @@ pub(in crate::network::openai::response) async fn probe_http_response_with_timeo
                 // the same deadline; the recorded status, failure class and
                 // relayed head are the final response's.
                 buffered.drain(..parsed.header_end);
+                // A reader that always has another 1xx head ready would
+                // outlive the deadline: a zero-length timeout still polls the
+                // read first, so the deadline is checked here.
+                if started.elapsed() >= timeout {
+                    return Err(anyhow::Error::new(std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        format!(
+                            "upstream sent no final response within {:.3}s",
+                            timeout.as_secs_f64()
+                        ),
+                    )));
+                }
                 continue;
             }
             break parsed;
@@ -899,6 +911,36 @@ mod tests {
         .expect("a lone 1xx head must honor the probe deadline");
 
         assert!(result.is_err(), "no final head was ever sent");
+    }
+
+    /// A reader that always has another informational head ready.
+    struct EndlessEarlyHints;
+
+    impl AsyncRead for EndlessEarlyHints {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            buf.put_slice(b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n");
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn probe_enforces_its_deadline_against_endless_informational_heads() {
+        let mut reader = EndlessEarlyHints;
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            probe_http_response_with_timeout(&mut reader, Duration::from_millis(50)),
+        )
+        .await
+        .expect("an endless 1xx stream must hit the probe deadline");
+
+        let Err(error) = result else {
+            panic!("no final head was ever sent");
+        };
+        assert!(is_timeout_error(&error), "unexpected error: {error:#}");
     }
 
     #[tokio::test]
