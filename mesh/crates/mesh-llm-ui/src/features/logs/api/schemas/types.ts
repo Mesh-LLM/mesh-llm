@@ -67,7 +67,7 @@ export type LogAuditEntry = {
   readonly severity?: LogAuditSeverity
   readonly sequence: number
   readonly contextVersion?: 1
-  readonly subjectKind?: 'runtime' | 'model' | 'runtime_instance' | 'cli_command' | 'mesh_peer'
+  readonly subjectKind?: 'runtime' | 'model' | 'runtime_instance' | 'cli_command' | 'plugin' | 'mesh_peer'
   readonly subjectId?: string
   readonly remoteAddr?: string
   readonly pathType?: LogPeerPathType

@@ -20,6 +20,41 @@ pub(crate) enum MeshOperationalEvent {
     GossipPeerRemoved(MeshPeerRemovalReason),
     AutoJoinSucceeded,
     AutoJoinFailed,
+    RuntimeControlOperation(RuntimeControlOperation),
+}
+
+/// One privileged host operation a plugin requested through
+/// `runtime_control.v1`, recorded so administration is attributable to the
+/// plugin connection that made it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RuntimeControlOperation {
+    Accepted,
+    Refused(RuntimeControlRefusalReason),
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RuntimeControlRefusalReason {
+    BadRequest,
+    RevisionConflict,
+    InvalidConfiguration,
+    ServerError,
+    Unavailable,
+    CapabilityNotDeclared,
+    InvalidRequest,
+}
+
+impl RuntimeControlRefusalReason {
+    pub(super) const fn reason_code(self) -> &'static str {
+        match self {
+            Self::BadRequest => "bad_request",
+            Self::RevisionConflict => "revision_conflict",
+            Self::InvalidConfiguration => "invalid_configuration",
+            Self::ServerError => "server_error",
+            Self::Unavailable => "unavailable",
+            Self::CapabilityNotDeclared => "capability_not_declared",
+            Self::InvalidRequest => "invalid_request",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -151,11 +186,17 @@ impl MeshOperationalEvent {
             Self::QuicInboundAccepted(_)
             | Self::GossipDirectPeerPromoted
             | Self::GossipPeerRemoved(_)
-            | Self::AutoJoinSucceeded => OPERATIONAL_AUDIT_INFO,
+            | Self::AutoJoinSucceeded
+            | Self::RuntimeControlOperation(RuntimeControlOperation::Accepted) => {
+                OPERATIONAL_AUDIT_INFO
+            }
             Self::QuicHandlerFailed(_)
             | Self::GossipPolicyRejected(_)
             | Self::GossipIncompatibleVersionRejected
-            | Self::AutoJoinFailed => OPERATIONAL_AUDIT_WARNING,
+            | Self::AutoJoinFailed
+            | Self::RuntimeControlOperation(RuntimeControlOperation::Refused(_)) => {
+                OPERATIONAL_AUDIT_WARNING
+            }
         }
     }
 
@@ -169,6 +210,7 @@ impl MeshOperationalEvent {
             Self::GossipPeerRemoved(_) => "gossip_peer_removed",
             Self::AutoJoinSucceeded => "mesh_auto_join_succeeded",
             Self::AutoJoinFailed => "mesh_auto_join_failed",
+            Self::RuntimeControlOperation(_) => "runtime_control_operation",
         }
     }
 
@@ -180,6 +222,8 @@ impl MeshOperationalEvent {
             Self::AutoJoinSucceeded => "succeeded",
             Self::QuicHandlerFailed(_) | Self::AutoJoinFailed => "failed",
             Self::GossipPolicyRejected(_) | Self::GossipIncompatibleVersionRejected => "rejected",
+            Self::RuntimeControlOperation(RuntimeControlOperation::Accepted) => "accepted",
+            Self::RuntimeControlOperation(RuntimeControlOperation::Refused(_)) => "refused",
         }
     }
 
@@ -190,9 +234,13 @@ impl MeshOperationalEvent {
             Self::GossipIncompatibleVersionRejected => Some("protocol_version_unsupported"),
             Self::GossipPeerRemoved(reason) => Some(reason.reason_code()),
             Self::AutoJoinFailed => Some("candidate_failed"),
+            Self::RuntimeControlOperation(RuntimeControlOperation::Refused(reason)) => {
+                Some(reason.reason_code())
+            }
             Self::QuicInboundAccepted(_)
             | Self::GossipDirectPeerPromoted
-            | Self::AutoJoinSucceeded => None,
+            | Self::AutoJoinSucceeded
+            | Self::RuntimeControlOperation(RuntimeControlOperation::Accepted) => None,
         }
     }
 

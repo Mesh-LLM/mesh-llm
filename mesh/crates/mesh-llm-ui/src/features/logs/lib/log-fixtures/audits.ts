@@ -37,13 +37,13 @@ const VISIBLE_AUDIT_DEFINITIONS: readonly AuditDefinition[] = [
   },
   {
     source: 'mesh',
-    code: 'mesh_control_alpn_rejected',
+    code: 'runtime_control_operation',
     severity: 'warning',
-    subjectKind: 'mesh_peer',
-    subjectId: RELAY_PEER_ID,
-    pathType: 'relay',
-    outcome: 'rejected',
-    reasonCode: 'alpn_unsupported'
+    subjectKind: 'plugin',
+    subjectId: 'operator',
+    outcome: 'refused',
+    reasonCode: 'revision_conflict',
+    durationMs: 4
   },
   {
     source: 'mesh',
@@ -107,26 +107,12 @@ const ADDITIONAL_AUDIT_DEFINITIONS: readonly AuditDefinition[] = [
   },
   {
     source: 'mesh',
-    code: 'mesh_control_handler_failed',
-    severity: 'warning',
-    subjectKind: 'mesh_peer',
-    subjectId: DIRECT_PEER_ID,
-    remoteAddr: '203.0.113.24:48712',
-    pathType: 'direct',
-    outcome: 'failed',
-    reasonCode: 'internal',
-    durationMs: 94
-  },
-  {
-    source: 'mesh',
-    code: 'mesh_control_connection_accepted',
+    code: 'runtime_control_operation',
     severity: 'info',
-    subjectKind: 'mesh_peer',
-    subjectId: DIRECT_PEER_ID,
-    remoteAddr: '203.0.113.24:48712',
-    pathType: 'direct',
+    subjectKind: 'plugin',
+    subjectId: 'operator',
     outcome: 'accepted',
-    numericSummaries: { protocol_gen: 1 }
+    durationMs: 12
   },
   {
     source: 'mesh',

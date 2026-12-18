@@ -21,7 +21,8 @@ mod vocabulary;
 use vocabulary::MeshHandlerFailureClass;
 pub(crate) use vocabulary::{
     MeshHandlerFailureBoundary, MeshOperationalEvent, MeshPeerRemovalReason,
-    MeshPolicyRejectionReason, MeshQuicInboundOutcome,
+    MeshPolicyRejectionReason, MeshQuicInboundOutcome, RuntimeControlOperation,
+    RuntimeControlRefusalReason,
 };
 use vocabulary::{OPERATIONAL_AUDIT_INFO, OPERATIONAL_AUDIT_WARNING};
 
@@ -93,6 +94,28 @@ pub(crate) fn record_mesh_operational_event_with_context(
         return;
     };
     let _ = state.write_operational_audit(record);
+}
+
+/// Record one privileged plugin operation (`runtime_control.v1`) as an
+/// operational audit entry attributed to the plugin connection that made it.
+/// Logging is optional and this never affects the operation's answer.
+pub(crate) fn record_runtime_control_operation(
+    plugin_id: &str,
+    operation: &'static str,
+    outcome: RuntimeControlOperation,
+    duration_ms: u64,
+) {
+    let context = OperationalAuditContext::new()
+        .subject(
+            crate::logging::OperationalAuditSubjectKind::Plugin,
+            plugin_id,
+        )
+        .operation_id(operation)
+        .duration_ms(duration_ms);
+    record_mesh_operational_event_with_context(
+        MeshOperationalEvent::RuntimeControlOperation(outcome),
+        context,
+    );
 }
 
 #[cfg(test)]

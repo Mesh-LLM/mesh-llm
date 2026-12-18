@@ -14,6 +14,9 @@
 //! refused, and the connection always acts under the host's name for it.
 
 use crate::mesh::Node;
+use crate::mesh::{
+    RuntimeControlOperation, RuntimeControlRefusalReason, record_runtime_control_operation,
+};
 use crate::plugin::proto;
 use crate::runtime::config_diagnostics_payload::local_control_apply_diagnostic_payload_from_local;
 use crate::runtime::config_state::{ApplyResult, ConfigApplyMode};
@@ -29,21 +32,76 @@ pub(crate) async fn handle_request(
     plugin_id: &str,
     request: proto::RuntimeControlRequest,
 ) -> Result<proto::RuntimeControlResponse, proto::ErrorResponse> {
-    ensure_declares_runtime_control(node, plugin_id).await?;
-    use proto::runtime_control_request::Operation;
-    let response = match request.operation {
-        Some(Operation::ReadConfig(_)) => read_config(node).await,
-        Some(Operation::ApplyConfig(request)) => apply_config(node, request).await,
-        Some(Operation::ScanInventory(_)) => scan_inventory(node).await,
-        Some(Operation::ModelIntent(request)) => submit_model_intent(node, request).await,
-        Some(Operation::KvCache(request)) => kv_cache_operation(request).await,
-        None => {
-            return Err(invalid_request(
-                "runtime control request names no operation",
-            ));
-        }
+    let started = std::time::Instant::now();
+    let operation = operation_name(&request);
+    let (answer, outcome) = match ensure_declares_runtime_control(node, plugin_id).await {
+        Err(error) => (
+            Err(error),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::CapabilityNotDeclared),
+        ),
+        Ok(()) => match request.operation {
+            None => (
+                Err(invalid_request(
+                    "runtime control request names no operation",
+                )),
+                RuntimeControlOperation::Refused(RuntimeControlRefusalReason::InvalidRequest),
+            ),
+            Some(operation) => {
+                let response = run_operation(node, operation).await;
+                let outcome = classify_status(response.status);
+                (Ok(response), outcome)
+            }
+        },
     };
-    Ok(response)
+    record_runtime_control_operation(
+        plugin_id,
+        operation,
+        outcome,
+        u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+    );
+    answer
+}
+
+/// The audit's operation name: the proto operation, spelled the way
+/// `mesh/docs/plugins/host-control.md` names it.
+fn operation_name(request: &proto::RuntimeControlRequest) -> &'static str {
+    use proto::runtime_control_request::Operation;
+    match request.operation {
+        Some(Operation::ReadConfig(_)) => "read_config",
+        Some(Operation::ApplyConfig(_)) => "apply_config",
+        Some(Operation::ScanInventory(_)) => "scan_inventory",
+        Some(Operation::ModelIntent(_)) => "model_intent",
+        Some(Operation::KvCache(_)) => "kv_cache",
+        None => "unspecified",
+    }
+}
+
+async fn run_operation(
+    node: &Node,
+    operation: proto::runtime_control_request::Operation,
+) -> proto::RuntimeControlResponse {
+    use proto::runtime_control_request::Operation;
+    match operation {
+        Operation::ReadConfig(_) => read_config(node).await,
+        Operation::ApplyConfig(request) => apply_config(node, request).await,
+        Operation::ScanInventory(_) => scan_inventory(node).await,
+        Operation::ModelIntent(request) => submit_model_intent(node, request).await,
+        Operation::KvCache(request) => kv_cache_operation(request).await,
+    }
+}
+
+/// The HTTP-equivalent status an operation answered with maps onto the audit's
+/// refusal vocabulary, so a persisted record says why an operation failed
+/// without carrying error text.
+fn classify_status(status: u32) -> RuntimeControlOperation {
+    match status {
+        200 => RuntimeControlOperation::Accepted,
+        409 => RuntimeControlOperation::Refused(RuntimeControlRefusalReason::RevisionConflict),
+        422 => RuntimeControlOperation::Refused(RuntimeControlRefusalReason::InvalidConfiguration),
+        500 => RuntimeControlOperation::Refused(RuntimeControlRefusalReason::ServerError),
+        503 => RuntimeControlOperation::Refused(RuntimeControlRefusalReason::Unavailable),
+        _ => RuntimeControlOperation::Refused(RuntimeControlRefusalReason::BadRequest),
+    }
 }
 
 async fn ensure_declares_runtime_control(
@@ -647,6 +705,7 @@ fn invalid_request(message: impl Into<String>) -> proto::ErrorResponse {
 mod tests {
     use super::*;
     use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult};
+    use serial_test::serial;
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
@@ -708,6 +767,98 @@ mod tests {
             error.message.contains(expected),
             "`{}` does not mention `{expected}`",
             error.message
+        );
+    }
+
+    /// The next recorded `runtime_control_operation` audit, skipping other
+    /// codes that concurrent tests in this binary may record.
+    async fn next_runtime_control_audit(
+        audits: &mut tokio::sync::mpsc::UnboundedReceiver<crate::logging::OperationalAuditRecord>,
+    ) -> crate::logging::OperationalAuditRecord {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        loop {
+            let record = tokio::time::timeout_at(deadline.into(), audits.recv())
+                .await
+                .expect("the operation recorded a runtime control audit in time")
+                .expect("the capture channel stays open");
+            if record.code() == "runtime_control_operation" {
+                return record;
+            }
+        }
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn every_handled_operation_records_a_runtime_control_audit() -> anyhow::Result<()> {
+        let (mut audits, _capture) = crate::mesh::capture_mesh_operational_audits();
+        let node = node_with(Some(declaring_plugin_manager().await)).await?;
+        let response = handle_request(&node, "operator", read_config_request())
+            .await
+            .expect("a declaring plugin is allowed through the gate");
+        assert_eq!(response.status, 200);
+
+        let record = next_runtime_control_audit(&mut audits).await;
+        assert_eq!(record.source(), "mesh");
+        assert_eq!(record.code(), "runtime_control_operation");
+        let fields = record
+            .context()
+            .expect("the audit carries context")
+            .fields();
+        assert_eq!(fields["subject_kind"], "plugin");
+        assert_eq!(fields["subject_id"], "operator");
+        assert_eq!(fields["operation_id"], "read_config");
+        assert_eq!(fields["outcome"], "accepted");
+        assert!(fields.get("duration_ms").is_some(), "{fields:?}");
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_refused_operation_records_its_reason() -> anyhow::Result<()> {
+        let (mut audits, _capture) = crate::mesh::capture_mesh_operational_audits();
+        // No plugin manager at all: nothing can have declared the capability.
+        let node = node_with(None).await?;
+        let error = handle_request(&node, "operator", read_config_request())
+            .await
+            .expect_err("runtime control must be refused");
+        assert_invalid_params(error, "runtime_control.v1");
+
+        let record = next_runtime_control_audit(&mut audits).await;
+        assert_eq!(record.code(), "runtime_control_operation");
+        let fields = record
+            .context()
+            .expect("the audit carries context")
+            .fields();
+        assert_eq!(fields["subject_kind"], "plugin");
+        assert_eq!(fields["subject_id"], "operator");
+        assert_eq!(fields["operation_id"], "read_config");
+        assert_eq!(fields["outcome"], "refused");
+        assert_eq!(fields["reason_code"], "capability_not_declared");
+        Ok(())
+    }
+
+    #[test]
+    fn operation_statuses_map_onto_the_audit_refusal_vocabulary() {
+        assert_eq!(classify_status(200), RuntimeControlOperation::Accepted);
+        assert_eq!(
+            classify_status(409),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::RevisionConflict)
+        );
+        assert_eq!(
+            classify_status(422),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::InvalidConfiguration)
+        );
+        assert_eq!(
+            classify_status(500),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::ServerError)
+        );
+        assert_eq!(
+            classify_status(503),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::Unavailable)
+        );
+        assert_eq!(
+            classify_status(400),
+            RuntimeControlOperation::Refused(RuntimeControlRefusalReason::BadRequest)
         );
     }
 

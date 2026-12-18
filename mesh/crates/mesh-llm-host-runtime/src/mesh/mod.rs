@@ -129,11 +129,14 @@ pub(crate) use model_identity::public_model_id_from_identity;
 pub(crate) use model_requirements::model_requires_unsupported_channel;
 use node_identity::*;
 #[cfg(test)]
-use operational_logging::capture_mesh_operational_audits;
+pub(crate) use operational_logging::capture_mesh_operational_audits;
 use operational_logging::{
     MeshHandlerFailureBoundary, MeshOperationalEvent, MeshPeerRemovalReason,
     MeshPolicyRejectionReason, MeshQuicInboundOutcome, mesh_peer_operational_context,
     record_mesh_operational_event, record_mesh_operational_event_with_context,
+};
+pub(crate) use operational_logging::{
+    RuntimeControlOperation, RuntimeControlRefusalReason, record_runtime_control_operation,
 };
 use peer_state::*;
 #[cfg(test)]
