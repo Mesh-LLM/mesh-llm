@@ -96,9 +96,15 @@ pub(crate) fn parse_service_env(contents: &str) -> Result<ServiceEnv> {
             bail!("line {number}: `%VAR%` is not expanded by the service; write the value in full");
         }
         if key == SERVE_ARGS_VAR {
-            // Quotes around the whole value go, as for any other variable,
-            // when no other quote is in it; the quotes left group arguments.
-            let text = unquote(value).unwrap_or(value);
+            // Quotes around the whole value go only when no other quote is in
+            // it: with one inside, the outer quotes are what groups an
+            // argument (`"…O'Brien…"`) and split_serve_args reads them.
+            let inner = unquote(value).unwrap_or(value);
+            let text = if inner.contains(['"', '\'']) {
+                value
+            } else {
+                inner
+            };
             let args = split_serve_args(text).ok_or_else(|| {
                 anyhow!("line {number}: a quote in {SERVE_ARGS_VAR} is not closed")
             })?;
@@ -146,6 +152,8 @@ fn split_serve_args(text: &str) -> Option<Vec<OsString>> {
 }
 
 /// A `%NAME%` run, what the Windows shell expands in a command line. The
+/// name runs to the next `%`, stopped early only by whitespace, a path
+/// separator, or a quote, so `%ProgramFiles(x86)%` is caught too. The
 /// service expands nothing, so such a value is refused rather than passed
 /// on unexpanded; a `%` that does not name a variable that way is literal.
 fn looks_like_expansion(value: &str) -> bool {
@@ -160,7 +168,7 @@ fn looks_like_expansion(value: &str) -> bool {
                 end = offset;
                 break;
             }
-            if !c.is_ascii_alphanumeric() && c != '_' {
+            if c.is_whitespace() || matches!(c, '\\' | '/' | '"' | '\'') {
                 end = offset;
                 break;
             }
@@ -284,7 +292,11 @@ mod tests {
 
     #[test]
     fn a_value_that_looks_like_an_expansion_is_refused() {
-        for value in ["%USERPROFILE%\\invite.token", "a%USERPROFILE%b"] {
+        for value in [
+            "%USERPROFILE%\\invite.token",
+            "a%USERPROFILE%b",
+            "%ProgramFiles(x86)%\\mesh",
+        ] {
             let error = format!(
                 "{:#}",
                 parse_service_env(&format!("KEY={value}\n")).unwrap_err()
@@ -344,6 +356,12 @@ mod tests {
             // Quotes around the whole value, with none inside, are removed
             // first, as for any other variable.
             ("'--auto --publish'", &["--auto", "--publish"]),
+            // Outer quotes that hold the other kind stay, grouping the one
+            // argument whose path holds an apostrophe.
+            (
+                "\"--model=C:\\Users\\O'Brien\\my model.gguf\"",
+                &["--model=C:\\Users\\O'Brien\\my model.gguf"],
+            ),
         ] {
             let env = parse_service_env(&format!("MESH_LLM_SERVE_ARGS={value}\n"))
                 .unwrap_or_else(|error| panic!("{value}: {error:#}"));

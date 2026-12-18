@@ -438,7 +438,13 @@ or single quotes, backslashes as they are:
 `MESH_LLM_SERVE_ARGS=--auto --model "C:\Program Files\models\model.gguf"`.
 A quote left open stops the service, with the line number in its log.
 For a private mesh, write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
-the default location. A node that started without any token starts its own
+the default location. If `service.env` also sets `MESH_LLM_CONFIG`, the
+default invite file moves beside that config instead, and an explicit
+`MESH_LLM_JOIN_FILE` variable or `--join-file` flag in `MESH_LLM_SERVE_ARGS`
+wins over any default, so set the token only where the governing source
+reads it. After the restart below, check the service log (or the console's
+status) that the node joined the intended mesh before trusting it. A node
+that started without any token starts its own
 mesh and does not look for one later, so after writing the first token restart
 the task: `schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm`. From
 then on the file is re-read on every rejoin. The task's output goes to
