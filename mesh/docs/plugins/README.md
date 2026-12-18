@@ -20,6 +20,7 @@ Plugin-specific documentation:
 - [Request transforms](request-transform.md) - draft `request_transform.v1`: rewrite an inference request at its ingress node, after normalization and before routing
 - [Virtual models](virtual-models.md) - request-orchestrating models backed by a plugin and host-routed inference
 - [Managed provider models](managed-models.md) - model configuration, host-owned asset acquisition and provider residency policies
+- [Model sources](model-source.md) - draft `model_source.v1`: acquire model files from alternate transports (private registries, S3/NAS, CDN, BitTorrent, IPFS) under host-owned source ordering, verification, and cache policy
 - [Document OCR](document-ocr.md) - provider contract and mesh routing for `/mesh/v1/documents/ocr`, plus the sibling transcription, image/text similarity and depth task contracts
 - [Web UI exemplar](exemplars/web-ui/README.md) - source-owned maintainer sample for v1 plugin web UI projection, read directly by tests to catch drift
 - [Example plugin](https://github.com/Mesh-LLM/example-plugin) - minimal external plugin template (Rust binary, `plugin.toml`, CI and cross-platform release workflows for Linux/macOS/Windows on x86-64 and ARM64); start here when authoring a new plugin
