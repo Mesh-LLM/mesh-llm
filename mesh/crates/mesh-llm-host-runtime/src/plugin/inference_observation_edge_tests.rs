@@ -442,16 +442,16 @@ async fn raw_sse_error_chunked_truncation_and_refused_connection() {
         .unwrap();
 
     // 1. Refused upstream connection emits zero observation events (no Started / ComputeFinished).
-    let dead_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let dead_addr = format!("http://{}/v1", dead_listener.local_addr().unwrap());
-    drop(dead_listener);
+    // Port 1, not a port a dropped listener just freed: another socket can
+    // bind a freed port before the request connects to it.
+    let dead_addr = "http://127.0.0.1:1/v1";
     let refused_model = format!("obs-refused-{}", generate_request_id().as_ref());
     let body = format!(r#"{{"model":"{refused_model}","prompt":"hi","stream":true}}"#);
     let req = format!(
         "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    let _ = send_routed_request(&node, &refused_model, &dead_addr, true, &req).await;
+    let _ = send_routed_request(&node, &refused_model, dead_addr, true, &req).await;
     assert!(
         drain_events_for_model(&hub, sub, &refused_model).is_empty(),
         "refused upstream connection must not emit Started or ComputeFinished"

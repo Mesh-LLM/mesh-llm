@@ -591,6 +591,33 @@ fn record_runtime_model_launch_failure_survey(
     );
 }
 
+struct RuntimeLoadAdmission {
+    sizing: RuntimeModelSizing,
+    device_override: Option<String>,
+    bytes: u64,
+    cpu_onnx: bool,
+}
+
+fn size_runtime_load_admission(
+    sizing: RuntimeModelSizing,
+    context: Option<u32>,
+    mmproj_path: Option<&Path>,
+    device_override: Option<String>,
+    pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
+) -> Result<RuntimeLoadAdmission> {
+    let sizing = sizing.with_clef_context(context)?;
+    let device_override =
+        resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
+    let (bytes, cpu_onnx) =
+        admission_sizing(&sizing, mmproj_path, device_override.as_deref(), pinned_gpu)?;
+    Ok(RuntimeLoadAdmission {
+        sizing,
+        device_override,
+        bytes,
+        cpu_onnx,
+    })
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -654,14 +681,11 @@ pub(crate) async fn run_auto_load_runtime_model(
             .await?
         }
     };
-    let pinned_gpu = prepared
-        .as_ref()
-        .and_then(|prepared| prepared.plan.pinned_gpu.as_ref());
-    let mmproj_path = prepared
-        .as_ref()
-        .and_then(|prepared| prepared.plan.mmproj_path.as_deref());
-    let device_override = prepared.as_ref().and_then(|prepared| {
-        super::super::startup_models::startup_device_override(prepared.plan.gpu_id.as_deref())
+    let startup_plan = prepared.as_ref().map(|prepared| &prepared.plan);
+    let pinned_gpu = startup_plan.and_then(|plan| plan.pinned_gpu.as_ref());
+    let mmproj_path = startup_plan.and_then(|plan| plan.mmproj_path.as_deref());
+    let device_override = startup_plan.and_then(|plan| {
+        super::super::startup_models::startup_device_override(plan.gpu_id.as_deref())
     });
     let capacity_bytes = prepared
         .as_ref()
@@ -670,13 +694,22 @@ pub(crate) async fn run_auto_load_runtime_model(
     // §8.2 "model resolution completed": the model's source is now known
     // (local path or remote catalog ref), before any native load work.
     load_op.resolution_completed(&runtime_model_name);
-    let requested_model = spec.clone();
-    let sizing = plan_runtime_model_sizing(&model_path, &requested_model).await;
-    let model_bytes = sizing.model_bytes;
-    let device_override =
-        resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
-    let preflight = admission_sizing(&sizing, mmproj_path, device_override.as_deref(), pinned_gpu);
-    let (admission_bytes, cpu_onnx) = audit_runtime_model_load_result(
+    let (ctx_size_override, parallel_override) =
+        resolve_runtime_load_sizing(ctx, requested, model_overrides);
+    let sizing = plan_runtime_model_sizing(&model_path, &spec).await;
+    let preflight = size_runtime_load_admission(
+        sizing,
+        ctx_size_override,
+        mmproj_path,
+        device_override,
+        pinned_gpu,
+    );
+    let RuntimeLoadAdmission {
+        sizing,
+        device_override,
+        bytes: admission_bytes,
+        cpu_onnx,
+    } = audit_runtime_model_load_result(
         preflight,
         runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
         load_started,
@@ -695,8 +728,6 @@ pub(crate) async fn run_auto_load_runtime_model(
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
         cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
     };
-    let (ctx_size_override, parallel_override) =
-        resolve_runtime_load_sizing(ctx, requested, model_overrides);
     let capacity_reservation = reserve_audited_runtime_capacity(
         ctx,
         &instance_id,
@@ -719,10 +750,9 @@ pub(crate) async fn run_auto_load_runtime_model(
                 .or_else(|| model_overrides.map(|model| model.model.as_str())),
             runtime_profile: &profile,
             model_path: &model_path,
-            preindexed_split_package: prepared
-                .as_ref()
-                .and_then(|prepared| prepared.plan.preindexed_split_package.as_ref()),
-            model_bytes,
+            preindexed_split_package: startup_plan
+                .and_then(|plan| plan.preindexed_split_package.as_ref()),
+            model_bytes: sizing.model_bytes,
             mmproj_override: mmproj_path,
             ctx_size_override,
             pinned_gpu,
@@ -766,7 +796,7 @@ pub(crate) async fn run_auto_load_runtime_model(
             record_runtime_model_launch_failure_survey(
                 ctx,
                 &err,
-                &requested_model,
+                &spec,
                 config_model_id.as_deref(),
                 &model_path,
                 ctx_size_override,
@@ -791,7 +821,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         ctx,
         RuntimeModelLaunchSuccess {
             native_residency,
-            requested_model,
+            requested_model: spec,
             config_model_id,
             profile,
             instance_id,

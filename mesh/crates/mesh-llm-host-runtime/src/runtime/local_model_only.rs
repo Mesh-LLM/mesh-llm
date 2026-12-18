@@ -224,7 +224,8 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?;
+    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?
+        .with_clef_context(model.ctx_size)?;
     let model_bytes = sizing.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,
@@ -241,13 +242,15 @@ async fn run_local_model_only_inner(
     } else {
         false
     };
+    let cpu_clef =
+        super::local_clef::uses_cpu(sizing.compact_meta.as_ref(), device_override.as_deref());
     let hardware_survey = hardware::survey();
     let local_capacity_bytes = local_capacity_bytes(
         options.max_vram,
         model.pinned_gpu.as_ref(),
         &hardware_survey,
         host_ram_offload,
-        cpu_onnx,
+        cpu_onnx || cpu_clef,
     );
     let required_bytes = runtime_model_required_bytes(model_bytes);
     anyhow::ensure!(
@@ -351,21 +354,16 @@ fn native_serving_plugin_factory(
 /// into `gpu.host_ram_offload`. A pinned GPU adds the node's RAM-backed share
 /// to its own device memory, which is zero unless opted in. `--max-vram`
 /// caps the device memory in both cases; the RAM-backed share is added on
-/// top of the capped device memory, as it is for a mesh node. A CPU ONNX task
-/// runtime has no device memory to size against, so it always uses the host's
-/// RAM-backed budget, and the cap bounds that budget.
+/// top of the capped device memory, as it is for a mesh node. A CPU-only
+/// ONNX or Clef runtime uses the host's RAM-backed budget, bounded by the cap.
 fn local_capacity_bytes(
     max_vram_gb: Option<f64>,
     pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
     hw: &hardware::HardwareSurvey,
     host_ram_offload: bool,
-    cpu_onnx: bool,
+    cpu_only: bool,
 ) -> u64 {
-    if cpu_onnx && !hw.is_soc {
-        // A CPU ONNX task runtime executes in system RAM rather than device
-        // memory, so the host's RAM-backed budget is the one it fits against
-        // even when the model carries a GPU pin. The cap bounds that budget,
-        // as it does for a host without accelerator memory.
+    if cpu_only && !hw.is_soc {
         return mesh_llm_system::capacity::capped_capacity_bytes(hw.ram_offload_bytes, max_vram_gb);
     }
     match pinned_gpu {
@@ -810,6 +808,35 @@ mod local_capacity_tests {
             local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, true),
             6_000_000_000,
             "the cap bounds a CPU ONNX runtime's RAM-only budget"
+        );
+    }
+
+    #[test]
+    fn cpu_clef_fits_against_host_memory_with_offload_disabled() {
+        let hw = crate::system::hardware::HardwareSurvey {
+            vram_bytes: 40_000_000_000,
+            gpu_count: 1,
+            gpu_vram: vec![8_000_000_000],
+            ram_offload_bytes: 32_000_000_000,
+            ..Default::default()
+        };
+        let clef = crate::models::gguf::GgufCompactMeta {
+            architecture: super::super::local_clef::CLEF_ARCHITECTURE.into(),
+            ..Default::default()
+        };
+        let cpu = super::super::local_clef::uses_cpu(Some(&clef), Some("CPU"));
+        let accelerator = super::super::local_clef::uses_cpu(Some(&clef), None);
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, cpu),
+            32_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(16.0), None, &hw, false, cpu),
+            16_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, accelerator),
+            8_000_000_000
         );
     }
 }

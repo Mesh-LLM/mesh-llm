@@ -644,6 +644,73 @@ mod tests {
         assert!(client_response.ends_with(body));
     }
 
+    /// A backend can answer HTTP 200 with an OpenAI error envelope. The client
+    /// still gets exactly those bytes and that status, and the delivered result
+    /// marks the body as an error so the terminal event is not a success.
+    #[tokio::test]
+    async fn relay_success_marks_an_error_body_under_http_200_and_forwards_it_unchanged() {
+        let body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let captured = Arc::new(Captures::default());
+        let captures: Arc<dyn OpenAiArtifactCapture> = captured.clone();
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            let observer = OpenAiRouteObserver::capture_test_observer(RequestId::new(), &captures);
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked: false,
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length: Some(body.len()),
+                    content_type: Some("application/json".to_owned()),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                observer,
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        upstream_writer.write_all(body).await.unwrap();
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        let result = task.await.unwrap();
+
+        assert!(client_response.starts_with(b"HTTP/1.1 200"));
+        assert!(client_response.ends_with(body));
+        let RouteAttemptResult::Delivered {
+            status_code,
+            output_digests,
+            ..
+        } = result
+        else {
+            panic!("expected a delivered result");
+        };
+        assert_eq!(status_code, 200);
+        assert!(output_digests.error_body);
+    }
+
     #[tokio::test]
     async fn relay_success_echoes_served_by_header_only_when_set() {
         let body = br#"{"id":"chatcmpl-safe"}"#;

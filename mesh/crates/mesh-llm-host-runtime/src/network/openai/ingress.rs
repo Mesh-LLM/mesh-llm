@@ -42,7 +42,9 @@ mod routing_headers;
 mod trust_routing;
 mod unnamed_model;
 use buffered_exchange::handle_buffered_api_request;
-pub(super) use exchange_events::{RawProxyTerminalFacts, publish_raw_proxy_terminal};
+pub(super) use exchange_events::{
+    RawProxyTerminalFacts, plugin_endpoint_terminal_facts, publish_raw_proxy_terminal,
+};
 use exchange_events::{
     RemoteDeliveredFacts, derive_and_publish_effective_raw_proxy, local_route_delivered_by_peer,
     publish_local_route_terminal, remote_delivered_terminal,
@@ -111,7 +113,8 @@ struct IngressRouteContext<'a> {
     /// from the tunnel's QUIC-authenticated remote `EndpointId`. `None` for a
     /// request on this node's local API. Carried onto the host-served
     /// terminal as `ServingProvenance.requested_by_node_id`, and onto the
-    /// envelope of a raw-proxy exchange that failed (host-served or plugin-served).
+    /// envelope of a raw-proxy exchange that failed or that a plugin endpoint
+    /// served.
     requested_by_node_id: Option<String>,
     /// Host-only handoff for an automatic route exhausted before commitment.
     automatic_retry: Option<&'a super::automatic_retry::AutomaticRetryHandoff>,
@@ -788,8 +791,8 @@ async fn route_plugin_model(
             // Bind the real request body digest when the parsed body is already
             // available (this path holds `request` by shared ref, so it does not
             // force parsing); `None` otherwise, never fabricated. The
-            // plugin-served completion itself is a stub (zero usage), but the
-            // request digest is still the real request that was asked.
+            // plugin backend's usage rides along only when it reported one; the
+            // request digest is the real request that was asked.
             let request_digest = request
                 .body_json
                 .as_ref()
@@ -800,11 +803,11 @@ async fn route_plugin_model(
                 &exchange_id,
                 model_name,
                 &final_outcome,
-                RawProxyTerminalFacts {
-                    served_locally: false, // plugin-served: never this node's own hardware/weights
-                    request_digest: request_digest.as_deref(),
-                    requested_by_node_id: ctx.requested_by_node_id.as_deref(), // named on a failed exchange only; no provenance block on this path
-                },
+                plugin_endpoint_terminal_facts(
+                    &endpoint,
+                    ctx.requested_by_node_id.as_deref(),
+                    request_digest.as_deref(),
+                ),
             )
             .await;
             final_outcome
@@ -1068,6 +1071,7 @@ async fn route_prepared_request(
                     served_locally: true, // host-served: this node's own weights and hardware survey
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(),
+                    served_by_plugin: None,
                 },
             )
             .await;
@@ -1647,7 +1651,7 @@ async fn handle_api_proxy_connection_inner(
 /// A request that arrived over the mesh HTTP tunnel. `remote` is the tunnel's
 /// QUIC-authenticated peer, the node that asked; it is carried onto the
 /// host-served terminal as `requested_by_node_id`, and onto the terminal of a
-/// raw-proxy exchange that failed.
+/// raw-proxy exchange that failed or that a plugin endpoint served.
 pub(crate) async fn handle_remote_http_stream(
     node: mesh::Node,
     stream: ClientStream,
