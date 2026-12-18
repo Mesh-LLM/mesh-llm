@@ -2,6 +2,55 @@
 use crate::{mesh, plugin};
 use serde_json::json;
 
+pub(crate) const IMAGE_SAFETY_UNSUPPORTED_DISPATCH: &str = "Image output safety is not supported for orchestrated model requests; select the image model directly";
+
+/// Orchestrators prepare additional model calls and can commit progress before
+/// their final output exists. Until they have their own safety boundary, never
+/// execute an image-producing model through this path.
+pub(crate) async fn outputs_images(node: &mesh::Node, model: &str) -> bool {
+    if node
+        .served_model_descriptors()
+        .await
+        .iter()
+        .any(|descriptor| {
+            mesh::model_identity::descriptor_matches_routable_name(descriptor, model)
+                && descriptor.metadata.as_ref().is_some_and(|metadata| {
+                    metadata
+                        .output_modalities
+                        .iter()
+                        .any(|value| value == "image")
+                })
+        })
+    {
+        return true;
+    }
+    let Some(manager) = node.plugin_manager().await else {
+        return false;
+    };
+    if let Ok(Some(route)) = manager.virtual_model_for_model(model).await
+        && route.output_modalities.iter().any(|value| value == "image")
+    {
+        return true;
+    }
+    let Ok(endpoints) = manager.inference_endpoints().await else {
+        return true;
+    };
+    for endpoint in endpoints {
+        if endpoint.models.iter().any(|name| name == model) {
+            let modalities = manager
+                .endpoint_output_modalities(&endpoint.plugin_name, &endpoint.endpoint_id)
+                .await;
+            if modalities
+                .get(model)
+                .is_some_and(|values| values.iter().any(|value| value == "image"))
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) struct PreparedSubdispatch<'a> {
     pub observation_id: Option<&'a str>,
     pub exchange_id: String,

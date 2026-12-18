@@ -1148,10 +1148,9 @@ async fn start_local_native_model(
         );
     }
     anyhow::ensure!(
-        !plan
-            .breakdown
+        plan.breakdown
             .as_ref()
-            .is_some_and(|breakdown| breakdown.measured_fit == Some(false)),
+            .is_none_or(|breakdown| breakdown.measured_fit != Some(false)),
         "measured native buffers leave no capacity for the minimum context under the current model configuration"
     );
 

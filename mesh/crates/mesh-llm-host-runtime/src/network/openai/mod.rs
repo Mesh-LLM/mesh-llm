@@ -6,6 +6,7 @@ pub(crate) mod client_stream;
 pub(crate) mod compaction_key;
 mod exchange_admission;
 mod forwarded_request;
+mod image_admission;
 pub(crate) mod ingress;
 mod managed_reacquire;
 pub(crate) mod model_discovery;

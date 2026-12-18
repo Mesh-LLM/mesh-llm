@@ -341,6 +341,7 @@ async fn plugin_openai_endpoint_emits_readiness_and_execution_observations() {
         "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{non_stream_body}",
         non_stream_body.len()
     );
+    node.set_plugin_manager(manager.clone()).await;
     let response = run_plugin_http_request(&node, &model, &address, &non_stream_req).await;
     assert!(
         response.starts_with("HTTP/1.1 200"),
@@ -642,6 +643,7 @@ async fn sdk_watcher_receives_plugin_observations_over_wire_including_disconnect
         "POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ok_body}",
         ok_body.len()
     );
+    node.set_plugin_manager(manager.clone()).await;
     let ok_resp = run_plugin_http_request(&node, &model, &address, &ok_req).await;
     assert!(ok_resp.starts_with("HTTP/1.1 200"), "{ok_resp}");
 

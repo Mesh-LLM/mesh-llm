@@ -18,7 +18,9 @@ use anyhow::{Context, Result, anyhow};
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_events::logging::identifiers::RequestId;
 use skippy_inference_api::chat::identifiers::ChatStreamNormalizationState;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+#[cfg(test)]
+use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncRead, AsyncWriteExt};
 #[path = "normalized_chat_stream.rs"]
 mod normalized_chat_stream;
 #[path = "normalized_stream_completion.rs"]
@@ -225,6 +227,10 @@ pub(in crate::network::openai::response) async fn relay_translated_responses_str
 }
 
 #[cfg(test)]
+#[path = "chunked_image_stream_tests.rs"]
+mod chunked_image_stream_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::logging::{ArtifactUnavailableReason, OpenAiArtifactCapture};
@@ -269,7 +275,7 @@ mod tests {
         }
     }
 
-    fn test_turn() -> std::sync::Arc<skippy_inference_api::responses::ResponsesTurn> {
+    pub(super) fn test_turn() -> std::sync::Arc<skippy_inference_api::responses::ResponsesTurn> {
         test_turn_with(skippy_inference_api::responses::ResponseContinuation::disabled())
     }
 
@@ -1101,7 +1107,13 @@ data: [DONE]\n\n",
             )
             .await
         });
-        upstream_writer.write_all(upstream).await.unwrap();
+        let framed = [
+            format!("{:x}\r\n", upstream.len()).as_bytes(),
+            upstream,
+            b"\r\n0\r\n\r\n",
+        ]
+        .concat();
+        upstream_writer.write_all(&framed).await.unwrap();
         upstream_writer.shutdown().await.unwrap();
         let mut client = ClientStream::connect(addr).await.unwrap();
         let mut output = Vec::new();

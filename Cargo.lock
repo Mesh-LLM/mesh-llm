@@ -4216,6 +4216,7 @@ dependencies = [
  "bitcoin",
  "bytes",
  "chrono",
+ "crc32fast",
  "crossbeam-queue",
  "crossterm",
  "dirs 6.0.0",
@@ -4225,6 +4226,7 @@ dependencies = [
  "http",
  "http-body-util",
  "httparse",
+ "image",
  "iroh",
  "iroh-relay",
  "libc",
@@ -4255,6 +4257,7 @@ dependencies = [
  "opentelemetry-otlp",
  "opentelemetry_sdk 0.32.1",
  "prost",
+ "pulldown-cmark",
  "rand 0.10.2",
  "regex-lite",
  "reqwest",
@@ -4329,6 +4332,29 @@ dependencies = [
  "sha2 0.11.0",
  "thiserror 2.0.21",
  "zeroize",
+]
+
+[[package]]
+name = "mesh-llm-image-guards"
+version = "0.81.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "hex",
+ "image",
+ "mesh-llm-events",
+ "mesh-llm-plugin",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "skippy-api",
+ "skippy-inference-api",
+ "skippy-runtime",
+ "skippy-runtime-install",
+ "skippy-serving",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -6578,6 +6604,17 @@ name = "protoc-bin-vendored-win32"
 version = "3.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95067976aca6421a523e491fce939a3e65249bac4b977adee0ee9771568e8aa3"
+
+[[package]]
+name = "pulldown-cmark"
+version = "0.13.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "278e9268c93b9e498a2da46c34d90ba93a3255eb99009646398f34bc73ab36eb"
+dependencies = [
+ "bitflags 2.13.2",
+ "memchr",
+ "unicase",
+]
 
 [[package]]
 name = "pxfm"

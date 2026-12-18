@@ -56,6 +56,21 @@ async fn read_http_head(stream: &mut TcpStream) -> String {
     String::from_utf8_lossy(&raw).into_owned()
 }
 
+async fn register_text_endpoint(node: &crate::mesh::Node, model: &str, address: &str) {
+    let manager = PluginManager::for_test_summaries(Vec::new());
+    manager
+        .set_test_inference_endpoints(vec![InferenceEndpointRoute {
+            plugin_name: "obs-edge".into(),
+            endpoint_id: "openai".into(),
+            protocol: Some("openai_compatible".into()),
+            address: address.to_owned(),
+            models: vec![model.to_owned()],
+            observe_local_inference: true,
+        }])
+        .await;
+    node.set_plugin_manager(manager).await;
+}
+
 async fn send_routed_request(
     node: &crate::mesh::Node,
     model: &str,
@@ -214,6 +229,7 @@ async fn locality_rule_applies_consistently_to_readiness_and_execution() {
     .await
     .unwrap();
 
+    node.set_plugin_manager(manager.clone()).await;
     let routes = manager.inference_endpoints().await.unwrap();
     let route = routes
         .iter()
@@ -273,6 +289,7 @@ async fn locality_rule_applies_consistently_to_readiness_and_execution() {
     .await
     .unwrap();
 
+    node.set_plugin_manager(manager.clone()).await;
     let routes = manager.inference_endpoints().await.unwrap();
     let route = routes
         .iter()
@@ -451,6 +468,7 @@ async fn raw_sse_error_chunked_truncation_and_refused_connection() {
         "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+    register_text_endpoint(&node, &refused_model, &dead_addr).await;
     let _ = send_routed_request(&node, &refused_model, &dead_addr, true, &req).await;
     assert!(
         drain_events_for_model(&hub, sub, &refused_model).is_empty(),
@@ -484,6 +502,7 @@ async fn raw_sse_error_chunked_truncation_and_refused_connection() {
             "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
+        register_text_endpoint(&node, &model, &addr).await;
         let resp = send_routed_request(&node, &model, &addr, true, &req).await;
         server.await.unwrap();
         assert!(
@@ -529,6 +548,7 @@ async fn raw_sse_error_chunked_truncation_and_refused_connection() {
             "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
+        register_text_endpoint(&node, &model, &addr).await;
         let _ = send_routed_request(&node, &model, &addr, true, &req).await;
         server.await.unwrap();
         let events = drain_events_for_model(&hub, sub, &model);
@@ -560,6 +580,7 @@ async fn raw_sse_error_chunked_truncation_and_refused_connection() {
             "POST /v1/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
+        register_text_endpoint(&node, &model, &addr).await;
         let _ = send_routed_request(&node, &model, &addr, true, &req).await;
         server.await.unwrap();
         let events = drain_events_for_model(&hub, sub, &model);
@@ -606,6 +627,7 @@ async fn non_completions_sse_without_done_reports_completed() {
         "POST /v1/audio/transcriptions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
+    register_text_endpoint(&node, &model, &addr).await;
     let resp = send_routed_request(&node, &model, &addr, true, &req).await;
     server.await.unwrap();
     assert!(resp.contains("transcript.text.done"), "{resp}");
@@ -688,6 +710,7 @@ async fn raw_sse_keepalive_delays_first_output_until_real_data_frame() {
         let (mut server_stream, _) = client_listener.accept().await.unwrap();
         let request = read_http_request(&mut server_stream).await.unwrap();
         let mut client_stream = ClientStream::from(server_stream);
+        register_text_endpoint(&node, &model, &addr).await;
         let route_model = model.clone();
         let route_node = node.clone();
         let route_task = tokio::spawn(async move {

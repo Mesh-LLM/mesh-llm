@@ -75,6 +75,9 @@ pub(super) async fn handle_buffered_api_request(
     if exchange.is_some() {
         request.mark_raw_lifecycle_owned();
     }
+    let (tcp_stream, response_safety) =
+        crate::network::openai::client_stream::ResponseSafetyBuffer::wrap(tcp_stream);
+    lifecycle.with_response_capture_guard(response_safety.capture_guard());
 
     let callable = callable_models(ctx.route.targets);
     let descriptors = ctx.route.node.all_served_model_descriptors().await;
@@ -87,6 +90,7 @@ pub(super) async fn handle_buffered_api_request(
         match admit_buffered_api_request(tcp_stream, &ctx, ingress_type, &lifecycle).await {
             Ok(stream) => stream,
             Err(outcome) => {
+                let outcome = response_safety.finish(ctx.route.node, outcome).await;
                 finish_exchange(&mut exchange, outcome).await;
                 lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
                 return;
@@ -102,6 +106,7 @@ pub(super) async fn handle_buffered_api_request(
         )
         .await;
         proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
+        let outcome = response_safety.finish(ctx.route.node, outcome).await;
         finish_exchange(&mut exchange, outcome).await;
         lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
         return;
@@ -134,6 +139,7 @@ pub(super) async fn handle_buffered_api_request(
                 lifecycle.route_observer(),
             )
             .await;
+            let outcome = response_safety.finish(ctx.route.node, outcome).await;
             finish_exchange(&mut exchange, outcome).await;
             lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
             return;
@@ -159,6 +165,7 @@ pub(super) async fn handle_buffered_api_request(
                 super::record_pre_routing_rejection(&ctx.route, routing_model.as_deref(), 409)
                     .await;
             }
+            let outcome = response_safety.finish(ctx.route.node, outcome).await;
             finish_exchange(&mut exchange, outcome).await;
             lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
             return;
@@ -184,6 +191,7 @@ pub(super) async fn handle_buffered_api_request(
                 request.response_adapter,
                 outcome,
             );
+            let outcome = response_safety.finish(ctx.route.node, outcome).await;
             finish_exchange(&mut exchange, outcome).await;
             lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
             return;
@@ -217,6 +225,7 @@ pub(super) async fn handle_buffered_api_request(
             .await
         }
     };
+    let outcome = response_safety.finish(ctx.route.node, outcome).await;
     audit_model_access(&request, routing_model.as_deref(), outcome);
     proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
     finish_exchange(&mut exchange, outcome).await;
@@ -282,13 +291,13 @@ fn attach_ingress_lifecycle(
                 caller_addr.as_deref(),
                 caller_addr.as_ref().map(|_| CallerPathType::LocalHttp),
             );
-    let lifecycle = crate::logging_runtime_state()
+    let mut lifecycle = crate::logging_runtime_state()
         .map(|state| state.openai_ingress_attachment(request.request_id, request_metadata))
         .unwrap_or_else(OpenAiLifecycleAttachment::unowned);
     if lifecycle.owns_parent() {
         request.mark_raw_lifecycle_owned();
         if let Some(body) = request.body_bytes.as_deref() {
-            lifecycle.capture_request_body(body, request.artifact_request_media_kind());
+            lifecycle.defer_request_body(body, request.artifact_request_media_kind());
         }
     }
     lifecycle

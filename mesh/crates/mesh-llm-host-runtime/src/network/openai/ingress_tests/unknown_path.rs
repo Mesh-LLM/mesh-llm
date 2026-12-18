@@ -1,4 +1,3 @@
-use super::tests::empty_test_plugin_manager;
 use super::*;
 use std::sync::{
     Arc,
@@ -126,7 +125,7 @@ async fn unknown_api_post_returns_404_instead_of_auto_routing_to_plugin() {
         }
     });
 
-    let manager = empty_test_plugin_manager();
+    let manager = crate::plugin::PluginManager::for_test_summaries(Vec::new());
     manager
         .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
             plugin_name: "mesh-dev".into(),

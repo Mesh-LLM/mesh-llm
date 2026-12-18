@@ -68,7 +68,7 @@ async fn run_plugin_dispatch(
 ) -> (String, proxy::RouteDispatchOutcome) {
     let targets = election::ModelTargets::default();
     let affinity = affinity::AffinityRouter::new();
-    let plugin_manager = tests::empty_test_plugin_manager();
+    let plugin_manager = tests::empty_test_plugin_manager(node).await;
     plugin_manager
         .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
             plugin_name: PLUGIN_NAME.to_string(),
@@ -414,7 +414,7 @@ async fn client_disconnect_while_waiting_for_handoff_skips_eviction_and_plugin_d
     let dispatch = tokio::spawn(async move {
         let targets = election::ModelTargets::default();
         let affinity = affinity::AffinityRouter::new();
-        let plugin_manager = tests::empty_test_plugin_manager();
+        let plugin_manager = tests::empty_test_plugin_manager(&dispatch_node).await;
         plugin_manager
             .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
                 plugin_name: PLUGIN_NAME.to_string(),
@@ -502,7 +502,7 @@ async fn client_disconnect_after_unload_accepted_keeps_gate_until_unload_complet
     let dispatch = tokio::spawn(async move {
         let targets = election::ModelTargets::default();
         let affinity = affinity::AffinityRouter::new();
-        let plugin_manager = tests::empty_test_plugin_manager();
+        let plugin_manager = tests::empty_test_plugin_manager(&dispatch_node).await;
         plugin_manager
             .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
                 plugin_name: PLUGIN_NAME.to_string(),
@@ -871,6 +871,17 @@ async fn endpoint_route_without_a_plugin_provider_takes_no_gpu_handoff() {
     let (server, _) = server_res.unwrap();
     let request = tests::plugin_only_request(PLUGIN_MODEL);
 
+    let manager = tests::empty_test_plugin_manager(&node).await;
+    manager
+        .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
+            plugin_name: PLUGIN_NAME.to_owned(),
+            endpoint_id: "text".into(),
+            protocol: Some("openai_compatible".into()),
+            address: format!("http://{backend_addr}"),
+            models: vec![PLUGIN_MODEL.to_owned()],
+            observe_local_inference: false,
+        }])
+        .await;
     let dispatch_node = node.clone();
     let dispatch = tokio::spawn(async move {
         let mut server: ClientStream = server.into();
@@ -913,8 +924,7 @@ async fn nested_plugin_infer_to_local_only_managed_model_rejects_without_deadloc
  {
     let (node, mut intents, _targets_tx, _config_dir) =
         node_with_plugin_and_on_demand_native(Some(true)).await;
-    let plugin_manager = tests::empty_test_plugin_manager();
-    node.set_plugin_manager(plugin_manager.clone()).await;
+    let plugin_manager = tests::empty_test_plugin_manager(&node).await;
 
     let plugin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let plugin_addr = plugin_listener.local_addr().unwrap();
