@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
 
 use super::capacity::runtime_model_required_bytes;
-use super::context_planning::{RuntimeResourcePlanBreakdown, RuntimeResourcePlanSource};
+use super::context_planning::RuntimeResourcePlanBreakdown;
 use super::local::{
     LocalOpenAiModelStartSpec, LocalRuntimeBackendHandle, LocalRuntimeModelHandle, ModelLoadSource,
     report_model_loaded_analytics,
@@ -186,8 +186,17 @@ pub(super) async fn start_local_laya_model(
             planned_kv_bytes: 0,
             kv_bytes_per_token: 0,
             compute_charge_bytes: reserve,
-            planning_source: RuntimeResourcePlanSource::StaticEstimate,
-            measured_fit: None,
+            usable_post_weight_budget_bytes: (spec.capacity_budget_bytes)
+                .saturating_sub(weight_bytes),
+            recurrent_bytes: 0,
+            cost_authority: super::context_planning::CostAuthority::StaticEstimate,
+            fit: super::context_planning::direct_load_fit(
+                spec.capacity_budget_bytes,
+                weight_bytes,
+                (weight_bytes).saturating_add(reserve),
+                1,
+                max_len,
+            ),
             slots: 1,
             context_length: max_len,
             slots_auto: false,
