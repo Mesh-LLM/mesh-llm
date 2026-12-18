@@ -34,6 +34,12 @@ function keepsStoredValue(setting: ConfigurationDefaultsSetting) {
   return setting.keepsStoredValue === true && setting.storedValue !== undefined
 }
 
+// True when the value is the one the config already holds for a setting that keeps its stored value, so
+// saving writes it back as is, even when it is blank.
+export function isKeptStoredValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
+  return keepsStoredValue(setting) && value === setting.storedValue
+}
+
 // True when saving this value leaves the key out of the config: it equals the baseline and no stored value
 // has to be kept.
 export function isUnwrittenBaselineValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
@@ -226,11 +232,7 @@ export function getSettingWriteDisposition(
   }
 
   if (isUnwrittenBaselineValue(setting, nextValue)) return 'omit'
-  if (
-    setting.control.kind === 'text' &&
-    nextValue.trim().length === 0 &&
-    !(keepsStoredValue(setting) && nextValue === setting.storedValue)
-  ) {
+  if (setting.control.kind === 'text' && nextValue.trim().length === 0 && !isKeptStoredValue(setting, nextValue)) {
     return 'omit'
   }
   return 'write'

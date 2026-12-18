@@ -202,6 +202,48 @@ describe('ConfigurationPage plugin integrations', () => {
     useConfigQuerySpy.mockRestore()
   })
 
+  it('previews stored plugin values that equal the declared default or are blank, as Save keeps them', () => {
+    const config = pluginOnlyMeshConfig()
+    config.plugin![0].settings = { endpoint_url: '', share_standard_history: 'on' }
+    const schema = {
+      ...PLUGIN_ONLY_SCHEMA,
+      settings: [
+        ...PLUGIN_ONLY_SCHEMA.settings,
+        {
+          ...PLUGIN_ONLY_SCHEMA.settings[0],
+          canonical_path: 'plugin.blackboard.settings.share_standard_history',
+          value_schema: { kind: 'enum', values: ['on', 'off'] },
+          presentation: { label: 'Share standard history' },
+          default: 'on'
+        }
+      ]
+    } satisfies typeof PLUGIN_ONLY_SCHEMA
+    featureFlagMocks.integrationsEnabled = true
+    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockReturnValue({
+      data: pluginOnlyConfigurationData(config, schema),
+      isError: false,
+      isFetching: false,
+      isPending: false,
+      statusQuery: { refetch: vi.fn() } as never,
+      modelsQuery: { refetch: vi.fn() } as never,
+      controlConfigQuery: {
+        data: { ...liveControlConfigData(), schema, snapshot: { revision: 7, config } },
+        isError: false,
+        isFetching: false,
+        isPending: false
+      } as never,
+      applyDefaults: vi.fn()
+    })
+
+    render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="plugins" />, { dataMode: 'live' })
+
+    const preview = screen.getByRole('textbox', { name: '[[plugin]] preview code' }) as HTMLTextAreaElement
+    expect(preview.value).toContain('share_standard_history = "on"')
+    expect(preview.value).toContain('endpoint_url = ""')
+
+    useConfigQuerySpy.mockRestore()
+  })
+
   it('preserves reset and dirty state for integrations-only compatibility payloads', async () => {
     const user = userEvent.setup()
     const config = pluginOnlyMeshConfig()

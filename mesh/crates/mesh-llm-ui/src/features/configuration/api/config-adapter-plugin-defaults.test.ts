@@ -155,3 +155,132 @@ describe('plugin settings with a declared default', () => {
     expect(toml).not.toContain('endpoint =')
   })
 })
+
+// history declares default "on" and is not stored. archive_path is locked while history equals "on", and
+// safe_dir is only enabled while mode equals "safe" (the declared default). strict and code are plain string
+// enums whose values look like a boolean and a number; label stores an empty string.
+const RULES_SCHEMA: RuntimeConfigSchemaReference = {
+  plugin_instances: SCHEMA.plugin_instances,
+  settings: [
+    pluginEntry('history', {
+      value_schema: { kind: 'enum', values: ['on', 'off'] },
+      presentation: { label: 'History', control_hint: 'toggle' },
+      default: 'on'
+    }),
+    pluginEntry('archive_path', {
+      control_behavior: {
+        disable_when: [
+          {
+            condition: {
+              path: { segments: ['history'] },
+              operator: 'equals',
+              values: [{ kind: 'string', value: 'on' }]
+            },
+            reason: 'History is on',
+            write_policy: 'reject_when_disabled'
+          }
+        ]
+      }
+    }),
+    pluginEntry('mode', {
+      value_schema: { kind: 'enum', values: ['fast', 'safe'] },
+      presentation: { label: 'Mode', control_hint: 'select' },
+      default: 'safe'
+    }),
+    pluginEntry('safe_dir', {
+      control_behavior: {
+        enable_when: [{ path: { segments: ['mode'] }, operator: 'equals', values: [{ kind: 'string', value: 'safe' }] }]
+      }
+    }),
+    pluginEntry('strict', {
+      value_schema: { kind: 'enum', values: ['true', 'false'] },
+      presentation: { label: 'Strict', control_hint: 'select' },
+      default: 'false'
+    }),
+    pluginEntry('code', {
+      value_schema: { kind: 'enum', values: ['123', '456'] },
+      presentation: { label: 'Code', control_hint: 'select' },
+      default: '123'
+    }),
+    pluginEntry('label', {})
+  ]
+}
+
+function rulesEditorValues(config: RuntimeControlMeshConfig): ConfigurationDefaultsValues {
+  const integrations = createConfigurationIntegrationsFromSchema(RULES_SCHEMA)
+  const stored = createConfigurationDefaultsValuesFromMeshConfig(config, RULES_SCHEMA)
+  return Object.fromEntries(
+    (integrations?.settings ?? []).map((setting) => [setting.id, stored[setting.id] ?? setting.control.value])
+  )
+}
+
+function rulesSettings(config: RuntimeControlMeshConfig) {
+  const stored = createConfigurationDefaultsValuesFromMeshConfig(config, RULES_SCHEMA)
+  return overlayDefaultsValues(createConfigurationIntegrationsFromSchema(RULES_SCHEMA)!, stored)
+}
+
+describe('control rules and enums for plugin settings with a declared default', () => {
+  it('enforces a disable_when equals rule against a default that is only shown', () => {
+    const config: RuntimeControlMeshConfig = { version: 1, plugin: [{ name: 'notes', settings: {} }] }
+    const values = { ...rulesEditorValues(config), 'plugin.notes.settings.archive_path': '/tmp/archive' }
+
+    // The plugin runs with history = "on", so archive_path is locked in the editor and the save is refused.
+    const shown = rulesSettings(config).settings
+    const archive = shown.find((setting) => setting.id === 'plugin.notes.settings.archive_path')!
+    expect(isSettingDisabled(archive, shown, values)).toBe(true)
+    expect(() => mergeConfigurationDefaultsIntoMeshConfig(config, values, RULES_SCHEMA)).toThrow(
+      /plugin\.notes\.settings\.archive_path/
+    )
+  })
+
+  it('keeps a stored dependent whose enable_when equals rule matches a default that is only shown', () => {
+    const config: RuntimeControlMeshConfig = {
+      version: 1,
+      plugin: [{ name: 'notes', settings: { safe_dir: '/srv/safe' } }]
+    }
+    const shown = rulesSettings(config).settings
+    const values = { ...rulesEditorValues(config), 'plugin.notes.settings.label': 'Mine' }
+    const safeDir = shown.find((setting) => setting.id === 'plugin.notes.settings.safe_dir')!
+
+    expect(isSettingDisabled(safeDir, shown, values)).toBe(false)
+    expect(notesSettings(mergeConfigurationDefaultsIntoMeshConfig(config, values, RULES_SCHEMA))).toEqual({
+      safe_dir: '/srv/safe',
+      label: 'Mine'
+    })
+  })
+
+  it('keeps the literal values of a string enum that looks like a boolean', () => {
+    const config: RuntimeControlMeshConfig = {
+      version: 1,
+      plugin: [{ name: 'notes', settings: { strict: 'false' } }]
+    }
+    const strict = rulesSettings(config).settings.find((setting) => setting.id === 'plugin.notes.settings.strict')!
+    expect(strict.control.kind === 'choice' && strict.control.options.map((option) => option.value)).toEqual([
+      'true',
+      'false'
+    ])
+    expect(rulesEditorValues(config)['plugin.notes.settings.strict']).toBe('false')
+
+    const merged = mergeConfigurationDefaultsIntoMeshConfig(
+      config,
+      { ...rulesEditorValues(config), 'plugin.notes.settings.label': 'Mine' },
+      RULES_SCHEMA
+    )
+    expect(notesSettings(merged)).toEqual({ strict: 'false', label: 'Mine' })
+  })
+
+  it('quotes a stored string enum value that looks like a number, and a stored empty text, in the TOML', () => {
+    const config: RuntimeControlMeshConfig = {
+      version: 1,
+      plugin: [{ name: 'notes', settings: { code: '123', strict: 'false', label: '' } }]
+    }
+    const defaults = rulesSettings(config)
+    const toml = buildTOML([], [], [], { defaults, defaultsValues: rulesEditorValues(config) })
+
+    expect(toml).toContain('code = "123"')
+    expect(toml).toContain('strict = "false"')
+    expect(toml).toContain('label = ""')
+    expect(toml).not.toContain('history =')
+    expect(toml).not.toContain('mode =')
+  })
+})
