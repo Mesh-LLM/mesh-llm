@@ -643,6 +643,17 @@ impl Node {
         self.owner_control_update_from_state(&state)
     }
 
+    /// The configuration currently applied to this node.
+    ///
+    /// This is the startup file plus every `apply-config` since startup, which is
+    /// what a surface honouring a `model reload`-scoped setting reads instead of
+    /// the process-startup snapshot. It is not the effective configuration on its
+    /// own: process-level CLI overrides never live here, so callers must re-apply
+    /// them (see `runtime::run_auto::apply_cli_config_overrides`).
+    pub(crate) async fn applied_config(&self) -> crate::plugin::MeshConfig {
+        self.config_state.lock().await.config().clone()
+    }
+
     #[cfg(test)]
     pub(crate) async fn replace_config_state_for_test(
         &self,

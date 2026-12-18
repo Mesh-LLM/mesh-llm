@@ -656,3 +656,89 @@ fn load_failure_reaches_waiting_callers_with_its_whole_cause_chain() {
         "{reported}"
     );
 }
+
+#[tokio::test]
+async fn effective_model_load_config_tracks_an_applied_models_change() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let config_dir = tempfile::tempdir().expect("tempdir for test config");
+    let config_path = config_dir.path().join("config.toml");
+    let write_config = |ctx_size: u32| {
+        std::fs::write(
+            &config_path,
+            format!("[[models]]\nmodel = \"runtime/model\"\nctx_size = {ctx_size}\n"),
+        )
+        .expect("write test config");
+    };
+
+    write_config(2048);
+    node.replace_config_state_for_test(&config_path)
+        .await
+        .expect("load test config state");
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let applied = effective_model_load_config(&node, &options).await;
+    let model = applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("applied model is present");
+    assert_eq!(model.ctx_size, Some(2048));
+    // The load path turns the applied row into the sizing override the launch
+    // reads, so 2048 is the value a load sees before any apply.
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(model)),
+        Some(2048)
+    );
+
+    // `apply-config` swaps the node's ConfigState for the freshly written file
+    // and leaves the process running; the next load must see 4096.
+    write_config(4096);
+    node.replace_config_state_for_test(&config_path)
+        .await
+        .expect("apply the new config state");
+
+    let applied = effective_model_load_config(&node, &options).await;
+    let model = applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("applied model is present");
+    assert_eq!(model.ctx_size, Some(4096));
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(model)),
+        Some(4096)
+    );
+}
+
+#[tokio::test]
+async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let config_dir = tempfile::tempdir().expect("tempdir for test config");
+    let config_path = config_dir.path().join("config.toml");
+    std::fs::write(
+        &config_path,
+        "[gpu]\nparallel = 2\n\n[[models]]\nmodel = \"runtime/model\"\nctx_size = 2048\n",
+    )
+    .expect("write test config");
+    node.replace_config_state_for_test(&config_path)
+        .await
+        .expect("load test config state");
+
+    // `--parallel 8` never reaches the config file, so reading the applied
+    // state alone would lose it.
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    let applied = effective_model_load_config(&node, &options).await;
+    assert_eq!(applied.gpu.parallel, Some(8));
+    let model = applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("applied model is present");
+    assert_eq!(model.ctx_size, Some(2048));
+}
