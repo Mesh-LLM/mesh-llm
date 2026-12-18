@@ -316,7 +316,7 @@ consumer that must assert successful inference validates completion itself. The
 response digests identify the response content and let it bind that validation
 to this exchange, but they do not establish completion: a buffered body that
 parses as JSON, `{"error":null}` included, gets a digest, unless it holds an
-integer outside the safe range (beyond 2^53), which the canonicalization
+integer outside the safe range (magnitude above 2^53 - 1), which the canonicalization
 refuses, so such a body gets none. Floats are stringified before hashing, so
 `{"v":0.7}` and `{"v":"0.7"}` share a digest: a match does not prove identical
 JSON types. It is additive:
