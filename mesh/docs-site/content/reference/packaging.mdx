@@ -81,8 +81,10 @@ native runtime"). In the Skippy repository,
 packages a runtime. Its `--id-suffix` appends a name to the runtime id, so your
 build is told apart in that list. A packaged runtime already wins over a
 downloaded one for the same backend. `SKIPPY_NATIVE_RUNTIME_RANK`, set when
-packaging, is added to the backend's own rank: give every packaged runtime the
-same value and they also win over a downloadable runtime for a faster backend.
+packaging, is added to the backend's own rank, and on a tie the runtime on
+disk wins. To also win over a download for a faster backend, the value has to
+cover the gap: a packaged CPU runtime (rank 100) needs at least 550 to match a
+CUDA download (650). Turning startup downloads off avoids the question.
 
 ## Defaults a package should set
 
