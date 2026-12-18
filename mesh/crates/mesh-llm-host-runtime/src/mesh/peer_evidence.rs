@@ -144,6 +144,21 @@ impl Node {
         Ok(())
     }
 
+    /// Whether this node would relay `peer`, a direct peer: any peer without a
+    /// verifier, otherwise only a provider the verifier accepts. Input from a
+    /// peer this node would not relay stays with this node.
+    pub(crate) async fn relays_peer(&self, peer: EndpointId) -> bool {
+        let Some(gate) = self.evidence_gate().await else {
+            return true;
+        };
+        let state = self.state.lock().await;
+        let now = super::requirements::current_time_unix_ms();
+        state
+            .peers
+            .get(&peer)
+            .is_some_and(|info| gate.relays(info, state.node_records.fresh(&peer, now)))
+    }
+
     pub(super) async fn request_peer_evidence_refresh(&self) {
         if let Some(manager) = self.plugin_manager().await {
             manager.peer_evidence().refresh.notify_one();

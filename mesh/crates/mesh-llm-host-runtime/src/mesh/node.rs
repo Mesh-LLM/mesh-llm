@@ -1394,8 +1394,20 @@ impl Node {
     /// Requirement-aware meshes keep their policy-derived ID, and private
     /// meshes keep first-heard adoption: an SDK membership in one keeps a fixed
     /// ID and refuses peers that announce another, so moving would cut a worker
-    /// off from it.
+    /// off from it. Any peer may give this node its first ID, but only a peer
+    /// it would relay ([`Node::relays_peer`]) may move it lower.
+    pub(crate) async fn set_mesh_id_from_peer(&self, peer: EndpointId, id: String) {
+        let may_move_lower = self.relays_peer(peer).await;
+        self.apply_mesh_id(id, may_move_lower).await;
+    }
+
+    /// Adopt `id` as if a peer this node relays announced it.
+    #[cfg(test)]
     pub async fn set_mesh_id(&self, id: String) {
+        self.apply_mesh_id(id, true).await;
+    }
+
+    async fn apply_mesh_id(&self, id: String, may_move_lower: bool) {
         if let Some(state) = self.requirement_mesh_state.lock().await.clone()
             && state.mesh_id != id
         {
@@ -1406,7 +1418,7 @@ impl Node {
             );
             return;
         }
-        if self.adopt_announced_mesh_id(id).await {
+        if self.adopt_announced_mesh_id(id, may_move_lower).await {
             self.mesh_id_changed.send_replace(());
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::MeshIdUpdated,
@@ -1419,7 +1431,7 @@ impl Node {
 
     /// Store `id` when the node has none, or when it is a lower ID of an
     /// unrestricted public mesh. Returns whether the stored ID changed.
-    async fn adopt_announced_mesh_id(&self, id: String) -> bool {
+    async fn adopt_announced_mesh_id(&self, id: String, may_move_lower: bool) -> bool {
         let converges = self.public_mesh
             && !self.is_membership
             && self.local_mesh_requirements.is_unrestricted();
@@ -1427,6 +1439,12 @@ impl Node {
         match current.as_deref() {
             None => {}
             Some(ours) if converges && id.as_str() < ours => {
+                if !may_move_lower {
+                    tracing::debug!(
+                        "ignoring mesh ID '{id}' from a peer without an accepted provider verdict"
+                    );
+                    return false;
+                }
                 tracing::info!("mesh ID converged from {ours} to {id}");
             }
             Some(_) => return false,

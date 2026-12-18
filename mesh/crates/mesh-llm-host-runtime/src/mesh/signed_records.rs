@@ -22,7 +22,8 @@ use crate::protocol::{
 };
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::signed_record::{
-    HeldRecords, RecordAdmission, RecordError, RecordSkip, VerifiedRecord,
+    CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD, RecordAdmission, RecordError, RecordHeader,
+    RecordSkip, VerifiedRecord,
 };
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
 use prost::Message;
@@ -151,6 +152,11 @@ impl Node {
         remote: EndpointId,
         mut inbound: InboundGossip,
     ) -> Vec<Announcement> {
+        // Only a peer this node would relay describes other nodes, so a
+        // client cannot plant peers here for this node to dial and report on.
+        if !self.relays_peer(remote).await {
+            keep_only_records_of(remote, &mut inbound);
+        }
         let strict_mesh = self.requires_signed_gossip().await;
         let strict = strict_mesh || self.has_peer_evidence_verifier().await;
         let record_count = inbound.signed_records.len();
@@ -210,6 +216,20 @@ impl Node {
         );
         announcements
     }
+}
+
+/// Drops the records `sender` relays about other nodes before any signature
+/// work, keeping only its records about itself.
+fn keep_only_records_of(sender: EndpointId, inbound: &mut InboundGossip) {
+    let from_sender = |kind, signed: &[u8]| {
+        RecordHeader::parse(kind, signed).is_ok_and(|header| header.endpoint_id == sender)
+    };
+    inbound
+        .signed_records
+        .retain(|wire| from_sender(&NODE_RECORD, &wire.signed));
+    inbound
+        .signed_cache_affinity
+        .retain(|wire| from_sender(&CACHE_AFFINITY_RECORD, &wire.signed));
 }
 
 fn node_record_wire(

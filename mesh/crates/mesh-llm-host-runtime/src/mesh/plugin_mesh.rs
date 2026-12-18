@@ -829,6 +829,26 @@ impl Node {
             .remember(message_id, now)
     }
 
+    /// Records a received frame's message ID, unless it is a duplicate or a
+    /// frame for another peer from a `sender` this node does not relay. Such
+    /// a copy is not forwarded, so it must not use up the ID that a copy this
+    /// node forwards still needs.
+    async fn admit_plugin_message(
+        &self,
+        sender: EndpointId,
+        deliver_local: bool,
+        message_id: String,
+    ) -> bool {
+        if !deliver_local && !self.relays_peer(sender).await {
+            tracing::debug!(
+                sender = %sender.fmt_short(),
+                "not forwarding a plugin frame for a peer this node does not relay"
+            );
+            return false;
+        }
+        self.remember_plugin_message(message_id).await
+    }
+
     pub(crate) async fn broadcast_plugin_channel_frame(
         &self,
         frame: &crate::plugin::proto::MeshChannelFrame,
@@ -1003,14 +1023,17 @@ impl Node {
         if message.source_peer_id.is_empty() {
             message.source_peer_id = endpoint_id_hex(remote);
         }
-        // A rejected frame never enters deduplication, so a relay cannot spend
-        // the origin's message ID with an unauthenticated claim.
-        if !self.remember_plugin_message(frame.message_id.clone()).await {
-            return Ok(());
-        }
         let local_peer_id = endpoint_id_hex(self.endpoint.id());
         let deliver_local =
             message.target_peer_id.is_empty() || message.target_peer_id == local_peer_id;
+        // A rejected frame never enters deduplication, so a relay cannot spend
+        // the origin's message ID with an unauthenticated claim.
+        if !self
+            .admit_plugin_message(remote, deliver_local, frame.message_id.clone())
+            .await
+        {
+            return Ok(());
+        }
 
         if deliver_local {
             let plugin_manager = self.plugin_manager.lock().await.clone();
@@ -1082,12 +1105,15 @@ impl Node {
         if message.source_peer_id.is_empty() {
             message.source_peer_id = endpoint_id_hex(remote);
         }
-        if !self.remember_plugin_message(frame.message_id.clone()).await {
-            return Ok(());
-        }
         let local_peer_id = endpoint_id_hex(self.endpoint.id());
         let deliver_local =
             message.target_peer_id.is_empty() || message.target_peer_id == local_peer_id;
+        if !self
+            .admit_plugin_message(remote, deliver_local, frame.message_id.clone())
+            .await
+        {
+            return Ok(());
+        }
 
         if deliver_local {
             let plugin_manager = self.plugin_manager.lock().await.clone();

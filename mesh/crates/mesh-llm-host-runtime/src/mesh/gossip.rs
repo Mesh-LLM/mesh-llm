@@ -246,7 +246,7 @@ impl Node {
                 .await
             {
                 if let Some(ref their_id) = ann.mesh_id {
-                    self.set_mesh_id(their_id.clone()).await;
+                    self.set_mesh_id_from_peer(remote, their_id.clone()).await;
                 }
                 if let Some(rtt_ms) = context.rtt_ms {
                     self.update_peer_rtt(remote, rtt_ms).await;

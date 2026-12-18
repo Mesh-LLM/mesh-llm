@@ -303,9 +303,214 @@ async fn a_verifier_relays_accepted_providers_but_no_clients() -> Result<()> {
             .any(|record| record.signature == buyer_record),
         "the buyer's signed record is not relayed either"
     );
+    // The same verdict decides who may move the mesh ID.
+    assert!(observer.relays_peer(accepted.id()).await);
+    assert!(!observer.relays_peer(buyer.id()).await);
 
     maintenance.abort();
     for node in [&observer, &accepted, &buyer] {
+        node.close_endpoint().await;
+    }
+    Ok(())
+}
+
+/// A worker with a verifier, directly connected to a provider it has
+/// accepted and to a client, with its verification loop running.
+struct VerifyingWorker {
+    worker: Node,
+    accepted: Node,
+    buyer: Node,
+    maintenance: tokio::task::JoinHandle<()>,
+}
+
+impl VerifyingWorker {
+    async fn start() -> Result<Self> {
+        let worker = make_test_node(LocalRole::Worker).await?;
+        worker.set_mesh_id(MESH.into()).await;
+        *worker.plugin_manager.lock().await = Some(PluginManager::for_test_peer_evidence(
+            Arc::new(Verifier(Arc::default())),
+            None,
+        ));
+        worker.start_accepting();
+        let accepted = provider(None).await?;
+        let buyer = make_test_node(LocalRole::Client).await?;
+        buyer.set_mesh_id(MESH.into()).await;
+        buyer.start_accepting();
+        let maintenance = {
+            let worker = worker.clone();
+            tokio::spawn(async move { worker.maintain_peer_evidence().await })
+        };
+        for node in [&accepted, &buyer] {
+            worker
+                .connect_to_peer(node.endpoint_addr_for_advertisement())
+                .await?;
+        }
+        wait_for_routable(&worker, accepted.id()).await;
+        Ok(Self {
+            worker,
+            accepted,
+            buyer,
+            maintenance,
+        })
+    }
+
+    async fn close(self) {
+        self.maintenance.abort();
+        for node in [&self.worker, &self.accepted, &self.buyer] {
+            node.close_endpoint().await;
+        }
+    }
+}
+
+/// Under a verifier, only a provider a node accepts may make it claim or
+/// load a stage, so a client cannot make it fetch a model, start a stage or
+/// contact the peers a topology names. Reads stay open for planning, and
+/// stop stays open so a coordinator whose verdict lapsed can tear down.
+#[tokio::test]
+async fn under_a_verifier_only_accepted_providers_start_stages() -> Result<()> {
+    use crate::inference::skippy::{StageControlRequest, StageStopRequest};
+    let setup = VerifyingWorker::start().await?;
+    let (worker, accepted, buyer) = (&setup.worker, &setup.accepted, &setup.buyer);
+    let starts = [
+        StageControlRequest::Claim(identity_test_claim(buyer.id(), 1)),
+        StageControlRequest::Load(identity_test_load_request()),
+        StageControlRequest::LoadLocal(identity_test_load_request()),
+    ];
+
+    for request in &starts {
+        let refused = worker
+            .authorize_remote_stage_control_request(buyer.id(), request)
+            .await
+            .expect_err("a client must not make a node claim or load a stage")
+            .to_string();
+        assert!(refused.contains("evidence"), "{refused}");
+    }
+    worker
+        .authorize_remote_stage_control_request(accepted.id(), &starts[1])
+        .await?;
+    for request in [
+        StageControlRequest::Inventory(identity_test_inventory_request()),
+        StageControlRequest::Stop(StageStopRequest {
+            topology_id: "topology-a".into(),
+            run_id: "run-a".into(),
+            stage_id: "stage-1".into(),
+            shutdown_generation: 1,
+            coordinator_term: 1,
+        }),
+    ] {
+        worker
+            .authorize_remote_stage_control_request(buyer.id(), &request)
+            .await?;
+    }
+
+    setup.close().await;
+    Ok(())
+}
+
+/// Under a verifier, a client cannot make a node dial back the addresses it
+/// advertised, which could be anyone's; an accepted provider still can.
+#[tokio::test]
+async fn under_a_verifier_only_accepted_providers_get_direct_path_dial_backs() -> Result<()> {
+    let setup = VerifyingWorker::start().await?;
+    let (worker, accepted, buyer) = (&setup.worker, &setup.accepted, &setup.buyer);
+    let advertised = |id| async move { worker.state.lock().await.peers[&id].addr.clone() };
+
+    assert!(
+        worker
+            .direct_path_request_addr_for_peer(buyer.id(), advertised(buyer.id()).await)
+            .await
+            .is_none(),
+        "a client got a dial-back"
+    );
+    assert!(
+        worker
+            .direct_path_request_addr_for_peer(accepted.id(), advertised(accepted.id()).await)
+            .await
+            .is_some()
+    );
+
+    setup.close().await;
+    Ok(())
+}
+
+/// A public node converges on the lowest mesh ID it hears. Under a
+/// verifier, a client announcing a lower ID cannot move it there.
+#[tokio::test]
+async fn under_a_verifier_a_client_cannot_rename_a_public_mesh() -> Result<()> {
+    const LOWER: &str = "0000000000000000";
+    let buyer = make_test_node(LocalRole::Client).await?;
+    buyer.set_mesh_id_force(LOWER.into()).await;
+    buyer.start_accepting();
+    for verifier in [true, false] {
+        let node = make_configured_test_node(
+            LocalRole::Worker,
+            crate::MeshRequirements::unrestricted(),
+            |node| node.public_mesh = true,
+        )
+        .await?;
+        node.set_mesh_id(MESH.into()).await;
+        if verifier {
+            let manager =
+                PluginManager::for_test_peer_evidence(Arc::new(Verifier(Arc::default())), None);
+            *node.plugin_manager.lock().await = Some(manager);
+        }
+        node.start_accepting();
+        node.connect_to_peer(buyer.endpoint_addr_for_advertisement())
+            .await?;
+        // Without a verifier the node moves, which shows the buyer's ID
+        // reached it.
+        let expected = if verifier { MESH } else { LOWER };
+        assert_eq!(node.mesh_id().await.as_deref(), Some(expected));
+        node.close_endpoint().await;
+    }
+    buyer.close_endpoint().await;
+    Ok(())
+}
+
+/// Under a verifier, a seller on a lower mesh ID still moves a public node
+/// there once its evidence is accepted.
+#[tokio::test]
+async fn under_a_verifier_an_accepted_provider_moves_a_public_mesh() -> Result<()> {
+    const LOWER: &str = "0000000000000000";
+    let node = make_configured_test_node(
+        LocalRole::Worker,
+        crate::MeshRequirements::unrestricted(),
+        |node| node.public_mesh = true,
+    )
+    .await?;
+    node.set_mesh_id(MESH.into()).await;
+    *node.plugin_manager.lock().await = Some(PluginManager::for_test_peer_evidence(
+        Arc::new(Verifier(Arc::default())),
+        None,
+    ));
+    node.start_accepting();
+    let maintenance = {
+        let node = node.clone();
+        tokio::spawn(async move { node.maintain_peer_evidence().await })
+    };
+    // The node judges evidence under its current mesh ID, which the
+    // seller's evidence names.
+    let seller = make_test_node(LocalRole::Host { http_port: 9337 }).await?;
+    seller.set_mesh_id_force(LOWER.into()).await;
+    let evidence = json!({"host": seller.id().to_string(), "mesh": MESH});
+    *seller.plugin_manager.lock().await = Some(PluginManager::for_test_peer_evidence(
+        Arc::new(Verifier(Arc::default())),
+        Some(evidence),
+    ));
+    seller.start_accepting();
+
+    node.connect_to_peer(seller.endpoint_addr_for_advertisement())
+        .await?;
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while node.mesh_id().await.as_deref() != Some(LOWER) {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the accepted seller did not move the node to its mesh ID within 30 s");
+
+    maintenance.abort();
+    for node in [&node, &seller] {
         node.close_endpoint().await;
     }
     Ok(())
@@ -327,6 +532,98 @@ async fn peer_evidence_ignores_providers_without_a_signed_record() -> Result<()>
     assert!(!is_routable(&observer, id).await);
     assert!(observer.hosts_for_model("forged").await.is_empty());
     observer.close_endpoint().await;
+    Ok(())
+}
+
+/// Under a verifier, a client cannot plant peers in this node's table for
+/// it to dial and report on: records about other nodes are taken only from
+/// a peer this node would relay, while the client's own record still counts.
+#[tokio::test]
+async fn under_a_verifier_only_accepted_providers_describe_other_nodes() -> Result<()> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let (observer, _) = observer(&calls).await?;
+    let accepted = provider(None).await?;
+    let buyer = make_test_node(LocalRole::Client).await?;
+    buyer.set_mesh_id(MESH.into()).await;
+    buyer.start_accepting();
+    let maintenance = {
+        let observer = observer.clone();
+        tokio::spawn(async move { observer.maintain_peer_evidence().await })
+    };
+    for node in [&accepted, &buyer] {
+        observer
+            .connect_to_peer(node.endpoint_addr_for_advertisement())
+            .await?;
+    }
+    wait_for_routable(&observer, accepted.id()).await;
+
+    // A self-signed record for an identity the sender made up.
+    let planted = |seed: u8| {
+        let secret = iroh::SecretKey::from_bytes(&[seed; 32]);
+        let body = crate::proto::node::NodeRecord {
+            role: crate::proto::node::NodeRole::Worker as i32,
+            version: crate::VERSION.to_string(),
+            serving_models: vec![format!("planted-model-{seed}")],
+            hosted_models: vec![format!("planted-model-{seed}")],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let record = mesh_llm_membership::signed_record::VerifiedRecord::sign(
+            mesh_llm_membership::signed_record::NODE_RECORD,
+            &ed25519_dalek::SigningKey::from_bytes(&secret.to_bytes()),
+            1,
+            crate::mesh::requirements::current_time_unix_ms(),
+            &body,
+        );
+        let wire = crate::proto::node::SignedNodeRecord {
+            signed: record.signed_bytes().to_vec(),
+            signature: record.signature().to_vec(),
+            hop: None,
+        };
+        (secret.public(), wire)
+    };
+    let takes_from = |node: Node, sender: iroh::EndpointId, seed: u8, mut records: Vec<_>| async move {
+        let (planted_id, wire) = planted(seed);
+        records.push(wire);
+        let gossip = crate::protocol::InboundGossip {
+            announcements: Vec::new(),
+            signed_records: records,
+            signed_cache_affinity: Vec::new(),
+        };
+        node.resolve_inbound_gossip(sender, gossip)
+            .await
+            .iter()
+            .any(|(addr, _)| addr.id == planted_id)
+    };
+
+    // The client sends its own current record along with the planted one,
+    // to a verifying node that has held no record of it before.
+    let (newcomer, _) = self::observer(&calls).await?;
+    let buyer_own = buyer.collect_outbound_gossip().await.signed_records;
+    assert!(
+        !takes_from(newcomer.clone(), buyer.id(), 0x71, buyer_own).await,
+        "a client planted a peer"
+    );
+    let now = crate::mesh::requirements::current_time_unix_ms();
+    assert!(
+        newcomer
+            .state
+            .lock()
+            .await
+            .node_records
+            .fresh(&buyer.id(), now)
+            .is_some(),
+        "the client's own record still counts"
+    );
+    assert!(takes_from(observer.clone(), accepted.id(), 0x72, Vec::new()).await);
+    // Without a verifier, any peer still describes others.
+    let plain = make_test_node(LocalRole::Client).await?;
+    assert!(takes_from(plain.clone(), buyer.id(), 0x73, Vec::new()).await);
+
+    maintenance.abort();
+    for node in [&observer, &accepted, &buyer, &plain, &newcomer] {
+        node.close_endpoint().await;
+    }
     Ok(())
 }
 
