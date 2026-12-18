@@ -1517,7 +1517,7 @@ allow_receipt_evidence = true
 - Retention does not change: the node still keeps 64 files and 1 GiB, oldest
   removed first, so fetch right after the event.
 - An `exchange_finished` without `receipt_evidence_digest` has nothing to
-  fetch: a node with no state directory, a failed write or a strike returns no
+  fetch: a node with no usable state directory, a failed write or a strike returns no
   digest. A plugin must handle an absent digest. A failed write removes its
   partial file, but if that removal also fails the partial file stays on disk
   (the evidence directory is owner-only), so the operator should treat the

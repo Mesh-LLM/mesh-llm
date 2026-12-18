@@ -115,7 +115,7 @@ pub(crate) async fn serve_receipt_evidence(
             "a receipt evidence request is already running for this plugin",
         ));
     };
-    let Some(store) = EvidenceStore::under(node.identity_state_dir.as_deref()) else {
+    let Some(store) = EvidenceStore::under(node.receipt_evidence_dir.as_deref()) else {
         return Err(error("receipt evidence not found"));
     };
     let cancel = Arc::new(Cancel::default());

@@ -282,7 +282,10 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `the response did not end whole`, `the response had no body`, `the response had no status`, `this node did not read the whole response`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn. A plugin gets a reason only for a response that completed with a 2xx status, so a refused or failed response carries no code |
 
 **Evidence.** After a failure, the node keeps the evidence under
-`receipt-evidence/` in its identity state directory.
+`receipt-evidence/` in its identity state directory: for a node started in the
+ordinary way, the directory that holds its `peer_blocks.json` (`~/.mesh-llm`,
+or `~/.mesh-llm/identities/<digest>` when `MESH_LLM_NODE_KEY_PATH` names
+another key).
 
 - The file name is `<20-digit time in ms>-<32 hex digits>.json`. The log
   line and the block reason give the path.
