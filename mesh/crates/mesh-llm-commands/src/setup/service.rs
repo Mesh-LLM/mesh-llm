@@ -399,7 +399,7 @@ fn install_windows_task(
         context.binary_path.display()
     ));
     messages.push(format!(
-        "Startup models: {}",
+        "Startup models: {} (the default; if the service's service.env sets MESH_LLM_CONFIG, the node reads that file and its startup models instead)",
         paths.mesh_config_file.display()
     ));
     messages.push(format!(
