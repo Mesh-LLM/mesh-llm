@@ -9,7 +9,7 @@ SWIFT_STREAM="$ROOT/mesh/sdk/swift/Sources/MeshLLM/EventStream.swift"
 KOTLIN_NODE="$ROOT/mesh/sdk/kotlin/src/main/kotlin/ai/meshllm/Node.kt"
 NODE_SDK="$ROOT/mesh/sdk/node/index.js"
 NODE_INFERENCE="$ROOT/mesh/sdk/node/inference.js"
-NODE_NATIVE="$ROOT/mesh/crates/mesh-llm-nodejs/src/lib.rs"
+NODE_NATIVE="$ROOT/mesh/crates/mesh-llm-nodejs/src/embedded/mod.rs"
 NODE_TYPES="$ROOT/mesh/sdk/node/index.d.ts"
 PYTHON_SOURCE="$ROOT/mesh/sdk/python"
 PYTHON_SDK="$PYTHON_SOURCE/src/meshllm/client.py"
@@ -119,6 +119,16 @@ done
 
 require "$NODE_NATIVE" 'js_name = "openaiRequestJson"' "node native: buffered OpenAI request"
 require "$NODE_NATIVE" 'js_name = "openaiStream"' "node native: OpenAI stream"
+
+client_entry="$ROOT/mesh/sdk/node/client/index.js"
+client_types="$ROOT/mesh/sdk/node/client/index.d.ts"
+require "$client_entry" 'module.exports = { Node, Models, Inference, OpenAIRequestError }' 'node client exports'
+for pattern in 'export declare class Node' "mode?: 'client'" 'joinTokens?: string[]' \
+    'readonly models: Models' 'readonly inference: Inference' 'joinToken(token: string)' \
+    'start(): Promise<void>' 'stop(): Promise<void>' "status(): Promise<{ running: boolean; mode: 'client' }>" \
+    'export { Models, OpenAIRequestError }' 'export declare const Inference' "Omit<EmbeddedInference, 'documentOcr'>"; do
+    require "$client_types" "$pattern" "node client types: $pattern"
+done
 
 node_type_patterns=(
     "export declare class Node"

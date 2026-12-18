@@ -123,6 +123,126 @@ async fn local_http_can_still_route_to_peer() {
 }
 
 #[tokio::test]
+async fn gateway_sends_the_runtime_name_to_a_legacy_execution_peer() {
+    let full = "org/model:Falcon-Q4_K_M.gguf";
+    let mut descriptor = duplicate_descriptor(INTERNAL);
+    descriptor.identity.canonical_ref = Some(full.into());
+    assert_gateway_wire_model(
+        descriptor,
+        "/v1/chat/completions",
+        full,
+        serde_json::json!({
+            "messages": [{"role": "user", "content": "hello"}],
+            "max_tokens": 1,
+            "stream": true,
+        }),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn gateway_sends_the_onnx_runtime_name_to_a_legacy_embedding_peer() {
+    let descriptor = mesh::ServedModelDescriptor {
+        identity: mesh::ServedModelIdentity {
+            model_name: "encoder".into(),
+            source_kind: mesh::ModelSourceKind::HuggingFace,
+            repository: Some("org/model".into()),
+            revision: Some("v1".into()),
+            artifact: Some("onnx/model.onnx".into()),
+            ..Default::default()
+        },
+        metadata: Some(mesh::ServedModelMetadata {
+            workload_class: Some(mesh::ModelWorkloadClass::Embedding),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert_gateway_wire_model(
+        descriptor,
+        "/v1/embeddings",
+        "org/model@v1:onnx/model.onnx",
+        serde_json::json!({"input": "hello"}),
+    )
+    .await;
+}
+
+async fn assert_gateway_wire_model(
+    descriptor: mesh::ServedModelDescriptor,
+    path: &str,
+    full: &str,
+    mut body: serde_json::Value,
+) {
+    use crate::network::openai::transport::{
+        ResponseAdapter, RouteTargetContext, read_http_request, route_to_target,
+    };
+
+    let (gateway, _channels, _dir) = start_http_tunnel_test_node().await;
+    let (legacy, mut channels, _legacy_dir) = start_http_tunnel_test_node().await;
+    legacy.start_accepting();
+    gateway
+        .connect_to_peer(legacy.endpoint_addr_for_advertisement())
+        .await
+        .unwrap();
+    let runtime = descriptor.identity.model_name.clone();
+    let mut peer = duplicate_peer(legacy.id(), &runtime);
+    peer.served_model_descriptors[0] = descriptor;
+    gateway.insert_test_peer(peer).await;
+    body["model"] = full.into();
+    let payload = body.to_string();
+    let raw = format!(
+        "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{payload}",
+        payload.len()
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (caller, accepted) = tokio::join!(
+        tokio::net::TcpStream::connect(listener.local_addr().unwrap()),
+        listener.accept()
+    );
+    let _caller = caller.unwrap();
+    let route = route_to_target(
+        gateway.clone(),
+        accepted.unwrap().0.into(),
+        Some(full),
+        election::InferenceTarget::Remote(legacy.id()),
+        raw.as_bytes(),
+        RouteTargetContext {
+            request_id: Default::default(),
+            response_adapter: ResponseAdapter::None,
+            responses_turn: None,
+            route_observer: Default::default(),
+            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
+        },
+    );
+    // Read the actual tunnel body before a newer host could resolve the ID itself.
+    let receive = async {
+        let (_, send, recv) = channels.http.recv().await.unwrap();
+        let mut stream = crate::network::openai::client_stream::ClientStream::from_quic_with_prefix(
+            recv,
+            send,
+            Vec::new(),
+        );
+        let mut request = read_http_request(&mut stream).await.unwrap();
+        request.ensure_body_json();
+        assert_eq!(request.path, path);
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            .await
+            .unwrap();
+        stream.shutdown().await.unwrap();
+        request.body_json
+    };
+    let (_, received) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(route, receive)
+    })
+    .await
+    .unwrap();
+    body["model"] = runtime.into();
+    assert_eq!(received, Some(body));
+    gateway.close_endpoint().await;
+    legacy.close_endpoint().await;
+}
+
+#[tokio::test]
 async fn peer_cannot_force_forwarding_with_headers() {
     duplicate_host_request(INTERNAL, true, false, false, "exclude-self").await;
 }

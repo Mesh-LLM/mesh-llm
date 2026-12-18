@@ -2,6 +2,9 @@ use super::{
     ALPN_V1, ClientConfig, ClientTransport, STREAM_TUNNEL_HTTP, http_post_request,
     peer_connections::PeerObservation, relay_mode_from_endpoint_addr, socket_addr,
 };
+use crate::client::openai_wire::{
+    BodyDecoder, MAX_RESPONSE_HEADER_BYTES, ResponseHead, parse_response_head,
+};
 use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
 use iroh::Endpoint;
 use std::future::Future;
@@ -11,17 +14,21 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::Notify;
 
-const MAX_RESPONSE_HEADER_BYTES: usize = 64 * 1024;
 const MAX_ERROR_BODY_BYTES: usize = 64 * 1024 * 1024;
 const MAX_SSE_EVENT_BYTES: usize = 8 * 1024 * 1024;
-const MAX_CHUNK_LINE_BYTES: usize = 4 * 1024;
 
 #[derive(Debug)]
-pub(super) struct StreamFailure {
-    pub(super) status_code: Option<u16>,
-    pub(super) message: String,
-    pub(super) body: Option<String>,
+pub struct StreamFailure {
+    pub status_code: Option<u16>,
+    pub message: String,
+    pub body: Option<String>,
     pub(super) cancelled: bool,
+}
+
+impl From<String> for StreamFailure {
+    fn from(message: String) -> Self {
+        Self::transport(message)
+    }
 }
 
 impl StreamFailure {
@@ -51,13 +58,6 @@ impl StreamFailure {
             cancelled: false,
         }
     }
-}
-
-struct ResponseHead {
-    status_code: u16,
-    content_type: Option<String>,
-    chunked: bool,
-    content_length: Option<usize>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -263,12 +263,27 @@ async fn consume_response<R: AsyncRead + Unpin>(
     cancel_notify: Arc<Notify>,
     listener: Arc<dyn OpenAiStreamListener>,
 ) -> Result<(), StreamFailure> {
-    let (head, body_prefix) = read_response_head(reader, &cancelled, &cancel_notify).await?;
+    race_cancel(
+        read_events(reader, request_id, listener.as_ref(), || {
+            cancelled.load(Ordering::Acquire)
+        }),
+        &cancelled,
+        &cancel_notify,
+    )
+    .await?
+}
+
+pub(in crate::client) async fn read_events<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    request_id: &str,
+    listener: &dyn OpenAiStreamListener,
+    cancelled: impl Fn() -> bool,
+) -> Result<(), StreamFailure> {
+    let (head, body_prefix) = read_response_head(reader).await?;
     let mut body = BodyDecoder::new(head.chunked, head.content_length);
 
     if !(200..300).contains(&head.status_code) {
-        let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure::http(head.status_code, body));
     }
@@ -284,8 +299,7 @@ async fn consume_response<R: AsyncRead + Unpin>(
         .as_deref()
         .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
     {
-        let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
         let received = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure {
             status_code: Some(head.status_code),
@@ -301,17 +315,18 @@ async fn consume_response<R: AsyncRead + Unpin>(
         &mut sse,
         &body_prefix,
         request_id,
-        listener.as_ref(),
+        listener,
+        &cancelled,
     )?;
     let mut read_buffer = [0_u8; 16 * 1024];
     while !body.is_done() {
-        let count = read_with_cancel(
-            reader,
-            &mut read_buffer,
-            cancelled.as_ref(),
-            cancel_notify.as_ref(),
-        )
-        .await?;
+        if cancelled() {
+            return Err(StreamFailure::cancelled());
+        }
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             break;
         }
@@ -320,20 +335,22 @@ async fn consume_response<R: AsyncRead + Unpin>(
             &mut sse,
             &read_buffer[..count],
             request_id,
-            listener.as_ref(),
+            listener,
+            &cancelled,
         )?;
     }
     body.finish()?;
     for event in sse.finish()? {
-        emit_sse(listener.as_ref(), request_id, event);
+        if cancelled() {
+            return Err(StreamFailure::cancelled());
+        }
+        emit_sse(listener, request_id, event);
     }
     Ok(())
 }
 
 async fn read_response_head<R: AsyncRead + Unpin>(
     reader: &mut R,
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
 ) -> Result<(ResponseHead, Vec<u8>), StreamFailure> {
     let mut received = Vec::new();
     let mut read_buffer = [0_u8; 4096];
@@ -348,7 +365,10 @@ async fn read_response_head<R: AsyncRead + Unpin>(
                 "OpenAI response headers exceed 64 KiB",
             ));
         }
-        let count = read_with_cancel(reader, &mut read_buffer, cancelled, cancel_notify).await?;
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             return Err(StreamFailure::transport(
                 "connection closed before OpenAI response headers completed",
@@ -358,56 +378,18 @@ async fn read_response_head<R: AsyncRead + Unpin>(
     }
 }
 
-fn parse_response_head(bytes: &[u8]) -> Result<ResponseHead, StreamFailure> {
-    let mut headers = [httparse::EMPTY_HEADER; 64];
-    let mut parsed = httparse::Response::new(&mut headers);
-    let status = parsed
-        .parse(bytes)
-        .map_err(|error| StreamFailure::transport(format!("parse HTTP response: {error}")))?;
-    if !status.is_complete() {
-        return Err(StreamFailure::transport("incomplete HTTP response headers"));
-    }
-    let status_code = parsed
-        .code
-        .ok_or_else(|| StreamFailure::transport("HTTP response is missing a status code"))?;
-    let content_type = header(&parsed, "content-type")
-        .map(|value| String::from_utf8_lossy(value).trim().to_string());
-    let chunked = header(&parsed, "transfer-encoding").is_some_and(|value| {
-        String::from_utf8_lossy(value)
-            .split(',')
-            .any(|part| part.trim().eq_ignore_ascii_case("chunked"))
-    });
-    let content_length = header(&parsed, "content-length")
-        .map(|value| String::from_utf8_lossy(value).trim().parse::<usize>())
-        .transpose()
-        .map_err(|error| StreamFailure::transport(format!("invalid Content-Length: {error}")))?;
-    Ok(ResponseHead {
-        status_code,
-        content_type,
-        chunked,
-        content_length,
-    })
-}
-
-fn header<'a>(response: &'a httparse::Response<'a, 'a>, name: &str) -> Option<&'a [u8]> {
-    response
-        .headers
-        .iter()
-        .find(|header| header.name.eq_ignore_ascii_case(name))
-        .map(|header| header.value)
-}
-
 async fn read_body_to_end<R: AsyncRead + Unpin>(
     reader: &mut R,
     body: &mut BodyDecoder,
     prefix: Vec<u8>,
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
 ) -> Result<Vec<u8>, StreamFailure> {
     let mut output = body.push(&prefix)?;
     let mut read_buffer = [0_u8; 16 * 1024];
     while !body.is_done() {
-        let count = read_with_cancel(reader, &mut read_buffer, cancelled, cancel_notify).await?;
+        let count = reader
+            .read(&mut read_buffer)
+            .await
+            .map_err(|error| StreamFailure::transport(error.to_string()))?;
         if count == 0 {
             break;
         }
@@ -420,23 +402,6 @@ async fn read_body_to_end<R: AsyncRead + Unpin>(
     }
     body.finish()?;
     Ok(output)
-}
-
-async fn read_with_cancel<R: AsyncRead + Unpin>(
-    reader: &mut R,
-    buffer: &mut [u8],
-    cancelled: &AtomicBool,
-    cancel_notify: &Notify,
-) -> Result<usize, StreamFailure> {
-    if cancelled.load(Ordering::Acquire) {
-        return Err(StreamFailure::cancelled());
-    }
-    tokio::select! {
-        biased;
-        _ = cancel_notify.notified() => Err(StreamFailure::cancelled()),
-        result = reader.read(buffer) => result
-            .map_err(|error| StreamFailure::transport(format!("read OpenAI response: {error}"))),
-    }
 }
 
 async fn race_cancel<F: Future>(
@@ -460,9 +425,13 @@ fn emit_decoded(
     wire: &[u8],
     request_id: &str,
     listener: &dyn OpenAiStreamListener,
+    cancelled: &impl Fn() -> bool,
 ) -> Result<(), StreamFailure> {
     let decoded = body.push(wire)?;
     for event in sse.push(&decoded)? {
+        if cancelled() {
+            return Err(StreamFailure::cancelled());
+        }
         emit_sse(listener, request_id, event);
     }
     Ok(())
@@ -475,155 +444,6 @@ fn emit_sse(listener: &dyn OpenAiStreamListener, request_id: &str, event: SseEve
         data: event.data,
         raw: event.raw,
     });
-}
-
-enum BodyDecoder {
-    Identity { remaining: Option<usize> },
-    Chunked(ChunkedDecoder),
-}
-
-impl BodyDecoder {
-    fn new(chunked: bool, content_length: Option<usize>) -> Self {
-        if chunked {
-            Self::Chunked(ChunkedDecoder::default())
-        } else {
-            Self::Identity {
-                remaining: content_length,
-            }
-        }
-    }
-
-    fn push(&mut self, input: &[u8]) -> Result<Vec<u8>, StreamFailure> {
-        match self {
-            Self::Identity { remaining } => {
-                let count = remaining.map_or(input.len(), |value| value.min(input.len()));
-                if let Some(value) = remaining {
-                    *value -= count;
-                }
-                Ok(input[..count].to_vec())
-            }
-            Self::Chunked(decoder) => decoder.push(input),
-        }
-    }
-
-    fn is_done(&self) -> bool {
-        match self {
-            Self::Identity { remaining } => remaining.is_some_and(|value| value == 0),
-            Self::Chunked(decoder) => decoder.finished,
-        }
-    }
-
-    fn finish(&self) -> Result<(), StreamFailure> {
-        match self {
-            Self::Identity {
-                remaining: Some(remaining),
-            } if *remaining != 0 => Err(StreamFailure::transport(format!(
-                "OpenAI response ended with {remaining} body bytes missing"
-            ))),
-            Self::Chunked(decoder) if !decoder.finished => Err(StreamFailure::transport(
-                "OpenAI chunked response ended before the terminating chunk",
-            )),
-            _ => Ok(()),
-        }
-    }
-}
-
-#[derive(Default)]
-struct ChunkedDecoder {
-    buffer: Vec<u8>,
-    remaining: Option<usize>,
-    reading_trailers: bool,
-    finished: bool,
-}
-
-impl ChunkedDecoder {
-    fn push(&mut self, input: &[u8]) -> Result<Vec<u8>, StreamFailure> {
-        if self.finished {
-            return Ok(Vec::new());
-        }
-        self.buffer.extend_from_slice(input);
-        let mut output = Vec::new();
-        loop {
-            if self.reading_trailers {
-                if self.buffer.starts_with(b"\r\n") {
-                    self.buffer.drain(..2);
-                    self.finished = true;
-                    break;
-                }
-                if let Some(trailer_end) = self
-                    .buffer
-                    .windows(4)
-                    .position(|window| window == b"\r\n\r\n")
-                {
-                    if trailer_end + 4 > MAX_RESPONSE_HEADER_BYTES {
-                        return Err(StreamFailure::transport(
-                            "malformed chunked response: trailers exceed 64 KiB",
-                        ));
-                    }
-                    self.buffer.drain(..trailer_end + 4);
-                    self.finished = true;
-                }
-                if !self.finished && self.buffer.len() > MAX_RESPONSE_HEADER_BYTES {
-                    return Err(StreamFailure::transport(
-                        "malformed chunked response: trailers exceed 64 KiB",
-                    ));
-                }
-                break;
-            }
-
-            if let Some(remaining) = self.remaining {
-                if remaining > 0 {
-                    let count = remaining.min(self.buffer.len());
-                    output.extend_from_slice(&self.buffer[..count]);
-                    self.buffer.drain(..count);
-                    self.remaining = Some(remaining - count);
-                    if count == 0 || count < remaining {
-                        break;
-                    }
-                    continue;
-                }
-                if self.buffer.len() < 2 {
-                    break;
-                }
-                if !self.buffer.starts_with(b"\r\n") {
-                    return Err(StreamFailure::transport(
-                        "malformed chunked response: missing chunk terminator",
-                    ));
-                }
-                self.buffer.drain(..2);
-                self.remaining = None;
-                continue;
-            }
-
-            let Some(line_end) = self.buffer.windows(2).position(|window| window == b"\r\n") else {
-                if self.buffer.len() > MAX_CHUNK_LINE_BYTES {
-                    return Err(StreamFailure::transport(
-                        "malformed chunked response: chunk size line exceeds 4 KiB",
-                    ));
-                }
-                break;
-            };
-            if line_end > MAX_CHUNK_LINE_BYTES {
-                return Err(StreamFailure::transport(
-                    "malformed chunked response: chunk size line exceeds 4 KiB",
-                ));
-            }
-            let size_text = std::str::from_utf8(&self.buffer[..line_end]).map_err(|error| {
-                StreamFailure::transport(format!("invalid chunk size: {error}"))
-            })?;
-            let size_text = size_text.split(';').next().unwrap_or(size_text).trim();
-            let size = usize::from_str_radix(size_text, 16).map_err(|error| {
-                StreamFailure::transport(format!("invalid chunk size '{size_text}': {error}"))
-            })?;
-            self.buffer.drain(..line_end + 2);
-            if size == 0 {
-                self.reading_trailers = true;
-                continue;
-            }
-            self.remaining = Some(size);
-        }
-        Ok(output)
-    }
 }
 
 #[derive(Default)]
@@ -748,10 +568,8 @@ fn parse_sse_event(raw: &[u8]) -> Result<Option<SseEvent>, StreamFailure> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        BodyDecoder, MAX_CHUNK_LINE_BYTES, MAX_RESPONSE_HEADER_BYTES, SseDecoder, SseEvent,
-        consume_response,
-    };
+    use super::{BodyDecoder, MAX_RESPONSE_HEADER_BYTES, SseDecoder, SseEvent, consume_response};
+    use crate::client::openai_wire::MAX_CHUNK_LINE_BYTES;
     use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
@@ -837,7 +655,7 @@ mod tests {
             .push(&vec![b'F'; MAX_CHUNK_LINE_BYTES + 1])
             .expect_err("oversized chunk size line fails");
 
-        assert!(error.message.contains("chunk size line exceeds 4 KiB"));
+        assert!(error.contains("chunk size line exceeds 4 KiB"));
     }
 
     #[test]
@@ -849,7 +667,7 @@ mod tests {
             .push(&vec![b'x'; MAX_RESPONSE_HEADER_BYTES + 1])
             .expect_err("oversized trailers fail");
 
-        assert!(error.message.contains("trailers exceed 64 KiB"));
+        assert!(error.contains("trailers exceed 64 KiB"));
     }
 
     #[test]
@@ -936,6 +754,39 @@ mod tests {
         assert_eq!(failure.status_code, Some(429));
         assert_eq!(failure.body.as_deref(), Some(body));
         assert!(failure.message.contains("429"));
+    }
+
+    #[tokio::test]
+    async fn cancellation_in_listener_stops_events_already_buffered() {
+        struct CancelAfterFirst {
+            cancelled: Arc<AtomicBool>,
+            events: Mutex<Vec<String>>,
+        }
+        impl OpenAiStreamListener for CancelAfterFirst {
+            fn on_event(&self, event: OpenAiStreamEvent) {
+                if let OpenAiStreamEvent::Sse { data, .. } = event {
+                    self.events.lock().unwrap().push(data);
+                    self.cancelled.store(true, Ordering::Release);
+                }
+            }
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let listener = Arc::new(CancelAfterFirst {
+            cancelled: cancelled.clone(),
+            events: Mutex::default(),
+        });
+        let mut wire = &b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: first\n\ndata: second\n\n"[..];
+        let err = consume_response(
+            &mut wire,
+            "test",
+            cancelled,
+            Arc::new(Notify::new()),
+            listener.clone(),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.cancelled);
+        assert_eq!(*listener.events.lock().unwrap(), ["first"]);
     }
 
     #[tokio::test]

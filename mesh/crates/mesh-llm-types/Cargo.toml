@@ -9,6 +9,9 @@ homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [dependencies]
+anyhow.workspace = true
+base64 = "0.23"
+skippy-model-ref.workspace = true
 skippy-model-artifact = { workspace = true }
 hex = "0.4"
 serde.workspace = true

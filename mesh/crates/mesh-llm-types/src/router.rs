@@ -25,6 +25,16 @@ impl MediaRequirements {
     }
 }
 
+/// Require support in the serving runtime for each requested modality.
+#[must_use]
+pub fn model_satisfies_media_requirements(
+    caps: &crate::models::ModelCapabilities,
+    media: &MediaRequirements,
+) -> bool {
+    (!media.needs_vision || caps.supports_vision_runtime())
+        && (!media.needs_audio || caps.supports_audio_runtime())
+}
+
 /// Strip a split GGUF suffix such as `-00001-of-00004` from a model name.
 #[must_use]
 pub fn strip_split_suffix(name: &str) -> &str {
