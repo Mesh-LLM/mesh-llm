@@ -66,10 +66,16 @@ static PROCESS_START_UNIX_MS: std::sync::OnceLock<u64> = std::sync::OnceLock::ne
 
 pub fn process_start_unix_ms() -> u64 {
     *PROCESS_START_UNIX_MS.get_or_init(|| {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_millis() as u64
+        mesh_llm_system::process::current_process_start_time_unix()
+            .ok()
+            .and_then(|secs| u64::try_from(secs).ok())
+            .map(|secs| secs * 1_000)
+            .unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_millis() as u64
+            })
     })
 }
 

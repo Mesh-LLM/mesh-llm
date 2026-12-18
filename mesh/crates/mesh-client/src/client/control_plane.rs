@@ -253,6 +253,15 @@ pub struct OwnerControlStatusWatchStream {
     request_id: u64,
     expected_node_id: [u8; 32],
     owner_verifying_key: VerifyingKey,
+    /// Set to `true` after any read or protocol error. `read_len_prefixed` is
+    /// not cancellation-safe: if `next()` is dropped after the 4-byte length
+    /// prefix is consumed but before the payload is read, the stream framing
+    /// is corrupted and the next call would read payload bytes as a length.
+    /// Callers that cancel `next()` via `tokio::select!` or a timeout MUST
+    /// drop (not reuse) this stream. Any error returned by `next()` sets this
+    /// flag so that accidental reuse fails fast rather than silently
+    /// misinterpreting frames.
+    corrupted: bool,
 }
 
 impl OwnerControlStatusWatchStream {
@@ -272,17 +281,29 @@ impl OwnerControlStatusWatchStream {
     }
 
     pub async fn next(&mut self) -> Result<NodeStatus, ControlPlaneClientError> {
-        let envelope = read_owner_control_message(&mut self.recv).await?;
-        let response = decode_response_envelope(self.request_id, envelope)?;
-        let status = response
-            .watch_status
-            .and_then(|r| r.update)
-            .ok_or_else(|| {
-                ControlPlaneClientError::Protocol(
-                    "watch_status: update frame missing status payload".to_string(),
-                )
-            })?;
-        verify_status_responder(status, &self.expected_node_id, &self.owner_verifying_key)
+        if self.corrupted {
+            return Err(ControlPlaneClientError::Protocol(
+                "watch_status: stream is corrupted; drop and reopen the watch".to_string(),
+            ));
+        }
+        let result = async {
+            let envelope = read_owner_control_message(&mut self.recv).await?;
+            let response = decode_response_envelope(self.request_id, envelope)?;
+            let status = response
+                .watch_status
+                .and_then(|r| r.update)
+                .ok_or_else(|| {
+                    ControlPlaneClientError::Protocol(
+                        "watch_status: update frame missing status payload".to_string(),
+                    )
+                })?;
+            verify_status_responder(status, &self.expected_node_id, &self.owner_verifying_key)
+        }
+        .await;
+        if result.is_err() {
+            self.corrupted = true;
+        }
+        result
     }
 
     pub async fn close(&mut self) {
@@ -706,6 +727,7 @@ impl OwnerControlClient {
             request_id,
             expected_node_id: *self.connection.remote_id().as_bytes(),
             owner_verifying_key: self.owner_keypair.verifying_key(),
+            corrupted: false,
         };
         // As with watch_config, only acceptance has a deadline.
         tokio::time::timeout(

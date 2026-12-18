@@ -14,6 +14,9 @@ const DEFAULT_STATUS_INTERVAL_MS: u32 = 10_000;
 const MIN_STATUS_INTERVAL_MS: u32 = 2_000;
 const MAX_STATUS_INTERVAL_MS: u32 = 60_000;
 const HARDWARE_SAMPLE_TTL: Duration = Duration::from_secs(1);
+/// Timeout for the blocking hardware probe. A stalled filesystem mount or slow
+/// NVML init can otherwise freeze the watch indefinitely.
+const HARDWARE_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(crate) struct StatusHardwareSample {
     sampled_at: Instant,
@@ -165,7 +168,7 @@ pub(crate) async fn collect_node_status(
         .to_string(),
     );
 
-    let mut serving = node.serving_models().await;
+    let mut serving = node.hosted_models().await;
     crate::models::append_external_inference_models(
         &mut serving,
         &node.plugin_inference_models().await,
@@ -205,11 +208,16 @@ pub(crate) async fn collect_node_status(
 }
 
 async fn status_hardware_metrics(node: &Node) -> anyhow::Result<(HostMetrics, Vec<GpuMetrics>)> {
-    let mut sample = node.status_hardware_sample.lock().await;
-    if let Some(sample) = sample.as_ref()
-        && sample.sampled_at.elapsed() < HARDWARE_SAMPLE_TTL
+    // Check the cache under a brief lock without holding it across the probe.
+    // Releasing the lock before the blocking call lets concurrent readers return
+    // the last known sample while a probe is running rather than waiting for it.
     {
-        return Ok((sample.host.clone(), sample.gpus.clone()));
+        let sample = node.status_hardware_sample.lock().await;
+        if let Some(s) = sample.as_ref()
+            && s.sampled_at.elapsed() < HARDWARE_SAMPLE_TTL
+        {
+            return Ok((s.host.clone(), s.gpus.clone()));
+        }
     }
 
     let state_path = node.identity_state_dir.clone().or_else(|| {
@@ -217,12 +225,22 @@ async fn status_hardware_metrics(node: &Node) -> anyhow::Result<(HostMetrics, Ve
         config.parent().map(std::path::Path::to_owned)
     });
     let models_path = crate::models::catalog::models_dir();
-    let (host, gpus) = tokio::task::spawn_blocking(move || {
+    let probe = tokio::task::spawn_blocking(move || {
         collect_host_and_gpu_metrics(state_path.as_deref(), &models_path)
-    })
-    .await
-    .map_err(|error| anyhow::anyhow!("host metrics blocking task failed: {error}"))?;
-    *sample = Some(StatusHardwareSample {
+    });
+    // Bound the probe: a stalled filesystem mount or NVML init would otherwise
+    // hang the watch until the caller's watch interval fires.
+    let (host, gpus) = match tokio::time::timeout(HARDWARE_PROBE_TIMEOUT, probe).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(join_err)) => {
+            return Err(anyhow::anyhow!("host metrics blocking task failed: {join_err}"))
+        }
+        Err(_elapsed) => {
+            tracing::warn!("hardware probe timed out; omitting host metrics this tick");
+            (HostMetrics::default(), Vec::new())
+        }
+    };
+    *node.status_hardware_sample.lock().await = Some(StatusHardwareSample {
         sampled_at: Instant::now(),
         host: host.clone(),
         gpus: gpus.clone(),
@@ -273,6 +291,45 @@ fn collect_host_and_gpu_metrics(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn serving_models_reflects_hosted_models_not_declared_models() {
+        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
+            .await
+            .expect("test node");
+
+        // A model declared via set_serving_models is not yet ready to serve.
+        node.set_serving_models(vec!["model-a".to_string()]).await;
+
+        let status = collect_node_status(&node, 1, 0)
+            .await
+            .expect("status snapshot");
+        let models = status
+            .runtime
+            .as_ref()
+            .map(|r| r.serving_models.as_slice())
+            .unwrap_or_default();
+        assert!(
+            !models.contains(&"model-a".to_string()),
+            "declared-but-not-hosted model must not appear in status"
+        );
+
+        // After the model enters hosted_models it is ready to serve.
+        node.set_hosted_models(vec!["model-a".to_string()]).await;
+
+        let status = collect_node_status(&node, 2, 0)
+            .await
+            .expect("status snapshot after hosting");
+        let models = status
+            .runtime
+            .as_ref()
+            .map(|r| r.serving_models.as_slice())
+            .unwrap_or_default();
+        assert!(
+            models.contains(&"model-a".to_string()),
+            "hosted model must appear in status"
+        );
+    }
 
     #[test]
     fn failed_sample_returns_unavailable_for_the_request() {
