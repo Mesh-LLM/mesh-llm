@@ -10,12 +10,13 @@ use super::recovery::{
 use super::{
     OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan, SPLIT_PARTICIPANT_STABLE_FOR,
     SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
-    SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
-    SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
-    collect_split_participants, load_split_runtime_generation, model_fits_runtime_capacity,
-    now_unix_nanos, plan_runtime_slice_topology_with_resources,
-    split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    SplitCoordinatorReplaceEvent, SplitCoordinatorReturnEvent, SplitCoordinatorWithdrawEvent,
+    SplitGenerationLoadSpec, SplitParticipant, SplitParticipantExclusion,
+    SplitTopologyResourceInputs, collect_split_participants, collect_split_participants_excluding,
+    load_split_runtime_generation, model_fits_runtime_capacity, now_unix_nanos,
+    plan_runtime_slice_topology_with_resources, split_coordinator_lease_until_unix_ms,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use crate::inference::{election, skippy};
 use crate::mesh;
@@ -170,6 +171,226 @@ pub(super) struct SplitTopologyCoordinator {
     /// `--auto-balance` closed-loop rebalancing; `None` when off or the
     /// topology is locked.
     pub(super) auto_balance: Option<super::auto_balance::AutoBalanceController>,
+    /// Set once a stage loss made this node serve the whole model locally.
+    /// The coordinator then only watches for enough eligible peers to plan a
+    /// split again, and asks the runtime loop to relaunch it.
+    pub(super) fallen_back: bool,
+    /// Holds back a relaunch onto a plan the runtime loop just declined.
+    pub(super) return_retry: super::return_retry::ReturnRetryGate<iroh::EndpointId>,
+    /// Remote stages that stopped answering status round trips; replanning
+    /// treats them as disconnected.
+    pub(super) stage_liveness: StageLiveness<iroh::EndpointId>,
+}
+
+/// How often the coordinator checks that each remote stage still answers a
+/// status request. Peer eviction alone takes over a minute after a stage
+/// process dies, and every request in between fails.
+const STAGE_LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(5);
+const STAGE_LIVENESS_PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const STAGE_LIVENESS_FAILURES: u32 = 2;
+/// After a stage misses one round trip, the next probe runs this soon
+/// instead of a full interval later, so a dead stage is confirmed lost in
+/// about two probe timeouts rather than a timeout plus an interval.
+const STAGE_LIVENESS_SUSPECT_REPROBE: Duration = Duration::from_millis(500);
+
+/// What one liveness round found, while a replan collection is pending.
+pub(super) enum ProbeRound {
+    /// A stage crossed the failure threshold.
+    Lost,
+    /// Every stage is still counted; probe again after this delay.
+    Next(Duration),
+}
+
+/// One liveness round over `state`, boxed so the coordinator task stays `Send`.
+pub(super) type ProbeRoundFn<S> =
+    for<'a> fn(
+        &'a mut S,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ProbeRound> + Send + 'a>>;
+
+/// Runs `collect` while `probe` keeps rounds going over `state`, first after
+/// `first`. Returns `None` as soon as a round reports a lost stage, dropping
+/// the collection; the caller must only pass a collection that is safe to drop.
+pub(super) async fn collect_unless_stage_lost<S, T>(
+    collect: impl std::future::Future<Output = T>,
+    first: Duration,
+    state: &mut S,
+    probe: ProbeRoundFn<S>,
+) -> Option<T> {
+    tokio::pin!(collect);
+    let next_round = tokio::time::sleep(first);
+    tokio::pin!(next_round);
+    loop {
+        tokio::select! {
+            output = &mut collect => return Some(output),
+            () = &mut next_round => match probe(state).await {
+                ProbeRound::Lost => return None,
+                ProbeRound::Next(delay) => next_round
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + delay),
+            },
+        }
+    }
+}
+
+/// The request that asks a returning node whether it answers again. A
+/// rejoined peer is outside the active topology, so it may not be asked for
+/// its stage status; any authenticated peer may answer an inventory request,
+/// which split planning already relies on.
+pub(super) fn returning_stage_probe(
+    model_ref: &str,
+    runtime_profile: &str,
+    package: &skippy::SkippyPackageIdentity,
+    local_source_required: bool,
+) -> skippy::StageControlRequest {
+    skippy::StageControlRequest::Inventory(skippy::StageInventoryRequest {
+        model_id: model_ref.to_string(),
+        runtime_profile: Some(runtime_profile.to_string()),
+        package_ref: package.package_ref.clone(),
+        manifest_sha256: package.manifest_sha256.clone(),
+        expected_source_model_sha256: Some(package.source_model_sha256.clone()),
+        local_source_required,
+    })
+}
+
+/// The unavailable nodes whose control path is gone: no longer connected,
+/// or declared lost. A node that reported a failed stage still answers.
+pub(super) fn unreachable_stage_nodes<K: PartialEq + Copy>(
+    unavailable: &[K],
+    connected: &[K],
+    lost: &[K],
+) -> Vec<K> {
+    unavailable
+        .iter()
+        .copied()
+        .filter(|node| !connected.contains(node) || lost.contains(node))
+        .collect()
+}
+
+pub(super) type MembershipObserveFn<S> =
+    for<'a> fn(&'a mut S) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
+
+/// Waits out the peer-change stability window, calling `observe` for the
+/// change that started it and again for every change inside it, then drains
+/// the watch. A peer that leaves and rejoins within the window is otherwise
+/// only seen in one snapshot, taken after it is back.
+pub(super) async fn debounce_observing_membership<S, T>(
+    peer_rx: &mut tokio::sync::watch::Receiver<T>,
+    window: Duration,
+    state: &mut S,
+    observe: MembershipObserveFn<S>,
+) {
+    observe(state).await;
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        tokio::select! {
+            () = tokio::time::sleep_until(deadline) => break,
+            changed = peer_rx.changed() => {
+                if changed.is_err() {
+                    tokio::time::sleep_until(deadline).await;
+                    break;
+                }
+                observe(state).await;
+            }
+        }
+    }
+    drain_split_peer_changes(peer_rx);
+}
+
+/// Consecutive failed status round trips per remote stage, and the stages
+/// that failed `STAGE_LIVENESS_FAILURES` in a row. A stage stays lost until
+/// the split falls back, or until its node leaves the mesh, comes back under
+/// the same ID and answers a status round trip again.
+#[derive(Debug)]
+pub(super) struct StageLiveness<K> {
+    failures: std::collections::HashMap<K, u32>,
+    lost: Vec<K>,
+    /// Lost nodes seen absent from the mesh since they were declared lost.
+    departed: std::collections::HashSet<K>,
+}
+
+impl<K> Default for StageLiveness<K> {
+    fn default() -> Self {
+        Self {
+            failures: std::collections::HashMap::new(),
+            lost: Vec::new(),
+            departed: std::collections::HashSet::new(),
+        }
+    }
+}
+
+impl<K: Copy + Eq + std::hash::Hash> StageLiveness<K> {
+    pub(super) fn lost(&self) -> &[K] {
+        &self.lost
+    }
+
+    pub(super) fn is_lost(&self, node: &K) -> bool {
+        self.lost.contains(node)
+    }
+
+    /// Records one round trip. Returns the failure count when this one makes
+    /// the stage lost; an answer resets the count.
+    pub(super) fn record(&mut self, node: K, answered: bool) -> Option<u32> {
+        if self.is_lost(&node) {
+            return None;
+        }
+        if answered {
+            self.failures.remove(&node);
+            return None;
+        }
+        let failures = self.failures.entry(node).or_insert(0);
+        *failures += 1;
+        if *failures < STAGE_LIVENESS_FAILURES {
+            return None;
+        }
+        let failures = *failures;
+        self.failures.remove(&node);
+        self.lost.push(node);
+        Some(failures)
+    }
+
+    /// True while a stage has missed a round trip but is not lost yet.
+    pub(super) fn has_suspects(&self) -> bool {
+        !self.failures.is_empty()
+    }
+
+    /// Takes the currently connected node IDs and returns the lost nodes
+    /// that have left the mesh since they were declared lost and are
+    /// connected again. A lost node that never disconnected is not returned:
+    /// a dead peer can stay connected for a while, and probing it on every
+    /// replan would bring back the wait the probe exists to avoid.
+    pub(super) fn returning(&mut self, connected: &[K]) -> Vec<K> {
+        self.observe(connected);
+        self.lost
+            .iter()
+            .filter(|node| connected.contains(node) && self.departed.contains(node))
+            .copied()
+            .collect()
+    }
+
+    /// Records which lost nodes are absent from `connected`. Called on every
+    /// membership change, so a node that leaves and rejoins between two
+    /// replans is still seen leaving.
+    pub(super) fn observe(&mut self, connected: &[K]) {
+        for node in &self.lost {
+            if !connected.contains(node) {
+                self.departed.insert(*node);
+            }
+        }
+    }
+
+    /// A returning node answered a status round trip: it is a candidate
+    /// again, with a fresh failure count.
+    pub(super) fn restore(&mut self, node: &K) {
+        self.lost.retain(|lost| lost != node);
+        self.departed.remove(node);
+        self.failures.remove(node);
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.failures.clear();
+        self.lost.clear();
+        self.departed.clear();
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -189,14 +410,10 @@ impl SplitTopologyCoordinator {
         let mut peer_rx = self.node.peer_change_rx.clone();
         let mut health_tick = stage_health_ticks(self.health_interval);
         health_tick.tick().await;
-        tracing::info!(
-            model_ref = self.model_ref,
-            topology_id = self.active.topology_id,
-            generation = self.active.generation,
-            stages = ?split_stage_plan_labels(&self.active.stages),
-            participants = ?split_participant_labels(&self.active.participants),
-            "split topology coordinator active"
-        );
+        let mut liveness_tick = tokio::time::interval(STAGE_LIVENESS_PROBE_INTERVAL);
+        liveness_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        liveness_tick.tick().await;
+        self.log_active();
 
         loop {
             tokio::select! {
@@ -206,10 +423,17 @@ impl SplitTopologyCoordinator {
                     }
                 }
                 _ = health_tick.tick() => {
-                    if !self.evaluate_replan("periodic_check").await {
+                    if !self.handle_health_tick().await {
                         break;
                     }
-                    self.evaluate_auto_balance().await;
+                }
+                _ = liveness_tick.tick(), if !self.fallen_back => {
+                    if !self.handle_liveness_tick().await {
+                        break;
+                    }
+                    if self.stage_liveness.has_suspects() {
+                        liveness_tick.reset_after(STAGE_LIVENESS_SUSPECT_REPROBE);
+                    }
                 }
             }
         }
@@ -227,8 +451,10 @@ impl SplitTopologyCoordinator {
             );
             return false;
         }
-        tokio::time::sleep(SPLIT_PARTICIPANT_STABLE_FOR).await;
-        drain_split_peer_changes(peer_rx);
+        debounce_observing_membership(peer_rx, SPLIT_PARTICIPANT_STABLE_FOR, self, |coordinator| {
+            Box::pin(coordinator.observe_membership())
+        })
+        .await;
         self.evaluate_replan("membership_changed").await
     }
 
@@ -257,7 +483,163 @@ impl SplitTopologyCoordinator {
         )
     }
 
+    fn log_active(&self) {
+        tracing::info!(
+            model_ref = self.model_ref,
+            topology_id = self.active.topology_id,
+            generation = self.active.generation,
+            stages = ?split_stage_plan_labels(&self.active.stages),
+            participants = ?split_participant_labels(&self.active.participants),
+            "split topology coordinator active"
+        );
+    }
+
+    async fn handle_health_tick(&mut self) -> bool {
+        if !self.evaluate_replan("periodic_check").await {
+            return false;
+        }
+        if !self.fallen_back {
+            self.evaluate_auto_balance().await;
+        }
+        true
+    }
+
+    async fn handle_liveness_tick(&mut self) -> bool {
+        if !self.probe_stage_liveness().await {
+            return true;
+        }
+        self.evaluate_replan("stage_unreachable").await
+    }
+
+    /// Round-trips a status request to every remote stage. Returns true when a
+    /// stage newly crossed the failure threshold.
+    async fn probe_stage_liveness(&mut self) -> bool {
+        let local_id = self.node.id();
+        let mut newly_unreachable = false;
+        for stage in self.active.stages.clone() {
+            if stage.node_id == local_id || self.stage_liveness.is_lost(&stage.node_id) {
+                continue;
+            }
+            let filter = skippy::StageStatusFilter {
+                topology_id: Some(self.active.topology_id.clone()),
+                run_id: Some(self.active.run_id.clone()),
+                stage_id: Some(stage.stage_id.clone()),
+            };
+            let probe = self
+                .node
+                .send_stage_control(stage.node_id, skippy::StageControlRequest::Status(filter));
+            let answered = matches!(
+                tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
+                Ok(Ok(_))
+            );
+            if let Some(failures) = self.stage_liveness.record(stage.node_id, answered) {
+                tracing::warn!(
+                    model_ref = self.model_ref,
+                    topology_id = self.active.topology_id,
+                    stage_id = stage.stage_id,
+                    node = %stage.node_id.fmt_short(),
+                    failures,
+                    "split stage stopped answering status requests; treating it as lost"
+                );
+                newly_unreachable = true;
+            }
+        }
+        newly_unreachable
+    }
+
+    async fn observe_membership(&mut self) {
+        let connected = split_connected_node_ids(&self.node).await;
+        self.stage_liveness.observe(&connected);
+    }
+
+    /// Lets a lost node back into the split once it has left the mesh, come
+    /// back under the same ID and answered a probe. Without this,
+    /// a split that kept serving on the remaining peers would exclude the
+    /// node from every later plan.
+    async fn revalidate_returning_stages(&mut self) {
+        let connected = split_connected_node_ids(&self.node).await;
+        for node_id in self.stage_liveness.returning(&connected) {
+            let probe = self.node.send_stage_control(
+                node_id,
+                returning_stage_probe(
+                    &self.model_ref,
+                    &self.runtime_profile,
+                    &self.package,
+                    self.local_source_required,
+                ),
+            );
+            if matches!(
+                tokio::time::timeout(STAGE_LIVENESS_PROBE_TIMEOUT, probe).await,
+                Ok(Ok(_))
+            ) {
+                tracing::info!(
+                    model_ref = self.model_ref,
+                    node = %node_id.fmt_short(),
+                    "lost split stage node is back and answering; it can join the next plan"
+                );
+                self.stage_liveness.restore(&node_id);
+            }
+        }
+    }
+
+    /// Collects the replan participants while the liveness probe keeps
+    /// running. A peer that died since the last probe would otherwise hold
+    /// the collection for its full inventory timeout, and the probe, which
+    /// shares this loop, with it. Returns `None` when a stage is declared
+    /// lost before the collection ends; the collection only reads, so
+    /// dropping it is safe.
+    async fn collect_participants_while_probing(
+        &mut self,
+        local_capacity_override: Option<u64>,
+    ) -> Option<SplitParticipantSnapshot> {
+        let node = self.node.clone();
+        let model_name = self.model_name.clone();
+        let model_ref = self.model_ref.clone();
+        let runtime_profile = self.runtime_profile.clone();
+        let package = self.package.clone();
+        let local_source_required = self.local_source_required;
+        let lost = self.stage_liveness.lost().to_vec();
+        let collect = async move {
+            collect_split_participants_excluding(
+                &node,
+                &model_name,
+                &model_ref,
+                &runtime_profile,
+                &package,
+                local_capacity_override,
+                local_source_required,
+                &lost,
+            )
+            .await
+        };
+        collect_unless_stage_lost(
+            collect,
+            STAGE_LIVENESS_PROBE_INTERVAL,
+            self,
+            |coordinator| Box::pin(coordinator.liveness_round()),
+        )
+        .await
+    }
+
+    async fn liveness_round(&mut self) -> ProbeRound {
+        if self.probe_stage_liveness().await {
+            ProbeRound::Lost
+        } else if self.stage_liveness.has_suspects() {
+            ProbeRound::Next(STAGE_LIVENESS_SUSPECT_REPROBE)
+        } else {
+            ProbeRound::Next(STAGE_LIVENESS_PROBE_INTERVAL)
+        }
+    }
+
     async fn evaluate_replan(&mut self, reason: &'static str) -> bool {
+        if self.fallen_back {
+            return self.evaluate_return_to_split(reason).await;
+        }
+        self.revalidate_returning_stages().await;
+        self.evaluate_split_replan(reason).await
+    }
+
+    async fn evaluate_split_replan(&mut self, reason: &'static str) -> bool {
         if let Some(should_continue) = self.withdraw_if_superseded(reason).await {
             return should_continue;
         }
@@ -267,19 +649,24 @@ impl SplitTopologyCoordinator {
                 .as_ref()
                 .map(|gpu| gpu.allocatable_vram_bytes()),
         );
-        let snapshot = collect_split_participants(
-            &self.node,
-            &self.model_name,
-            &self.model_ref,
-            &self.runtime_profile,
-            &self.package,
-            local_capacity_override,
-            self.local_source_required,
-        )
-        .await;
-        let connected_node_ids = split_connected_node_ids(&self.node).await;
+        let Some(snapshot) = self
+            .collect_participants_while_probing(local_capacity_override)
+            .await
+        else {
+            // A stage was declared lost while its inventory was pending: plan
+            // again without it rather than act on a snapshot that still
+            // counts it.
+            return Box::pin(self.evaluate_split_replan("stage_unreachable")).await;
+        };
+        let mut connected_node_ids = split_connected_node_ids(&self.node).await;
+        connected_node_ids.retain(|id| !self.stage_liveness.is_lost(id));
+        // A stage the liveness probe declared lost cannot answer: refreshing
+        // it would hold this replan, and the fallback, for the full timeout.
         self.node
-            .refresh_stage_runtime_statuses(Duration::from_secs(2))
+            .refresh_stage_runtime_statuses_except(
+                Duration::from_secs(2),
+                self.stage_liveness.lost(),
+            )
             .await;
         let runtime_statuses = self.node.stage_runtime_statuses().await;
         let missing_stage_nodes =
@@ -679,10 +1066,24 @@ impl SplitTopologyCoordinator {
     async fn publish_local_fallback(
         &mut self,
         reason: &'static str,
-        unavailable_stage_nodes: Vec<iroh::EndpointId>,
+        mut unavailable_stage_nodes: Vec<iroh::EndpointId>,
     ) -> bool {
+        // Stages the liveness probe declared lost count as missing rather than
+        // unavailable; the runtime loop must know them too so it skips their
+        // stop request instead of waiting out the control timeout.
+        for node_id in self.stage_liveness.lost() {
+            if !unavailable_stage_nodes.contains(node_id) {
+                unavailable_stage_nodes.push(*node_id);
+            }
+        }
+        let connected = split_connected_node_ids(&self.node).await;
+        let unreachable_stage_nodes = unreachable_stage_nodes(
+            &unavailable_stage_nodes,
+            &connected,
+            self.stage_liveness.lost(),
+        );
         match self
-            .request_local_fallback(reason, unavailable_stage_nodes)
+            .request_local_fallback(reason, unavailable_stage_nodes, unreachable_stage_nodes)
             .await
         {
             Err(err) => {
@@ -694,7 +1095,92 @@ impl SplitTopologyCoordinator {
                 );
                 true
             }
-            _ => false,
+            // Keep running: the model now serves locally, and this coordinator
+            // brings the split back once enough peers return.
+            Ok(true) => {
+                self.fallen_back = true;
+                self.stage_liveness.clear();
+                true
+            }
+            // The local load failed and the runtime loop ended with it.
+            Ok(false) => false,
+        }
+    }
+
+    /// After a local fallback, relaunch the split as soon as the eligible peers
+    /// can carry a full plan again. The relaunch starts a new coordinator, so
+    /// this one ends once the runtime loop accepts the request.
+    async fn evaluate_return_to_split(&mut self, reason: &'static str) -> bool {
+        let local_capacity_override = split_replan_local_capacity_override(
+            self.capacity_budget_bytes,
+            self.pinned_gpu
+                .as_ref()
+                .map(|gpu| gpu.allocatable_vram_bytes()),
+        );
+        let snapshot = collect_split_participants(
+            &self.node,
+            &self.model_name,
+            &self.model_ref,
+            &self.runtime_profile,
+            &self.package,
+            local_capacity_override,
+            self.local_source_required,
+        )
+        .await;
+        let Some(candidate) = self.replan_candidate(reason, &snapshot, &[]) else {
+            return true;
+        };
+        let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
+        if !self.return_retry.allows(&stage_nodes, Instant::now()) {
+            tracing::debug!(
+                model_ref = self.model_ref,
+                reason,
+                "split relaunch onto the plan that was just declined is backing off"
+            );
+            return true;
+        }
+        tracing::info!(
+            model_ref = self.model_ref,
+            reason,
+            participants = ?split_participant_labels(&snapshot.participants),
+            "split peers are back after a local fallback; requesting split relaunch"
+        );
+        let requested = self.request_return_to_split(reason).await;
+        if matches!(requested, Ok(false)) {
+            self.return_retry
+                .record_decline(stage_nodes, Instant::now());
+        }
+        self.keep_watching_after_return_request(reason, requested)
+    }
+
+    /// Whether to keep coordinating after a return-to-split request.
+    fn keep_watching_after_return_request(
+        &self,
+        reason: &'static str,
+        requested: Result<bool>,
+    ) -> bool {
+        match requested {
+            Ok(true) => false,
+            Ok(false) => {
+                // The relaunch did not start and the model is local again;
+                // this coordinator is the only thing watching for peers.
+                tracing::info!(
+                    model_ref = self.model_ref,
+                    reason,
+                    "split relaunch did not start; model served locally again, still watching for split peers"
+                );
+                true
+            }
+            Err(err) => {
+                // Only a runtime loop that has ended fails this request.
+                tracing::warn!(
+                    model_ref = self.model_ref,
+                    reason,
+                    error = %err,
+                    "failed to publish split relaunch request"
+                );
+                false
+            }
         }
     }
 
@@ -874,6 +1360,10 @@ impl SplitTopologyCoordinator {
             anyhow::bail!("publish split topology candidate to runtime loop: receiver closed");
         }
         match ack_rx.await {
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => {
+                stop_split_generation(&self.node, &candidate, candidate.generation).await;
+                anyhow::bail!("runtime loop ended before the split topology cutover");
+            }
             Ok(SplitCoordinatorAck::Accepted) => {
                 self.active = candidate;
                 stop_split_generation(&self.node, &previous, self.active.generation).await;
@@ -897,7 +1387,8 @@ impl SplitTopologyCoordinator {
         &mut self,
         reason: &'static str,
         unavailable_stage_nodes: Vec<iroh::EndpointId>,
-    ) -> Result<()> {
+        unreachable_stage_nodes: Vec<iroh::EndpointId>,
+    ) -> Result<bool> {
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::LocalFallback(SplitCoordinatorLocalFallbackEvent {
             reason,
@@ -905,14 +1396,37 @@ impl SplitTopologyCoordinator {
             topology_id: self.active.topology_id.clone(),
             run_id: self.active.run_id.clone(),
             unavailable_stage_nodes,
+            unreachable_stage_nodes,
             ack: ack_tx,
         });
         if self.event_tx.send(event).await.is_err() {
             anyhow::bail!("publish split topology local fallback to runtime loop: receiver closed");
         }
         match ack_rx.await {
-            Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => Ok(false),
             Err(_) => anyhow::bail!("runtime loop dropped split topology local fallback ack"),
+        }
+    }
+
+    /// Returns whether the split started; `false` means the runtime loop
+    /// tried, failed, and serves the model locally again.
+    async fn request_return_to_split(&mut self, reason: &'static str) -> Result<bool> {
+        let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
+        let event = SplitCoordinatorEvent::ReturnToSplit(SplitCoordinatorReturnEvent {
+            reason,
+            ack: ack_tx,
+        });
+        if self.event_tx.send(event).await.is_err() {
+            anyhow::bail!("publish split relaunch to runtime loop: receiver closed");
+        }
+        match ack_rx.await {
+            Ok(SplitCoordinatorAck::Accepted) => Ok(true),
+            Ok(SplitCoordinatorAck::Declined) => Ok(false),
+            Ok(SplitCoordinatorAck::Failed) => {
+                anyhow::bail!("runtime loop ended before the split relaunch")
+            }
+            Err(_) => anyhow::bail!("runtime loop dropped split relaunch ack"),
         }
     }
 
@@ -935,6 +1449,9 @@ impl SplitTopologyCoordinator {
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => Ok(()),
+            Ok(SplitCoordinatorAck::Failed | SplitCoordinatorAck::Declined) => {
+                anyhow::bail!("runtime loop ended before the split topology withdrawal")
+            }
             Err(_) => anyhow::bail!("runtime loop dropped split topology withdrawal ack"),
         }
     }
@@ -1400,6 +1917,19 @@ pub(super) async fn stop_split_generation(
     generation: &SplitTopologyGeneration,
     shutdown_generation: u64,
 ) {
+    stop_split_generation_except(node, generation, shutdown_generation, &[]).await;
+}
+
+/// Stops every stage of `generation`, skipping the stop request (but not the
+/// bridge teardown) for stages on `unreachable` nodes: a dead peer cannot ack
+/// it, and waiting out the stage control timeout would hold a local fallback
+/// for that long.
+pub(super) async fn stop_split_generation_except(
+    node: &mesh::Node,
+    generation: &SplitTopologyGeneration,
+    shutdown_generation: u64,
+    unreachable: &[iroh::EndpointId],
+) {
     if let Some(stage0) = generation.stages.first()
         && stage0.node_id == node.id()
     {
@@ -1424,13 +1954,19 @@ pub(super) async fn stop_split_generation(
             coordinator_term: generation.coordinator_term,
         };
         let result = if stage.node_id == node.id() {
-            node.send_local_stage_control(skippy::StageControlRequest::Stop(stop))
-                .await
+            Some(
+                node.send_local_stage_control(skippy::StageControlRequest::Stop(stop))
+                    .await,
+            )
+        } else if unreachable.contains(&stage.node_id) {
+            None
         } else {
-            node.send_stage_control(stage.node_id, skippy::StageControlRequest::Stop(stop))
-                .await
+            Some(
+                node.send_stage_control(stage.node_id, skippy::StageControlRequest::Stop(stop))
+                    .await,
+            )
         };
-        if let Err(err) = result {
+        if let Some(Err(err)) = result {
             tracing::warn!(
                 topology_id = %generation.topology_id,
                 run_id = %generation.run_id,

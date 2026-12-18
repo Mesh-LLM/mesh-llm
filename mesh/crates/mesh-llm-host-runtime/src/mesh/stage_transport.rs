@@ -792,8 +792,20 @@ impl Node {
     }
 
     pub async fn refresh_stage_runtime_statuses(&self, timeout: std::time::Duration) {
+        self.refresh_stage_runtime_statuses_except(timeout, &[])
+            .await;
+    }
+
+    /// Refreshes the active stage statuses except those hosted by `skip`.
+    /// Stages are refreshed one after another, so a peer already known to be
+    /// gone would hold the refresh for its whole timeout.
+    pub async fn refresh_stage_runtime_statuses_except(
+        &self,
+        timeout: std::time::Duration,
+        skip: &[EndpointId],
+    ) {
         let active_statuses = self.stage_topologies.lock().await.active_statuses();
-        for status in active_statuses {
+        for status in stage_statuses_to_refresh(active_statuses, skip) {
             self.refresh_stage_runtime_status(status, timeout).await;
         }
     }
@@ -1364,6 +1376,18 @@ enum DedicatedStageStreamKind {
 fn dedicated_stage_stream_kind(stream_type: u8) -> Option<DedicatedStageStreamKind> {
     (stream_type == skippy_protocol::STAGE_STREAM_TRANSPORT)
         .then_some(DedicatedStageStreamKind::ActivationTransport)
+}
+
+/// The stage statuses worth a refresh round trip: those not hosted by a peer
+/// in `skip`.
+pub(super) fn stage_statuses_to_refresh(
+    statuses: Vec<StageRuntimeStatus>,
+    skip: &[EndpointId],
+) -> Vec<StageRuntimeStatus> {
+    statuses
+        .into_iter()
+        .filter(|status| !status.node_id.is_some_and(|node| skip.contains(&node)))
+        .collect()
 }
 
 #[cfg(test)]
