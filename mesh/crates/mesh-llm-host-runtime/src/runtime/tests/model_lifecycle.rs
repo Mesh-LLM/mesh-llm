@@ -747,6 +747,49 @@ async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
     assert_eq!(applied_model(&applied).ctx_size, Some(2048));
 }
 
+/// `--parallel N` is the config file's `[gpu] parallel` spelled on the command
+/// line, so it resolves exactly as that value does: it applies to a model with
+/// no lane setting of its own and yields to a model's own lane count
+/// (`cli_parallel_override_lands_on_the_gpu_default_and_yields_to_a_model_setting`
+/// pins that at startup). A cold load resolves the same way, so it cannot
+/// diverge from startup.
+#[tokio::test]
+async fn effective_model_load_config_resolves_a_lane_count_like_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    // A model with its own lane count beats the node-wide `--parallel`.
+    let mut tuned = applied_models_config(2048);
+    tuned.models[0].parallel = Some(5);
+    node.set_applied_config_for_test(tuned).await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(5),
+        "a model's own lane count beats the node-wide fallback, as it does at startup"
+    );
+
+    // A model with no lane setting takes the `--parallel` value.
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(8),
+        "a model without its own lane setting takes the CLI value"
+    );
+}
+
 /// A committed change to a setting the schema scopes to `process restart` must
 /// wait for a restart: the next load keeps the startup value, while the model
 /// row the schema scopes to `model reload` takes the committed value.
