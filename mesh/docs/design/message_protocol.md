@@ -462,8 +462,11 @@ current held record, so a concurrent newer relay cannot be overwritten.
 Each authenticated sender has a ten-second budget of 4,096 records and
 16 MiB of signed bytes; at most two verification jobs run per node. The sender
 accounting table is bounded at 2,048 active entries and does not evict active
-quotas on churn. Exhaustion defers signed records without clearing previously
-verified records or enabling unsigned third-party fallback in strict mode.
+quotas on churn. A provider a peer evidence verifier has already accepted is
+admitted even to a full table, so free identities cannot stop its records from
+being refreshed; a provider not yet accepted waits for a free entry.
+Exhaustion defers signed records without clearing previously verified records
+or enabling unsigned third-party fallback in strict mode.
 An exchange waits up to 250 ms for a verification slot. Sender quota is charged
 only after acquiring that slot; a timeout or cancellation while queued consumes
 no quota. The blocking worker retains its concurrency permit even if its caller

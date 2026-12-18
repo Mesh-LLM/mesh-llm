@@ -159,6 +159,11 @@ impl Node {
             .is_some_and(|info| gate.relays(info, state.node_records.fresh(&peer, now)))
     }
 
+    /// Whether a verifier is loaded and accepts `peer` as a provider.
+    pub(crate) async fn is_accepted_provider(&self, peer: EndpointId) -> bool {
+        self.has_peer_evidence_verifier().await && self.relays_peer(peer).await
+    }
+
     pub(super) async fn request_peer_evidence_refresh(&self) {
         if let Some(manager) = self.plugin_manager().await {
             manager.peer_evidence().refresh.notify_one();
