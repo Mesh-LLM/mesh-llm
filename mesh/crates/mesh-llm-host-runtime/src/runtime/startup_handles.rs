@@ -132,6 +132,9 @@ where
     /// budget. Zero when it is already on or cannot change anything here, in
     /// which case the capacity fallback does not name the setting.
     host_ram_offload_gain_bytes: u64,
+    /// Hand the first start failure back instead of waiting or giving up, so
+    /// the caller can restore the local runtime this split replaced.
+    restore_local_on_failure: bool,
 }
 
 pub(super) struct StartupLocalRuntimeOnceParams<'a, F>
@@ -226,7 +229,7 @@ pub(super) async fn startup_emit_launch_failure(
 
 pub(super) async fn startup_start_split_runtime_loop<'a, F, G>(
     params: StartupSplitRuntimeLoopParams<'a, F, G>,
-) -> Option<(StartupLaunchHandles, Instant)>
+) -> anyhow::Result<Option<(StartupLaunchHandles, Instant)>>
 where
     F: Fn() -> LocalRuntimeModelStartSpec<'a>,
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
@@ -244,6 +247,7 @@ where
         make_survey_spec,
         announce_capacity_fallback,
         host_ram_offload_gain_bytes,
+        restore_local_on_failure,
     } = params;
     let StartupLaunchFailureContext {
         target_tx,
@@ -269,6 +273,7 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut standby_since = None;
     loop {
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
@@ -276,7 +281,7 @@ where
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
                 let mut loaded = *loaded;
-                return Some((
+                return Ok(Some((
                     StartupLaunchHandles {
                         loaded_name: loaded.loaded_name,
                         handle: loaded.handle,
@@ -287,7 +292,7 @@ where
                         capacity_reservation: None,
                     },
                     launch_started,
-                ));
+                )));
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
@@ -299,6 +304,19 @@ where
                     context: Some(format!("model={model_ref}")),
                 });
                 startup_reset_model_target(target_tx, model_name, console_state).await;
+                let since = *standby_since.get_or_insert(Instant::now());
+                if return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
+                {
+                    return Err(anyhow::anyhow!(
+                        "split coordinator {} assigned no stage within {}s",
+                        coordinator.fmt_short(),
+                        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
+                    ));
+                }
+            }
+            Err(err) if restore_local_on_failure => {
+                drop(startup_load_guard);
+                return Err(err);
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -327,7 +345,7 @@ where
                             console_state,
                         )
                         .await;
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
@@ -336,13 +354,13 @@ where
         tokio::select! {
             result = peer_rx.changed() => {
                 if result.is_err() {
-                    return None;
+                    return Ok(None);
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     result = stop_rx.changed() => {
                         if result.is_err() || *stop_rx.borrow() {
-                            return None;
+                            return Ok(None);
                         }
                     }
                 }
@@ -350,11 +368,29 @@ where
             _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
             result = stop_rx.changed() => {
                 if result.is_err() || *stop_rx.borrow() {
-                    return None;
+                    return Ok(None);
                 }
             }
         }
     }
+}
+
+/// How long a return to the split may stand by for another coordinator's
+/// stage assignment before the model is served locally again. The local
+/// runtime stopped for the relaunch, so an open-ended wait would leave a
+/// model that was working offline.
+pub(super) const RETURN_TO_SPLIT_STANDBY_LIMIT: Duration = Duration::from_secs(60);
+
+/// True when a return to the split has stood by since `since` for longer than
+/// [`RETURN_TO_SPLIT_STANDBY_LIMIT`]. A first split start has no local model
+/// to restore and keeps standing by.
+pub(super) fn return_to_split_standby_expired(
+    restore_local_on_failure: bool,
+    since: Instant,
+    now: Instant,
+) -> bool {
+    restore_local_on_failure
+        && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -878,6 +914,7 @@ pub(super) async fn startup_launch_runtime(
         cpu_onnx,
         runtime_plan,
         launch_kind,
+        restore_local_on_split_failure,
     } = ctx;
     let make_start_spec = || LocalRuntimeModelStartSpec {
         node,
@@ -915,10 +952,34 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
+    let start_local_once = || {
+        startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
+            make_start_spec: make_start_spec(),
+            runtime_capacity_ledger,
+            instance_id,
+            model_name,
+            pinned_gpu,
+            device_override: device_override.as_deref(),
+            compact_meta,
+            cpu_onnx,
+            local_capacity,
+            host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
+            model_bytes,
+            startup_load_gate,
+            launch_failure: StartupLaunchFailureContext {
+                target_tx,
+                console_state,
+                survey_telemetry,
+            },
+            make_survey_spec: make_launch_failure_spec,
+            model_ref,
+        })
+    };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
-            startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
-                make_start_spec,
+            let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
+                make_start_spec: &make_start_spec,
                 model_ref,
                 model_name,
                 local_capacity,
@@ -934,34 +995,23 @@ pub(super) async fn startup_launch_runtime(
                 make_survey_spec: make_launch_failure_spec,
                 announce_capacity_fallback: reason == SplitRuntimeReason::LocalCapacity,
                 host_ram_offload_gain_bytes: node.host_ram_offload_gain_bytes,
+                restore_local_on_failure: restore_local_on_split_failure,
             })
-            .await
+            .await;
+            match split {
+                Ok(started) => started,
+                Err(err) => {
+                    let _ = emit_event(OutputEvent::Warning {
+                        message: format!(
+                            "Split relaunch for model '{model_name}' failed; serving it locally again"
+                        ),
+                        context: Some(format!("error={err:#}")),
+                    });
+                    start_local_once().await
+                }
+            }
         }
-        StartupRuntimePlan::Local => {
-            startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
-                make_start_spec: make_start_spec(),
-                runtime_capacity_ledger,
-                instance_id,
-                model_name,
-                pinned_gpu,
-                device_override: device_override.as_deref(),
-                compact_meta,
-                cpu_onnx,
-                local_capacity,
-                host_ram_capacity_bytes: node.host_ram_capacity_bytes,
-                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
-                model_bytes,
-                startup_load_gate,
-                launch_failure: StartupLaunchFailureContext {
-                    target_tx,
-                    console_state,
-                    survey_telemetry,
-                },
-                make_survey_spec: make_launch_failure_spec,
-                model_ref,
-            })
-            .await
-        }
+        StartupRuntimePlan::Local => start_local_once().await,
     }
 }
 
@@ -1214,6 +1264,47 @@ impl StartupReadyReporter {
 pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
     let now_ms = current_time_unix_ms();
     node.set_first_joined_mesh_ts_if_absent(now_ms).await;
+}
+
+#[cfg(test)]
+mod return_to_split_standby_tests {
+    use super::{RETURN_TO_SPLIT_STANDBY_LIMIT, return_to_split_standby_expired};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn repeated_standby_on_a_return_restores_local_once_the_limit_passes() {
+        let since = Instant::now();
+        // The loop retries every SPLIT_STANDBY_RETRY_INTERVAL (30 s), or
+        // sooner on peer changes; each retry that stands by again checks the
+        // same start time.
+        for retry_after in [0, 2, 30, 59] {
+            assert!(!return_to_split_standby_expired(
+                true,
+                since,
+                since + Duration::from_secs(retry_after)
+            ));
+        }
+        assert!(return_to_split_standby_expired(
+            true,
+            since,
+            since + RETURN_TO_SPLIT_STANDBY_LIMIT
+        ));
+        assert!(return_to_split_standby_expired(
+            true,
+            since,
+            since + Duration::from_secs(90)
+        ));
+    }
+
+    #[test]
+    fn a_first_split_start_keeps_standing_by() {
+        let since = Instant::now();
+        assert!(!return_to_split_standby_expired(
+            false,
+            since,
+            since + Duration::from_secs(3600)
+        ));
+    }
 }
 
 #[cfg(test)]
