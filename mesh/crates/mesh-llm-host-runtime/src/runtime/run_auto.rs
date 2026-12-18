@@ -1158,6 +1158,11 @@ pub(super) fn startup_resolution(
 
 pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) options: &'a RuntimeOptions,
+    /// The configuration this process started with, CLI overrides applied. A
+    /// load reads the node's applied configuration instead, but keeps the
+    /// value of every setting whose schema restart scope is `process restart`
+    /// from here until the process restarts.
+    pub(super) config: &'a plugin::MeshConfig,
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,

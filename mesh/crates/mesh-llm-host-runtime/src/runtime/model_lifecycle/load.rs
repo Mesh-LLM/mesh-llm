@@ -12,13 +12,40 @@ use std::path::{Path, PathBuf};
 /// the process-level CLI overrides, which never live in the config file, so a
 /// load after `apply-config` sees the applied settings and the flags the
 /// process was started with.
+///
+/// A load activates the settings the schema scopes to `model reload` only. A
+/// setting the schema scopes to `process restart` keeps the value the process
+/// started with, so a committed change to one still waits for a restart rather
+/// than taking effect on the next load: `[gpu] assignment` and `parallel`, the
+/// node-wide fallback a load sizes against, `[receipts] enabled`, which the
+/// runtime that starts issues receipts under, and each `[[models]]` entry's
+/// `lifecycle`, which decides whether a load runs the configured preflight.
 pub(crate) async fn effective_model_load_config(
     node: &mesh::Node,
     options: &RuntimeOptions,
+    startup: &plugin::MeshConfig,
 ) -> plugin::MeshConfig {
     let mut config = node.applied_config().await;
+    keep_process_restart_settings(&mut config, startup);
     let _ = super::super::run_auto::apply_cli_config_overrides(&mut config, options);
     config
+}
+
+/// Restore, from the process-startup snapshot, the settings the schema scopes
+/// to `process restart` that a load would otherwise read from the applied
+/// configuration. Every other setting keeps its applied value.
+fn keep_process_restart_settings(config: &mut plugin::MeshConfig, startup: &plugin::MeshConfig) {
+    config.gpu = startup.gpu.clone();
+    config.receipts.enabled = startup.receipts.enabled;
+    for model in &mut config.models {
+        if let Some(startup_entry) = startup
+            .models
+            .iter()
+            .find(|entry| entry.provider == model.provider && entry.model == model.model)
+        {
+            model.lifecycle = startup_entry.lifecycle.clone();
+        }
+    }
 }
 
 fn audit_runtime_model_load_result<T>(

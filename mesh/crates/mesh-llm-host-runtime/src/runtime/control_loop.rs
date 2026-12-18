@@ -83,6 +83,7 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
     let input_handler_enabled = runtime_state.input_handler_enabled;
     let mut loop_ctx = RunAutoRuntimeLoopContext {
         options,
+        config,
         node,
         primary_model_name,
         target_tx,
@@ -569,8 +570,9 @@ pub(super) async fn run_auto_handle_model_intent(
             // A load reads the configuration applied to the node right now, not
             // the process-startup snapshot: `apply-config` replaces it, and a
             // setting whose schema restart scope is `model reload` must take
-            // effect on the next load without a process restart (#3420).
-            let config = effective_model_load_config(ctx.node, ctx.options).await;
+            // effect on the next load without a process restart (#3420). A
+            // setting whose scope is `process restart` keeps its startup value.
+            let config = effective_model_load_config(ctx.node, ctx.options, ctx.config).await;
             let (spec, profile) = match normalize_runtime_model_request_for_config(
                 &config,
                 config_model_id.as_deref(),

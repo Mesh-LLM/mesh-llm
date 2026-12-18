@@ -669,6 +669,20 @@ fn applied_models_config(ctx_size: u32) -> plugin::MeshConfig {
     }
 }
 
+/// A process-startup snapshot whose settings the schema scopes to `process
+/// restart` are deliberately different from what `apply-config` later commits.
+fn startup_config() -> plugin::MeshConfig {
+    let mut config = applied_models_config(2048);
+    config.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Pinned,
+        parallel: Some(2),
+        ..Default::default()
+    };
+    config.receipts.enabled = false;
+    config.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    config
+}
+
 fn applied_model(applied: &plugin::MeshConfig) -> &plugin::ModelConfigEntry {
     applied
         .models
@@ -677,7 +691,7 @@ fn applied_model(applied: &plugin::MeshConfig) -> &plugin::ModelConfigEntry {
         .expect("the applied configuration holds the model")
 }
 
-/// Both tests install the node's configuration in memory instead of loading it
+/// The tests install the node's configuration in memory instead of loading it
 /// from a file, so a builder's `MESH_LLM_CONFIG`, `MESH_LLM_LIFECYCLE_LOG_PARSER`
 /// or any other `MESH_LLM_*` override cannot change what they read.
 #[tokio::test]
@@ -685,11 +699,12 @@ async fn effective_model_load_config_tracks_an_applied_models_change() {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
+    let startup = startup_config();
     node.set_applied_config_for_test(applied_models_config(2048))
         .await;
 
     let options = runtime_options_for_test(&["mesh-llm"]);
-    let applied = effective_model_load_config(&node, &options).await;
+    let applied = effective_model_load_config(&node, &options, &startup).await;
     assert_eq!(applied_model(&applied).ctx_size, Some(2048));
     // The load path turns the applied row into the sizing override the launch
     // reads, so 2048 is the value a load sees before any apply.
@@ -703,7 +718,7 @@ async fn effective_model_load_config_tracks_an_applied_models_change() {
     node.set_applied_config_for_test(applied_models_config(4096))
         .await;
 
-    let applied = effective_model_load_config(&node, &options).await;
+    let applied = effective_model_load_config(&node, &options, &startup).await;
     assert_eq!(applied_model(&applied).ctx_size, Some(4096));
     assert_eq!(
         runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
@@ -716,21 +731,54 @@ async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
-    let config = plugin::MeshConfig {
-        gpu: plugin::GpuConfig {
-            parallel: Some(2),
-            ..Default::default()
-        },
-        ..applied_models_config(2048)
-    };
-    node.set_applied_config_for_test(config).await;
+    let startup = startup_config();
+    let mut committed = applied_models_config(2048);
+    committed.gpu.parallel = Some(5);
+    node.set_applied_config_for_test(committed).await;
 
     // `--parallel 8` never reaches the config file, so reading the applied
-    // configuration alone would lose it.
+    // configuration alone would lose it. It wins over both the committed and
+    // the startup slot count.
     let mut options = runtime_options_for_test(&["mesh-llm"]);
     options.parallel = Some(8);
 
-    let applied = effective_model_load_config(&node, &options).await;
+    let applied = effective_model_load_config(&node, &options, &startup).await;
     assert_eq!(applied.gpu.parallel, Some(8));
     assert_eq!(applied_model(&applied).ctx_size, Some(2048));
+}
+
+/// A committed change to a setting the schema scopes to `process restart` must
+/// wait for a restart: the next load keeps the startup value, while the model
+/// row the schema scopes to `model reload` takes the committed value.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_settings_from_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+
+    let mut committed = applied_models_config(4096);
+    committed.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Auto,
+        parallel: Some(7),
+        ..Default::default()
+    };
+    committed.receipts.enabled = true;
+    committed.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::Startup;
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+
+    // Model reload: the committed model row is what a load uses.
+    assert_eq!(applied_model(&effective).ctx_size, Some(4096));
+    // Process restart: the load keeps the startup values, no restart having
+    // happened.
+    assert_eq!(effective.gpu.assignment, plugin::GpuAssignment::Pinned);
+    assert_eq!(effective.gpu.parallel, Some(2));
+    assert!(!effective.receipts.enabled);
+    assert_eq!(
+        applied_model(&effective).lifecycle.load,
+        mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
+    );
 }
