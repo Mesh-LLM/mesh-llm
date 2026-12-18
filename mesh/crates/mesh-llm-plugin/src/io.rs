@@ -193,8 +193,12 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
         // SAFETY: geteuid has no arguments and no preconditions.
         let uid = unsafe { libc::geteuid() };
         let private_dir = Path::new("/tmp").join(format!("mesh-llm-{uid}"));
+        // `std::env::temp_dir()` cannot say whether it answered the `$TMPDIR` the user
+        // set or the default it falls back to, so read the variable itself.
+        let temp_dir_is_default = std::env::var_os("TMPDIR").is_none();
         bind_side_stream_in(
             &std::env::temp_dir(),
+            temp_dir_is_default,
             &private_dir,
             uid,
             plugin_id,
@@ -219,11 +223,16 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
 }
 
 /// `private_dir` sits in the shared `/tmp`, where another user could plant the
-/// socket path. It replaces `temp_dir` when that is `/tmp` itself (Linux without
-/// `$TMPDIR`) and is the fallback when `temp_dir` is too long.
+/// socket path. It replaces a *default* `temp_dir` that is `/tmp` itself (Linux
+/// without `$TMPDIR`) and is the fallback when `temp_dir` is too long.
+///
+/// `temp_dir_is_default` says whether `temp_dir` is the platform default rather
+/// than a `$TMPDIR` the user set: a directory the user chose is used as is, even
+/// when it is `/tmp` or the private dir itself.
 #[cfg(unix)]
 fn bind_side_stream_in(
     temp_dir: &Path,
+    temp_dir_is_default: bool,
     private_dir: &Path,
     uid: u32,
     plugin_id: &str,
@@ -232,7 +241,7 @@ fn bind_side_stream_in(
     let shared_dir = private_dir
         .parent()
         .with_context(|| format!("Side stream dir {} has no parent", private_dir.display()))?;
-    let replaced = temp_dir == shared_dir;
+    let replaced = temp_dir_is_default && temp_dir == shared_dir;
     let dir = if replaced { private_dir } else { temp_dir };
     let mut path = side_stream_path(dir, private_dir, plugin_id, stream_id)?;
     // A `$TMPDIR` the user chose is used as is, like any other.
@@ -538,7 +547,8 @@ mod side_stream_path_tests {
     async fn binds_a_uuid_stream_in_a_long_temp_dir() {
         let dir = TestDir::new(60);
         let unused = TestDir::new(0);
-        let listener = bind_side_stream_in(&dir.path, &unused.path, uid(), "demo", UUID).unwrap();
+        let listener =
+            bind_side_stream_in(&dir.path, true, &unused.path, uid(), "demo", UUID).unwrap();
         let endpoint = PathBuf::from(listener.endpoint());
         assert!(is_hashed(&endpoint));
         assert_eq!(endpoint.parent(), Some(dir.path.as_path()));
@@ -551,7 +561,7 @@ mod side_stream_path_tests {
         let root = TestDir::new(0);
         let fallback = root.path.join("p");
         let listener =
-            bind_side_stream_in(&too_long_dir(), &fallback, uid(), "demo", UUID).unwrap();
+            bind_side_stream_in(&too_long_dir(), false, &fallback, uid(), "demo", UUID).unwrap();
         let endpoint = PathBuf::from(listener.endpoint());
         assert!(is_hashed(&endpoint));
         assert_eq!(endpoint.parent(), Some(fallback.as_path()));
@@ -579,19 +589,20 @@ mod side_stream_path_tests {
         std::fs::create_dir(&fallback).unwrap();
         std::fs::set_permissions(&fallback, std::fs::Permissions::from_mode(0o755)).unwrap();
         let listener =
-            bind_side_stream_in(&too_long_dir(), &fallback, uid(), "demo", UUID).unwrap();
+            bind_side_stream_in(&too_long_dir(), false, &fallback, uid(), "demo", UUID).unwrap();
         let endpoint = PathBuf::from(listener.endpoint());
         assert!(is_hashed(&endpoint));
         assert_eq!(endpoint.parent(), Some(root.path.as_path()));
     }
 
     #[tokio::test]
-    async fn the_shared_temp_dir_is_replaced_by_the_private_dir() {
+    async fn the_default_shared_temp_dir_is_replaced_by_the_private_dir() {
         use std::os::unix::fs::PermissionsExt;
 
         let root = TestDir::new(0);
         let private = root.path.join("p");
-        let listener = bind_side_stream_in(&root.path, &private, uid(), "demo", UUID).unwrap();
+        let listener =
+            bind_side_stream_in(&root.path, true, &private, uid(), "demo", UUID).unwrap();
         let endpoint = PathBuf::from(listener.endpoint());
         assert_eq!(endpoint.parent(), Some(private.as_path()));
         let mode = std::fs::metadata(&private).unwrap().permissions().mode();
@@ -606,7 +617,8 @@ mod side_stream_path_tests {
         let private = root.path.join("p");
         std::fs::create_dir(&private).unwrap();
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let listener = bind_side_stream_in(&root.path, &private, uid(), "demo", UUID).unwrap();
+        let listener =
+            bind_side_stream_in(&root.path, true, &private, uid(), "demo", UUID).unwrap();
         // The name that fits in the private dir, so it doesn't depend on $TMPDIR's length.
         let name = side_stream_path(&private, &private, "demo", UUID).unwrap();
         assert_eq!(
@@ -623,11 +635,25 @@ mod side_stream_path_tests {
         let chosen = root.path.join("p");
         std::fs::create_dir(&chosen).unwrap();
         std::fs::set_permissions(&chosen, std::fs::Permissions::from_mode(0o750)).unwrap();
-        let listener = bind_side_stream_in(&chosen, &chosen, uid(), "d", "s").unwrap();
+        let listener = bind_side_stream_in(&chosen, false, &chosen, uid(), "d", "s").unwrap();
         assert_eq!(
             PathBuf::from(listener.endpoint()).parent(),
             Some(chosen.as_path())
         );
+    }
+
+    #[tokio::test]
+    async fn a_chosen_temp_dir_of_the_shared_one_is_used_as_is() {
+        let root = TestDir::new(0);
+        let private = root.path.join("p");
+        let listener =
+            bind_side_stream_in(&root.path, false, &private, uid(), "demo", UUID).unwrap();
+        assert_eq!(
+            PathBuf::from(listener.endpoint()).parent(),
+            Some(root.path.as_path())
+        );
+        // A directory the user chose is used as is, so the private dir stays out of it.
+        assert!(!private.exists());
     }
 
     #[test]
