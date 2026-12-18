@@ -14,8 +14,8 @@ only see requests addressed to their own model name.
 
 The transform runs on the node the client sent the request to:
 
-1. The host reads the request from `/v1/chat/completions`, `/v1/responses` or
-   `/v1/messages`.
+1. The host reads the request from `/v1/chat/completions`, `/v1/responses`,
+   `/v1/responses/compact` or `/v1/messages`.
 2. Core normalization converts Responses and Messages bodies to the Chat
    Completions shape. Request objects (`mesh://blob/...`) are resolved.
 3. **Request transforms run** over that Chat-shaped body.
@@ -70,6 +70,13 @@ requests the plugin was installed to rewrite.
   `model`, `stream` and output budget (`max_tokens`, `max_completion_tokens`,
   `max_output_tokens`, `n_predict`) as the request. Routing, the context check
   and the response format were already chosen from them.
+- **Responses do not truncate input:** after all plugins run, the host
+  reasserts the normalized `mesh_compact: false` marker for a client path of
+  `/v1/responses` (with or without a query string). A replacement cannot remove
+  it or set it to `true`. HTTP and WebSocket turns share this seam, and the host
+  serializes the protected body before recording its forwarded byte length.
+  Ordinary Chat Completions and the explicit `/v1/responses/compact` operation
+  keep their existing compaction behavior.
 - **Size:** the replacement may be at most 8 MiB once serialized, the limit a
   peer applies to a forwarded request.
 - A plugin that declared a transform and is restarting or has failed is
@@ -113,6 +120,8 @@ Responses `input_file` parts have no flag and reach the backend as before.
 
 ## Not covered yet
 
-- The client-only `mesh-client` crate keeps its own Responses parser. It has
-  no plugin host and still rejects flat `input_file` blocks.
+- The client-only `mesh-client` crate has no plugin host. It passes
+  Responses requests through unchanged to the Mesh ingress it is joined to,
+  which normalizes files and rejects a part still needing a transform after
+  the transform stage, as above.
 - Transforms do not see `/v1/completions`, embeddings or `count_tokens`.

@@ -20,3 +20,25 @@ pub(crate) use model_packs::small_node_default_model;
 pub use publish::{
     PublishLoopConfig, PublishStateUpdate, Publisher, publish_loop, publish_watchdog,
 };
+
+fn default_tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
+pub(super) fn install_default_tls_provider() {
+    let _ = default_tls_provider().install_default();
+}
+
+#[cfg(test)]
+mod tls_provider_tests {
+    use super::*;
+
+    #[test]
+    fn default_tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+        let provider = default_tls_provider();
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
+}

@@ -12,6 +12,9 @@ use crate::release_target::{CanonicalOs, ReleaseTarget};
 #[path = "release_integrity.rs"]
 mod release_integrity;
 
+#[cfg(windows)]
+mod windows_update;
+
 use release_integrity::{
     ReleaseAsset, github_release_asset_sha256, release_asset, verify_release_asset_bytes,
 };
@@ -19,6 +22,10 @@ use release_integrity::{
 const DEFAULT_RELEASE_REPO: &str = "Mesh-LLM/mesh-llm";
 const PRODUCT_MANIFEST_NAME: &str = "product-manifest.json";
 const NATIVE_RUNTIMES_DIR_NAME: &str = "native-runtimes";
+
+/// Older hosts need their bundled plugin archives when explicitly downgrading.
+/// Staging these files does not install any plugin into the user's store.
+const LEGACY_BUNDLED_PLUGINS_DIR_NAME: &str = "plugins";
 const PATH_WRITE_PROBE_PREFIX: &str = ".mesh-llm-write-probe";
 const UPDATE_WORKSPACE_PREFIX: &str = ".mesh-llm-update-";
 /// An update workspace younger than this is kept even when no process using
@@ -27,6 +34,8 @@ const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
 /// Where the Windows update script records its own PID, so cleanup can tell
 /// it still runs after the updater that started it has exited.
 const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
+/// Marks a Windows update whose backups may still be needed for recovery.
+const UPDATE_RECOVERY_MARKER: &str = "rollback-required";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
     "https://raw.githubusercontent.com/Mesh-LLM/mesh-llm/main/install.sh";
@@ -52,6 +61,24 @@ pub(super) struct ReleaseInfo {
     pub(super) tag: String,
     pub(super) version: String,
     assets: Vec<ReleaseAsset>,
+}
+
+#[cfg(test)]
+impl ReleaseInfo {
+    /// A release publishing exactly the named assets, for update-flow tests.
+    pub(super) fn with_assets(tag: &str, version: &str, asset_names: &[String]) -> Self {
+        Self {
+            tag: tag.to_string(),
+            version: version.to_string(),
+            assets: asset_names
+                .iter()
+                .map(|name| ReleaseAsset {
+                    name: name.clone(),
+                    sha256: "a".repeat(64),
+                })
+                .collect(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -449,8 +476,9 @@ pub(super) async fn install_latest_bundle(
 /// A workspace is removed only when it is an hour old and nothing that may
 /// still use it runs: neither the updater whose PID is in its name nor the
 /// Windows update script, which records its PID inside. A PID that cannot be
-/// checked, or that a new process reused, keeps the workspace. A failure is
-/// ignored: whatever is still held open is tried again at the next update.
+/// checked, or that a new process reused, keeps the workspace. A Windows
+/// workspace marked for recovery stays available for manual restoration.
+/// Cleanup retries files that are still held open at the next update.
 fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
     let Ok(entries) = std::fs::read_dir(install_dir) else {
         return;
@@ -469,6 +497,10 @@ fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
         }
         let workspace = entry.path();
         if update_workspace_in_use(&workspace, updater_pid) {
+            continue;
+        }
+        let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
+        if !matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
             continue;
         }
         let _ = std::fs::remove_dir_all(workspace);
@@ -773,6 +805,12 @@ mod stale_workspace_tests {
             &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 3),
         );
         std::fs::File::create_new(handoff_pending.join(UPDATE_SCRIPT_PID_FILE)).unwrap();
+        let recovery = workspace(
+            &install,
+            &format!(".mesh-llm-update-{dead}-{}", TWO_HOURS_AGO + 4),
+        );
+        std::fs::write(recovery.join(UPDATE_SCRIPT_PID_FILE), dead.to_string()).unwrap();
+        std::fs::File::create_new(recovery.join(UPDATE_RECOVERY_MARKER)).unwrap();
 
         remove_stale_update_workspaces(&install, NOW);
 
@@ -780,6 +818,10 @@ mod stale_workspace_tests {
         assert!(script_running.exists());
         assert!(!script_exited.exists());
         assert!(handoff_pending.exists());
+        assert_eq!(
+            std::fs::read(recovery.join("backup").join("mesh-llm.exe")).unwrap(),
+            b"old host"
+        );
         std::fs::remove_dir_all(&install).unwrap();
     }
 
@@ -881,7 +923,7 @@ mod zip_tests {
 ///   mesh-llm binary.
 /// - composed product-v2 bundles (v0.75.0 and newer): the mesh-llm binary plus
 ///   product-manifest.json, host-imports.json, and a native-runtimes/ directory
-///   holding the packaged runtime tree. It installs with the host.
+///   holding the packaged runtime tree.
 ///
 /// The returned paths are relative to the extracted bundle root, sorted so the
 /// mesh binary installs first.
@@ -907,6 +949,12 @@ fn collect_bundle_files(
             files.push(name);
         }
     }
+
+    // The selected older host, not this updater, consumes its bundled archives.
+    let has_legacy_plugins = dirs
+        .iter()
+        .any(|name| name == LEGACY_BUNDLED_PLUGINS_DIR_NAME);
+    dirs.retain(|name| name != LEGACY_BUNDLED_PLUGINS_DIR_NAME);
 
     anyhow::ensure!(!files.is_empty(), "Downloaded bundle was empty");
     anyhow::ensure!(
@@ -934,6 +982,9 @@ fn collect_bundle_files(
     let mut staged = files;
     if dirs.contains(&NATIVE_RUNTIMES_DIR_NAME.to_string()) {
         staged.push(NATIVE_RUNTIMES_DIR_NAME.to_string());
+    }
+    if has_legacy_plugins {
+        staged.push(LEGACY_BUNDLED_PLUGINS_DIR_NAME.to_string());
     }
     // The mesh binary must install first so a mid-install failure can never
     // leave the new runtime tree beside an old host.
@@ -1256,185 +1307,16 @@ fn finish_bundle_install(
     staged_files: &[String],
     action: PostInstallAction,
 ) -> Result<()> {
-    use std::process::Command;
-
-    let script = workspace.join("apply-update.ps1");
-    let script_body = windows_update_script(
+    windows_update::WindowsUpdate {
         exe,
         install_dir,
         workspace,
         extracted,
         backup,
         staged_files,
-        action,
-    )?;
-    std::fs::write(&script, script_body)
-        .with_context(|| format!("Failed to write {}", script.display()))?;
-
-    let pid_file = workspace.join(UPDATE_SCRIPT_PID_FILE);
-    // An empty owner record protects the workspace across a failed PID write.
-    // Create it before spawning the script so a failed creation aborts safely.
-    std::fs::File::create_new(&pid_file)
-        .with_context(|| format!("Failed to reserve {}", pid_file.display()))?;
-    let child = Command::new("powershell")
-        .arg("-NoProfile")
-        .arg("-ExecutionPolicy")
-        .arg("Bypass")
-        .arg("-File")
-        .arg(&script)
-        .spawn()
-        .with_context(|| format!("Failed to launch Windows updater {}", script.display()))?;
-    // The child is the script itself. Recording it here, while this updater
-    // still runs, leaves no moment where a later update's cleanup sees the
-    // workspace unowned; the script writes the same id when it starts.
-    if let Err(error) = std::fs::write(&pid_file, child.id().to_string()) {
-        tracing::warn!(%error, "Failed to record the Windows updater's process id");
     }
-
+    .launch(action, std::process::id())?;
     Ok(())
-}
-
-#[cfg(windows)]
-fn windows_update_script(
-    exe: &Path,
-    install_dir: &Path,
-    workspace: &Path,
-    extracted: &Path,
-    backup: &Path,
-    staged_files: &[String],
-    action: PostInstallAction,
-) -> Result<String> {
-    use std::collections::BTreeSet;
-
-    let staged_json = serde_json::to_string(staged_files)?;
-    let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
-    let args: Vec<String> = std::env::args_os()
-        .skip(1)
-        .map(|arg| arg.to_string_lossy().to_string())
-        .collect();
-    let args_json = serde_json::to_string(&args)?;
-
-    let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
-    let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
-
-    let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
-
-    let args_json_ps = args_json.replace('\'', "''");
-    let managed_json_ps = managed_json.replace('\'', "''");
-    let staged_json_ps = staged_json.replace('\'', "''");
-
-    Ok(format!(
-        r#"$ErrorActionPreference = 'Stop'
-$installDir = '{install_dir}'
-$workspace = '{workspace}'
-$stagingDir = '{staging_dir}'
-$backupDir = '{backup_dir}'
-$exePath = '{exe_path}'
-$waitPid = {wait_pid}
-$restartAfterUpdate = {restart_after_update}
-$managedNames = @((ConvertFrom-Json '{managed_json_ps}'))
-$stagedNames = @((ConvertFrom-Json '{staged_json_ps}'))
-$args = @((ConvertFrom-Json '{args_json_ps}'))
-
-# The updater exits before this script finishes, so the script records its
-# own PID: a later update's cleanup leaves this workspace alone while it runs.
-Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID -Encoding ascii
-
-function Ensure-Parent([string]$Path) {{
-    $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
-        New-Item -ItemType Directory -Path $parent -Force | Out-Null
-    }}
-}}
-
-function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
-    $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
-        return
-    }}
-    $backupPath = Join-Path $backupDir $Name
-    Ensure-Parent $backupPath
-    Move-Item -Force $dest $backupPath
-    $BackedUp.Add($Name) | Out-Null
-}}
-
-function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
-    foreach ($name in $InstalledNames) {{
-        $dest = Join-Path $installDir $name
-        if (Test-Path $dest -PathType Container) {{
-            Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
-        }} else {{
-            Remove-Item $dest -Force -ErrorAction SilentlyContinue
-        }}
-    }}
-    foreach ($name in $BackedUpNames) {{
-        $backupPath = Join-Path $backupDir $name
-        $dest = Join-Path $installDir $name
-        if (Test-Path $backupPath) {{
-            Ensure-Parent $dest
-            Move-Item -Force $backupPath $dest
-        }}
-    }}
-}}
-
-while (Get-Process -Id $waitPid -ErrorAction SilentlyContinue) {{
-    Start-Sleep -Milliseconds 200
-}}
-
-$backedUp = New-Object System.Collections.Generic.List[string]
-$installed = New-Object System.Collections.Generic.List[string]
-
-try {{
-    New-Item -ItemType Directory -Path $backupDir -Force | Out-Null
-
-    foreach ($name in $managedNames) {{
-        if ($stagedNames -contains $name) {{
-            continue
-        }}
-        Move-ToBackup $name $backedUp
-    }}
-
-    foreach ($name in $stagedNames) {{
-        Move-ToBackup $name $backedUp
-    }}
-
-    foreach ($name in $stagedNames) {{
-        $source = Join-Path $stagingDir $name
-        $dest = Join-Path $installDir $name
-        Ensure-Parent $dest
-        Move-Item -Force $source $dest
-        $installed.Add($name) | Out-Null
-    }}
-
-    if ($restartAfterUpdate) {{
-        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
-        & $exePath @args
-        exit $LASTEXITCODE
-    }}
-    exit 0
-}} catch {{
-    Restore-Backups $backedUp.ToArray() $installed.ToArray()
-    throw
-}} finally {{
-    Remove-Item $workspace -Recurse -Force -ErrorAction SilentlyContinue
-}}
-"#,
-        install_dir = quote(install_dir),
-        workspace = quote(workspace),
-        staging_dir = quote(extracted),
-        backup_dir = quote(backup),
-        exe_path = quote(exe),
-        wait_pid = std::process::id(),
-        restart_after_update = if restart_after_update {
-            "$true"
-        } else {
-            "$false"
-        },
-        managed_json_ps = managed_json_ps,
-        staged_json_ps = staged_json_ps,
-        args_json_ps = args_json_ps,
-        script_pid_file = UPDATE_SCRIPT_PID_FILE
-    ))
 }
 
 #[cfg(not(windows))]

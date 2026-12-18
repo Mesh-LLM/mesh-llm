@@ -2,6 +2,7 @@ pub(super) fn is_static_summary_token(token: &str) -> bool {
     matches!(
         token,
         "mesh-llm"
+            | "completions"
             | "load"
             | "unload"
             | "status"
@@ -88,6 +89,7 @@ pub(super) fn is_boolean_option(token: &str) -> bool {
             | "--service"
             | "--no-service"
             | "--skip-runtime"
+            | "--skip-plugin-install"
             | "--verbose"
             | "--dry-run"
             | "--keep-cache"

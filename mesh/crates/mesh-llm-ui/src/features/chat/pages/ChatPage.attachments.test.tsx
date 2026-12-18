@@ -17,7 +17,6 @@ import {
   renderChatPage,
   revokeObjectUrlMock,
   saveChatState,
-  shortTimestamp,
   TestAttachmentProcessingStage
 } from './ChatPage.test-support'
 
@@ -140,7 +139,7 @@ describe('ChatPage', () => {
     expect(await screen.findAllByText(/New chat/)).not.toHaveLength(0)
     expect(await screen.findByText('Start Chatting')).toBeInTheDocument()
     expect(screen.queryByText('Partial assistant reply')).not.toBeInTheDocument()
-    expect(screen.getByText(`0 messages · ${shortTimestamp(new Date())}`)).toBeInTheDocument()
+    expect(screen.getByText(/^0 messages · /)).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('Prompt')).toHaveFocus())
     await waitFor(() => {
       const latestState = vi.mocked(saveChatState).mock.calls.at(-1)?.[1]

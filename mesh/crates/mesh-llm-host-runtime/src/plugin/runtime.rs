@@ -1,4 +1,5 @@
 mod bound_operation;
+pub(crate) mod default_plugin_policy;
 mod request;
 mod request_dispatch;
 
@@ -41,6 +42,7 @@ mod start_announce;
 mod start_announce_tests;
 pub(crate) mod status_publication;
 
+use self::default_plugin_policy::{recorded_surfaces, restrict_default_plugin};
 use self::status_publication::StatusDeclaration;
 
 /// How long a stopping plugin waits to tell the node to withdraw its key.
@@ -392,6 +394,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::MODEL_REQUIREMENTS.to_string(),
                         mesh_llm_plugin::models::ASSET_CAPABILITY.to_string(),
                         mesh_llm_plugin::host_capabilities::PEER_BLOCKS.to_string(),
+                        mesh_llm_plugin::host_capabilities::RECEIPT_EVIDENCE.to_string(),
                         mesh_llm_plugin::host_capabilities::OPENAI_EXCHANGE.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_KEYS.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_STATUS.to_string(),
@@ -412,7 +415,7 @@ impl ExternalPlugin {
         generation: u64,
         response: proto::Envelope,
     ) -> Result<proto::InitializeResponse> {
-        let init = match response.payload {
+        let mut init = match response.payload {
             Some(proto::envelope::Payload::InitializeResponse(resp)) => resp,
             Some(proto::envelope::Payload::ErrorResponse(err))
                 if err.code == STARTUP_DISABLED_ERROR_CODE =>
@@ -432,6 +435,26 @@ impl ExternalPlugin {
                 self.spec.name
             ),
         };
+        // A legacy default-managed install keeps only the surfaces it was
+        // reviewed with; a record that narrowed its grants keeps only those.
+        // `recorded_surfaces` decides what the record grants: a stored list is
+        // the whole of it, and only an absent one leaves the live declaration
+        // untouched.
+        let recorded_grants = self
+            .spec
+            .installed_metadata
+            .as_ref()
+            .and_then(recorded_surfaces);
+        if let Some(grants) = recorded_grants {
+            let removed = restrict_default_plugin(&mut init, &grants, &[]);
+            if !removed.is_empty() {
+                tracing::warn!(
+                    plugin = %self.spec.name,
+                    removed = %removed.join(", "),
+                    "Removed what this plugin's recorded surface grants do not allow"
+                );
+            }
+        }
         self.validate_initialize_response(&init)?;
         Ok(init)
     }

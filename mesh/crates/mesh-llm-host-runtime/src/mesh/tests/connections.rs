@@ -439,6 +439,7 @@ async fn make_configured_test_node(
         vram_bytes: 64 * 1024 * 1024 * 1024,
         local_runtime_capacity_bytes: 64 * 1024 * 1024 * 1024,
         host_ram_capacity_bytes: 0,
+        cpu_onnx_capacity_bytes: 0,
         host_ram_offload_gain_bytes: 0,
         peer_change_tx,
         peer_change_rx,

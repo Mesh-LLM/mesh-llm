@@ -299,10 +299,12 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         candidates,
         proxy::request_context_budget(request),
         request.response_adapter,
+        request.responses_turn.clone(),
         route_observer,
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        crate::network::openai::routing_scope::is_peer_caller(&request.raw),
     )
     .await
     {
@@ -353,6 +355,21 @@ fn validate_virtual_request(
         ));
     }
     None
+}
+
+fn virtual_progress_plan(
+    route: &crate::plugin::VirtualModelRoute,
+    response_adapter: proxy::ResponseAdapter,
+    requests_stream: bool,
+    has_responses_turn: bool,
+) -> Option<progress::ProgressPlan> {
+    // The shared Responses state machine owns the response identity and
+    // terminal commit. The legacy progress adapter creates its own identity,
+    // so do not mix it into an ingress-owned turn.
+    if has_responses_turn && response_adapter == proxy::ResponseAdapter::OpenAiResponsesStream {
+        return None;
+    }
+    progress::ProgressPlan::for_route(route, response_adapter, requests_stream)
 }
 
 /// Invoke the plugin's turn. A private turn keeps the plugin's own inference
@@ -408,10 +425,12 @@ pub(crate) async fn try_handle_virtual_model(
     candidate_models: Vec<String>,
     required_tokens: Option<u32>,
     response_adapter: proxy::ResponseAdapter,
+    responses_turn: Option<std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     route_observer: OpenAiRouteObserver<'_>,
     observation_id: Option<&str>,
     exchange_id: String,
     request_id: String,
+    caller_is_peer: bool,
 ) -> VirtualModelDispatchResult {
     let route = match plugins.virtual_model_for_model(model_id).await {
         Ok(Some(route)) => route,
@@ -471,6 +490,7 @@ pub(crate) async fn try_handle_virtual_model(
             attempt: 1,
         },
         route_observer,
+        caller_is_peer,
     )
     .await
     {
@@ -482,7 +502,12 @@ pub(crate) async fn try_handle_virtual_model(
     // out the whole turn with nothing on the wire. When the route declares
     // progress lines the host commits the head and drips them while the turn
     // runs; see `progress` for what that commit costs.
-    let plan = progress::ProgressPlan::for_route(&route, response_adapter, requests_stream);
+    let plan = virtual_progress_plan(
+        &route,
+        response_adapter,
+        requests_stream,
+        responses_turn.is_some(),
+    );
     let (tcp_stream, response, continuation) =
         match progress::drive(plan, tcp_stream, invocation).await {
             progress::Driven::Buffered { stream, response } => {
@@ -533,19 +558,7 @@ pub(crate) async fn try_handle_virtual_model(
             }
         };
     let status = response.status_code;
-    let headers: Vec<(&str, String)> = if continuation.is_some() {
-        // The committed path sent its own head first, so the plugin's
-        // result-derived headers can no longer reach the caller.
-        Vec::new()
-    } else {
-        response
-            .headers
-            .iter()
-            .take(32)
-            .filter(|(name, value)| virtual_response_header_allowed(name, value))
-            .map(|(name, value)| (name.as_str(), value.clone()))
-            .collect()
-    };
+    let headers = virtual_response_headers(&response, continuation.is_some());
     let write = if requests_stream && (200..300).contains(&status) {
         let header_already_sent = continuation.is_some();
         match response_adapter {
@@ -555,6 +568,7 @@ pub(crate) async fn try_handle_virtual_model(
                     &response.body,
                     &headers,
                     continuation,
+                    responses_turn.as_deref(),
                 )
                 .await
             }
@@ -578,7 +592,24 @@ pub(crate) async fn try_handle_virtual_model(
             }
         }
     } else {
-        let body = translated_json_body(&response.body, response_adapter, status);
+        let body = match translated_json_body(
+            &response.body,
+            response_adapter,
+            status,
+            responses_turn.as_deref(),
+        ) {
+            Ok(body) => body,
+            Err(error) => {
+                return send_terminal_transform_error(
+                    tcp_stream,
+                    error,
+                    &headers,
+                    route_observer,
+                    continuation.is_some(),
+                )
+                .await;
+            }
+        };
         proxy::send_json_with_status_and_headers_observed(
             tcp_stream,
             status,
@@ -593,13 +624,16 @@ pub(crate) async fn try_handle_virtual_model(
             "virtual_model_response_write_failed",
         ));
     }
-    let usage = parse_usage(&response.body);
-    let outcome = if !(200..300).contains(&status) {
+    VirtualModelDispatchResult::Responded(virtual_response_outcome(status, &response.body))
+}
+
+fn virtual_response_outcome(status: u16, body: &serde_json::Value) -> proxy::RouteDispatchOutcome {
+    if !(200..300).contains(&status) {
         proxy::RouteDispatchOutcome::FailedWithStatus {
             status_code: status,
             reason: "virtual_model_failed",
         }
-    } else if let Some(usage) = usage {
+    } else if let Some(usage) = parse_usage(body) {
         proxy::RouteDispatchOutcome::RespondedWithUsage {
             status_code: status,
             usage,
@@ -607,6 +641,58 @@ pub(crate) async fn try_handle_virtual_model(
         }
     } else {
         proxy::RouteDispatchOutcome::Responded(status)
+    }
+}
+
+fn virtual_response_headers(
+    response: &mesh_llm_plugin::VirtualModelResponse,
+    committed: bool,
+) -> Vec<(&str, String)> {
+    // A committed progress stream already sent its response head.
+    if committed {
+        return Vec::new();
+    }
+    response
+        .headers
+        .iter()
+        .take(32)
+        .filter(|(name, value)| virtual_response_header_allowed(name, value))
+        .map(|(name, value)| (name.as_str(), value.clone()))
+        .collect()
+}
+
+async fn send_terminal_transform_error(
+    tcp_stream: ClientStream,
+    error: skippy_inference_api::InferenceError,
+    headers: &[(&str, String)],
+    route_observer: OpenAiRouteObserver<'_>,
+    committed: bool,
+) -> VirtualModelDispatchResult {
+    if committed {
+        return VirtualModelDispatchResult::Responded(
+            proxy::RouteDispatchOutcome::FailedWithStatus {
+                status_code: 200,
+                reason: "responses_terminal_transform_failed_after_commit",
+            },
+        );
+    }
+    let status = error.status().as_u16();
+    let body = serde_json::to_value(error.body()).expect("InferenceError body should serialize");
+    let written = proxy::send_json_with_status_and_headers_observed(
+        tcp_stream,
+        status,
+        &body,
+        headers,
+        route_observer,
+    )
+    .await;
+    let outcome = if written.is_ok() {
+        proxy::RouteDispatchOutcome::FailedWithStatus {
+            status_code: status,
+            reason: "responses_terminal_transform_failed",
+        }
+    } else {
+        proxy::RouteDispatchOutcome::Dropped("virtual_model_response_write_failed")
     };
     VirtualModelDispatchResult::Responded(outcome)
 }
@@ -804,19 +890,23 @@ fn parse_usage(body: &serde_json::Value) -> Option<TokenUsage> {
 /// A failed turn that carries no top-level `error` object is still translated
 /// for the Anthropic adapter: the Messages envelope has no way to express a
 /// chat completion whose `finish_reason` is `error`.
-fn translated_json_body(
+pub(super) fn translated_json_body(
     body: &serde_json::Value,
     response_adapter: proxy::ResponseAdapter,
     status: u16,
-) -> serde_json::Value {
+    responses_turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
+) -> Result<serde_json::Value, skippy_inference_api::InferenceError> {
     match response_adapter {
         proxy::ResponseAdapter::OpenAiResponsesJson if (200..300).contains(&status) => {
-            stream_adapters::chat_completion_to_responses_json(body)
+            match responses_turn {
+                Some(turn) => turn.try_finish_chat_completion(body),
+                None => Ok(stream_adapters::chat_completion_to_responses_json(body)),
+            }
         }
-        proxy::ResponseAdapter::AnthropicMessagesJson => {
-            stream_adapters::chat_completion_to_messages_json(body, !(200..300).contains(&status))
-        }
-        _ => body.clone(),
+        proxy::ResponseAdapter::AnthropicMessagesJson => Ok(
+            stream_adapters::chat_completion_to_messages_json(body, !(200..300).contains(&status)),
+        ),
+        _ => Ok(body.clone()),
     }
 }
 

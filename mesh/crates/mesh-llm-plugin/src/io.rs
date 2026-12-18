@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use prost::Message;
 #[cfg(unix)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{PROTOCOL_VERSION, proto};
@@ -190,17 +190,12 @@ pub async fn connect_side_stream(endpoint: &str, transport_kind: i32) -> Result<
 pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalListener> {
     #[cfg(unix)]
     {
-        let path = std::env::temp_dir().join(format!(
-            "mesh-llm-side-{}-{}.sock",
-            sanitize_component(plugin_id),
-            sanitize_component(stream_id)
-        ));
-        if path.exists() {
-            let _ = std::fs::remove_file(&path);
-        }
-        let listener = tokio::net::UnixListener::bind(&path)
-            .with_context(|| format!("Failed to bind side stream socket {}", path.display()))?;
-        Ok(LocalListener::Unix(listener, path))
+        bind_side_stream_in(
+            &std::env::temp_dir(),
+            Path::new("/tmp"),
+            plugin_id,
+            stream_id,
+        )
     }
     #[cfg(windows)]
     {
@@ -209,11 +204,74 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
             sanitize_component(plugin_id),
             sanitize_component(stream_id)
         );
+        // The first instance of the name: another account that already made it
+        // makes this fail, rather than receive what the host sends here.
         let server = tokio::net::windows::named_pipe::ServerOptions::new()
+            .first_pipe_instance(true)
             .create(&endpoint)
             .with_context(|| format!("Failed to create side stream pipe {endpoint}"))?;
         Ok(LocalListener::Pipe(endpoint, server))
     }
+}
+
+#[cfg(unix)]
+fn bind_side_stream_in(
+    dir: &Path,
+    fallback_dir: &Path,
+    plugin_id: &str,
+    stream_id: &str,
+) -> Result<LocalListener> {
+    let path = side_stream_path(dir, fallback_dir, plugin_id, stream_id)?;
+    if path.exists() {
+        let _ = std::fs::remove_file(&path);
+    }
+    let listener = tokio::net::UnixListener::bind(&path)
+        .with_context(|| format!("Failed to bind side stream socket {}", path.display()))?;
+    Ok(LocalListener::Unix(listener, path))
+}
+
+/// macOS temp directories take about 50 of the 103 usable bytes, so a UUID
+/// stream id doesn't fit, and sandboxes can make `$TMPDIR` longer still. The
+/// host gets the bound path verbatim, so a hashed name or another directory
+/// works the same.
+#[cfg(unix)]
+fn side_stream_path(
+    dir: &Path,
+    fallback_dir: &Path,
+    plugin_id: &str,
+    stream_id: &str,
+) -> Result<PathBuf> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let readable = dir.join(format!(
+        "mesh-llm-side-{}-{}.sock",
+        sanitize_component(plugin_id),
+        sanitize_component(stream_id)
+    ));
+    if socket_path_fits(&readable) {
+        return Ok(readable);
+    }
+    let mut hasher = DefaultHasher::new();
+    (plugin_id, stream_id).hash(&mut hasher);
+    let name = format!("mesh-llm-side-{:016x}.sock", hasher.finish());
+    [dir, fallback_dir]
+        .into_iter()
+        .map(|dir| dir.join(&name))
+        .find(|path| socket_path_fits(path))
+        .with_context(|| {
+            format!(
+                "Side stream socket path {} is too long, and so is {}",
+                readable.display(),
+                fallback_dir.join(&name).display()
+            )
+        })
+}
+
+/// The same check `UnixListener::bind` runs, so it matches every platform's
+/// `sun_path` size.
+#[cfg(unix)]
+fn socket_path_fits(path: &Path) -> bool {
+    std::os::unix::net::SocketAddr::from_pathname(path).is_ok()
 }
 
 pub async fn write_envelope_to<W>(stream: &mut W, envelope: &proto::Envelope) -> Result<()>
@@ -318,4 +376,131 @@ fn sanitize_component(value: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(all(test, unix))]
+mod side_stream_path_tests {
+    use super::*;
+
+    const UUID: &str = "0b9f6c1e-3d2a-4c8e-9f71-5a6b7c8d9e0f";
+
+    /// Too long for the readable name, short enough for the hashed one.
+    fn long_dir() -> PathBuf {
+        PathBuf::from(format!("/{}", "d".repeat(63)))
+    }
+
+    /// Too long even for the hashed name.
+    fn too_long_dir() -> PathBuf {
+        PathBuf::from(format!("/{}", "d".repeat(99)))
+    }
+
+    fn is_hashed(path: &Path) -> bool {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        name.strip_prefix("mesh-llm-side-")
+            .and_then(|rest| rest.strip_suffix(".sock"))
+            .is_some_and(|hash| hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+    }
+
+    /// A new, empty directory of exactly `len` bytes; removed on drop.
+    struct TestDir {
+        base: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TestDir {
+        fn new(len: usize) -> Self {
+            // Sandboxed builds can have a long $TMPDIR; /tmp is short.
+            let root = std::env::temp_dir();
+            let root = if root.as_os_str().len() <= 40 {
+                root
+            } else {
+                PathBuf::from("/tmp")
+            };
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .subsec_nanos();
+            let base = root.join(format!("s{}-{nanos}", std::process::id()));
+            // create_dir fails if it exists, so the drop never removes foreign files.
+            std::fs::create_dir(&base).unwrap();
+            let path = if len > base.as_os_str().len() + 1 {
+                let path = base.join("d".repeat(len - base.as_os_str().len() - 1));
+                std::fs::create_dir(&path).unwrap();
+                path
+            } else {
+                base.clone()
+            };
+            Self { base, path }
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.base);
+        }
+    }
+
+    #[test]
+    fn short_paths_keep_the_readable_name() {
+        let path = side_stream_path(Path::new("/tmp"), Path::new("/f"), "demo", UUID).unwrap();
+        assert_eq!(
+            path,
+            Path::new("/tmp").join(format!("mesh-llm-side-demo-{UUID}.sock"))
+        );
+    }
+
+    #[test]
+    fn long_paths_are_hashed_in_the_same_dir() {
+        let dir = long_dir();
+        let path = side_stream_path(&dir, Path::new("/f"), "demo", UUID).unwrap();
+        assert!(is_hashed(&path), "{}", path.display());
+        assert!(socket_path_fits(&path), "{}", path.display());
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert_ne!(
+            path,
+            side_stream_path(
+                &dir,
+                Path::new("/f"),
+                "demo",
+                "0b9f6c1e-3d2a-4c8e-9f71-5a6b7c8d9e10"
+            )
+            .unwrap()
+        );
+        assert_ne!(
+            path,
+            side_stream_path(&dir, Path::new("/f"), "other", UUID).unwrap()
+        );
+    }
+
+    #[test]
+    fn too_long_dirs_fall_back() {
+        let path = side_stream_path(&too_long_dir(), Path::new("/f"), "demo", UUID).unwrap();
+        assert!(is_hashed(&path), "{}", path.display());
+        assert_eq!(path.parent(), Some(Path::new("/f")));
+    }
+
+    #[test]
+    fn too_long_fallback_is_an_error() {
+        let dir = too_long_dir();
+        assert!(side_stream_path(&dir, &dir, "demo", UUID).is_err());
+    }
+
+    #[tokio::test]
+    async fn binds_a_uuid_stream_in_a_long_temp_dir() {
+        let dir = TestDir::new(60);
+        let unused = TestDir::new(0);
+        let listener = bind_side_stream_in(&dir.path, &unused.path, "demo", UUID).unwrap();
+        let endpoint = PathBuf::from(listener.endpoint());
+        assert!(is_hashed(&endpoint));
+        assert_eq!(endpoint.parent(), Some(dir.path.as_path()));
+    }
+
+    #[tokio::test]
+    async fn binds_in_the_fallback_when_the_temp_dir_is_too_long() {
+        let fallback = TestDir::new(0);
+        let listener = bind_side_stream_in(&too_long_dir(), &fallback.path, "demo", UUID).unwrap();
+        let endpoint = PathBuf::from(listener.endpoint());
+        assert!(is_hashed(&endpoint));
+        assert_eq!(endpoint.parent(), Some(fallback.path.as_path()));
+    }
 }

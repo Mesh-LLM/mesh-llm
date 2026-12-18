@@ -29,7 +29,7 @@ oldest observation; callers choose a freshness policy for long-running inference
 
 ```toml
 [dependencies]
-mesh-llm-sdk = { version = "0.81.0-rc.2" }
+mesh-llm-sdk = { version = "0.81.0" }
 ```
 
 Native discovery returns one entry per provider and serving ID. Its
@@ -188,6 +188,79 @@ handling, use `request_raw` or `stream_raw`; `document_ocr_raw` provides the sam
 choice for multipart OCR. `OpenAiRequestError` retains `status_code`,
 `content_type` and `body`. A serve-only node rejects `openai_client()` at the
 SDK boundary.
+
+## Build a node configuration in Rust
+
+Start with `MeshNodeConfig::new()` and set the options your app needs. Use
+`mesh_mut()` for direct access to the complete `MeshConfig`, `edit_mesh()` for
+the model and plugin editors, and `into_builder()` for node startup options
+such as the role, ports, owner key, and invite tokens.
+
+```rust
+use mesh_llm_sdk::MeshNodeConfig;
+
+let mut config = MeshNodeConfig::new();
+config.mesh_mut().gpu.parallel = Some(2);
+config.edit_mesh(|mesh| {
+    mesh.disable_plugin("telemetry")?;
+    mesh.upsert_external_plugin("ocr", "/app/bin/mesh-ocr", ["--stdio"])?;
+    Ok(())
+})?;
+
+let node = config
+    .into_builder()
+    .serve()
+    .model("Qwen/Qwen3-8B-GGUF:Q4_K_M")
+    .start()
+    .await?;
+```
+
+Configuration and owner-control revisions live in memory. The app supplies the
+desired configuration again on restart. Use `.state_dir(...)` to choose the
+base directory for application state such as the logging store. The regular builder's
+`.config_path(...)` starts a node with file-backed Mesh configuration.
+
+Installed plugin settings go through the plugin manifest's schema when the
+node starts. Use `mesh.upsert_plugin(name)?.set_setting(key, value)` to assign
+a setting. `mesh_llm_sdk::config` exports the typed Mesh settings and editors.
+
+### Import bundled TOML defaults
+
+An app can bundle startup defaults as a string and edit the typed Mesh settings
+before startup. `MeshNodeConfig` accepts the standard Mesh tables plus an
+optional `[sdk]` table. For example, `app.mesh.toml` can contain:
+
+```toml
+version = 1
+
+[sdk]
+mode = "serve"
+api_port = 9347
+console_port = 3141
+startup_timeout_secs = 60
+auto_join = false
+publish = false
+
+[[models]]
+model = "Qwen/Qwen3-8B-GGUF:Q4_K_M"
+
+[models.model_fit]
+ctx_size = 8192
+```
+
+```rust
+use mesh_llm_sdk::MeshNodeConfig;
+
+let node = MeshNodeConfig::from_toml(include_str!("app.mesh.toml"))?
+    .into_builder()
+    .start()
+    .await?;
+```
+
+`mode` accepts `client`, `serve_only`, or `serve`. Omitted SDK options use the
+builder defaults. Builder calls such as `.api_port(...)` override values in
+`[sdk]`. Use `mesh_mut()` before `into_builder()` to edit models and other Mesh
+settings. Pass owner keys and invite tokens through the builder.
 
 **Migration:** The old `MeshClient` re-export and `node` feature are removed from
 this facade. Migrate callers to `MeshNode`; the embedded node owns mesh join,

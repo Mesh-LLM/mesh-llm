@@ -45,9 +45,15 @@ def isolated_environment(work: Path, cache: Path) -> dict[str, str]:
     return env
 
 
-def install_cpu_runtime(host: Path, cache: Path, env: dict[str, str]) -> None:
+def install_cpu_runtime(
+    host: Path, cache: Path, env: dict[str, str], runtime_dir: Path | None = None
+) -> None:
+    command = [str(host), "runtime", "install", "cpu"]
+    if runtime_dir is not None:
+        command += ["--bundle-dir", str(runtime_dir)]
+    command += ["--cache-dir", str(cache), "--json"]
     result = subprocess.run(
-        [str(host), "runtime", "install", "cpu", "--cache-dir", str(cache), "--json"],
+        command,
         env=env,
         capture_output=True,
         text=True,
@@ -145,7 +151,7 @@ def work_directory() -> Iterator[str]:
         remove_tree(path)
 
 
-def smoke(host: Path, model: Path, adjacent_runtime: bool) -> None:
+def smoke(host: Path, model: Path, adjacent_runtime: bool, runtime_dir: Path | None) -> None:
     with work_directory() as temporary:
         work = Path(temporary).resolve()
         cache = work / "runtime-cache"
@@ -157,7 +163,7 @@ def smoke(host: Path, model: Path, adjacent_runtime: bool) -> None:
         else:
             binary = work / ("mesh-llm.exe" if os.name == "nt" else "mesh-llm")
             shutil.copy2(host, binary)
-            install_cpu_runtime(binary, cache, env)
+            install_cpu_runtime(binary, cache, env, runtime_dir)
             runtime_id = cpu_runtime_id(cache)
         env["MESH_LLM_NO_RUNTIME_DOWNLOAD"] = "1"
         port = available_port()
@@ -213,12 +219,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", type=Path)
     parser.add_argument("model", type=Path)
-    parser.add_argument("--adjacent-runtime", action="store_true", help="use the runtime beside the built host")
+    runtime = parser.add_mutually_exclusive_group()
+    runtime.add_argument("--adjacent-runtime", action="store_true", help="use the runtime beside the built host")
+    runtime.add_argument("--runtime-dir", type=Path, help="install the CPU runtime from this packaged runtime directory")
     args = parser.parse_args()
     host, model = args.host.resolve(), args.model.resolve()
     if not host.is_file() or not model.is_file():
         raise SystemExit("host binary and GGUF model must exist")
-    smoke(host, model, args.adjacent_runtime)
+    runtime_dir = args.runtime_dir.resolve() if args.runtime_dir else None
+    if runtime_dir is not None and not (runtime_dir / "manifest.json").is_file():
+        raise SystemExit("runtime directory must contain manifest.json")
+    smoke(host, model, args.adjacent_runtime, runtime_dir)
 
 
 if __name__ == "__main__":

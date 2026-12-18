@@ -59,7 +59,7 @@ pub(crate) enum LocalStream {
 
 pub(crate) enum LocalListener {
     #[cfg(unix)]
-    Unix(tokio::net::UnixListener, PathBuf),
+    Unix(tokio::net::UnixListener, UnixSocketFile),
     #[cfg(windows)]
     Pipe(String, tokio::net::windows::named_pipe::NamedPipeServer),
 }
@@ -100,6 +100,9 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
      observed_models| {
         let authenticated_peer = peer_state.load(Ordering::Acquire);
         let binding_capacity = Arc::new(tokio::sync::Semaphore::new(8));
+        // Receipt evidence requests in flight on this connection: a plugin
+        // that asks without reading the answers cannot pile up host tasks.
+        let evidence_capacity = Arc::new(tokio::sync::Semaphore::new(RECEIPT_EVIDENCE_IN_FLIGHT));
         Box::pin(async move {
             let observation =
                 super::inference_observation::subscription::ConnectionSubscription::default();
@@ -163,6 +166,18 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                         plugin_name.clone(),
                                         request_id,
                                         request,
+                                        mesh_tx.clone(),
+                                        outbound_tx.clone(),
+                                    );
+                                }
+                                Some(super::proto::envelope::Payload::ReceiptEvidenceRequest(request)) => {
+                                    // Named by the connection, never by the request.
+                                    forward_plugin_receipt_evidence_request(
+                                        plugin_name.clone(),
+                                        request_id,
+                                        request,
+                                        authenticated_peer,
+                                        evidence_capacity.clone(),
                                         mesh_tx.clone(),
                                         outbound_tx.clone(),
                                     );
@@ -332,9 +347,9 @@ impl LocalListener {
     pub(crate) async fn accept(self) -> Result<LocalStream> {
         match self {
             #[cfg(unix)]
-            LocalListener::Unix(listener, path) => {
+            LocalListener::Unix(listener, socket_file) => {
                 let (stream, _) = listener.accept().await?;
-                let _ = std::fs::remove_file(path);
+                drop(socket_file);
                 Ok(LocalStream::Unix(stream))
             }
             #[cfg(windows)]
@@ -348,7 +363,7 @@ impl LocalListener {
     pub(crate) fn endpoint(&self) -> String {
         match self {
             #[cfg(unix)]
-            LocalListener::Unix(_, path) => path.display().to_string(),
+            LocalListener::Unix(_, socket_file) => socket_file.0.display().to_string(),
             #[cfg(windows)]
             LocalListener::Pipe(name, _) => name.clone(),
         }
@@ -484,7 +499,7 @@ pub(crate) async fn bind_local_listener(instance_id: &str, name: &str) -> Result
         }
         let listener = tokio::net::UnixListener::bind(&path)
             .with_context(|| format!("Failed to bind plugin socket {}", path.display()))?;
-        Ok(LocalListener::Unix(listener, path))
+        Ok(LocalListener::Unix(listener, UnixSocketFile(path)))
     }
     #[cfg(windows)]
     {
@@ -522,8 +537,24 @@ pub(crate) async fn connect_side_stream(
     }
 }
 
+/// A bound plugin socket's file, unlinked on drop, so a plugin that fails to
+/// spawn or never connects does not leave its socket behind.
+#[cfg(unix)]
+pub(crate) struct UnixSocketFile(pub(crate) PathBuf);
+
+#[cfg(unix)]
+impl Drop for UnixSocketFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 #[cfg(unix)]
 fn runtime_dir() -> Result<PathBuf> {
+    // Unit tests must not write to the developer's home; instance ids keep names unique.
+    if cfg!(test) {
+        return Ok(std::env::temp_dir());
+    }
     let home = dirs::home_dir().context("Cannot determine home directory")?;
     Ok(home.join(".mesh-llm").join("run").join("plugins"))
 }
@@ -567,8 +598,7 @@ fn unix_socket_path_fits(path: &Path) -> bool {
 /// Pick a bindable socket path, preferring the durable runtime directory.
 ///
 /// The runtime directory is rooted at `$HOME`, so a deeply nested home is
-/// enough to push the path past the limit. Fall back to a short directory the
-/// way `mesh_llm_plugin::bind_side_stream` already does for side streams --
+/// enough to push the path past the limit. Fall back to a short directory:
 /// the bound path is handed to the plugin process verbatim, so relocating it
 /// costs nothing as long as it stays unique per instance.
 ///
@@ -866,6 +896,109 @@ fn forward_plugin_peer_block_request(
     });
 }
 
+/// The most a receipt-evidence request may take: lookup hashing, the transfer
+/// and the answer. The handler enforces its own, shorter limits; this bounds
+/// the wait for it.
+const RECEIPT_EVIDENCE_REQUEST_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How many receipt evidence requests one plugin connection may have open.
+const RECEIPT_EVIDENCE_IN_FLIGHT: usize = 2;
+/// The longest a request field may be, so a plugin cannot make the host hold
+/// or log more than it needs.
+const RECEIPT_EVIDENCE_FIELD_MAX: usize = 1024;
+
+fn forward_plugin_receipt_evidence_request(
+    plugin_name: String,
+    request_id: u64,
+    request: super::proto::ReceiptEvidenceRequest,
+    authenticated_peer: bool,
+    capacity: Arc<tokio::sync::Semaphore>,
+    mesh_tx: mpsc::Sender<PluginMeshEvent>,
+    outbound_tx: mpsc::Sender<super::proto::Envelope>,
+) {
+    // Refused before any task or queue slot is spent on it.
+    let refusal = if !authenticated_peer {
+        Some("receipt evidence needs an OS-authenticated launched plugin process")
+    } else if request.digest.len() > RECEIPT_EVIDENCE_FIELD_MAX
+        || request.endpoint.len() > RECEIPT_EVIDENCE_FIELD_MAX
+        || request.stream_id.len() > RECEIPT_EVIDENCE_FIELD_MAX
+    {
+        Some("a receipt evidence request field is too long")
+    } else {
+        None
+    };
+    let permit = match (refusal, capacity.try_acquire_owned()) {
+        (None, Ok(permit)) => Some(permit),
+        _ => None,
+    };
+    let Some(permit) = permit else {
+        let message = refusal.unwrap_or("too many receipt evidence requests are open");
+        let envelope = super::proto::Envelope {
+            protocol_version: PROTOCOL_VERSION,
+            plugin_id: plugin_name,
+            request_id,
+            payload: Some(super::proto::envelope::Payload::ErrorResponse(
+                plugin_mesh_stream_error(message),
+            )),
+        };
+        // The answer is best effort and bounded: a plugin that never reads
+        // its answers gets none rather than a task that waits for it.
+        let _ = outbound_tx.try_send(envelope);
+        return;
+    };
+    tokio::spawn(async move {
+        let _permit = permit;
+        let (response_tx, response_rx) = oneshot::channel();
+        let queued = tokio::time::timeout(
+            PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT,
+            mesh_tx.send(PluginMeshEvent::ReceiptEvidence {
+                plugin_id: plugin_name.clone(),
+                request,
+                response_tx,
+            }),
+        )
+        .await;
+        let response = match queued {
+            Ok(Ok(())) => {
+                // Dropping `response_rx` when the plugin connection ends tells
+                // the handler nobody waits for the evidence any more.
+                let waited = tokio::select! {
+                    waited = tokio::time::timeout(RECEIPT_EVIDENCE_REQUEST_TIMEOUT, response_rx) => waited,
+                    () = outbound_tx.closed() => return,
+                };
+                match waited {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(_)) => Err(plugin_mesh_stream_error(
+                        "Receipt evidence handler dropped the response",
+                    )),
+                    Err(_) => Err(plugin_mesh_stream_error(
+                        "Receipt evidence request timed out",
+                    )),
+                }
+            }
+            Ok(Err(_)) => Err(plugin_mesh_stream_error(
+                "Receipt evidence handler is unavailable",
+            )),
+            Err(_) => Err(plugin_mesh_stream_error(
+                "Receipt evidence request timed out",
+            )),
+        };
+        let payload = match response {
+            Ok(response) => super::proto::envelope::Payload::ReceiptEvidenceResponse(response),
+            Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
+        };
+        let _ = tokio::time::timeout(
+            PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT,
+            outbound_tx.send(super::proto::Envelope {
+                protocol_version: PROTOCOL_VERSION,
+                plugin_id: plugin_name,
+                request_id,
+                payload: Some(payload),
+            }),
+        )
+        .await;
+    });
+}
+
 fn forward_plugin_key_request(
     plugin_name: String,
     request_id: u64,
@@ -930,6 +1063,10 @@ fn forward_plugin_notification(
 #[cfg(test)]
 #[path = "transport_peer_auth_tests.rs"]
 mod peer_auth_tests;
+
+#[cfg(test)]
+#[path = "transport_receipt_evidence_tests.rs"]
+mod receipt_evidence_tests;
 
 /// The plugin a connection's message is from: always the plugin the
 /// connection belongs to. An envelope naming another plugin is not believed,

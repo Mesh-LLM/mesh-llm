@@ -4,7 +4,9 @@ param(
     [string]$Flavor,
     [switch]$NoPathUpdate,
     [switch]$NoSetup,
+    [switch]$SkipPluginInstall,
     [switch]$NoShortcut,
+    [switch]$NoTray,
     [switch]$Help
 )
 
@@ -33,6 +35,19 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_SHORTCUT) {
     $NoShortcut = $true
 }
 
+if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
+    $NoTray = $true
+}
+
+# The icon release this installer runs, pinned with the SHA-256 of its exe so
+# that every icon update is a reviewed change to this script. The digest is
+# the one GitHub's release metadata gives for the asset.
+$TrayRepo = "Mesh-LLM/mesh-llm-tray"
+$TrayVersion = "v0.2.2"
+$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayExeName = "mesh-llm-tray.exe"
+$TrayRecordName = "mesh-llm-tray.path"
+
 $RequireChecksum = Test-Truthy $env:MESH_LLM_REQUIRE_CHECKSUM
 
 if (-not $Flavor -and $env:MESH_LLM_INSTALL_FLAVOR) {
@@ -46,15 +61,17 @@ if (-not $InstallDir) {
 
 function Show-Usage {
     @"
-Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-NoShortcut]
+Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-SkipPluginInstall] [-NoShortcut] [-NoTray]
 
 Options:
   -PreRelease             Install the latest published GitHub prerelease instead of the latest stable release.
   -InstallDir <DIR>       Install directory. Defaults to %LOCALAPPDATA%\mesh-llm\bin.
   -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the matching Windows product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
   -NoPathUpdate           Do not add the install directory to the user Path.
-  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead.
+  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead. Setup offers the plugin catalog's recommended set (capsules, openai-endpoint) once the host is installed.
+  -SkipPluginInstall      Pass --skip-plugin-install to ``mesh-llm.exe setup``, so it installs no optional plugins.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
+  -NoTray                 Do not install the MeshLLM notification-area icon (Mesh-LLM/mesh-llm-tray), which shows the node's state and opens, starts and stops it.
   -Help                   Show this help text.
 
 Environment overrides:
@@ -65,6 +82,7 @@ Environment overrides:
   MESH_LLM_REQUIRE_CHECKSUM=1
   MESH_LLM_INSTALL_NO_SHORTCUT=1
   MESH_LLM_INSTALL_START_MENU_DIR (folder for the shortcut; defaults to the user's Start menu Programs folder)
+  MESH_LLM_INSTALL_NO_TRAY=1
 "@
 }
 
@@ -188,13 +206,14 @@ function Assert-DownloadedFileChecksum {
     param(
         [string]$Path,
         [string]$Url,
-        [bool]$RequireSidecar = $RequireChecksum
+        [bool]$RequireSidecar = $RequireChecksum,
+        [int]$TimeoutSec = 0
     )
 
     $checksumPath = "$Path.sha256"
     $checksumUrl = Get-ChecksumUrl $Url
     try {
-        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath
+        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -TimeoutSec $TimeoutSec
     } catch {
         if (Test-Path $checksumPath) {
             Remove-Item $checksumPath -Force
@@ -800,6 +819,191 @@ function Install-StartMenuShortcut {
     return $shortcutPath
 }
 
+function Get-TrayDir {
+    $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
+    # The folder the icon's own "Start with Windows" copies itself to, so
+    # ticking it there starts this copy instead of making another, and the
+    # recorded icon is the one that starts at sign-in. It is not
+    # configurable for that reason.
+    return Join-Path $localAppData "Programs\MeshLLM Tray"
+}
+
+# Whether `mesh-llm uninstall` of this binary removes the icon, as its plan
+# shows. The binary is asked rather than its version read, so the answer holds
+# whichever release is the first to carry the step.
+function Test-TrayUninstallSupported {
+    param([string]$MeshBinary)
+
+    # Native stderr must not turn into a terminating error here.
+    $ErrorActionPreference = 'Continue'
+    $plan = & $MeshBinary uninstall --dry-run --json 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        return $false
+    }
+    return Test-UninstallPlanRemovesTray -PlanJson ($plan -join "`n")
+}
+
+# Whether an `uninstall --dry-run --json` plan has the step that removes the icon.
+function Test-UninstallPlanRemovesTray {
+    param([string]$PlanJson)
+
+    try {
+        $plan = $PlanJson | ConvertFrom-Json
+    } catch {
+        return $false
+    }
+    return [bool]($plan.steps | Where-Object { $_.kind -eq 'remove_tray' })
+}
+
+function Get-RunningTray {
+    param([string]$Target)
+
+    Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($TrayExeName)) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $Target) }
+}
+
+# Stop the icon running from $Target; another copy is left running.
+function Stop-RunningTray {
+    param([string]$Target)
+
+    Get-RunningTray -Target $Target | ForEach-Object {
+        Stop-Process -InputObject $_ -Force
+        if (-not $_.WaitForExit(5000)) {
+            throw "Timed out stopping the MeshLLM icon at $Target"
+        }
+    }
+}
+
+function Remove-RecordedTray {
+    $record = Join-Path $InstallDir $TrayRecordName
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) {
+        return
+    }
+    $target = [System.IO.Path]::GetFullPath((Join-Path (Get-TrayDir) $TrayExeName))
+    if ([System.IO.File]::ReadAllText($record).Trim() -ine $target) {
+        return
+    }
+
+    Stop-RunningTray -Target $target
+
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $runName = 'MeshLLM tray'
+    # Get-ItemPropertyValue can throw for a missing value on Windows
+    # PowerShell 5.1, and a missing value is the usual case: Start with
+    # Windows is opt-in.
+    $runValue = (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).$runName
+    if ($runValue -and $runValue.Trim().Trim('"') -ieq $target) {
+        Remove-ItemProperty -LiteralPath $runKey -Name $runName
+    }
+    if (Test-Path -LiteralPath $target -PathType Leaf) {
+        Remove-Item -LiteralPath $target -Force
+    }
+    Remove-Item -LiteralPath $record -Force
+}
+
+# The MeshLLM notification-area icon from the pinned Mesh-LLM/mesh-llm-tray
+# release: the node's state, and opening the console, starting and stopping
+# the node without a terminal. Returns the path to start, or $null when there
+# is none to start.
+function Install-Tray {
+    param([string]$DownloadDir, [string]$MeshBinary)
+
+    # `mesh-llm uninstall` has to be able to remove the icon, as it does the
+    # Start menu shortcut. A binary that cannot also takes down an icon an
+    # earlier install left, since its uninstall would leave that one too.
+    if (-not (Test-TrayUninstallSupported -MeshBinary $MeshBinary)) {
+        Remove-RecordedTray
+        if (-not $NoTray) {
+            Write-Host "Skipping the MeshLLM icon: this mesh-llm cannot remove it on uninstall."
+        }
+        return $null
+    }
+    if ($NoTray) {
+        return $null
+    }
+    $url = "https://github.com/$TrayRepo/releases/download/$TrayVersion/$TrayExeName"
+    $download = Join-Path $DownloadDir $TrayExeName
+    Write-Host "Downloading $url"
+    Invoke-WebRequest -Uri $url -OutFile $download -TimeoutSec 30
+    # The icon is started, so only the pinned build is ever run.
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
+    if ($actual -ine $TraySha256) {
+        throw "the downloaded icon does not match the SHA-256 pinned for $TrayVersion (got $actual)"
+    }
+
+    $trayDir = Get-TrayDir
+    New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
+    $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
+    # A running icon holds its file open. In an interactive session it is
+    # stopped here, replaced, and started again after setup. Otherwise
+    # nothing would start it again, so that copy stays as it is.
+    if (Get-RunningTray -Target $target) {
+        if (-not (Test-InteractiveSession)) {
+            Write-Host "The MeshLLM icon is running from $target; keeping that copy."
+            Write-TrayRecord -TrayPath $target
+            return $null
+        }
+        Stop-RunningTray -Target $target
+    }
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    $recordExisted = Test-Path -LiteralPath $record -PathType Leaf
+    $recordWritten = $false
+    $pending = "$target.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        Copy-Item -LiteralPath $download -Destination $pending
+        # Publish ownership first so a record failure cannot leave an untracked
+        # executable. The executable replacement itself is atomic.
+        Write-TrayRecord -TrayPath $target
+        $recordWritten = $true
+        Set-TrayFileAtomically -Pending $pending -Destination $target
+    } catch {
+        if ($recordWritten -and -not $recordExisted -and -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+    return $target
+}
+
+function Set-TrayFileAtomically {
+    param([string]$Pending, [string]$Destination)
+
+    if ([System.IO.File]::Exists($Destination)) {
+        [System.IO.File]::Replace($Pending, $Destination, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [System.IO.File]::Move($Pending, $Destination)
+    }
+}
+
+# Beside the binary, the path of the icon this installer put in place, so
+# `mesh-llm uninstall` removes that icon and nothing else.
+function Write-TrayRecord {
+    param([string]$TrayPath)
+
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    # Written beside it, then moved over it, so a failed write keeps the
+    # earlier record whole.
+    $pending = "$record.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [System.IO.File]::WriteAllText($pending, $TrayPath)
+        Set-TrayFileAtomically -Pending $pending -Destination $record
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Start-Tray {
+    param([string]$TrayPath)
+
+    if (-not $TrayPath -or -not (Test-InteractiveSession)) {
+        return
+    }
+    Start-Process -FilePath $TrayPath -WorkingDirectory (Split-Path -Parent $TrayPath)
+    Write-Host "Started the MeshLLM icon. Windows 11 may put it behind the ^ arrow of the taskbar; tick Start with Windows in its menu to keep it."
+}
+
 function Test-InteractiveSession {
     if ($env:MESH_LLM_INSTALL_INTERACTIVE) {
         return Test-Truthy $env:MESH_LLM_INSTALL_INTERACTIVE
@@ -812,15 +1016,32 @@ function Test-InteractiveSession {
     return -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 }
 
-function Format-SetupCommand {
+# This script can be newer than the release it installs. A mesh-llm whose
+# `setup --help` does not list --skip-plugin-install rejects the flag, and its
+# setup installs no plugins, so there is nothing to skip. If the help cannot be
+# read, the flag stays: never drop an opt-out on a guess.
+function Test-PassSkipPluginInstall {
     param([string]$MeshBinary)
+    if (-not $SkipPluginInstall) {
+        return $false
+    }
+    $help = & $MeshBinary setup --help | Out-String
+    return ($LASTEXITCODE -ne 0) -or $help.Contains("--skip-plugin-install")
+}
+
+function Format-SetupCommand {
+    param([string]$MeshBinary, [bool]$Skip)
+    if ($Skip) {
+        return "& `"$MeshBinary`" setup --skip-plugin-install"
+    }
     return "& `"$MeshBinary`" setup"
 }
 
 function Invoke-SetupOrPrint {
     param([string]$MeshBinary)
 
-    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary
+    $skip = Test-PassSkipPluginInstall -MeshBinary $MeshBinary
+    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary -Skip $skip
     if ($NoSetup -or -not (Test-InteractiveSession)) {
         Write-Host "Run this next:"
         Write-Host $setupCommand
@@ -828,7 +1049,11 @@ function Invoke-SetupOrPrint {
     }
 
     Write-Host "Running: $setupCommand"
-    & $MeshBinary setup
+    if ($skip) {
+        & $MeshBinary setup --skip-plugin-install
+    } else {
+        & $MeshBinary setup
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "mesh-llm.exe setup exited with code $LASTEXITCODE"
     }
@@ -891,7 +1116,26 @@ try {
         }
     }
 
+    # The icon is a convenience too: a failure to add it must not stop setup.
+    $trayPath = $null
+    try {
+        $trayPath = Install-Tray -DownloadDir $tmpRoot -MeshBinary $meshBinary
+        if ($trayPath) {
+            Write-Host "Installed the MeshLLM notification-area icon to $trayPath"
+        }
+    } catch {
+        Write-Warning "Could not install the MeshLLM notification-area icon: $($_.Exception.Message)"
+        $trayPath = $null
+    }
+
     Invoke-SetupOrPrint -MeshBinary $meshBinary
+
+    # Started after setup, so it shows the node setup just started.
+    try {
+        Start-Tray -TrayPath $trayPath
+    } catch {
+        Write-Warning "Could not start the MeshLLM notification-area icon: $($_.Exception.Message)"
+    }
 } finally {
     if (Test-Path $tmpRoot) {
         Remove-Item $tmpRoot -Recurse -Force

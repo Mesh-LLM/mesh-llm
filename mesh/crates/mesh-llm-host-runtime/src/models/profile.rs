@@ -52,6 +52,7 @@ pub(crate) fn served_model_metadata_for_path(
                 kv_head_count,
                 expert_count: non_zero(meta.expert_count),
                 active_expert_count: non_zero(meta.expert_used_count),
+                ..Default::default()
             }
         }
         None => crate::mesh::ServedModelMetadata {

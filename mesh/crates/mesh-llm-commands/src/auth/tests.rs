@@ -211,11 +211,11 @@ fn keystore_audit_write_failure_reports_saved_changes() {
     );
 }
 
-fn temporary_auth_test_dir(label: &str) -> std::path::PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("mesh-llm-auth-{label}-{}", rand::random::<u64>()));
-    std::fs::create_dir_all(&path).unwrap();
-    path
+fn temporary_auth_test_dir(label: &str) -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix(&format!("mesh-llm-auth-{label}-"))
+        .tempdir()
+        .unwrap()
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn init_defaults_to_keychain_then_load_round_trip() {
 #[test]
 fn revoke_node_validates_all_inputs_before_persisting() {
     let dir = temporary_auth_test_dir("revoke-validation");
-    let trust_store_path = dir.join("trust-store.json");
+    let trust_store_path = dir.path().join("trust-store.json");
     save_trust_store(&trust_store_path, &TrustStore::default()).unwrap();
     let before = std::fs::read(&trust_store_path).unwrap();
 
@@ -369,13 +369,12 @@ fn revoke_node_validates_all_inputs_before_persisting() {
 
     assert!(result.is_err());
     assert_eq!(std::fs::read(&trust_store_path).unwrap(), before);
-    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]
 fn revoke_node_save_failure_leaves_blocking_file_unchanged() {
     let dir = temporary_auth_test_dir("revoke-save-failure");
-    let blocking_file = dir.join("blocker");
+    let blocking_file = dir.path().join("blocker");
     std::fs::write(&blocking_file, b"not a directory").unwrap();
 
     let result = run_revoke_node(
@@ -387,7 +386,6 @@ fn revoke_node_save_failure_leaves_blocking_file_unchanged() {
 
     assert!(result.is_err());
     assert_eq!(std::fs::read(&blocking_file).unwrap(), b"not a directory");
-    std::fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -409,9 +407,9 @@ fn verify_node_reports_a_nonzero_exit_when_the_node_id_does_not_match() {
         None,
     )
     .expect("sign ownership");
-    let certificate_path = dir.join("node-ownership.json");
+    let certificate_path = dir.path().join("node-ownership.json");
     save_node_ownership(&certificate_path, &signed).expect("save ownership");
-    let trust_store_path = dir.join("trust-store.json");
+    let trust_store_path = dir.path().join("trust-store.json");
     save_trust_store(&trust_store_path, &TrustStore::default()).expect("save trust store");
 
     let mismatched_node_id = hex::encode([9u8; 32]);

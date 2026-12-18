@@ -22,7 +22,7 @@ Add the tagged Swift package to `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Mesh-LLM/mesh-llm", from: "0.81.0-rc.2"),
+    .package(url: "https://github.com/Mesh-LLM/mesh-llm", from: "0.81.0"),
 ],
 targets: [
     .target(name: "YourApp", dependencies: [

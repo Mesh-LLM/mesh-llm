@@ -31,6 +31,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         route_observer,
         served_by,
         peer_served_model_sink,
@@ -71,13 +72,14 @@ pub(in crate::network::openai) async fn route_local_attempt(
         );
         return RouteAttemptResult::RetryableUnavailable;
     }
-    route_local_attempt_after_forward(
+    route_local_attempt_after_forward_with_responses(
         tcp_stream,
         &mut local_upstream.stream,
         active_port,
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         served_by,
         served_model.as_ref(),
         peer_served_model_sink,
@@ -104,13 +106,14 @@ async fn served_model_headers_for_mesh_peer(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + CancelUpstream>(
+async fn route_local_attempt_after_forward_with_responses<U: AsyncRead + Unpin + CancelUpstream>(
     tcp_stream: &mut ClientStream,
     upstream: &mut U,
     port: u16,
     request_id: RequestId,
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     served_by: Option<&str>,
     served_model: Option<&ServedModelHeaders>,
     peer_served_model_sink: Option<&PeerServedModelSink>,
@@ -127,7 +130,8 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
             // records its own model as a peer's, and a paid seller's headers
             // read here never reach this node's client.
             set_served_model_headers(&mut probe, served_model);
-            let result = relay_attempted_response(
+            let disconnect = tcp_stream.captured_response_disconnect();
+            let relay = Box::pin(relay_attempted_response(
                 tcp_stream,
                 upstream,
                 probe,
@@ -138,11 +142,12 @@ pub(super) async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + Can
                     served_by,
                     route_observer,
                     require_sse_done: false,
+                    responses_turn,
                 },
                 retry_policy,
                 response_adapter,
-            )
-            .await;
+            ));
+            let result = relay_with_capture_disconnect(relay, disconnect).await;
             cancel_upstream_if_client_disconnected(result, upstream).await
         }
         ProbeOutcome::Response(Err(err)) => {
@@ -181,13 +186,16 @@ where
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstream>(
+async fn route_remote_attempt_after_forward_with_responses<
+    R: AsyncRead + Unpin + CancelUpstream,
+>(
     tcp_stream: &mut ClientStream,
     quic_recv: &mut R,
     host_id: iroh::EndpointId,
     request_id: RequestId,
     retry_policy: ResponseRetryPolicy,
     response_adapter: ResponseAdapter,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
     served_by: Option<&str>,
     peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
@@ -205,7 +213,8 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
             // The peer's served-model headers are for this node's own exchange
             // events; they are never relayed on to this node's client.
             set_served_model_headers(&mut probe, None);
-            let result = relay_attempted_response(
+            let disconnect = tcp_stream.captured_response_disconnect();
+            let relay = Box::pin(relay_attempted_response(
                 tcp_stream,
                 quic_recv,
                 probe,
@@ -216,11 +225,12 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
                     served_by,
                     route_observer,
                     require_sse_done: false,
+                    responses_turn,
                 },
                 retry_policy,
                 response_adapter,
-            )
-            .await;
+            ));
+            let result = relay_with_capture_disconnect(relay, disconnect).await;
             cancel_upstream_if_client_disconnected(result, quic_recv).await
         }
         ProbeOutcome::Response(Err(err)) => {
@@ -231,6 +241,30 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
             retryable_route_result_from_error(&err)
         }
     }
+}
+
+pub(super) async fn relay_with_capture_disconnect<F>(
+    relay: std::pin::Pin<Box<F>>,
+    disconnect: Option<tokio::sync::watch::Receiver<bool>>,
+) -> RouteAttemptResult
+where
+    F: Future<Output = RouteAttemptResult> + ?Sized,
+{
+    let Some(mut disconnect) = disconnect else {
+        return relay.await;
+    };
+    tokio::select! {
+        biased;
+        result = relay => result,
+        _ = wait_for_capture_disconnect(&mut disconnect) => RouteAttemptResult::ClientDisconnected,
+    }
+}
+
+async fn wait_for_capture_disconnect(disconnect: &mut tokio::sync::watch::Receiver<bool>) {
+    if *disconnect.borrow() {
+        return;
+    }
+    let _ = disconnect.changed().await;
 }
 
 pub(in crate::network::openai) async fn route_remote_attempt(
@@ -244,6 +278,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         route_observer,
         served_by,
         peer_served_model_sink,
@@ -284,13 +319,14 @@ pub(in crate::network::openai) async fn route_remote_attempt(
 
     watch.observe(tcp_stream, response_adapter);
     let mut quic_recv = watch.upstream(&mut quic_recv, response_adapter);
-    let result = route_remote_attempt_after_forward(
+    let result = route_remote_attempt_after_forward_with_responses(
         tcp_stream,
         &mut quic_recv,
         host_id,
         request_id,
         retry_policy,
         response_adapter,
+        responses_turn,
         served_by,
         peer_served_model_sink,
         route_observer,
@@ -311,6 +347,64 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         manager.record_receipt_audit(attempt.observation_id, attempt.attempt_id, host_id, verdict);
     }
     result
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + CancelUpstream>(
+    tcp_stream: &mut ClientStream,
+    upstream: &mut U,
+    port: u16,
+    request_id: RequestId,
+    retry_policy: ResponseRetryPolicy,
+    response_adapter: ResponseAdapter,
+    served_by: Option<&str>,
+    served_model: Option<&ServedModelHeaders>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> RouteAttemptResult {
+    route_local_attempt_after_forward_with_responses(
+        tcp_stream,
+        upstream,
+        port,
+        request_id,
+        retry_policy,
+        response_adapter,
+        None,
+        served_by,
+        served_model,
+        peer_served_model_sink,
+        route_observer,
+    )
+    .await
+}
+
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstream>(
+    tcp_stream: &mut ClientStream,
+    quic_recv: &mut R,
+    host_id: iroh::EndpointId,
+    request_id: RequestId,
+    retry_policy: ResponseRetryPolicy,
+    response_adapter: ResponseAdapter,
+    served_by: Option<&str>,
+    peer_served_model_sink: Option<&PeerServedModelSink>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> RouteAttemptResult {
+    route_remote_attempt_after_forward_with_responses(
+        tcp_stream,
+        quic_recv,
+        host_id,
+        request_id,
+        retry_policy,
+        response_adapter,
+        None,
+        served_by,
+        peer_served_model_sink,
+        route_observer,
+    )
+    .await
 }
 
 async fn forward_peer_request(
@@ -531,6 +625,55 @@ mod tests {
             .expect("remote route must notice a reset promptly")
             .unwrap();
 
+        assert_eq!(result, RouteAttemptResult::ClientDisconnected);
+        assert_eq!(cancels.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn capture_disconnect_cancels_a_blocked_upstream_after_response_started() {
+        let (mut upstream_writer, upstream_reader) = tokio::io::duplex(64 * 1024);
+        upstream_writer
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n",
+            )
+            .await
+            .unwrap();
+        let cancels = Arc::new(AtomicUsize::new(0));
+        let route_cancels = Arc::clone(&cancels);
+        let (mut downstream, mut capture) = ClientStream::capture_pair(64 * 1024);
+        let route = tokio::spawn(async move {
+            let mut upstream = DuplexUpstream {
+                inner: upstream_reader,
+                cancels: route_cancels,
+            };
+            route_remote_attempt_after_forward(
+                &mut downstream,
+                &mut upstream,
+                iroh::SecretKey::generate().public(),
+                RequestId::new(),
+                ResponseRetryPolicy::next_target_available(false),
+                ResponseAdapter::None,
+                None,
+                None,
+                OpenAiRouteObserver::default(),
+            )
+            .await
+        });
+
+        let mut response_head = vec![0; 16];
+        timeout(
+            Duration::from_secs(2),
+            capture.read_exact(&mut response_head),
+        )
+        .await
+        .expect("the response must start before capture disconnects")
+        .unwrap();
+        drop(capture);
+
+        let result = timeout(Duration::from_secs(2), route)
+            .await
+            .expect("capture disconnect must interrupt the blocked upstream body")
+            .unwrap();
         assert_eq!(result, RouteAttemptResult::ClientDisconnected);
         assert_eq!(cancels.load(Ordering::SeqCst), 1);
     }

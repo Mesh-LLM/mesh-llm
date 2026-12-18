@@ -712,6 +712,13 @@ pub struct SkippyConfig {
     pub lifecycle_startup_timeout_ms: Option<u64>,
     #[serde(default)]
     pub lifecycle_health_interval_ms: Option<u64>,
+    /// Seconds a generation request may wait for a runtime lane before it
+    /// fails. Skippy adds this wait to the prompt-sized prefill budget, so a
+    /// slow host that cannot prefill 64 tokens a second can raise it to let
+    /// long uncached prompts finish. `0`, the default, removes the lane-wait limit;
+    /// the prefill budget still applies.
+    #[serde(default)]
+    pub generation_admission_timeout_secs: Option<u64>,
     #[serde(default)]
     pub prefill_chunking: Option<String>,
     #[serde(default)]
@@ -1877,6 +1884,13 @@ pub struct PluginConfigEntry {
     /// unless the operator turns it on. Read when the plugin subscribes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_inference_observation: Option<bool>,
+    /// Whether this plugin may fetch the kept evidence of a failed receipt
+    /// audit by its digest (`receipt_evidence_digest` on `exchange_finished`).
+    /// Evidence holds the turn's prompt token ids and activations. Host-owned;
+    /// off unless the operator turns it on. No install grant, so a plugin
+    /// update cannot gain it. Read on each request and during a transfer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_receipt_evidence: Option<bool>,
     /// Whether the host should unload idle on-demand native models and hold
     /// exclusive local GPU access while forwarding inference requests to this
     /// plugin. Host-owned; off unless the operator turns it on.
@@ -1940,6 +1954,12 @@ impl PluginConfigEntry {
     /// plugin subscribe to the local inference observation feed.
     pub const fn inference_observation_allowed(&self) -> bool {
         matches!(self.allow_inference_observation, Some(true))
+    }
+
+    /// Off unless the operator has explicitly opted in: only then may the
+    /// plugin fetch kept receipt-audit evidence.
+    pub const fn receipt_evidence_allowed(&self) -> bool {
+        matches!(self.allow_receipt_evidence, Some(true))
     }
 
     /// Off unless the operator has explicitly opted in: only then does routing

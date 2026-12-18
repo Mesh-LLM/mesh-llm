@@ -43,6 +43,9 @@ message Envelope {
     PrepareModelAssetsResponse prepare_model_assets_response = 42;
     ModelRequirementRequest model_requirement_request = 43;
     ModelRequirementResponse model_requirement_response = 44;
+    // 45 and 46 are `runtime_control_*` (Mesh-LLM/mesh-llm#3377).
+    ReceiptEvidenceRequest receipt_evidence_request = 47;
+    ReceiptEvidenceResponse receipt_evidence_response = 48;
   }
 }
 
@@ -800,6 +803,29 @@ message PeerBlockRequest {
 message PeerBlockResponse {
   // The applied change, as published on `routing.choice.v1`.
   string choice_json = 1;
+}
+
+// A plugin asks this node for the kept evidence of a failed receipt audit, named by the
+// `receipt_evidence_digest` of its `exchange_finished` event. The evidence holds the audited
+// turn's prompt token ids and activations, so the host refuses the request unless its operator
+// set `allow_receipt_evidence = true` for this plugin (never granted by install), and handles it
+// only if it lists the `receipt_evidence.v1` host capability. The plugin binds a side stream
+// (`bind_side_stream`) and names it here; the host connects, writes the evidence file's bytes,
+// closes the stream, and only then answers, so the plugin checks the SHA-256 itself. An unknown,
+// malformed digest is answered with an error naming the format, and a well-formed one that was
+// never kept or is already pruned with "not found"; retention is unchanged. The host aborts the transfer when the grant is revoked, the plugin disconnects, or
+// the stream stalls.
+message ReceiptEvidenceRequest {
+  // 64 lowercase hex characters: the SHA-256 of the evidence file's bytes.
+  string digest = 1;
+  string stream_id = 2;
+  StreamTransportKind transport_kind = 3;
+  string endpoint = 4;
+}
+
+message ReceiptEvidenceResponse {
+  // The bytes written to the stream.
+  uint64 size_bytes = 1;
 }
 
 // A plugin asks this node to announce a public key the plugin signs with,

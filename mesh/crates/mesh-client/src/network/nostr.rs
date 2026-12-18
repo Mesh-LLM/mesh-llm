@@ -7,7 +7,6 @@ pub const MESH_SERVICE_KIND: u16 = 31990;
 
 pub const DEFAULT_RELAYS: &[&str] = &[
     "wss://relay.damus.io",
-    "wss://nos.lol",
     "wss://relay.ditto.pub",
     "wss://relay.primal.net",
     "wss://relay.nostr.net",
@@ -75,6 +74,14 @@ impl std::fmt::Display for DiscoveredMesh {
     }
 }
 
+fn default_tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
+fn install_default_tls_provider() {
+    let _ = default_tls_provider().install_default();
+}
+
 pub struct Publisher {
     client: Client,
     keys: Keys,
@@ -82,7 +89,7 @@ pub struct Publisher {
 
 impl Publisher {
     pub async fn new(keys: Keys, relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_default_tls_provider();
         let client = Client::new();
         for relay in relays {
             client.add_relay(relay).await?;
@@ -184,7 +191,7 @@ pub struct DiscoveryClient {
 
 impl DiscoveryClient {
     pub async fn new(relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_default_tls_provider();
         let client = Client::new();
         let mut added = 0;
         for relay in relays {
@@ -213,7 +220,7 @@ pub async fn discover(
     let client: &Client = if let Some(cc) = cached_client {
         &cc.client
     } else {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        install_default_tls_provider();
         let c = Client::new();
         let mut added = 0;
         for relay in relays {
@@ -1050,5 +1057,14 @@ mod smart_auto_tests {
             }
             AutoDecision::StartNew { .. } => panic!("should join"),
         }
+    }
+
+    #[test]
+    fn default_tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+        let provider = default_tls_provider();
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
     }
 }

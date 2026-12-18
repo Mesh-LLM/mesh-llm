@@ -94,7 +94,7 @@ public final class Node: @unchecked Sendable {
 
     /// Construct using the full Rust config schema and its native defaults.
     /// Keys remain snake_case and unknown fields are rejected by the core.
-    public static func fromConfig(_ config: [String: ModelJSONValue]) throws -> Node {
+    public static func fromConfig(_ config: [String: ModelJSONValue] = [:]) throws -> Node {
         try fromConfig(config, create: { try createNodeConfigJson(configJson: $0) })
     }
 

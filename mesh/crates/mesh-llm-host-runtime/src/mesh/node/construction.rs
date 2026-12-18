@@ -18,6 +18,7 @@ pub(crate) struct NodeStartupSpec<'a> {
     pub enumerate_host: bool,
     pub owner_config: Option<OwnerRuntimeConfig>,
     pub config_path: Option<&'a std::path::Path>,
+    pub memory_config_state: Option<Box<crate::runtime::config_state::ConfigState>>,
     pub local_mesh_requirements: crate::MeshRequirements,
     pub identity: Option<ScopedNodeIdentity>,
 }
@@ -37,9 +38,10 @@ impl Node {
         }
     }
 
+    #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "preserve the existing public constructor while scoped startup uses NodeStartupSpec"
+        reason = "preserve the ordinary node constructor for transport fixtures"
     )]
     /// Start an ordinary node with the process-default identity and storage.
     /// Returns transport receivers for the caller to wire into runtime services.
@@ -61,6 +63,7 @@ impl Node {
             enumerate_host,
             owner_config,
             config_path,
+            memory_config_state: None,
             local_mesh_requirements,
             identity: None,
         })
@@ -83,6 +86,7 @@ impl Node {
             enumerate_host,
             owner_config,
             config_path,
+            memory_config_state,
             local_mesh_requirements,
             identity,
         } = spec;
@@ -90,7 +94,10 @@ impl Node {
             Some(identity) => identity.key.clone(),
             None => startup_secret_key(&role).await?,
         };
-        let config_state_init = super::startup::load_config_state(config_path)?;
+        let config_state_init = match memory_config_state {
+            Some(state) => *state,
+            None => super::startup::load_config_state(config_path)?,
+        };
         let dns_fallback = config_state_init.config().network.effective_dns_fallback();
         let (endpoint, public_addr) =
             bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, dns_fallback).await?;
@@ -102,7 +109,7 @@ impl Node {
 
         super::startup::end_if_stopping(&endpoint).await?;
         let config = config_state_init.config();
-        let reload = identity.is_none();
+        let reload = identity.is_none() && !config_state_init.is_in_memory();
         let hardware = hardware_for_identity(config, &role, max_vram_gb, identity.as_ref());
         let state_dir = identity.as_ref().map(|id| id.state_dir.as_path());
         let owner_runtime = init_owner_runtime(
@@ -181,6 +188,7 @@ impl Node {
             vram_bytes: hardware.vram_bytes,
             local_runtime_capacity_bytes: hardware.local_runtime_capacity_bytes,
             host_ram_capacity_bytes: hardware.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: hardware.cpu_onnx_capacity_bytes,
             host_ram_offload_gain_bytes: hardware.host_ram_offload_gain_bytes,
             peer_change_tx,
             peer_change_rx,
@@ -293,6 +301,7 @@ fn hardware_for_identity(
         hardware.vram_bytes = 0;
         hardware.local_runtime_capacity_bytes = 0;
         hardware.host_ram_capacity_bytes = 0;
+        hardware.cpu_onnx_capacity_bytes = 0;
         hardware.host_ram_offload_gain_bytes = 0;
     }
     hardware

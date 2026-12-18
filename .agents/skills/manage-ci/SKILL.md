@@ -24,7 +24,7 @@ skill and the inventory in the same change.
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
   `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
   `just deny` (RustSec advisories, policy in `deny.toml`), and
-  Linux CPU inference, mesh routing and two-node split smokes plus short CPU host smokes on
+  Linux CPU inference, mesh routing, host-loss, two-node split and split stage-loss smokes plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published
   Skippy CPU runtime and makes one request. Windows ARM64 also runs the normal
   build and serves from the runtime beside the executable with an empty cache.
@@ -34,6 +34,9 @@ skill and the inventory in the same change.
   Windows x86_64 and ARM64. Skippy owns backend qualification.
 - The remaining workflows deploy the website and the Fly console, check the
   client Dockerfile, assign pull requests and close stale ones.
+- The Pages build retains recently replaced fingerprinted CSS and JavaScript
+  using the deployed site's asset manifest. PR validation checks the exported
+  asset bytes and runs an offline fixture for two successive deployments.
 
 ## Rules
 
@@ -47,9 +50,18 @@ skill and the inventory in the same change.
 - Give a workflow `contents: read` and raise a permission only on the job that
   needs it. Check out with `persist-credentials: false`. Two existing checkouts
   do not: `website-pages.yml` and `fly-deploy-console.yml`. Do not copy them.
-- All jobs run on GitHub-hosted runners. Adding a self-hosted runner, a new
-  secret, a new variable or a new deployment environment is a maintainer
-  decision; ask first and record it in the inventory.
+- Selected main CI and release jobs require both `DEPOT_RUNNERS_ENABLED` and
+  `DEPOT_PRODUCTION_RUNNERS_ENABLED` to use Depot on protected MeshLLM `main`.
+  Regular PR CI, manual Skippy overrides, release signing and publishing, and
+  Windows host smokes use GitHub-hosted runners. See the inventory for job
+  placement and rollback.
+- A maintainer manually dispatches the Depot rehearsal from protected `main`
+  to verify all five Depot labels and build the four-target Swift release
+  archive. An explicitly requested Depot release canary verifies the release
+  workflow before production placement is enabled. See the inventory for
+  runner-group restrictions and rollout order.
+- Adding a runner provider, secret, variable or deployment environment is a
+  maintainer decision. Record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is
   missing stays listed in `scripts/check-release-readiness.sh` and in
   `RELEASE.md` until it is replaced or a maintainer accepts its loss.
@@ -60,8 +72,9 @@ skill and the inventory in the same change.
 
 Lint, all three OS Rust test jobs, the website CLI generator and Linux smoke
 use the same Skippy revision.
-By default it is the crates.io release in `Cargo.toml`/`Cargo.lock`, with
-the matching runtime source commit in `scripts/skippy-pin.sh`. For test-only
+By default it is the Skippy git dependency pinned in `Cargo.toml`/`Cargo.lock`
+(Skippy's `main` branch at a locked commit), with `scripts/skippy-pin.sh`
+reading that repository, commit and package version. For test-only
 cross-repository work, select another one:
 
 - In a pull request, add a line `Skippy-Ref: pull/123` (or a branch, tag or
@@ -74,11 +87,11 @@ resolves it once with `scripts/ci-resolve-skippy.sh`. For an override,
 with exact Git revisions (dropping the old release version constraints). Cargo
 resolves one lockfile. The exact manifest/lockfile artifact is shared by lint,
 tests, website and smoke, which still use `--locked`. Do not commit these
-temporary CI files. Only smoke
-builds the native CPU runtime, from that same SHA. The macOS/Windows CPU
-install smokes are skipped for overrides because they need published packages;
-they must pass in the fresh pinned run before merging. Ordinary runs download the
-pinned release runtime and use the committed manifest and lockfile unchanged.
+temporary CI files. Smoke builds the native CPU runtime from that same SHA;
+the macOS/Windows smokes are skipped for overrides and must pass in the fresh
+pinned run before merging. Ordinary runs use the committed manifest and lockfile
+unchanged; their runtime is built from the locked Skippy commit (or downloaded
+only if that commit is a published release).
 
 A branch or PR is resolved once per run; start a fresh full run after a new
 Skippy push. A failed-jobs rerun can reuse the previous selection and artifact;

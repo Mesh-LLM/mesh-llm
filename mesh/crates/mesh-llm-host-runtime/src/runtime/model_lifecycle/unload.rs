@@ -477,6 +477,68 @@ pub(crate) async fn run_auto_handle_runtime_exit(
 #[cfg(test)]
 mod tests {
     use super::unregister_local_source_policy_after_lifecycle_removal;
+    use crate::{
+        inference::skippy, plugin, runtime::run_auto::register_pre_accept_local_source_policies,
+    };
+
+    #[test]
+    fn configured_onnx_policy_aliases_follow_the_public_lifecycle() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = dir.path().join("onnx/model.onnx");
+        std::fs::create_dir(graph.parent().unwrap()).unwrap();
+        std::fs::write(&graph, b"fixture").unwrap();
+        for sidecar in ["config.json", "tokenizer.json"] {
+            std::fs::write(dir.path().join(sidecar), b"{}").unwrap();
+        }
+        let configured_id =
+            "https://huggingface.co/example/onnx-lifecycle/resolve/main/onnx/model.onnx";
+        let public_id = "example/onnx-lifecycle@main:onnx/model.onnx";
+        let model = plugin::ModelConfigEntry {
+            model: configured_id.into(),
+            hardware: Some(plugin::HardwareConfig {
+                model_path: Some(graph.to_string_lossy().into_owned()),
+                ..Default::default()
+            }),
+            skippy: Some(plugin::SkippyConfig {
+                source_policy: Some("local-required".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let profile = model.derived_profile();
+        let config = plugin::MeshConfig {
+            models: vec![model],
+            ..Default::default()
+        };
+        register_pre_accept_local_source_policies(&config, &[]);
+
+        let graph_id = graph.to_string_lossy();
+        let identities = [configured_id, public_id, &graph_id];
+        for id in identities {
+            assert!(skippy::local_source_required_for_model(id, None), "{id}");
+        }
+        unregister_local_source_policy_after_lifecycle_removal(
+            std::iter::once((public_id, profile.as_str())),
+            public_id,
+            &profile,
+        );
+        assert!(skippy::local_source_required_for_model(configured_id, None));
+
+        unregister_local_source_policy_after_lifecycle_removal(
+            std::iter::empty(),
+            public_id,
+            &profile,
+        );
+        for id in identities {
+            assert!(!skippy::local_source_required_for_model(id, None), "{id}");
+        }
+        skippy::register_local_source_policy(public_id, &profile, true);
+        assert!(skippy::local_source_required_for_model(
+            configured_id,
+            Some(&profile)
+        ));
+        skippy::unregister_local_source_policy(public_id, &profile);
+    }
 
     #[test]
     fn last_strict_lifecycle_removal_allows_profile_unaware_fallback_reload() {

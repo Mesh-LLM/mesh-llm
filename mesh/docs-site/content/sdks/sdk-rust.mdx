@@ -38,7 +38,7 @@ with `.client()`, `.serve_only()`, or `.serve()` (combined).
 ```toml
 [dependencies]
 anyhow = "1"
-mesh-llm-sdk = "0.81.0-rc.2"
+mesh-llm-sdk = "0.81.0"
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
@@ -73,6 +73,29 @@ have been removed from this SDK. Migrate callers to the embedded `MeshNode`.
 Join tokens locate a mesh; they do not make membership private. Configure
 [admission control](/docs/meshes/private-meshes/#restrict-membership) separately
 when participation must be restricted.
+
+## Configure a node in memory
+
+Start with `MeshNodeConfig::new()`, then configure the Mesh settings and the
+node's startup options. The config supports models, worker counts, and plugins.
+
+```rust
+use mesh_llm_sdk::MeshNodeConfig;
+
+let mut config = MeshNodeConfig::new();
+config.mesh_mut().gpu.parallel = Some(2);
+config.edit_mesh(|mesh| {
+    mesh.disable_plugin("telemetry")?;
+    Ok(())
+})?;
+
+let node = config.into_builder().client().start().await?;
+node.stop().await?;
+```
+
+Mesh settings and owner-control revisions stay in memory for the life of the
+node. Use `.state_dir(...)` for application state such as the logging store.
+The ordinary node builder accepts `.config_path(...)` for file-backed startup.
 
 ## Read local runtime capacity
 

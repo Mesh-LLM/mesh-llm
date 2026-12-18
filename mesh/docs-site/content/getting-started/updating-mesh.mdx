@@ -35,6 +35,8 @@ check = false
 
 `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting; `0` turns the checks back on. `mesh-llm update` and `--auto-update` are not affected.
 
+A mesh-llm installed by a package manager is updated there, not with `mesh-llm update`. When its directory isn't writable, the notice says so. Packagers who build mesh-llm can set `MESH_LLM_UPDATE_HINT` at build time to name their tool; see [`update`](/docs/reference/cli/#update).
+
 ## Switch flavors
 
 Use `--flavor` when you want to switch the installed release bundle:

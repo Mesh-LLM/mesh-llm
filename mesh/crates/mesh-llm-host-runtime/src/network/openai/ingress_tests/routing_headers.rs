@@ -88,6 +88,7 @@ fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
         model_name: None,
         request_object_request_ids: Vec::new(),
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
         automatic_route: false,
