@@ -241,7 +241,9 @@ read by the service host when the task starts, where
 `MESH_LLM_SERVE_ARGS=--auto --model "C:\path with spaces\model.gguf"` adds
 flags to `serve`, quotes keeping a path with spaces whole), so writing the token to
 `~/.mesh-llm/invite.token` is enough to run a node joining that mesh as a service
-with no unit edits and no env line at all;
+with no unit edits and no env line at all — except on Windows, where the
+scheduled task reads the file only at start, so the first token needs
+`schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm`;
 `MESH_LLM_JOIN_FILE=/path/to/invite.token` remains available when the token
 lives somewhere else. `MESH_LLM_JOIN` that is set but blank is an error, not a
 silent skip. Keeping the token out of argv and out of the unit file also keeps
