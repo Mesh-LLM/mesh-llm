@@ -953,6 +953,13 @@ async fn rewrite_request_body_for_forwarding(
         outcome.request_path = rewritten_path;
     }
     outcome.response_adapter = normalization.response_adapter;
+    // Keep the reasoning-budget behaviour the previous serving runtime had:
+    // derive the legacy effort cap and output reservation here and state it
+    // explicitly, since newer runtimes no longer map efforts to a cap.
+    changed |= super::legacy_reasoning_budget::apply_legacy_reasoning_budget(
+        &outcome.request_path,
+        body_json,
+    );
     if let Some(plugin_manager) = plugin_manager {
         let resolved_request_ids = match resolve_request_object_references(
             &outcome.request_path,
