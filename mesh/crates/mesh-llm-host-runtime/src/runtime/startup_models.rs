@@ -1417,6 +1417,46 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
     package_ref
 }
 
+#[cfg(test)]
+pub(crate) fn resolve_split_layer_package_for_test(
+    model_query: &str,
+    model_path: &Path,
+) -> Option<String> {
+    resolve_split_layer_package(model_query, model_path)
+}
+
+#[cfg(test)]
+pub(crate) async fn resolve_startup_model_with_mmproj_for_test(
+    config_model_id: &str,
+    model_ref: PathBuf,
+    mmproj_ref: Option<PathBuf>,
+) -> Result<(PathBuf, Option<PathBuf>)> {
+    let spec = StartupModelSpec {
+        model_ref,
+        declared_ref: Some(config_model_id.to_string()),
+        config_model_id: Some(config_model_id.to_string()),
+        mmproj_ref,
+        ctx_size: None,
+        gpu_id: None,
+        cli_device_override: false,
+        resolve_pinned_gpu: false,
+        parallel: None,
+        cache_type_k: None,
+        cache_type_v: None,
+        n_batch: None,
+        n_ubatch: None,
+        flash_attention: FlashAttentionType::Auto,
+        local_source_required: false,
+        profile: "default".to_string(),
+    };
+    let plans = resolve_startup_models(&[spec], false).await?;
+    let plan = plans
+        .into_iter()
+        .next()
+        .context("expected one resolved startup model plan")?;
+    Ok((plan.resolved_path, plan.mmproj_path))
+}
+
 pub(super) fn preflight_pinned_startup_models(
     config: &plugin::MeshConfig,
     specs: &[StartupModelSpec],

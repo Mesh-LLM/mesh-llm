@@ -152,5 +152,9 @@ use self::shutdown_signal::*;
 use self::startup_handles::*;
 pub(crate) use self::startup_models::StartupPinnedGpuTarget;
 use self::startup_models::*;
+#[cfg(test)]
+pub(crate) use self::startup_models::{
+    resolve_split_layer_package_for_test, resolve_startup_model_with_mmproj_for_test,
+};
 pub use self::tracing_writer::initialize_audit_logging_for_cli;
 use self::tracing_writer::*;

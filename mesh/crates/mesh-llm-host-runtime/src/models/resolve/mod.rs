@@ -415,6 +415,12 @@ async fn resolve_model_spec_inner(
 mod downloaded_path;
 pub(crate) mod source_chain;
 pub use source_chain::read_repo_range_via_plugin;
+#[cfg(test)]
+mod direct_uri_cache_tests;
+#[cfg(test)]
+mod source_chain_review_tests;
+#[cfg(test)]
+mod source_chain_tests;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
 
