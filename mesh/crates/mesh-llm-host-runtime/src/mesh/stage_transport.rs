@@ -792,8 +792,20 @@ impl Node {
     }
 
     pub async fn refresh_stage_runtime_statuses(&self, timeout: std::time::Duration) {
+        self.refresh_stage_runtime_statuses_except(timeout, &[])
+            .await;
+    }
+
+    /// Like [`Self::refresh_stage_runtime_statuses`], without asking the
+    /// nodes in `skip`. A stage already known lost would only add one more
+    /// timeout, since the refresh asks one stage after the other.
+    pub async fn refresh_stage_runtime_statuses_except(
+        &self,
+        timeout: std::time::Duration,
+        skip: &[EndpointId],
+    ) {
         let active_statuses = self.stage_topologies.lock().await.active_statuses();
-        for status in active_statuses {
+        for status in statuses_to_refresh(active_statuses, skip) {
             self.refresh_stage_runtime_status(status, timeout).await;
         }
     }
@@ -1364,6 +1376,16 @@ enum DedicatedStageStreamKind {
 fn dedicated_stage_stream_kind(stream_type: u8) -> Option<DedicatedStageStreamKind> {
     (stream_type == skippy_protocol::STAGE_STREAM_TRANSPORT)
         .then_some(DedicatedStageStreamKind::ActivationTransport)
+}
+
+/// The statuses a refresh asks about: all but those of nodes in `skip`.
+pub(crate) fn statuses_to_refresh(
+    statuses: Vec<StageRuntimeStatus>,
+    skip: &[EndpointId],
+) -> impl Iterator<Item = StageRuntimeStatus> + '_ {
+    statuses
+        .into_iter()
+        .filter(move |status| !status.node_id.is_some_and(|node| skip.contains(&node)))
 }
 
 #[cfg(test)]
