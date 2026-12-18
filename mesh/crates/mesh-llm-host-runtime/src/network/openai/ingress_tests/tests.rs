@@ -2345,6 +2345,7 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
             served_locally: true,
             request_digest: Some(&digest),
             requested_by_node_id: None,
+            served_by_plugin: None,
         },
     )
     .await;
