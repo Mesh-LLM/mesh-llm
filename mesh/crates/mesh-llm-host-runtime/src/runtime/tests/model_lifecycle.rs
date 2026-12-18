@@ -680,6 +680,10 @@ fn startup_config() -> plugin::MeshConfig {
     };
     config.receipts.enabled = false;
     config.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    let disk = &mut config.runtime.kv_cache.disk;
+    disk.mode = Some(mesh_llm_config::KvDiskTierMode::Fixed);
+    disk.directory = Some(PathBuf::from("/startup/kv-cache"));
+    disk.codec = mesh_llm_config::KvDiskCodec::Native;
     config
 }
 
@@ -824,4 +828,42 @@ async fn effective_model_load_config_keeps_process_restart_settings_from_startup
         applied_model(&effective).lifecycle.load,
         mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
     );
+    // The committed kv-disk codec is scoped to `process restart` too, so the
+    // load keeps the startup value.
+    assert_eq!(
+        effective.runtime.kv_cache.disk.codec,
+        mesh_llm_config::KvDiskCodec::Native
+    );
+}
+
+/// A staged `runtime.kv_cache.disk` change splits across restart scopes. The
+/// `process restart`-scoped `mode`, `directory` and `codec` a load reads (the
+/// codec through the Skippy adapter, which builds the stage's prefix cache)
+/// keep the startup values until the process restarts, while the dynamically
+/// applied `budget_mib` and `minimum_free_mib` take the committed values.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_kv_disk_settings() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+
+    let mut committed = applied_models_config(2048);
+    let committed_disk = &mut committed.runtime.kv_cache.disk;
+    committed_disk.mode = Some(mesh_llm_config::KvDiskTierMode::Auto);
+    committed_disk.directory = Some(PathBuf::from("/committed/kv-cache"));
+    committed_disk.codec = mesh_llm_config::KvDiskCodec::CacheGen;
+    committed_disk.budget_mib = Some(4096);
+    committed_disk.minimum_free_mib = Some(2048);
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    let disk = &effective.runtime.kv_cache.disk;
+
+    assert_eq!(disk.mode, Some(mesh_llm_config::KvDiskTierMode::Fixed));
+    assert_eq!(disk.directory, Some(PathBuf::from("/startup/kv-cache")));
+    assert_eq!(disk.codec, mesh_llm_config::KvDiskCodec::Native);
+    assert_eq!(disk.budget_mib, Some(4096));
+    assert_eq!(disk.minimum_free_mib, Some(2048));
 }

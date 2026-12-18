@@ -18,8 +18,11 @@ use std::path::{Path, PathBuf};
 /// started with, so a committed change to one still waits for a restart rather
 /// than taking effect on the next load: `[gpu] assignment` and `parallel`, the
 /// node-wide fallback a load sizes against, `[receipts] enabled`, which the
-/// runtime that starts issues receipts under, and each `[[models]]` entry's
-/// `lifecycle`, which decides whether a load runs the configured preflight.
+/// runtime that starts issues receipts under, each `[[models]]` entry's
+/// `lifecycle`, which decides whether a load runs the configured preflight,
+/// and `runtime.kv_cache.disk`'s `mode`, `directory` and `codec`, which a load
+/// reads through the Skippy adapter and whose change `apply-config` already
+/// reports as needing a restart.
 pub(crate) async fn effective_model_load_config(
     node: &mesh::Node,
     options: &RuntimeOptions,
@@ -37,6 +40,19 @@ pub(crate) async fn effective_model_load_config(
 fn keep_process_restart_settings(config: &mut plugin::MeshConfig, startup: &plugin::MeshConfig) {
     config.gpu = startup.gpu.clone();
     config.receipts.enabled = startup.receipts.enabled;
+    // `runtime.kv_cache.disk` splits across restart scopes: `mode`, `directory`
+    // and `codec` are `process restart` scoped, while `budget_mib` and
+    // `minimum_free_mib` apply dynamically. A load builds its stage's prefix
+    // cache from the codec the Skippy adapter resolves, so a codec staged by
+    // `apply-config` must not reach the next load ahead of the restart the
+    // schema promises it: the process-wide disk manager was configured once at
+    // startup and keeps the startup codec. `mode` and `directory` belong to the
+    // same scoped group and are restored with it.
+    let disk = &mut config.runtime.kv_cache.disk;
+    let startup_disk = &startup.runtime.kv_cache.disk;
+    disk.mode = startup_disk.mode;
+    disk.directory = startup_disk.directory.clone();
+    disk.codec = startup_disk.codec;
     for model in &mut config.models {
         if let Some(startup_entry) = startup
             .models
