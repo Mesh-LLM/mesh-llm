@@ -666,6 +666,19 @@ impl Node {
         Ok(())
     }
 
+    /// Install an applied configuration that no file backs.
+    ///
+    /// [`Self::replace_config_state_for_test`] reads a config file, so it also
+    /// inherits `MESH_LLM_CONFIG` and the other `MESH_LLM_*` overrides from the
+    /// ambient environment. A test that only needs a configuration the node has
+    /// applied installs it here instead: nothing is read from the filesystem and
+    /// nothing is persisted.
+    #[cfg(test)]
+    pub(crate) async fn set_applied_config_for_test(&self, config: crate::plugin::MeshConfig) {
+        *self.config_state.lock().await =
+            crate::runtime::config_state::ConfigState::in_memory(config);
+    }
+
     pub(crate) fn owner_control_watch_response(
         &self,
         include_snapshot: bool,

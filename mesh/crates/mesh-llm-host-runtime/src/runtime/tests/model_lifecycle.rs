@@ -657,57 +657,56 @@ fn load_failure_reaches_waiting_callers_with_its_whole_cause_chain() {
     );
 }
 
+/// A configuration with one `[[models]]` row, the shape `apply-config` edits.
+fn applied_models_config(ctx_size: u32) -> plugin::MeshConfig {
+    plugin::MeshConfig {
+        models: vec![plugin::ModelConfigEntry {
+            model: "runtime/model".to_string(),
+            ctx_size: Some(ctx_size),
+            ..Default::default()
+        }],
+        ..plugin::MeshConfig::default()
+    }
+}
+
+fn applied_model(applied: &plugin::MeshConfig) -> &plugin::ModelConfigEntry {
+    applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("the applied configuration holds the model")
+}
+
+/// Both tests install the node's configuration in memory instead of loading it
+/// from a file, so a builder's `MESH_LLM_CONFIG`, `MESH_LLM_LIFECYCLE_LOG_PARSER`
+/// or any other `MESH_LLM_*` override cannot change what they read.
 #[tokio::test]
 async fn effective_model_load_config_tracks_an_applied_models_change() {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
-    let config_dir = tempfile::tempdir().expect("tempdir for test config");
-    let config_path = config_dir.path().join("config.toml");
-    let write_config = |ctx_size: u32| {
-        std::fs::write(
-            &config_path,
-            format!("[[models]]\nmodel = \"runtime/model\"\nctx_size = {ctx_size}\n"),
-        )
-        .expect("write test config");
-    };
-
-    write_config(2048);
-    node.replace_config_state_for_test(&config_path)
-        .await
-        .expect("load test config state");
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
 
     let options = runtime_options_for_test(&["mesh-llm"]);
     let applied = effective_model_load_config(&node, &options).await;
-    let model = applied
-        .models
-        .iter()
-        .find(|model| model.model == "runtime/model")
-        .expect("applied model is present");
-    assert_eq!(model.ctx_size, Some(2048));
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
     // The load path turns the applied row into the sizing override the launch
     // reads, so 2048 is the value a load sees before any apply.
     assert_eq!(
-        runtime_model_ctx_size_override(&options, Some(model)),
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
         Some(2048)
     );
 
-    // `apply-config` swaps the node's ConfigState for the freshly written file
-    // and leaves the process running; the next load must see 4096.
-    write_config(4096);
-    node.replace_config_state_for_test(&config_path)
-        .await
-        .expect("apply the new config state");
+    // `apply-config` replaces the node's applied configuration and leaves the
+    // process running; the next load must see 4096.
+    node.set_applied_config_for_test(applied_models_config(4096))
+        .await;
 
     let applied = effective_model_load_config(&node, &options).await;
-    let model = applied
-        .models
-        .iter()
-        .find(|model| model.model == "runtime/model")
-        .expect("applied model is present");
-    assert_eq!(model.ctx_size, Some(4096));
+    assert_eq!(applied_model(&applied).ctx_size, Some(4096));
     assert_eq!(
-        runtime_model_ctx_size_override(&options, Some(model)),
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
         Some(4096)
     );
 }
@@ -717,28 +716,21 @@ async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
-    let config_dir = tempfile::tempdir().expect("tempdir for test config");
-    let config_path = config_dir.path().join("config.toml");
-    std::fs::write(
-        &config_path,
-        "[gpu]\nparallel = 2\n\n[[models]]\nmodel = \"runtime/model\"\nctx_size = 2048\n",
-    )
-    .expect("write test config");
-    node.replace_config_state_for_test(&config_path)
-        .await
-        .expect("load test config state");
+    let config = plugin::MeshConfig {
+        gpu: plugin::GpuConfig {
+            parallel: Some(2),
+            ..Default::default()
+        },
+        ..applied_models_config(2048)
+    };
+    node.set_applied_config_for_test(config).await;
 
     // `--parallel 8` never reaches the config file, so reading the applied
-    // state alone would lose it.
+    // configuration alone would lose it.
     let mut options = runtime_options_for_test(&["mesh-llm"]);
     options.parallel = Some(8);
 
     let applied = effective_model_load_config(&node, &options).await;
     assert_eq!(applied.gpu.parallel, Some(8));
-    let model = applied
-        .models
-        .iter()
-        .find(|model| model.model == "runtime/model")
-        .expect("applied model is present");
-    assert_eq!(model.ctx_size, Some(2048));
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
 }
