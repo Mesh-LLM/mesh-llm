@@ -770,3 +770,11 @@ async fn plugin_mode_skips_malformed_host_config() {
         .await
         .expect("plugin mode should not load host config");
 }
+
+#[cfg(feature = "bench-support")]
+#[doc(hidden)]
+pub mod __local_stream_bench {
+    pub use crate::network::openai::response::local_stream_bench::{
+        LocalStreamBenchHarness, LocalStreamBenchSample,
+    };
+}

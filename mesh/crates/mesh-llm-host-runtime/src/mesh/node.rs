@@ -307,7 +307,7 @@ impl AtomicLocalStreamMode {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench-support"))]
     pub(crate) fn store(&self, mode: skippy_inference_api::LocalStreamMode) {
         self.0
             .store(Self::encode(mode), std::sync::atomic::Ordering::Release);
@@ -1051,7 +1051,7 @@ impl Node {
         self.local_stream_mode.load()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "bench-support"))]
     #[doc(hidden)]
     pub(crate) fn set_local_stream_mode(&self, mode: skippy_inference_api::LocalStreamMode) {
         self.local_stream_mode.store(mode);

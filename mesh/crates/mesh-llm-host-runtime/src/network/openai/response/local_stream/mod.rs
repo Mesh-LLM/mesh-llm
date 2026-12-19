@@ -1,5 +1,7 @@
 mod core;
 mod http1_sink;
+#[cfg(test)]
+mod ingress_tests;
 mod request_parse;
 #[cfg(test)]
 mod tests;

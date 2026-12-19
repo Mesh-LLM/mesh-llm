@@ -8,6 +8,8 @@ mod dispatch;
 mod external_endpoint;
 mod json_adaptation;
 mod local_stream;
+#[cfg(feature = "bench-support")]
+pub(crate) mod local_stream_bench;
 mod local_upstream;
 mod models;
 pub(crate) mod prepared_dispatch;
