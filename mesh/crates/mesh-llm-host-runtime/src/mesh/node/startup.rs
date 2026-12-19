@@ -174,35 +174,58 @@ pub(super) async fn bind_mesh_endpoint(
         builder = builder.bind_addr(addr)?;
     }
 
-    for addr in external_addrs_from_env(std::env::var(EXTERNAL_ADDR_ENV).ok().as_deref()) {
-        tracing::info!("Advertising external QUIC address {addr}");
+    let bind_port = quic_bind_addr(quic_bind).map(|addr| addr.port());
+    for addr in forwarded_external_addrs(bind_port, &host_env()) {
+        tracing::info!("Advertising port-forwarded QUIC address {addr}");
         builder = builder.external_addr(addr);
     }
 
     builder.bind().await.map_err(Into::into)
 }
 
-/// Comma-separated `ip:port` list advertised as direct QUIC addresses, for
-/// hosts behind a static port forward whose public port differs from the bind
-/// port (e.g. a container mapping public UDP 40563 to `--bind-port 41000`).
-/// Without it peers are told `public-ip:bind-port`, which nothing forwards,
-/// and the path silently falls back to relay.
-pub(super) const EXTERNAL_ADDR_ENV: &str = "MESH_LLM_EXTERNAL_ADDR";
-
-pub(super) fn external_addrs_from_env(value: Option<&str>) -> Vec<std::net::SocketAddr> {
-    value
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|part| !part.is_empty())
-        .filter_map(|part| match part.parse() {
-            Ok(addr) => Some(addr),
-            Err(error) => {
-                tracing::warn!("ignoring {EXTERNAL_ADDR_ENV} entry {part:?}: {error}");
-                None
+/// Container environment, merged with PID 1's on Linux: hosts publish their
+/// port forwards there, and a process started from an ssh shell doesn't
+/// inherit them.
+fn host_env() -> std::collections::HashMap<String, String> {
+    let mut env: std::collections::HashMap<String, String> = std::env::vars().collect();
+    #[cfg(target_os = "linux")]
+    if let Ok(raw) = std::fs::read("/proc/1/environ") {
+        for entry in raw.split(|byte| *byte == 0) {
+            if let Some((key, value)) = std::str::from_utf8(entry)
+                .ok()
+                .and_then(|e| e.split_once('='))
+            {
+                env.entry(key.to_string())
+                    .or_insert_with(|| value.to_string());
             }
-        })
-        .collect()
+        }
+    }
+    env
+}
+
+/// The public address of a static UDP port forward the host publishes for our
+/// bind port (vast.ai: `PUBLIC_IPADDR` + `VAST_UDP_PORT_<bind>`). Iroh learns
+/// its public address from outgoing packets, which keep the bind port, so on
+/// such hosts it would otherwise advertise `public-ip:bind-port`, which
+/// nothing forwards inbound, and only reach peers directly when hole punching
+/// happens to work.
+pub(super) fn forwarded_external_addrs(
+    bind_port: Option<u16>,
+    env: &std::collections::HashMap<String, String>,
+) -> Vec<std::net::SocketAddr> {
+    let Some(bind_port) = bind_port.filter(|port| *port != 0) else {
+        return Vec::new();
+    };
+    let ip = env
+        .get("PUBLIC_IPADDR")
+        .and_then(|ip| ip.trim().parse::<std::net::IpAddr>().ok());
+    let port = env
+        .get(&format!("VAST_UDP_PORT_{bind_port}"))
+        .and_then(|port| port.trim().parse::<u16>().ok());
+    match (ip, port) {
+        (Some(ip), Some(port)) => vec![std::net::SocketAddr::new(ip, port)],
+        _ => Vec::new(),
+    }
 }
 
 /// Ends startup once the embedded node is being stopped, before the hardware
@@ -510,17 +533,30 @@ mod tests {
 
 #[cfg(test)]
 mod external_addr_tests {
-    use super::external_addrs_from_env;
+    use super::forwarded_external_addrs;
+
+    fn env(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
 
     #[test]
-    fn parses_a_comma_separated_list_and_skips_junk() {
-        assert!(external_addrs_from_env(None).is_empty());
+    fn advertises_the_published_forward_for_the_bind_port() {
+        let host = env(&[
+            ("PUBLIC_IPADDR", "182.221.142.251"),
+            ("VAST_UDP_PORT_41000", "42363"),
+            ("VAST_UDP_PORT_22", "40000"),
+        ]);
         assert_eq!(
-            external_addrs_from_env(Some(" 5.145.175.99:40563, junk ,[2001:db8::1]:7000,")),
-            vec![
-                "5.145.175.99:40563".parse().unwrap(),
-                "[2001:db8::1]:7000".parse().unwrap(),
-            ]
+            forwarded_external_addrs(Some(41000), &host),
+            vec!["182.221.142.251:42363".parse().unwrap()]
+        );
+        assert!(forwarded_external_addrs(Some(7000), &host).is_empty());
+        assert!(forwarded_external_addrs(None, &host).is_empty());
+        assert!(
+            forwarded_external_addrs(Some(41000), &env(&[("VAST_UDP_PORT_41000", "1")])).is_empty()
         );
     }
 }
