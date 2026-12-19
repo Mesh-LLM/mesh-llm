@@ -322,6 +322,31 @@ pub struct ResolvedPlugins {
     pub inactive: Vec<PluginSummary>,
 }
 
+impl ResolvedPlugins {
+    /// Tell each plugin process where this node's console is, so a plugin that
+    /// reads the node's own `/api/*` (such as `plugin_keys.v1`) does not poll a
+    /// default address that may belong to another node on the machine.
+    ///
+    /// The value is the loopback URL of the configured console port, also with
+    /// `--listen-all`. A port of 0 has no address until the listener binds,
+    /// after plugins start, so nothing is added. An operator's own
+    /// `[[plugin]] env` value for the variable is kept.
+    pub fn provide_console_url(&mut self, console_port: u16) {
+        if console_port == 0 {
+            return;
+        }
+        let url = format!("http://127.0.0.1:{console_port}");
+        for spec in &mut self.externals {
+            spec.env
+                .entry(CONSOLE_URL_ENV.to_string())
+                .or_insert_with(|| url.clone());
+        }
+    }
+}
+
+/// Environment variable naming this node's console base URL for a plugin.
+pub const CONSOLE_URL_ENV: &str = "MESH_LLM_CONSOLE_URL";
+
 #[derive(Clone, Debug)]
 pub struct ExternalPluginSpec {
     pub operation_bindings: Vec<mesh_llm_config::PluginOperationBinding>,
