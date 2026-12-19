@@ -132,7 +132,10 @@ fn next_step(actions: &CliSetupActions<'_>) -> String {
         // A started service is not yet a ready node: it can still fail to
         // bind, so say where to look if the console never answers.
         ServiceInstallStatus::Started => format!(
-            "the service is starting a node: once http://localhost:3131 answers, {load}{}. \
+            "the service is starting a node: once its console answers, {load}{}. \
+             The console is at http://localhost:3131 unless the service's \
+             service.env or the node's config file sets another port; use the \
+             ports you set when checking and loading. \
              Quickstart: {QUICKSTART_SERVICE_URL}",
             report_line(report, "Logs: ")
                 .map(|logs| format!("; if it never does, see {logs}"))
