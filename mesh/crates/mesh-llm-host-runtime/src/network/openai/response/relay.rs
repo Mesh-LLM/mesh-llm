@@ -1177,6 +1177,25 @@ mod tests {
         }
     }
 
+    /// A completions stream that ends without `[DONE]` was cut short: it is
+    /// delivered under the relay's policy, but its partial text is not digested.
+    #[tokio::test]
+    async fn a_completions_stream_without_done_carries_no_digest() {
+        let frames = b"data: {\"choices\":[{\"index\":0,\"text\":\"hel\"}]}\n\n";
+        for framing in [
+            SseFraming::Chunked,
+            SseFraming::CloseDelimited,
+            SseFraming::ContentLength,
+        ] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert!(output_digests.response.is_none());
+        }
+    }
+
     /// A completions stream that carried no generated text has nothing to
     /// digest: the terminal event omits the digest rather than inventing one.
     #[tokio::test]

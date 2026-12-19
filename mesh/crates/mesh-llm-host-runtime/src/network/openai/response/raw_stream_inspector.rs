@@ -181,7 +181,13 @@ impl RawSseInspector {
     /// cut off right after `data: [DONE]` never counts as cleanly terminated.
     pub(super) fn finish(self) -> RawSseOutcome {
         RawSseOutcome {
-            output_digests: self.completion.output_digests(),
+            // Only a stream that ended with `[DONE]` is whole: a clean EOF
+            // after some text is a truncation, whatever the delivery policy.
+            output_digests: if self.saw_done {
+                self.completion.output_digests()
+            } else {
+                Default::default()
+            },
             usage: self.usage,
             saw_output_frame: self.saw_output_frame,
             saw_done: self.saw_done,
@@ -249,6 +255,8 @@ impl RawSseInspector {
             return;
         }
         if event_overflowed {
+            // A data event too large to inspect was relayed but not folded.
+            self.completion.invalidate();
             return;
         }
         let payload = trim_ascii_whitespace(&payload);
@@ -260,6 +268,7 @@ impl RawSseInspector {
             return;
         }
         let Ok(json) = serde_json::from_slice::<Value>(payload) else {
+            self.completion.invalidate();
             return;
         };
         if sse_data_json_is_openai_error(&json) {
@@ -406,6 +415,63 @@ mod tests {
         let usage = outcome.usage.expect("usage extracted");
         assert_eq!(usage.prompt_tokens, Some(5));
         assert_eq!(usage.completion_tokens, Some(3));
+    }
+
+    fn completion_frame(text: &str) -> String {
+        format!("data: {{\"choices\":[{{\"index\":0,\"text\":{text:?}}}]}}\n\n")
+    }
+
+    #[test]
+    fn completion_digest_needs_the_whole_stream_to_have_ended_with_done() {
+        let mut whole = RawSseInspector::default();
+        whole.feed(
+            format!(
+                "{}{}data: [DONE]\n\n",
+                completion_frame("hel"),
+                completion_frame("lo")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(whole.finish().output_digests.response.is_some());
+
+        let mut truncated = RawSseInspector::default();
+        truncated.feed(completion_frame("hel").as_bytes(), || {});
+        assert!(
+            truncated.finish().output_digests.response.is_none(),
+            "a clean EOF without [DONE] is a truncation, not a whole response"
+        );
+    }
+
+    #[test]
+    fn an_oversized_or_undecodable_event_voids_the_completion_digest() {
+        let oversized = completion_frame(&"x".repeat(MAX_SSE_EVENT_BYTES + 1));
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}{oversized}{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(
+            inspector.finish().output_digests.response.is_none(),
+            "valid frames around a skipped event must not digest as a whole"
+        );
+
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}data: {{not json\n\n{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
     }
 
     #[test]
