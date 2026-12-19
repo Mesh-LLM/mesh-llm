@@ -489,6 +489,7 @@ fn client_excluded_arg(id: &str) -> bool {
             | "memberships_config"
             | "mmproj"
             | "local_model_only"
+            | "experimental_streaming"
             | "native_serving_plugin"
             | "native_serving_plugin_config"
             | "native_serving_plugin_state"

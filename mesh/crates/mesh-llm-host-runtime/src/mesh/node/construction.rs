@@ -21,6 +21,7 @@ pub(crate) struct NodeStartupSpec<'a> {
     pub memory_config_state: Option<Box<crate::runtime::config_state::ConfigState>>,
     pub local_mesh_requirements: crate::MeshRequirements,
     pub identity: Option<ScopedNodeIdentity>,
+    pub local_stream_mode: skippy_inference_api::LocalStreamMode,
 }
 
 impl Node {
@@ -66,6 +67,7 @@ impl Node {
             memory_config_state: None,
             local_mesh_requirements,
             identity: None,
+            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
         })
         .await
     }
@@ -88,6 +90,7 @@ impl Node {
             memory_config_state,
             local_mesh_requirements,
             identity,
+            local_stream_mode,
         } = spec;
         let secret_key = match identity.as_ref() {
             Some(identity) => identity.key.clone(),
@@ -129,9 +132,7 @@ impl Node {
         let runtime_data_collector = crate::runtime_data::RuntimeDataCollector::new();
         let runtime_data_producer = routing_runtime_data_producer(&runtime_data_collector);
 
-        let owner_keypair = owner_config
-            .as_ref()
-            .and_then(|config| config.keypair.clone());
+        let owner_keypair = owner_config.as_ref().and_then(|c| c.keypair.clone());
         let policy = StartupPolicies::new(owner_config.as_ref());
 
         let node = Node {
@@ -260,6 +261,7 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
+            local_stream_mode: Arc::new(super::AtomicLocalStreamMode::new(local_stream_mode)),
         };
 
         node.maybe_start_control_listener(

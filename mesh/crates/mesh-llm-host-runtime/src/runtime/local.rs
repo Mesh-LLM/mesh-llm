@@ -374,6 +374,7 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     /// Ed25519 seed of the node key, which signs the model's receipts when
     /// `[receipts]` is on. `None` signs them with a key made at load.
     pub(super) receipts_signing_key: Option<[u8; 32]>,
+    pub(super) local_stream_mode: skippy_inference_api::LocalStreamMode,
 }
 
 pub(super) fn resolved_model_name(path: &Path) -> String {
@@ -890,6 +891,7 @@ pub(super) async fn start_runtime_local_model(
             http_bind_addr,
             live_request_defaults: spec.node.live_request_defaults.clone(),
             receipts_signing_key: Some(spec.node.endpoint_secret_key.to_bytes()),
+            local_stream_mode: spec.node.local_stream_mode(),
         },
         runtime_model_name,
         progress_ingress,
@@ -1369,6 +1371,7 @@ async fn load_direct_skippy_model(
     embedded_openai.live_defaults_scope = spec.live_request_defaults.scope();
     let mut options = resolved
         .to_model_load_options(spec.skippy_telemetry.clone())?
+        .with_local_stream_mode(spec.local_stream_mode)
         .with_embedded_openai(embedded_openai)
         .with_serving_hooks_factory(spec.serving_hooks_factory.clone())
         .with_openai_guardrails(skippy::skippy_openai_guardrails_for_policy_handle(
@@ -1493,6 +1496,7 @@ async fn start_local_package_v2_model(
         Some(package.clone()),
         LoadMode::RuntimeSlice,
     )?;
+    runtime_options.local_stream_mode = spec.local_stream_mode;
     runtime_options.config.run_id = run_id.clone();
     runtime_options.config.topology_id = format!("topology-{run_id}");
     runtime_options.config.model_id = model_name.clone();

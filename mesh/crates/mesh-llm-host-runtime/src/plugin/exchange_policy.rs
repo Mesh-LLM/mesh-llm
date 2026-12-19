@@ -38,6 +38,11 @@ impl NodeExchangePolicy {
         if !manager.has_exchange_hooks().await {
             return Ok(());
         }
+        if skippy_inference_api::http_exchange::current_http_exchange_observation_id().is_none()
+            && crate::network::openai::response::is_in_local_direct_stream()
+        {
+            return Err(crate::network::openai::response::local_direct_stream_fallback_error());
+        }
         let bytes = encode_request().map_err(|_| {
             skippy_inference_api::InferenceError::backend("cannot encode effective request")
         })?;
@@ -152,6 +157,16 @@ impl InferenceHookPolicy for NodeExchangePolicy {
         id: &str,
         outcome: &ChatCompletionOutcome<'_>,
     ) {
+        if crate::network::openai::response::is_in_local_direct_stream()
+            && matches!(
+                outcome,
+                ChatCompletionOutcome::Denied { status: 503, reason }
+                    if *reason
+                        == crate::network::openai::response::LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE
+            )
+        {
+            return;
+        }
         if let Some(manager) = self.node.plugin_manager().await {
             if let ChatCompletionOutcome::Success { response } = outcome {
                 manager.record_typed_usage(id, json!(response.usage));
@@ -355,4 +370,206 @@ fn hook_unavailable(message: &str) -> skippy_inference_api::InferenceError {
         message,
     )
     .with_code("plugin_hook_unavailable")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::openai::response::{
+        LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE, is_local_direct_stream_fallback_error,
+        scope_local_direct_stream,
+    };
+    use crate::plugin::selected_attempt_test_support::attempt_policy_probe;
+    use skippy_inference_api::generation::GenerationEventStream;
+    use skippy_inference_api::{
+        ChatCompletionRequest, HookedInferenceBackend, InferenceBackend, InferenceRequestContext,
+        Usage,
+    };
+    use std::time::{Duration, Instant};
+
+    struct UnreachableBackend;
+
+    #[async_trait]
+    impl InferenceBackend for UnreachableBackend {
+        async fn models(&self) -> InferenceResult<Vec<skippy_inference_api::ModelObject>> {
+            Ok(Vec::new())
+        }
+
+        async fn chat_completion(
+            &self,
+            request: GenerationRequest,
+        ) -> InferenceResult<GenerationResponse> {
+            Ok(GenerationResponse::new(
+                request.model,
+                "ok",
+                Usage::new(1, 1),
+            ))
+        }
+
+        async fn chat_completion_stream(
+            &self,
+            _request: GenerationRequest,
+            _context: InferenceRequestContext,
+        ) -> InferenceResult<GenerationEventStream> {
+            Ok(Box::pin(futures_util::stream::empty()))
+        }
+    }
+
+    fn sample_request() -> GenerationRequest {
+        serde_json::from_value::<ChatCompletionRequest>(json!({
+            "model": "test-model",
+            "messages": [{"role": "user", "content": "hi"}]
+        }))
+        .unwrap()
+        .into()
+    }
+
+    async fn begin_selected_session(
+        manager: &crate::plugin::PluginManager,
+        backend_exchange_id: &str,
+    ) -> ExchangeSession {
+        let (session, _) = ExchangeSession::begin(
+            manager,
+            crate::plugin::request_event(
+                backend_exchange_id.into(),
+                "chat_completions",
+                "POST",
+                "/v1/chat/completions",
+                b"{}",
+                Default::default(),
+                false,
+            ),
+        )
+        .await;
+        let mut selected = crate::plugin::request_event(
+            backend_exchange_id.into(),
+            "chat_completions",
+            "POST",
+            "/v1/chat/completions",
+            b"{}",
+            Default::default(),
+            false,
+        );
+        selected["phase"] = json!("backend_selected");
+        selected["backend_exchange_id"] = json!(backend_exchange_id);
+        selected["attempt"] = json!(0);
+        selected["target"] = json!("local");
+        manager
+            .selected_exchange_phase(session.observation_id(), selected)
+            .await;
+        session
+    }
+
+    #[tokio::test]
+    async fn local_direct_stream_fallback_suppresses_spurious_terminal_events() {
+        let (probe, _seen) = attempt_policy_probe(None, false).await;
+        let node = Box::pin(crate::mesh::Node::new_for_tests(
+            crate::mesh::NodeRole::Worker,
+        ))
+        .await
+        .expect("test node");
+        node.set_plugin_manager(probe.manager.clone()).await;
+
+        let policy = NodeExchangePolicy::new(node.clone());
+        let hooked = HookedInferenceBackend::new(Arc::new(UnreachableBackend), policy.clone());
+        let request = sample_request();
+
+        let stream_err = match scope_local_direct_stream(
+            hooked.chat_completion_stream(request.clone(), InferenceRequestContext::default()),
+        )
+        .await
+        {
+            Ok(_) => panic!("hot-attached exchange hook must trigger fallback sentinel"),
+            Err(err) => err,
+        };
+        assert!(is_local_direct_stream_fallback_error(&stream_err));
+
+        let unary_err = scope_local_direct_stream(hooked.chat_completion(request.clone()))
+            .await
+            .expect_err("unary hot-attached exchange hook must trigger fallback sentinel");
+        assert!(is_local_direct_stream_fallback_error(&unary_err));
+        assert!(
+            probe.lifecycle.lock().unwrap().is_empty(),
+            "pre-commit fallback must not dispatch backend_selected lifecycle callbacks"
+        );
+
+        let mut fallback_session = begin_selected_session(&probe.manager, "exch-fallback").await;
+        scope_local_direct_stream(policy.on_chat_completion_terminal(
+            &request,
+            "exch-fallback",
+            &ChatCompletionOutcome::Denied {
+                status: 503,
+                reason: LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE,
+            },
+        ))
+        .await;
+        fallback_session.finish("completed").await;
+
+        // Negative control 1: non-sentinel 503 inside local direct stream still records & emits.
+        let mut real_503_session = begin_selected_session(&probe.manager, "exch-real-503").await;
+        scope_local_direct_stream(policy.on_chat_completion_terminal(
+            &request,
+            "exch-real-503",
+            &ChatCompletionOutcome::Denied {
+                status: 503,
+                reason: "required OpenAI plugin admission unavailable",
+            },
+        ))
+        .await;
+        real_503_session.finish("completed").await;
+
+        // Negative control 2: same sentinel text outside local direct stream is not suppressed.
+        let mut outside_session = begin_selected_session(&probe.manager, "exch-outside-503").await;
+        policy
+            .on_chat_completion_terminal(
+                &request,
+                "exch-outside-503",
+                &ChatCompletionOutcome::Denied {
+                    status: 503,
+                    reason: LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE,
+                },
+            )
+            .await;
+        outside_session.finish("completed").await;
+
+        // Wait deterministically for the three lifecycle terminals and the two
+        // negative-control channel broadcasts; FIFO delivery proves neither
+        // earlier fallback emitted a spurious Terminal event on openai.exchange.v1.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while (probe.terminals.lock().unwrap().len() < 3 || probe.channel.lock().unwrap().len() < 2)
+            && Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let terminals = probe.terminals.lock().unwrap().clone();
+        assert_eq!(
+            terminals.len(),
+            3,
+            "expected 3 finished sessions: {terminals:?}"
+        );
+        assert_eq!(
+            terminals[0]["execution_outcome"], "completed",
+            "fallback sentinel must not record internal_hook_failure: {:?}",
+            terminals[0]
+        );
+        assert_eq!(terminals[1]["execution_outcome"], "internal_hook_failure");
+        assert_eq!(terminals[2]["execution_outcome"], "internal_hook_failure");
+
+        let events = probe.channel.lock().unwrap().clone();
+        assert_eq!(
+            events.len(),
+            2,
+            "expected only the two non-suppressed terminal events: {events:?}"
+        );
+        assert_eq!(events[0]["exchange_id"], "exch-real-503");
+        assert_eq!(events[0]["phase"], "terminal");
+        assert_eq!(events[0]["status"], 503);
+        assert_eq!(events[1]["exchange_id"], "exch-outside-503");
+        assert_eq!(events[1]["phase"], "terminal");
+        assert_eq!(events[1]["status"], 503);
+
+        node.take_plugin_manager().await;
+        probe.manager.shutdown().await;
+        node.endpoint.close().await;
+    }
 }

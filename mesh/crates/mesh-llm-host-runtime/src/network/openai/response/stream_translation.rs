@@ -123,6 +123,60 @@ impl StreamedChatAssembly {
         }
     }
 
+    /// Fold one post-normalization typed [`skippy_inference_api::ChatCompletionChunk`]
+    /// directly without JSON parsing.
+    pub(super) fn ingest_typed_chunk(&mut self, chunk: &skippy_inference_api::ChatCompletionChunk) {
+        if chunk.choices.len() > 1
+            || chunk
+                .choices
+                .first()
+                .is_some_and(|choice| choice.index != 0)
+        {
+            self.multi_choice = true;
+        }
+        let Some(choice) = chunk.choices.first() else {
+            return;
+        };
+        if let Some(content) = choice.delta.content.as_deref() {
+            self.content.push_str(content);
+            self.saw_content = true;
+        }
+        if let Some(reasoning) = choice.delta.reasoning_content.as_deref() {
+            self.reasoning_content.push_str(reasoning);
+            self.saw_reasoning = true;
+        }
+        let Some(tool_calls) = choice
+            .delta
+            .tool_calls
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
+        else {
+            return;
+        };
+        for (position, tool_call) in tool_calls.iter().enumerate() {
+            let index = tool_call
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(position as u64);
+            let entry = self.tool_calls.entry(index).or_default();
+            if let Some(id) = tool_call.get("id").and_then(|v| v.as_str()) {
+                entry.id = Some(id.to_string());
+            }
+            if let Some(kind) = tool_call.get("type").and_then(|v| v.as_str()) {
+                entry.kind = Some(kind.to_string());
+            }
+            let Some(function) = tool_call.get("function") else {
+                continue;
+            };
+            if let Some(name) = function.get("name").and_then(|v| v.as_str()) {
+                entry.name = Some(name.to_string());
+            }
+            if let Some(arguments) = function.get("arguments").and_then(|v| v.as_str()) {
+                entry.arguments.push_str(arguments);
+            }
+        }
+    }
+
     /// Render the accumulated deltas as the single served message a
     /// non-streamed response would have carried, in the same
     /// `choices[].message.*` shape [`ExchangeOutputDigests::from_response_value`]

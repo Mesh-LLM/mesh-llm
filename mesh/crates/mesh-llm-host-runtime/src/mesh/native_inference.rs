@@ -111,6 +111,19 @@ impl Node {
         }
     }
 
+    pub(crate) async fn native_backend_for_port(
+        &self,
+        model: &str,
+        port: u16,
+    ) -> Option<Arc<dyn InferenceBackend>> {
+        let guard = self.native_inference.backends.read().await;
+        guard
+            .get(model)?
+            .values()
+            .find(|entry| entry.port == port)
+            .map(|entry| entry.backend.clone())
+    }
+
     pub(crate) async fn unregister_native_backend(&self, model: &str, instance: &str) {
         let mut guard = self.native_inference.backends.write().await;
         if let Some(instances) = guard.get_mut(model) {

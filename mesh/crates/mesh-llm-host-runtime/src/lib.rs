@@ -127,6 +127,8 @@ pub fn configure_hf_tls_provider() {
     let _ = skippy_model_hf::configure_hf_tls_provider();
 }
 
+#[doc(hidden)]
+pub use runtime::LocalStreamMode;
 pub use runtime::{
     MeshGuardrailMode, RuntimeOptions, RuntimeSurface, ServingStrategy,
     console_session_mode_for_runtime_surface,

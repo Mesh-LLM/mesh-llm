@@ -7,6 +7,7 @@ mod common;
 mod dispatch;
 mod external_endpoint;
 mod json_adaptation;
+mod local_stream;
 mod local_upstream;
 mod models;
 pub(crate) mod prepared_dispatch;
@@ -31,6 +32,12 @@ pub(super) use common::{
     route_attempt_result_label, target_health_outcome_for_attempt,
 };
 pub(super) use external_endpoint::route_http_endpoint_attempt;
+pub(crate) use local_stream::{
+    LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE, is_in_local_direct_stream,
+    local_direct_stream_fallback_error,
+};
+#[cfg(test)]
+pub(crate) use local_stream::{is_local_direct_stream_fallback_error, scope_local_direct_stream};
 pub(crate) use models::{
     error_response as model_error_response, models_response, skippy_models_response,
 };
