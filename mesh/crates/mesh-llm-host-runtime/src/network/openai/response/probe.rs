@@ -913,8 +913,13 @@ mod tests {
         assert!(result.is_err(), "no final head was ever sent");
     }
 
-    /// A reader that always has another informational head ready.
-    struct EndlessEarlyHints;
+    /// A reader that always has another informational head ready, and gives
+    /// up with a non-timeout error after a wall-clock cutoff so a regression
+    /// fails the test instead of hanging it (an always-ready read never yields
+    /// to an outer `tokio::time::timeout`).
+    struct EndlessEarlyHints {
+        started: Instant,
+    }
 
     impl AsyncRead for EndlessEarlyHints {
         fn poll_read(
@@ -922,6 +927,11 @@ mod tests {
             _cx: &mut std::task::Context<'_>,
             buf: &mut tokio::io::ReadBuf<'_>,
         ) -> std::task::Poll<std::io::Result<()>> {
+            if self.started.elapsed() > Duration::from_secs(2) {
+                return std::task::Poll::Ready(Err(std::io::Error::other(
+                    "test cutoff: probe ignored its deadline",
+                )));
+            }
             buf.put_slice(b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n");
             std::task::Poll::Ready(Ok(()))
         }
@@ -929,7 +939,9 @@ mod tests {
 
     #[tokio::test]
     async fn probe_enforces_its_deadline_against_endless_informational_heads() {
-        let mut reader = EndlessEarlyHints;
+        let mut reader = EndlessEarlyHints {
+            started: Instant::now(),
+        };
         let result = tokio::time::timeout(
             Duration::from_secs(5),
             probe_http_response_with_timeout(&mut reader, Duration::from_millis(50)),
