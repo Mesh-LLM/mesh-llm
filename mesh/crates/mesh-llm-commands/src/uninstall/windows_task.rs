@@ -501,7 +501,7 @@ fn same_root(left: &Path, right: &Path) -> bool {
 }
 
 /// The recorded host, ended as `end_service_host` does.
-#[cfg(test)]
+#[cfg(all(test, windows))]
 fn end_recorded_service(
     record: &Path,
     binary_name: &str,
