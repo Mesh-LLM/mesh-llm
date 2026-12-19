@@ -388,9 +388,11 @@ fn a_new_windows_service_env_file_is_owner_only_and_an_existing_one_is_kept() {
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let env_file = temp.path().join("mesh-llm").join("service.env");
     super::service_files::ensure_service_env_file(&env_file).expect("env file");
-    // Reads only a file whose DACL allows the current user alone.
+    // Checks only that the DACL allows the current user alone; the host never
+    // reads this file through the token-sized `read_private_file`.
+    mesh_llm_config::verify_private_file_path(&env_file).expect("owner-only service.env");
     assert_eq!(
-        mesh_llm_config::read_private_file(&env_file).expect("owner-only service.env"),
+        fs::read(&env_file).expect("env file bytes"),
         render_service_env_file().as_bytes()
     );
 
