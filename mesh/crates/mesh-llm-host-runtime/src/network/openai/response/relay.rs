@@ -837,6 +837,15 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_binary_unbuffered_2xx_body_is_relayed_without_inspection() {
+        let body = br#"{"error":"looks like an envelope but is audio bytes"}"#;
+        let (result, client_response) =
+            relay_unbuffered_json_success(body, "audio/mpeg", true).await;
+        assert!(!client_response.is_empty());
+        assert!(!delivered_error_body(result));
+    }
+
+    #[tokio::test]
     async fn unbuffered_chunked_2xx_without_an_error_envelope_is_not_marked() {
         for body in [
             &br#"{"error":null,"id":"chatcmpl-ok"}"#[..],

@@ -43,6 +43,17 @@ pub(super) struct UnboundedBodyCopyOutcome {
     pub(super) json_probe: Option<JsonErrorEnvelopeProbe>,
 }
 
+/// Whether a response's `Content-Type` allows a JSON body: absent, or a JSON
+/// media type (`application/json`, `application/problem+json`, ...).
+fn content_type_may_be_json(content_type: Option<&str>) -> bool {
+    content_type.is_none_or(|value| {
+        value
+            .split(';')
+            .next()
+            .is_some_and(|media| media.trim().to_ascii_lowercase().contains("json"))
+    })
+}
+
 /// Largest unbuffered non-SSE body inspected for an error envelope. A larger
 /// body is relayed untouched and not classed, as before.
 const MAX_ERROR_ENVELOPE_INSPECT_BYTES: usize = 1024 * 1024;
@@ -115,8 +126,9 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     let mut chunk_tracker = chunked.then(ChunkedFramingTracker::default);
     let mut sse_inspector =
         is_event_stream_content_type(content_type).then(RawSseInspector::default);
-    let mut json_probe = sse_inspector
-        .is_none()
+    // Only a body that can be an error envelope is copied for inspection: a
+    // binary body (audio, an image) is relayed without retaining anything.
+    let mut json_probe = (sse_inspector.is_none() && content_type_may_be_json(content_type))
         .then(JsonErrorEnvelopeProbe::default);
     if !initial_body.is_empty() {
         feed_raw_stream_inspectors(
@@ -432,6 +444,27 @@ mod tests {
     use mesh_llm_plugin::proto::inference_observation_event::Kind;
     use std::sync::Arc;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn only_json_or_untyped_bodies_are_inspected() {
+        for json in [
+            None,
+            Some("application/json"),
+            Some("application/json; charset=utf-8"),
+            Some("application/problem+json"),
+            Some("Application/JSON"),
+        ] {
+            assert!(content_type_may_be_json(json), "{json:?}");
+        }
+        for other in [
+            Some("audio/mpeg"),
+            Some("image/png"),
+            Some("application/octet-stream"),
+            Some("text/plain"),
+        ] {
+            assert!(!content_type_may_be_json(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn json_error_envelope_probe_skips_a_body_over_the_bound() {
