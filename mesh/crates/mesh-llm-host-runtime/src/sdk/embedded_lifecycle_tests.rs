@@ -536,6 +536,33 @@ async fn download_scenario() {
 }
 
 async fn cancel_download() -> EmbeddedMeshNodeConfig {
+    use mesh_llm_events::{LogFormat, ModelProgressStatus, OutputEvent, OutputSink};
+
+    struct ProgressSink(Arc<Notify>);
+    impl OutputSink for ProgressSink {
+        fn mode(&self) -> LogFormat {
+            LogFormat::Json
+        }
+
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            if matches!(
+                event,
+                OutputEvent::ModelDownloadProgress {
+                    file: Some(file),
+                    downloaded_bytes: Some(_),
+                    total_bytes: Some(1_048_576),
+                    status: ModelProgressStatus::Downloading,
+                    ..
+                } if file == "model.gguf"
+            ) {
+                self.0.notify_one();
+            }
+            Ok(())
+        }
+    }
+
+    let progress = Arc::new(Notify::new());
+    mesh_llm_events::set_output_sink(Arc::new(ProgressSink(progress.clone())));
     let server = StalledHub::start().await;
     let mut config = isolated_config();
     config.mode = EmbeddedMeshNodeMode::Serve;
@@ -546,6 +573,9 @@ async fn cancel_download() -> EmbeddedMeshNodeConfig {
     tokio::time::timeout(Duration::from_secs(30), server.downloading.notified())
         .await
         .expect("fixture must observe an active model transfer before cancellation");
+    tokio::time::timeout(Duration::from_secs(10), progress.notified())
+        .await
+        .expect("the embedded output sink receives file progress during the transfer");
     handle
         .status()
         .await
