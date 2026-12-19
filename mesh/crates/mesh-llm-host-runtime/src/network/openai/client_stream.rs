@@ -17,10 +17,127 @@ use skippy_inference_api::wire_bytes::{WireBytesIncomplete, WireBytesObserver};
 
 type QuicBiStream = tokio::io::Join<iroh::endpoint::RecvStream, iroh::endpoint::SendStream>;
 
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TcpReadState {
+    Open = 0,
+    HalfClosedOrPipelined = 1,
+    Disconnected = 2,
+}
+
+pub(crate) struct AtomicTcpReadState(std::sync::atomic::AtomicU8);
+
+impl AtomicTcpReadState {
+    fn new() -> Self {
+        Self(std::sync::atomic::AtomicU8::new(TcpReadState::Open as u8))
+    }
+
+    fn load(&self) -> TcpReadState {
+        match self.0.load(std::sync::atomic::Ordering::Acquire) {
+            0 => TcpReadState::Open,
+            1 => TcpReadState::HalfClosedOrPipelined,
+            _ => TcpReadState::Disconnected,
+        }
+    }
+
+    fn store(&self, state: TcpReadState) {
+        self.0
+            .store(state as u8, std::sync::atomic::Ordering::Release);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum TcpDisconnectWatch {
     Disconnected,
+    HalfClosed,
     PipelinedBytes,
+}
+
+const POST_HALF_CLOSE_ERROR_POLL_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(50);
+
+async fn tcp_peek_has_error(stream: &TcpStream) -> bool {
+    let mut peeked = [0u8; 1];
+    matches!(
+        std::future::poll_fn(|cx| {
+            let mut buf = ReadBuf::new(&mut peeked);
+            Poll::Ready(stream.poll_peek(cx, &mut buf))
+        })
+        .await,
+        Poll::Ready(Err(_))
+    )
+}
+
+async fn tcp_write_half_closed(stream: &TcpStream) -> bool {
+    let ready = stream.ready(tokio::io::Interest::WRITABLE);
+    tokio::pin!(ready);
+    std::future::poll_fn(|cx| match std::future::Future::poll(ready.as_mut(), cx) {
+        Poll::Ready(Ok(ready)) => Poll::Ready(ready.is_write_closed()),
+        Poll::Ready(Err(_)) => Poll::Ready(true),
+        Poll::Pending => Poll::Ready(false),
+    })
+    .await
+}
+
+async fn tcp_socket_has_error(stream: &TcpStream) -> bool {
+    matches!(stream.take_error(), Ok(Some(_)) | Err(_))
+        || tcp_write_half_closed(stream).await
+        || tcp_peek_has_error(stream).await
+}
+
+async fn poll_tcp_socket_error_until_disconnected(stream: &TcpStream) -> bool {
+    loop {
+        if tcp_socket_has_error(stream).await {
+            return true;
+        }
+        tokio::time::sleep(POST_HALF_CLOSE_ERROR_POLL_INTERVAL).await;
+    }
+}
+
+#[cfg(unix)]
+async fn wait_for_half_closed_tcp_error(stream: &TcpStream) -> bool {
+    match stream.ready(tokio::io::Interest::ERROR).await {
+        Err(_) => true,
+        Ok(_) if tcp_socket_has_error(stream).await => true,
+        Ok(_) => {
+            tokio::time::sleep(POST_HALF_CLOSE_ERROR_POLL_INTERVAL).await;
+            poll_tcp_socket_error_until_disconnected(stream).await
+        }
+    }
+}
+
+// On Windows, mio maps AFD `POLL_ABORT` (TCP RST) to READABLE/WRITABLE/CLOSED
+// rather than `ERROR_FLAGS`, so `Interest::ERROR` never wakes on a post-half-close
+// RST; bounded polling detects the socket error without busy-spinning on EOF.
+#[cfg(not(unix))]
+async fn wait_for_half_closed_tcp_error(stream: &TcpStream) -> bool {
+    poll_tcp_socket_error_until_disconnected(stream).await
+}
+
+async fn wait_for_tcp_response_disconnect(
+    stream: &TcpStream,
+    read_state: &AtomicTcpReadState,
+) -> bool {
+    loop {
+        match read_state.load() {
+            TcpReadState::Open => match wait_for_tcp_disconnect(stream).await {
+                TcpDisconnectWatch::Disconnected => {
+                    read_state.store(TcpReadState::Disconnected);
+                    return true;
+                }
+                TcpDisconnectWatch::HalfClosed | TcpDisconnectWatch::PipelinedBytes => {
+                    read_state.store(TcpReadState::HalfClosedOrPipelined);
+                }
+            },
+            TcpReadState::HalfClosedOrPipelined => {
+                if wait_for_half_closed_tcp_error(stream).await {
+                    read_state.store(TcpReadState::Disconnected);
+                    return true;
+                }
+            }
+            TcpReadState::Disconnected => return true,
+        }
+    }
 }
 
 /// A read-ready downstream socket can be checked without consuming request
@@ -33,7 +150,7 @@ async fn wait_for_tcp_disconnect(stream: &TcpStream) -> TcpDisconnectWatch {
 
     let mut peeked = [0u8; 1];
     match stream.peek(&mut peeked).await {
-        Ok(0) => std::future::pending::<TcpDisconnectWatch>().await,
+        Ok(0) => TcpDisconnectWatch::HalfClosed,
         Err(_) => TcpDisconnectWatch::Disconnected,
         Ok(_) => TcpDisconnectWatch::PipelinedBytes,
     }
@@ -56,6 +173,7 @@ pub(crate) enum ClientStream {
     Tcp {
         stream: TcpStream,
         anthropic: bool,
+        read_state: AtomicTcpReadState,
     },
     Quic {
         stream: QuicBiStream,
@@ -108,6 +226,7 @@ impl From<TcpStream> for ClientStream {
         Self::Tcp {
             stream,
             anthropic: false,
+            read_state: AtomicTcpReadState::new(),
         }
     }
 }
@@ -297,6 +416,21 @@ impl ClientStream {
         }
     }
 
+    /// Whether this stream carries any exchange-scoped metadata or wire-bytes
+    /// observer wrapper.
+    pub(crate) fn has_exchange_wrappers(&self) -> bool {
+        let mut current = self;
+        loop {
+            match current {
+                Self::Metadata { .. } | Self::Observed { .. } => return true,
+                Self::Prefixed { stream, .. } => current = stream,
+                Self::Tcp { .. } | Self::Quic { .. } | Self::Capture { .. } | Self::Null => {
+                    return false;
+                }
+            }
+        }
+    }
+
     /// Wait until the downstream can no longer receive a response.
     ///
     /// TCP resets are detected without consuming pipelined request bytes. For
@@ -304,32 +438,37 @@ impl ClientStream {
     /// response send stream's `stopped` future. A clean acknowledgement after
     /// a locally finished response is not a disconnect signal.
     pub(crate) async fn wait_for_response_disconnect(&self) -> bool {
-        match self {
-            Self::Metadata { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
-            Self::Observed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
-            Self::Prefixed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
-            Self::Tcp { stream, .. } => match wait_for_tcp_disconnect(stream).await {
-                TcpDisconnectWatch::Disconnected => true,
-                TcpDisconnectWatch::PipelinedBytes => std::future::pending::<bool>().await,
-            },
-            Self::Quic { stream, .. } => match stream.writer().stopped().await {
-                Ok(Some(_)) | Err(_) => true,
-                Ok(None) => std::future::pending::<bool>().await,
-            },
-            Self::Capture { disconnected, .. } => {
-                let mut disconnected = disconnected.clone();
-                if *disconnected.borrow() {
-                    return true;
+        let mut current = self;
+        loop {
+            match current {
+                Self::Metadata { stream, .. }
+                | Self::Observed { stream, .. }
+                | Self::Prefixed { stream, .. } => current = stream,
+                Self::Tcp {
+                    stream, read_state, ..
+                } => return wait_for_tcp_response_disconnect(stream, read_state).await,
+                Self::Quic { stream, .. } => {
+                    return match stream.writer().stopped().await {
+                        Ok(Some(_)) | Err(_) => true,
+                        Ok(None) => std::future::pending::<bool>().await,
+                    };
                 }
-                match disconnected.changed().await {
-                    Ok(()) => *disconnected.borrow(),
-                    Err(_) => true,
+                Self::Capture { disconnected, .. } => {
+                    let mut disconnected = disconnected.clone();
+                    loop {
+                        if *disconnected.borrow() {
+                            return true;
+                        }
+                        if disconnected.changed().await.is_err() {
+                            return true;
+                        }
+                    }
                 }
+                // No real client to disconnect -- never report one, so a relay
+                // into the discard sink always runs to its own natural completion
+                // instead of racing a phantom cancellation.
+                Self::Null => return std::future::pending::<bool>().await,
             }
-            // No real client to disconnect -- never report one, so a relay
-            // into the discard sink always runs to its own natural completion
-            // instead of racing a phantom cancellation.
-            Self::Null => std::future::pending::<bool>().await,
         }
     }
 
@@ -687,5 +826,118 @@ mod tests {
 
         client.close().await;
         server.close().await;
+    }
+
+    #[tokio::test]
+    async fn tcp_half_close_then_rst_reports_response_disconnect() {
+        use tokio::io::AsyncWriteExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let downstream = ClientStream::from(server);
+
+        client.shutdown().await.unwrap();
+        assert!(
+            timeout(
+                Duration::from_millis(50),
+                downstream.wait_for_response_disconnect(),
+            )
+            .await
+            .is_err(),
+            "clean TCP half-close must stay pending while the client can still read"
+        );
+
+        socket2::SockRef::from(&client)
+            .set_linger(Some(Duration::ZERO))
+            .unwrap();
+        drop(client);
+
+        assert!(
+            timeout(
+                Duration::from_secs(2),
+                downstream.wait_for_response_disconnect(),
+            )
+            .await
+            .expect("TCP RST after half-close must resolve response disconnect"),
+            "expected disconnect=true after TCP RST"
+        );
+
+        assert!(
+            timeout(
+                Duration::from_millis(50),
+                downstream.wait_for_response_disconnect(),
+            )
+            .await
+            .expect("sticky disconnected state must resolve immediately")
+        );
+    }
+
+    #[tokio::test]
+    async fn has_exchange_wrappers_detects_metadata_and_observed_through_prefixes() {
+        let observer = Arc::new(ByteRecorder::default());
+        let (capture, reader) = ClientStream::capture_pair(16);
+
+        assert!(!ClientStream::null().has_exchange_wrappers());
+        assert!(
+            !ClientStream::null()
+                .with_read_prefix(b"GET / HTTP/1.1\r\n\r\n".to_vec())
+                .has_exchange_wrappers()
+        );
+        assert!(!capture.has_exchange_wrappers());
+
+        let with_meta = ClientStream::null()
+            .with_response_metadata(vec![("x-test".into(), "1".into())])
+            .with_read_prefix(b"abc".to_vec());
+        assert!(with_meta.has_exchange_wrappers());
+
+        let with_obs = capture
+            .with_wire_bytes_observer(observer)
+            .with_read_prefix(b"abc".to_vec())
+            .with_response_metadata(vec![("x-test".into(), "2".into())]);
+        assert!(with_obs.has_exchange_wrappers());
+
+        drop(reader);
+        assert!(
+            timeout(
+                Duration::from_secs(1),
+                with_obs.wait_for_response_disconnect(),
+            )
+            .await
+            .expect("iterative unwrap must propagate Capture disconnect")
+        );
+    }
+
+    #[tokio::test]
+    async fn capture_disconnect_ignores_false_watch_updates_until_true() {
+        let (writer, _reader) = tokio::io::duplex(16);
+        let (tx, rx) = watch::channel(false);
+        let stream = ClientStream::Capture {
+            stream: writer,
+            disconnected: rx,
+        };
+
+        tx.send(false).unwrap();
+        assert!(
+            timeout(
+                Duration::from_millis(50),
+                stream.wait_for_response_disconnect(),
+            )
+            .await
+            .is_err(),
+            "false watch update must not resolve disconnect"
+        );
+
+        tx.send(true).unwrap();
+        assert!(
+            timeout(
+                Duration::from_secs(1),
+                stream.wait_for_response_disconnect(),
+            )
+            .await
+            .expect("true watch update must resolve disconnect")
+        );
     }
 }
