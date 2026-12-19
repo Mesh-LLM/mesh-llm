@@ -120,10 +120,13 @@ the timestamp to apply an application-specific freshness policy.
 ## Read live runtime metrics
 
 ```rust,no_run
-use mesh_llm_sdk::{MeshNode, runtime_metrics::RuntimeMetrics};
+use mesh_llm_sdk::MeshNode;
 
-fn runtime_metrics(node: &MeshNode, model: &str) -> anyhow::Result<Vec<RuntimeMetrics>> {
-    node.runtime_metrics(model)
+fn print_runtime_metrics(node: &MeshNode, model: &str) -> anyhow::Result<()> {
+    for sample in node.runtime_metrics(model)? {
+        println!("{:?} {:?} {:?}", sample.shared_kv_pool, sample.l2, sample.l3);
+    }
+    Ok(())
 }
 ```
 
@@ -132,6 +135,10 @@ metrics. The result can be empty. The optional KV pool reports used and total
 cells and its capture timestamp. Active requests, waiting requests, and measured
 decode tokens/s are also optional. The rate has its own capture timestamp and
 can be zero during idle.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 ## Discover all mesh-advertised models
 
