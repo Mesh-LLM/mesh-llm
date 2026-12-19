@@ -385,3 +385,31 @@ fn only_the_peer_itself_can_say_it_issues_receipts() {
         .expect("known peer");
     assert_eq!(receipt_descriptors(&update.peer), [true]);
 }
+
+#[test]
+fn stage_path_cost_charges_relay_hops_above_their_rtt() {
+    use crate::selected_path::SelectedPathObservation;
+    let mut peer = PeerInfo::from_announcement(
+        test_endpoint_id(7),
+        test_addr(7),
+        &test_announcement(Some(1)),
+        OwnershipSummary::default(),
+    );
+    peer.rtt_ms = Some(35);
+    assert_eq!(peer.stage_path_rtt_ms(), Some(35));
+    peer.selected_path = Some(SelectedPathObservation {
+        path_type: "direct",
+        rtt_ms: Some(32),
+        observed_direct_remote_addr: None,
+    });
+    assert_eq!(peer.stage_path_rtt_ms(), Some(32));
+    peer.selected_path = Some(SelectedPathObservation {
+        path_type: "relay",
+        rtt_ms: Some(87),
+        observed_direct_remote_addr: None,
+    });
+    assert_eq!(
+        peer.stage_path_rtt_ms(),
+        Some(87 * crate::peer_state::RELAY_STAGE_COST_FACTOR)
+    );
+}
