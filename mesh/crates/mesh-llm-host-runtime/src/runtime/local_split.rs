@@ -3,9 +3,11 @@ mod activation_edge;
 mod attestation;
 mod auto_balance;
 mod coordinator;
+mod drain;
 mod loading;
 mod receipts;
 mod recovery;
+mod return_retry;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]
@@ -28,7 +30,7 @@ use super::split_participant_settle::{
 };
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
-    plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
+    plan_locked_runtime_slice_topology_with_resources,
     plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
     split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
@@ -52,6 +54,7 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation,
 };
+pub(super) use drain::{DrainAnswer, answer_drain};
 use recovery::split_stages_meet_minimum;
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {
@@ -99,6 +102,9 @@ pub(super) enum SplitCoordinatorEvent {
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
     Withdraw(SplitCoordinatorWithdrawEvent),
+    /// Enough peers are back after a local fallback: tear the local runtime
+    /// down and relaunch the split.
+    ReturnToSplit(SplitCoordinatorReturnEvent),
 }
 
 pub(super) struct SplitCoordinatorDrainEvent {
@@ -136,8 +142,20 @@ pub(super) struct SplitCoordinatorWithdrawEvent {
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }
 
+pub(super) struct SplitCoordinatorReturnEvent {
+    pub(super) reason: &'static str,
+    pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
+}
+
 pub(super) enum SplitCoordinatorAck {
     Accepted,
+    /// The runtime loop could not carry the request out and has ended: the
+    /// coordinator has nothing left to coordinate.
+    Failed,
+    /// The runtime loop tried a split relaunch, it did not start, and the
+    /// model is served locally again: the coordinator keeps watching for a
+    /// later chance to return to the split.
+    Declined,
 }
 
 #[derive(Clone, Debug)]
@@ -348,6 +366,8 @@ pub(super) async fn start_runtime_split_model(
         event_tx: coordinator_tx,
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
+        fallen_back: false,
+        return_retry: return_retry::ReturnRetryGate::default(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),
