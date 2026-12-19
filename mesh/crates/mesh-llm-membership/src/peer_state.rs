@@ -402,12 +402,6 @@ pub struct PeerInfo {
     pub inference_admission_state: Option<proto_node::InferenceAdmissionState>,
 }
 
-/// On a 4-node WAN Inkling split, the one relayed hop (87 ms probe RTT) took a
-/// median ~230 ms one way with a ~550 ms p90, while direct hops took about half
-/// their RTT. Charging relay at 4x keeps placement off relay links whenever a
-/// direct ring exists.
-pub const RELAY_STAGE_COST_FACTOR: u32 = 4;
-
 impl PeerInfo {
     pub fn from_announcement(
         id: EndpointId,
@@ -486,19 +480,13 @@ impl PeerInfo {
         self.display_rtt.as_ref().map(|d| d.rtt_ms).or(self.rtt_ms)
     }
 
-    /// Placement cost of the path stage traffic would take now: the selected
-    /// path when known, otherwise the latest direct sample. A relay hop is
-    /// charged [`RELAY_STAGE_COST_FACTOR`] times its RTT, because relayed stage
-    /// traffic is far slower and burstier than its probe RTT suggests.
+    /// Round trip on the path stage traffic would take now: the selected path
+    /// (relay included) when known, otherwise the latest direct sample.
     pub fn stage_path_rtt_ms(&self) -> Option<u32> {
-        let selected = self
-            .selected_path
-            .and_then(|path| Some((path.path_type, path.rtt_ms.filter(|rtt| *rtt > 0)?)));
-        match selected {
-            Some(("relay", rtt)) => Some(rtt.saturating_mul(RELAY_STAGE_COST_FACTOR)),
-            Some((_, rtt)) => Some(rtt),
-            None => self.current_direct_rtt_ms(),
-        }
+        self.selected_path
+            .and_then(|path| path.rtt_ms)
+            .filter(|rtt| *rtt > 0)
+            .or(self.current_direct_rtt_ms())
     }
 
     pub fn split_stage_path_fallback(&self) -> Option<SelectedPathObservation> {
