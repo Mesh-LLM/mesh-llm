@@ -821,7 +821,9 @@ Switches:
 - `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
 - `--yes` (`prune`, `clear`): skip the interactive confirmation prompt; required when stdin is not a terminal.
 
-`status` reports configured and effective state. `prune` evicts least-recently-used
+`status` reports configured and effective state for a local node. With `--endpoint`,
+text output shows only the remote effective state; use `--json` to see its
+configured state. `prune` evicts least-recently-used
 inactive entries. Without `--target`, it targets 85% of the configured cache budget.
 If the local console has no cache budget (budget is `0`), pruning requires
 an explicit `--target`.
