@@ -210,6 +210,9 @@ pub struct BufferedHttpRequest {
     /// Node-local sequence number assigned when the request was parsed; the
     /// host-only root of [`Self::exchange_id`].
     pub exchange_seq: u64,
+    /// The virtual-model exchange whose turn made this nested call. Set by
+    /// the ingress from host state; never read from an HTTP header.
+    pub parent_exchange_id: Option<String>,
     /// How many times an automatic route has re-picked a model for this
     /// request; 0 for the first dispatch. See [`Self::exchange_id`].
     pub automatic_repick: u32,
@@ -709,6 +712,7 @@ where
         correlation_id: parsed.correlation_id,
         exchange_observation_id: None,
         exchange_seq: next_exchange_seq(),
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: Default::default(),

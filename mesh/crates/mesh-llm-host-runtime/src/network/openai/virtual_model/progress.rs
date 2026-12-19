@@ -74,6 +74,9 @@ pub(super) enum Driven {
         stream: ClientStream,
         response: VirtualModelResponse,
         continuation: ProgressContinuation,
+        /// The progress text a chat caller received as `reasoning_content`;
+        /// empty for the other protocols, whose progress is not chat content.
+        chat_progress: String,
     },
     /// The turn failed before anything was written, so the caller can still
     /// choose the HTTP status.
@@ -154,6 +157,7 @@ impl ProgressPlan {
 
         let mut step = 0usize;
         let mut sequence_number = 1i32;
+        let mut chat_progress = String::new();
         loop {
             tokio::select! {
                 biased;
@@ -169,6 +173,7 @@ impl ProgressPlan {
                                 stream,
                                 response,
                                 continuation,
+                                chat_progress,
                             }
                         }
                         Ok(response) => {
@@ -201,7 +206,19 @@ impl ProgressPlan {
                 // than burning a plugin turn on a dead request.
                 return Driven::ClientGone;
             }
+            if self.sends_chat_progress() {
+                chat_progress.push_str(&line);
+            }
         }
+    }
+
+    /// Whether progress lines go out as chat chunks (see [`progress_frame`]).
+    fn sends_chat_progress(&self) -> bool {
+        !matches!(
+            self.adapter,
+            proxy::ResponseAdapter::AnthropicMessagesStream
+                | proxy::ResponseAdapter::OpenAiResponsesStream
+        )
     }
 
     /// The line for `step`: the declared lines play once in order, then the

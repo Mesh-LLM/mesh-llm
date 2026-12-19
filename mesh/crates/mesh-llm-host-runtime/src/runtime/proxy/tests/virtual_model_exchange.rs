@@ -1,0 +1,478 @@
+//! The `openai.exchange.v1` events of one virtual-model request, end to end:
+//! a client calls the proxy, the owning plugin calls back into the host for
+//! its own inference, and the same plugin reads every event off the channel.
+
+use super::*;
+use crate::plugin::openai_exchange::{ExchangeOutputDigests, request_body_digest};
+use serde_json::Value;
+use std::sync::Mutex as StdMutex;
+
+const VIRTUAL: &str = "committee";
+const PLUGIN: &str = "test-committee";
+const WORKERS: [&str; 2] = ["worker-a", "worker-b"];
+const WORKER_REPLY: &str = r#"{"id":"w","object":"chat.completion","model":"worker","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"draft"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
+
+type Events = Arc<StdMutex<Vec<Value>>>;
+
+/// A virtual model that asks one worker twice, then answers. The worker is
+/// the client's message text. It answers 502 when a worker call failed.
+/// `rendezvous` holds each turn until that many are running.
+fn committee(
+    events: Events,
+    subscribed: bool,
+    rendezvous: usize,
+    answer: Value,
+) -> mesh_llm_plugin::SimplePlugin {
+    use mesh_llm_plugin as sdk;
+
+    let model = || {
+        sdk::virtual_model(VIRTUAL, "chat")
+            .supports_streaming(true)
+            .supports_tools(true)
+    };
+    let manifest = if subscribed {
+        sdk::plugin_manifest![model(), sdk::mesh_channel("openai.exchange.v1")]
+    } else {
+        sdk::plugin_manifest![model()]
+    };
+    let barrier = Arc::new(tokio::sync::Barrier::new(rendezvous));
+    let mut router = sdk::VirtualModelRouter::new();
+    router.add_raw(
+        sdk::operation_with_schema("chat", "Ask a worker twice", serde_json::Map::new()),
+        move |request, context| {
+            let barrier = barrier.clone();
+            let answer = answer.clone();
+            Box::pin(async move {
+                let invocation = request.arguments::<sdk::VirtualModelInvocation>()?;
+                let text = invocation.request["messages"][0]["content"].to_string();
+                let worker = WORKERS.iter().find(|worker| text.contains(**worker));
+                barrier.wait().await;
+                let mut failed = false;
+                for _ in 0..2 {
+                    let reply = context
+                        .infer(sdk::HostInferenceRequest {
+                            model_id: worker.expect("a worker name").to_string(),
+                            single_model_only: false,
+                            target_node_id: None,
+                            request: json!({"messages": [{"role": "user", "content": "draft"}]}),
+                            timeout_ms: Some(20_000),
+                        })
+                        .await;
+                    failed |= !reply.is_ok_and(|reply| reply.status_code == 200);
+                }
+                let (status_code, body) = if failed {
+                    (502, json!({"error": {"message": "no worker answered"}}))
+                } else {
+                    (200, answer)
+                };
+                sdk::structured_tool_result(sdk::VirtualModelResponse {
+                    status_code,
+                    body,
+                    headers: Vec::new(),
+                    event_stream: false,
+                })
+            })
+        },
+    );
+    sdk::SimplePlugin::new(sdk::PluginMetadata::new(
+        PLUGIN,
+        "1.0.0",
+        sdk::plugin_server_info(PLUGIN, "1.0.0", "Committee", "Test double", None::<String>),
+    ))
+    .with_manifest(manifest)
+    .with_virtual_model_router(router)
+    .on_channel_message(move |message, _| {
+        let events = events.clone();
+        Box::pin(async move {
+            events
+                .lock()
+                .unwrap()
+                .push(serde_json::from_slice(&message.body).unwrap());
+            Ok(())
+        })
+    })
+}
+
+fn good_answer() -> Value {
+    json!({
+        "id": "chatcmpl-committee", "object": "chat.completion", "model": "worker",
+        "choices": [{"index": 0, "finish_reason": "stop",
+                     "message": {"role": "assistant", "content": "agreed"}}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+    })
+}
+
+/// A worker that gives every request the same reply.
+async fn worker(status: &'static str) -> (u16, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let _ = read_raw_http_request(&mut stream).await;
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{WORKER_REPLY}",
+                WORKER_REPLY.len()
+            );
+            let _ = stream.write_all(reply.as_bytes()).await;
+            let _ = stream.shutdown().await;
+        }
+    });
+    (port, handle)
+}
+
+struct Harness {
+    address: SocketAddr,
+    events: Events,
+    manager: plugin::PluginManager,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl Harness {
+    async fn start(
+        worker_status: &'static str,
+        subscribed: bool,
+        rendezvous: usize,
+        answer: Value,
+    ) -> Self {
+        let events = Events::default();
+        let (port, upstream) = worker(worker_status).await;
+        let manager = start_in_process_plugin_manager(
+            committee(events.clone(), subscribed, rendezvous, answer),
+            mesh_llm_plugin::MeshVisibility::Private,
+        )
+        .await;
+        let (address, proxy) = spawn_api_proxy_test_harness_with_plugin_manager(
+            local_targets(&WORKERS.map(|worker| (worker, port))),
+            manager.clone(),
+        )
+        .await;
+        crate::network::openai::virtual_model::install_inference_bridge(&manager, address.port())
+            .await;
+        Self {
+            address,
+            events,
+            manager,
+            tasks: vec![upstream, proxy],
+        }
+    }
+
+    async fn post(&self, path: &str, headers: &str, body: &Value) -> String {
+        let body = body.to_string();
+        let wire = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        tokio::time::timeout(
+            Duration::from_secs(60),
+            send_request_and_read_response(self.address, vec![wire.into_bytes()]),
+        )
+        .await
+        .expect("the client gets a reply")
+    }
+
+    /// Every event, once `terminals` exchanges have ended. A little longer is
+    /// allowed for an event that should not be there.
+    async fn settled(&self, terminals: usize) -> Vec<Value> {
+        let ended = || {
+            let events = self.events.lock().unwrap();
+            events
+                .iter()
+                .filter(|event| event["phase"] == "terminal")
+                .count()
+        };
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while ended() < terminals {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{} of {terminals} exchanges ended", ended()));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        self.events.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Harness {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+fn chat(worker: &str, stream: bool) -> Value {
+    json!({"model": VIRTUAL, "stream": stream,
+           "messages": [{"role": "user", "content": worker}]})
+}
+
+/// The one outer terminal among `events`, after checking that the outer
+/// exchange has exactly one event of each phase and names no parent.
+fn only_outer(events: &[Value]) -> Value {
+    let outer: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["dispatch_path"] == "virtual_model")
+        .collect();
+    let phases: Vec<&Value> = outer.iter().map(|event| &event["phase"]).collect();
+    assert_eq!(phases, ["effective_request", "terminal"], "{events:#?}");
+    assert_eq!(outer[0]["exchange_id"], outer[1]["exchange_id"]);
+    for event in &outer {
+        assert!(event.get("parent_exchange_id").is_none(), "{event}");
+        assert_eq!(event["model"], VIRTUAL);
+    }
+    outer[1].clone()
+}
+
+/// Checks that `count` nested exchanges each have both events, and that all of
+/// those name `parent`.
+fn assert_nested(events: &[Value], parent: &Value, count: usize) {
+    let nested: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["dispatch_path"] == "raw_proxy")
+        .collect();
+    for phase in ["effective_request", "terminal"] {
+        let ids: std::collections::HashSet<&str> = nested
+            .iter()
+            .filter(|event| event["phase"] == phase)
+            .map(|event| event["exchange_id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), count, "{phase}: {events:#?}");
+    }
+    assert_eq!(nested.len(), 2 * count, "{events:#?}");
+    for event in nested {
+        assert_eq!(&event["parent_exchange_id"], parent, "{event}");
+        assert_ne!(&event["exchange_id"], parent);
+    }
+}
+
+fn digest_of(message: Value) -> Option<String> {
+    ExchangeOutputDigests::from_response_value(
+        &json!({"choices": [{"index": 0, "message": message}]}),
+    )
+    .response
+    .map(hex::encode)
+}
+
+fn http_body(reply: &str) -> &str {
+    reply.split_once("\r\n\r\n").expect("a response head").1
+}
+
+#[tokio::test]
+async fn every_nested_call_names_the_one_outer_exchange_on_success() {
+    for stream in [false, true] {
+        let harness = Harness::start("200 OK", true, 1, good_answer()).await;
+        let body = chat("worker-a", stream);
+        let reply = harness.post("/v1/chat/completions", "", &body).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+
+        let events = harness.settled(3).await;
+        let outer = only_outer(&events);
+        assert_nested(&events, &outer["exchange_id"], 2);
+        assert_eq!(outer["status"], 200);
+        assert!(outer.get("failure_class").is_none(), "{outer}");
+        assert!(outer.get("serving_provenance").is_none(), "{outer}");
+        assert_eq!(outer["usage"]["total_tokens"], 5, "{outer}");
+        assert_eq!(
+            outer["request_digest"].as_str(),
+            request_body_digest(&body, None).as_deref()
+        );
+        // Recomputed from the bytes the client read, not from the plugin's.
+        let expected = if stream {
+            let mut content = String::new();
+            for event in responses_sse_events(&reply) {
+                content.push_str(
+                    event["choices"][0]["delta"]["content"]
+                        .as_str()
+                        .unwrap_or(""),
+                );
+            }
+            assert_eq!(content, "agreed");
+            digest_of(json!({"role": "assistant", "content": content}))
+        } else {
+            ExchangeOutputDigests::from_response_body(http_body(&reply).as_bytes())
+                .response
+                .map(hex::encode)
+        };
+        assert!(expected.is_some());
+        assert_eq!(outer["response_digest"].as_str(), expected.as_deref());
+    }
+}
+
+#[tokio::test]
+async fn every_nested_call_names_the_one_outer_exchange_on_failure() {
+    for stream in [false, true] {
+        let harness = Harness::start("500 Internal Server Error", true, 1, good_answer()).await;
+        let reply = harness
+            .post("/v1/chat/completions", "", &chat("worker-a", stream))
+            .await;
+        assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
+
+        let events = harness.settled(3).await;
+        let outer = only_outer(&events);
+        assert_nested(&events, &outer["exchange_id"], 2);
+        assert_eq!(outer["status"], 502);
+        assert_eq!(outer["failure_class"], "upstream_error");
+        assert!(outer["request_digest"].is_string());
+    }
+}
+
+/// A plugin that answers 200 with an error envelope did not answer.
+#[tokio::test]
+async fn an_error_envelope_answered_with_200_is_classed_failed() {
+    for stream in [false, true] {
+        let error = json!({"error": {"message": "no quorum"}});
+        let harness = Harness::start("200 OK", true, 1, error).await;
+        harness
+            .post("/v1/chat/completions", "", &chat("worker-a", stream))
+            .await;
+        let events = harness.settled(3).await;
+        let outer = only_outer(&events);
+        assert_nested(&events, &outer["exchange_id"], 2);
+        assert_eq!(outer["failure_class"], "upstream_error", "{outer}");
+    }
+}
+
+/// The host's own refusal of a virtual-model request is still one exchange,
+/// and no model call hangs off it.
+#[tokio::test]
+async fn a_refused_request_has_both_events_and_no_nested_call() {
+    let harness = Harness::start("200 OK", true, 1, good_answer()).await;
+    let headers = format!("x-mesh-target: {}\r\n", "a".repeat(64));
+    let reply = harness
+        .post("/v1/chat/completions", &headers, &chat("worker-a", false))
+        .await;
+    assert!(reply.starts_with("HTTP/1.1 409"), "{reply}");
+    let events = harness.settled(1).await;
+    let outer = only_outer(&events);
+    assert_nested(&events, &outer["exchange_id"], 0);
+    assert_eq!(outer["status"], 409);
+    assert_eq!(outer["failure_class"], "refused");
+    assert!(outer.get("response_digest").is_none(), "{outer}");
+}
+
+/// The Responses API goes through the same intercept.
+#[tokio::test]
+async fn a_responses_request_is_one_outer_exchange() {
+    for stream in [false, true] {
+        let harness = Harness::start("200 OK", true, 1, good_answer()).await;
+        let body = json!({"model": VIRTUAL, "input": "worker-a", "stream": stream});
+        let reply = harness.post("/v1/responses", "", &body).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let events = harness.settled(3).await;
+        let outer = only_outer(&events);
+        assert_nested(&events, &outer["exchange_id"], 2);
+        assert!(outer["response_digest"].is_string(), "{outer}");
+    }
+}
+
+/// A Responses WebSocket client that leaves mid-turn has its turn aborted. The
+/// exchange still ends, once.
+#[tokio::test]
+async fn a_turn_aborted_by_a_disconnect_ends_as_dropped() {
+    use futures_util::SinkExt as _;
+    use tokio_tungstenite::tungstenite::Message;
+
+    // The turn waits for a second one that never comes.
+    let harness = Harness::start("200 OK", true, 2, good_answer()).await;
+    let url = format!("ws://{}/v1/responses", harness.address);
+    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+    let create = json!({"type": "response.create", "model": VIRTUAL, "store": false,
+                        "input": "worker-a"});
+    socket
+        .send(Message::Text(create.to_string().into()))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while harness.events.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the turn is announced");
+    drop(socket);
+
+    let outer = only_outer(&harness.settled(1).await);
+    assert_eq!(outer["failure_class"], "dropped", "{outer}");
+    assert!(outer["request_digest"].is_string());
+    assert!(outer.get("response_digest").is_none(), "{outer}");
+}
+
+/// Two turns of one plugin run at the same time, each asking its own worker.
+#[tokio::test]
+async fn concurrent_turns_keep_their_own_nested_calls() {
+    let harness = Harness::start("200 OK", true, 2, good_answer()).await;
+    let bodies = WORKERS.map(|worker| chat(worker, false));
+    let (first, second) = tokio::join!(
+        harness.post("/v1/chat/completions", "", &bodies[0]),
+        harness.post("/v1/chat/completions", "", &bodies[1]),
+    );
+    assert!(first.starts_with("HTTP/1.1 200"), "{first}");
+    assert!(second.starts_with("HTTP/1.1 200"), "{second}");
+
+    let events = harness.settled(6).await;
+    for (worker, body) in WORKERS.iter().zip(&bodies) {
+        let digest = request_body_digest(body, None).unwrap();
+        let outer = events
+            .iter()
+            .find(|event| event["request_digest"] == digest.as_str())
+            .expect("the turn's outer terminal");
+        let nested: Vec<Value> = events
+            .iter()
+            .filter(|event| event["model"] == *worker)
+            .cloned()
+            .collect();
+        assert_nested(&nested, &outer["exchange_id"], 2);
+    }
+}
+
+/// A client cannot put its own request under another exchange, whatever it
+/// sends, nor set the parent the host gives a virtual model's calls.
+#[tokio::test]
+async fn a_client_cannot_name_a_parent() {
+    let harness = Harness::start("200 OK", true, 1, good_answer()).await;
+    let forged = "11111111-2222-4333-8444-555555555555";
+    let headers = format!(
+        "x-parent-exchange-id: {forged}\r\nx-mesh-parent-exchange-id: {forged}\r\nparent_exchange_id: {forged}\r\nx-request-id: {forged}\r\n"
+    );
+    let with_field = |mut body: Value| {
+        body["parent_exchange_id"] = json!(forged);
+        body
+    };
+    let direct = json!({"model": "worker-a", "messages": [{"role": "user", "content": "hi"}]});
+    harness
+        .post("/v1/chat/completions", &headers, &with_field(direct))
+        .await;
+    let events = harness.settled(1).await;
+    assert_eq!(events.len(), 2, "{events:#?}");
+    for event in &events {
+        assert!(event.get("parent_exchange_id").is_none(), "{event}");
+    }
+
+    harness.events.lock().unwrap().clear();
+    harness
+        .post(
+            "/v1/chat/completions",
+            &headers,
+            &with_field(chat("worker-a", false)),
+        )
+        .await;
+    let events = harness.settled(3).await;
+    assert_nested(&events, &only_outer(&events)["exchange_id"], 2);
+}
+
+/// With no subscriber the turn is not even recorded; a record would outlive
+/// the reply, so an empty registry afterwards means none was made.
+#[tokio::test]
+async fn nothing_is_recorded_or_published_without_a_subscriber() {
+    for (subscribed, recorded) in [(true, 1), (false, 0)] {
+        let harness = Harness::start("200 OK", subscribed, 1, good_answer()).await;
+        let reply = harness
+            .post("/v1/chat/completions", "", &chat("worker-a", false))
+            .await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert_eq!(harness.manager.nested_exchanges().recorded(), recorded);
+        if !subscribed {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            assert!(harness.events.lock().unwrap().is_empty());
+        }
+    }
+}

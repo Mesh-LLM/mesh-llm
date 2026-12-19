@@ -102,7 +102,7 @@ pub(super) async fn send_chat_sse(
 /// Text and tool calls can coexist in a single assistant message, every tool
 /// call carries its stream position, and the terminal chunk preserves both
 /// the backend finish reason and usage accounting.
-fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
+pub(super) fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
     let message = response
         .pointer("/choices/0/message")
         .cloned()

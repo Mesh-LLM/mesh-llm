@@ -272,6 +272,9 @@ pub(in crate::network::openai) struct RawProxyTerminalFacts<'a> {
     /// only on the plugin-endpoint branch. It lands on the envelope's
     /// `served_by_plugin` only when the exchange completed.
     pub(in crate::network::openai) served_by_plugin: Option<&'a str>,
+    /// The virtual-model exchange whose turn made this call
+    /// ([`proxy::BufferedHttpRequest::parent_exchange_id`]).
+    pub(in crate::network::openai) parent_exchange_id: Option<&'a str>,
 }
 
 /// The facts of a plugin-endpoint exchange's terminal event: never this node's
@@ -281,12 +284,14 @@ pub(in crate::network::openai) fn plugin_endpoint_terminal_facts<'a>(
     endpoint: &'a crate::plugin::InferenceEndpointRoute,
     requested_by_node_id: Option<&'a str>,
     request_digest: Option<&'a str>,
+    parent_exchange_id: Option<&'a str>,
 ) -> RawProxyTerminalFacts<'a> {
     RawProxyTerminalFacts {
         served_locally: false,
         request_digest,
         requested_by_node_id,
         served_by_plugin: Some(&endpoint.plugin_name),
+        parent_exchange_id,
     }
 }
 
@@ -325,6 +330,7 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         request_digest,
         requested_by_node_id,
         served_by_plugin,
+        parent_exchange_id,
     } = facts;
     let mut envelope = OpenAiExchangeEnvelope::terminal(
         exchange_id.to_string(),
@@ -332,6 +338,7 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         model_name,
         plugin_route_status(final_outcome),
     )
+    .with_parent_exchange_id(parent_exchange_id)
     .with_failure_class(exchange_failure_class(final_outcome));
     // A failed exchange and a plugin-served one have no serving provenance to
     // name the asker in, so it is stated here for those only: the same value a
@@ -425,11 +432,14 @@ pub(super) async fn derive_and_publish_effective_raw_proxy(
     }
     let exchange_id = request.exchange_id();
     plugin_manager
-        .publish(&OpenAiExchangeEnvelope::effective(
-            exchange_id.clone(),
-            OpenAiExchangeDispatchPath::RawProxy,
-            model_name,
-        ))
+        .publish(
+            &OpenAiExchangeEnvelope::effective(
+                exchange_id.clone(),
+                OpenAiExchangeDispatchPath::RawProxy,
+                model_name,
+            )
+            .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+        )
         .await;
     Some(exchange_id)
 }
@@ -446,6 +456,8 @@ pub(super) struct RemoteDeliveredFacts<'a> {
     /// The served-model headers that peer returned with its response.
     pub(super) peer_served_model: ServedModelHeaders,
     pub(super) request_digest: Option<String>,
+    /// The virtual-model exchange whose turn made this call.
+    pub(super) parent_exchange_id: Option<String>,
 }
 
 /// The terminal envelope for an exchange a peer delivered: `RemoteMesh`,
@@ -463,6 +475,7 @@ pub(super) fn remote_delivered_terminal(
         facts.model_name,
         plugin_route_status(outcome),
     )
+    .with_parent_exchange_id(facts.parent_exchange_id.as_deref())
     .with_failure_class(exchange_failure_class(outcome));
     if let Some(provenance) = serving_provenance_for_remote_mesh(
         facts.target,
@@ -493,6 +506,7 @@ pub(super) fn local_route_delivered_by_peer<'a>(
     peer_hex: String,
     peer_served_model: ServedModelHeaders,
     request_digest: Option<String>,
+    parent_exchange_id: Option<String>,
 ) -> RemoteDeliveredFacts<'a> {
     RemoteDeliveredFacts {
         exchange_id,
@@ -501,6 +515,7 @@ pub(super) fn local_route_delivered_by_peer<'a>(
         observed_served_by_hex: Some(peer_hex),
         peer_served_model,
         request_digest,
+        parent_exchange_id,
     }
 }
 

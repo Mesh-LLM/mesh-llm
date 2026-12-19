@@ -21,6 +21,8 @@ pub(super) async fn handle_buffered_api_request(
     ingress_type: crate::runtime::IngressType,
     trust_decided: Result<(), crate::network::request_trust::Unsatisfied>,
 ) {
+    request.parent_exchange_id =
+        super::super::nested_inference::consume_parent_exchange(request.request_id);
     let mut lifecycle = attach_ingress_lifecycle(&mut request, source_addr, ingress_type);
     if let Err(rejection) = trust_decided {
         let mut exchange = None;
