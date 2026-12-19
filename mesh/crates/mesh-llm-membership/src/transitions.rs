@@ -126,7 +126,7 @@ impl MembershipState {
         (peer, self.admitted_peer_count())
     }
 
-    /// Apply a transitive announcement after version, demand and ownership checks.
+    /// Apply a transitive announcement after version, idle-client and ownership checks.
     /// A bridge refreshes mention age, never direct proof-of-life or admission,
     /// and never rewrites a record that fresh direct proof-of-life still backs.
     pub fn apply_accepted_transitive_peer(
@@ -185,6 +185,10 @@ impl MembershipState {
             peer.persistent_lane_marker_supported = false;
             forget_relayed_receipts(&mut peer);
             peer.stage_protocol_generation_supported = false;
+            // A peer's requested models and model interests are for its
+            // direct peers to see.
+            peer.requested_models.clear();
+            peer.explicit_model_interests.clear();
             peer.admitted = false;
             peer.last_seen = Instant::now() - Duration::from_secs(PEER_STALE_SECS * 2);
             self.peers.insert(id, peer.clone());

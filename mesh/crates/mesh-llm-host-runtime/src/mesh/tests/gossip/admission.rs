@@ -131,10 +131,10 @@ pub(crate) async fn transitive_ingest_rejects_below_version_floor() {
     new_ann.addr = new_addr.clone();
     new_ann.role = NodeRole::Client;
     new_ann.version = Some("0.65.0".to_string());
-    // Give the v0.65.0 client a demand signal so the idle-transitive-
-    // client filter (a separate gate) doesn't drop it — this test
-    // exercises the version floor specifically.
-    new_ann.requested_models = vec!["Qwen3-8B-Q4_K_M".to_string()];
+    // Give the v0.65.0 client a hostname so the idle-transitive-client
+    // filter (a separate gate) doesn't drop it; this test exercises the
+    // version floor specifically.
+    new_ann.hostname = Some("client.local".to_string());
 
     let bridge = test_endpoint_id(0xBB);
     node.update_transitive_peer(old_id, &old_addr, &old_ann, bridge)
@@ -195,11 +195,12 @@ pub(crate) fn peer_is_idle_transitive_client_basic_shapes() {
     ann.latency_source = Some(crate::proto::node::LatencySource::Estimated);
     assert!(peer_is_idle_transitive_client(&ann));
 
-    // Client asking for a model → kept (demand signal).
+    // Client asking for a model → still caught: a relay's copy of its
+    // requested models is ignored, so they cannot vouch for it.
     let mut ann = test_announcement(None);
     ann.role = NodeRole::Client;
     ann.requested_models = vec!["Qwen3-8B-Q4_K_M".to_string()];
-    assert!(!peer_is_idle_transitive_client(&ann));
+    assert!(peer_is_idle_transitive_client(&ann));
 
     // Client somehow advertising serving → kept.
     let mut ann = test_announcement(None);
@@ -225,7 +226,7 @@ pub(crate) fn peer_is_idle_transitive_client_basic_shapes() {
 }
 
 #[tokio::test]
-pub(crate) async fn transitive_ingest_drops_idle_clients_but_keeps_clients_with_demand() {
+pub(crate) async fn transitive_ingest_drops_idle_clients_even_with_requested_models() {
     let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
 
     let idle_addr = test_addr(0xC1);
@@ -241,7 +242,8 @@ pub(crate) async fn transitive_ingest_drops_idle_clients_but_keeps_clients_with_
     idle.role = NodeRole::Client;
     idle.version = Some("0.65.1".to_string());
 
-    // Client asking for a model — must be kept (demand signal).
+    // Client asking for a model: dropped too, since a relay's copy of its
+    // requested models is ignored.
     let mut with_demand = test_announcement(None);
     with_demand.addr = demand_addr.clone();
     with_demand.role = NodeRole::Client;
@@ -269,8 +271,8 @@ pub(crate) async fn transitive_ingest_drops_idle_clients_but_keeps_clients_with_
         "idle transitive client must be rejected"
     );
     assert!(
-        state.peers.contains_key(&demand_id),
-        "client with requested_models must be kept (demand signal)"
+        !state.peers.contains_key(&demand_id),
+        "a relayed client's requested models must not admit it"
     );
     assert!(
         state.peers.contains_key(&host_id),

@@ -118,6 +118,63 @@ fn bridge_cannot_admit_peer_or_refresh_direct_liveness() {
 }
 
 #[test]
+fn requested_models_and_interests_reach_only_direct_peers() {
+    let mut state = MembershipState::default();
+    let mut ann = test_announcement(None);
+    ann.requested_models = vec!["wanted-model".to_string()];
+    ann.explicit_model_interests = vec!["org/interesting@main:Q4".to_string()];
+    let wants = |peer: &PeerInfo| {
+        (
+            peer.requested_models.clone(),
+            peer.explicit_model_interests.clone(),
+        )
+    };
+    let announced = (
+        ann.requested_models.clone(),
+        ann.explicit_model_interests.clone(),
+    );
+    let nothing = (Vec::new(), Vec::new());
+
+    // A relay's copy sets nothing, whether it adds the peer or rewrites it.
+    let TransitivePeerUpdate::Added(peer) = apply(&mut state, &ann) else {
+        panic!("expected new peer")
+    };
+    assert_eq!(wants(&peer), nothing);
+    let stale = state.peers.get_mut(&ann.addr.id).unwrap();
+    stale.requested_models = vec!["stale-model".to_string()];
+    stale.explicit_model_interests = vec!["org/stale@main:Q4".to_string()];
+    let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &ann) else {
+        panic!("expected existing peer")
+    };
+    assert_eq!(wants(&peer), nothing);
+
+    // A direct peer's own lists are kept, on first contact and on update.
+    let mut direct_state = MembershipState::default();
+    let (mut direct, _) = direct_state.insert_new_direct_peer(
+        ann.addr.id,
+        ann.addr.clone(),
+        &ann,
+        OwnershipSummary::default(),
+    );
+    assert_eq!(wants(&direct), announced);
+    direct.requested_models.clear();
+    direct.explicit_model_interests.clear();
+    let (direct, ..) = crate::announcements::update_existing_direct_peer(
+        &mut direct,
+        ann.addr.clone(),
+        &ann,
+        OwnershipSummary::default(),
+        Instant::now(),
+    );
+    assert_eq!(wants(&direct), announced);
+
+    // ...but they are not passed on.
+    let relayed = crate::announcements::announcement_from_peer(&direct);
+    assert!(relayed.requested_models.is_empty());
+    assert!(relayed.explicit_model_interests.is_empty());
+}
+
+#[test]
 fn dead_peer_quarantine_expires_but_local_peer_is_always_ignored() {
     let mut state = MembershipState::default();
     let mut ann = test_announcement(None);

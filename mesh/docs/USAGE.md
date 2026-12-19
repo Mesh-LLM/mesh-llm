@@ -345,7 +345,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 - **`on_demand`**: the daemon starts worker-capable but idle. Configured models
   are preference/candidate metadata, not eager intents. Models load only when
   explicitly requested through local commands, owner-control lifecycle
-  commands, advisory mesh demand, or explicit CLI `--model`/`--gguf`
+  commands, advisory local demand, or explicit CLI `--model`/`--gguf`
   arguments. Explicit CLI models remain eager startup intents.
 
 ### Startup failure policy

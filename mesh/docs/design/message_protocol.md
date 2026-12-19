@@ -388,8 +388,9 @@ refusal, and the owner, genesis-policy and release attestations. It leaves out:
   and deprecated duplicates (the flat GPU fields, `available_*`);
 - cache affinity, which changes every gossip round and travels as its own
   record kind so the node record is not re-signed for it;
-- data that only goes to direct peers (`demand`, `claimed_log_head`,
-  `direct_admission_proof`), which stays on the sender's own unsigned entry.
+- data that only goes to direct peers (`demand`, which current nodes send
+  empty, `claimed_log_head`, `direct_admission_proof`), which stays on the
+  sender's own unsigned entry.
 
 `NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes and a value of at most 1,024 bytes. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
 
@@ -430,12 +431,11 @@ third-party entry, even if its signed twin is missing, invalid, expired, or
 could not be verified within the work budget. Accepted relayed descriptions
 and cache affinity come exclusively from origin-signed bytes. Senders omit the
 redundant third-party `peers` copies. They retain exactly their own unsigned
-entry for connection-authenticated state, merged demand, admission proof,
-claimed log head, and plugin keys. Merged demand continues to propagate
-through that entry; it is not origin-signed per-node demand. Hop measurements
-remain the relay's observations, not assertions authenticated by the origin.
+entry for connection-authenticated state, admission proof, claimed log head,
+and plugin keys. Hop measurements remain the relay's observations, not
+assertions authenticated by the origin.
 
-A host with a [peer evidence verifier](../../crates/mesh-llm-host-runtime/README.md#provider-evidence) receives gossip this way in either mode, but still sends third-party copies when the mesh does not require signed gossip. It relays neither copies nor signed records of a provider whose evidence it has not accepted.
+A host with a [peer evidence verifier](../../crates/mesh-llm-host-runtime/README.md#provider-evidence) receives gossip this way in either mode, but still sends third-party copies when the mesh does not require signed gossip. It relays neither copies nor signed records of a client, or of a provider whose evidence it has not accepted. It takes signed records about third parties only from a provider whose evidence it accepts, and drops the rest before verifying them.
 
 The cutover is explicit mesh creation, after all intended participants support
 this requirement. Set `[mesh_requirements] require_signed_gossip = true`,
@@ -462,8 +462,11 @@ current held record, so a concurrent newer relay cannot be overwritten.
 Each authenticated sender has a ten-second budget of 4,096 records and
 16 MiB of signed bytes; at most two verification jobs run per node. The sender
 accounting table is bounded at 2,048 active entries and does not evict active
-quotas on churn. Exhaustion defers signed records without clearing previously
-verified records or enabling unsigned third-party fallback in strict mode.
+quotas on churn. A provider a peer evidence verifier has already accepted is
+admitted even to a full table, so free identities cannot stop its records from
+being refreshed; a provider not yet accepted waits for a free entry.
+Exhaustion defers signed records without clearing previously verified records
+or enabling unsigned third-party fallback in strict mode.
 An exchange waits up to 250 ms for a verification slot. Sender quota is charged
 only after acquiring that slot; a timeout or cancellation while queued consumes
 no quota. The blocking worker retains its concurrency permit even if its caller
@@ -507,10 +510,10 @@ Each `PeerAnnouncement` describes one node's state. Fields:
 | `available_models` | Models on disk, available to serve |
 | `catalog_models` | This node's contribution to the mesh model catalog |
 | `mesh_id` | Stable mesh identity (self entry only) |
-| `requested_models` | Models this node has requested to load |
+| `requested_models` | Models this node has requested to load. Only its direct peers use them: a receiver ignores them on a third-party entry or a relayed `NodeRecord`. Relays leave them out of unsigned copies, but a relayed `NodeRecord` still carries the origin's list, which older receivers apply |
 | `experts_summary` | legacy expert usage summary (`ExpertsSummary`; self entry only) |
 | `rtt_ms` | Round-trip time to the reporting node in milliseconds |
-| `demand` | Per-model demand entries (self entry only) |
+| `demand` | Sent empty and ignored on receipt: a node's demand holds only requests it saw itself. Older nodes may still fill it on their self entry |
 | `available_model_metadata` | GGUF-derived metadata for each available model |
 | `available_model_sizes` | File sizes in bytes per model name |
 | `serialized_addr` | JSON-serialized `EndpointAddr` for peer discovery |

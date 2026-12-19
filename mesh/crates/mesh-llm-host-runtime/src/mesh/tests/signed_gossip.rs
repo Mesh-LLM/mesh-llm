@@ -4,7 +4,7 @@ use super::*;
 use crate::mesh::NodeRole as LocalRole;
 
 #[tokio::test]
-async fn strict_policy_is_adopted_and_two_servers_relay_models_and_demand() -> Result<()> {
+async fn strict_policy_is_adopted_and_two_servers_relay_models_but_not_demand() -> Result<()> {
     let origin = make_test_node(LocalRole::Host { http_port: 9337 }).await?;
     let relay = make_test_node(LocalRole::Host { http_port: 9338 }).await?;
     let observer = make_test_node(LocalRole::Client).await?;
@@ -13,13 +13,9 @@ async fn strict_policy_is_adopted_and_two_servers_relay_models_and_demand() -> R
     install_requirement_policy(&origin, &policy).await?;
     origin.set_serving_models(vec!["origin-model".into()]).await;
     relay.set_serving_models(vec!["relay-model".into()]).await;
-    origin.merge_remote_demand(&HashMap::from([(
-        "requested-model".into(),
-        ModelDemand {
-            last_active: now_secs(),
-            request_count: 4,
-        },
-    )]));
+    for _ in 0..4 {
+        origin.record_request("requested-model");
+    }
     for node in [&origin, &relay, &observer] {
         node.start_accepting();
     }
@@ -37,7 +33,7 @@ async fn strict_policy_is_adopted_and_two_servers_relay_models_and_demand() -> R
                 .iter()
                 .any(|p| p.id == origin.id() && p.serving_models.contains(&"origin-model".into()))
         );
-        assert_eq!(node.get_demand()["requested-model"].request_count, 4);
+        assert!(!node.get_demand().contains_key("requested-model"));
     }
     // The relay can hand out the origin's signed bootstrap token. Admission
     // to the origin then completes before the observer connects to the relay.

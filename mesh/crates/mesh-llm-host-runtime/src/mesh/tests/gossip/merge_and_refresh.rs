@@ -299,8 +299,11 @@ pub(crate) async fn transitive_announcement_cannot_replace_direct_routing_metada
 }
 
 #[test]
-pub(crate) fn test_apply_transitive_ann_refreshes_explicit_model_interests() {
+pub(crate) fn test_apply_transitive_ann_ignores_explicit_model_interests() {
+    // A peer's model interests reach only its direct peers: a relay's copy
+    // neither sets nor keeps them.
     let mut existing = test_peer(Some(100));
+    existing.explicit_model_interests = vec!["Org/Stale-GGUF@main:Q4_K_M".into()];
     let mut ann = test_announcement(Some(100));
     ann.explicit_model_interests = vec!["Qwen/Qwen3-Coder-Next-GGUF@main:Q4_K_M".into()];
 
@@ -312,10 +315,7 @@ pub(crate) fn test_apply_transitive_ann_refreshes_explicit_model_interests() {
         NOW,
     );
 
-    assert_eq!(
-        existing.explicit_model_interests,
-        vec!["Qwen/Qwen3-Coder-Next-GGUF@main:Q4_K_M".to_string()]
-    );
+    assert!(existing.explicit_model_interests.is_empty());
 }
 
 #[test]
