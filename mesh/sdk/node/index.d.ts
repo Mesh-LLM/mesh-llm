@@ -231,6 +231,21 @@ export type LaneCapacity = {
   capturedAtUnixMs: bigint
 }
 
+export type SharedKvPool = {
+  usedCells: bigint
+  totalCells: bigint
+  capturedAtUnixMs: bigint
+}
+
+export type RuntimeMetrics = {
+  instanceId: string
+  capturedAtUnixMs: bigint
+  sharedKvPool?: SharedKvPool
+  activeRequests?: bigint
+  waitingRequests?: bigint
+  decodeTokensPerSecond?: number
+}
+
 /** Known values are listed for completion; newer peers may advertise other workloads. */
 export type ModelWorkloadClass =
   | 'causal_generation' | 'embedding' | 'rerank' | 'encoder_decoder'
@@ -392,6 +407,8 @@ export type EmbeddedMeshNodeConfig = {
 export declare class Node {
   /** Reads the latest observation; null for unknown, unsupported or incomplete capacity. */
   runtimeCapacity(model: string): Promise<LaneCapacity | null>
+  /** Latest local observations for every instance of an exact serving ID. */
+  runtimeMetrics(model: string): Promise<RuntimeMetrics[]>
   static create(options?: NodeOptions): Node
   static fromConfig(config?: EmbeddedMeshNodeConfig): Node
   readonly inference: Inference

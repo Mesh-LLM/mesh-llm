@@ -85,6 +85,26 @@ before their model has complete capacity.
 | Swift | `try await node.runtimeCapacity(model)` | `UInt64` |
 | Kotlin | `node.runtimeCapacity(model)` | `ULong` |
 
+### Local runtime metrics
+
+Query a running embedded node with the exact serving ID. The result holds one
+observation per local instance with available data. Poll the SDK for updates,
+including while a model is idle. Use the timestamp carried by the KV pool to
+check the freshness of its native used and total cell count.
+
+| SDK | Read |
+| --- | --- |
+| Rust | `node.runtime_metrics(model)?` |
+| Node.js | `await node.runtimeMetrics(model)` |
+| Python | `await node.runtime_metrics(model)` |
+| Swift | `try await node.runtimeMetrics(model)` |
+| Kotlin | `node.runtimeMetrics(model)` |
+
+The observations expose admitted and waiting requests and aggregate generated
+text tokens per second. An unavailable gauge is absent. A measured idle rate
+is zero. KV occupancy includes retained resident cells and is independent of
+prompt reuse. This API reads local state in process.
+
 ### Shared operations
 
 | Capability | Contract across Rust, Node.js, Python, Swift and Kotlin |

@@ -117,6 +117,21 @@ Unknown/unsupported models or incomplete observations return `None`. Stopping
 or stopped nodes return an error. Long inference can delay publication, so use
 the timestamp to apply an application-specific freshness policy.
 
+## Read live runtime metrics
+
+```rust,no_run
+use mesh_llm_sdk::{MeshNode, runtime_metrics::RuntimeMetrics};
+
+fn runtime_metrics(node: &MeshNode, model: &str) -> anyhow::Result<Vec<RuntimeMetrics>> {
+    node.runtime_metrics(model)
+}
+```
+
+Poll by exact serving ID for one observation per running local instance. The
+optional shared KV pool carries its own timestamp and live used and total cells.
+Active requests, waiting requests, and measured decode tokens/s are also optional.
+An idle measurement can be zero.
+
 ## Discover all mesh-advertised models
 
 `node.models()` queries the primary mesh inventory directly in process. It

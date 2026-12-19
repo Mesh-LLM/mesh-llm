@@ -3,6 +3,16 @@ import XCTest
 @testable import MeshLLM
 
 final class RuntimeCapacityTests: XCTestCase {
+    func testRuntimeMetricsPreserveAbsentAndIdleValues() async throws {
+        let node = Node(handle: CapacityHandle())
+        let samples = try await node.runtimeMetrics("exact-serving-id")
+        let sample = try XCTUnwrap(samples.first)
+        XCTAssertNil(sample.sharedKvPool)
+        XCTAssertNil(sample.activeRequests)
+        XCTAssertEqual(sample.waitingRequests, 0)
+        XCTAssertEqual(sample.decodeTokensPerSecond, 0.0)
+    }
+
     func testCapacityPreservesUnsignedValuesChangesUnavailabilityAndErrors() async throws {
         let node = Node(handle: CapacityHandle())
         let firstValue = try await node.runtimeCapacity("org/model@revision#profile")
@@ -32,6 +42,13 @@ private final class CapacityHandle: MeshNodeHandle, @unchecked Sendable {
 
     init() { super.init(noHandle: MeshNodeHandle.NoHandle()) }
     required init(unsafeFromHandle handle: UInt64) { super.init(unsafeFromHandle: handle) }
+
+    override func runtimeMetrics(model: String) throws -> [RuntimeMetricsNative] {
+        XCTAssertEqual(model, "exact-serving-id")
+        return [RuntimeMetricsNative(instanceId: "instance", capturedAtUnixMs: 123,
+            sharedKvPool: nil, activeRequests: nil, waitingRequests: 0,
+            decodeTokensPerSecond: 0.0)]
+    }
 
     override func runtimeCapacity(model: String) throws -> RuntimeCapacityNative? {
         lock.lock()

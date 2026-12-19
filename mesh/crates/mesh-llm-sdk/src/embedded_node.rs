@@ -138,6 +138,19 @@ impl MeshNode {
         self.handle.runtime_capacity(model)
     }
 
+    /// Latest live, local observations for each instance of an exact serving ID.
+    /// An unobserved or unsupported instance has no entry. Gauges can be absent
+    /// independently. Use their capture timestamps to determine freshness.
+    ///
+    /// # Errors
+    /// Returns an error if the embedded node is no longer running.
+    pub fn runtime_metrics(
+        &self,
+        model: &str,
+    ) -> anyhow::Result<Vec<crate::runtime_metrics::RuntimeMetrics>> {
+        self.handle.runtime_metrics(model)
+    }
+
     /// Discover local and peer models, including their advertised effort levels.
     /// Each entry retains its exact provider and serving ID. This query uses
     /// in-process mesh state and makes no HTTP request.

@@ -44,6 +44,17 @@ incomplete capacity returns `null`; stopped nodes reject. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```js
+const samples = await node.runtimeMetrics('exact-serving-id')
+for (const { sharedKvPool, activeRequests, waitingRequests, decodeTokensPerSecond } of samples) {
+  console.log(sharedKvPool, activeRequests, waitingRequests, decodeTokensPerSecond)
+}
+```
+
+Each entry is a local instance. A missing gauge is omitted.
+
 ## Document OCR
 
 Discover an OCR provider, then submit the PDF or image bytes through Mesh:

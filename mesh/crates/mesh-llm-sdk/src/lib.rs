@@ -5,6 +5,8 @@ pub mod embedded_node;
 
 #[cfg(feature = "serving")]
 pub use mesh_llm_embedded_runtime::capacity;
+#[cfg(feature = "serving")]
+pub use mesh_llm_embedded_runtime::runtime_metrics;
 
 #[cfg(feature = "serving")]
 pub mod documents;

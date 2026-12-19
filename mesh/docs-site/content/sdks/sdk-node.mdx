@@ -58,6 +58,18 @@ capacity returns `null`; stopped nodes reject. The timestamp is the oldest
 observation in Unix milliseconds; callers choose a freshness policy for long
 inference. The total pool is not a per-request context limit.
 
+## Read live runtime metrics
+
+```js
+for (const sample of await node.runtimeMetrics('exact-serving-id')) {
+  console.log(sample.sharedKvPool, sample.activeRequests,
+    sample.waitingRequests, sample.decodeTokensPerSecond)
+}
+```
+
+Poll for one observation per running local instance. Optional cell and request
+counts and capture timestamps use native `bigint` precision.
+
 ## Discover advertised models
 
 `node.models` queries the embedded node's mesh inventory directly, including

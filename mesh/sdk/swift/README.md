@@ -44,6 +44,17 @@ unavailable or incomplete capacity returns `nil`; stopped nodes throw. The
 timestamp is the oldest observation in Unix milliseconds; callers choose the
 freshness policy. The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```swift
+for sample in try await node.runtimeMetrics("exact-serving-id") {
+    print(sample.sharedKvPool as Any, sample.activeRequests as Any,
+          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any)
+}
+```
+
+Each entry is a local instance. A missing gauge is `nil`.
+
 ## Document OCR
 
 ```swift

@@ -607,6 +607,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity() != 26263:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_metrics() != 7942:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_start() != 16152:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_start_live_transcription_json() != 38423:
@@ -722,6 +724,9 @@ _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_remove_membership.r
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity.argtypes = (
 )
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity.restype = ctypes.c_uint16
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_metrics.argtypes = (
+)
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_metrics.restype = ctypes.c_uint16
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_start.argtypes = (
 )
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_start.restype = ctypes.c_uint16
@@ -889,6 +894,12 @@ _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_capacity.argtypes
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_capacity.restype = _UniffiRustBuffer
+_UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_metrics.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_metrics.restype = _UniffiRustBuffer
 _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_start.argtypes = (
     ctypes.c_uint64,
     ctypes.POINTER(_UniffiRustCallStatus),
@@ -1683,6 +1694,167 @@ class _UniffiFfiConverterTypeRuntimeCapacityNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterUInt64.write(value.context_tokens_per_lane, buf)
         _UniffiFfiConverterUInt64.write(value.context_pool_tokens, buf)
         _UniffiFfiConverterUInt64.write(value.captured_at_unix_ms, buf)
+
+@dataclass
+class SharedKvPoolNative:
+    def __init__(self, *, used_cells:int, total_cells:int, captured_at_unix_ms:int):
+        self.used_cells = used_cells
+        self.total_cells = total_cells
+        self.captured_at_unix_ms = captured_at_unix_ms
+
+
+
+
+    def __str__(self):
+        return "SharedKvPoolNative(used_cells={}, total_cells={}, captured_at_unix_ms={})".format(self.used_cells, self.total_cells, self.captured_at_unix_ms)
+    def __eq__(self, other):
+        if self.used_cells != other.used_cells:
+            return False
+        if self.total_cells != other.total_cells:
+            return False
+        if self.captured_at_unix_ms != other.captured_at_unix_ms:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeSharedKvPoolNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return SharedKvPoolNative(
+            used_cells=_UniffiFfiConverterUInt64.read(buf),
+            total_cells=_UniffiFfiConverterUInt64.read(buf),
+            captured_at_unix_ms=_UniffiFfiConverterUInt64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterUInt64.check_lower(value.used_cells)
+        _UniffiFfiConverterUInt64.check_lower(value.total_cells)
+        _UniffiFfiConverterUInt64.check_lower(value.captured_at_unix_ms)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterUInt64.write(value.used_cells, buf)
+        _UniffiFfiConverterUInt64.write(value.total_cells, buf)
+        _UniffiFfiConverterUInt64.write(value.captured_at_unix_ms, buf)
+
+class _UniffiFfiConverterOptionalTypeSharedKvPoolNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterTypeSharedKvPoolNative.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterTypeSharedKvPoolNative.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterTypeSharedKvPoolNative.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+class _UniffiFfiConverterFloat64(_UniffiConverterPrimitiveFloat):
+    @staticmethod
+    def read(buf):
+        return buf.read_double()
+
+    @staticmethod
+    def write(value, buf):
+        buf.write_double(value)
+
+class _UniffiFfiConverterOptionalFloat64(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterFloat64.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterFloat64.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterFloat64.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+@dataclass
+class RuntimeMetricsNative:
+    def __init__(self, *, instance_id:str, captured_at_unix_ms:int, shared_kv_pool:typing.Optional[SharedKvPoolNative], active_requests:typing.Optional[int], waiting_requests:typing.Optional[int], decode_tokens_per_second:typing.Optional[float]):
+        self.instance_id = instance_id
+        self.captured_at_unix_ms = captured_at_unix_ms
+        self.shared_kv_pool = shared_kv_pool
+        self.active_requests = active_requests
+        self.waiting_requests = waiting_requests
+        self.decode_tokens_per_second = decode_tokens_per_second
+
+
+
+
+    def __str__(self):
+        return "RuntimeMetricsNative(instance_id={}, captured_at_unix_ms={}, shared_kv_pool={}, active_requests={}, waiting_requests={}, decode_tokens_per_second={})".format(self.instance_id, self.captured_at_unix_ms, self.shared_kv_pool, self.active_requests, self.waiting_requests, self.decode_tokens_per_second)
+    def __eq__(self, other):
+        if self.instance_id != other.instance_id:
+            return False
+        if self.captured_at_unix_ms != other.captured_at_unix_ms:
+            return False
+        if self.shared_kv_pool != other.shared_kv_pool:
+            return False
+        if self.active_requests != other.active_requests:
+            return False
+        if self.waiting_requests != other.waiting_requests:
+            return False
+        if self.decode_tokens_per_second != other.decode_tokens_per_second:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RuntimeMetricsNative(
+            instance_id=_UniffiFfiConverterString.read(buf),
+            captured_at_unix_ms=_UniffiFfiConverterUInt64.read(buf),
+            shared_kv_pool=_UniffiFfiConverterOptionalTypeSharedKvPoolNative.read(buf),
+            active_requests=_UniffiFfiConverterOptionalUInt64.read(buf),
+            waiting_requests=_UniffiFfiConverterOptionalUInt64.read(buf),
+            decode_tokens_per_second=_UniffiFfiConverterOptionalFloat64.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterString.check_lower(value.instance_id)
+        _UniffiFfiConverterUInt64.check_lower(value.captured_at_unix_ms)
+        _UniffiFfiConverterOptionalTypeSharedKvPoolNative.check_lower(value.shared_kv_pool)
+        _UniffiFfiConverterOptionalUInt64.check_lower(value.active_requests)
+        _UniffiFfiConverterOptionalUInt64.check_lower(value.waiting_requests)
+        _UniffiFfiConverterOptionalFloat64.check_lower(value.decode_tokens_per_second)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterString.write(value.instance_id, buf)
+        _UniffiFfiConverterUInt64.write(value.captured_at_unix_ms, buf)
+        _UniffiFfiConverterOptionalTypeSharedKvPoolNative.write(value.shared_kv_pool, buf)
+        _UniffiFfiConverterOptionalUInt64.write(value.active_requests, buf)
+        _UniffiFfiConverterOptionalUInt64.write(value.waiting_requests, buf)
+        _UniffiFfiConverterOptionalFloat64.write(value.decode_tokens_per_second, buf)
 
 
 
@@ -2582,6 +2754,29 @@ class _UniffiFfiConverterOptionalTypeRuntimeCapacityNative(_UniffiConverterRustB
         else:
             raise InternalError("Unexpected flag byte for optional type")
 
+class _UniffiFfiConverterSequenceTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeRuntimeMetricsNative.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeRuntimeMetricsNative.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeRuntimeMetricsNative.read(buf) for i in range(count)
+        ]
+
 
 class MeshNodeHandleProtocol(typing.Protocol):
 
@@ -2620,6 +2815,8 @@ class MeshNodeHandleProtocol(typing.Protocol):
         """
         Current local capacity for an exact serving ID; unavailable is not zero.
 """
+        raise NotImplementedError
+    def runtime_metrics(self, model: str) -> typing.List[RuntimeMetricsNative]:
         raise NotImplementedError
     def start(self, ) -> None:
         raise NotImplementedError
@@ -2852,6 +3049,21 @@ class MeshNodeHandle(MeshNodeHandleProtocol):
         _uniffi_ffi_result = _uniffi_rust_call_with_error(
             _uniffi_error_converter,
             _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_capacity,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+    def runtime_metrics(self, model: str) -> typing.List[RuntimeMetricsNative]:
+
+        _UniffiFfiConverterString.check_lower(model)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(model),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterSequenceTypeRuntimeMetricsNative.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeFfiError
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_metrics,
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
@@ -3196,6 +3408,8 @@ __all__ = [
     "NodeStatusNative",
     "OpenAiResponseNative",
     "RuntimeCapacityNative",
+    "SharedKvPoolNative",
+    "RuntimeMetricsNative",
     "create_node",
     "create_node_config_json",
     "current_mesh_version",

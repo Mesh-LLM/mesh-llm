@@ -8,8 +8,12 @@ use super::snapshots::RuntimeStatusSnapshot;
 use super::{RuntimeDataCollector, RuntimeDataDirty, RuntimeLlamaSlotsSnapshot};
 
 fn remove_instance_observation(status: &mut RuntimeStatusSnapshot, instance: &str) -> bool {
+    let removed_metrics = status
+        .runtime_metrics_by_instance
+        .remove(instance)
+        .is_some();
     let Some(removed) = status.llama_runtime_by_instance.remove(instance) else {
-        return false;
+        return removed_metrics;
     };
     if let Some(model) = removed.slots.model.as_ref()
         && status
@@ -41,6 +45,14 @@ impl RuntimeDataCollector {
         &self,
         snapshot: RuntimeLlamaSlotsSnapshot,
     ) -> bool {
+        self.replace_active_runtime_observation(snapshot, None)
+    }
+
+    pub(crate) fn replace_active_runtime_observation(
+        &self,
+        snapshot: RuntimeLlamaSlotsSnapshot,
+        metrics: Option<crate::sdk::runtime_metrics::RuntimeMetrics>,
+    ) -> bool {
         self.update_runtime_status(RuntimeDataDirty::RUNTIME, |runtime_status| {
             if let Some(instance) = &snapshot.instance_id
                 && runtime_status
@@ -53,6 +65,22 @@ impl RuntimeDataCollector {
             let next_runtime =
                 build_llama_runtime_snapshot(&runtime_status.llama_runtime.metrics, snapshot);
             let mut changed = false;
+
+            if let Some(instance) = &next_runtime.slots.instance_id {
+                if let Some(metrics) = metrics {
+                    if runtime_status.runtime_metrics_by_instance.get(instance) != Some(&metrics) {
+                        runtime_status
+                            .runtime_metrics_by_instance
+                            .insert(instance.clone(), metrics);
+                        changed = true;
+                    }
+                } else if next_runtime.slots.status != super::RuntimeLlamaEndpointStatus::Ready {
+                    changed = runtime_status
+                        .runtime_metrics_by_instance
+                        .remove(instance)
+                        .is_some();
+                }
+            }
 
             if let Some(instance_id) = next_runtime.slots.instance_id.clone()
                 && runtime_status.llama_runtime_by_instance.get(&instance_id) != Some(&next_runtime)
@@ -112,6 +140,42 @@ impl RuntimeDataCollector {
 mod tests {
     use super::*;
     use crate::runtime_data::{RuntimeLlamaEndpointStatus, RuntimeLlamaSlotSnapshot};
+
+    #[test]
+    fn runtime_metrics_follow_the_instance_lifetime_without_inventing_gauges() {
+        let collector = RuntimeDataCollector::new();
+        collector.register_runtime_instance("model", "instance");
+        collector.register_runtime_instance("model", "second");
+        let observation = RuntimeLlamaSlotsSnapshot {
+            model: Some("model".into()),
+            instance_id: Some("instance".into()),
+            status: RuntimeLlamaEndpointStatus::Ready,
+            ..Default::default()
+        };
+        let metrics = crate::sdk::runtime_metrics::RuntimeMetrics {
+            instance_id: "instance".into(),
+            captured_at_unix_ms: 15,
+            shared_kv_pool: None,
+            active_requests: Some(0),
+            waiting_requests: Some(0),
+            decode_tokens_per_second: None,
+        };
+        assert!(
+            collector
+                .replace_active_runtime_observation(observation.clone(), Some(metrics.clone()))
+        );
+        collector.with_runtime_status(|status| {
+            assert_eq!(
+                status.runtime_metrics_by_instance.get("instance"),
+                Some(&metrics)
+            );
+            assert!(!status.runtime_metrics_by_instance.contains_key("second"));
+        });
+        collector.unregister_runtime_instance("instance");
+        assert!(!collector.replace_active_runtime_observation(observation, Some(metrics)));
+        collector
+            .with_runtime_status(|status| assert!(status.runtime_metrics_by_instance.is_empty()));
+    }
 
     #[test]
     fn retired_instance_cannot_repopulate_status_or_leave_slot_items() {

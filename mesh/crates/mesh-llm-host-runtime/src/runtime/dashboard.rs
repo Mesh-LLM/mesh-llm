@@ -524,7 +524,13 @@ pub(super) fn publish_runtime_llama_slots(
         return;
     };
     if let Some(snapshot) = handle.llama_slots_snapshot(model_name, instance_id) {
-        producer.publish_llama_slots_snapshot(snapshot);
+        let metrics = instance_id.and_then(|instance| {
+            crate::sdk::runtime_metrics::RuntimeMetrics::from_skippy(
+                instance,
+                handle.runtime_metrics()?,
+            )
+        });
+        producer.publish_runtime_observation(snapshot, metrics);
     }
 }
 

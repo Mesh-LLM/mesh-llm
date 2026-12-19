@@ -61,6 +61,16 @@ returns `None`; stopped nodes raise the native error. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```python
+for sample in await node.runtime_metrics("exact-serving-id"):
+    print(sample.shared_kv_pool, sample.active_requests,
+          sample.waiting_requests, sample.decode_tokens_per_second)
+```
+
+Each entry is a local instance. A missing gauge is `None`.
+
 ## Component tests
 
 From the repository root, use an existing Python 3.10 or newer interpreter:

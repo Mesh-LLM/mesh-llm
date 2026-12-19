@@ -336,6 +336,10 @@ impl SkippyHttpHandle {
 }
 
 impl SkippyModelHandle {
+    pub(crate) fn runtime_metrics(&self) -> skippy_serving::RuntimeMetricsSnapshot {
+        self.loaded.runtime_metrics.snapshot()
+    }
+
     pub(crate) fn backend(&self) -> Arc<dyn InferenceBackend> {
         self.backend.clone()
     }
