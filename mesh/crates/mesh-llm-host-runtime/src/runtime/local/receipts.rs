@@ -30,21 +30,16 @@ pub(super) fn receipts_options(
 pub(in crate::runtime) enum RuntimeReceipts {
     /// Its recorder did not start.
     None,
-    /// It issues them, except for a turn that continues a cached prefix:
-    /// its stage keeps recurrent state (a hybrid model).
-    NotForCachedPrefixes,
-    /// It issues them for every turn.
+    /// It issues them for every turn, including cached-prefix continuations.
     EveryTurn,
 }
 
 impl RuntimeReceipts {
     pub(in crate::runtime) fn of(model: &crate::inference::skippy::SkippyModelHandle) -> Self {
-        if !model.issues_receipts() {
-            Self::None
-        } else if model.receipts_keep_recurrent_state() {
-            Self::NotForCachedPrefixes
-        } else {
+        if model.issues_receipts() {
             Self::EveryTurn
+        } else {
+            Self::None
         }
     }
 
@@ -53,7 +48,6 @@ impl RuntimeReceipts {
     pub(in crate::runtime) fn shortfall(self) -> Result<(), NoReceipts> {
         match self {
             Self::None => Err(NoReceipts::RuntimeIssuesNone),
-            Self::NotForCachedPrefixes => Err(NoReceipts::RecurrentState),
             Self::EveryTurn => Ok(()),
         }
     }
@@ -68,11 +62,6 @@ pub(in crate::runtime) enum NoReceipts {
     /// recorder did not start (a backend or a graph it does not support,
     /// weights no audit can check, or a quantized KV cache).
     RuntimeIssuesNone,
-    /// The runtime's stage keeps recurrent state, so a turn that continues
-    /// a cached prefix gets no receipt. A peer that advertises receipts
-    /// owes one for every turn, and is struck for each it misses
-    /// (`network/receipt_audit/intake.rs`).
-    RecurrentState,
     /// The model does not serve chat completions, the endpoint receipts
     /// cover.
     NotChat,
@@ -92,10 +81,6 @@ impl NoReceipts {
             Self::NotAsked => None,
             Self::RuntimeIssuesNone => Some(
                 "its runtime issues no receipts a client can audit: the receipt recorder did not start on this model, its KV cache is quantized (cache types q8_0 or q4_0, which no audit covers; f16 is covered), its backend is not CPU or CUDA (Vulkan, Metal and ROCm have no rounding profiles, so no audit covers them), or its weights have a type without a rounding profile on its backend (f16 or bf16 on CUDA); the stage log names the reason"
-                    .to_owned(),
-            ),
-            Self::RecurrentState => Some(
-                "it is a hybrid model with recurrent state, and a turn that continues a cached prefix, as every later turn of a chat does, gets no receipt; a peer that advertises receipts owes one for every turn and is struck for each it misses"
                     .to_owned(),
             ),
             Self::NotChat => Some(
@@ -421,25 +406,14 @@ mod tests {
         }
     }
 
-    /// A hybrid stage gives a turn that continues a cached prefix no
-    /// receipt, and a peer that advertises receipts is struck for every
-    /// turn without one: an ordinary chat would block an honest node.
+    /// A pinned public model whose runtime issues receipts for every turn
+    /// (including hybrid recurrent models) satisfies the `receipts` trust tier.
     #[test]
-    fn a_hybrid_model_is_not_advertised_with_receipts() {
+    fn pinned_public_models_with_every_turn_receipts_are_advertised() {
         let chat = ModelWorkloadClass::CausalGeneration;
-        let hybrid = RuntimeReceipts::NotForCachedPrefixes;
-        assert_eq!(
-            receipts_advertisement(true, hybrid, chat, PUBLIC),
-            Err(NoReceipts::RecurrentState)
-        );
-        assert_eq!(
-            receipts_advertisement(false, hybrid, chat, PUBLIC),
-            Err(NoReceipts::NotAsked)
-        );
-        let why = NoReceipts::RecurrentState.explanation().unwrap();
-        assert!(why.contains("cached prefix"), "{why}");
-        assert!(why.contains("recurrent state"), "{why}");
-        assert!(!report_advertisement("m", Err(NoReceipts::RecurrentState)));
+        const INKLING: &str = "ggml-org/Inkling-2-Mini-GGUF@0bdc580634ceac4c4d921f452777bf44228de9af/Inkling-2-Mini-Q8_0.gguf";
+        assert_eq!(receipts_advertisement(true, EVERY, chat, INKLING), Ok(()));
+        assert!(report_advertisement("Inkling-2-Mini-GGUF:Q8_0", Ok(())));
     }
 
     #[test]
@@ -482,7 +456,6 @@ mod tests {
             NoReceipts::NotChat,
             NoReceipts::RemoteStages(2),
             NoReceipts::NoPublicModel,
-            NoReceipts::RecurrentState,
         ] {
             assert!(why.explanation().is_some(), "{why:?}");
             assert!(!report_advertisement("m", Err(why)));
