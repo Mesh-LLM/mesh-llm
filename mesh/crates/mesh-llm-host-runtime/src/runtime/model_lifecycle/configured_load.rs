@@ -12,16 +12,13 @@ pub(super) struct ConfiguredLoadPlan {
 /// Resolve projector and native sources before capacity admission, preserving CLI device precedence.
 pub(super) async fn prepare(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     model: &plugin::ModelConfigEntry,
     profile: &str,
 ) -> Result<ConfiguredLoadPlan> {
-    let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
-        ctx.config,
-        ctx.options,
-        model,
-    )?;
-    let source_policy_id =
-        local_onnx_policy_id(model, ctx.config.defaults.as_ref(), &spec.model_ref);
+    let spec =
+        crate::runtime::native_model_lifecycle::sources::startup_spec(config, ctx.options, model)?;
+    let source_policy_id = local_onnx_policy_id(model, config.defaults.as_ref(), &spec.model_ref);
     if let Some(model_id) = source_policy_id.as_deref() {
         // Cold retries must restore the pre-accept guard before awaiting
         // resolution, even if the last instance retired the public policy.
@@ -31,7 +28,7 @@ pub(super) async fn prepare(
         let specs = std::slice::from_ref(&spec);
         let mut plans = startup_models::resolve_startup_models(specs, false).await?;
         startup_models::preflight_pinned_startup_models(
-            ctx.config,
+            config,
             specs,
             &mut plans,
             ctx.options.llama_flavor,
@@ -48,8 +45,7 @@ pub(super) async fn prepare(
         }
     })?;
     let mut plan = plans.remove(0);
-    plan.declared_ref =
-        configured_model_id(model, ctx.config.defaults.as_ref(), &plan.resolved_path);
+    plan.declared_ref = configured_model_id(model, config.defaults.as_ref(), &plan.resolved_path);
     let capacity_bytes = plan
         .pinned_gpu
         .as_ref()

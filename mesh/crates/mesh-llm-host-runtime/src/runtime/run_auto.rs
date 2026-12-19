@@ -235,20 +235,8 @@ pub(super) async fn run_runtime_cli(
         anyhow::bail!("mode conflict: {error}");
     }
     options.client = effective_mode == mesh_llm_config::RuntimeMode::Client;
-    // Composed first, so it only fills gaps: the explicit CLI overrides below
-    // run after and win, and anything already in the config file is already
-    // present and therefore left alone.
-    let strategy_plan = crate::runtime::serving_strategy::apply_serving_strategy(
-        &mut config,
-        options.strategy,
-        crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
-            auto_balance_requested: options.auto_balance,
-        },
-    );
+    let strategy_plan = apply_cli_config_overrides(&mut config, &options);
     crate::runtime::serving_strategy::log_strategy_plan(&strategy_plan);
-    apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
-    apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
@@ -463,6 +451,34 @@ pub(in crate::runtime) fn apply_runtime_cli_speculative_overrides(
             defaults.as_ref(),
         ));
     }
+}
+
+/// Apply the process-level CLI overrides that never live in the config file.
+///
+/// Startup calls this on the configuration it loaded. A cold model load calls it
+/// again on the node's applied configuration, so a load after `apply-config`
+/// reads the applied `model reload`-scoped settings while still seeing the
+/// overrides the process was started with.
+///
+/// The serving strategy is composed first, so it only fills gaps: the explicit
+/// CLI overrides below run after and win, and anything already in the
+/// configuration is already present and therefore left alone. The returned plan
+/// is logged by startup callers and ignored by load callers.
+pub(in crate::runtime) fn apply_cli_config_overrides(
+    config: &mut plugin::MeshConfig,
+    options: &RuntimeOptions,
+) -> crate::runtime::serving_strategy::StrategyPlan {
+    let plan = crate::runtime::serving_strategy::apply_serving_strategy(
+        config,
+        options.strategy,
+        crate::runtime::serving_strategy::StrategyContext {
+            split: options.split,
+            auto_balance_requested: options.auto_balance,
+        },
+    );
+    apply_runtime_cli_speculative_overrides(config, options.speculative_overrides.as_ref());
+    apply_runtime_cli_parallel_override(config, options.parallel);
+    plan
 }
 
 pub fn load_resolved_plugins(options: &RuntimeOptions) -> Result<plugin::ResolvedPlugins> {
@@ -1142,6 +1158,10 @@ pub(super) fn startup_resolution(
 
 pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) options: &'a RuntimeOptions,
+    /// The configuration this process started with, CLI overrides applied. A
+    /// load reads the node's applied configuration instead, but keeps the
+    /// value of every setting whose schema restart scope is `process restart`
+    /// from here until the process restarts.
     pub(super) config: &'a plugin::MeshConfig,
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,

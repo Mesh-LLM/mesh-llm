@@ -656,3 +656,214 @@ fn load_failure_reaches_waiting_callers_with_its_whole_cause_chain() {
         "{reported}"
     );
 }
+
+/// A configuration with one `[[models]]` row, the shape `apply-config` edits.
+fn applied_models_config(ctx_size: u32) -> plugin::MeshConfig {
+    plugin::MeshConfig {
+        models: vec![plugin::ModelConfigEntry {
+            model: "runtime/model".to_string(),
+            ctx_size: Some(ctx_size),
+            ..Default::default()
+        }],
+        ..plugin::MeshConfig::default()
+    }
+}
+
+/// A process-startup snapshot whose settings the schema scopes to `process
+/// restart` are deliberately different from what `apply-config` later commits.
+fn startup_config() -> plugin::MeshConfig {
+    let mut config = applied_models_config(2048);
+    config.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Pinned,
+        parallel: Some(2),
+        ..Default::default()
+    };
+    config.receipts.enabled = false;
+    config.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    let disk = &mut config.runtime.kv_cache.disk;
+    disk.mode = Some(mesh_llm_config::KvDiskTierMode::Fixed);
+    disk.directory = Some(PathBuf::from("/startup/kv-cache"));
+    disk.codec = mesh_llm_config::KvDiskCodec::Native;
+    config
+}
+
+fn applied_model(applied: &plugin::MeshConfig) -> &plugin::ModelConfigEntry {
+    applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("the applied configuration holds the model")
+}
+
+/// The tests install the node's configuration in memory instead of loading it
+/// from a file, so a builder's `MESH_LLM_CONFIG`, `MESH_LLM_LIFECYCLE_LOG_PARSER`
+/// or any other `MESH_LLM_*` override cannot change what they read.
+#[tokio::test]
+async fn effective_model_load_config_tracks_an_applied_models_change() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
+    // The load path turns the applied row into the sizing override the launch
+    // reads, so 2048 is the value a load sees before any apply.
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
+        Some(2048)
+    );
+
+    // `apply-config` replaces the node's applied configuration and leaves the
+    // process running; the next load must see 4096.
+    node.set_applied_config_for_test(applied_models_config(4096))
+        .await;
+
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied_model(&applied).ctx_size, Some(4096));
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
+        Some(4096)
+    );
+}
+
+#[tokio::test]
+async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    let mut committed = applied_models_config(2048);
+    committed.gpu.parallel = Some(5);
+    node.set_applied_config_for_test(committed).await;
+
+    // `--parallel 8` never reaches the config file, so reading the applied
+    // configuration alone would lose it. It wins over both the committed and
+    // the startup slot count.
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied.gpu.parallel, Some(8));
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
+}
+
+/// `--parallel N` is the config file's `[gpu] parallel` spelled on the command
+/// line, so it resolves exactly as that value does: it applies to a model with
+/// no lane setting of its own and yields to a model's own lane count
+/// (`cli_parallel_override_lands_on_the_gpu_default_and_yields_to_a_model_setting`
+/// pins that at startup). A cold load resolves the same way, so it cannot
+/// diverge from startup.
+#[tokio::test]
+async fn effective_model_load_config_resolves_a_lane_count_like_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    // A model with its own lane count beats the node-wide `--parallel`.
+    let mut tuned = applied_models_config(2048);
+    tuned.models[0].parallel = Some(5);
+    node.set_applied_config_for_test(tuned).await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(5),
+        "a model's own lane count beats the node-wide fallback, as it does at startup"
+    );
+
+    // A model with no lane setting takes the `--parallel` value.
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(8),
+        "a model without its own lane setting takes the CLI value"
+    );
+}
+
+/// A committed change to a setting the schema scopes to `process restart` must
+/// wait for a restart: the next load keeps the startup value, while the model
+/// row the schema scopes to `model reload` takes the committed value.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_settings_from_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+
+    let mut committed = applied_models_config(4096);
+    committed.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Auto,
+        parallel: Some(7),
+        ..Default::default()
+    };
+    committed.receipts.enabled = true;
+    committed.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::Startup;
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+
+    // Model reload: the committed model row is what a load uses.
+    assert_eq!(applied_model(&effective).ctx_size, Some(4096));
+    // Process restart: the load keeps the startup values, no restart having
+    // happened.
+    assert_eq!(effective.gpu.assignment, plugin::GpuAssignment::Pinned);
+    assert_eq!(effective.gpu.parallel, Some(2));
+    assert!(!effective.receipts.enabled);
+    assert_eq!(
+        applied_model(&effective).lifecycle.load,
+        mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
+    );
+    // The committed kv-disk codec is scoped to `process restart` too, so the
+    // load keeps the startup value.
+    assert_eq!(
+        effective.runtime.kv_cache.disk.codec,
+        mesh_llm_config::KvDiskCodec::Native
+    );
+}
+
+/// A staged `runtime.kv_cache.disk` change splits across restart scopes. The
+/// `process restart`-scoped `mode`, `directory` and `codec` a load reads (the
+/// codec through the Skippy adapter, which builds the stage's prefix cache)
+/// keep the startup values until the process restarts, while the dynamically
+/// applied `budget_mib` and `minimum_free_mib` take the committed values.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_kv_disk_settings() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+
+    let mut committed = applied_models_config(2048);
+    let committed_disk = &mut committed.runtime.kv_cache.disk;
+    committed_disk.mode = Some(mesh_llm_config::KvDiskTierMode::Auto);
+    committed_disk.directory = Some(PathBuf::from("/committed/kv-cache"));
+    committed_disk.codec = mesh_llm_config::KvDiskCodec::CacheGen;
+    committed_disk.budget_mib = Some(4096);
+    committed_disk.minimum_free_mib = Some(2048);
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    let disk = &effective.runtime.kv_cache.disk;
+
+    assert_eq!(disk.mode, Some(mesh_llm_config::KvDiskTierMode::Fixed));
+    assert_eq!(disk.directory, Some(PathBuf::from("/startup/kv-cache")));
+    assert_eq!(disk.codec, mesh_llm_config::KvDiskCodec::Native);
+    assert_eq!(disk.budget_mib, Some(4096));
+    assert_eq!(disk.minimum_free_mib, Some(2048));
+}
