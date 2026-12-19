@@ -37,6 +37,7 @@ pub mod openai_exchange;
 mod operation_bindings;
 pub(crate) mod operations;
 pub(crate) mod private_invocations;
+mod proof_of_work;
 mod request_transform;
 mod runtime;
 mod schema_validation;
@@ -113,6 +114,7 @@ use self::health::EndpointHealthState;
 #[cfg(test)]
 use self::health::{endpoint_declared_capabilities, endpoint_record_from_plugin_status};
 pub use self::in_process::{InProcessPluginRunner, InProcessPlugins};
+pub use self::proof_of_work::{PROOF_OF_WORK_PLUGIN_ID, mine_unless_client};
 use self::runtime::ExternalPlugin;
 pub use self::startup::{PluginStartupOptions, PluginStartupSummary};
 pub(crate) use self::support::{PluginRpcFailure, parse_optional_json};
@@ -1921,6 +1923,9 @@ fn normalize_test_tool_result_content(result: &rmcp::model::CallToolResult) -> R
 /// `[[plugin]]` stanza's `args`, which only a built-in that reads them may
 /// receive.
 pub async fn run_plugin_process(name: String, args: Vec<String>) -> Result<()> {
+    if name == PROOF_OF_WORK_PLUGIN_ID {
+        return mesh_llm_proof_of_work_plugin::run(args).await;
+    }
     if !args.is_empty() {
         bail!("Built-in plugin '{}' takes no arguments", name);
     }

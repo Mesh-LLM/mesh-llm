@@ -5,7 +5,7 @@ use super::installed::{
 use super::schema_validation::{
     strict_plugin_schema_availability, strict_plugin_schema_availability_for_config,
 };
-use super::{BLOBSTORE_PLUGIN_ID, PluginStartupOptions, PluginSummary};
+use super::{BLOBSTORE_PLUGIN_ID, PROOF_OF_WORK_PLUGIN_ID, PluginStartupOptions, PluginSummary};
 use crate::{
     MeshRequirementRejectReason, MeshRequirements, NodeVersionBounds, ProtocolGenerationBounds,
     ReleaseAttestationRequirement,
@@ -348,12 +348,14 @@ pub struct ExternalPluginSpec {
 impl ExternalPluginSpec {
     /// Whether this entry launches a plugin process this host did not build in.
     ///
-    /// `blobstore` is appended to the resolved list whenever it is enabled, and
-    /// this executable runs it itself. It cannot serve models in place of the
-    /// native runtime, so the startup fallback must not mistake it for an
-    /// external provider.
+    /// `blobstore` and `proof-of-work` are appended to the resolved list when
+    /// they run, and this executable runs them itself. They cannot serve models
+    /// in place of the native runtime, so the startup fallback must not mistake
+    /// them for an external provider.
     pub fn serves_models_itself(&self) -> bool {
-        self.name != BLOBSTORE_PLUGIN_ID && !self.command.trim().is_empty()
+        self.name != BLOBSTORE_PLUGIN_ID
+            && self.name != PROOF_OF_WORK_PLUGIN_ID
+            && !self.command.trim().is_empty()
     }
 }
 
@@ -362,12 +364,13 @@ pub struct PluginHostMode {
     pub mesh_visibility: MeshVisibility,
 }
 
-pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Result<ResolvedPlugins> {
+pub fn resolve_plugins(config: &MeshConfig, host_mode: PluginHostMode) -> Result<ResolvedPlugins> {
     warn_once_about_retired_payment_config(config);
     let mut externals = Vec::new();
     let mut inactive = Vec::new();
     let mut names = BTreeMap::<String, ()>::new();
     let mut blobstore_enabled = true;
+    let mut proof_of_work = super::proof_of_work::Configured::default();
     for entry in &config.plugins {
         if names.insert(entry.name.clone(), ()).is_some() {
             bail!("Duplicate plugin entry '{}'", entry.name);
@@ -376,6 +379,10 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
         if entry.name == BLOBSTORE_PLUGIN_ID {
             ensure_builtin_entry_only_toggles_enabled(entry)?;
             blobstore_enabled = enabled;
+            continue;
+        }
+        if entry.name == PROOF_OF_WORK_PLUGIN_ID {
+            proof_of_work = super::proof_of_work::configured(entry)?;
             continue;
         }
         if !enabled {
@@ -394,6 +401,9 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
 
     if blobstore_enabled {
         externals.push(builtin_plugin_spec(BLOBSTORE_PLUGIN_ID, &[])?);
+    }
+    if super::proof_of_work::runs(proof_of_work.enabled, host_mode) {
+        externals.push(super::proof_of_work::spec(proof_of_work.bits)?);
     }
     for spec in &mut externals {
         let models = config

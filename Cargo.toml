@@ -31,6 +31,7 @@ members = [
     "mesh/crates/mesh-llm-plugin-config",
     "mesh/crates/mesh-llm-skills",
     "mesh/crates/mesh-llm-plugin-manager",
+    "mesh/crates/mesh-llm-proof-of-work-plugin",
     "mesh/crates/mesh-native-serving-plugin-api",
     "mesh/crates/mesh-native-serving-plugin-host",
     "mesh/crates/mesh-client",

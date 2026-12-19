@@ -4241,6 +4241,7 @@ dependencies = [
  "mesh-llm-node",
  "mesh-llm-plugin",
  "mesh-llm-plugin-manager",
+ "mesh-llm-proof-of-work-plugin",
  "mesh-llm-protocol",
  "mesh-llm-routing",
  "mesh-llm-runtime-event-contracts",
@@ -4458,6 +4459,21 @@ dependencies = [
  "toml 1.1.6+spec-1.1.0",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "mesh-llm-proof-of-work-plugin"
+version = "0.81.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "libloading 0.9.0",
+ "mesh-llm-plugin",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -1,0 +1,25 @@
+[package]
+name = "mesh-llm-proof-of-work-plugin"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+description = "Built-in peer evidence plugin that admits providers with a GPU proof of work"
+repository = "https://github.com/Mesh-LLM/mesh-llm"
+homepage = "https://github.com/Mesh-LLM/mesh-llm"
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+hex = "0.4"
+libloading = "0.9"
+mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { workspace = true }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
