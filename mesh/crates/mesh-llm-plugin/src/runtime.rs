@@ -466,6 +466,18 @@ pub trait Plugin: Send {
                     None => Ok(None),
                 }
             }
+            proto::ServiceKind::ModelSource => {
+                let input = parse_service_input::<crate::model_source::ModelSourceRequest>(
+                    &request.input_json,
+                )?;
+                match self.handle_model_source(input, context).await? {
+                    Some(output) => Ok(Some(proto::InvokeServiceResponse {
+                        output_json: serialize_service_output(&output)?,
+                        is_error: false,
+                    })),
+                    None => Ok(None),
+                }
+            }
             proto::ServiceKind::Unspecified => Err(PluginError::invalid_request(
                 "Service invocation kind is required",
             )),
@@ -478,6 +490,16 @@ pub trait Plugin: Send {
         _input: crate::request_transform::RequestTransformInput,
         _context: &mut PluginContext<'_>,
     ) -> PluginResult<Option<crate::request_transform::RequestTransformOutput>> {
+        Ok(None)
+    }
+
+    /// Host-private model source handler (`model_source.v1`). Never projected
+    /// as an MCP tool or plugin HTTP route.
+    async fn handle_model_source(
+        &mut self,
+        _input: crate::model_source::ModelSourceRequest,
+        _context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::model_source::ModelSourceResponse>> {
         Ok(None)
     }
 

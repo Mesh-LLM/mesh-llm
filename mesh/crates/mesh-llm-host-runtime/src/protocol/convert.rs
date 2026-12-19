@@ -1543,6 +1543,7 @@ fn legacy_proto_config_to_mesh(
         plugins,
         logging: Default::default(),
         receipts: Default::default(),
+        downloads: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot
