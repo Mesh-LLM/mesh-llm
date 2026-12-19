@@ -66,7 +66,7 @@ pub use plugin_validation::{
 };
 pub use private_file::{
     create_private_file_if_absent, read_private_file, replace_file_keeping_access,
-    restrict_private_directory,
+    restrict_private_directory, verify_private_file_path,
 };
 pub use size::{IecSizeParseError, parse_iec_size};
 pub use store::{

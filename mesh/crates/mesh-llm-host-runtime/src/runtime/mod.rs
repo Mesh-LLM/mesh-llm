@@ -18,6 +18,7 @@ mod join_sources;
 pub(crate) mod kv_disk_config;
 pub(crate) mod live_request_defaults;
 mod local;
+pub(crate) use local::unix_nanos_to_unix_ms;
 mod local_clef;
 mod local_decision;
 mod local_dflash_plan;

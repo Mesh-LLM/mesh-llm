@@ -64,6 +64,13 @@ pub(crate) const WINDOWS_SERVICE_HOST_RECORD: &str = "service-host.pid";
 /// The runtime root of the running service host's node, beside its record.
 pub(crate) const WINDOWS_SERVICE_HOST_ROOT_RECORD: &str = "service-host.root";
 
+/// `service.env`, under the service config directory (`%APPDATA%\mesh-llm`
+/// on Windows): systemd and the launchd runner load it, and the Windows
+/// service host reads it itself.
+pub(crate) fn service_env_file(config_root: &Path) -> PathBuf {
+    config_root.join("mesh-llm").join("service.env")
+}
+
 /// Where the Windows service host writes the node's output.
 pub(crate) fn windows_service_log_dir(local_data_root: &Path) -> PathBuf {
     local_data_root.join("mesh-llm").join("logs")
@@ -94,7 +101,7 @@ impl ServicePaths {
             windows_log_file: windows_service_log_dir(&context.local_data_root)
                 .join(WINDOWS_SERVICE_LOG_FILE),
             mesh_config_file: context.home_dir.join(".mesh-llm").join("config.toml"),
-            service_env_file: service_config_dir.join("service.env"),
+            service_env_file: service_env_file(&context.config_root),
             service_runner: service_config_dir.join("run-service.sh"),
             systemd_unit_dir: context.config_root.join("systemd/user"),
             systemd_unit_path: context

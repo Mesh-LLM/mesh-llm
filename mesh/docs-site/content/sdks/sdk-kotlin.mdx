@@ -60,6 +60,19 @@ stopped nodes throw. The timestamp is the oldest observation in Unix millisecond
 callers choose a freshness policy for long inference. The total pool is not a
 per-request context limit.
 
+## Read live runtime metrics
+
+```kotlin
+for (sample in node.runtimeMetrics("exact-serving-id")) {
+    println(listOf(sample.sharedKvPool, sample.activeRequests,
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs))
+}
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `null`.
+
 ## Discover advertised models
 
 `node.models` queries the embedded mesh directly, including all advertised

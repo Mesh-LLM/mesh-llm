@@ -144,6 +144,13 @@ pub(super) struct LocalRuntimeModelHandle {
 }
 
 impl LocalRuntimeModelHandle {
+    pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
     pub(super) fn inference_backend(
         &self,
     ) -> Option<Arc<dyn skippy_inference_api::InferenceBackend>> {
@@ -292,7 +299,7 @@ pub(super) fn current_time_unix_ms() -> u64 {
 
 /// Convert a unix-nanosecond capture time to unix milliseconds. `None` for a
 /// non-positive input, meaning "never captured" rather than the epoch.
-fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
+pub(crate) fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
     u64::try_from(unix_nanos)
         .ok()
         .filter(|nanos| *nanos > 0)
@@ -1151,7 +1158,7 @@ async fn start_local_native_model(
         !plan
             .breakdown
             .as_ref()
-            .is_some_and(|breakdown| breakdown.measured_fit == Some(false)),
+            .is_some_and(super::context_planning::measured_rejection),
         "measured native buffers leave no capacity for the minimum context under the current model configuration"
     );
 

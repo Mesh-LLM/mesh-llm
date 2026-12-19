@@ -14,6 +14,8 @@ from .types import (
     OpenAIStreamChunk,
     OpenAIStreamEvent,
     OpenAIStreamStarted,
+    RuntimeMetrics,
+    SharedKvPool,
     Status,
 )
 
@@ -33,6 +35,8 @@ __all__ = [
     "OpenAIStreamChunk",
     "OpenAIStreamEvent",
     "OpenAIStreamStarted",
+    "RuntimeMetrics",
+    "SharedKvPool",
     "Status",
 ]
 

@@ -234,6 +234,8 @@ pub(super) fn stage_control_request_to_proto(
         r#gen: skippy_protocol::STAGE_PROTOCOL_GENERATION,
         requester_id: requester_id.as_bytes().to_vec(),
         command: Some(command),
+        traceparent: None,
+        tracestate: None,
     };
     skippy_protocol::validate_stage_control_request(&frame)
         .map_err(|error| anyhow::anyhow!("invalid outbound stage-control request: {error}"))?;
