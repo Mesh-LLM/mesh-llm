@@ -1036,6 +1036,7 @@ pub(crate) fn local_ann_to_proto_ann(
         peer_rtt_ms: ann
             .peer_rtt_ms
             .iter()
+            .take(MAX_PEER_RTT_ENTRIES)
             .map(|(id, rtt)| (id.clone(), *rtt))
             .collect(),
         cache_affinity: ann
