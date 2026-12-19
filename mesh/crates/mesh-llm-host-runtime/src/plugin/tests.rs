@@ -122,6 +122,18 @@ fn resolves_default_builtin_plugins() {
 #[test]
 #[serial_test::serial]
 fn standalone_plugin_loading_does_not_name_a_console() {
+    // Runs in a child with every config override variable removed, so a builder
+    // that exports one cannot make `load_config` reject its own value here.
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::standalone_plugin_loading_does_not_name_a_console"
+        ),
+        "MESH_LLM_NO_UPDATE_CHECK",
+        "0",
+    ) {
+        return;
+    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "").unwrap();
