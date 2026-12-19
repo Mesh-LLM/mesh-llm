@@ -288,6 +288,43 @@ pub struct Node {
     pub(crate) local_endpoints: LocalEndpoints,
     /// A membership node: it keeps to the one mesh it was started for.
     pub(crate) is_membership: bool,
+    pub(crate) local_stream_mode: Arc<AtomicLocalStreamMode>,
+}
+
+/// Atomic wrapper around [`skippy_inference_api::LocalStreamMode`], keeping
+/// its integer representation in one place.
+pub(crate) struct AtomicLocalStreamMode(std::sync::atomic::AtomicU8);
+
+impl AtomicLocalStreamMode {
+    pub(crate) fn new(mode: skippy_inference_api::LocalStreamMode) -> Self {
+        Self(std::sync::atomic::AtomicU8::new(Self::encode(mode)))
+    }
+
+    pub(crate) fn load(&self) -> skippy_inference_api::LocalStreamMode {
+        match self.0.load(std::sync::atomic::Ordering::Acquire) {
+            1 => skippy_inference_api::LocalStreamMode::ExperimentalStreaming,
+            _ => skippy_inference_api::LocalStreamMode::Legacy,
+        }
+    }
+
+    #[cfg(any(test, feature = "bench-support"))]
+    pub(crate) fn store(&self, mode: skippy_inference_api::LocalStreamMode) {
+        self.0
+            .store(Self::encode(mode), std::sync::atomic::Ordering::Release);
+    }
+
+    fn encode(mode: skippy_inference_api::LocalStreamMode) -> u8 {
+        match mode {
+            skippy_inference_api::LocalStreamMode::Legacy => 0,
+            skippy_inference_api::LocalStreamMode::ExperimentalStreaming => 1,
+        }
+    }
+}
+
+impl Default for AtomicLocalStreamMode {
+    fn default() -> Self {
+        Self::new(skippy_inference_api::LocalStreamMode::Legacy)
+    }
 }
 
 pub(crate) struct PeerDownReport {
@@ -895,6 +932,7 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
+            local_stream_mode: Arc::new(AtomicLocalStreamMode::default()),
         }
     }
 
@@ -1007,6 +1045,16 @@ impl Node {
 impl Node {
     pub fn id(&self) -> EndpointId {
         self.endpoint.id()
+    }
+
+    pub(crate) fn local_stream_mode(&self) -> skippy_inference_api::LocalStreamMode {
+        self.local_stream_mode.load()
+    }
+
+    #[cfg(any(test, feature = "bench-support"))]
+    #[doc(hidden)]
+    pub(crate) fn set_local_stream_mode(&self, mode: skippy_inference_api::LocalStreamMode) {
+        self.local_stream_mode.store(mode);
     }
 
     pub async fn role(&self) -> NodeRole {

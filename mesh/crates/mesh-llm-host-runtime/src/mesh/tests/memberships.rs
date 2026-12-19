@@ -409,6 +409,7 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
             key: SecretKey::generate(),
             state_dir: dir.path().to_path_buf(),
         }),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     })
     .await?;
     assert_eq!(node.dns_fallback, Some(DnsFallbackMode::Never));

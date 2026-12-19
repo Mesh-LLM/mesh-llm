@@ -1104,6 +1104,7 @@ max_tokens = 222
         hook_policy: None,
         serving_hooks_factory: None,
         http_bind_addr: "127.0.0.1:0".parse().expect("valid loopback address"),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     };
 
     let resolved = resolve_local_openai_skippy_config(
@@ -1159,6 +1160,7 @@ max_tokens = 222
         hook_policy: None,
         serving_hooks_factory: None,
         http_bind_addr: "127.0.0.1:0".parse().expect("valid loopback address"),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     };
     let cli_resolved = resolve_local_openai_skippy_config(
         &cli_spec,

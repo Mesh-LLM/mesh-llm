@@ -110,6 +110,7 @@ impl Membership {
                 key,
                 state_dir: directory,
             }),
+            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
         })
         .await?;
         crate::runtime::release_attestation::attach_to_node(&node, inputs.release_attestation)

@@ -441,6 +441,49 @@ tokio::task_local! {
 pub(in crate::network::openai::response) const LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV: &str =
     "MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS";
 
+const LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV: &str = "MESH_LLM_LOCAL_FIRST_BYTE_TIMEOUT_SECS";
+
+/// Resolve the optional backend timeout for the direct in-process streaming
+/// path. Returns `None` when the operator disabled the deadline (`0`).
+pub(super) fn local_direct_backend_timeout() -> Option<Duration> {
+    #[cfg(test)]
+    if let Ok(timeout) = TEST_RESPONSE_FIRST_BYTE_TIMEOUT.try_with(|timeout| *timeout) {
+        return Some(timeout);
+    }
+
+    static RESOLVED: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
+    *RESOLVED.get_or_init(|| {
+        resolve_local_direct_backend_timeout(
+            parse_first_byte_timeout(
+                LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV,
+                std::env::var_os(LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV).as_deref(),
+            ),
+            parse_first_byte_timeout(
+                LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV,
+                std::env::var_os(LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV).as_deref(),
+            ),
+            skippy_inference_api::router::configured_backend_timeout(),
+        )
+    })
+}
+
+fn resolve_local_direct_backend_timeout(
+    direct_explicit: Option<Option<Duration>>,
+    proxy_explicit: Option<Option<Duration>>,
+    skippy_backend: Option<Option<Duration>>,
+) -> Option<Duration> {
+    let raw = if let Some(explicit) = direct_explicit {
+        explicit
+    } else if let Some(explicit) = proxy_explicit {
+        explicit
+    } else {
+        skippy_backend.unwrap_or(Some(
+            skippy_inference_api::router::InferenceFrontendConfig::DEFAULT_BACKEND_TIMEOUT,
+        ))
+    };
+    raw.map(|timeout| timeout.min(MAX_LOCAL_FIRST_BYTE_TIMEOUT))
+}
+
 /// Built-in local first-byte budget: 10 minutes.
 const DEFAULT_LOCAL_FIRST_BYTE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -519,7 +562,11 @@ fn parse_first_byte_timeout(
         );
         return None;
     };
-    match value.trim().parse::<u64>() {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    match trimmed.parse::<u64>() {
         Ok(0) => Some(None),
         Ok(secs) => Some(Some(if secs > MAX_LOCAL_FIRST_BYTE_TIMEOUT.as_secs() {
             MAX_LOCAL_FIRST_BYTE_TIMEOUT
@@ -1038,6 +1085,25 @@ mod tests {
         assert_eq!(
             parse("99999999999"),
             Some(Some(MAX_LOCAL_FIRST_BYTE_TIMEOUT))
+        );
+
+        // Inherited Skippy timeout is also clamped so Instant::now() + timeout
+        // cannot overflow, while 0 stays disabled (`None`).
+        assert_eq!(
+            resolve_local_direct_backend_timeout(
+                None,
+                None,
+                Some(Some(Duration::from_secs(u64::MAX)))
+            ),
+            Some(MAX_LOCAL_FIRST_BYTE_TIMEOUT)
+        );
+        assert_eq!(
+            resolve_local_direct_backend_timeout(None, None, Some(None)),
+            None
+        );
+        assert_eq!(
+            resolve_local_direct_backend_timeout(None, None, Some(Some(Duration::from_secs(120)))),
+            Some(Duration::from_secs(120))
         );
     }
 }

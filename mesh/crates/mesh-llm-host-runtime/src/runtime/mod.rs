@@ -44,6 +44,7 @@ pub(crate) mod proxy;
 mod publication;
 mod release_attestation;
 mod run_auto;
+mod run_auto_event_stack;
 mod runtime_registry;
 pub(crate) mod serving_strategy;
 pub use serving_strategy::ServingStrategy;
@@ -120,6 +121,8 @@ pub(crate) use self::model_reconciliation::{
     ModelTargetReconciliationPolicy, ModelTargetReconciliationState, current_time_secs,
     plan_model_target_reconciliation,
 };
+#[doc(hidden)]
+pub use self::options::LocalStreamMode;
 pub use self::options::{MeshGuardrailMode, RuntimeOptions, RuntimeSurface};
 use self::proxy::{api_proxy, bootstrap_proxy};
 use mesh_llm_events::{ConsoleSessionMode, sort_dashboard_endpoint_rows};

@@ -303,38 +303,33 @@ impl ResolvedSkippyConfig {
         package_identity: Option<SkippyPackageIdentity>,
         load_mode: LoadMode,
     ) -> Result<EmbeddedRuntimeOptions> {
-        Ok(EmbeddedRuntimeOptions {
-            config: self.to_stage_config(package_identity, load_mode.clone())?,
-            topology: None,
-            n_threads: self.throughput.threads,
-            n_threads_batch: self.throughput.threads_batch,
-            mtp_source: if self.speculative.native_mtp_enabled {
-                if self.speculative.draft_model_path.is_some() {
-                    MtpSource::External
-                } else {
-                    MtpSource::Integrated
-                }
+        let mut options =
+            EmbeddedRuntimeOptions::new(self.to_stage_config(package_identity, load_mode.clone())?);
+        options.n_threads = self.throughput.threads;
+        options.n_threads_batch = self.throughput.threads_batch;
+        options.mtp_source = if self.speculative.native_mtp_enabled {
+            if self.speculative.draft_model_path.is_some() {
+                MtpSource::External
             } else {
-                MtpSource::Disabled
-            },
-            recurrent_rollback_tokens: self.speculative.decode.recurrent_rollback_tokens(
-                self.speculative
-                    .native_mtp_enabled
-                    .then_some(self.speculative.draft_max_tokens as usize),
-                self.speculative
-                    .draft_model_path
-                    .as_ref()
-                    .filter(|_| !self.speculative.native_mtp_enabled)
-                    .map(|_| self.speculative.draft_max_tokens as usize),
-            ),
-            metrics_otlp_grpc: telemetry.metrics_otlp_grpc.clone(),
-            telemetry_queue_capacity: telemetry.queue_capacity,
-            telemetry_level: telemetry.level,
-            session_lifecycle_observer: None,
-            receipts: None,
-            trace: Default::default(),
-            local_stream_mode: Default::default(),
-        })
+                MtpSource::Integrated
+            }
+        } else {
+            MtpSource::Disabled
+        };
+        options.recurrent_rollback_tokens = self.speculative.decode.recurrent_rollback_tokens(
+            self.speculative
+                .native_mtp_enabled
+                .then_some(self.speculative.draft_max_tokens as usize),
+            self.speculative
+                .draft_model_path
+                .as_ref()
+                .filter(|_| !self.speculative.native_mtp_enabled)
+                .map(|_| self.speculative.draft_max_tokens as usize),
+        );
+        options.metrics_otlp_grpc = telemetry.metrics_otlp_grpc.clone();
+        options.telemetry_queue_capacity = telemetry.queue_capacity;
+        options.telemetry_level = telemetry.level;
+        Ok(options)
     }
 
     pub fn to_embedded_openai_args(

@@ -94,6 +94,7 @@ async fn start_node(
             key,
             state_dir: state.path().join("node"),
         }),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     })
     .await
     .expect("start a test node");

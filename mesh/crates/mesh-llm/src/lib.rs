@@ -415,6 +415,11 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         mmproj: cli.serving.mmproj,
         port: cli.serving.port,
         local_model_only: cli.serving.local_model_only,
+        local_stream_mode: if cli.serving.experimental_streaming {
+            mesh_llm_host_runtime::LocalStreamMode::ExperimentalStreaming
+        } else {
+            mesh_llm_host_runtime::LocalStreamMode::Legacy
+        },
         native_serving_plugin: cli.serving.native_serving_plugin,
         native_serving_plugin_config: cli.serving.native_serving_plugin_config,
         native_serving_plugin_state: cli.serving.native_serving_plugin_state,

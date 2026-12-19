@@ -516,6 +516,7 @@ async fn make_configured_test_node(
         unsaved_owner_attestation: Arc::default(),
         local_endpoints: super::node::LocalEndpoints::default(),
         is_membership: false,
+        local_stream_mode: Arc::new(super::node::AtomicLocalStreamMode::default()),
     };
     configure(&mut node);
 

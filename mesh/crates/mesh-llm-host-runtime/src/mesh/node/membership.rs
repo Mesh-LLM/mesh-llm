@@ -325,6 +325,7 @@ impl Node {
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             local_endpoints: self.local_endpoints.clone(),
             is_membership: true,
+            local_stream_mode: self.local_stream_mode.clone(),
             // This membership's mesh: peers, demand, and mesh identity.
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),

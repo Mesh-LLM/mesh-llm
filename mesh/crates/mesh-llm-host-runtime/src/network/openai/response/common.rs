@@ -357,6 +357,10 @@ pub(in crate::network::openai::response) fn is_downstream_write_error(err: &anyh
     })
 }
 
+pub(in crate::network::openai::response) fn is_disconnect_io_error(err: &std::io::Error) -> bool {
+    is_disconnect_kind(err.kind())
+}
+
 pub(in crate::network::openai::response) fn is_client_disconnect_error(
     err: &anyhow::Error,
 ) -> bool {

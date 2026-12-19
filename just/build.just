@@ -11,10 +11,19 @@ bootstrap-build-tools:
 with-lld *COMMAND:
     #!/usr/bin/env bash
     set -euo pipefail
-    command -v sccache >/dev/null 2>&1 || {
-        echo "Error: sccache is required; install it and retry." >&2
+    if [[ -n "${CARGO_BUILD_RUSTC_WRAPPER:-}" ]]; then
+        command -v "$CARGO_BUILD_RUSTC_WRAPPER" >/dev/null 2>&1 || {
+            echo "Error: $CARGO_BUILD_RUSTC_WRAPPER is required; install it and retry." >&2
+            exit 1
+        }
+    elif command -v sccache >/dev/null 2>&1; then
+        :
+    elif command -v kache >/dev/null 2>&1; then
+        export CARGO_BUILD_RUSTC_WRAPPER=kache
+    else
+        echo "Error: sccache or kache is required; install one and retry." >&2
         exit 1
-    }
+    fi
     scripts/cargo-linker --mesh-probe >/dev/null
     exec {{ COMMAND }}
 
@@ -100,3 +109,34 @@ package-openai-exchange-exemplar:
 test-openai-exchange-conformance: package-openai-exchange-exemplar
     @just with-lld cargo test -p mesh-llm-plugin --example openai-exchange-observer
     @just with-lld cargo test -p mesh-llm-host-runtime --lib --no-default-features installed_ -- --ignored --test-threads=1
+
+# Run an ignored perf or A/B test with -O3, lto=false, parallel CGUs, and kache (falling back to sccache).
+[unix]
+[positional-arguments]
+perf-test package test_name *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    package="$1"
+    test_name="$2"
+    shift 2
+    if [[ -z "${CARGO_BUILD_RUSTC_WRAPPER:-}" ]]; then
+        if command -v kache >/dev/null 2>&1; then
+            export CARGO_BUILD_RUSTC_WRAPPER=kache
+        elif command -v sccache >/dev/null 2>&1; then
+            export CARGO_BUILD_RUSTC_WRAPPER=sccache
+        fi
+    fi
+    extra_cargo_args=()
+    if [[ "$package" == "mesh-llm-host-runtime" && "$test_name" == "local_stream_perf_ab" ]]; then
+        extra_cargo_args+=(--features bench-support)
+    fi
+    if [[ -f "mesh/crates/$package/tests/$test_name.rs" || -f "mesh/crates/$package/tests/$test_name/main.rs" ]]; then
+        exec just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --test "$test_name" -- --ignored --nocapture "$@"
+    fi
+    list_out="$(just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --lib "$test_name" -- --ignored --list)"
+    matched="$(printf '%s\n' "$list_out" | grep -c ': test$' || true)"
+    if [[ "$matched" -eq 0 ]]; then
+        echo "Error: no ignored test matched '$test_name' in package '$package'" >&2
+        exit 1
+    fi
+    exec just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --lib "$test_name" -- --ignored --nocapture "$@"

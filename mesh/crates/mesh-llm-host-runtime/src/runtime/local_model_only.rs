@@ -312,6 +312,7 @@ async fn run_local_model_only_inner(
         hook_policy: None,
         serving_hooks_factory,
         http_bind_addr: bind_addr,
+        local_stream_mode: options.local_stream_mode,
     };
 
     let result = run_loaded_local_model(launch, &model_name, bind_addr, runtime_event_driver).await;

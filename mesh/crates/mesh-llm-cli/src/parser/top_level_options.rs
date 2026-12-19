@@ -109,6 +109,10 @@ pub struct ServingOptions {
     #[arg(long)]
     pub local_model_only: bool,
 
+    /// Route local OpenAI inference over an in-process Tokio stream instead of loopback HTTP/SSE.
+    #[arg(long)]
+    pub experimental_streaming: bool,
+
     /// Load a native serving plugin into the dedicated local-model path.
     #[arg(
         long,

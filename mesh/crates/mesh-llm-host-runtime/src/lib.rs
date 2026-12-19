@@ -127,6 +127,8 @@ pub fn configure_hf_tls_provider() {
     let _ = skippy_model_hf::configure_hf_tls_provider();
 }
 
+#[doc(hidden)]
+pub use runtime::LocalStreamMode;
 pub use runtime::{
     MeshGuardrailMode, RuntimeOptions, RuntimeSurface, ServingStrategy,
     console_session_mode_for_runtime_surface,
@@ -767,4 +769,12 @@ async fn plugin_mode_skips_malformed_host_config() {
     initialize_host_runtime_for_options(&plugin)
         .await
         .expect("plugin mode should not load host config");
+}
+
+#[cfg(feature = "bench-support")]
+#[doc(hidden)]
+pub mod __local_stream_bench {
+    pub use crate::network::openai::response::local_stream_bench::{
+        LocalStreamBenchHarness, LocalStreamBenchSample,
+    };
 }
