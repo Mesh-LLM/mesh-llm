@@ -4,6 +4,8 @@ mod http1_sink;
 mod ingress_tests;
 mod request_parse;
 #[cfg(test)]
+mod stress_tests;
+#[cfg(test)]
 mod tests;
 mod tool_call_ids;
 
