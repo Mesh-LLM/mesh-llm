@@ -252,6 +252,7 @@ impl RawSseInspector {
 
         if event_is_error {
             self.saw_error = true;
+            self.completion.invalidate();
             return;
         }
         if event_overflowed {
@@ -263,6 +264,11 @@ impl RawSseInspector {
         if payload.is_empty() {
             return;
         }
+        if self.saw_done {
+            // Anything after `[DONE]` means it was not the end of the stream,
+            // so the text before it is not the whole response.
+            self.completion.invalidate();
+        }
         if payload == b"[DONE]" {
             self.saw_done = true;
             return;
@@ -273,6 +279,7 @@ impl RawSseInspector {
         };
         if sse_data_json_is_openai_error(&json) {
             self.saw_error = true;
+            self.completion.invalidate();
             return;
         }
         self.completion.ingest(&json);
@@ -441,6 +448,58 @@ mod tests {
             truncated.finish().output_digests.response.is_none(),
             "a clean EOF without [DONE] is a truncation, not a whole response"
         );
+    }
+
+    /// The one shape that digests is: decodable text frames, then `[DONE]` as
+    /// the last event. Every other shape is a stream the fold cannot prove
+    /// whole, whatever cut or damaged it.
+    #[test]
+    fn only_a_stream_ending_in_done_digests() {
+        let a = completion_frame("a");
+        let b = completion_frame("b");
+        let done = "data: [DONE]\n\n";
+        let cases: [(&str, String, bool); 8] = [
+            ("text then done", format!("{a}{b}{done}"), true),
+            ("no done", format!("{a}{b}"), false),
+            ("done only", done.to_owned(), false),
+            ("text after done", format!("{a}{done}{b}"), false),
+            ("text then done twice", format!("{a}{done}{done}"), false),
+            ("unterminated done", format!("{a}data: [DONE]"), false),
+            (
+                "undecodable frame",
+                format!("{a}data: {{oops\n\n{b}{done}"),
+                false,
+            ),
+            (
+                "error event",
+                format!("{a}event: error\ndata: x\n\n{done}"),
+                false,
+            ),
+        ];
+        for (name, input, expect_digest) in cases {
+            let mut inspector = RawSseInspector::default();
+            inspector.feed(input.as_bytes(), || {});
+            assert_eq!(
+                inspector.finish().output_digests.response.is_some(),
+                expect_digest,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn data_after_done_voids_the_completion_digest() {
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}data: [DONE]\n\n{}",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
     }
 
     #[test]
