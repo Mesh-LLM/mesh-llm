@@ -1834,19 +1834,6 @@ fn console_url_reaches_every_plugin_on_the_configured_port() {
 }
 
 #[test]
-fn console_url_keeps_the_operators_own_value() {
-    let mut resolved = resolved_with(vec![console_url_spec(
-        "one",
-        &[(CONSOLE_URL_ENV, "http://10.0.0.2:3131")],
-    )]);
-    resolved.provide_console_url(19611);
-    assert_eq!(
-        resolved.externals[0].env[CONSOLE_URL_ENV],
-        "http://10.0.0.2:3131"
-    );
-}
-
-#[test]
 fn console_url_is_not_added_for_port_zero() {
     let mut resolved = resolved_with(vec![console_url_spec("one", &[])]);
     resolved.provide_console_url(0);

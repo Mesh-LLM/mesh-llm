@@ -329,17 +329,15 @@ impl ResolvedPlugins {
     ///
     /// The value is the loopback URL of the configured console port, also with
     /// `--listen-all`. A port of 0 has no address until the listener binds,
-    /// after plugins start, so nothing is added. An operator's own
-    /// `[[plugin]] env` value for the variable is kept.
+    /// after plugins start, so nothing is added. The value replaces one the
+    /// node process inherited from its own environment.
     pub fn provide_console_url(&mut self, console_port: u16) {
         if console_port == 0 {
             return;
         }
         let url = format!("http://127.0.0.1:{console_port}");
         for spec in &mut self.externals {
-            spec.env
-                .entry(CONSOLE_URL_ENV.to_string())
-                .or_insert_with(|| url.clone());
+            spec.env.insert(CONSOLE_URL_ENV.to_string(), url.clone());
         }
     }
 }
