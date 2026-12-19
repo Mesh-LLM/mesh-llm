@@ -5,7 +5,6 @@ license.workspace = true
 version.workspace = true
 description = "Mesh peer membership: peer identity, admission state and discovery helpers for Mesh LLM"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]
@@ -48,3 +47,6 @@ prost = "0.14"
 tempfile = "3"
 serial_test = "4"
 iroh = { version = "1.6.0", features = ["test-utils"] }
+
+[lints]
+workspace = true

@@ -5,7 +5,6 @@ edition = "2024"
 license.workspace = true
 description = "Host system inspection and update helpers for mesh-llm"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 
 [dependencies]
 skippy-config = { workspace = true }
@@ -54,3 +53,6 @@ serial_test = "4"
 skippy-runtime = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
+
+[lints]
+workspace = true

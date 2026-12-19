@@ -57,7 +57,6 @@ license = "MIT OR Apache-2.0"
 version = "0.81.0"
 
 [workspace.dependencies]
-ahash = "0.8.12"
 anyhow = "1"
 blake3 = "1"
 crossbeam-queue = "0.3"
@@ -68,7 +67,6 @@ strsim = "0.11"
 # Shell-completion generation for the hidden `completions` subcommand; pure
 # offline reflection of the same command tree, no network.
 clap_complete = "4.6"
-mesh-llm-analytics = { path = "mesh/crates/mesh-llm-analytics", version = "0.81.0" }
 mesh-llm-build-info = { path = "mesh/crates/mesh-llm-build-info", version = "0.81.0" }
 mesh-llm-release-footer = { path = "mesh/crates/mesh-llm-release-footer", version = "0.81.0" }
 mesh-llm-skills = { path = "mesh/crates/mesh-llm-skills", version = "0.81.0" }

@@ -5,7 +5,6 @@ edition.workspace = true
 license.workspace = true
 description = "Embeddable Mesh LLM node primitives for model management and serving"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 
 [features]
 default = []
@@ -22,3 +21,6 @@ serde_json.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[lints]
+workspace = true

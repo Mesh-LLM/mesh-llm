@@ -9,7 +9,6 @@ license.workspace = true
 version.workspace = true
 description = "Anonymous, opt-out product analytics for mesh-llm"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 keywords = ["llm", "mesh", "analytics"]
 categories = ["command-line-interface"]
