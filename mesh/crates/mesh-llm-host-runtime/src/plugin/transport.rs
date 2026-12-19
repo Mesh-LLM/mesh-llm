@@ -644,7 +644,24 @@ fn unix_socket_path_within(
 
 #[cfg(unix)]
 pub(crate) fn unix_socket_path(instance_id: &str, name: &str) -> Result<PathBuf> {
-    unix_socket_path_within(&runtime_dir()?, &std::env::temp_dir(), instance_id, name)
+    let fallback_dir = socket_temp_dir(std::env::var_os("TMPDIR"));
+    unix_socket_path_within(&runtime_dir()?, &fallback_dir, instance_id, name)
+}
+
+/// `$TMPDIR` (`tmpdir`) as a directory. An empty `$TMPDIR` counts as unset:
+/// `temp_dir()` would return "", a socket path relative to the current directory.
+#[cfg(unix)]
+fn socket_temp_dir(tmpdir: Option<std::ffi::OsString>) -> PathBuf {
+    match tmpdir {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        // `temp_dir()` knows the platform default only while `$TMPDIR` is unset.
+        Some(_) => PathBuf::from(if cfg!(target_os = "android") {
+            "/data/local/tmp"
+        } else {
+            "/tmp"
+        }),
+        None => std::env::temp_dir(),
+    }
 }
 
 #[cfg(windows)]
@@ -1366,6 +1383,18 @@ mod unix_socket_path_tests {
         assert!(
             error.to_string().contains("exceeds"),
             "unexpected message: {error}"
+        );
+    }
+
+    #[test]
+    fn an_empty_tmpdir_counts_as_unset() {
+        assert_eq!(
+            socket_temp_dir(Some(std::ffi::OsString::new())),
+            Path::new("/tmp")
+        );
+        assert_eq!(
+            socket_temp_dir(Some("/var/tmp/x".into())),
+            Path::new("/var/tmp/x")
         );
     }
 

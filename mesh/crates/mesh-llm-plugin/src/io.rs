@@ -193,11 +193,9 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
         // SAFETY: geteuid has no arguments and no preconditions.
         let uid = unsafe { libc::geteuid() };
         let private_dir = Path::new("/tmp").join(format!("mesh-llm-{uid}"));
-        // `std::env::temp_dir()` cannot say whether it answered the `$TMPDIR` the user
-        // set or the default it falls back to, so read the variable itself.
-        let temp_dir_is_default = std::env::var_os("TMPDIR").is_none();
+        let (temp_dir, temp_dir_is_default) = temp_dir_from(std::env::var_os("TMPDIR"));
         bind_side_stream_in(
-            &std::env::temp_dir(),
+            &temp_dir,
             temp_dir_is_default,
             &private_dir,
             uid,
@@ -219,6 +217,28 @@ pub async fn bind_side_stream(plugin_id: &str, stream_id: &str) -> Result<LocalL
             .create(&endpoint)
             .with_context(|| format!("Failed to create side stream pipe {endpoint}"))?;
         Ok(LocalListener::Pipe(endpoint, server))
+    }
+}
+
+/// `$TMPDIR` (`tmpdir`) as a directory, and whether it is the default rather than one
+/// the user set. An empty `$TMPDIR` counts as unset: `temp_dir()` would return "",
+/// which binds the socket relative to the current directory.
+/// std's default when `$TMPDIR` is unset, except on Apple, where `/tmp` is
+/// replaced by the private dir anyway.
+#[cfg(unix)]
+const DEFAULT_TEMP_DIR: &str = if cfg!(target_os = "android") {
+    "/data/local/tmp"
+} else {
+    "/tmp"
+};
+
+#[cfg(unix)]
+fn temp_dir_from(tmpdir: Option<std::ffi::OsString>) -> (PathBuf, bool) {
+    match tmpdir {
+        Some(dir) if !dir.is_empty() => (PathBuf::from(dir), false),
+        // `temp_dir()` knows the platform default only while `$TMPDIR` is unset.
+        Some(_) => (PathBuf::from(DEFAULT_TEMP_DIR), true),
+        None => (std::env::temp_dir(), true),
     }
 }
 
@@ -465,7 +485,7 @@ mod side_stream_path_tests {
         fn new(len: usize) -> Self {
             // Sandboxed builds can have a long $TMPDIR; /tmp is short. Up to 40
             // bytes, `<base>/p/<hashed name>` still fits macOS's sun_path.
-            let root = std::env::temp_dir();
+            let (root, _) = temp_dir_from(std::env::var_os("TMPDIR"));
             let root = if root.as_os_str().len() <= 40 {
                 root
             } else {
@@ -593,6 +613,20 @@ mod side_stream_path_tests {
         let endpoint = PathBuf::from(listener.endpoint());
         assert!(is_hashed(&endpoint));
         assert_eq!(endpoint.parent(), Some(root.path.as_path()));
+    }
+
+    #[test]
+    fn an_empty_tmpdir_counts_as_unset() {
+        let (dir, is_default) = temp_dir_from(Some(std::ffi::OsString::new()));
+        assert_eq!(dir, Path::new(DEFAULT_TEMP_DIR));
+        assert!(is_default);
+    }
+
+    #[test]
+    fn a_set_tmpdir_is_used_as_is() {
+        let (dir, is_default) = temp_dir_from(Some("/var/tmp/x".into()));
+        assert_eq!(dir, Path::new("/var/tmp/x"));
+        assert!(!is_default);
     }
 
     #[tokio::test]
