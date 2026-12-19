@@ -43,6 +43,17 @@ unavailable or incomplete capacity returns `null`; stopped nodes throw. The
 timestamp is the oldest observation in Unix milliseconds; callers choose the
 freshness policy. The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```kotlin
+for (sample in node.runtimeMetrics("exact-serving-id")) {
+    println(listOf(sample.sharedKvPool, sample.activeRequests,
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs))
+}
+```
+
+Each entry is a local instance. A missing gauge is `null`.
+
 ## Document OCR
 
 ```kotlin

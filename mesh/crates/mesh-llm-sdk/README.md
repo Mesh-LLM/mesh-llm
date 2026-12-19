@@ -123,8 +123,15 @@ These are local host observations, never remote peers' advertised capacity.
 
 The Node.js, Swift, and Kotlin SDKs expose the same observation through
 `node.runtimeCapacity(model)`, and Python through `node.runtime_capacity(model)`.
-Node.js fields are `bigint`; Swift uses `UInt64`, Kotlin uses `ULong` and Python
-uses `int`.
+
+Read live gauges with `node.runtime_metrics("exact-serving-id")?`. The result
+contains one entry per local instance with available metrics and can be empty.
+Each entry includes optional shared KV pool occupancy, active and waiting
+requests, and measured decode tokens/s. The KV pool and decode rate each carry
+their own capture timestamp. Poll again for fresh observations.
+
+Integer gauges and timestamps use `bigint` in Node.js, `UInt64` in Swift,
+`ULong` in Kotlin, and `int` in Python. Decode throughput is floating-point.
 
 ## Native model discovery and inference
 

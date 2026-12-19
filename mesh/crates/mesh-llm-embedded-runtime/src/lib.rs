@@ -2,6 +2,7 @@
 
 pub use mesh_llm_host_runtime::initialize_host_runtime;
 pub use mesh_llm_host_runtime::sdk::capacity;
+pub use mesh_llm_host_runtime::sdk::runtime_metrics;
 pub use mesh_llm_host_runtime::sdk::{
     EmbeddedChatMessage, EmbeddedMeshAdmissionConfig, EmbeddedMeshConfigDocument,
     EmbeddedMeshDiscoveryMode, EmbeddedMeshHttpConfig, EmbeddedMeshLogFormat,
