@@ -921,47 +921,10 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         dflash_target_layers: server.split_dflash_target_layers.clone(),
         dflash_context_window: server.split_dflash_context_window,
         dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
-        issues_receipts: local_stage_load_issues_receipts(&stage.load),
-        receipts_keep_recurrent_state: None,
-    }
-}
-
-/// Whether a local downstream stage's load configuration satisfies the backend
-/// and KV-cache requirements for auditable receipts.
-fn local_stage_load_issues_receipts(load: &StageLoadRequest) -> bool {
-    if !load.issue_receipts {
-        return false;
-    }
-    let audited_cache = |name: &str| {
-        (0..64).any(|id| {
-            skippy_receipts::cache_types::audited(id).is_some()
-                && skippy_receipts::cache_types::name(id).eq_ignore_ascii_case(name)
-        })
-    };
-    if !audited_cache(&load.cache_type_k) || !audited_cache(&load.cache_type_v) {
-        return false;
-    }
-    match load.selected_device.as_ref() {
-        Some(device) => super::receipts::receipts_backend_is_audited(&device.backend_device),
-        None => skippy_runtime::backend_devices().is_ok_and(|devices| {
-            let gpus: Vec<&str> = devices
-                .iter()
-                .filter(|d| {
-                    matches!(
-                        d.device_type,
-                        skippy_runtime::BackendDeviceType::Gpu
-                            | skippy_runtime::BackendDeviceType::IntegratedGpu
-                    )
-                })
-                .map(|d| d.name.as_str())
-                .collect();
-            if gpus.is_empty() {
-                true
-            } else {
-                gpus.iter()
-                    .all(|name| super::receipts::receipts_backend_is_audited(name))
-            }
-        }),
+        issues_receipts: server
+            .receipts_backend
+            .as_deref()
+            .is_some_and(super::receipts::receipts_backend_is_audited),
     }
 }
 
@@ -1009,7 +972,6 @@ fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1063,6 +1025,5 @@ fn failed_status_from_load(load: &StageLoadRequest, error: String) -> StageStatu
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }
