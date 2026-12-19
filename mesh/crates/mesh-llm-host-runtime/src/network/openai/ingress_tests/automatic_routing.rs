@@ -686,6 +686,7 @@ async fn model_less_request_resolves_to_a_single_model() {
 /// A peer advertising one model, with the capabilities in `descriptor`.
 fn peer_serving(peer_id: iroh::EndpointId, model: &str, vision: bool) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

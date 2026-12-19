@@ -12,6 +12,7 @@ use crate::models::append_external_inference_models;
 use std::collections::HashMap;
 
 pub(crate) struct LocalAnnouncementData {
+    peer_rtt_ms: std::collections::BTreeMap<String, u32>,
     role: NodeRole,
     first_joined_mesh_ts: Option<u64>,
     models: Vec<String>,
@@ -138,7 +139,16 @@ impl Node {
             ),
             _ => None,
         };
+        let peer_rtt_ms = self
+            .state
+            .lock()
+            .await
+            .peers
+            .iter()
+            .filter_map(|(id, peer)| Some((id.to_string(), peer.stage_path_rtt_ms()?)))
+            .collect();
         LocalAnnouncementData {
+            peer_rtt_ms,
             role: self.role.lock().await.clone(),
             first_joined_mesh_ts: *self.first_joined_mesh_ts.lock().await,
             models,
@@ -295,6 +305,7 @@ impl Node {
             private_routing_supported: true,
             persistent_lane_marker_supported: true,
             refuses_peer_model_downloads: !self.peer_stage_source_fetch.allows_fetch(),
+            peer_rtt_ms: data.peer_rtt_ms,
             advertised_model_throughput: data.advertised_model_throughput,
             cache_affinity: data.cache_affinity,
             latency_ms: None,
