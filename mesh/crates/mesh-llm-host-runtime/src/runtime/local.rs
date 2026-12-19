@@ -146,9 +146,7 @@ pub(super) struct LocalRuntimeModelHandle {
 impl LocalRuntimeModelHandle {
     pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
         match &self.inner {
-            LocalRuntimeBackendHandle::Skippy { model, .. } => {
-                Some(model.runtime_metrics())
-            }
+            LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
             LocalRuntimeBackendHandle::Dedicated { .. } => None,
         }
     }
