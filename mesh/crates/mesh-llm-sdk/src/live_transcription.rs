@@ -861,13 +861,10 @@ mod tests {
 
     #[tokio::test]
     async fn wss_connects_through_tls_and_fails_cleanly() {
-        // Nothing listens here; the point is reaching the connect with a TLS
-        // configuration rather than panicking over the crypto provider.
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        // Nothing listens on port 1; the point is reaching the connect with a
+        // TLS configuration rather than panicking over the crypto provider.
         let result = LiveTranscription::start(
-            &format!("https://{address}/v1"),
+            "https://127.0.0.1:1/v1",
             LiveTranscriptionOptions::default(),
         )
         .await;
