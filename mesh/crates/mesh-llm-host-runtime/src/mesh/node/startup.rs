@@ -175,7 +175,7 @@ pub(super) async fn bind_mesh_endpoint(
     }
 
     let bind_port = quic_bind_addr(quic_bind).map(|addr| addr.port());
-    for addr in forwarded_external_addrs(bind_port, &host_env()) {
+    for addr in forwarded_external_addrs(bind_port, host_env_var) {
         tracing::info!("Advertising port-forwarded QUIC address {addr}");
         builder = builder.external_addr(addr);
     }
@@ -183,24 +183,22 @@ pub(super) async fn bind_mesh_endpoint(
     builder.bind().await.map_err(Into::into)
 }
 
-/// Container environment, merged with PID 1's on Linux: hosts publish their
-/// port forwards there, and a process started from an ssh shell doesn't
-/// inherit them.
-fn host_env() -> std::collections::HashMap<String, String> {
-    let mut env: std::collections::HashMap<String, String> = std::env::vars().collect();
+/// A container environment variable: ours first, then PID 1's on Linux. Hosts
+/// publish their port forwards to the container's init environment, which a
+/// process started from an ssh shell doesn't inherit.
+fn host_env_var(key: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(key) {
+        return Some(value);
+    }
     #[cfg(target_os = "linux")]
     if let Ok(raw) = std::fs::read("/proc/1/environ") {
-        for entry in raw.split(|byte| *byte == 0) {
-            if let Some((key, value)) = std::str::from_utf8(entry)
-                .ok()
-                .and_then(|e| e.split_once('='))
-            {
-                env.entry(key.to_string())
-                    .or_insert_with(|| value.to_string());
-            }
-        }
+        let prefix = format!("{key}=");
+        return raw
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| std::str::from_utf8(entry).ok())
+            .find_map(|entry| entry.strip_prefix(&prefix).map(str::to_string));
     }
-    env
+    None
 }
 
 /// The public address of a static UDP port forward the host publishes for our
@@ -211,17 +209,15 @@ fn host_env() -> std::collections::HashMap<String, String> {
 /// happens to work.
 pub(super) fn forwarded_external_addrs(
     bind_port: Option<u16>,
-    env: &std::collections::HashMap<String, String>,
+    env: impl Fn(&str) -> Option<String>,
 ) -> Vec<std::net::SocketAddr> {
     let Some(bind_port) = bind_port.filter(|port| *port != 0) else {
         return Vec::new();
     };
-    let ip = env
-        .get("PUBLIC_IPADDR")
-        .and_then(|ip| ip.trim().parse::<std::net::IpAddr>().ok());
-    let port = env
-        .get(&format!("VAST_UDP_PORT_{bind_port}"))
-        .and_then(|port| port.trim().parse::<u16>().ok());
+    let ip = env("PUBLIC_IPADDR").and_then(|ip| ip.trim().parse::<std::net::IpAddr>().ok());
+    let port = env(&format!("VAST_UDP_PORT_{bind_port}"))
+        .and_then(|port| port.trim().parse::<u16>().ok())
+        .filter(|port| *port != 0);
     match (ip, port) {
         (Some(ip), Some(port)) => vec![std::net::SocketAddr::new(ip, port)],
         _ => Vec::new(),
@@ -535,28 +531,31 @@ mod tests {
 mod external_addr_tests {
     use super::forwarded_external_addrs;
 
-    fn env(pairs: &[(&str, &str)]) -> std::collections::HashMap<String, String> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |key| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        }
     }
 
     #[test]
     fn advertises_the_published_forward_for_the_bind_port() {
-        let host = env(&[
+        let host = &[
             ("PUBLIC_IPADDR", "182.221.142.251"),
             ("VAST_UDP_PORT_41000", "42363"),
-            ("VAST_UDP_PORT_22", "40000"),
-        ]);
+            ("VAST_UDP_PORT_7000", "0"),
+        ];
         assert_eq!(
-            forwarded_external_addrs(Some(41000), &host),
+            forwarded_external_addrs(Some(41000), env(host)),
             vec!["182.221.142.251:42363".parse().unwrap()]
         );
-        assert!(forwarded_external_addrs(Some(7000), &host).is_empty());
-        assert!(forwarded_external_addrs(None, &host).is_empty());
+        assert!(forwarded_external_addrs(Some(7000), env(host)).is_empty());
+        assert!(forwarded_external_addrs(Some(22), env(host)).is_empty());
+        assert!(forwarded_external_addrs(None, env(host)).is_empty());
         assert!(
-            forwarded_external_addrs(Some(41000), &env(&[("VAST_UDP_PORT_41000", "1")])).is_empty()
+            forwarded_external_addrs(Some(41000), env(&[("VAST_UDP_PORT_41000", "1")])).is_empty()
         );
     }
 }
