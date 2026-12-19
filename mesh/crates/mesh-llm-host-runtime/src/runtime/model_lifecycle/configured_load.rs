@@ -80,7 +80,8 @@ fn configured_model_id(
     resolved_path: &Path,
 ) -> String {
     // Preserve the configured logical ID for models with the same local filename.
-    let alias = startup_models::configured_server_alias(model, defaults);
+    let alias = startup_models::configured_server_alias(model, defaults)
+        .or_else(|| crate::runtime::local_synthetic::display_name(resolved_path));
     super::super::model_presentation::onnx_model_id(
         alias.as_deref().unwrap_or(&model.model),
         resolved_path,

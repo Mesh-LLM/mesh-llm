@@ -28,6 +28,7 @@ pub(crate) mod local_onnx;
 mod local_package;
 mod local_speech;
 mod local_split;
+pub(crate) mod local_synthetic;
 mod memberships;
 mod model_lifecycle;
 mod model_presentation;
