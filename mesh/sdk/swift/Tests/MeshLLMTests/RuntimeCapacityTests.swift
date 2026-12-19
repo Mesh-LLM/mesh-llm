@@ -8,6 +8,9 @@ final class RuntimeCapacityTests: XCTestCase {
         let samples = try await node.runtimeMetrics("exact-serving-id")
         let sample = try XCTUnwrap(samples.first)
         XCTAssertNil(sample.sharedKvPool)
+        XCTAssertNil(sample.l2)
+        XCTAssertEqual(sample.l3?.usedBytes, 0)
+        XCTAssertEqual(sample.l3?.bytesWritten, 23)
         XCTAssertNil(sample.activeRequests)
         XCTAssertEqual(sample.waitingRequests, 0)
         XCTAssertEqual(sample.decodeTokensPerSecond, 0.0)
@@ -47,7 +50,9 @@ private final class CapacityHandle: MeshNodeHandle, @unchecked Sendable {
     override func runtimeMetrics(model: String) throws -> [RuntimeMetricsNative] {
         XCTAssertEqual(model, "exact-serving-id")
         return [RuntimeMetricsNative(instanceId: "instance", capturedAtUnixMs: 123,
-            sharedKvPool: nil, activeRequests: nil, waitingRequests: 0,
+            sharedKvPool: nil, l2: nil, l3: CacheTierNative(usedBytes: 0, budgetBytes: 4096,
+                hits: 0, misses: 1, bytesRead: nil, bytesWritten: 23),
+            activeRequests: nil, waitingRequests: 0,
             decodeTokensPerSecond: 0.0, decodeCapturedAtUnixMs: 7)]
     }
 
