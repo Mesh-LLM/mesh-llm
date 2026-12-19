@@ -483,6 +483,22 @@ impl StageTopologyState {
         self.record_topology(topology);
     }
 
+    /// Forget this node's own cached statuses of `model_id` whose stage the
+    /// stage-control loop no longer runs. A newer coordinator's claim shuts
+    /// down the older stages of the model there, but their last cached
+    /// status stays here, and an old `Ready` would keep reading as a live
+    /// stage. `running` holds the status keys of the stages still running.
+    pub(crate) fn retire_local_statuses(
+        &mut self,
+        local: EndpointId,
+        model_id: &str,
+        running: &std::collections::HashSet<String>,
+    ) {
+        self.statuses.retain(|key, status| {
+            status.node_id != Some(local) || status.model_id != model_id || running.contains(key)
+        });
+    }
+
     pub(crate) fn withdraw_topology(&mut self, topology_id: &str, run_id: &str) -> bool {
         let topology_key = stage_topology_key(topology_id, run_id);
         let removed_topology = self.topologies.remove(&topology_key).is_some();
