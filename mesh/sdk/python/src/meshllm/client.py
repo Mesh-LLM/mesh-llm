@@ -5,10 +5,11 @@ import json
 from collections import deque
 from collections.abc import AsyncIterator, Mapping
 from threading import Lock
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from ._binding import native
 from .types import (
+    CacheTier,
     LaneCapacity,
     MeshModel,
     MeshModelPage,
@@ -25,9 +26,26 @@ from .types import (
     Status,
 )
 
+if TYPE_CHECKING:
+    from ._generated.mesh_ffi import CacheTierNative
+
+
 _MAX_STREAM_EVENTS = 256
 _NO_EVENT = object()
 _TaskResult = TypeVar("_TaskResult")
+
+
+def _cache_tier(value: CacheTierNative | None) -> CacheTier | None:
+    if value is None:
+        return None
+    return CacheTier(
+        used_bytes=value.used_bytes,
+        budget_bytes=value.budget_bytes,
+        hits=value.hits,
+        misses=value.misses,
+        bytes_read=value.bytes_read,
+        bytes_written=value.bytes_written,
+    )
 
 
 async def _await_owned_task(task: asyncio.Task[_TaskResult]) -> _TaskResult:
@@ -465,6 +483,8 @@ class Node:
                 waiting_requests=value.waiting_requests,
                 decode_tokens_per_second=value.decode_tokens_per_second,
                 decode_captured_at_unix_ms=value.decode_captured_at_unix_ms,
+                l2=_cache_tier(value.l2),
+                l3=_cache_tier(value.l3),
             ))
         return observations
 

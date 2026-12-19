@@ -10,10 +10,35 @@ pub struct SharedKvPool {
 }
 
 #[napi(object)]
+pub struct CacheTier {
+    pub used_bytes: Option<BigInt>,
+    pub budget_bytes: BigInt,
+    pub hits: BigInt,
+    pub misses: BigInt,
+    pub bytes_read: Option<BigInt>,
+    pub bytes_written: Option<BigInt>,
+}
+
+impl From<mesh_llm_sdk::runtime_metrics::CacheTier> for CacheTier {
+    fn from(value: mesh_llm_sdk::runtime_metrics::CacheTier) -> Self {
+        Self {
+            used_bytes: value.used_bytes.map(BigInt::from),
+            budget_bytes: BigInt::from(value.budget_bytes),
+            hits: BigInt::from(value.hits),
+            misses: BigInt::from(value.misses),
+            bytes_read: value.bytes_read.map(BigInt::from),
+            bytes_written: value.bytes_written.map(BigInt::from),
+        }
+    }
+}
+
+#[napi(object)]
 pub struct RuntimeMetrics {
     pub instance_id: String,
     pub captured_at_unix_ms: BigInt,
     pub shared_kv_pool: Option<SharedKvPool>,
+    pub l2: Option<CacheTier>,
+    pub l3: Option<CacheTier>,
     pub active_requests: Option<BigInt>,
     pub waiting_requests: Option<BigInt>,
     pub decode_tokens_per_second: Option<f64>,
@@ -30,6 +55,8 @@ impl From<mesh_llm_sdk::runtime_metrics::RuntimeMetrics> for RuntimeMetrics {
                 total_cells: BigInt::from(pool.total_cells),
                 captured_at_unix_ms: BigInt::from(pool.captured_at_unix_ms),
             }),
+            l2: value.l2.map(CacheTier::from),
+            l3: value.l3.map(CacheTier::from),
             active_requests: value.active_requests.map(BigInt::from),
             waiting_requests: value.waiting_requests.map(BigInt::from),
             decode_tokens_per_second: value.decode_tokens_per_second,
