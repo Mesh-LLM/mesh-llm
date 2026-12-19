@@ -261,13 +261,14 @@ impl RawSseInspector {
             return;
         }
         let payload = trim_ascii_whitespace(&payload);
+        if self.saw_done {
+            // Any data event after `[DONE]`, even an empty one, means it was
+            // not the end of the stream, so the text before it is not the
+            // whole response.
+            self.completion.invalidate();
+        }
         if payload.is_empty() {
             return;
-        }
-        if self.saw_done {
-            // Anything after `[DONE]` means it was not the end of the stream,
-            // so the text before it is not the whole response.
-            self.completion.invalidate();
         }
         if payload == b"[DONE]" {
             self.saw_done = true;
@@ -458,7 +459,7 @@ mod tests {
         let a = completion_frame("a");
         let b = completion_frame("b");
         let done = "data: [DONE]\n\n";
-        let cases: [(&str, String, bool); 8] = [
+        let cases: [(&str, String, bool); 9] = [
             ("text then done", format!("{a}{b}{done}"), true),
             ("no done", format!("{a}{b}"), false),
             ("done only", done.to_owned(), false),
@@ -473,6 +474,11 @@ mod tests {
             (
                 "error event",
                 format!("{a}event: error\ndata: x\n\n{done}"),
+                false,
+            ),
+            (
+                "empty data after done",
+                format!("{a}{done}data:\n\n"),
                 false,
             ),
         ];
