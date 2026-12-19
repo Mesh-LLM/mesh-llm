@@ -12,12 +12,12 @@ pub(super) fn measured_rejection(breakdown: &RuntimeResourcePlanBreakdown) -> bo
 }
 
 /// The verdict for a model loaded directly rather than planned: `lanes` lanes of
-/// `context_length` tokens, holding `resident_bytes` of a `budget_bytes` device. It fits when the
-/// resident bytes do; the static estimate priced it.
+/// `context_length` tokens. The static estimate includes both the weights and
+/// the compute reserve in `total_resident_bytes`.
 pub(super) fn direct_load_fit(
     budget_bytes: u64,
     model_bytes: u64,
-    resident_bytes: u64,
+    total_resident_bytes: u64,
     lanes: usize,
     context_length: u32,
 ) -> RuntimeResourcePlanFit {
@@ -39,10 +39,10 @@ pub(super) fn direct_load_fit(
         stage_layers: LayerSpan::Full,
     };
     let footprint = MemoryFootprint {
-        resident_bytes,
+        resident_bytes: model_bytes,
         kv_bytes: 0,
         recurrent_bytes: 0,
-        compute_bytes: resident_bytes.saturating_sub(model_bytes),
+        compute_bytes: total_resident_bytes.saturating_sub(model_bytes),
         kv_bytes_per_token: 0,
         authority: CostAuthority::StaticEstimate,
     };
@@ -53,10 +53,28 @@ pub(super) fn direct_load_fit(
             lanes,
         },
         footprint,
-        budget_bytes.saturating_sub(resident_bytes),
+        budget_bytes.saturating_sub(model_bytes),
         FitVerdict::VerifiedFit,
     ) {
         Ok(decision) => RuntimeResourcePlanFit::VerifiedFit(decision),
         Err(error) => RuntimeResourcePlanFit::Rejected(error),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_load_charges_compute_once() {
+        let RuntimeResourcePlanFit::VerifiedFit(decision) = direct_load_fit(80, 40, 80, 1, 512)
+        else {
+            panic!("weights and compute fit exactly");
+        };
+
+        assert_eq!(decision.footprint().resident_bytes, 40);
+        assert_eq!(decision.footprint().compute_bytes, 40);
+        assert_eq!(decision.usable_post_weight_budget_bytes(), 40);
+        assert!(direct_load_fit(79, 40, 80, 1, 512).is_rejected());
     }
 }
