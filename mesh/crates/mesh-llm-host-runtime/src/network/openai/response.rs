@@ -4,6 +4,7 @@ mod cancellation;
 mod captured_responses;
 mod chat_stream;
 mod common;
+mod completions_stream_digest;
 mod dispatch;
 mod external_endpoint;
 mod json_adaptation;

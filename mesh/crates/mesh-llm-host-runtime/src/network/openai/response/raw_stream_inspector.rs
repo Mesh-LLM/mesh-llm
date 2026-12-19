@@ -125,6 +125,9 @@ fn parse_chunk_size(line: &[u8]) -> Option<u64> {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct RawSseOutcome {
+    /// The response digest over the `choices[0].text` the stream carried, when
+    /// it was a completions stream; all-`None` otherwise.
+    pub(super) output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
     pub(super) usage: Option<TokenUsage>,
     pub(super) saw_output_frame: bool,
     pub(super) saw_done: bool,
@@ -151,6 +154,7 @@ pub(super) struct RawSseInspector {
     saw_done: bool,
     saw_error: bool,
     usage: Option<TokenUsage>,
+    completion: super::completions_stream_digest::StreamedCompletionAssembly,
 }
 
 impl RawSseInspector {
@@ -177,6 +181,7 @@ impl RawSseInspector {
     /// cut off right after `data: [DONE]` never counts as cleanly terminated.
     pub(super) fn finish(self) -> RawSseOutcome {
         RawSseOutcome {
+            output_digests: self.completion.output_digests(),
             usage: self.usage,
             saw_output_frame: self.saw_output_frame,
             saw_done: self.saw_done,
@@ -261,6 +266,7 @@ impl RawSseInspector {
             self.saw_error = true;
             return;
         }
+        self.completion.ingest(&json);
         if !self.saw_output_frame && has_generated_output(&json) {
             self.saw_output_frame = true;
             on_first_output();

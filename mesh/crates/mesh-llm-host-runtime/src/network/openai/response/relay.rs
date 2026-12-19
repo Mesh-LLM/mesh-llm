@@ -263,7 +263,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             // direct-proxy success path a host-served backend can also take.
             // `from_response_body` yields an all-`None` bundle for a non-JSON
             // body, so a non-chat response adds nothing.
-            let output_digests =
+            let mut output_digests =
                 crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_body(body);
             let body_len = body.len();
             let mut outgoing_end = body_end;
@@ -302,6 +302,9 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 });
                 let sse_outcome = inspector.finish();
                 usage = sse_outcome.usage.or(usage);
+                if sse_outcome.output_digests.response.is_some() {
+                    output_digests = sse_outcome.output_digests;
+                }
                 if sse_outcome.saw_error {
                     tcp_stream.record_exchange_outcome("backend_error");
                     let _ = tcp_stream.shutdown().await;
@@ -409,11 +412,12 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
         status_code: probe.status_code,
         usage: copy_outcome.usage,
         cache_cost: None,
-        // Body was not buffered, so it is not digested; only whether it was
-        // an error envelope under 2xx is known (bounded inspection).
+        // An SSE completions stream is digested as it was relayed; any other
+        // body was not buffered, so only whether it was an error envelope
+        // under 2xx is known (bounded inspection).
         output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests {
             error_body,
-            ..Default::default()
+            ..copy_outcome.output_digests
         },
     })
 }
@@ -1071,6 +1075,122 @@ mod tests {
         );
         assert!(output_digests.tool_calls.is_none());
         assert!(output_digests.reasoning.is_none());
+    }
+
+    /// The three framings a completions SSE stream can arrive in.
+    #[derive(Clone, Copy)]
+    enum SseFraming {
+        Chunked,
+        CloseDelimited,
+        ContentLength,
+    }
+
+    /// Relays one completions SSE body through `relay_success_response` and
+    /// returns the delivery result.
+    async fn relay_completions_sse(frames: &[u8], framing: SseFraming) -> RouteAttemptResult {
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let framing_header = match framing {
+            SseFraming::Chunked => "Transfer-Encoding: chunked\r\n".to_owned(),
+            SseFraming::CloseDelimited => String::new(),
+            SseFraming::ContentLength => format!("Content-Length: {}\r\n", frames.len()),
+        };
+        let header =
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n{framing_header}\r\n");
+        let content_length = matches!(framing, SseFraming::ContentLength).then_some(frames.len());
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked: matches!(framing, SseFraming::Chunked),
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length,
+                    content_type: Some("text/event-stream".to_owned()),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        if matches!(framing, SseFraming::Chunked) {
+            let split = frames.len() / 2;
+            for part in [&frames[..split], &frames[split..]] {
+                upstream_writer
+                    .write_all(format!("{:x}\r\n", part.len()).as_bytes())
+                    .await
+                    .unwrap();
+                upstream_writer.write_all(part).await.unwrap();
+                upstream_writer.write_all(b"\r\n").await.unwrap();
+            }
+            upstream_writer.write_all(b"0\r\n\r\n").await.unwrap();
+        } else {
+            upstream_writer.write_all(frames).await.unwrap();
+        }
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        task.await.unwrap()
+    }
+
+    /// A streamed `/v1/completions` response carries a response digest in every
+    /// framing, over the joined `choices[0].text`, so both hosts of one
+    /// exchange seal the same value.
+    #[tokio::test]
+    async fn streamed_completions_carry_a_response_digest_in_every_framing() {
+        let frames = b"data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"text\":\"hel\"}]}\n\n\
+                       data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"text\":\"lo\",\"finish_reason\":\"stop\"}]}\n\n\
+                       data: [DONE]\n\n";
+        let expected = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_value(
+            &serde_json::json!({"choices":[{"index":0,"text":"hello"}]}),
+        );
+        assert!(expected.response.is_some());
+        for framing in [
+            SseFraming::Chunked,
+            SseFraming::CloseDelimited,
+            SseFraming::ContentLength,
+        ] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert_eq!(output_digests.response, expected.response);
+            assert!(output_digests.tool_calls.is_none());
+        }
+    }
+
+    /// A completions stream that carried no generated text has nothing to
+    /// digest: the terminal event omits the digest rather than inventing one.
+    #[tokio::test]
+    async fn a_textless_completions_stream_carries_no_digest() {
+        let frames =
+            b"data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n";
+        for framing in [SseFraming::Chunked, SseFraming::ContentLength] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert!(output_digests.response.is_none());
+        }
     }
 
     #[tokio::test]
