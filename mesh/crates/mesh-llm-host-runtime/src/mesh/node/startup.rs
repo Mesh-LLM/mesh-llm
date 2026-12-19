@@ -186,7 +186,7 @@ pub(super) async fn bind_mesh_endpoint(
 /// A container environment variable: ours first, then PID 1's on Linux. Hosts
 /// publish their port forwards to the container's init environment, which a
 /// process started from an ssh shell doesn't inherit.
-fn host_env_var(key: &str) -> Option<String> {
+pub(crate) fn host_env_var(key: &str) -> Option<String> {
     if let Ok(value) = std::env::var(key) {
         return Some(value);
     }
@@ -207,7 +207,7 @@ fn host_env_var(key: &str) -> Option<String> {
 /// such hosts it would otherwise advertise `public-ip:bind-port`, which
 /// nothing forwards inbound, and only reach peers directly when hole punching
 /// happens to work.
-pub(super) fn forwarded_external_addrs(
+pub(crate) fn forwarded_external_addrs(
     bind_port: Option<u16>,
     env: impl Fn(&str) -> Option<String>,
 ) -> Vec<std::net::SocketAddr> {

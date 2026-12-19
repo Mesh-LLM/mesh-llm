@@ -27,6 +27,7 @@ pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
 pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
+pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
 /// Upper bound on how long shutdown waits for one iroh endpoint to close.
 ///
