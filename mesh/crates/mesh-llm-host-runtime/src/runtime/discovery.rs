@@ -462,9 +462,57 @@ pub fn nostr_relays(cli_relays: &[String]) -> Vec<String> {
     }
 }
 
+/// The relays `mesh-llm discover` searches: `--relay` wins, then
+/// `[network].nostr_relays`, then the built-in relays. The config is read
+/// only when the command line names no relay, and a config that does not
+/// load stops the command: searching other relays than the configured ones
+/// would report a different set of meshes.
+pub fn discover_relays(
+    cli_relays: Vec<String>,
+    load_config: impl FnOnce() -> anyhow::Result<crate::plugin::MeshConfig>,
+) -> anyhow::Result<Vec<String>> {
+    use anyhow::Context as _;
+
+    if !cli_relays.is_empty() {
+        return Ok(cli_relays);
+    }
+    let config = load_config().context(
+        "discover reads network.nostr_relays from the config; fix the config, \
+         or pass --relay to search named relays without reading it",
+    )?;
+    Ok(nostr_relays(&config.network.nostr_relays))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discover_relays_prefer_the_command_line_then_the_config_then_the_defaults() {
+        let mut config = crate::plugin::MeshConfig::default();
+        config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
+
+        let cli = vec!["wss://cli-nostr.example".to_string()];
+        let from_cli = discover_relays(cli.clone(), || panic!("config not read")).unwrap();
+        assert_eq!(from_cli, cli);
+
+        let from_config = discover_relays(Vec::new(), || Ok(config.clone())).unwrap();
+        assert_eq!(from_config, config.network.nostr_relays);
+
+        let defaults =
+            discover_relays(Vec::new(), || Ok(crate::plugin::MeshConfig::default())).unwrap();
+        assert_eq!(defaults, nostr_relays(&[]));
+        assert!(!defaults.is_empty());
+
+        let err = discover_relays(Vec::new(), || anyhow::bail!("Invalid config x.toml"))
+            .expect_err("a config that does not load stops discover");
+        let message = format!("{err:#}");
+        assert!(
+            message.contains("fix the config, or pass --relay"),
+            "{message}"
+        );
+        assert!(message.contains("Invalid config x.toml"), "{message}");
+    }
 
     fn rediscovery_mesh(
         publisher: &str,
