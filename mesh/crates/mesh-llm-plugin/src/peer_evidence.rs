@@ -6,6 +6,7 @@ use serde_json::Value;
 
 pub const CONTRACT_VERSION: u32 = 1;
 pub const HOST_CAPABILITY: &str = "peer_evidence.v1";
+/// Publication stays within the limit understood by older Mesh peers.
 pub const MAX_EVIDENCE_BYTES: usize = 1024;
 
 /// Declare support for verification through an operation in the same manifest.
