@@ -947,6 +947,67 @@ fn active_stage_refresh_timeout_retains_cached_stage_status() {
 }
 
 #[test]
+fn connected_but_unresponsive_stage_is_marked_failed_after_repeated_refresh_timeouts() {
+    let node_id = EndpointId::from(SecretKey::from_bytes(&[0x44; 32]).public());
+    let mut state = StageTopologyState::default();
+    state.record_status(test_stage_status(
+        node_id,
+        "stage-1",
+        1,
+        "127.0.0.1:51234",
+        crate::inference::skippy::StageRuntimeState::Ready,
+    ));
+    let transient = crate::mesh::stage_transport::StageStatusRefreshFailure::Transient;
+
+    for _ in 1..crate::mesh::stage_transport::STAGE_UNRESPONSIVE_REFRESH_FAILURES {
+        let cached = state.active_statuses().into_iter().next().unwrap();
+        state.record_status_refresh_failure(&cached, transient);
+    }
+    assert_eq!(
+        state.runtime_statuses()[0].state,
+        crate::inference::skippy::StageRuntimeState::Ready
+    );
+
+    let cached = state.active_statuses().into_iter().next().unwrap();
+    state.record_status_refresh_failure(&cached, transient);
+    let status = state.runtime_statuses().into_iter().next().unwrap();
+    assert_eq!(
+        status.state,
+        crate::inference::skippy::StageRuntimeState::Failed
+    );
+    assert!(status.error.unwrap().contains("stopped answering"));
+    assert!(state.active_statuses().is_empty());
+}
+
+#[test]
+fn a_stage_status_reply_clears_earlier_refresh_timeouts() {
+    let node_id = EndpointId::from(SecretKey::from_bytes(&[0x45; 32]).public());
+    let mut state = StageTopologyState::default();
+    let ready = || {
+        test_stage_status(
+            node_id,
+            "stage-1",
+            1,
+            "127.0.0.1:51234",
+            crate::inference::skippy::StageRuntimeState::Ready,
+        )
+    };
+    let transient = crate::mesh::stage_transport::StageStatusRefreshFailure::Transient;
+    state.record_status(ready());
+    for _ in 0..3 {
+        for _ in 1..crate::mesh::stage_transport::STAGE_UNRESPONSIVE_REFRESH_FAILURES {
+            let cached = state.active_statuses().into_iter().next().unwrap();
+            state.record_status_refresh_failure(&cached, transient);
+        }
+        state.record_status(ready());
+    }
+    assert_eq!(
+        state.runtime_statuses()[0].state,
+        crate::inference::skippy::StageRuntimeState::Ready
+    );
+}
+
+#[test]
 fn passive_streams_are_gated_when_trust_policy_enforces_ownership() {
     // With an enforcing trust policy, only gossip bypasses the quarantine
     // gate. A leaked invite token must not be a bearer credential for

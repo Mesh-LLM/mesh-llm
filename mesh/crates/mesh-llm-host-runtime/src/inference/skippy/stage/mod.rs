@@ -38,6 +38,10 @@ struct RunningStage {
 #[derive(Default)]
 struct StageControlState {
     stages: HashMap<String, RunningStage>,
+    /// Stopped stages whose server has not finished shutting down, usually
+    /// because a worker is wedged in local execution. They stay tracked, and
+    /// keep this node refusing new loads, until shutdown actually completes.
+    draining: Vec<RunningStage>,
     coordinator_claims: ClaimFence,
     readiness_probe: Option<StageReadinessProbe>,
     telemetry: super::SkippyTelemetryOptions,
@@ -75,10 +79,15 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
     let (tx, mut rx) = mpsc::unbounded_channel::<StageControlCommand>();
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
+        // Parked stages are reaped on every command and on this tick, so a
+        // node nobody talks to still clears one once its worker lets go.
+        let mut reap = tokio::time::interval(STAGE_STOP_WAIT);
+        reap.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 biased;
                 _ = &mut shutdown_rx => break,
+                _ = reap.tick(), if !state.draining.is_empty() => state.reap_draining(),
                 command = rx.recv() => {
                     let Some(command) = command else { break };
                     match command {
@@ -118,7 +127,8 @@ impl StageControlState {
             probe.cancel_and_join().await;
         }
         let mut first_error = None;
-        for (_, stage) in self.stages.drain() {
+        let draining = std::mem::take(&mut self.draining);
+        for stage in self.stages.drain().map(|(_, stage)| stage).chain(draining) {
             if let Err(error) = stage.server.shutdown().await
                 && first_error.is_none()
             {
@@ -137,6 +147,7 @@ impl StageControlState {
         requester: iroh::EndpointId,
         source_fetch: StageSourceFetch,
     ) -> Result<StageControlResponse> {
+        self.reap_draining();
         match request {
             StageControlRequest::Claim(claim) => self
                 .claim(claim, requester)
@@ -355,6 +366,17 @@ impl StageControlState {
                 });
             }
         }
+        // A worker still wedged in local execution holds this node's runtime.
+        // A fresh load would report `Ready` on top of it, so refuse it until
+        // the stalled turn ends.
+        if let Some(error) = self.local_stall_error() {
+            return Ok(StageReadyResponse {
+                accepted: false,
+                removed_running_stage: false,
+                status: failed_status_from_load(&load, error.clone()),
+                error: Some(error),
+            });
+        }
         if let Err(error) =
             crate::system::native_runtime_requirement::ensure_native_runtime_available()
         {
@@ -554,7 +576,25 @@ impl StageControlState {
         let stage_op = runtime_events::StageStopOperation::begin(&stop.topology_id, &stop.stage_id);
         let mut status = status_from_running(&existing);
         status.state = StageRuntimeState::Stopping;
-        existing.server.shutdown().await?;
+        let mut existing = existing;
+        existing.server.request_shutdown();
+        // A wedged worker can hold shutdown open indefinitely. Waiting for it
+        // here would stall every later command on this node, so park the
+        // stage and answer; it stays tracked until shutdown completes.
+        match wait_or_park(&mut existing, STAGE_STOP_WAIT).await {
+            Some(result) => result?,
+            None => {
+                status.error = Some(STAGE_SHUTDOWN_PENDING.to_string());
+                status.shutdown_generation = stop.shutdown_generation;
+                self.draining.push(existing);
+                return Ok(StageReadyResponse {
+                    accepted: true,
+                    removed_running_stage: true,
+                    status,
+                    error: None,
+                });
+            }
+        }
         status.state = StageRuntimeState::Stopped;
         status.shutdown_generation = stop.shutdown_generation;
         stage_op.stopped();
@@ -566,11 +606,38 @@ impl StageControlState {
         })
     }
 
+    /// Drop parked stages whose shutdown has finished since the last command.
+    fn reap_draining(&mut self) {
+        reap_parked(&mut self.draining);
+    }
+
+    /// The stall error of any running stage on this node.
+    fn local_stall_error(&self) -> Option<String> {
+        load_refusal(
+            !self.draining.is_empty(),
+            self.stages
+                .values()
+                .map(|stage| stage.server.status().local_execution_busy_for),
+        )
+    }
+
     fn statuses(&self, filter: &StageStatusFilter) -> Vec<StageStatusSnapshot> {
-        self.stages
+        let running = self.stages.values().map(status_from_running);
+        let draining = self.draining.iter().map(|stage| {
+            let mut status = status_from_running(stage);
+            status.state = StageRuntimeState::Stopping;
+            status.error = Some(STAGE_SHUTDOWN_PENDING.to_string());
+            status
+        });
+        let loads = self
+            .stages
             .values()
-            .filter(|stage| filter.matches(&stage.load))
-            .map(status_from_running)
+            .chain(&self.draining)
+            .map(|stage| &stage.load);
+        loads
+            .zip(running.chain(draining))
+            .filter(|(load, _)| filter.matches(load))
+            .map(|(_, status)| status)
             .collect()
     }
 
@@ -859,6 +926,7 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         skippy_serving::EmbeddedState::Stopped => StageRuntimeState::Stopped,
         skippy_serving::EmbeddedState::Failed => StageRuntimeState::Failed,
     };
+    let (state, stall_error) = with_local_stall(state, server.local_execution_busy_for);
     let content_addressed_ref =
         crate::inference::skippy::is_content_addressed_gguf_ref(&stage.load.package_ref);
     StageStatusSnapshot {
@@ -909,7 +977,7 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         n_batch: stage.load.n_batch,
         n_ubatch: stage.load.n_ubatch,
         flash_attn_type: stage.load.flash_attn_type,
-        error: server.last_error.clone(),
+        error: stall_error.or_else(|| server.last_error.clone()),
         shutdown_generation: stage.load.shutdown_generation,
         coordinator_term: stage.load.coordinator_term,
         coordinator_id: stage.load.coordinator_id,
@@ -923,6 +991,74 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
         issues_receipts: local_stage_load_issues_receipts(&stage.load),
         receipts_keep_recurrent_state: None,
+    }
+}
+
+/// Longest one unit of local stage work may run before the stage counts as
+/// hung. Skippy splits prefill into chunks that each finish well inside its
+/// 30 s stage reply deadline, so a turn this long means the worker is wedged,
+/// not busy. Time spent waiting on another stage is not counted.
+const STAGE_LOCAL_STALL_BUDGET: Duration = Duration::from_secs(60);
+
+/// How long a stop waits for its stage to shut down before parking it.
+const STAGE_STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// A stage whose shutdown can be awaited; abstracted so parking is testable.
+trait StageShutdown {
+    async fn join_shutdown(&mut self) -> Result<()>;
+}
+
+impl StageShutdown for RunningStage {
+    async fn join_shutdown(&mut self) -> Result<()> {
+        self.server.join().await
+    }
+}
+
+/// Wait up to `wait` for a stage whose shutdown was requested. `None` means
+/// it is still shutting down and the caller should park it.
+async fn wait_or_park<S: StageShutdown>(stage: &mut S, wait: Duration) -> Option<Result<()>> {
+    tokio::time::timeout(wait, stage.join_shutdown()).await.ok()
+}
+
+/// Drop parked stages whose shutdown has completed.
+fn reap_parked<S: StageShutdown>(parked: &mut Vec<S>) {
+    parked
+        .retain_mut(|stage| futures_util::FutureExt::now_or_never(stage.join_shutdown()).is_none());
+}
+
+/// Why this node must refuse a stage load, if it must: a parked stage still
+/// shutting down, or a running stage stalled in local execution.
+fn load_refusal(
+    parked: bool,
+    busy_fors: impl IntoIterator<Item = Option<Duration>>,
+) -> Option<String> {
+    if parked {
+        return Some(STAGE_SHUTDOWN_PENDING.to_string());
+    }
+    busy_fors
+        .into_iter()
+        .find_map(|busy| with_local_stall(StageRuntimeState::Ready, busy).1)
+}
+
+const STAGE_SHUTDOWN_PENDING: &str = "stage shutdown is still waiting on a stalled worker";
+
+/// A stage whose worker has been inside one unit of local work past the
+/// budget reports `Failed`, whatever its lifecycle says. The check reads the
+/// live clock on every status query, so a stage cannot look `Ready` again
+/// until the stalled turn actually ends.
+fn with_local_stall(
+    state: StageRuntimeState,
+    busy_for: Option<Duration>,
+) -> (StageRuntimeState, Option<String>) {
+    match busy_for {
+        Some(busy) if busy >= STAGE_LOCAL_STALL_BUDGET && state == StageRuntimeState::Ready => (
+            StageRuntimeState::Failed,
+            Some(format!(
+                "stage worker stalled in local execution for {}s",
+                busy.as_secs()
+            )),
+        ),
+        _ => (state, None),
     }
 }
 

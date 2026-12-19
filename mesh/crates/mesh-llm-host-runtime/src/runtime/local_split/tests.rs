@@ -1427,6 +1427,29 @@ fn split_recovery_candidate_participants_excludes_unavailable_stage_nodes() {
 }
 
 #[test]
+fn failed_stage_node_stays_out_of_replans_until_its_hold_expires() {
+    let hold = split_failed_node_hold(Duration::from_secs(30));
+    let start = Instant::now();
+    let mut failed = SplitFailedNodeHold::default();
+    failed.observe(&[make_id(2)], start);
+
+    // The replacement topology drops the failed status, so the next tick sees
+    // no unavailable node while gossip still lists node 2 as eligible.
+    failed.observe(&[], start + Duration::from_secs(30));
+    let held = failed.held(start + Duration::from_secs(30), hold);
+    assert_eq!(held, vec![make_id(2)]);
+    assert_eq!(
+        split_recovery_candidate_participants(
+            &[participant(1), participant(2), participant(3)],
+            &held,
+        ),
+        vec![participant(1), participant(3)]
+    );
+
+    assert!(failed.held(start + hold, hold).is_empty());
+}
+
+#[test]
 #[serial_test::serial(runtime_event_engine_state)]
 fn load_split_runtime_generation_stops_candidate_stages_after_partial_load_failure() {
     std::thread::Builder::new()
@@ -1569,6 +1592,13 @@ async fn load_split_runtime_generation_stops_candidate_stages_after_partial_load
     assert!(
         error_chain.contains("injected stage load failure"),
         "unexpected error: {error_chain}"
+    );
+    assert!(
+        node.stage_runtime_statuses()
+            .await
+            .iter()
+            .all(|status| status.topology_id != "candidate-topology"),
+        "a failed candidate must not leave stage statuses behind"
     );
 
     let requests = requests.lock().unwrap();

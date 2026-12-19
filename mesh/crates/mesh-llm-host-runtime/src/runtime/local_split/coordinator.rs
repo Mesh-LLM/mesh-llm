@@ -162,6 +162,12 @@ pub(super) struct SplitTopologyCoordinator {
     /// only, `topology_events::classify_connection_changes`; carries no
     /// routing/election authority of its own).
     pub(super) previously_unavailable_stage_nodes: Vec<iroh::EndpointId>,
+    /// Stage nodes recently seen unavailable, with when they were last seen
+    /// so. A replacement topology drops the failed stage's status, and a node
+    /// that froze while keeping its connection still looks eligible in
+    /// gossip; without this hold the next replan could pick the identical
+    /// plan again. Nodes leave it after [`split_failed_node_hold`].
+    pub(super) recently_failed_stage_nodes: SplitFailedNodeHold,
     /// A locked topology may be withdrawn after stage loss, but never replaced
     /// or collapsed to a local fallback.
     pub(super) topology_locked: bool,
@@ -295,10 +301,16 @@ impl SplitTopologyCoordinator {
             &snapshot.participants,
             &unavailable_stage_nodes,
         );
+        let now = Instant::now();
+        self.recently_failed_stage_nodes
+            .observe(&unavailable_stage_nodes, now);
+        let excluded_stage_nodes = self
+            .recently_failed_stage_nodes
+            .held(now, split_failed_node_hold(self.health_interval));
         let candidate = if self.topology_locked {
             None
         } else if pending_eligibility_nodes.is_empty() {
-            self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes)
+            self.replan_candidate(reason, &snapshot, &excluded_stage_nodes)
         } else {
             tracing::debug!(
                 model_ref = self.model_ref,
@@ -1343,6 +1355,36 @@ pub(super) fn split_replan_decision_with_reason(
         return (SplitReplanDecision::Candidate, "candidate_improves_balance");
     }
     (SplitReplanDecision::Keep, "candidate_not_materially_better")
+}
+
+/// How long a stage node seen unavailable stays out of replan candidates.
+pub(super) fn split_failed_node_hold(health_interval: Duration) -> Duration {
+    health_interval.saturating_mul(4)
+}
+
+/// Stage nodes recently seen unavailable; see
+/// `SplitTopologyCoordinator::recently_failed_stage_nodes`.
+#[derive(Debug, Default)]
+pub(super) struct SplitFailedNodeHold {
+    last_unavailable: Vec<(iroh::EndpointId, Instant)>,
+}
+
+impl SplitFailedNodeHold {
+    pub(super) fn observe(&mut self, unavailable: &[iroh::EndpointId], now: Instant) {
+        for node in unavailable {
+            match self.last_unavailable.iter_mut().find(|(id, _)| id == node) {
+                Some(entry) => entry.1 = now,
+                None => self.last_unavailable.push((*node, now)),
+            }
+        }
+    }
+
+    /// Nodes still held at `now`; expired entries are dropped.
+    pub(super) fn held(&mut self, now: Instant, hold: Duration) -> Vec<iroh::EndpointId> {
+        self.last_unavailable
+            .retain(|(_, seen)| now.saturating_duration_since(*seen) < hold);
+        self.last_unavailable.iter().map(|(id, _)| *id).collect()
+    }
 }
 
 pub(super) fn split_recovery_candidate_participants(
