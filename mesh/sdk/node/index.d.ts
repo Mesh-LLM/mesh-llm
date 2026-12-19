@@ -244,6 +244,7 @@ export type RuntimeMetrics = {
   activeRequests?: bigint
   waitingRequests?: bigint
   decodeTokensPerSecond?: number
+  decodeCapturedAtUnixMs?: bigint
 }
 
 /** Known values are listed for completion; newer peers may advertise other workloads. */
@@ -407,7 +408,7 @@ export type EmbeddedMeshNodeConfig = {
 export declare class Node {
   /** Reads the latest observation; null for unknown, unsupported or incomplete capacity. */
   runtimeCapacity(model: string): Promise<LaneCapacity | null>
-  /** Latest local observations for every instance of an exact serving ID. */
+  /** Latest observations for local instances of an exact serving ID with available metrics. */
   runtimeMetrics(model: string): Promise<RuntimeMetrics[]>
   static create(options?: NodeOptions): Node
   static fromConfig(config?: EmbeddedMeshNodeConfig): Node

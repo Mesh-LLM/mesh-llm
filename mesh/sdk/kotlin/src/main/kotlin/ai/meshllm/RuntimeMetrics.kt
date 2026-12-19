@@ -13,4 +13,5 @@ data class RuntimeMetrics(
     val activeRequests: ULong?,
     val waitingRequests: ULong?,
     val decodeTokensPerSecond: Double?,
+    val decodeCapturedAtUnixMs: ULong? = null,
 )

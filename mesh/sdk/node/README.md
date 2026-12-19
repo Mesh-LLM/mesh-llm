@@ -48,8 +48,9 @@ The total pool is not a per-request context limit.
 
 ```js
 const samples = await node.runtimeMetrics('exact-serving-id')
-for (const { sharedKvPool, activeRequests, waitingRequests, decodeTokensPerSecond } of samples) {
-  console.log(sharedKvPool, activeRequests, waitingRequests, decodeTokensPerSecond)
+for (const sample of samples) {
+  console.log(sample.sharedKvPool, sample.activeRequests, sample.waitingRequests,
+    sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs)
 }
 ```
 

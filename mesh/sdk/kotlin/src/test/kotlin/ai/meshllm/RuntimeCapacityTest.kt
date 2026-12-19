@@ -18,10 +18,10 @@ class RuntimeCapacityTest {
         val handle = mockk<MeshNodeHandleInterface>()
         val id = "exact-serving-id"
         every { handle.runtimeMetrics(id) } returns listOf(
-            RuntimeMetricsNative("instance", 123uL, null, null, 0uL, 0.0),
+            RuntimeMetricsNative("instance", 123uL, null, null, 0uL, 0.0, 7uL),
         )
         assertEquals(
-            listOf(RuntimeMetrics("instance", 123uL, null, null, 0uL, 0.0)),
+            listOf(RuntimeMetrics("instance", 123uL, null, null, 0uL, 0.0, 7uL)),
             Node(handle).runtimeMetrics(id),
         )
     }

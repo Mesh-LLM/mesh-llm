@@ -131,7 +131,7 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
         }
     }
 
-    /** Latest local observations for every instance of an exact serving ID. */
+    /** Latest observations for local instances of an exact serving ID with available metrics. */
     suspend fun runtimeMetrics(model: String): List<RuntimeMetrics> = withContext(Dispatchers.IO) {
         handle.runtimeMetrics(model).map { value ->
             RuntimeMetrics(
@@ -141,6 +141,7 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
                 value.activeRequests,
                 value.waitingRequests,
                 value.decodeTokensPerSecond,
+                value.decodeCapturedAtUnixMs,
             )
         }
     }

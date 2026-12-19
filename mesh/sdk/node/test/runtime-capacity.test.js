@@ -47,10 +47,11 @@ test('metrics preserve a measured zero and the absence of unobserved gauges', as
   const node = new Node({ async runtimeMetrics(model) {
     if (model !== 'exact-serving-id') return []
     return [{ instanceId: 'instance', capturedAtUnixMs: 123n,
-      decodeTokensPerSecond: 0, waitingRequests: 0n }]
+      decodeTokensPerSecond: 0, decodeCapturedAtUnixMs: 7n, waitingRequests: 0n }]
   } })
   const [sample] = await node.runtimeMetrics('exact-serving-id')
   assert.equal(sample.decodeTokensPerSecond, 0)
+  assert.equal(sample.decodeCapturedAtUnixMs, 7n)
   assert.equal(sample.waitingRequests, 0n)
   assert.equal(sample.sharedKvPool, undefined)
   assert.deepEqual(await node.runtimeMetrics('unknown'), [])

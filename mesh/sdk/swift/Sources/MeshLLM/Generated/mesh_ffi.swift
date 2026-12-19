@@ -1749,16 +1749,18 @@ public struct RuntimeMetricsNative: Equatable, Hashable {
     public var activeRequests: UInt64?
     public var waitingRequests: UInt64?
     public var decodeTokensPerSecond: Double?
+    public var decodeCapturedAtUnixMs: UInt64?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(instanceId: String, capturedAtUnixMs: UInt64, sharedKvPool: SharedKvPoolNative?, activeRequests: UInt64?, waitingRequests: UInt64?, decodeTokensPerSecond: Double?) {
+    public init(instanceId: String, capturedAtUnixMs: UInt64, sharedKvPool: SharedKvPoolNative?, activeRequests: UInt64?, waitingRequests: UInt64?, decodeTokensPerSecond: Double?, decodeCapturedAtUnixMs: UInt64?) {
         self.instanceId = instanceId
         self.capturedAtUnixMs = capturedAtUnixMs
         self.sharedKvPool = sharedKvPool
         self.activeRequests = activeRequests
         self.waitingRequests = waitingRequests
         self.decodeTokensPerSecond = decodeTokensPerSecond
+        self.decodeCapturedAtUnixMs = decodeCapturedAtUnixMs
     }
 
 
@@ -1782,7 +1784,8 @@ public struct FfiConverterTypeRuntimeMetricsNative: FfiConverterRustBuffer {
                 sharedKvPool: FfiConverterOptionTypeSharedKvPoolNative.read(from: &buf),
                 activeRequests: FfiConverterOptionUInt64.read(from: &buf),
                 waitingRequests: FfiConverterOptionUInt64.read(from: &buf),
-                decodeTokensPerSecond: FfiConverterOptionDouble.read(from: &buf)
+                decodeTokensPerSecond: FfiConverterOptionDouble.read(from: &buf),
+                decodeCapturedAtUnixMs: FfiConverterOptionUInt64.read(from: &buf)
         )
     }
 
@@ -1793,6 +1796,7 @@ public struct FfiConverterTypeRuntimeMetricsNative: FfiConverterRustBuffer {
         FfiConverterOptionUInt64.write(value.activeRequests, into: &buf)
         FfiConverterOptionUInt64.write(value.waitingRequests, into: &buf)
         FfiConverterOptionDouble.write(value.decodeTokensPerSecond, into: &buf)
+        FfiConverterOptionUInt64.write(value.decodeCapturedAtUnixMs, into: &buf)
     }
 }
 

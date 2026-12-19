@@ -88,9 +88,9 @@ before their model has complete capacity.
 ### Local runtime metrics
 
 Query a running embedded node with the exact serving ID. The result holds one
-observation per local instance with available data. Poll the SDK for updates,
-including while a model is idle. Use the timestamp carried by the KV pool to
-check the freshness of its native used and total cell count.
+observation per local instance with available data and can be empty. Poll the
+SDK for updates, including while a model is idle. Use the KV pool and decode
+timestamps to check each measurement's freshness independently.
 
 | SDK | Read |
 | --- | --- |

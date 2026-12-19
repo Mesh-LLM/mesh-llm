@@ -48,7 +48,7 @@ freshness policy. The total pool is not a per-request context limit.
 ```kotlin
 for (sample in node.runtimeMetrics("exact-serving-id")) {
     println(listOf(sample.sharedKvPool, sample.activeRequests,
-        sample.waitingRequests, sample.decodeTokensPerSecond))
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs))
 }
 ```
 

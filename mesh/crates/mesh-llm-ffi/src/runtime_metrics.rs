@@ -16,6 +16,7 @@ pub struct RuntimeMetricsNative {
     pub active_requests: Option<u64>,
     pub waiting_requests: Option<u64>,
     pub decode_tokens_per_second: Option<f64>,
+    pub decode_captured_at_unix_ms: Option<u64>,
 }
 
 impl From<runtime_metrics::RuntimeMetrics> for RuntimeMetricsNative {
@@ -31,6 +32,7 @@ impl From<runtime_metrics::RuntimeMetrics> for RuntimeMetricsNative {
             active_requests: value.active_requests,
             waiting_requests: value.waiting_requests,
             decode_tokens_per_second: value.decode_tokens_per_second,
+            decode_captured_at_unix_ms: value.decode_captured_at_unix_ms,
         }
     }
 }

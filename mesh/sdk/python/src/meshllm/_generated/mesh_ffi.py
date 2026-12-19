@@ -1798,19 +1798,20 @@ class _UniffiFfiConverterOptionalFloat64(_UniffiConverterRustBuffer):
 
 @dataclass
 class RuntimeMetricsNative:
-    def __init__(self, *, instance_id:str, captured_at_unix_ms:int, shared_kv_pool:typing.Optional[SharedKvPoolNative], active_requests:typing.Optional[int], waiting_requests:typing.Optional[int], decode_tokens_per_second:typing.Optional[float]):
+    def __init__(self, *, instance_id:str, captured_at_unix_ms:int, shared_kv_pool:typing.Optional[SharedKvPoolNative], active_requests:typing.Optional[int], waiting_requests:typing.Optional[int], decode_tokens_per_second:typing.Optional[float], decode_captured_at_unix_ms:typing.Optional[int]):
         self.instance_id = instance_id
         self.captured_at_unix_ms = captured_at_unix_ms
         self.shared_kv_pool = shared_kv_pool
         self.active_requests = active_requests
         self.waiting_requests = waiting_requests
         self.decode_tokens_per_second = decode_tokens_per_second
+        self.decode_captured_at_unix_ms = decode_captured_at_unix_ms
 
 
 
 
     def __str__(self):
-        return "RuntimeMetricsNative(instance_id={}, captured_at_unix_ms={}, shared_kv_pool={}, active_requests={}, waiting_requests={}, decode_tokens_per_second={})".format(self.instance_id, self.captured_at_unix_ms, self.shared_kv_pool, self.active_requests, self.waiting_requests, self.decode_tokens_per_second)
+        return "RuntimeMetricsNative(instance_id={}, captured_at_unix_ms={}, shared_kv_pool={}, active_requests={}, waiting_requests={}, decode_tokens_per_second={}, decode_captured_at_unix_ms={})".format(self.instance_id, self.captured_at_unix_ms, self.shared_kv_pool, self.active_requests, self.waiting_requests, self.decode_tokens_per_second, self.decode_captured_at_unix_ms)
     def __eq__(self, other):
         if self.instance_id != other.instance_id:
             return False
@@ -1824,6 +1825,8 @@ class RuntimeMetricsNative:
             return False
         if self.decode_tokens_per_second != other.decode_tokens_per_second:
             return False
+        if self.decode_captured_at_unix_ms != other.decode_captured_at_unix_ms:
+            return False
         return True
 
 class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
@@ -1836,6 +1839,7 @@ class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
             active_requests=_UniffiFfiConverterOptionalUInt64.read(buf),
             waiting_requests=_UniffiFfiConverterOptionalUInt64.read(buf),
             decode_tokens_per_second=_UniffiFfiConverterOptionalFloat64.read(buf),
+            decode_captured_at_unix_ms=_UniffiFfiConverterOptionalUInt64.read(buf),
         )
 
     @staticmethod
@@ -1846,6 +1850,7 @@ class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalUInt64.check_lower(value.active_requests)
         _UniffiFfiConverterOptionalUInt64.check_lower(value.waiting_requests)
         _UniffiFfiConverterOptionalFloat64.check_lower(value.decode_tokens_per_second)
+        _UniffiFfiConverterOptionalUInt64.check_lower(value.decode_captured_at_unix_ms)
 
     @staticmethod
     def write(value, buf):
@@ -1855,6 +1860,7 @@ class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalUInt64.write(value.active_requests, buf)
         _UniffiFfiConverterOptionalUInt64.write(value.waiting_requests, buf)
         _UniffiFfiConverterOptionalFloat64.write(value.decode_tokens_per_second, buf)
+        _UniffiFfiConverterOptionalUInt64.write(value.decode_captured_at_unix_ms, buf)
 
 
 

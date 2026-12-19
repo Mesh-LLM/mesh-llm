@@ -134,6 +134,7 @@ class RuntimeMetrics:
     active_requests: int | None
     waiting_requests: int | None
     decode_tokens_per_second: float | None
+    decode_captured_at_unix_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

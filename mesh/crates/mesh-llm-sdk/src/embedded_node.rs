@@ -138,7 +138,7 @@ impl MeshNode {
         self.handle.runtime_capacity(model)
     }
 
-    /// Latest live, local observations for each instance of an exact serving ID.
+    /// Latest observations for local instances of an exact serving ID with available metrics.
     /// An unobserved or unsupported instance has no entry. Gauges can be absent
     /// independently. Use their capture timestamps to determine freshness.
     ///

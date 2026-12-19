@@ -66,7 +66,8 @@ The total pool is not a per-request context limit.
 ```python
 for sample in await node.runtime_metrics("exact-serving-id"):
     print(sample.shared_kv_pool, sample.active_requests,
-          sample.waiting_requests, sample.decode_tokens_per_second)
+          sample.waiting_requests, sample.decode_tokens_per_second,
+          sample.decode_captured_at_unix_ms)
 ```
 
 Each entry is a local instance. A missing gauge is `None`.

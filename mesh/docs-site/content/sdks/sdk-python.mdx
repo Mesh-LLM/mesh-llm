@@ -75,11 +75,13 @@ Configuration and owner-control revisions stay in memory. Use
 ```python
 for sample in await node.runtime_metrics("exact-serving-id"):
     print(sample.shared_kv_pool, sample.active_requests,
-          sample.waiting_requests, sample.decode_tokens_per_second)
+          sample.waiting_requests, sample.decode_tokens_per_second,
+          sample.decode_captured_at_unix_ms)
 ```
 
-Poll for one observation per running local instance. A shared KV pool reading
-includes its own capture timestamp. Unavailable gauges are `None`.
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `None`.
 
 ## Discover every advertised workload
 

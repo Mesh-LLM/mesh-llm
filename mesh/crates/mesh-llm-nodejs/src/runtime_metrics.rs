@@ -17,6 +17,7 @@ pub struct RuntimeMetrics {
     pub active_requests: Option<BigInt>,
     pub waiting_requests: Option<BigInt>,
     pub decode_tokens_per_second: Option<f64>,
+    pub decode_captured_at_unix_ms: Option<BigInt>,
 }
 
 impl From<mesh_llm_sdk::runtime_metrics::RuntimeMetrics> for RuntimeMetrics {
@@ -32,6 +33,7 @@ impl From<mesh_llm_sdk::runtime_metrics::RuntimeMetrics> for RuntimeMetrics {
             active_requests: value.active_requests.map(BigInt::from),
             waiting_requests: value.waiting_requests.map(BigInt::from),
             decode_tokens_per_second: value.decode_tokens_per_second,
+            decode_captured_at_unix_ms: value.decode_captured_at_unix_ms.map(BigInt::from),
         }
     }
 }

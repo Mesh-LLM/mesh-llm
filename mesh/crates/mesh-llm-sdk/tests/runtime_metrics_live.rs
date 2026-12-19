@@ -110,7 +110,12 @@ async fn exercise(node: &MeshNode) -> anyhow::Result<()> {
                 occupied |= sample.shared_kv_pool.is_some_and(|pool| {
                     pool.used_cells > idle_pool.used_cells && pool.total_cells == idle_pool.total_cells
                 });
-                decoding |= sample.decode_tokens_per_second.is_some_and(|rate| rate > 0.0);
+                if sample.decode_tokens_per_second.is_some_and(|rate| rate > 0.0) {
+                    assert!(sample.decode_captured_at_unix_ms.is_some_and(|at| {
+                        at > 0 && at <= sample.captured_at_unix_ms
+                    }));
+                    decoding = true;
+                }
             }
             if let Some(result) = requests.try_join_next() {
                 result??;
@@ -130,6 +135,7 @@ async fn exercise(node: &MeshNode) -> anyhow::Result<()> {
                 && sample.active_requests == Some(0)
                 && sample.waiting_requests == Some(0)
                 && sample.decode_tokens_per_second == Some(0.0)
+                && sample.decode_captured_at_unix_ms.is_some()
                 && let Some(pool) = sample.shared_kv_pool
                 && pool.captured_at_unix_ms > idle_pool.captured_at_unix_ms
             {

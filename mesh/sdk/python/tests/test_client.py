@@ -407,6 +407,7 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
                     instance_id="instance", captured_at_unix_ms=123,
                     shared_kv_pool=None, active_requests=None, waiting_requests=0,
                     decode_tokens_per_second=0.0,
+                    decode_captured_at_unix_ms=7,
                 )]
 
         node = Node(MetricsHandle())
@@ -415,6 +416,7 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(sample.active_requests)
         self.assertEqual(sample.waiting_requests, 0)
         self.assertEqual(sample.decode_tokens_per_second, 0.0)
+        self.assertEqual(sample.decode_captured_at_unix_ms, 7)
         self.assertEqual(await node.runtime_metrics("unknown"), [])
 
     async def test_startup_failure_does_not_stop_a_node_that_never_started(self) -> None:

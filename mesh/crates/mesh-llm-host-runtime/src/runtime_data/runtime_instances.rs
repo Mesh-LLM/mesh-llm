@@ -159,6 +159,7 @@ mod tests {
             active_requests: Some(0),
             waiting_requests: Some(0),
             decode_tokens_per_second: None,
+            decode_captured_at_unix_ms: None,
         };
         assert!(
             collector

@@ -25,6 +25,8 @@ pub struct RuntimeMetrics {
     pub waiting_requests: Option<u64>,
     /// Aggregate generated text tokens per second in the most recent measured interval.
     pub decode_tokens_per_second: Option<f64>,
+    /// End of the measured decode interval, including when the rate is cached.
+    pub decode_captured_at_unix_ms: Option<u64>,
 }
 
 impl RuntimeMetrics {
@@ -46,6 +48,7 @@ impl RuntimeMetrics {
             active_requests: u64::try_from(snapshot.active_requests).ok(),
             waiting_requests: u64::try_from(snapshot.waiting_requests).ok(),
             decode_tokens_per_second: snapshot.decode_tokens_per_second,
+            decode_captured_at_unix_ms: snapshot.decode_captured_at_unix_nanos.and_then(unix_ms),
         })
     }
 }

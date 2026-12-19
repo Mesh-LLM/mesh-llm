@@ -63,12 +63,13 @@ inference. The total pool is not a per-request context limit.
 ```js
 for (const sample of await node.runtimeMetrics('exact-serving-id')) {
   console.log(sample.sharedKvPool, sample.activeRequests,
-    sample.waitingRequests, sample.decodeTokensPerSecond)
+    sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs)
 }
 ```
 
-Poll for one observation per running local instance. Optional cell and request
-counts and capture timestamps use native `bigint` precision.
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Optional cell and request counts and capture timestamps use `bigint`.
 
 ## Discover advertised models
 

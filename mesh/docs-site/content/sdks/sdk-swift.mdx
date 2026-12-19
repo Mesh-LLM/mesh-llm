@@ -74,12 +74,14 @@ per-request context limit.
 ```swift
 for sample in try await node.runtimeMetrics("exact-serving-id") {
     print(sample.sharedKvPool as Any, sample.activeRequests as Any,
-          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any)
+          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any,
+          sample.decodeCapturedAtUnixMs as Any)
 }
 ```
 
-Poll for one observation per running local instance. A shared KV pool reading
-includes its own capture timestamp. Unavailable gauges are `nil`.
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `nil`.
 
 ## Discover advertised models
 

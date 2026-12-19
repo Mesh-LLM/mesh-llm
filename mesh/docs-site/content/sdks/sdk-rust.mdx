@@ -127,10 +127,11 @@ fn runtime_metrics(node: &MeshNode, model: &str) -> anyhow::Result<Vec<RuntimeMe
 }
 ```
 
-Poll by exact serving ID for one observation per running local instance. The
-optional shared KV pool carries its own timestamp and live used and total cells.
-Active requests, waiting requests, and measured decode tokens/s are also optional.
-An idle measurement can be zero.
+Poll by exact serving ID for one observation per local instance with available
+metrics. The result can be empty. The optional KV pool reports used and total
+cells and its capture timestamp. Active requests, waiting requests, and measured
+decode tokens/s are also optional. The rate has its own capture timestamp and
+can be zero during idle.
 
 ## Discover all mesh-advertised models
 

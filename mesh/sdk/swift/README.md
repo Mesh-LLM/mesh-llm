@@ -49,7 +49,8 @@ freshness policy. The total pool is not a per-request context limit.
 ```swift
 for sample in try await node.runtimeMetrics("exact-serving-id") {
     print(sample.sharedKvPool as Any, sample.activeRequests as Any,
-          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any)
+          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any,
+          sample.decodeCapturedAtUnixMs as Any)
 }
 ```
 

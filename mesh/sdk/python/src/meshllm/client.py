@@ -464,6 +464,7 @@ class Node:
                 active_requests=value.active_requests,
                 waiting_requests=value.waiting_requests,
                 decode_tokens_per_second=value.decode_tokens_per_second,
+                decode_captured_at_unix_ms=value.decode_captured_at_unix_ms,
             ))
         return observations
 

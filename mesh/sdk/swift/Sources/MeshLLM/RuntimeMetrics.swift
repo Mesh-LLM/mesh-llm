@@ -17,6 +17,7 @@ public struct RuntimeMetrics: Sendable, Equatable {
     public let activeRequests: UInt64?
     public let waitingRequests: UInt64?
     public let decodeTokensPerSecond: Double?
+    public let decodeCapturedAtUnixMs: UInt64?
 
     internal init(_ value: RuntimeMetricsNative) {
         instanceId = value.instanceId
@@ -25,5 +26,6 @@ public struct RuntimeMetrics: Sendable, Equatable {
         activeRequests = value.activeRequests
         waitingRequests = value.waitingRequests
         decodeTokensPerSecond = value.decodeTokensPerSecond
+        decodeCapturedAtUnixMs = value.decodeCapturedAtUnixMs
     }
 }
