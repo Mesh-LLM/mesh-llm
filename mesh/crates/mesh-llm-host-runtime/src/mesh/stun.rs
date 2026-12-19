@@ -95,21 +95,28 @@ pub(crate) async fn stun_public_addr(
     relays_configured: bool,
 ) -> Option<PublicAddr> {
     // A static forward the host publishes is the tuple inbound packets really
-    // arrive on. It beats the relay-observed one, which only reflects how our
-    // outgoing packets leave (on vast.ai, public-ip:bind-port, which nothing
-    // forwards inbound), so the observed tuple must not replace it.
-    if let Some(addr) = endpoint.bound_sockets().into_iter().find_map(|bound| {
+    // arrive on. It outranks the relay-observed one, which only reflects how
+    // our outgoing packets leave (on vast.ai, public-ip:bind-port, which
+    // nothing forwards inbound). Relay discovery still runs first, so iroh
+    // keeps any observed tuple on another IP as a further candidate.
+    let forwarded = endpoint.bound_sockets().into_iter().find_map(|bound| {
         crate::mesh::node::forwarded_external_addrs(
             Some(bound.port()),
             crate::mesh::node::host_env_var,
         )
         .into_iter()
         .next()
-    }) {
-        tracing::info!(%addr, "QUIC endpoint public address from the host's published port forward");
+    });
+    let observed = if relays_configured {
+        wait_for_observed_public_ipv4(endpoint).await
+    } else {
+        None
+    };
+    if let Some(addr) = forwarded {
+        tracing::info!(%addr, ?observed, "QUIC endpoint public address from the host's published port forward");
         return Some(PublicAddr::Observed(addr));
     }
-    if relays_configured && let Some(discovery) = wait_for_observed_public_ipv4(endpoint).await {
+    if let Some(discovery) = observed {
         if let PublicAddr::Observed(addr) = discovery {
             tracing::info!(%addr, "QUIC endpoint discovered public address (observed by relay probe)");
         }
