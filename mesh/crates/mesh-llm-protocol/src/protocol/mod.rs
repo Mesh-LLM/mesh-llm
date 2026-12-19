@@ -389,6 +389,8 @@ impl ValidateControlFrame for crate::proto::node::OwnerControlRequest {
             self.ensure_model.is_some(),
             self.drain_model.is_some(),
             self.kv_cache.is_some(),
+            self.get_status.is_some(),
+            self.watch_status.is_some(),
         ];
         if commands.into_iter().filter(|present| *present).count() != 1 {
             return Err(ControlFrameError::MissingControlCommand);
@@ -439,6 +441,8 @@ impl ValidateControlFrame for crate::proto::node::OwnerControlResponse {
             self.ensure_model.is_some(),
             self.drain_model.is_some(),
             self.kv_cache.is_some(),
+            self.get_status.is_some(),
+            self.watch_status.is_some(),
         ];
         if results.into_iter().filter(|present| *present).count() != 1 {
             return Err(ControlFrameError::MissingControlResult);
@@ -1161,6 +1165,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,
@@ -1190,6 +1196,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -1216,6 +1224,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,
@@ -1245,6 +1255,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -1268,6 +1280,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,
@@ -1293,6 +1307,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -1316,6 +1332,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -1346,6 +1364,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -1407,6 +1427,8 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             response: None,
             error: None,

@@ -165,6 +165,9 @@ request tags are:
 | 7 | `unload_model` | unary (session intent) |
 | 8 | `ensure_model` | unary (session intent) |
 | 9 | `drain_model` | unary (session intent) |
+| 10 | `kv_cache` | unary |
+| 11 | `get_status` | unary |
+| 12 | `watch_status` | accepted stream |
 
 `scan-refresh` is the operator-facing CLI/API name for the existing wire
 operation `refresh_inventory = 5`; tag 5 is not renamed or renumbered. The
@@ -172,6 +175,16 @@ server converts the oneof into an exhaustive typed `OwnedNodeCommand` and uses
 one authenticated dispatcher for requester binding, target binding, request
 ID, execution shape, deadline policy, and bounded response handling. There are
 no opaque command names or JSON payloads on this ALPN.
+
+### Node status (tags 11 and 12)
+
+`get_status` returns a single snapshot. `watch_status` acknowledges the
+request within five seconds, then sends snapshots at a clamped interval of
+2 to 60 seconds. An accepted watch has no unary response deadline. Snapshots
+include a certificate the client checks against the target QUIC endpoint and
+the caller's owner key. Sampling failures return `CONTROL_UNAVAILABLE` and
+end the affected request or watch. A peer without the new tags reports
+that the operation is unsupported.
 
 ### Inventory refresh response compatibility
 

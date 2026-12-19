@@ -34,6 +34,7 @@ httparse = "1"
 tokio = { version = "1", features = ["io-util", "sync", "net", "time", "rt-multi-thread"] }
 prost = "0.14"
 anyhow = "1"
+ed25519-dalek = "=3.0.0"
 nostr-sdk = { version = "0.45.1", default-features = false }
 rustls = "0.23"
 thiserror = "2"

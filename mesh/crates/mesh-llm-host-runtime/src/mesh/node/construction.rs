@@ -77,6 +77,7 @@ impl Node {
     pub(crate) async fn start_with_spec(
         spec: NodeStartupSpec<'_>,
     ) -> Result<(Self, TunnelChannels)> {
+        super::process_start_unix_ms();
         let NodeStartupSpec {
             role,
             relay,
@@ -191,6 +192,7 @@ impl Node {
             peer_change_tx,
             peer_change_rx,
             inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            status_hardware_sample: Default::default(),
             inflight_change_tx: watch::channel(0u64).0,
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),

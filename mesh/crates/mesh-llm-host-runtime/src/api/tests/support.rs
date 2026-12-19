@@ -349,6 +349,8 @@ async fn spawn_owner_control_test_server() -> OwnerControlTestServer {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         };
@@ -434,6 +436,8 @@ async fn spawn_owner_control_apply_test_server(
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 }),
                 error: None,
             },

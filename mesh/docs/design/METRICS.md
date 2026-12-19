@@ -52,7 +52,16 @@ Advertised hints (`AdvertisedModelThroughput` in `node.proto`, in both the peer 
 
 A hint can also carry the node's prompt-processing cost for that model: `prefill_micros_per_token`, the node's own calibrated rate (an EWMA of `prompt_ms` minus `cache_restore_ms` over `suffix_prefill_n` from its local replies, with or without a cache hit, skipping replies that prefilled fewer than 256 tokens, where per-request overhead dominates), and `prefill_observed_at_unix_ms`, the wall-clock time of its newest sample. Cache-aware routing reads it to cost the node cold for a prefix the node does not hold. Both fields come together or the rate is ignored, as is a zero rate. A receiver uses it only while it is measured no more than 2 minutes in the future and is no more than 15 minutes old. A node that predates the fields still carries a rate on its cache-affinity entries, which routing falls back to while those last.
 
-All currently implemented metrics are `local-only`. None of them are new gossip or protocol fields.
+The local metric endpoints below indicate where a snapshot is also available
+through authenticated owner control.
+
+### Node status
+
+Scope: **local and owner control**. The local management API and authenticated
+owner-control requests expose host CPU and memory samples, disk usage for the
+node's state, model and temporary directories, and available GPU and runtime
+metrics. Concurrent status reads share a hardware sample for up to one second.
+The peer discovery record carries none of these host samples.
 
 ### `/api/runtime/llama`
 
