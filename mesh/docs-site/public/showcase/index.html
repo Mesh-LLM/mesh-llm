@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09090b">
+  <meta name="description" content="See how Mesh App, Buzz and Lightning plugins use Mesh LLM.">
+  <title>Showcase - Mesh LLM</title>
+  <link rel="canonical" href="https://meshllm.cloud/showcase/">
+  <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/site.generated.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="docs-body">
+  <nav class="top sticky top-0 z-50 border-b border-line-soft bg-void/90" aria-label="Site" data-pagefind-ignore="all">
+    <div class="shell nav-inner flex min-h-16 items-center gap-3">
+      <a class="brand min-w-0 shrink-0" href="/" aria-label="Mesh LLM home">
+        <img class="brand-mark-img" src="/assets/images/jelly-logo-color.png" width="180" height="180" alt="" decoding="async">
+        <span class="brand-name">mesh<span>llm</span></span>
+      </a>
+      <div class="nav-links ml-auto flex items-center gap-3 text-sm text-muted sm:gap-5">
+        <a class="inline-flex min-h-11 items-center" href="/plugins/">Plugins</a>
+        <a class="inline-flex min-h-11 items-center" href="/docs/">Docs</a>
+      </div>
+    </div>
+  </nav>
+  <main class="shell py-12 sm:py-16" data-pagefind-body>
+    <h1 class="font-display text-4xl font-semibold text-fg sm:text-5xl">Showcase</h1>
+    <p class="mt-4 max-w-[42rem] text-base leading-7 text-muted">Apps and workflows built on Mesh. <a class="text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/mesh-llm/issues/new?title=Showcase%3A%20">Tell us what you built.</a></p>
+
+    <article class="mt-12 grid min-w-0 items-center gap-6 border-t border-line-soft py-8 md:grid-cols-2" aria-labelledby="showcase-mesh-app">
+      <img class="mx-auto max-h-[24rem] max-w-full object-contain" src="/assets/showcase/mesh-app.png" width="533" height="909" alt="Mesh desktop app settings panel" decoding="async">
+      <div>
+        <h2 class="font-display text-2xl font-semibold text-fg" id="showcase-mesh-app">Mesh App</h2>
+        <p class="mt-3 max-w-[42rem] text-base leading-7 text-muted">Mesh App runs Mesh on demand, at set times of day, or when solar power is available. It also helps connect Mesh to the agents and apps you already use.</p>
+        <a class="mt-3 inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/mesh-app/releases/download/dev-latest/Mesh-macos-arm64.dmg">Download for macOS</a>
+      </div>
+    </article>
+
+    <article class="grid min-w-0 items-center gap-6 border-t border-line-soft py-8 md:grid-cols-2" aria-labelledby="showcase-buzz">
+      <img class="max-h-[24rem] max-w-full rounded-mesh border border-line-soft object-contain" src="/assets/showcase/buzz.png" width="1200" height="872" alt="Buzz channel where people and agents plan and ship a change together" loading="lazy" decoding="async">
+      <div>
+        <h2 class="font-display text-2xl font-semibold text-fg" id="showcase-buzz">Buzz</h2>
+        <p class="mt-3 max-w-[42rem] text-base leading-7 text-muted">Buzz has shared compute powered by Mesh. Your agents can run on compute pooled by your community.</p>
+        <a class="mt-3 inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://buzz.xyz/">Visit Buzz</a>
+      </div>
+    </article>
+
+    <article class="grid min-w-0 items-center gap-6 border-t border-line-soft py-8 md:grid-cols-2" aria-labelledby="showcase-lightning">
+      <img class="w-full max-w-[32rem] object-contain" src="/assets/showcase/earn-burn.svg" alt="Lightning payments move between clients buying inference and providers serving it" loading="lazy" decoding="async">
+      <div>
+        <h2 class="font-display text-2xl font-semibold text-fg" id="showcase-lightning">Earn and spend sats on inference</h2>
+        <p class="mt-3 max-w-[42rem] text-base leading-7 text-muted">Add the Lightning payments plugin and a wallet to earn sats when you serve inference and pay for models you call. Lexe can create a wallet for you and NWC connects one you already have.</p>
+        <a class="mt-3 inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/lightning-payments/">Set up Lightning payments</a>
+      </div>
+    </article>
+  </main>
+</body>
+</html>
