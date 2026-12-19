@@ -174,7 +174,35 @@ pub(super) async fn bind_mesh_endpoint(
         builder = builder.bind_addr(addr)?;
     }
 
+    for addr in external_addrs_from_env(std::env::var(EXTERNAL_ADDR_ENV).ok().as_deref()) {
+        tracing::info!("Advertising external QUIC address {addr}");
+        builder = builder.external_addr(addr);
+    }
+
     builder.bind().await.map_err(Into::into)
+}
+
+/// Comma-separated `ip:port` list advertised as direct QUIC addresses, for
+/// hosts behind a static port forward whose public port differs from the bind
+/// port (e.g. a container mapping public UDP 40563 to `--bind-port 41000`).
+/// Without it peers are told `public-ip:bind-port`, which nothing forwards,
+/// and the path silently falls back to relay.
+pub(super) const EXTERNAL_ADDR_ENV: &str = "MESH_LLM_EXTERNAL_ADDR";
+
+pub(super) fn external_addrs_from_env(value: Option<&str>) -> Vec<std::net::SocketAddr> {
+    value
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| match part.parse() {
+            Ok(addr) => Some(addr),
+            Err(error) => {
+                tracing::warn!("ignoring {EXTERNAL_ADDR_ENV} entry {part:?}: {error}");
+                None
+            }
+        })
+        .collect()
 }
 
 /// Ends startup once the embedded node is being stopped, before the hardware
@@ -477,5 +505,22 @@ mod tests {
         .await
         .expect("endpoint should bind with DnsFallbackMode::Never");
         endpoint.close().await;
+    }
+}
+
+#[cfg(test)]
+mod external_addr_tests {
+    use super::external_addrs_from_env;
+
+    #[test]
+    fn parses_a_comma_separated_list_and_skips_junk() {
+        assert!(external_addrs_from_env(None).is_empty());
+        assert_eq!(
+            external_addrs_from_env(Some(" 5.145.175.99:40563, junk ,[2001:db8::1]:7000,")),
+            vec![
+                "5.145.175.99:40563".parse().unwrap(),
+                "[2001:db8::1]:7000".parse().unwrap(),
+            ]
+        );
     }
 }
