@@ -332,6 +332,8 @@ impl ResolvedSkippyConfig {
             telemetry_level: telemetry.level,
             session_lifecycle_observer: None,
             receipts: None,
+            trace: Default::default(),
+            local_stream_mode: Default::default(),
         })
     }
 
@@ -463,6 +465,7 @@ impl ResolvedSkippyConfig {
                 codec: skippy_protocol::StageKvCacheCodec::Native,
                 prefill_admission: Default::default(),
                 retention: Default::default(),
+                persistence: None,
             }),
             ResolvedStageKvCache::Explicit(template) => {
                 let mut cache = family_default.unwrap_or(StageKvCacheConfig {
@@ -478,6 +481,7 @@ impl ResolvedSkippyConfig {
                     codec: skippy_protocol::StageKvCacheCodec::Native,
                     prefill_admission: Default::default(),
                     retention: Default::default(),
+                    persistence: None,
                 });
                 cache.mode = template.mode.clone();
                 if let Some(value) = template.max_entries {

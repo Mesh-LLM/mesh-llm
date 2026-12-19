@@ -583,6 +583,7 @@ mod tests {
             l1_checkpoint_max_bytes: None,
             prefill_admission: Default::default(),
             retention: Default::default(),
+            persistence: None,
         }));
 
         let handle = SkippyModelHandle::load(options).expect("load kv-disabled local model");
