@@ -1056,7 +1056,10 @@ pub(super) async fn resolve_local_model_only_startup_models(
 ) -> Result<Vec<StartupModelPlan>> {
     let mut plans = Vec::with_capacity(specs.len());
     for spec in specs {
-        let resolved_path = if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
+        let synthetic = super::local_synthetic::is_synthetic_path(&spec.model_ref);
+        let resolved_path = if synthetic {
+            spec.model_ref.clone()
+        } else if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
             validate_local_required_source(&spec.model_ref, "ONNX")?;
             spec.model_ref.canonicalize()?
         } else {
@@ -1070,6 +1073,7 @@ pub(super) async fn resolve_local_model_only_startup_models(
         let declared_ref = spec
             .declared_ref
             .clone()
+            .or_else(|| super::local_synthetic::display_name(&resolved_path))
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
         let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
@@ -1156,8 +1160,9 @@ async fn resolve_startup_models_with_package_discovery(
         // later, so layer-package discovery must not depend on `--split`.
         let requested_ref_for_catalog = requested_ref.clone();
         let model_ref_for_catalog = spec.model_ref.clone();
+        let synthetic_ref = super::local_synthetic::is_synthetic_path(&spec.model_ref);
         let onnx_ref = models::is_onnx_ref(&spec.model_ref.to_string_lossy());
-        let resolved_path = if onnx_ref {
+        let resolved_path = if synthetic_ref || onnx_ref {
             resolve_model(&spec.model_ref).await?
         } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
             resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
@@ -1181,7 +1186,7 @@ async fn resolve_startup_models_with_package_discovery(
         // Monolithic Hugging Face snapshot entries may already have been
         // canonicalized to an extensionless blob path by model resolution, so
         // the resolved filename cannot distinguish GGUF from SafeTensors.
-        let resolved_direct_gguf = is_gguf_file(&resolved_path)?;
+        let resolved_direct_gguf = !synthetic_ref && is_gguf_file(&resolved_path)?;
         let preindexed_split_package = if direct_local_gguf || resolved_direct_gguf {
             let model_id = spec
                 .config_model_id
@@ -1209,6 +1214,8 @@ async fn resolve_startup_models_with_package_discovery(
         };
         let declared_ref = if let Some(declared_ref) = &spec.declared_ref {
             declared_ref.clone()
+        } else if let Some(synthetic_name) = super::local_synthetic::display_name(&resolved_path) {
+            synthetic_name
         } else if onnx_ref {
             requested_ref
         } else if spec.config_model_id.is_none()
