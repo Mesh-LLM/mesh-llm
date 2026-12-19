@@ -1,0 +1,715 @@
+//! Resuming a committed chat-completion stream on another target (#2998).
+//!
+//! Off by default; the routing node turns it on with `MESH_LLM_STREAM_RESUME=1`.
+//! A resumed answer is stitched from two hosts and is not bit-identical to what
+//! the lost host would have produced (#1233), so an operator opts into it.
+//!
+//! A request resumes at most once in all: one held caller stream, one
+//! continuation. That continuation goes to the remaining targets in their
+//! usual order (the lost host is not retried) until one commits: a target that
+//! is busy or failing passes it on, but a target that answers without
+//! confirming it continued (see [`PREFILL_HEADER`]) ends the resume, since the
+//! next one would be asked for the same thing. The continuation's output cap
+//! is what the caller's cap leaves after what was already streamed. A resumed
+//! request is counted as `resumed` in the routing metrics, on its own and as a
+//! successful request.
+//!
+//! A request that sets `max_tokens` or `max_completion_tokens` resumes only
+//! when the stream carried an exact count of what the caller received: a
+//! usage frame sent after the last delivered content and before the break.
+//! A frame can carry several tokens, so counting frames cannot prove that
+//! budget remains. Skippy 0.80.16 sends its only usage frame after the
+//! finish frame, so a capped stream it serves never has that count and is
+//! not resumed: its failure stays visible to the caller. Uncapped requests
+//! need no count. Resuming capped streams needs a backend that sends usage
+//! frames during the answer.
+//!
+//! The state lives in a task-local the route loop scopes around its attempts,
+//! as `private_scope` and `probe` do for theirs: the relay records what the
+//! caller received and a later attempt runs as the continuation of that
+//! stream, without a new parameter through every dispatch path.
+
+use serde_json::Value;
+use std::cell::RefCell;
+
+/// The response header a backend sets, with the value
+/// [`PREFILL_CONTINUED`], when it continued the request's
+/// `prefill_assistant` text instead of rendering it as a closed turn.
+/// Skippy falls back to a closed turn for templates that add a channel or
+/// header first (Harmony) or open a reasoning block, and that fallback is a
+/// fresh answer: relayed into the caller's stream it would be a second
+/// answer under the same id. A continuation is relayed only when the
+/// target confirms it continued; a backend that does not say so is treated
+/// as one that did not.
+pub(in crate::network::openai) const PREFILL_HEADER: &str = "x-skippy-prefill";
+pub(in crate::network::openai) const PREFILL_CONTINUED: &str = "continued";
+
+tokio::task_local! {
+    static STREAM_RESUME: RefCell<StreamResume>;
+}
+
+#[derive(Debug, Default)]
+pub(in crate::network::openai) struct StreamResume {
+    /// Set by the route loop before each attempt: another target is left
+    /// and the request is one another target can continue.
+    allow: bool,
+    /// The output cap the request set itself, if any.
+    completion_cap: Option<u64>,
+    /// Filled by the relay when a committed stream broke and it held the
+    /// caller's stream open instead of ending it.
+    delivered: Option<DeliveredStream>,
+    /// Set by the route loop before the attempt that continues the stream.
+    continuation: Option<StreamContinuation>,
+    /// Whether this request already resumed once.
+    resumed: bool,
+    /// The response artifact capture of a stream held open for resume, so
+    /// the continuation completes the same artifact instead of recording the
+    /// stitched answer as never assembled.
+    response_capture: Option<crate::logging::OpenAiStreamArtifactCapture>,
+    /// The completion tokens the caller received before the continuation
+    /// attempt. The continuation itself is consumed when its relay begins,
+    /// so the prior is kept here for the parent completion event, which must
+    /// match the caller's stitched usage frames.
+    prior_completion_tokens: u64,
+}
+
+/// What the caller received before the stream broke.
+#[derive(Debug, Clone, Default)]
+pub(in crate::network::openai) struct DeliveredStream {
+    pub(in crate::network::openai) content: String,
+    /// Completion tokens behind `content`, as far as the stream shows them:
+    /// the last usage watermark plus one per content frame after it, else
+    /// one per content frame. A frame can carry several tokens, so this is
+    /// a lower bound.
+    pub(in crate::network::openai) completion_tokens: u64,
+    pub(in crate::network::openai) id: Option<Value>,
+    pub(in crate::network::openai) created: Option<Value>,
+    pub(in crate::network::openai) model: Option<Value>,
+}
+
+/// How a resumed attempt rewrites its stream into the caller's.
+#[derive(Debug, Clone)]
+pub(in crate::network::openai) struct StreamContinuation {
+    pub(in crate::network::openai) id: Option<Value>,
+    pub(in crate::network::openai) created: Option<Value>,
+    pub(in crate::network::openai) model: Option<Value>,
+    pub(in crate::network::openai) prior_completion_tokens: u64,
+    /// What the caller already received, so the continuation's response
+    /// digest covers the whole stitched answer.
+    pub(in crate::network::openai) delivered_content: String,
+}
+
+/// Run `future` with resume state available to the route loop and relay.
+pub(in crate::network::openai) async fn with_stream_resume<F: std::future::Future>(
+    future: F,
+) -> F::Output {
+    STREAM_RESUME
+        .scope(RefCell::new(StreamResume::default()), future)
+        .await
+}
+
+fn with<T>(f: impl FnOnce(&mut StreamResume) -> T) -> Option<T> {
+    STREAM_RESUME
+        .try_with(|cell| f(&mut cell.borrow_mut()))
+        .ok()
+}
+
+const ENABLE_ENV: &str = "MESH_LLM_STREAM_RESUME";
+
+/// Whether this node resumes broken streams at all (`MESH_LLM_STREAM_RESUME=1`).
+fn enabled() -> bool {
+    #[cfg(test)]
+    if ENABLED_FOR_TEST
+        .try_with(|enabled| *enabled)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    enabled_from(std::env::var(ENABLE_ENV).ok().as_deref())
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    /// Turns resume on for one test task without touching the process
+    /// environment the other tests share.
+    pub(in crate::network::openai) static ENABLED_FOR_TEST: bool;
+}
+
+fn enabled_from(value: Option<&str>) -> bool {
+    matches!(
+        value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    )
+}
+
+/// Before each attempt: whether its stream may be held open for a resume.
+/// Needs another target, the node's opt-in, and a request another target
+/// can continue from the delivered text alone (see
+/// [`request_supports_resume`]).
+pub(in crate::network::openai) fn set_allowed(another_target: bool, raw: &[u8]) {
+    set_allowed_when(another_target && enabled(), raw);
+}
+
+/// The env-free form of [`set_allowed`]: arm resume for `raw` directly. Used
+/// here and by tests that must not depend on the process environment.
+pub(in crate::network::openai) fn set_allowed_when(possible: bool, raw: &[u8]) {
+    let body = possible
+        .then(|| request_parts(raw).map(|(_, body)| body))
+        .flatten();
+    let allowed = body.as_ref().is_some_and(request_supports_resume);
+    let cap = body.as_ref().and_then(completion_cap);
+    with(|state| {
+        state.allow = allowed && !state.resumed;
+        state.completion_cap = cap;
+    });
+}
+
+/// Whether a hand-off may proceed against the request's output cap, given
+/// the best exact token count the relay could establish. Without a cap any
+/// count works. With a cap the count must be exact: only a usage watermark
+/// that covers all delivered content is — a frame can carry several tokens,
+/// so counting frames is a lower bound, and a lower bound cannot establish
+/// that budget remains. A resume on it could grant the continuation more
+/// than the cap leaves, so a capped request keeps its read error instead.
+pub(in crate::network::openai) fn budget_left_after_reliable(exact_tokens: Option<u64>) -> bool {
+    with(|state| match state.completion_cap {
+        None => true,
+        Some(cap) => exact_tokens.is_some_and(|tokens| tokens < cap),
+    })
+    .unwrap_or(false)
+}
+
+/// Whether another target can continue this request from the text the
+/// caller received. Skippy continues a prefilled assistant turn only for a
+/// plain chat request: with tools, a grammar or a JSON schema it renders the
+/// prefill as a closed turn (neither the tool-call parser nor the grammar
+/// would see the text already written), so the continuation would start a
+/// new answer. A non-text prefill cannot be extended, and `n > 1` streams
+/// several choices.
+fn request_supports_resume(body: &Value) -> bool {
+    let set = |key: &str| body.get(key).is_some_and(|value| !value.is_null());
+    let tools_requested = body
+        .get("tools")
+        .and_then(Value::as_array)
+        .is_some_and(|tools| !tools.is_empty())
+        && body.get("tool_choice").and_then(Value::as_str) != Some("none");
+    let structured = set("grammar")
+        || set("json_schema")
+        || body.get("response_format").is_some_and(|format| {
+            !format.is_null() && format.get("type").and_then(Value::as_str) != Some("text")
+        });
+    let prefill_extends = body
+        .get("prefill_assistant")
+        .is_none_or(|prefill| prefill.is_null() || prefill.is_string());
+    let one_choice = body.get("n").and_then(Value::as_u64).is_none_or(|n| n <= 1);
+    !tools_requested && !structured && prefill_extends && one_choice
+}
+
+/// The smallest output cap the request set (`max_tokens` or
+/// `max_completion_tokens`).
+fn completion_cap(body: &Value) -> Option<u64> {
+    ["max_tokens", "max_completion_tokens"]
+        .into_iter()
+        .filter_map(|key| body.get(key).and_then(Value::as_u64))
+        .min()
+}
+
+/// The request head and its JSON body; `None` for a chunked or non-JSON body.
+fn request_parts(raw: &[u8]) -> Option<(&str, Value)> {
+    let header_end = raw.windows(4).position(|window| window == b"\r\n\r\n")? + 4;
+    let head = std::str::from_utf8(&raw[..header_end]).ok()?;
+    if head
+        .to_ascii_lowercase()
+        .contains("transfer-encoding: chunked")
+    {
+        return None;
+    }
+    let body = serde_json::from_slice(&raw[header_end..]).ok()?;
+    Some((head, body))
+}
+
+pub(in crate::network::openai) fn allowed() -> bool {
+    with(|state| state.allow).unwrap_or(false)
+}
+
+/// How long a committed stream that already produced output
+/// may stay silent before it counts as lost and is resumed elsewhere.
+const IDLE_LIMIT_ENV: &str = "MESH_LLM_STREAM_RESUME_IDLE_SECS";
+const DEFAULT_IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The idle limit, or `None` when it is turned off (`0`).
+pub(in crate::network::openai) fn idle_limit() -> Option<std::time::Duration> {
+    idle_limit_from(std::env::var(IDLE_LIMIT_ENV).ok().as_deref())
+}
+
+fn idle_limit_from(value: Option<&str>) -> Option<std::time::Duration> {
+    match value.map(str::trim) {
+        None | Some("") => Some(DEFAULT_IDLE_LIMIT),
+        Some(text) => match text.parse::<u64>() {
+            Ok(0) => None,
+            Ok(secs) => Some(std::time::Duration::from_secs(secs)),
+            Err(_) => Some(DEFAULT_IDLE_LIMIT),
+        },
+    }
+}
+
+pub(in crate::network::openai) fn record_delivered(delivered: DeliveredStream) {
+    with(|state| state.delivered = Some(delivered));
+}
+
+pub(in crate::network::openai) fn take_delivered() -> Option<DeliveredStream> {
+    with(|state| state.delivered.take()).flatten()
+}
+
+/// Keep the held stream's response artifact capture for its continuation.
+pub(in crate::network::openai) fn stash_response_capture(
+    capture: Option<crate::logging::OpenAiStreamArtifactCapture>,
+) {
+    with(|state| state.response_capture = capture);
+}
+
+/// Take the held stream's response artifact capture, if one was stashed.
+pub(in crate::network::openai) fn take_response_capture()
+-> Option<crate::logging::OpenAiStreamArtifactCapture> {
+    with(|state| state.response_capture.take()).flatten()
+}
+
+pub(in crate::network::openai) fn begin_continuation(continuation: StreamContinuation) {
+    with(|state| {
+        state.prior_completion_tokens = continuation.prior_completion_tokens;
+        state.continuation = Some(continuation);
+        state.resumed = true;
+    });
+}
+
+/// The completion tokens the caller received before this continuation
+/// attempt, as its `StreamContinuation` carried them. The parent completion
+/// event adds the same prior to the raw per-attempt usage, so it matches the
+/// caller's stitched usage frames. Zero outside a continuation.
+pub(in crate::network::openai) fn prior_completion_tokens() -> u64 {
+    with(|state| state.prior_completion_tokens).unwrap_or(0)
+}
+
+/// `usage` as the caller saw the whole answer. The continuation read the
+/// delivered text as prefill, so its prompt counts those tokens and its
+/// completion does not: they move from the prompt to the completion, and the
+/// total stays the continuation's own. Records of the exchange (its
+/// completion event, its terminal outcome) use this; records of one attempt
+/// keep the raw count. Unchanged outside a continuation.
+pub(in crate::network::openai) fn stitched_usage(
+    usage: mesh_llm_events::logging::events::TokenUsage,
+) -> mesh_llm_events::logging::events::TokenUsage {
+    let prior = prior_completion_tokens();
+    mesh_llm_events::logging::events::TokenUsage {
+        prompt_tokens: usage
+            .prompt_tokens
+            .map(|tokens| tokens.saturating_sub(prior)),
+        completion_tokens: usage
+            .completion_tokens
+            .map(|tokens| tokens.saturating_add(prior)),
+        ..usage
+    }
+}
+
+/// The continuation the next relayed attempt must apply, if any. It stays
+/// set until a continuation attempt commits, so a target that fails before
+/// committing passes it on to the next one.
+pub(in crate::network::openai) fn continuation() -> Option<StreamContinuation> {
+    with(|state| state.continuation.clone()).flatten()
+}
+
+/// Whether this request already resumed a committed stream.
+pub(in crate::network::openai) fn resumed() -> bool {
+    with(|state| state.resumed).unwrap_or(false)
+}
+
+/// The request outcome of a delivered answer: `Resumed` when another target
+/// finished a committed stream with a successful status.
+pub(in crate::network::openai) fn request_outcome(
+    resumed: bool,
+    status_code: u16,
+    service: crate::network::metrics::RequestService,
+) -> crate::network::metrics::RequestOutcome {
+    if resumed && (200..300).contains(&status_code) {
+        crate::network::metrics::RequestOutcome::Resumed(service)
+    } else {
+        super::request_outcome_for_status(status_code, service)
+    }
+}
+
+/// The attempt label for the route log: the attempt that continued a
+/// committed stream is `resumed`, whatever it delivered.
+pub(in crate::network::openai) fn attempt_label(
+    continuing: bool,
+    result: &super::RouteAttemptResult,
+) -> &'static str {
+    if continuing && matches!(result, super::RouteAttemptResult::Delivered { .. }) {
+        "resumed"
+    } else {
+        super::route_attempt_result_label(result)
+    }
+}
+
+pub(in crate::network::openai) fn finish_continuation() {
+    with(|state| state.continuation = None);
+}
+
+/// Rewrite one client-facing chunk of the continuing stream into the
+/// caller's: drop the opening role frame, keep the first stream's identity,
+/// and count the first attempt's output in `usage` as completion rather than
+/// prompt (see [`stitched_usage`]). `None` drops the frame.
+pub(in crate::network::openai) fn rewrite_continuation_chunk(
+    data: &str,
+    continuation: &StreamContinuation,
+) -> Option<String> {
+    let Ok(mut value) = serde_json::from_str::<Value>(data) else {
+        return Some(data.to_string());
+    };
+    if let Some(choice) = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|choices| choices.first())
+    {
+        let delta = choice.get("delta");
+        let only_role = delta.is_some_and(|delta| {
+            delta.get("role").is_some()
+                && delta
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                && delta.get("tool_calls").is_none()
+                && delta.get("reasoning_content").is_none()
+        }) && choice.get("finish_reason").is_none_or(Value::is_null);
+        if only_role {
+            return None;
+        }
+    }
+    if let Some(object) = value.as_object_mut() {
+        for (key, replacement) in [
+            ("id", &continuation.id),
+            ("created", &continuation.created),
+            ("model", &continuation.model),
+        ] {
+            if let Some(replacement) = replacement {
+                object.insert(key.to_string(), replacement.clone());
+            }
+        }
+        if let Some(usage) = object.get_mut("usage").and_then(Value::as_object_mut) {
+            let prior = continuation.prior_completion_tokens;
+            if let Some(count) = usage.get("prompt_tokens").and_then(Value::as_u64) {
+                usage.insert(
+                    "prompt_tokens".to_string(),
+                    Value::from(count.saturating_sub(prior)),
+                );
+            }
+            if let Some(count) = usage.get("completion_tokens").and_then(Value::as_u64) {
+                usage.insert(
+                    "completion_tokens".to_string(),
+                    Value::from(count.saturating_add(prior)),
+                );
+            }
+        }
+    }
+    Some(value.to_string())
+}
+
+/// The request to send to the next target: the original one with what the
+/// caller received appended to its assistant prefill (Skippy streams only
+/// the text it generates after a prefill), and an output cap reduced by what
+/// was already streamed. `None` when the request can't be rewritten or its
+/// cap is spent.
+pub(in crate::network::openai) fn resumed_request(
+    raw: &[u8],
+    delivered: &DeliveredStream,
+) -> Option<Vec<u8>> {
+    let (head, mut body) = request_parts(raw)?;
+    let object = body.as_object_mut()?;
+    let prefill = match object.get("prefill_assistant") {
+        None | Some(Value::Null) => delivered.content.clone(),
+        Some(Value::String(prefill)) => format!("{prefill}{}", delivered.content),
+        Some(_) => return None,
+    };
+    object.insert("prefill_assistant".to_string(), Value::String(prefill));
+    for key in ["max_tokens", "max_completion_tokens"] {
+        if let Some(cap) = object.get(key).and_then(Value::as_u64) {
+            let left = cap
+                .checked_sub(delivered.completion_tokens)
+                .filter(|left| *left > 0)?;
+            object.insert(key.to_string(), Value::from(left));
+        }
+    }
+    let body = serde_json::to_vec(&body).ok()?;
+    let mut rewritten = String::new();
+    for line in head.trim_end_matches("\r\n").split("\r\n") {
+        if line.to_ascii_lowercase().starts_with("content-length:") {
+            rewritten.push_str(&format!("Content-Length: {}\r\n", body.len()));
+        } else {
+            rewritten.push_str(line);
+            rewritten.push_str("\r\n");
+        }
+    }
+    rewritten.push_str("\r\n");
+    let mut out = rewritten.into_bytes();
+    out.extend_from_slice(&body);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Production compares against the request's output cap only with an
+    /// exact count (`budget_left_after_reliable`); this lower-bound variant
+    /// stays here to contrast its semantics in the gate test below.
+    fn budget_left_after(completion_tokens: u64) -> bool {
+        with(|state| {
+            state
+                .completion_cap
+                .is_none_or(|cap| completion_tokens < cap)
+        })
+        .unwrap_or(false)
+    }
+
+    fn continuation() -> StreamContinuation {
+        StreamContinuation {
+            id: Some(json!("chatcmpl-first")),
+            created: Some(json!(100)),
+            model: Some(json!("m")),
+            prior_completion_tokens: 12,
+            delivered_content: "1\n2\n".into(),
+        }
+    }
+
+    #[test]
+    fn the_continuation_drops_its_role_frame_and_takes_the_first_identity() {
+        let role = json!({"id":"x","created":2,"model":"m","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}]});
+        assert_eq!(
+            rewrite_continuation_chunk(&role.to_string(), &continuation()),
+            None
+        );
+        let text = json!({"id":"x","created":2,"model":"m","choices":[{"index":0,"delta":{"content":"11"},"finish_reason":null}]});
+        let rewritten: Value = serde_json::from_str(
+            &rewrite_continuation_chunk(&text.to_string(), &continuation()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rewritten["id"], "chatcmpl-first");
+        assert_eq!(rewritten["created"], 100);
+        assert_eq!(rewritten["choices"][0]["delta"]["content"], "11");
+    }
+
+    #[test]
+    fn resuming_is_off_unless_the_node_opts_in() {
+        assert!(!enabled_from(None));
+        assert!(!enabled_from(Some("")));
+        assert!(!enabled_from(Some("0")));
+        assert!(!enabled_from(Some("off")));
+        assert!(enabled_from(Some("1")));
+        assert!(enabled_from(Some(" TRUE ")));
+    }
+
+    #[test]
+    fn the_idle_limit_defaults_to_ten_seconds_and_zero_turns_it_off() {
+        use std::time::Duration;
+        assert_eq!(idle_limit_from(None), Some(Duration::from_secs(10)));
+        assert_eq!(idle_limit_from(Some("0")), None);
+        assert_eq!(idle_limit_from(Some(" 4 ")), Some(Duration::from_secs(4)));
+        assert_eq!(idle_limit_from(Some("soon")), Some(Duration::from_secs(10)));
+    }
+
+    /// The continuation's prompt already holds the 12 delivered tokens as
+    /// prefill: they count once, as completion, in the frame and the records.
+    #[tokio::test]
+    async fn usage_counts_the_delivered_text_once() {
+        let usage = json!({"id":"x","choices":[],"usage":{"prompt_tokens":70,"completion_tokens":30,"total_tokens":100}});
+        let rewritten: Value = serde_json::from_str(
+            &rewrite_continuation_chunk(&usage.to_string(), &continuation()).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(rewritten["usage"]["prompt_tokens"], 58);
+        assert_eq!(rewritten["usage"]["completion_tokens"], 42);
+        assert_eq!(rewritten["usage"]["total_tokens"], 100);
+
+        with_stream_resume(async {
+            begin_continuation(continuation());
+            let stitched = stitched_usage(mesh_llm_events::logging::events::TokenUsage {
+                prompt_tokens: Some(70),
+                completion_tokens: Some(30),
+                total_tokens: Some(100),
+                ..Default::default()
+            });
+            assert_eq!(stitched.prompt_tokens, Some(58));
+            assert_eq!(stitched.completion_tokens, Some(42));
+            assert_eq!(stitched.total_tokens, Some(100));
+        })
+        .await;
+    }
+
+    #[test]
+    fn the_resumed_request_carries_the_prefill_and_a_reduced_cap() {
+        let body = json!({"model":"m","stream":true,"max_tokens":40,"messages":[{"role":"user","content":"Count."}]}).to_string();
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let delivered = DeliveredStream {
+            content: "1\n2\n".into(),
+            completion_tokens: 4,
+            ..DeliveredStream::default()
+        };
+        let resumed = resumed_request(raw.as_bytes(), &delivered).unwrap();
+        let text = String::from_utf8(resumed).unwrap();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap();
+        assert!(head.contains(&format!("Content-Length: {}", body.len())));
+        let body: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(body["prefill_assistant"], "1\n2\n");
+        assert_eq!(body["max_tokens"], 36);
+    }
+
+    fn raw(body: Value) -> Vec<u8> {
+        let body = body.to_string();
+        format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    fn resumed_body(body: Value, delivered: &DeliveredStream) -> Option<Value> {
+        let resumed = resumed_request(&raw(body), delivered)?;
+        let text = String::from_utf8(resumed).unwrap();
+        Some(serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap())
+    }
+
+    #[test]
+    fn the_delivered_text_extends_an_existing_prefill() {
+        let delivered = DeliveredStream {
+            content: "world".into(),
+            completion_tokens: 1,
+            ..DeliveredStream::default()
+        };
+        let body = json!({"stream":true,"prefill_assistant":"Hello ","messages":[{"role":"user","content":"Greet."}]});
+        assert_eq!(
+            resumed_body(body, &delivered).unwrap()["prefill_assistant"],
+            "Hello world"
+        );
+        let message = json!({"stream":true,"prefill_assistant":{"role":"assistant","content":"Hi"},"messages":[]});
+        assert!(resumed_body(message, &delivered).is_none());
+    }
+
+    #[test]
+    fn only_a_plain_chat_request_can_be_continued_from_its_text() {
+        let plain = json!({"stream":true,"messages":[]});
+        assert!(request_supports_resume(&plain));
+        for (key, value) in [
+            ("tool_choice", json!("none")),
+            ("response_format", json!({"type":"text"})),
+            ("prefill_assistant", json!("Sure, ")),
+            ("tools", json!([])),
+            ("n", json!(1)),
+        ] {
+            let mut body = plain.clone();
+            body[key] = value;
+            assert!(request_supports_resume(&body), "{key}");
+        }
+        for (key, value) in [
+            (
+                "tools",
+                json!([{"type":"function","function":{"name":"f"}}]),
+            ),
+            ("grammar", json!("root ::= \"a\"")),
+            ("json_schema", json!({"type":"object"})),
+            ("response_format", json!({"type":"json_object"})),
+            (
+                "prefill_assistant",
+                json!({"role":"assistant","content":"Hi"}),
+            ),
+            ("n", json!(2)),
+        ] {
+            let mut body = plain.clone();
+            body[key] = value;
+            assert!(!request_supports_resume(&body), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_spent_cap_leaves_nothing_to_continue() {
+        let body = json!({"stream":true,"max_tokens":4,"max_completion_tokens":6,"messages":[]});
+        assert_eq!(completion_cap(&body), Some(4));
+        let spent = DeliveredStream {
+            content: "abcd".into(),
+            completion_tokens: 4,
+            ..DeliveredStream::default()
+        };
+        assert!(resumed_body(body.clone(), &spent).is_none());
+        let three = DeliveredStream {
+            completion_tokens: 3,
+            ..spent
+        };
+        let resumed = resumed_body(body, &three).unwrap();
+        assert_eq!(resumed["max_tokens"], 1);
+        assert_eq!(resumed["max_completion_tokens"], 3);
+    }
+
+    #[tokio::test]
+    async fn a_request_outside_the_supported_shape_is_never_held_open() {
+        with_stream_resume(async {
+            set_allowed_when(true, &raw(json!({"stream":true,"max_tokens":4,"messages":[]})));
+            assert!(allowed());
+            assert!(budget_left_after(3));
+            assert!(!budget_left_after(4));
+            // A capped request needs an exact count for a hand-off: a
+            // lower bound cannot establish that budget remains.
+            assert!(!budget_left_after_reliable(None));
+            assert!(budget_left_after_reliable(Some(3)));
+            assert!(!budget_left_after_reliable(Some(4)));
+            // Without a cap any count works.
+            set_allowed_when(true, &raw(json!({"stream":true,"messages":[]})));
+            assert!(budget_left_after_reliable(None));
+            let tools = json!({"stream":true,"tools":[{"type":"function","function":{"name":"f"}}],"messages":[]});
+            set_allowed_when(true, &raw(tools));
+            assert!(!allowed());
+            set_allowed_when(false, &raw(json!({"stream":true,"messages":[]})));
+            assert!(!allowed());
+        })
+        .await;
+    }
+
+    fn delivered(status_code: u16) -> super::super::RouteAttemptResult {
+        super::super::RouteAttemptResult::Delivered {
+            status_code,
+            usage: None,
+            cache_cost: None,
+            output_digests: Default::default(),
+        }
+    }
+
+    #[test]
+    fn a_resumed_answer_counts_as_resumed_only_when_it_succeeded() {
+        use crate::network::metrics::{RequestOutcome, RequestService};
+        let remote = RequestService::Remote;
+        assert_eq!(
+            request_outcome(true, 200, remote),
+            RequestOutcome::Resumed(remote)
+        );
+        assert_eq!(
+            request_outcome(false, 200, remote),
+            RequestOutcome::Success(remote)
+        );
+        assert_eq!(
+            request_outcome(true, 503, remote),
+            RequestOutcome::Rejected(remote)
+        );
+    }
+
+    #[test]
+    fn the_attempt_that_continues_a_stream_is_labelled_resumed() {
+        assert_eq!(attempt_label(true, &delivered(200)), "resumed");
+        assert_eq!(attempt_label(false, &delivered(200)), "delivered");
+        let broke = super::super::RouteAttemptResult::CommittedStreamFailure {
+            status_code: 200,
+            cause: super::super::CommittedStreamFailureCause::Truncated,
+        };
+        assert_eq!(attempt_label(true, &broke), "committed_stream_failure");
+    }
+}

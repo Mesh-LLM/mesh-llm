@@ -1,6 +1,8 @@
 //! Client-facing chat SSE normalization. Billing watermarks remain on the peer transport.
 use super::normalized_stream_completion::finish_normalized_chat_stream;
 use super::*;
+use crate::network::openai::response::stream_resume;
+use serde_json::Value;
 
 fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, first: &mut bool) {
     if errored {
@@ -70,6 +72,324 @@ async fn flush_pending_usage(
     Ok(())
 }
 
+type StreamIdentity = (Option<Value>, Option<Value>, Option<Value>);
+
+/// Whether a continuation attempt can write into the caller's open stream:
+/// only a successful event stream whose target confirms it continued the
+/// delivered text can, never an error, a plain body, or a fresh answer (see
+/// [`stream_resume::PREFILL_HEADER`]).
+fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
+    let streams = try_parse_response_headers(&probe.buffered)
+        .ok()
+        .flatten()
+        .is_some_and(|parsed| response_is_event_stream(&parsed));
+    let continued = prefill_confirmation(probe).is_some_and(|value| {
+        value
+            .trim()
+            .eq_ignore_ascii_case(stream_resume::PREFILL_CONTINUED)
+    });
+    if streams && !continued {
+        tracing::info!(
+            "openai continuation target did not confirm it continued the delivered text; not relayed"
+        );
+    }
+    let relayable = (200..300).contains(&probe.status_code) && streams && continued;
+    if relayable {
+        stream_resume::finish_continuation();
+    }
+    relayable
+}
+
+/// The backend's answer about the request's `prefill_assistant`
+/// ([`stream_resume::PREFILL_HEADER`]), as it sent it.
+fn prefill_confirmation(probe: &ResponseProbe) -> Option<String> {
+    super::super::probe::peer_response_header_value(
+        &probe.buffered,
+        probe.header_end,
+        stream_resume::PREFILL_HEADER,
+    )
+}
+
+/// What a continuation attempt the target did not confirm returns. A 5xx is
+/// the target failing, so the next target may still continue the stream.
+/// Anything else is an answer that is not a continuation: the target is
+/// healthy, and the next one would be asked for the same thing, so the
+/// resume stops here and the caller's stream ends incomplete.
+fn unconfirmed_continuation_result(status_code: u16) -> RouteAttemptResult {
+    if (500..600).contains(&status_code) {
+        RouteAttemptResult::RetryableUnavailable
+    } else {
+        RouteAttemptResult::CommittedStreamFailure {
+            status_code: 200,
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+        }
+    }
+}
+
+/// How much output the caller received, in completion tokens as far as the
+/// stream shows them. A backend reports exact counts only in usage frames;
+/// between two of them each content frame counts as one token, which is a
+/// lower bound (a frame can carry several tokens).
+#[derive(Debug, Default, Clone, Copy)]
+struct DeliveredCount {
+    content_frames: u64,
+    watermark_tokens: Option<u64>,
+    frames_since_watermark: u64,
+}
+
+impl DeliveredCount {
+    fn observe(&mut self, chunk: &Value) {
+        let has_content = chunk
+            .pointer("/choices/0/delta/content")
+            .and_then(Value::as_str)
+            .is_some_and(|content| !content.is_empty());
+        if has_content {
+            self.content_frames += 1;
+            self.frames_since_watermark += 1;
+        }
+        let usage_only = chunk
+            .get("choices")
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty);
+        if usage_only
+            && let Some(tokens) = chunk
+                .pointer("/usage/completion_tokens")
+                .and_then(Value::as_u64)
+        {
+            self.watermark_tokens = Some(tokens);
+            self.frames_since_watermark = 0;
+        }
+    }
+
+    fn tokens(&self) -> u64 {
+        match self.watermark_tokens {
+            Some(tokens) => tokens + self.frames_since_watermark,
+            None => self.content_frames,
+        }
+    }
+
+    /// The delivered completion tokens when the count is exact: a usage
+    /// watermark covered all delivered content, with no content frame after
+    /// it. A frame can carry several tokens, so any frame counting is only
+    /// a lower bound and cannot stand in for a capped request's budget
+    /// check.
+    fn exact_tokens(&self) -> Option<u64> {
+        match self.watermark_tokens {
+            Some(tokens) if self.frames_since_watermark == 0 => Some(tokens),
+            _ => None,
+        }
+    }
+}
+
+/// Note the first chunk's identity and count the output it carried.
+fn track_stream_identity(
+    chunk: &Value,
+    identity: &mut Option<StreamIdentity>,
+    delivered: &mut DeliveredCount,
+) {
+    if identity.is_none() && chunk.get("choices").is_some() {
+        *identity = Some((
+            chunk.get("id").cloned(),
+            chunk.get("created").cloned(),
+            chunk.get("model").cloned(),
+        ));
+    }
+    delivered.observe(chunk);
+}
+
+/// Fold one client-facing frame into the assembly, parsing it once, and,
+/// when the stream may be resumed (`tracking`), note its identity and count
+/// its output too.
+fn ingest_frame(
+    normalized: &str,
+    assembly: &mut StreamedChatAssembly,
+    tracking: Option<(&mut Option<StreamIdentity>, &mut DeliveredCount)>,
+) {
+    let Ok(chunk) = serde_json::from_str::<Value>(normalized) else {
+        return;
+    };
+    assembly.ingest_value(&chunk);
+    if let Some((identity, delivered)) = tracking {
+        track_stream_identity(&chunk, identity, delivered);
+    }
+}
+
+/// The frame as the caller gets it: unchanged, or rewritten into the stream
+/// it continues; `None` drops it.
+fn continue_chunk(
+    normalized: String,
+    continuation: Option<&stream_resume::StreamContinuation>,
+) -> Option<String> {
+    match continuation {
+        Some(continuation) => stream_resume::rewrite_continuation_chunk(&normalized, continuation),
+        None => Some(normalized),
+    }
+}
+
+/// Read the next upstream bytes. Once output flows and another target can
+/// resume this stream (`resumable`), a host silent past the idle limit, or a
+/// broken read, counts as an early end (0): an abruptly killed peer is
+/// otherwise only noticed at the transport's idle timeout, tens of seconds
+/// later. A stream that cannot be handed over — nothing delivered yet, a
+/// spent output cap, a finished choice, resume off — keeps waiting and keeps
+/// its read errors, so the caller sees the real failure instead of an early
+/// end nothing could have continued.
+async fn read_resumable<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    chunk: &mut [u8],
+    output_seen: bool,
+    resumable: bool,
+    idle_limit: Option<std::time::Duration>,
+) -> Result<usize> {
+    let idle_limit = idle_limit.filter(|_| output_seen && resumable);
+    let read = match idle_limit {
+        Some(limit) => match tokio::time::timeout(limit, reader.read(chunk)).await {
+            Ok(read) => read,
+            Err(_) => {
+                tracing::info!(
+                    idle_ms = limit.as_millis(),
+                    "openai committed stream went silent past its idle limit"
+                );
+                Ok(0)
+            }
+        },
+        None => reader.read(chunk).await,
+    };
+    match read {
+        Ok(n) => Ok(n),
+        Err(_) if resumable => Ok(0),
+        Err(error) => {
+            Err(crate::network::openai::response::common::RelayIoError::UpstreamRead(error).into())
+        }
+    }
+}
+
+/// Whether this attempt's stream can still be handed to another target:
+/// resume is on, no choice has finished, the caller already received
+/// content, and the request's output budget is established. The budget
+/// needs a count the stream established exactly — a usage watermark that
+/// covers all delivered content; frame counting is a lower bound, and a
+/// lower bound cannot prove budget remains, so a capped request without
+/// one is not handed over. Only such a stream may convert silence or a
+/// broken read into an early end; one that cannot be handed over keeps its
+/// read errors so the failure stays visible.
+fn can_hand_off_stream(assembly: &StreamedChatAssembly, delivered: &DeliveredCount) -> bool {
+    stream_resume::allowed()
+        && assembly.resumable()
+        && !assembly.content().is_empty()
+        && stream_resume::budget_left_after_reliable(delivered.exact_tokens())
+}
+
+/// With another target left and content already sent, hand what the caller
+/// received to the route loop, which continues the stream elsewhere.
+fn hold_for_resume(
+    assembly: &StreamedChatAssembly,
+    identity: Option<StreamIdentity>,
+    delivered: DeliveredCount,
+) -> bool {
+    if !can_hand_off_stream(assembly, &delivered) {
+        return false;
+    }
+    let completion_tokens = delivered.tokens();
+    let (id, created, model) = identity.unwrap_or_default();
+    stream_resume::record_delivered(stream_resume::DeliveredStream {
+        content: assembly.content().to_string(),
+        completion_tokens,
+        id,
+        created,
+        model,
+    });
+    true
+}
+
+/// Send the response head and start the capture, unless this attempt
+/// continues a stream the caller already has open.
+async fn open_client_stream(
+    tcp_stream: &mut ClientStream,
+    header: &str,
+    continues_open_stream: bool,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> Result<Option<crate::logging::OpenAiStreamArtifactCapture>> {
+    if continues_open_stream {
+        return Ok(None);
+    }
+    tcp_stream
+        .write_all(header.as_bytes())
+        .await
+        .map_err(crate::network::openai::response::common::RelayIoError::DownstreamWrite)?;
+    let capture = route_observer.begin_stream_response_capture();
+    route_observer.stream_started(None);
+    Ok(capture)
+}
+
+/// Build the synthetic 200 header, open the caller's stream for the relayed
+/// events, and pick the response artifact capture: a continuation writes into
+/// the caller's already open stream, so it inherits the capture stashed when
+/// that stream was held for resume; a fresh attempt keeps the one it opened.
+///
+/// The header is rebuilt, so the backend's prefill confirmation is copied
+/// over: a host serving a peer's request relays through here, and the peer
+/// only resumes a stream on a target whose answer carries it.
+async fn open_relayed_stream(
+    tcp_stream: &mut ClientStream,
+    parsed: &crate::network::openai::response::probe::ParsedResponseHeaders,
+    prefill_confirmation: Option<&str>,
+    served_by: Option<&str>,
+    request_id: RequestId,
+    continuing: bool,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> Result<Option<crate::logging::OpenAiStreamArtifactCapture>> {
+    let mut header = String::from(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
+    );
+    append_capsule_nonce_headers(
+        &mut header,
+        parsed.client_nonce.as_deref(),
+        parsed.nonce_origin.as_deref(),
+    );
+    parsed.served_model.append_to(&mut header);
+    append_prefill_confirmation_header(&mut header, prefill_confirmation);
+    append_mesh_served_by_header(&mut header, served_by);
+    append_mesh_request_id_header(&mut header, request_id);
+    header.push_str("Connection: close\r\n\r\n");
+    let capture = open_client_stream(tcp_stream, &header, continuing, route_observer).await?;
+    Ok(if continuing {
+        stream_resume::take_response_capture()
+    } else {
+        capture
+    })
+}
+
+/// Echo the backend's prefill confirmation on a rebuilt response header. The
+/// value comes from a parsed header line, so it holds no line break; anything
+/// else unprintable is dropped rather than forwarded.
+fn append_prefill_confirmation_header(header: &mut String, value: Option<&str>) {
+    let Some(value) = value.map(str::trim).filter(|value| {
+        !value.is_empty()
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+    }) else {
+        return;
+    };
+    header.push_str(stream_resume::PREFILL_HEADER);
+    header.push_str(": ");
+    header.push_str(value);
+    header.push_str("\r\n");
+}
+
+/// The assembly a streaming attempt starts from: a continuation's digest must
+/// cover what the caller received from the lost host too, not only this
+/// attempt's output.
+fn initial_assembly(
+    continuation: Option<&stream_resume::StreamContinuation>,
+) -> StreamedChatAssembly {
+    match continuation {
+        Some(continuation) => StreamedChatAssembly::continuing(&continuation.delivered_content),
+        None => StreamedChatAssembly::default(),
+    }
+}
+
 /// Relay a streaming chat-completions upstream response, normalizing tool-call ids.
 pub(in crate::network::openai::response) async fn relay_normalized_chat_completion_stream<
     R: AsyncRead + Unpin,
@@ -86,6 +406,13 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         crate::network::openai::response::common::retry_before_relay(&probe, retry_policy)
     {
         return Ok(result);
+    }
+
+    // A continuation writes into the caller's already open stream, so it can
+    // neither relay an error response nor a non-stream body into it.
+    let continuation = stream_resume::continuation();
+    if continuation.is_some() && !begin_continuation_relay(&probe) {
+        return Ok(unconfirmed_continuation_result(probe.status_code));
     }
 
     if !(200..300).contains(&probe.status_code) {
@@ -119,28 +446,27 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
     let mut carry = String::from_utf8_lossy(&probe.buffered[parsed.header_end..]).to_string();
     let mut state = ChatStreamNormalizationState::default();
-    let mut assembly = StreamedChatAssembly::default();
+    let mut assembly = initial_assembly(continuation.as_ref());
     let mut observed_usage = None;
     let mut pending_usage = None;
     let mut observed_cache_cost = None;
-    let mut header = String::from(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
-    parsed.served_model.append_to(&mut header);
-    append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
-    header.push_str("Connection: close\r\n\r\n");
-    tcp_stream
-        .write_all(header.as_bytes())
-        .await
-        .map_err(crate::network::openai::response::common::RelayIoError::DownstreamWrite)?;
-    let mut response_capture = route_observer.begin_stream_response_capture();
-    route_observer.stream_started(None);
+    let prefill_confirmation = prefill_confirmation(&probe);
+    let mut response_capture = open_relayed_stream(
+        tcp_stream,
+        &parsed,
+        prefill_confirmation.as_deref(),
+        served_by,
+        request_id,
+        continuation.is_some(),
+        route_observer,
+    )
+    .await?;
+    let mut identity: Option<StreamIdentity> = None;
+    let mut delivered = DeliveredCount::default();
+    // Resume settings hold for the whole request: read them once. A stream
+    // that can never be handed over skips the per-frame resume tracking.
+    let resume_tracked = stream_resume::allowed();
+    let idle_limit = stream_resume::idle_limit();
 
     let mut done_seen = false;
     let mut first_chunk_seen = false;
@@ -174,7 +500,14 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             observed_cache_cost =
                 observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
-            assembly.ingest_chunk(&normalized);
+            ingest_frame(
+                &normalized,
+                &mut assembly,
+                resume_tracked.then_some((&mut identity, &mut delivered)),
+            );
+            let Some(normalized) = continue_chunk(normalized, continuation.as_ref()) else {
+                continue;
+            };
             if hold_usage_frame(&normalized, &mut pending_usage) {
                 continue;
             }
@@ -190,10 +523,15 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
 
         let mut chunk = [0u8; 8192];
-        let n = reader
-            .read(&mut chunk)
-            .await
-            .map_err(crate::network::openai::response::common::RelayIoError::UpstreamRead)?;
+        let resumable = can_hand_off_stream(&assembly, &delivered);
+        let n = read_resumable(
+            reader,
+            &mut chunk,
+            delivered.content_frames > 0,
+            resumable,
+            idle_limit,
+        )
+        .await?;
         if n == 0 {
             break;
         }
@@ -202,6 +540,24 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         if carry.contains('\r') {
             carry = carry.replace("\r\n", "\n");
         }
+    }
+
+    // Truncated with another target left: keep the caller's stream open and
+    // hand what it received to the route loop, which continues it elsewhere.
+    // No parent stream_error here: the continuation attempt completes the
+    // same lifecycle, and a stream_error would reject its StreamCompleted
+    // event. The transport emits the parent stream error only when no
+    // continuation commits (the exhaustion and admission-rejection close
+    // paths).
+    if !done_seen && !upstream_error_seen && hold_for_resume(&assembly, identity, delivered) {
+        // Keep the response artifact capture so the stitched answer the
+        // continuation produces completes it instead of recording the whole
+        // response as never assembled.
+        stream_resume::stash_response_capture(response_capture.take());
+        return Ok(RouteAttemptResult::CommittedStreamFailure {
+            status_code: 200,
+            cause: CommittedStreamFailureCause::Truncated,
+        });
     }
 
     flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
@@ -220,7 +576,14 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::logging::{
+        LoggingService, OpenAiLifecycleAttachment, RawMeshLifecycleOwners, RawMeshRequestLifecycle,
+    };
+    use crate::network::openai::response::common::RelayIoError;
+    use crate::network::openai::response::stream_resume::with_stream_resume;
+    use mesh_llm_events::logging::events::LifecycleEvent;
     use serde_json::json;
+    use std::sync::Arc;
 
     fn frames(watermarks: bool) -> String {
         let mut events = vec![
@@ -374,5 +737,516 @@ mod tests {
             assert!(!hold_usage_frame(data, &mut pending));
             assert!(pending.is_none());
         }
+    }
+
+    fn chunk(content: &str) -> Value {
+        json!({"id":"c","choices":[{"index":0,"delta":{"content":content},"finish_reason":null}]})
+    }
+
+    #[test]
+    fn delivered_tokens_count_from_the_last_usage_watermark() {
+        let mut delivered = DeliveredCount::default();
+        delivered.observe(&chunk("1"));
+        delivered.observe(&chunk("2"));
+        assert_eq!(delivered.tokens(), 2);
+        // A frame carried several tokens: the watermark knows.
+        delivered.observe(&json!({"choices":[],"usage":{"completion_tokens":5}}));
+        assert_eq!(delivered.tokens(), 5);
+        delivered.observe(&chunk("3"));
+        assert_eq!(delivered.tokens(), 6);
+        assert_eq!(delivered.content_frames, 3);
+    }
+
+    #[test]
+    fn only_a_watermark_covering_all_content_is_an_exact_count() {
+        // No watermark yet: every frame count is a lower bound.
+        let mut delivered = DeliveredCount::default();
+        delivered.observe(&chunk("one"));
+        assert_eq!(delivered.exact_tokens(), None);
+        // The watermark covers the content before it — until more comes.
+        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 3}}));
+        assert_eq!(delivered.exact_tokens(), Some(3));
+        delivered.observe(&chunk("two"));
+        assert_eq!(delivered.exact_tokens(), None);
+        // A new watermark covering everything is exact again.
+        delivered.observe(&json!({"choices": [], "usage": {"completion_tokens": 4}}));
+        assert_eq!(delivered.exact_tokens(), Some(4));
+    }
+
+    #[test]
+    fn a_continuation_digest_covers_the_delivered_prefix() {
+        let mut whole = StreamedChatAssembly::default();
+        whole.ingest_chunk(&chunk("1\n2\n").to_string());
+        whole.ingest_chunk(&chunk("3\n").to_string());
+        let mut continued = StreamedChatAssembly::continuing("1\n2\n");
+        continued.ingest_chunk(&chunk("3\n").to_string());
+        assert_eq!(continued.content(), "1\n2\n3\n");
+        assert_eq!(continued.output_digests(), whole.output_digests());
+    }
+
+    #[test]
+    fn a_choice_that_sent_its_finish_frame_is_not_resumed() {
+        let mut assembly = StreamedChatAssembly::default();
+        assembly.ingest_chunk(&chunk("done").to_string());
+        assert!(assembly.resumable());
+        assembly.ingest_chunk(
+            &json!({"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]})
+                .to_string(),
+        );
+        assert!(!assembly.resumable());
+    }
+
+    struct BrokenRead;
+
+    impl AsyncRead for BrokenRead {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            _: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::Error::from(
+                std::io::ErrorKind::ConnectionReset,
+            )))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_cannot_resume_keeps_its_read_error() {
+        use std::time::Duration;
+        let mut buffer = [0u8; 16];
+        assert!(
+            read_resumable(&mut BrokenRead, &mut buffer, true, false, None)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            read_resumable(
+                &mut BrokenRead,
+                &mut buffer,
+                true,
+                true,
+                Some(Duration::from_secs(10))
+            )
+            .await
+            .unwrap(),
+            0
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_idle_limit_applies_only_to_a_resumable_stream() {
+        use std::time::Duration;
+        let (mut silent, _keep_open) = tokio::io::duplex(16);
+        let mut buffer = [0u8; 16];
+        assert_eq!(
+            read_resumable(
+                &mut silent,
+                &mut buffer,
+                true,
+                true,
+                Some(Duration::from_millis(20))
+            )
+            .await
+            .unwrap(),
+            0
+        );
+        let waiting = read_resumable(
+            &mut silent,
+            &mut buffer,
+            true,
+            false,
+            Some(Duration::from_millis(20)),
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), waiting)
+                .await
+                .is_err(),
+            "a stream that cannot resume waits for its host"
+        );
+    }
+
+    fn resume_request(max_tokens: u64) -> Vec<u8> {
+        resume_request_with("max_tokens", max_tokens)
+    }
+
+    fn resume_request_with(field: &str, cap: u64) -> Vec<u8> {
+        let mut body = json!({
+            "stream": true,
+            "messages": [{"role": "user", "content": "Count."}]
+        });
+        body[field] = json!(cap);
+        let body = body.to_string();
+        format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes()
+    }
+
+    /// An upstream that serves its bytes, then breaks the connection.
+    struct PrefixThenBroken(Vec<u8>);
+
+    impl AsyncRead for PrefixThenBroken {
+        fn poll_read(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let this = self.get_mut();
+            if this.0.is_empty() {
+                return std::task::Poll::Ready(Err(std::io::Error::from(
+                    std::io::ErrorKind::ConnectionReset,
+                )));
+            }
+            let n = this.0.len().min(buf.remaining());
+            let bytes: Vec<u8> = this.0.drain(..n).collect();
+            buf.put_slice(&bytes);
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    /// Relay `reader` as a streamed chat response with stream-resume armed
+    /// from `resume_raw`, so tests can pin the hand-off eligibility without
+    /// depending on the process environment.
+    async fn relay_stream<R: AsyncRead + Unpin + Send + 'static>(
+        reader: R,
+        resume_raw: Option<Vec<u8>>,
+    ) -> (String, Result<RouteAttemptResult>) {
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let task = tokio::spawn(async move {
+            with_stream_resume(async move {
+                if let Some(raw) = resume_raw {
+                    stream_resume::set_allowed_when(true, &raw);
+                }
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut client = ClientStream::from(socket);
+                let mut reader = reader;
+                relay_normalized_chat_completion_stream(
+                    &mut client,
+                    &mut reader,
+                    ResponseProbe {
+                        buffered: header.to_vec(),
+                        header_end: header.len(),
+                        status_code: 200,
+                        retryable_context_overflow: false,
+                    },
+                    ResponseRetryPolicy::next_target_available(false),
+                    None,
+                    OpenAiRouteObserver::default(),
+                    RequestId::new(),
+                )
+                .await
+            })
+            .await
+        });
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let mut bytes = Vec::new();
+        let _ = socket.read_to_end(&mut bytes).await;
+        (
+            String::from_utf8_lossy(&bytes).into_owned(),
+            task.await.unwrap(),
+        )
+    }
+
+    fn result_is_upstream_read_error(result: Result<RouteAttemptResult>) -> bool {
+        let Some(error) = result.err() else {
+            return false;
+        };
+        let Some(relay_error) =
+            error.downcast_ref::<crate::network::openai::response::common::RelayIoError>()
+        else {
+            return false;
+        };
+        matches!(relay_error, RelayIoError::UpstreamRead(_))
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_before_first_content_keeps_its_error() {
+        let (wire, result) = relay_stream(PrefixThenBroken(vec![]), Some(resume_request(40))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a broken read before the first content must surface as an upstream read error"
+        );
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_after_the_cap_keeps_its_error() {
+        // Two content frames with `max_tokens: 2`: the frame count is only a
+        // lower bound (a frame can carry several tokens), so it cannot prove
+        // budget remains — and it already reaches the cap. The broken read
+        // must surface as an upstream read error instead of a quiet early
+        // end.
+        let body = format!("data: {}\n\ndata: {}\n\n", chunk("one"), chunk("two"));
+        let (wire, result) =
+            relay_stream(PrefixThenBroken(body.into_bytes()), Some(resume_request(2))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a broken read on a spent cap must surface as an upstream read error"
+        );
+        assert!(wire.contains("one") && wire.contains("two"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_single_multi_token_frame_without_a_watermark_keeps_its_error() {
+        // One frame can carry several tokens: with `max_tokens: 2` and a
+        // single two-token frame, the frame count (1) is only a lower bound
+        // and cannot establish that budget remains. Resuming on it could
+        // grant the continuation a third token, so the broken read must
+        // surface as an upstream read error instead of a hand-off.
+        let body = format!("data: {}\n\n", chunk("one two"));
+        let (wire, result) =
+            relay_stream(PrefixThenBroken(body.into_bytes()), Some(resume_request(2))).await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a capped stream without an exact delivered count must keep its read error"
+        );
+        assert!(wire.contains("one two"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_multi_token_frame_after_a_partial_watermark_keeps_its_error() {
+        // A watermark followed by more content does not cover that content,
+        // so with `max_completion_tokens: 2` no exact count exists and the
+        // broken read must keep its error instead of a hand-off.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            json!({"choices": [], "usage": {"completion_tokens": 1}}),
+            chunk("two tokens")
+        );
+        let (wire, result) = relay_stream(
+            PrefixThenBroken(body.into_bytes()),
+            Some(resume_request_with("max_completion_tokens", 2)),
+        )
+        .await;
+        assert!(
+            result_is_upstream_read_error(result),
+            "a capped stream whose watermark predates delivered content must keep its read error"
+        );
+        assert!(wire.contains("two tokens"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_committed_stream_with_budget_left_is_still_held_for_resume() {
+        // The usage watermark is the last frame, so it covers all delivered
+        // content: the exact count (1) stands in for the budget check, cap
+        // 40 leaves room, and the silent end is held for a continuation.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\n",
+            chunk("partial"),
+            json!({"choices": [], "usage": {"completion_tokens": 1}})
+        );
+        let (wire, result) = relay_stream(
+            std::io::Cursor::new(body.into_bytes()),
+            Some(resume_request(40)),
+        )
+        .await;
+        assert!(matches!(
+            result.unwrap(),
+            RouteAttemptResult::CommittedStreamFailure {
+                cause: CommittedStreamFailureCause::Truncated,
+                ..
+            }
+        ));
+        assert!(wire.contains("partial"));
+        assert!(!wire.contains("[DONE]"));
+    }
+
+    fn probe_of(head: &str) -> ResponseProbe {
+        ResponseProbe {
+            buffered: head.as_bytes().to_vec(),
+            header_end: head.len(),
+            status_code: 200,
+            retryable_context_overflow: false,
+        }
+    }
+
+    /// A target that rendered the prefill as a closed turn answers afresh;
+    /// relaying that would put a second answer under the caller's id. Only
+    /// a target that confirms it continued the delivered text is relayed.
+    #[test]
+    fn a_continuation_is_relayed_only_when_the_target_confirms_it_continued() {
+        let stream = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+        assert!(!begin_continuation_relay(&probe_of(&format!(
+            "{stream}\r\n"
+        ))));
+        assert!(!begin_continuation_relay(&probe_of(&format!(
+            "{stream}x-skippy-prefill: rendered\r\n\r\n"
+        ))));
+        assert!(begin_continuation_relay(&probe_of(&format!(
+            "{stream}X-Skippy-Prefill: continued\r\n\r\n"
+        ))));
+        // The confirmation does not make an error or a plain body relayable.
+        assert!(!begin_continuation_relay(&probe_of(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-skippy-prefill: continued\r\n\r\n"
+        )));
+    }
+
+    /// A target that answers without confirming ends the resume without a
+    /// mark against its health; only a failing target (5xx) passes the
+    /// continuation on to the next one.
+    #[test]
+    fn an_unconfirmed_continuation_is_not_an_unavailable_target() {
+        for status_code in [200, 400, 404] {
+            let result = unconfirmed_continuation_result(status_code);
+            assert_eq!(
+                result,
+                RouteAttemptResult::CommittedStreamFailure {
+                    status_code: 200,
+                    cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+                },
+                "{status_code}"
+            );
+            assert_eq!(
+                crate::network::openai::response::target_health_outcome_for_attempt(&result),
+                crate::network::target_health::TargetHealthOutcome::Rejected
+            );
+        }
+        assert_eq!(
+            unconfirmed_continuation_result(500),
+            RouteAttemptResult::RetryableUnavailable
+        );
+    }
+
+    /// A host serving a peer's request relays its backend's stream through
+    /// a rebuilt header; the backend's prefill confirmation must be on it,
+    /// or the peer can never resume on that host.
+    #[tokio::test]
+    async fn the_relayed_header_keeps_the_prefill_confirmation() {
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut client = ClientStream::from(socket);
+        let mut reader = std::io::Cursor::new(
+            format!("data: {}\n\ndata: [DONE]\n\n", chunk("more")).into_bytes(),
+        );
+        let result = relay_normalized_chat_completion_stream(
+            &mut client,
+            &mut reader,
+            probe_of(header),
+            ResponseRetryPolicy::next_target_available(false),
+            None,
+            OpenAiRouteObserver::default(),
+            RequestId::new(),
+        )
+        .await;
+        assert!(matches!(result, Ok(RouteAttemptResult::Delivered { .. })));
+        drop(client);
+        let mut bytes = Vec::new();
+        let _ = caller.read_to_end(&mut bytes).await;
+        let wire = String::from_utf8_lossy(&bytes).into_owned();
+        let head = wire.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
+        assert!(head.contains("\r\nx-skippy-prefill: continued"), "{wire}");
+
+        let mut rebuilt = String::new();
+        append_prefill_confirmation_header(&mut rebuilt, Some("bad\u{7}value"));
+        append_prefill_confirmation_header(&mut rebuilt, None);
+        assert!(rebuilt.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_continuation_reports_stitched_usage_to_the_parent_event() {
+        // The caller's terminal usage frame stitches the prior delivery onto
+        // the continuation's raw count (5 + 3 = 8), and takes it out of the
+        // continuation's prompt, which read it as prefill (7 - 5 = 2). The
+        // parent completion
+        // event must report the same stitched numbers, while the per-attempt
+        // Delivered result keeps the continuation's raw count for route
+        // accounting.
+        let service = Arc::new(LoggingService::new_disabled(Default::default()));
+        let owners = Arc::new(RawMeshLifecycleOwners::default());
+        let parent = RawMeshRequestLifecycle::register(
+            Arc::clone(&service),
+            Arc::clone(&owners),
+            RequestId::new(),
+        )
+        .expect("lifecycle should register");
+        let attachment = OpenAiLifecycleAttachment::new(Some(parent));
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            chunk("more"),
+            json!({"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}})
+        );
+        let continuation = stream_resume::StreamContinuation {
+            id: Some(json!("chatcmpl-first")),
+            created: Some(json!(100)),
+            model: Some(json!("m")),
+            prior_completion_tokens: 5,
+            delivered_content: String::new(),
+        };
+        let result = with_stream_resume(async move {
+            stream_resume::begin_continuation(continuation);
+            // The parent stream was started by the first attempt before it
+            // broke; only the continuation runs here, so replay that started
+            // state the way the production attempt would have.
+            attachment.route_observer().stream_started(None);
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut client = ClientStream::from(socket);
+            let mut reader = std::io::Cursor::new(body.into_bytes());
+            relay_normalized_chat_completion_stream(
+                &mut client,
+                &mut reader,
+                ResponseProbe {
+                    buffered: header.to_vec(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                attachment.route_observer(),
+                RequestId::new(),
+            )
+            .await
+        })
+        .await;
+        let RouteAttemptResult::Delivered { usage, .. } = result.unwrap() else {
+            panic!("continuation stream not delivered")
+        };
+        let usage = usage.expect("the continuation's usage frame is observed");
+        assert_eq!(usage.completion_tokens, Some(3));
+        assert_eq!(usage.total_tokens, Some(10));
+        let mut bytes = Vec::new();
+        let _ = caller.read_to_end(&mut bytes).await;
+        let wire = String::from_utf8_lossy(&bytes).into_owned();
+        assert_eq!(wire.matches("\"usage\"").count(), 1);
+        assert!(wire.contains("\"prompt_tokens\":2"));
+        assert!(wire.contains("\"completion_tokens\":8"));
+        assert!(wire.contains("\"total_tokens\":10"));
+        let events: Vec<LifecycleEvent> = service
+            .bus_ref()
+            .replay_window()
+            .records
+            .into_iter()
+            .filter_map(|record| {
+                let envelope =
+                    serde_json::from_str::<serde_json::Value>(&record.entry.payload).ok()?;
+                let payload = envelope.get("payload")?.as_str()?;
+                serde_json::from_str::<LifecycleEvent>(payload).ok()
+            })
+            .collect();
+        let completed = events
+            .into_iter()
+            .find_map(|event| match event {
+                LifecycleEvent::StreamCompleted { usage, .. } => usage,
+                _ => None,
+            })
+            .expect("parent completion event");
+        assert_eq!(completed.prompt_tokens, Some(2));
+        assert_eq!(completed.completion_tokens, Some(8));
+        assert_eq!(completed.total_tokens, Some(10));
     }
 }

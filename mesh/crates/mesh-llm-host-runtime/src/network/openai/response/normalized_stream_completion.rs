@@ -5,6 +5,7 @@ use super::{
 };
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::response::stream_resume;
 use anyhow::{Result, anyhow};
 use mesh_llm_events::logging::events::TokenUsage;
 use tokio::io::AsyncWriteExt;
@@ -41,7 +42,12 @@ pub(super) async fn finish_normalized_chat_stream(
         return Err(anyhow!("upstream chat stream ended before [DONE]"));
     }
     route_observer.complete_stream_response_capture(response_capture);
-    route_observer.stream_completed(observed_usage);
+    // The caller's terminal usage frame already stitches the continuation's raw
+    // count with the tokens delivered before the resume (continue_chunk), so the
+    // parent completion event must report the same stitched numbers. Per-attempt
+    // accounting in the Delivered result keeps the continuation's raw count.
+    let parent_usage = observed_usage.map(stream_resume::stitched_usage);
+    route_observer.stream_completed(parent_usage);
     Ok(RouteAttemptResult::Delivered {
         status_code: 200,
         usage: observed_usage,
