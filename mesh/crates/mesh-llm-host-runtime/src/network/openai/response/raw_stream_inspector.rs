@@ -150,6 +150,7 @@ pub(super) struct RawSseInspector {
     event_overflowed: bool,
     event_is_error: bool,
     has_data_line: bool,
+    last_byte_was_cr: bool,
     saw_output_frame: bool,
     saw_done: bool,
     saw_error: bool,
@@ -160,7 +161,13 @@ pub(super) struct RawSseInspector {
 impl RawSseInspector {
     pub(super) fn feed(&mut self, bytes: &[u8], mut on_first_output: impl FnMut()) {
         for &byte in bytes {
-            if byte == b'\n' {
+            // SSE line boundaries are CR, LF or CRLF, the same as for the
+            // client the bytes are relayed to.
+            let after_cr = std::mem::replace(&mut self.last_byte_was_cr, byte == b'\r');
+            if byte == b'\n' && after_cr {
+                continue;
+            }
+            if byte == b'\n' || byte == b'\r' {
                 self.flush_line(&mut on_first_output);
             } else if !self.line_overflowed {
                 if self.line.len() < MAX_SSE_LINE_BYTES {
@@ -220,8 +227,10 @@ impl RawSseInspector {
         }
         if let Some(rest) = trimmed.strip_prefix(b"event:") {
             self.event_is_error = trim_ascii_whitespace(rest).eq_ignore_ascii_case(b"error");
-        } else if let Some(rest) = trimmed.strip_prefix(b"data:") {
-            let payload = strip_leading_ascii_whitespace(rest);
+        } else if trimmed == b"data" || trimmed.starts_with(b"data:") {
+            // A bare `data` field is a data line with an empty value.
+            let payload =
+                strip_leading_ascii_whitespace(trimmed.strip_prefix(b"data:").unwrap_or(b""));
             if !self.event_overflowed {
                 let extra = payload.len() + usize::from(self.has_data_line);
                 if self.event_data.len() + extra <= MAX_SSE_EVENT_BYTES {
@@ -459,7 +468,7 @@ mod tests {
         let a = completion_frame("a");
         let b = completion_frame("b");
         let done = "data: [DONE]\n\n";
-        let cases: [(&str, String, bool); 9] = [
+        let cases: [(&str, String, bool); 13] = [
             ("text then done", format!("{a}{b}{done}"), true),
             ("no done", format!("{a}{b}"), false),
             ("done only", done.to_owned(), false),
@@ -475,6 +484,30 @@ mod tests {
                 "error event",
                 format!("{a}event: error\ndata: x\n\n{done}"),
                 false,
+            ),
+            (
+                "bare data field after done",
+                format!("{a}{done}data\n\n"),
+                false,
+            ),
+            (
+                "cr-only comment then text then done",
+                format!(": note\r\r{a}{done}"),
+                true,
+            ),
+            (
+                "cr-only line endings",
+                format!(
+                    "data: {{\"choices\":[{{\"index\":0,\"text\":\"x\"}}]}}\r\rdata: [DONE]\r\r"
+                ),
+                true,
+            ),
+            (
+                "crlf line endings",
+                format!(
+                    "data: {{\"choices\":[{{\"index\":0,\"text\":\"x\"}}]}}\r\n\r\ndata: [DONE]\r\n\r\n"
+                ),
+                true,
             ),
             (
                 "empty data after done",

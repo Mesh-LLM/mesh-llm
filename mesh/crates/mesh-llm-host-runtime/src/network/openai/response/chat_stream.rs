@@ -306,7 +306,7 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );
     }
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
+    let terminator = tcp_stream.write_all(b"0\r\n\r\n").await;
     let _ = tcp_stream.shutdown().await;
     if state.upstream_error_seen {
         // An embedded upstream error frame is terminal even when the upstream
@@ -322,6 +322,9 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
         route_observer.stream_error("upstream_stream_incomplete");
         return Err(anyhow!("upstream chat stream ended before [DONE]"));
     }
+    // A chunked body whose closing frame was not written is not a delivered
+    // response, so it carries no response evidence.
+    terminator.map_err(|err| anyhow!("closing the translated chunked stream failed: {err}"))?;
     route_observer.complete_stream_response_capture(response_capture);
     route_observer.stream_completed(state.observed_usage);
     Ok(RouteAttemptResult::Delivered {
