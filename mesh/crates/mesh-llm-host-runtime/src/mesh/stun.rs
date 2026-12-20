@@ -14,6 +14,10 @@ pub(crate) enum PublicAddr {
     /// Enumerated from local interfaces. The port is the bound port and was
     /// never verified externally; only fills a gap when nothing better exists.
     LocallyEnumerated(std::net::SocketAddr),
+    /// The host's published UDP forward for our bound port (vast.ai
+    /// `PUBLIC_IPADDR` + `VAST_UDP_PORT_<port>`). Taken from the host's own
+    /// configuration, not probed, so it is not marked externally verified.
+    Forwarded(std::net::SocketAddr),
     /// A relay report observed address-dependent IPv4 mappings. Public IPv4
     /// candidates in `EndpointAddr` come from the same untrusted report/local
     /// mixture and must be suppressed from the invite.
@@ -98,7 +102,7 @@ fn published_forward(endpoint: &iroh::Endpoint) -> Option<std::net::SocketAddr> 
             crate::mesh::node::host_env_var,
         )
         .into_iter()
-        .next()
+        .find(|forward| forward.is_ipv4() == bound.is_ipv4())
     })
 }
 
@@ -120,7 +124,7 @@ pub(crate) async fn stun_public_addr(
     let chosen = choose_public_addr(forwarded, observed, || {
         locally_enumerated_public_ipv4(&endpoint.addr())
     });
-    log_public_addr(chosen, forwarded.is_some());
+    log_public_addr(chosen);
     chosen
 }
 
@@ -131,14 +135,14 @@ fn choose_public_addr(
     enumerated: impl FnOnce() -> Option<std::net::SocketAddr>,
 ) -> Option<PublicAddr> {
     forwarded
-        .map(PublicAddr::Observed)
+        .map(PublicAddr::Forwarded)
         .or(observed)
         .or_else(|| enumerated().map(PublicAddr::LocallyEnumerated))
 }
 
-fn log_public_addr(chosen: Option<PublicAddr>, forwarded: bool) {
+fn log_public_addr(chosen: Option<PublicAddr>) {
     let (addr, source) = match chosen {
-        Some(PublicAddr::Observed(addr)) if forwarded => (addr, "host's published port forward"),
+        Some(PublicAddr::Forwarded(addr)) => (addr, "host's published port forward"),
         Some(PublicAddr::Observed(addr)) => (addr, "observed by relay probe"),
         Some(PublicAddr::LocallyEnumerated(addr)) => {
             (addr, "locally enumerated; port not externally verified")
@@ -159,7 +163,7 @@ mod tests {
         let local: std::net::SocketAddr = "182.221.142.251:41000".parse().unwrap();
         assert_eq!(
             choose_public_addr(Some(fwd), Some(qad), || Some(local)),
-            Some(PublicAddr::Observed(fwd))
+            Some(PublicAddr::Forwarded(fwd))
         );
         assert_eq!(
             choose_public_addr(None, Some(qad), || Some(local)),

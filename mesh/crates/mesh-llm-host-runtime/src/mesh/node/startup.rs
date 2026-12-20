@@ -174,8 +174,13 @@ pub(super) async fn bind_mesh_endpoint(
         builder = builder.bind_addr(addr)?;
     }
 
-    let bind_port = quic_bind_addr(quic_bind).map(|addr| addr.port());
-    for addr in forwarded_external_addrs(bind_port, host_env_var) {
+    let bind = quic_bind_addr(quic_bind);
+    let bind_port = bind.map(|addr| addr.port());
+    let bind_is_ipv4 = bind.is_none_or(|addr| addr.is_ipv4());
+    for addr in forwarded_external_addrs(bind_port, host_env_var)
+        .into_iter()
+        .filter(|addr| addr.is_ipv4() == bind_is_ipv4)
+    {
         tracing::info!("Advertising port-forwarded QUIC address {addr}");
         builder = builder.external_addr(addr);
     }

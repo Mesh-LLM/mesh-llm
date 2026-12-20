@@ -480,13 +480,20 @@ impl PeerInfo {
         self.display_rtt.as_ref().map(|d| d.rtt_ms).or(self.rtt_ms)
     }
 
-    /// Round trip on the path stage traffic would take now: the selected path
-    /// (relay included) when known, otherwise the latest direct sample.
+    /// Direct round trip for latency-aware placement. `None` while stage
+    /// traffic to this peer goes through a relay: a relayed probe RTT badly
+    /// understates relayed stage latency (live Inkling run: 87 ms probe,
+    /// ~230 ms one-way median), so the pair stays unmeasured and the planner
+    /// keeps capacity order rather than route a ring through the relay.
     pub fn stage_path_rtt_ms(&self) -> Option<u32> {
-        self.selected_path
-            .and_then(|path| path.rtt_ms)
-            .filter(|rtt| *rtt > 0)
-            .or(self.current_direct_rtt_ms())
+        match self.selected_path {
+            Some(path) if path.path_type != "direct" => None,
+            Some(path) => path
+                .rtt_ms
+                .filter(|rtt| *rtt > 0)
+                .or(self.current_direct_rtt_ms()),
+            None => self.current_direct_rtt_ms(),
+        }
     }
 
     pub fn split_stage_path_fallback(&self) -> Option<SelectedPathObservation> {
