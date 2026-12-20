@@ -102,6 +102,7 @@ pub(crate) struct PendingConfigApply {
     /// `offline`, `audit_one_in`, `audit_threads`), which take effect live
     /// once `self.config` is swapped in `finish_apply`.
     dynamic_receipts_changed: bool,
+    receipt_evidence_grants_changed: bool,
     /// Something outside the settings this apply can take live changed, so the
     /// saved config stays staged even when every live part took effect.
     changes_staged_settings: bool,
@@ -230,7 +231,8 @@ impl PendingConfigApply {
             || self.dynamic_kv_disk_changed
             || self.request_defaults_changed
             || self.private_nodes_changed
-            || self.dynamic_receipts_changed;
+            || self.dynamic_receipts_changed
+            || self.receipt_evidence_grants_changed;
         attempted
             && (!self.dynamic_logging_only || logging_applied)
             && (!self.dynamic_kv_disk_changed || kv_disk_applied)
@@ -440,14 +442,41 @@ fn receipts_dynamic_settings_changed(
 /// take live (`attempted_*`): those compare equal here because their outcome is
 /// judged separately, so what is left over takes effect only after a restart or
 /// reload and keeps the apply staged.
-fn changes_outside_live_settings(
-    old: &MeshConfig,
-    new: &MeshConfig,
+/// Which settings an apply takes live, so their differences do not count as
+/// staged ones.
+struct LiveChanges {
     logging_limits: bool,
     kv_disk_limits: bool,
     request_defaults: bool,
     dynamic_receipts: bool,
-) -> bool {
+    receipt_evidence_grants: bool,
+}
+
+/// Whether the same plugins are configured and only their receipt evidence
+/// grant differs: the evidence service reads the live config on every request,
+/// so a grant or a revocation takes effect at once.
+fn receipt_evidence_grants_changed(old: &MeshConfig, new: &MeshConfig) -> bool {
+    old.plugins.len() == new.plugins.len()
+        && old
+            .plugins
+            .iter()
+            .zip(&new.plugins)
+            .all(|(old, new)| old.name == new.name)
+        && old
+            .plugins
+            .iter()
+            .zip(&new.plugins)
+            .any(|(old, new)| old.allow_receipt_evidence != new.allow_receipt_evidence)
+}
+
+fn changes_outside_live_settings(old: &MeshConfig, new: &MeshConfig, live: LiveChanges) -> bool {
+    let LiveChanges {
+        logging_limits,
+        kv_disk_limits,
+        request_defaults,
+        dynamic_receipts,
+        receipt_evidence_grants,
+    } = live;
     let without_live_settings = |config: &MeshConfig| {
         let mut value = serde_json::to_value(config).unwrap_or_default();
         if request_defaults {
@@ -478,6 +507,18 @@ fn changes_outside_live_settings(
                 &["runtime", "kv_cache", "disk"],
                 &["budget_mib", "minimum_free_mib"],
             );
+        }
+        if receipt_evidence_grants {
+            for plugin in value
+                .get_mut("plugin")
+                .and_then(|v| v.as_array_mut())
+                .into_iter()
+                .flatten()
+            {
+                if let Some(plugin) = plugin.as_object_mut() {
+                    plugin.remove("allow_receipt_evidence");
+                }
+            }
         }
         if dynamic_receipts {
             remove_keys(
@@ -754,13 +795,18 @@ impl ConfigState {
             live_request_defaults::request_defaults_changed(&self.config, &new_config);
         let dynamic_receipts_changed =
             receipts_dynamic_settings_changed(&self.config.receipts, &new_config.receipts);
+        let receipt_evidence_grants_changed =
+            receipt_evidence_grants_changed(&self.config, &new_config);
         let changes_staged_settings = changes_outside_live_settings(
             &self.config,
             &new_config,
-            dynamic_logging_only,
-            dynamic_kv_disk_changed,
-            request_defaults_changed,
-            dynamic_receipts_changed,
+            LiveChanges {
+                logging_limits: dynamic_logging_only,
+                kv_disk_limits: dynamic_kv_disk_changed,
+                request_defaults: request_defaults_changed,
+                dynamic_receipts: dynamic_receipts_changed,
+                receipt_evidence_grants: receipt_evidence_grants_changed,
+            },
         );
 
         let private_nodes_changed = self.config.private != new_config.private;
@@ -780,6 +826,7 @@ impl ConfigState {
             request_defaults_changed,
             private_nodes_changed,
             dynamic_receipts_changed,
+            receipt_evidence_grants_changed,
             changes_staged_settings,
             live_request_defaults: std::sync::Arc::clone(&self.live_request_defaults),
             request_defaults_undo: std::sync::Mutex::new(None),

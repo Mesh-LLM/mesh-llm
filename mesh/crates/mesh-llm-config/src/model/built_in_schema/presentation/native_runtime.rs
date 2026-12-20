@@ -38,7 +38,7 @@ pub(super) fn native_runtime_presentation(rendered: &str) -> Option<SettingPrese
         "runtime.native_runtime.download" => Some(
             sp(
                 "Download native runtimes",
-                "Let startup fetch the release catalog and download a missing runtime. Turn off when bundled or installed runtimes must be used, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it; `MESH_LLM_NO_RUNTIME_DOWNLOAD` overrides it.",
+                "Let startup fetch the release catalog and download a missing runtime. Turn off when bundled or installed runtimes must be used, e.g. when a package manager ships them; a packaged build may have it off unless set. `mesh-llm runtime install` ignores it; `MESH_LLM_NO_RUNTIME_DOWNLOAD` overrides it.",
                 RUNTIME_CATEGORY,
                 130,
             )

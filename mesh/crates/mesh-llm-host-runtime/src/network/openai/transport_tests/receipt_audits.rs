@@ -366,6 +366,81 @@ async fn a_cheating_peer_is_blocked_with_evidence() {
     mesh.stop().await;
 }
 
+/// The evidence a failed audit kept reaches a plugin the operator granted,
+/// byte for byte, and its SHA-256 is the digest `exchange_finished` carries:
+/// the file a third party rechecks with `skippy recheck-receipt --evidence`.
+/// Without the grant the same request gets nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_granted_plugin_fetches_the_evidence_of_a_failed_audit() {
+    use sha2::{Digest, Sha256};
+    let mesh = Mesh::start(ToyServing::Cheating).await;
+    let answer = mesh
+        .ask_until(&chat(RECEIPTS), "a block of the host", |_| mesh.blocked())
+        .await;
+    assert_ok(&answer);
+    let node_state = mesh.gateway_state.path().join("node");
+    let files = seam::evidence_files(&node_state);
+    // a retried request can complete a second failed audit before the block
+    // lands, so any kept file will do
+    // and one may still be written: take a file that is whole JSON
+    let kept = files
+        .iter()
+        .filter_map(|file| std::fs::read(file).ok())
+        .find(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).is_ok())
+        .expect("a failed audit kept evidence");
+    let digest = hex::encode(Sha256::digest(&kept));
+
+    let socket = mesh.gateway_state.path().join("evidence.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    // as the plugin SDK leaves it: the owner's alone
+    std::fs::set_permissions(&socket, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+    let request = crate::plugin::proto::ReceiptEvidenceRequest {
+        digest,
+        stream_id: "evidence".into(),
+        transport_kind: crate::plugin::proto::StreamTransportKind::StreamUnixSocket as i32,
+        endpoint: socket.display().to_string(),
+    };
+    let refused = crate::network::receipt_audit::serve_receipt_evidence(
+        &mesh.gateway,
+        "audit-reader".into(),
+        request.clone(),
+    )
+    .await
+    .expect_err("no grant, no evidence");
+    assert!(
+        refused.message.contains("not granted"),
+        "{}",
+        refused.message
+    );
+
+    let config = mesh.gateway_state.path().join("granted.toml");
+    std::fs::write(
+        &config,
+        "[receipts]\naudit = true\naudit_one_in = 1\n\n[[plugin]]\nname = \"audit-reader\"\nallow_receipt_evidence = true\n",
+    )
+    .unwrap();
+    *mesh.gateway.config_state.lock().await =
+        crate::runtime::config_state::ConfigState::load(&config).expect("load config");
+    let reader = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut bytes = Vec::new();
+        stream.read_to_end(&mut bytes).await.unwrap();
+        bytes
+    });
+    let served = crate::network::receipt_audit::serve_receipt_evidence(
+        &mesh.gateway,
+        "audit-reader".into(),
+        request,
+    )
+    .await
+    .expect("the granted plugin gets the evidence");
+    let fetched = reader.await.unwrap();
+    assert_eq!(served.size_bytes, fetched.len() as u64);
+    assert_eq!(fetched, kept, "the plugin holds exactly the kept file");
+    mesh.stop().await;
+}
+
 /// A peer that advertises receipts and answers without one is struck.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_peer_that_sends_no_receipt_is_struck() {

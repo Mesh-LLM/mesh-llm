@@ -9,11 +9,6 @@ pub(crate) enum IntentSource {
     NativeLifecycle,
     ApiLoad,
     ApiUnload,
-    #[expect(
-        dead_code,
-        reason = "reserved source for the local CLI intent producer"
-    )]
-    LocalCli,
     OwnerLoad,
     OwnerUnload,
     OwnerEnsure,
@@ -31,7 +26,7 @@ pub(crate) enum IntentSource {
 impl IntentSource {
     pub(crate) fn precedence(self) -> u8 {
         match self {
-            Self::ApiLoad | Self::ApiUnload | Self::LocalCli => 4,
+            Self::ApiLoad | Self::ApiUnload => 4,
             Self::OwnerLoad | Self::OwnerUnload | Self::OwnerEnsure | Self::OwnerDrain => 3,
             Self::StartupConfig => 2,
             Self::NativeLifecycle | Self::MeshDemand => 1,
@@ -97,7 +92,7 @@ impl DesiredRuntimeIntent {
 }
 
 /// A typed intent expressing a desired model lifecycle transition.
-/// All sources (startup config/CLI, API requests, owner commands, mesh demand)
+/// All sources (startup config, API requests, owner commands, mesh demand)
 /// translate into one of these intents. The reconciler is the sole consumer.
 #[derive(Debug)]
 pub(crate) enum ModelIntent {

@@ -18,6 +18,15 @@ pub(crate) fn start_laya_http_on(
     model: Arc<skippy_runtime::LayaModel>,
     bind_addr: std::net::SocketAddr,
 ) -> SkippyHttpHandle {
+    let backend = Arc::new(skippy_serving::LayaSystemOneBackend::new(model_id, model));
+    start_dedicated_http_on(model_id, backend, bind_addr)
+}
+
+pub(crate) fn start_dedicated_http_on(
+    model_id: &str,
+    backend: Arc<dyn InferenceBackend>,
+    bind_addr: std::net::SocketAddr,
+) -> SkippyHttpHandle {
     let lifecycle_observer = crate::plugin::inference_observation::adapter::observe_frontend(
         crate::network::openai::runtime_events::compose_lifecycle_observer(
             crate::logging_runtime_state().and_then(|state| state.openai_lifecycle_observer()),
@@ -26,8 +35,6 @@ pub(crate) fn start_laya_http_on(
     );
     // The decision backend already answers `system_one` in process, so the
     // typed task API reaches it without a loopback call.
-    let backend: Arc<dyn InferenceBackend> =
-        Arc::new(skippy_serving::LayaSystemOneBackend::new(model_id, model));
     let server = skippy_serving::start_openai_backend_with_lifecycle_observer(
         bind_addr,
         backend.clone(),
@@ -57,26 +64,12 @@ pub(crate) fn start_speech_recognition_http_on(
     concurrency: usize,
     bind_addr: std::net::SocketAddr,
 ) -> SkippyHttpHandle {
-    let lifecycle_observer = crate::plugin::inference_observation::adapter::observe_frontend(
-        crate::network::openai::runtime_events::compose_lifecycle_observer(
-            crate::logging_runtime_state().and_then(|state| state.openai_lifecycle_observer()),
-        ),
+    let backend = Arc::new(skippy_serving::SpeechRecognitionBackend::new(
         model_id,
-    );
-    let backend: Arc<dyn InferenceBackend> = Arc::new(
-        skippy_serving::SpeechRecognitionBackend::new(model_id, model, concurrency),
-    );
-    let server = skippy_serving::start_openai_backend_with_lifecycle_observer(
-        bind_addr,
-        backend.clone(),
-        lifecycle_observer,
-    );
-    SkippyHttpHandle {
-        port: bind_addr.port(),
-        native_backend: Some(backend),
-        task_executor: None,
-        server,
-    }
+        model,
+        concurrency,
+    ));
+    start_dedicated_http_on(model_id, backend, bind_addr)
 }
 
 #[cfg(feature = "onnx-task-runtime")]
