@@ -625,6 +625,14 @@ prefill_chunking                = "fixed"   # fixed schedule none
 prefill_chunk_size              = 512       # tokens per prefill chunk
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
+# generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
+#                                           # prefill budget, which helps hosts slower than 64 tok/s.
+#                                           # 0 = no lane-wait limit; the prefill budget still applies.
+#                                           # A request served by another node still has to send its
+#                                           # first byte within the routing node's own 5 min limit.
+#                                           # A local request is also cut after 10 min without a first
+#                                           # byte unless MESH_OPENAI_BACKEND_TIMEOUT_SECS is raised
+#                                           # (the local proxy follows it).
 
 # Staged-only / manual topology (set by planner; override carefully)
 # stage_model_path       = "/packages/stage-0.pkg"
@@ -1462,6 +1470,17 @@ second `mesh-llm serve` on the same machine, give it its own identity first:
 - `MESH_LLM_EPHEMERAL_KEY=1` — throwaway in-memory identity for the process's
   lifetime; the node gets a fresh id on every restart, which discards owner
   attestation and node certificates.
+
+A client (`mesh-llm client`) starts with an ephemeral key by default. Set
+`MESH_LLM_NODE_KEY_PATH` to give it a stable identity instead, for example a
+client that buys inference through a payment plugin: the seller binds each
+open paid request to the buyer's node id, so a restart with a new id strands
+it. `MESH_LLM_EPHEMERAL_KEY` still wins over the key path. Give the client its
+own path, not the one a `serve` on the same machine uses, or both processes
+present the same node id. Moving that client between a public mesh (`--auto`,
+`--publish`, `--discover`) and a private one still rotates the key, in either
+direction, to keep the two identities apart: settle open paid requests before
+switching, because the new id cannot claim them.
 
 `mesh-llm serve --join` now rejects an invite token that names the joiner's
 own node id with an explicit error, instead of failing silently.

@@ -310,6 +310,20 @@ For changes that affect routing, MoA, gossip, the OpenAI surface, agent harnesse
 2. **Public mesh as a client** — `mesh-llm client --auto` from a workstation. Confirm `discovery_joined` plus a structured client-ready event (`passive_mode`, `status=ready`, `role=client`) in the log and an inference call against a mesh-advertised model returns. Exercises the read-only routing path agent users hit.
 3. **Agent harness** — run at least one existing client smoke (`scripts/ci-goose-smoke.sh`, `scripts/ci-opencode-smoke.sh`, or `scripts/ci-pi-smoke.sh`) against the local proxy with both `model=auto` and `model=mesh` to catch tool-call and reducer regressions that simple curl checks miss. See `mesh/docs/AGENTS.md` for client setup and the direct tool-call reliability probe.
 
+### Fast Synthetic Multi-Node & Hardware-Persona Verification
+
+For fast local verification of multi-node QUIC routing, capacity/hardware tiers, OpenAI streaming/tool-calling, request logging, or fault handling without building Skippy or downloading GGUF weights, use the compile-gated `synthetic-runtime` feature (never compiled into default or release builds):
+
+```bash
+just build-sim                         # fast debug build with --features synthetic-runtime (no Skippy build)
+just test-sim                          # unit tests + live 2-node persona, routing, tool-call, and fault smoke
+just sim-cluster --preset hetero-2node --hold  # hold an isolated 2-node cluster open and print JSON manifest
+```
+
+- Virtual hardware personas are selected via `MESH_LLM_SIM_HARDWARE` (`cpu-only-16gb`, `8gb-rtx4060`, `24gb-rtx4090`, `2x24gb-3090`, `mac-64gb-unified`, `mac-128gb-unified`, `rocm-gfx1151`, `mi300x-192gb`, inline JSON, or `@file.json`).
+- Virtual zero-weight models use `sim://<name>` (`sim://small-1b`, `sim://qwen3-8b`, `sim://vision-7b`, `sim://coder-32b`, `sim://llama-70b`, `sim://moe-120b`, `sim://embed-small`, or `sim://custom?size_gb=12&ctx=16384&vision=true`).
+- Fault injection and request counters are exposed on loopback only via `GET /api/sim/state` and `POST /api/sim/fault`. Synthetic nodes hard-refuse `--publish`, `--auto`, and `--discover`.
+
 ## Mesh package validation
 
 For changes to `mesh-llm-host-runtime` or the shipped `mesh-llm` binary, use `-p mesh-llm` for build/check (it pulls in the host runtime) and `-p mesh-llm-host-runtime` for focused tests.

@@ -182,6 +182,7 @@ pub(super) async fn run_runtime_cli(
     super::shutdown_signal::install_shutdown_signals()?;
 
     options.validate_discovery_mode_args()?;
+    super::local_synthetic::validate_safety_constraints(&options)?;
 
     if let Some(warning) = legacy_warning {
         let _ = emit_event(OutputEvent::Warning {
@@ -251,6 +252,7 @@ pub(super) async fn run_runtime_cli(
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
     super::network_config::apply_configured_relays(&mut options, &config);
+    super::local_synthetic::validate_configured_safety_constraints(&options, &config)?;
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
     mesh_llm_system::capacity::set_process_host_ram_offload(
@@ -298,7 +300,8 @@ pub(super) async fn run_runtime_cli(
     handle_public_identity_transition(&options)?;
 
     let mut auto_join_candidates: Vec<(String, Option<String>)> = Vec::new();
-    let native_available = skippy_runtime::native_runtime_loaded();
+    let native_available = skippy_runtime::native_runtime_loaded()
+        || super::local_synthetic::options_or_config_use_synthetic(&options, &config);
     if !native_available {
         options.max_vram = Some(0.0);
     }
@@ -699,7 +702,9 @@ pub(super) async fn start_run_auto_node_and_plugins(
         emit_configuration_ui_read_only_hint();
     }
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
-    let max_vram = if options.client || !skippy_runtime::native_runtime_loaded() {
+    let runtime_available = skippy_runtime::native_runtime_loaded()
+        || super::local_synthetic::options_or_config_use_synthetic(options, config);
+    let max_vram = if options.client || !runtime_available {
         Some(0.0)
     } else {
         options.max_vram
@@ -908,7 +913,9 @@ pub(super) fn start_relay_health_monitor_for_discovery_mode(
 }
 
 pub(super) fn run_auto_survey_hardware(is_client: bool) -> hardware::HardwareSurvey {
-    if is_client || !skippy_runtime::native_runtime_loaded() {
+    if is_client
+        || !(skippy_runtime::native_runtime_loaded() || super::local_synthetic::is_active())
+    {
         hardware::HardwareSurvey::default()
     } else {
         hardware::query(&[

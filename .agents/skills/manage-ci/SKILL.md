@@ -50,9 +50,18 @@ skill and the inventory in the same change.
 - Give a workflow `contents: read` and raise a permission only on the job that
   needs it. Check out with `persist-credentials: false`. Two existing checkouts
   do not: `website-pages.yml` and `fly-deploy-console.yml`. Do not copy them.
-- All jobs run on GitHub-hosted runners. Adding a self-hosted runner, a new
-  secret, a new variable or a new deployment environment is a maintainer
-  decision; ask first and record it in the inventory.
+- Selected main CI and release jobs require both `DEPOT_RUNNERS_ENABLED` and
+  `DEPOT_PRODUCTION_RUNNERS_ENABLED` to use Depot on protected MeshLLM `main`.
+  Regular PR CI, manual Skippy overrides, release signing and publishing, and
+  Windows host smokes use GitHub-hosted runners. See the inventory for job
+  placement and rollback.
+- A maintainer manually dispatches the Depot rehearsal from protected `main`
+  to verify all five Depot labels and build the four-target Swift release
+  archive. An explicitly requested Depot release canary verifies the release
+  workflow before production placement is enabled. See the inventory for
+  runner-group restrictions and rollout order.
+- Adding a runner provider, secret, variable or deployment environment is a
+  maintainer decision. Record it in the inventory.
 - Do not weaken or remove a required check to make a run pass. A check that is
   missing stays listed in `scripts/check-release-readiness.sh` and in
   `RELEASE.md` until it is replaced or a maintainer accepts its loss.

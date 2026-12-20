@@ -1,7 +1,11 @@
 use super::service_templates::{render_service_env_file, render_service_runner};
 use anyhow::{Result, anyhow};
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+#[cfg(not(windows))]
+use std::fs::OpenOptions;
+use std::io;
+#[cfg(not(windows))]
+use std::io::Write;
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
@@ -12,6 +16,29 @@ use std::path::Path;
 // pre-existing parent, and any intermediate directory created by
 // `create_dir_all`, keep their modes. The 0600 env file is what keeps the
 // secret unreadable; the restricted directory only keeps it out of listings.
+//
+// On Windows a new file gets a protected DACL with a single full-control
+// entry for the current user, the config file's owner-only access, and a new
+// directory likewise; an existing file keeps the access it has.
+#[cfg(windows)]
+pub(crate) fn ensure_service_env_file(service_env_file: &Path) -> Result<()> {
+    if service_env_file.exists() {
+        return Ok(());
+    }
+    match mesh_llm_config::create_private_file_if_absent(
+        service_env_file,
+        render_service_env_file().as_bytes(),
+    ) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(anyhow!(
+            "create the service env file {}: {error}",
+            service_env_file.display()
+        )),
+    }
+}
+
+#[cfg(not(windows))]
 pub(crate) fn ensure_service_env_file(service_env_file: &Path) -> Result<()> {
     let parent = service_env_file.parent().ok_or_else(|| {
         anyhow!(
@@ -41,6 +68,7 @@ pub(crate) fn ensure_service_env_file(service_env_file: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
 #[cfg_attr(not(unix), allow(unused_variables))]
 fn restrict_service_dir(service_config_dir: &Path) -> Result<()> {
     #[cfg(unix)]
@@ -50,6 +78,7 @@ fn restrict_service_dir(service_config_dir: &Path) -> Result<()> {
 
 // The mode passed to open() is masked by the umask; set it explicitly, through
 // the descriptor that was just created.
+#[cfg(not(windows))]
 #[cfg_attr(not(unix), allow(unused_variables))]
 fn restrict_open_service_env_file(file: &fs::File) -> Result<()> {
     #[cfg(unix)]
@@ -60,6 +89,7 @@ fn restrict_open_service_env_file(file: &fs::File) -> Result<()> {
 // Reopen an existing env file without following a link (O_NOFOLLOW) and
 // without blocking on a FIFO, check what was opened, and set the mode through
 // that descriptor, so a path swapped after a check cannot redirect the chmod.
+#[cfg(not(windows))]
 #[cfg_attr(not(unix), allow(unused_variables))]
 fn restrict_existing_service_env_file(service_env_file: &Path) -> Result<()> {
     #[cfg(unix)]
