@@ -449,6 +449,41 @@ fn validate_prefix_cache(config: &PrefixCacheConfig, base_path: &str) -> Diagnos
             10_000_000,
         )?;
     }
+    // A byte count of zero would cap the flush or the model's records at nothing.
+    for (name, value) in [
+        (
+            "shutdown_flush_budget_bytes",
+            config.shutdown_flush_budget_bytes,
+        ),
+        (
+            "shutdown_flush_timeout_ms",
+            config.shutdown_flush_timeout_ms,
+        ),
+        ("model_disk_budget_bytes", config.model_disk_budget_bytes),
+    ] {
+        if value == Some(0) {
+            return Err(validation_diagnostic(
+                &format!("{base_path}.{name}"),
+                format!("{base_path}.{name} must be greater than zero"),
+            ));
+        }
+    }
+    if config.model_disk_low_water_percent.is_some() && config.model_disk_budget_bytes.is_none() {
+        return Err(validation_diagnostic(
+            &format!("{base_path}.model_disk_low_water_percent"),
+            format!(
+                "{base_path}.model_disk_low_water_percent requires {base_path}.model_disk_budget_bytes"
+            ),
+        ));
+    }
+    if let Some(percent) = config.model_disk_low_water_percent
+        && !(1..=99).contains(&percent)
+    {
+        return Err(validation_diagnostic(
+            &format!("{base_path}.model_disk_low_water_percent"),
+            format!("{base_path}.model_disk_low_water_percent must be between 1 and 99"),
+        ));
+    }
     Ok(())
 }
 
@@ -1247,6 +1282,44 @@ mod tests {
     use super::*;
     use crate::diagnostic::legacy_validation_error_text;
     use crate::{DrySamplingConfig, MeshConfig, validate_config, validate_config_diagnostics};
+
+    #[test]
+    fn prefix_cache_persistence_rejects_empty_bounds_and_lone_low_water() {
+        let parse = |table: &str| {
+            toml::from_str::<MeshConfig>(&format!(
+                "[defaults.model_fit.prefix_cache]\nenabled = true\n{table}"
+            ))
+            .expect("config should parse")
+        };
+        let stated = parse(
+            "turn_persistence = \"turn-end\"\nrecord_format = \"full-snapshot\"\nshutdown_flush = false\nmodel_disk_budget_bytes = 1024\nmodel_disk_low_water_percent = 50",
+        );
+        assert!(validate_config_diagnostics(&stated).is_empty());
+        for (table, reason) in [
+            (
+                "shutdown_flush_budget_bytes = 0",
+                "must be greater than zero",
+            ),
+            ("model_disk_budget_bytes = 0", "must be greater than zero"),
+            (
+                "model_disk_budget_bytes = 1024\nmodel_disk_low_water_percent = 100",
+                "must be between 1 and 99",
+            ),
+            (
+                "model_disk_low_water_percent = 50",
+                "model_disk_low_water_percent requires defaults.model_fit.prefix_cache.model_disk_budget_bytes",
+            ),
+        ] {
+            let text = legacy_validation_error_text(&validate_config_diagnostics(&parse(table)));
+            assert!(text.contains(reason), "{table}: {text}");
+        }
+        assert!(
+            toml::from_str::<MeshConfig>(
+                "[defaults.model_fit.prefix_cache]\nturn_persistence = \"whenever\"",
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn prefix_cache_accepts_budgets_but_rejects_state_claims() {
