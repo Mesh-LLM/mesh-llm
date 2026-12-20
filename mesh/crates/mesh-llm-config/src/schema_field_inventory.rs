@@ -50,6 +50,7 @@ fn canonical_public_field_count() -> usize {
     let sources = [
         source_model,
         source_multimodal,
+        include_str!("model/native_runtime.rs"),
         source_runtime,
         include_str!("model/receipts.rs"),
         include_str!("model/request_tiers.rs"),

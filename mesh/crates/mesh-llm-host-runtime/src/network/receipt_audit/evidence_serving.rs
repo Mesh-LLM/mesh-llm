@@ -115,7 +115,7 @@ pub(crate) async fn serve_receipt_evidence(
             "a receipt evidence request is already running for this plugin",
         ));
     };
-    let Some(store) = EvidenceStore::under(node.identity_state_dir.as_deref()) else {
+    let Some(store) = EvidenceStore::under(node.receipt_evidence_dir.as_deref()) else {
         return Err(error("receipt evidence not found"));
     };
     let cancel = Arc::new(Cancel::default());
@@ -335,6 +335,7 @@ fn busy() -> &'static Mutex<HashSet<String>> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn kept(state: &std::path::Path, payload: &str, time: u64) -> (EvidenceStore, String) {
         let store = EvidenceStore::under(Some(state)).unwrap();
         let peer = iroh::EndpointId::from(iroh::SecretKey::from_bytes(&[1; 32]).public());

@@ -7,11 +7,32 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
+import uniffi.mesh_ffi.CacheTierNative
 import uniffi.mesh_ffi.FfiException
 import uniffi.mesh_ffi.MeshNodeHandleInterface
 import uniffi.mesh_ffi.RuntimeCapacityNative
+import uniffi.mesh_ffi.RuntimeMetricsNative
 
 class RuntimeCapacityTest {
+    @Test
+    fun runtimeMetricsPreserveAbsentAndIdleValues() = runTest {
+        val handle = mockk<MeshNodeHandleInterface>()
+        val id = "exact-serving-id"
+        every { handle.runtimeMetrics(id) } returns listOf(
+            RuntimeMetricsNative(
+                "instance", 123uL, null, null, CacheTierNative(0uL, 4096uL, 0uL, 1uL, null, 23uL),
+                null, 0uL, 0.0, 7uL,
+            ),
+        )
+        assertEquals(
+            listOf(
+                RuntimeMetrics("instance", 123uL, null, null, 0uL, 0.0, 7uL,
+                    l3 = CacheTier(0uL, 4096uL, 0uL, 1uL, null, 23uL)),
+            ),
+            Node(handle).runtimeMetrics(id),
+        )
+    }
+
     @Test
     fun capacityPreservesUnsignedValuesChangesUnavailabilityAndErrors() = runTest {
         val handle = mockk<MeshNodeHandleInterface>()
