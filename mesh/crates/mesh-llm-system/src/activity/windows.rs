@@ -1,23 +1,557 @@
+//! Windows host activity: user input and full-screen apps, read from the
+//! interactive session the node runs in.
+//!
+//! Three signals make the host `Active`:
+//! - another program keeping the GPU busy (the `GPU Engine` performance
+//!   counters Task Manager reads), the node's own process left out;
+//! - keyboard or mouse input since the previous sample (`GetLastInputInfo`);
+//! - a full-screen app in the foreground (`SHQueryUserNotificationState`:
+//!   exclusive Direct3D, a borderless full-screen window, or presentation
+//!   mode). A game driven by a gamepad does not reset the last-input time, so
+//!   input alone would call the host idle in the middle of a match.
+//!
+//! A process in session 0 (a Windows service) has no user input to read, so
+//! there only the GPU signal can answer; otherwise the detector reports
+//! `Unknown` rather than a permanent `Idle`.
+
+use std::time::{Duration, Instant};
+
 use super::{HostActivity, HostActivityDetector, PriorityController, PriorityFailure};
 
-#[derive(Debug, Default)]
-pub struct WindowsHostActivityDetector;
+/// Input this recent counts as activity on the first sample, before there is a
+/// previous sample to measure from.
+const FIRST_SAMPLE_WINDOW: Duration = Duration::from_secs(1);
 
-impl HostActivityDetector for WindowsHostActivityDetector {
-    fn sample(&mut self) -> HostActivity {
-        HostActivity::Unknown
-    }
+/// Upper bound on the "since the previous sample" window, so a long gap between
+/// samples (a suspended machine, a stalled poller) can't turn old input into
+/// current activity.
+const MAX_SAMPLE_WINDOW: Duration = Duration::from_secs(60);
+
+/// Utilisation, in percent of one engine, that another process must reach for
+/// the GPU to count as in use. The desktop compositor stays under 2 %; a game
+/// measured on an RTX 4070 Ti held 42-70 % of its 3D engine.
+const OTHER_GPU_BUSY_PERCENT: f64 = 15.0;
+
+/// Engine types that carry real work: games draw on 3D, inference runtimes run
+/// on Compute or Cuda. Copy and video engines are left out.
+const BUSY_ENGINE_PREFIXES: [&str; 4] = ["3D", "Compute", "Cuda", "Graphics"];
+
+/// What the shell says about the foreground, reduced to what matters here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ForegroundState {
+    /// A full-screen app, an exclusive Direct3D app or presentation mode.
+    FullScreen,
+    /// Anything else, including the lock screen and quiet time.
+    Normal,
+    /// The shell could not answer.
+    Unknown,
 }
 
 #[derive(Debug, Default)]
-pub struct WindowsPriorityController;
+pub struct WindowsHostActivityDetector {
+    previous_sample: Option<Instant>,
+    /// Opened on the first sample; `None` again after a failed read, so the
+    /// next sample opens a fresh query.
+    gpu: Option<imp::GpuQuery>,
+}
+
+impl HostActivityDetector for WindowsHostActivityDetector {
+    fn sample(&mut self) -> HostActivity {
+        let now = Instant::now();
+        let window = sample_window(self.previous_sample.map(|at| now.duration_since(at)));
+        self.previous_sample = Some(now);
+
+        if self.other_process_uses_gpu() {
+            return HostActivity::Active;
+        }
+        if !imp::in_interactive_session() {
+            return HostActivity::Unknown;
+        }
+        classify(imp::input_idle(), window, imp::foreground_state())
+    }
+}
+
+impl WindowsHostActivityDetector {
+    fn other_process_uses_gpu(&mut self) -> bool {
+        if self.gpu.is_none() {
+            self.gpu = imp::GpuQuery::open();
+        }
+        let Some(query) = self.gpu.as_mut() else {
+            return false;
+        };
+        match query.engine_utilisation() {
+            Some(samples) => other_process_uses_gpu(
+                std::process::id(),
+                samples
+                    .iter()
+                    .map(|(name, percent)| (name.as_str(), *percent)),
+            ),
+            None => {
+                self.gpu = None;
+                false
+            }
+        }
+    }
+}
+
+/// Parses a `GPU Engine` instance name such as
+/// `pid_1234_luid_0x00000000_0x0000D1E5_phys_0_eng_0_engtype_3D` into the pid
+/// and the engine type.
+fn parse_gpu_engine_instance(name: &str) -> Option<(u32, &str)> {
+    let rest = name.strip_prefix("pid_")?;
+    let (pid, rest) = rest.split_once('_')?;
+    let engine = rest.rsplit_once("_engtype_")?.1;
+    Some((pid.parse().ok()?, engine))
+}
+
+/// Whether a process other than `own_pid` holds a busy engine at or above the
+/// threshold. Engines are not summed: the busiest one decides, as Task Manager
+/// shows it.
+fn other_process_uses_gpu<'a>(
+    own_pid: u32,
+    samples: impl IntoIterator<Item = (&'a str, f64)>,
+) -> bool {
+    samples.into_iter().any(|(instance, percent)| {
+        parse_gpu_engine_instance(instance).is_some_and(|(pid, engine)| {
+            pid != own_pid
+                && percent >= OTHER_GPU_BUSY_PERCENT
+                && BUSY_ENGINE_PREFIXES
+                    .iter()
+                    .any(|prefix| engine.starts_with(prefix))
+        })
+    })
+}
+
+/// How far back input still counts as "since the previous sample".
+fn sample_window(since_previous: Option<Duration>) -> Duration {
+    since_previous
+        .unwrap_or(FIRST_SAMPLE_WINDOW)
+        .clamp(FIRST_SAMPLE_WINDOW, MAX_SAMPLE_WINDOW)
+}
+
+/// `input_idle` is the time since the last keyboard or mouse input, `None`
+/// when it could not be read.
+fn classify(
+    input_idle: Option<Duration>,
+    window: Duration,
+    foreground: ForegroundState,
+) -> HostActivity {
+    if foreground == ForegroundState::FullScreen {
+        return HostActivity::Active;
+    }
+    match input_idle {
+        Some(idle) if idle <= window => HostActivity::Active,
+        // Without the foreground state, idle input alone can't rule out a
+        // gamepad game, so the answer is unknown rather than idle.
+        Some(_) if foreground == ForegroundState::Unknown => HostActivity::Unknown,
+        Some(_) => HostActivity::Idle,
+        None => HostActivity::Unknown,
+    }
+}
+
+/// Lowers the node's process to `BELOW_NORMAL_PRIORITY_CLASS` while it serves
+/// as a background guest, and puts back the class it had before.
+///
+/// Only the CPU scheduler sees this: it gives the user's apps the CPU first and
+/// does nothing for the GPU. Child processes started after the change inherit
+/// the lower class; ones already running keep theirs.
+#[derive(Debug, Default)]
+pub struct WindowsPriorityController {
+    original_class: Option<u32>,
+}
 
 impl PriorityController for WindowsPriorityController {
     fn reduce_priority(&mut self) -> Result<(), PriorityFailure> {
-        Err(PriorityFailure::Unsupported)
+        if self.original_class.is_some() {
+            return Ok(());
+        }
+        let current = imp::priority_class().ok_or(PriorityFailure::ApplyFailed)?;
+        let target = reduced_class(current);
+        if target != current {
+            imp::set_priority_class(target).map_err(|()| PriorityFailure::ApplyFailed)?;
+        }
+        self.original_class = Some(current);
+        Ok(())
     }
 
     fn restore_priority(&mut self) -> Result<(), PriorityFailure> {
-        Err(PriorityFailure::Unsupported)
+        let Some(original) = self.original_class else {
+            return Ok(());
+        };
+        imp::set_priority_class(original).map_err(|()| PriorityFailure::RestoreFailed)?;
+        self.original_class = None;
+        Ok(())
+    }
+}
+
+/// The class to run at while deprioritized. A process the user already put at
+/// idle or below normal stays where it is: lowering must never raise it.
+fn reduced_class(current: u32) -> u32 {
+    match current {
+        imp::IDLE_PRIORITY_CLASS | imp::BELOW_NORMAL_PRIORITY_CLASS => current,
+        _ => imp::BELOW_NORMAL_PRIORITY_CLASS,
+    }
+}
+
+mod imp {
+    use std::time::Duration;
+
+    use windows_sys::Win32::System::Performance::{
+        PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
+        PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData,
+        PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+    };
+    use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
+    use windows_sys::Win32::System::SystemInformation::GetTickCount;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, SetPriorityClass,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows_sys::Win32::UI::Shell::{
+        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
+        SHQueryUserNotificationState,
+    };
+
+    use super::ForegroundState;
+
+    pub(super) use windows_sys::Win32::System::Threading::{
+        BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
+    };
+
+    /// A PDH query on `\GPU Engine(*)\Utilization Percentage`.
+    #[derive(Debug)]
+    pub(super) struct GpuQuery {
+        query: PDH_HQUERY,
+        counter: PDH_HCOUNTER,
+    }
+
+    // SAFETY: the handles are only used through `&mut self`, so never from two
+    // threads at once, and PDH does not tie a query to the thread that opened it.
+    unsafe impl Send for GpuQuery {}
+
+    impl GpuQuery {
+        pub(super) fn open() -> Option<Self> {
+            let path: Vec<u16> = r"\GPU Engine(*)\Utilization Percentage"
+                .encode_utf16()
+                .chain(Some(0))
+                .collect();
+            let mut query: PDH_HQUERY = std::ptr::null_mut();
+            // SAFETY: out-parameter call; a null data source means live data.
+            if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
+                return None;
+            }
+            let mut counter: PDH_HCOUNTER = std::ptr::null_mut();
+            // SAFETY: `query` is open and `path` is NUL-terminated.
+            let added = unsafe { PdhAddEnglishCounterW(query, path.as_ptr(), 0, &mut counter) };
+            let this = Self { query, counter };
+            // A rate counter needs a first collection before it has a value.
+            // SAFETY: `query` is open.
+            if added != 0 || unsafe { PdhCollectQueryData(this.query) } != 0 {
+                return None; // `this` closes the query on drop
+            }
+            Some(this)
+        }
+
+        /// Every engine instance with its utilisation since the previous call,
+        /// or `None` when the counters could not be read.
+        pub(super) fn engine_utilisation(&mut self) -> Option<Vec<(String, f64)>> {
+            // SAFETY: `self.query` is open.
+            if unsafe { PdhCollectQueryData(self.query) } != 0 {
+                return None;
+            }
+            let mut size = 0u32;
+            let mut count = 0u32;
+            // SAFETY: a null buffer with size 0 asks for the size needed.
+            let status = unsafe {
+                PdhGetFormattedCounterArrayW(
+                    self.counter,
+                    PDH_FMT_DOUBLE,
+                    &mut size,
+                    &mut count,
+                    std::ptr::null_mut(),
+                )
+            };
+            if status != PDH_MORE_DATA {
+                // No GPU engine instance at all reads as an empty list.
+                return (status == 0).then(Vec::new);
+            }
+            // u64 elements keep the buffer aligned for the items it receives.
+            let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+            let items = buffer.as_mut_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+            // SAFETY: `buffer` holds at least `size` bytes, aligned for the items.
+            let status = unsafe {
+                PdhGetFormattedCounterArrayW(
+                    self.counter,
+                    PDH_FMT_DOUBLE,
+                    &mut size,
+                    &mut count,
+                    items,
+                )
+            };
+            if status != 0 {
+                return None;
+            }
+            let mut samples = Vec::with_capacity(count as usize);
+            for index in 0..count as usize {
+                // SAFETY: PDH wrote `count` items at the start of `buffer`, and
+                // their names point into the same buffer, which is still alive.
+                let item = unsafe { &*items.add(index) };
+                if item.FmtValue.CStatus != PDH_CSTATUS_VALID_DATA || item.szName.is_null() {
+                    continue;
+                }
+                // SAFETY: a valid item has a NUL-terminated name.
+                let name = unsafe { wide_to_string(item.szName) };
+                // SAFETY: PDH_FMT_DOUBLE fills the double member.
+                let percent = unsafe { item.FmtValue.Anonymous.doubleValue };
+                samples.push((name, percent));
+            }
+            Some(samples)
+        }
+    }
+
+    impl Drop for GpuQuery {
+        fn drop(&mut self) {
+            // SAFETY: the query is open and closed only here.
+            unsafe { PdhCloseQuery(self.query) };
+        }
+    }
+
+    /// # Safety
+    /// `text` must point to a NUL-terminated UTF-16 string.
+    unsafe fn wide_to_string(text: *const u16) -> String {
+        let mut len = 0;
+        // SAFETY: the caller guarantees a terminating NUL.
+        while unsafe { *text.add(len) } != 0 {
+            len += 1;
+        }
+        // SAFETY: `len` units before the NUL are readable.
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) })
+    }
+
+    /// Session 0 holds services and has no desktop or user input.
+    pub(super) fn in_interactive_session() -> bool {
+        let mut session = 0u32;
+        // SAFETY: plain out-parameter call on the current process id.
+        let ok = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
+        ok != 0 && session != 0
+    }
+
+    pub(super) fn input_idle() -> Option<Duration> {
+        let mut info = LASTINPUTINFO {
+            cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        // SAFETY: `info` is a properly sized LASTINPUTINFO.
+        if unsafe { GetLastInputInfo(&mut info) } == 0 {
+            return None;
+        }
+        // SAFETY: no arguments, no preconditions.
+        let now = unsafe { GetTickCount() };
+        Some(super::tick_delta(now, info.dwTime))
+    }
+
+    pub(super) fn foreground_state() -> ForegroundState {
+        let mut state = 0;
+        // SAFETY: plain out-parameter call.
+        if unsafe { SHQueryUserNotificationState(&mut state) } != 0 {
+            return ForegroundState::Unknown;
+        }
+        match state {
+            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE => {
+                ForegroundState::FullScreen
+            }
+            _ => ForegroundState::Normal,
+        }
+    }
+
+    pub(super) fn priority_class() -> Option<u32> {
+        // SAFETY: the pseudo handle of the current process is always valid.
+        let class = unsafe { GetPriorityClass(GetCurrentProcess()) };
+        (class != 0).then_some(class)
+    }
+
+    pub(super) fn set_priority_class(class: u32) -> Result<(), ()> {
+        // SAFETY: the pseudo handle of the current process is always valid.
+        if unsafe { SetPriorityClass(GetCurrentProcess(), class) } != 0 {
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+}
+
+/// Milliseconds from `then` to `now` on the 32-bit tick counter, which wraps
+/// every 49.7 days.
+fn tick_delta(now: u32, then: u32) -> Duration {
+    Duration::from_millis(u64::from(now.wrapping_sub(then)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NORMAL_CLASS: u32 = 0x20;
+    const HIGH_CLASS: u32 = 0x80;
+
+    fn secs(value: u64) -> Duration {
+        Duration::from_secs(value)
+    }
+
+    #[test]
+    fn input_since_the_previous_sample_is_activity() {
+        let window = secs(5);
+        assert_eq!(
+            classify(Some(secs(3)), window, ForegroundState::Normal),
+            HostActivity::Active
+        );
+        assert_eq!(
+            classify(Some(secs(5)), window, ForegroundState::Normal),
+            HostActivity::Active
+        );
+        assert_eq!(
+            classify(Some(secs(6)), window, ForegroundState::Normal),
+            HostActivity::Idle
+        );
+    }
+
+    #[test]
+    fn a_full_screen_app_is_activity_without_any_input() {
+        // A gamepad game leaves the keyboard and mouse untouched for minutes.
+        assert_eq!(
+            classify(Some(secs(600)), secs(5), ForegroundState::FullScreen),
+            HostActivity::Active
+        );
+        assert_eq!(
+            classify(None, secs(5), ForegroundState::FullScreen),
+            HostActivity::Active
+        );
+    }
+
+    #[test]
+    fn a_missing_signal_is_unknown_rather_than_idle() {
+        assert_eq!(
+            classify(None, secs(5), ForegroundState::Normal),
+            HostActivity::Unknown
+        );
+        assert_eq!(
+            classify(Some(secs(600)), secs(5), ForegroundState::Unknown),
+            HostActivity::Unknown
+        );
+        // Fresh input still answers on its own.
+        assert_eq!(
+            classify(Some(secs(1)), secs(5), ForegroundState::Unknown),
+            HostActivity::Active
+        );
+    }
+
+    #[test]
+    fn the_window_follows_the_poll_gap_within_bounds() {
+        assert_eq!(sample_window(None), FIRST_SAMPLE_WINDOW);
+        assert_eq!(sample_window(Some(secs(5))), secs(5));
+        assert_eq!(
+            sample_window(Some(Duration::from_millis(10))),
+            FIRST_SAMPLE_WINDOW
+        );
+        assert_eq!(sample_window(Some(secs(3600))), MAX_SAMPLE_WINDOW);
+    }
+
+    #[test]
+    fn gpu_engine_instance_names_parse() {
+        assert_eq!(
+            parse_gpu_engine_instance(
+                "pid_1234_luid_0x00000000_0x0000D1E5_phys_0_eng_0_engtype_3D"
+            ),
+            Some((1234, "3D"))
+        );
+        assert_eq!(
+            parse_gpu_engine_instance(
+                "pid_8_luid_0x00000000_0x0000D1E5_phys_0_eng_12_engtype_VideoDecode"
+            ),
+            Some((8, "VideoDecode"))
+        );
+        assert_eq!(parse_gpu_engine_instance("_Total"), None);
+        assert_eq!(parse_gpu_engine_instance("pid_x_luid_engtype_3D"), None);
+    }
+
+    #[test]
+    fn another_program_on_the_gpu_counts_but_the_node_and_the_desktop_do_not() {
+        let game = "pid_200_luid_0x0_0x1_phys_0_eng_0_engtype_3D";
+        let node = "pid_100_luid_0x0_0x1_phys_0_eng_1_engtype_Compute";
+        let desktop = "pid_300_luid_0x0_0x1_phys_0_eng_0_engtype_3D";
+        let video = "pid_400_luid_0x0_0x1_phys_0_eng_4_engtype_VideoDecode";
+        // The node's own inference never pauses the node.
+        assert!(!other_process_uses_gpu(100, [(node, 95.0), (desktop, 1.5)]));
+        // A game measured at 42-70 %.
+        assert!(other_process_uses_gpu(100, [(node, 95.0), (game, 42.0)]));
+        // Video playback runs on its own engine.
+        assert!(!other_process_uses_gpu(100, [(video, 60.0)]));
+        assert!(other_process_uses_gpu(
+            100,
+            [(game, OTHER_GPU_BUSY_PERCENT)]
+        ));
+        assert!(!other_process_uses_gpu(
+            100,
+            [(game, OTHER_GPU_BUSY_PERCENT - 0.1)]
+        ));
+    }
+
+    /// Reads the real signals once; run by hand with `--ignored --nocapture`
+    /// from a desktop session.
+    #[test]
+    #[ignore = "reads the live machine state"]
+    fn live_sample() {
+        let mut gpu = imp::GpuQuery::open().expect("open the GPU query");
+        std::thread::sleep(Duration::from_millis(1500));
+        let mut busy: Vec<_> = gpu
+            .engine_utilisation()
+            .expect("read the GPU engines")
+            .into_iter()
+            .filter(|(_, percent)| *percent > 0.5)
+            .collect();
+        busy.sort_by(|a, b| b.1.total_cmp(&a.1));
+        println!("interactive session: {}", imp::in_interactive_session());
+        println!("input idle: {:?}", imp::input_idle());
+        println!("foreground: {:?}", imp::foreground_state());
+        println!("busy GPU engines: {busy:?}");
+        let mut detector = WindowsHostActivityDetector::default();
+        println!("detector: {:?}", detector.sample());
+    }
+
+    #[test]
+    fn the_tick_counter_wraps_around() {
+        assert_eq!(tick_delta(1_500, 500), secs(1));
+        assert_eq!(tick_delta(499, u32::MAX - 500), secs(1));
+    }
+
+    #[test]
+    fn lowering_never_raises_the_class() {
+        assert_eq!(
+            reduced_class(NORMAL_CLASS),
+            imp::BELOW_NORMAL_PRIORITY_CLASS
+        );
+        assert_eq!(reduced_class(HIGH_CLASS), imp::BELOW_NORMAL_PRIORITY_CLASS);
+        assert_eq!(
+            reduced_class(imp::IDLE_PRIORITY_CLASS),
+            imp::IDLE_PRIORITY_CLASS
+        );
+        assert_eq!(
+            reduced_class(imp::BELOW_NORMAL_PRIORITY_CLASS),
+            imp::BELOW_NORMAL_PRIORITY_CLASS
+        );
+    }
+
+    #[test]
+    fn reducing_then_restoring_puts_the_class_back() {
+        let before = imp::priority_class().expect("read the priority class");
+        let mut controller = WindowsPriorityController::default();
+        controller.reduce_priority().expect("reduce");
+        assert_eq!(imp::priority_class(), Some(reduced_class(before)));
+        // A second reduce keeps the class captured the first time.
+        controller.reduce_priority().expect("reduce again");
+        controller.restore_priority().expect("restore");
+        assert_eq!(imp::priority_class(), Some(before));
+        // Nothing left to restore.
+        controller.restore_priority().expect("restore again");
+        assert_eq!(imp::priority_class(), Some(before));
     }
 }
