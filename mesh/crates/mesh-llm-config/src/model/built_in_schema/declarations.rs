@@ -526,6 +526,31 @@ fn model_fit_settings(
             &format!("{prefix}.prefix_cache.shared_record_limit"),
             ConfigValueSchema::Integer,
         ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.turn_persistence"),
+            string_enum(["idle-only", "turn-end", "off"]),
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.record_format"),
+            string_enum(["append-only-delta", "full-snapshot"]),
+        ),
+        basic_setting(&format!("{prefix}.prefix_cache.shutdown_flush"), ConfigValueSchema::Boolean),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_timeout_ms"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_low_water_percent"),
+            ConfigValueSchema::Integer,
+        ),
         unwired_setting(&format!("{prefix}.keep_tokens"), ConfigValueSchema::Integer),
         unwired_setting(&format!("{prefix}.context_shift"), bool_or_auto_schema()),
         basic_setting(&format!("{prefix}.swa_full"), ConfigValueSchema::Boolean),
