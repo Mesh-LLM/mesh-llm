@@ -324,7 +324,8 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
     }
     // A chunked body whose closing frame was not written is not a delivered
     // response, so it carries no response evidence.
-    terminator.map_err(|err| anyhow!("closing the translated chunked stream failed: {err}"))?;
+    terminator
+        .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))?;
     route_observer.complete_stream_response_capture(response_capture);
     route_observer.stream_completed(state.observed_usage);
     Ok(RouteAttemptResult::Delivered {

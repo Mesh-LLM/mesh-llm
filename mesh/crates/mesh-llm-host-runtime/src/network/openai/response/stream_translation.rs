@@ -48,6 +48,12 @@ struct AssembledStreamToolCall {
 /// the client.
 #[derive(Debug, Default)]
 pub(in crate::network::openai) struct StreamedChatAssembly {
+    /// Bytes of delta text retained so far (content, reasoning, tool-call
+    /// names and arguments), against [`MAX_ASSEMBLED_STREAM_BYTES`].
+    retained_bytes: usize,
+    /// The stream outgrew the bound: no digest is published, never a partial
+    /// one, and nothing more is retained.
+    overflowed: bool,
     content: String,
     saw_content: bool,
     reasoning_content: String,
@@ -65,15 +71,22 @@ pub(in crate::network::openai) struct StreamedChatAssembly {
     finished: bool,
 }
 
+/// Most delta text a streamed chat response may accumulate for its digest. A
+/// longer stream gives up its digest rather than hold the whole body in
+/// memory until the stream ends.
+const MAX_ASSEMBLED_STREAM_BYTES: usize = 4 * 1024 * 1024;
+
 impl StreamedChatAssembly {
     /// The assembly of a stream that continues one the caller already
     /// received `delivered` from, so its digest covers the whole answer.
     pub(super) fn continuing(delivered: &str) -> Self {
-        Self {
+        let mut assembly = Self {
             content: delivered.to_string(),
             saw_content: !delivered.is_empty(),
             ..Self::default()
-        }
+        };
+        assembly.retain(delivered.len());
+        assembly
     }
 
     /// The content the caller received so far.
@@ -86,6 +99,23 @@ impl StreamedChatAssembly {
     /// no finish frame already sent.
     pub(super) fn resumable(&self) -> bool {
         !self.saw_reasoning && self.tool_calls.is_empty() && !self.multi_choice && !self.finished
+    }
+
+    /// Account for `len` more retained bytes; `false` once the bound is
+    /// exceeded, after which the retained text is freed.
+    fn retain(&mut self, len: usize) -> bool {
+        if self.overflowed {
+            return false;
+        }
+        self.retained_bytes = self.retained_bytes.saturating_add(len);
+        if self.retained_bytes > MAX_ASSEMBLED_STREAM_BYTES {
+            self.overflowed = true;
+            self.content = String::new();
+            self.reasoning_content = String::new();
+            self.tool_calls.clear();
+            return false;
+        }
+        true
     }
 
     /// Fold one (already client-facing, i.e. post-normalization) SSE data
@@ -125,11 +155,15 @@ impl StreamedChatAssembly {
         let Some(delta) = choices.first().and_then(|choice| choice.get("delta")) else {
             return;
         };
-        if let Some(content) = delta.get("content").and_then(|c| c.as_str()) {
+        if let Some(content) = delta.get("content").and_then(|c| c.as_str())
+            && self.retain(content.len())
+        {
             self.content.push_str(content);
             self.saw_content = true;
         }
-        if let Some(reasoning) = delta.get("reasoning_content").and_then(|r| r.as_str()) {
+        if let Some(reasoning) = delta.get("reasoning_content").and_then(|r| r.as_str())
+            && self.retain(reasoning.len())
+        {
             self.reasoning_content.push_str(reasoning);
             self.saw_reasoning = true;
         }
@@ -141,6 +175,15 @@ impl StreamedChatAssembly {
                 .get("index")
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(position as u64);
+            let arguments = tool_call
+                .get("function")
+                .and_then(|function| function.get("arguments"))
+                .and_then(|v| v.as_str());
+            if let Some(arguments) = arguments
+                && !self.retain(arguments.len())
+            {
+                return;
+            }
             let entry = self.tool_calls.entry(index).or_default();
             if let Some(id) = tool_call.get("id").and_then(|v| v.as_str()) {
                 entry.id = Some(id.to_string());
@@ -154,7 +197,7 @@ impl StreamedChatAssembly {
             if let Some(name) = function.get("name").and_then(|v| v.as_str()) {
                 entry.name = Some(name.to_string());
             }
-            if let Some(arguments) = function.get("arguments").and_then(|v| v.as_str()) {
+            if let Some(arguments) = arguments {
                 entry.arguments.push_str(arguments);
             }
         }
@@ -202,7 +245,7 @@ impl StreamedChatAssembly {
     /// the stream carried more than one choice, which this fold cannot
     /// honestly cover (see [`Self::multi_choice`]).
     pub(in crate::network::openai) fn output_digests(&self) -> ExchangeOutputDigests {
-        if self.multi_choice {
+        if self.multi_choice || self.overflowed {
             return ExchangeOutputDigests::default();
         }
         self.assembled_response()
@@ -1062,6 +1105,23 @@ data: [DONE]\n\n",
     /// response digest that silently omits every later choice — wrong, not
     /// merely incomplete. Such a stream publishes no digest at all, and the
     /// single-choice stream the host normally serves still does.
+    #[test]
+    fn a_stream_past_the_retention_bound_publishes_no_digest() {
+        let mut assembly = StreamedChatAssembly::default();
+        let piece = "x".repeat(256 * 1024);
+        let frame =
+            serde_json::json!({"choices":[{"index":0,"delta":{"content":piece}}]}).to_string();
+        for _ in 0..(MAX_ASSEMBLED_STREAM_BYTES / piece.len() + 2) {
+            assembly.ingest_chunk(&frame);
+        }
+        assert_eq!(assembly.output_digests(), ExchangeOutputDigests::default());
+        assert!(assembly.content.is_empty(), "retained text is freed");
+
+        let mut assembly = StreamedChatAssembly::default();
+        assembly.ingest_chunk(r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#);
+        assert!(assembly.output_digests().response.is_some());
+    }
+
     #[test]
     fn multi_choice_streams_publish_no_digest() {
         let single = r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#;

@@ -151,6 +151,9 @@ pub(super) struct RawSseInspector {
     event_is_error: bool,
     has_data_line: bool,
     last_byte_was_cr: bool,
+    /// The stream's first line was seen; only that line may start with a
+    /// UTF-8 BOM, which SSE drops.
+    first_line_done: bool,
     saw_output_frame: bool,
     saw_done: bool,
     saw_error: bool,
@@ -203,6 +206,11 @@ impl RawSseInspector {
     }
 
     fn flush_line(&mut self, on_first_output: &mut impl FnMut()) {
+        if !std::mem::replace(&mut self.first_line_done, true)
+            && self.line.starts_with(b"\xEF\xBB\xBF")
+        {
+            self.line.drain(..3);
+        }
         if self.line_overflowed {
             let is_data = self.line_overflowed_is_data;
             self.line_overflowed = false;
@@ -468,7 +476,7 @@ mod tests {
         let a = completion_frame("a");
         let b = completion_frame("b");
         let done = "data: [DONE]\n\n";
-        let cases: [(&str, String, bool); 13] = [
+        let cases: [(&str, String, bool); 14] = [
             ("text then done", format!("{a}{b}{done}"), true),
             ("no done", format!("{a}{b}"), false),
             ("done only", done.to_owned(), false),
@@ -484,6 +492,11 @@ mod tests {
                 "error event",
                 format!("{a}event: error\ndata: x\n\n{done}"),
                 false,
+            ),
+            (
+                "bom then text then done",
+                format!("\u{feff}{a}{b}{done}"),
+                true,
             ),
             (
                 "bare data field after done",
