@@ -80,6 +80,13 @@ impl RuntimeModelSizing {
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
+    if let Some(model_bytes) = super::local_synthetic::model_bytes(model_path) {
+        return Ok(RuntimeModelSizing {
+            model_bytes,
+            compact_meta: None,
+            is_onnx: false,
+        });
+    }
     if let Some(model_bytes) = super::local_onnx::bundle_bytes(model_path)? {
         return Ok(RuntimeModelSizing {
             model_bytes,
