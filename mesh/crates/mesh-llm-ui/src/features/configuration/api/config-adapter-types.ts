@@ -81,6 +81,8 @@ export type RuntimeConfigSchemaEntry = {
   description?: string
   presentation?: RuntimeConfigPresentation
   control_behavior?: ConfigurationSettingControlBehavior
+  // Default declared by the setting's owner. Absent means no default was declared.
+  default?: unknown
 }
 
 export type RuntimeConfigPresentation = {
