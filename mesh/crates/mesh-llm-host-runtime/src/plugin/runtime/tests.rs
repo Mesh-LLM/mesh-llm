@@ -265,10 +265,14 @@ fn sleeping_test_command() -> Command {
     command
 }
 
+// `ping` itself, not `cmd /C ping`: `kill_on_drop` ends only the direct child,
+// and a ping left behind by cmd would keep the test's stderr open for a minute.
 #[cfg(windows)]
 fn sleeping_test_command() -> Command {
-    let mut command = Command::new("cmd");
-    command.args(["/C", "ping -n 61 127.0.0.1 >NUL"]);
+    let mut command = Command::new("ping");
+    command
+        .args(["-n", "61", "127.0.0.1"])
+        .stdout(std::process::Stdio::null());
     command
 }
 
