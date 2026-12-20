@@ -1244,7 +1244,9 @@ draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15
-elsewhere, held to the draft's trained block. Block length adapts to the
+elsewhere, held to the draft's trained block. On Metal a draft you configure
+that was trained on a block of 8 tokens or fewer drafts its whole block (cap
+7). Block length adapts to the
 measured verify cost and acceptance of each request, up to the cap;
 `SKIPPY_DFLASH_ADAPTIVE=0` is an off switch that pins blocks at the cap.
 

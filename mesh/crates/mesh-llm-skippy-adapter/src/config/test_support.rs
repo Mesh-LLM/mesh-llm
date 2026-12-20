@@ -22,6 +22,38 @@ pub(super) fn push_string_kv(bytes: &mut Vec<u8>, key: &str, value: &str) {
     push_gguf_string(bytes, value);
 }
 
+/// A DFlash draft header with a string array and a scalar array ahead of
+/// `dflash.block_size`, as converters write the tokenizer first.
+pub(super) fn temp_dflash_draft_file(block_size: Option<u32>) -> NamedTempFile {
+    const STRING: u32 = 8;
+    const ARRAY: u32 = 9;
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"GGUF");
+    bytes.extend_from_slice(&3u32.to_le_bytes());
+    bytes.extend_from_slice(&0u64.to_le_bytes());
+    bytes.extend_from_slice(&(3 + u64::from(block_size.is_some())).to_le_bytes());
+    push_string_kv(&mut bytes, "general.architecture", "dflash");
+    push_gguf_string(&mut bytes, "tokenizer.ggml.tokens");
+    bytes.extend_from_slice(&ARRAY.to_le_bytes());
+    bytes.extend_from_slice(&STRING.to_le_bytes());
+    bytes.extend_from_slice(&2u64.to_le_bytes());
+    push_gguf_string(&mut bytes, "<mask>");
+    push_gguf_string(&mut bytes, "hello");
+    push_gguf_string(&mut bytes, "dflash.target_layers");
+    bytes.extend_from_slice(&ARRAY.to_le_bytes());
+    bytes.extend_from_slice(&4u32.to_le_bytes());
+    bytes.extend_from_slice(&2u64.to_le_bytes());
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    bytes.extend_from_slice(&30u32.to_le_bytes());
+    if let Some(block_size) = block_size {
+        push_u32_kv(&mut bytes, "dflash.block_size", block_size);
+    }
+    let mut file = NamedTempFile::new().expect("temp draft file");
+    file.write_all(&bytes).expect("write fake draft");
+    file.flush().expect("flush fake draft");
+    file
+}
+
 pub(super) fn temp_model_file() -> NamedTempFile {
     temp_model_file_with_tensor_names(&[], None)
 }

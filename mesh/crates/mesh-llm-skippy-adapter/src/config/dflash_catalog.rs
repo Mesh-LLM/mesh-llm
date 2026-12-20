@@ -468,12 +468,25 @@ fn separators_as_hyphens(text: &str) -> String {
         .collect()
 }
 
+/// Longest trained block, in tokens, that drafts whole on Metal.
+const METAL_WHOLE_BLOCK_TOKENS: u32 = 8;
+
 /// The default cap on DFlash draft tokens per block. Adaptive block sizing
 /// picks each block's length up to it. Held-out prompts put the best cap at 15
 /// on CUDA (DGX Spark) and 6 on Metal: an M3 Ultra decodes 150.7 tok/s at cap 6
-/// against 135 at cap 15, and an M6 is level between them.
-pub(super) fn default_dflash_max_draft_tokens(metal: bool) -> u32 {
-    if metal { 6 } else { 15 }
+/// against 135 at cap 15, and an M6 is level between them. Those drafts train
+/// on 16-token blocks. A draft trained on a block of 8 or fewer
+/// (`draft_block_size`) drafts its whole block on Metal too, 7 tokens after the
+/// anchor: Inkling 2 Mini with its 8-token DFlash2 draft decodes 67.6 tok/s on
+/// an M5 Max at cap 7 against 61-65 at cap 6 (59.6 off).
+pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block_size: Option<u32>) -> u32 {
+    if !metal {
+        return 15;
+    }
+    match draft_block_size {
+        Some(block) if block <= METAL_WHOLE_BLOCK_TOKENS => METAL_WHOLE_BLOCK_TOKENS - 1,
+        _ => 6,
+    }
 }
 
 fn matches_shape(target: &DFlashTarget, meta: &GgufCompactMeta) -> bool {
@@ -1032,8 +1045,17 @@ mod tests {
 
     #[test]
     fn draft_cap_defaults_per_backend() {
-        assert_eq!(default_dflash_max_draft_tokens(true), 6);
-        assert_eq!(default_dflash_max_draft_tokens(false), 15);
+        assert_eq!(default_dflash_max_draft_tokens(true, None), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(16)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(false, None), 15);
+        assert_eq!(default_dflash_max_draft_tokens(false, Some(8)), 15);
+    }
+
+    #[test]
+    fn a_short_block_drafts_whole_on_metal() {
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(8)), 7);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(5)), 7);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(9)), 6);
     }
 
     #[test]

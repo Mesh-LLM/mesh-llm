@@ -21,6 +21,7 @@ use skippy_serving::{DFLASH_STRATEGY, DFlashProposalConfig, SpeculativeDecodeCon
 
 use skippy_runtime::package::PackageGenerationInfo;
 
+use super::dflash_block::scan_dflash_block_size;
 use super::dflash_catalog::{
     DefaultDFlash, default_dflash_max_draft_tokens, package_pairing, package_selects_dflash,
     pairing_for_target,
@@ -185,18 +186,24 @@ pub(super) fn choose_dflash_draft(
 }
 
 /// A configured cap wins; otherwise the backend default, held to what a
-/// default draft's block can propose.
+/// default draft's block can propose. A draft that is not a default pairing
+/// (`draft`) is read for its trained block, which the backend default
+/// follows.
 pub(super) fn dflash_max_draft_tokens(
     configured: u32,
     default_pairing: Option<&DefaultDFlash>,
+    draft: &Path,
 ) -> u32 {
     if configured > 0 {
         return configured;
     }
-    let backend = default_dflash_max_draft_tokens(cfg!(target_os = "macos"));
-    default_pairing.map_or(backend, |chosen| {
-        backend.min(chosen.pairing.max_draft_tokens)
-    })
+    let metal = cfg!(target_os = "macos");
+    match default_pairing {
+        Some(chosen) => {
+            default_dflash_max_draft_tokens(metal, None).min(chosen.pairing.max_draft_tokens)
+        }
+        None => default_dflash_max_draft_tokens(metal, scan_dflash_block_size(draft)),
+    }
 }
 
 impl ResolvedSpeculativeConfig {
