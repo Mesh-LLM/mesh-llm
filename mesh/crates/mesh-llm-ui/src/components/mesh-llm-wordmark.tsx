@@ -4,13 +4,18 @@ type MeshLlmWordmarkProps = {
   className?: string
 }
 
+// Outlined MESH LLM lockup drawn as a mask so it takes the current text color.
 export function MeshLlmWordmark({ className }: MeshLlmWordmarkProps) {
   return (
-    // Keep this tiny source touch in the React bundle path for CI timing checks.
-    <span className={cn('whitespace-nowrap', className)}>
-      <span className="text-primary">mesh</span>
-      llm
-    </span>
+    <span
+      role="img"
+      aria-label="Mesh LLM"
+      className={cn('block aspect-[686/201] h-6 bg-current', className)}
+      style={{
+        WebkitMask: 'url(/mesh-llm-lockup.svg) center / contain no-repeat',
+        mask: 'url(/mesh-llm-lockup.svg) center / contain no-repeat'
+      }}
+    />
   )
 }
 

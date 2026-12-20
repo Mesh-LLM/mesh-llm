@@ -77,13 +77,11 @@ export function AppHeader({
     <header className="shrink-0 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
       <div className="mx-auto flex h-14 w-full max-w-screen-2xl items-center gap-2 px-3 md:h-16 md:gap-4 md:px-4">
         <div className="flex min-w-0 items-center gap-0">
-          <div className="flex h-10 w-7 shrink-0 items-center justify-start">
-            <BrandIcon className="h-6 w-6 text-primary" />
+          <div className="flex h-10 w-7 shrink-0 items-center justify-start sm:hidden">
+            <BrandIcon className="h-6 w-6 text-foreground" />
           </div>
           <div className="hidden min-w-0 sm:block">
-            <div className="truncate text-base font-semibold">
-              <MeshLlmWordmark />
-            </div>
+            <MeshLlmWordmark className="h-8 text-foreground" />
           </div>
         </div>
         <NavigationMenu>

@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="mesh/docs/mesh-llm-wordmark.png" alt="Mesh LLM" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="mesh/docs/mesh-llm-lockup-white.svg">
+    <img src="mesh/docs/mesh-llm-lockup-black.svg" alt="Mesh LLM" width="420">
+  </picture>
 </p>
 
 ![Mesh LLM web console](mesh.png)
