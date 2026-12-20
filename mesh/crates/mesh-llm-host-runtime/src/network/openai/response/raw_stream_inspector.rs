@@ -497,16 +497,13 @@ mod tests {
             ),
             (
                 "cr-only line endings",
-                format!(
-                    "data: {{\"choices\":[{{\"index\":0,\"text\":\"x\"}}]}}\r\rdata: [DONE]\r\r"
-                ),
+                "data: {\"choices\":[{\"index\":0,\"text\":\"x\"}]}\r\rdata: [DONE]\r\r".to_owned(),
                 true,
             ),
             (
                 "crlf line endings",
-                format!(
-                    "data: {{\"choices\":[{{\"index\":0,\"text\":\"x\"}}]}}\r\n\r\ndata: [DONE]\r\n\r\n"
-                ),
+                "data: {\"choices\":[{\"index\":0,\"text\":\"x\"}]}\r\n\r\ndata: [DONE]\r\n\r\n"
+                    .to_owned(),
                 true,
             ),
             (
