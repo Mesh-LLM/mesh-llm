@@ -76,8 +76,8 @@ use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::transport as proxy;
 use crate::network::openai::trust_policy;
 use crate::network::openai::workload_routing::{
-    self, is_audio_upload_path, is_document_ocr_path, model_satisfies_request,
-    request_workload_class, required_request_workload, unsupported_workload_message,
+    self, model_satisfies_request, request_workload_class, required_request_workload,
+    unsupported_workload_message,
 };
 use crate::network::router;
 #[cfg(test)]
@@ -404,11 +404,10 @@ async fn resolve_auto_routed_model(
         Err(resolution) => return resolution,
     };
 
-    let classification = body_json.map_or_else(
-        || router::Classification {
+    let classification = body_json.map_or(
+        router::Classification {
             needs_tools: false,
-            has_media_inputs: is_audio_upload_path(&request.client_path)
-                || is_document_ocr_path(&request.client_path),
+            has_media_inputs: media.has_media,
         },
         router::classify,
     );

@@ -35,13 +35,13 @@ const ROUTER_INFERENCES_PATHS: [&str; 24] = [
 #[test]
 fn document_ocr_uses_the_mesh_and_skippy_namespaces() {
     for path in ["/mesh/v1/documents/ocr?trace=1", "/skippy/v1/documents/ocr"] {
-        assert!(is_document_ocr_path(path));
+        assert!(is_binary_task_path(path));
         assert_eq!(
             request_workload_class(path),
             Some(ModelWorkloadClass::DocumentOcr)
         );
     }
-    assert!(!is_document_ocr_path("/v1/documents/ocr"));
+    assert!(!is_binary_task_path("/v1/documents/ocr"));
     assert_eq!(request_workload_class("/v1/documents/ocr"), None);
 }
 
