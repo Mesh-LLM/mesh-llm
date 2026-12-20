@@ -61,10 +61,31 @@ impl Node {
 
     async fn produce_local_chunks(
         &self,
-        call: NativeChatRequest,
+        mut call: NativeChatRequest,
         tx: &ChunkSender,
         idle: Duration,
     ) -> Result<()> {
+        if let Some(plugin) = self.prepare_plugin_chat(&mut call, None).await? {
+            let mut chunks = tokio::select! {
+                _ = tx.closed() => return Ok(()),
+                started = progress_within(idle, plugin.stream(call.request)) => started??,
+            };
+            let mut normalization = ChatStreamNormalizationState::default();
+            loop {
+                let chunk = tokio::select! {
+                    _ = tx.closed() => return Ok(()),
+                    chunk = progress_within(idle, chunks.next()) => chunk?,
+                };
+                let Some(chunk) = chunk else {
+                    return Ok(());
+                };
+                let mut chunk = chunk?;
+                normalization.normalize_chunk(&mut chunk);
+                tx.send(Ok(chunk))
+                    .await
+                    .context("native chunk consumer closed")?;
+            }
+        }
         let mut prepared = self.prepare_native_chat(call, None).await?;
         let request = std::mem::take(&mut prepared.request);
         let mut chunks = tokio::select! {
@@ -127,12 +148,15 @@ impl Node {
 
     pub(super) async fn serve_native_chat(
         &self,
-        call: NativeChatRequest,
+        mut call: NativeChatRequest,
         requester: EndpointId,
         send: &mut iroh::endpoint::SendStream,
     ) -> Result<()> {
         let idle = self.native_inference.stream_idle();
         let stream = call.request.stream;
+        if let Some(plugin) = self.prepare_plugin_chat(&mut call, Some(requester)).await? {
+            return serve_plugin_chat(plugin, call.request, stream, idle, send).await;
+        }
         let mut prepared = self.prepare_native_chat(call, Some(requester)).await?;
         let request = std::mem::take(&mut prepared.request);
         if stream {
@@ -173,6 +197,48 @@ impl Node {
             send_value(send, &ChatCompletionResponse::from(response)).await
         }
     }
+}
+
+async fn serve_plugin_chat(
+    plugin: super::plugin_endpoint::PluginChat,
+    request: ChatCompletionRequest,
+    stream: bool,
+    idle: Duration,
+    send: &mut iroh::endpoint::SendStream,
+) -> Result<()> {
+    if !stream {
+        let response = tokio::select! {
+            _ = send.stopped() => return Ok(()),
+            response = plugin.complete(request) => response?,
+        };
+        return send_value(send, &response).await;
+    }
+    let mut chunks = tokio::select! {
+        _ = send.stopped() => return Ok(()),
+        started = progress_within(idle, plugin.stream(request)) => started??,
+    };
+    let mut normalization = ChatStreamNormalizationState::default();
+    loop {
+        let chunk = tokio::select! {
+            _ = send.stopped() => return Ok(()),
+            chunk = progress_within(idle, chunks.next()) => chunk?,
+        };
+        let Some(chunk) = chunk else {
+            break;
+        };
+        let mut chunk = chunk?;
+        normalization.normalize_chunk(&mut chunk);
+        send_value(send, &chunk).await?;
+    }
+    write_native_frame(
+        send,
+        crate::proto::node::NativeChatFrame {
+            generation: 1,
+            payload_json: Vec::new(),
+            error: None,
+        },
+    )
+    .await
 }
 
 async fn send_value(send: &mut iroh::endpoint::SendStream, value: &impl Serialize) -> Result<()> {

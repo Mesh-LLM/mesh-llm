@@ -1038,7 +1038,7 @@ In this model:
 
 - `mcp` contains both local MCP contributions and attached external MCP servers
 - `http` contains local HTTP contributions
-- `inference` contains both attached external inference endpoints and plugin-hosted inference providers
+- `inference` contains both attached external inference endpoints and plugin-hosted inference providers. A local chat endpoint's models are also native SDK targets: they appear in the SDK's in-process model catalog and answer native chat, streaming, and peer QUIC chat under the same admission and activity policy as a built-in model
 - `provides` declares stable capability contracts that core product routes can depend on
 - `mesh` declares which mesh channels the plugin is allowed to receive and send
 - `events` declares which mesh events the host may deliver to the plugin

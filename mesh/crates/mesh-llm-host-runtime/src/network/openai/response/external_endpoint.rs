@@ -281,6 +281,15 @@ fn rewrite_external_endpoint_request(
     }
 }
 
+/// The URL a plugin endpoint at `base_url` serves `request_path` (`/v1/...`) on,
+/// mapped as the HTTP proxy maps it.
+pub(crate) fn endpoint_url(base_url: &str, request_path: &str) -> anyhow::Result<String> {
+    let mut url = Url::parse(base_url)?;
+    let path = endpoint_forward_path(&url, request_path);
+    url.set_path(&path);
+    Ok(url.to_string())
+}
+
 fn endpoint_forward_path(base_url: &Url, request_path: &str) -> String {
     let (path_only, query) = request_path
         .split_once('?')

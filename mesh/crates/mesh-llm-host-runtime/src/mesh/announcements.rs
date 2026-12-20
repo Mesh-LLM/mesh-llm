@@ -180,6 +180,18 @@ impl Node {
         }
     }
 
+    /// Models local plugins serve through a chat-compatible endpoint.
+    pub(crate) async fn plugin_chat_models(&self) -> Vec<String> {
+        let plugin_manager = self.plugin_manager.lock().await.clone();
+        let Some(plugin_manager) = plugin_manager else {
+            return Vec::new();
+        };
+        plugin_manager
+            .chat_inference_models()
+            .await
+            .unwrap_or_default()
+    }
+
     pub(crate) async fn plugin_inference_models(&self) -> Vec<String> {
         let plugin_manager = self.plugin_manager.lock().await.clone();
         let Some(plugin_manager) = plugin_manager else {
