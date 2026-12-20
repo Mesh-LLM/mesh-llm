@@ -2,9 +2,11 @@
 //! `mesh-llm serve` child, and the process-lifetime pieces from
 //! `mesh_llm_system::process_lifetime`.
 
+use super::service_env::{ServiceEnv, read_service_env};
 use super::service_host::render_service_host_record;
 use super::service_paths::{
-    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_LOG_FILE, windows_service_log_dir,
+    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_LOG_FILE, service_env_file,
+    windows_service_log_dir,
 };
 use super::service_supervisor::{
     Backoff, ConsoleHost, FIRST_RESTART_DELAY, HostOutcome, MAX_RESTARTS, RunningServe, STABLE_RUN,
@@ -33,6 +35,22 @@ pub(super) fn run() -> Result<()> {
     let log_dir = windows_service_log_dir(&local_data);
     let mut log = ServiceLog::open(&log_dir, LOG_ROTATE_BYTES)?;
 
+    // Where `setup` puts `service.env`: its `config_root` is this directory
+    // when %APPDATA% resolves, the home `.config` directory when it does not,
+    // so the host resolves the file the same way `ServiceInstallContext`
+    // does. A lookup that fails is logged: from here on the log is the only
+    // place a failure can be reported.
+    let config_root = match dirs::config_dir() {
+        Some(config_root) => config_root,
+        None => {
+            note(
+                &mut log,
+                "warning: could not determine %APPDATA%; reading service.env from the home .config directory, as setup wrote it",
+            );
+            home.join(".config")
+        }
+    };
+
     // From here on the log is the only place a failure can be reported.
     if let Err(error) = record_this_host(&log_dir) {
         note(
@@ -40,14 +58,39 @@ pub(super) fn run() -> Result<()> {
             &format!("warning: could not record this service host for uninstall: {error:#}"),
         );
     }
-    let result = host(binary, home, &mut log);
+    // A file that cannot be read stops the service: starting `serve` without
+    // some of what the operator asked for would run a different node.
+    let result = read_service_env(&service_env_file(&config_root)).and_then(|env| {
+        note_service_env(&mut log, &env);
+        host(binary, home, env, &mut log)
+    });
     if let Err(error) = &result {
         note(&mut log, &format!("stopping: {error:#}"));
     }
     result
 }
 
-fn host(binary: PathBuf, home: PathBuf, log: &mut ServiceLog) -> Result<()> {
+/// What `service.env` set, without values or flags: either may hold a token.
+fn note_service_env(log: &mut dyn Write, env: &ServiceEnv) {
+    let names = env.names();
+    if !names.is_empty() {
+        note(
+            log,
+            &format!("service.env sets {} for serve", names.join(", ")),
+        );
+    }
+    if !env.serve_args.is_empty() {
+        note(
+            log,
+            &format!(
+                "service.env adds {} argument(s) to serve",
+                env.serve_args.len()
+            ),
+        );
+    }
+}
+
+fn host(binary: PathBuf, home: PathBuf, env: ServiceEnv, log: &mut ServiceLog) -> Result<()> {
     // Children inherit the job, so `mesh-llm serve` and anything it starts end
     // when this process does, however it ends.
     end_children_with_current_process().context("put the service host in a job")?;
@@ -59,6 +102,7 @@ fn host(binary: PathBuf, home: PathBuf, log: &mut ServiceLog) -> Result<()> {
     let mut launcher = ServeCommand {
         binary,
         home,
+        env,
         log: log.clone(),
     };
     let mut backoff = Backoff::new(FIRST_RESTART_DELAY, MAX_RESTARTS, STABLE_RUN);
@@ -211,16 +255,29 @@ impl ConsoleHost for TaskConsole {
 struct ServeCommand {
     binary: PathBuf,
     home: PathBuf,
+    env: ServiceEnv,
     log: ServiceLog,
+}
+
+impl ServeCommand {
+    /// `serve` with the flags and variables `service.env` gives it.
+    fn command(&self) -> Command {
+        let mut serve = Command::new(&self.binary);
+        serve
+            .arg("serve")
+            .args(&self.env.serve_args)
+            .envs(self.env.vars.iter().map(|(key, value)| (key, value)))
+            .current_dir(&self.home);
+        serve
+    }
 }
 
 impl ServeLauncher for ServeCommand {
     type Running = Child;
 
     fn launch(&mut self) -> io::Result<Child> {
-        let mut serve = Command::new(&self.binary)
-            .arg("serve")
-            .current_dir(&self.home)
+        let mut serve = self
+            .command()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -282,6 +339,58 @@ mod tests {
 
     fn read_log(log_dir: &Path, name: &str) -> String {
         fs::read_to_string(log_dir.join(name)).expect("read log")
+    }
+
+    #[test]
+    fn serve_gets_the_flags_and_variables_of_service_env() {
+        use std::ffi::OsStr;
+        let temp = tempfile::tempdir().expect("tempdir");
+        let env = super::super::service_env::parse_service_env(
+            "RUST_LOG=info\nMESH_LLM_SERVE_ARGS=--auto --model \"C:\\Program Files\\m.gguf\"\n",
+        )
+        .expect("parses");
+        let launcher = ServeCommand {
+            binary: PathBuf::from("mesh-llm.exe"),
+            home: temp.path().to_path_buf(),
+            env,
+            log: ServiceLog::open(temp.path(), LOG_ROTATE_BYTES).expect("open log"),
+        };
+
+        let serve = launcher.command();
+
+        assert_eq!(
+            serve.get_args().collect::<Vec<_>>(),
+            ["serve", "--auto", "--model", "C:\\Program Files\\m.gguf"]
+        );
+        assert_eq!(
+            serve.get_envs().collect::<Vec<_>>(),
+            [(OsStr::new("RUST_LOG"), Some(OsStr::new("info")))]
+        );
+        assert_eq!(serve.get_current_dir(), Some(temp.path()));
+    }
+
+    #[test]
+    fn the_log_names_service_env_variables_but_not_their_values() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let mut log = ServiceLog::open(temp.path(), LOG_ROTATE_BYTES).expect("open log");
+        let env = super::super::service_env::parse_service_env(
+            "MESH_LLM_JOIN=secret-token\nMESH_LLM_SERVE_ARGS=--auto --join secret-token\n",
+        )
+        .expect("parses");
+
+        note_service_env(&mut log, &env);
+        drop(log);
+
+        let written = read_log(temp.path(), WINDOWS_SERVICE_LOG_FILE);
+        assert!(
+            written.contains("service.env sets MESH_LLM_JOIN for serve"),
+            "{written}"
+        );
+        assert!(
+            written.contains("service.env adds 3 argument(s) to serve"),
+            "{written}"
+        );
+        assert!(!written.contains("secret"), "{written}");
     }
 
     #[test]

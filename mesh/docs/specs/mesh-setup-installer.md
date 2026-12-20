@@ -206,7 +206,22 @@ it when the task ends. The log moves to `service.previous.log` at each start
 and once it would pass 10 MiB, so the two stay under 20 MiB. Ending a
 task only ends its own process, so the service host watches that console host
 and holds the node in a kill-on-close job. The node reads its TOML config and
-`invite.token` beside it; Windows has no `service.env`. When the user has no
+`invite.token` beside it. Setup creates `%APPDATA%\mesh-llm\service.env`
+owner-only, as on Linux and macOS, and the service host reads it when it
+starts, resolving it as setup does: when `%APPDATA%` cannot be resolved, the
+home `.config` directory, and the fallback is logged. Its `KEY=value` lines
+go into the environment of `serve`, and `MESH_LLM_SERVE_ARGS` adds flags to
+`serve`, since flags such as `--auto` have no variable. Values are literal:
+no `%VAR%` expansion, no escapes, a `%NAME%` run refused and a stray `%`
+passed through; a value that starts with a quote keeps what sits inside its
+matching close, quotes of the other kind included. `MESH_LLM_SERVE_ARGS` is
+split at whitespace outside quotes: a run in double or single quotes stays in
+one argument without its quotes (`--model "C:\Program Files\m.gguf"`), `""`
+is an empty argument, and backslashes are literal, so `"C:\models\"` ends at
+its second quote. Quotes around the whole value are removed first when it
+holds no other quote. A file that cannot be read, a line that is not an
+assignment, or a quote left open in a value or in `MESH_LLM_SERVE_ARGS` stops
+the service with the line number in the log, without quoting the line. When the user has no
 desktop session, as when setup runs over SSH, the task cannot start until the
 next logon; setup reads the task's last result and reports that, instead of
 reporting a start that did not happen.

@@ -101,6 +101,10 @@ class Node {
     return await this._handle.runtimeCapacity(model) ?? null
   }
 
+  async runtimeMetrics(model) {
+    return await this._handle.runtimeMetrics(model)
+  }
+
   joinToken(token) {
     return this._handle.joinToken(token)
   }

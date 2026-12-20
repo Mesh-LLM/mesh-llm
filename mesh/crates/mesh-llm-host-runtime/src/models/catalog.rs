@@ -10,7 +10,7 @@ use hf_hub::progress::{FileProgress, FileStatus};
 use mesh_llm_events::terminal_progress::{
     SpinnerHandle, clear_stderr_line, ratio_complete_u64, render_inline_progress_bar, start_spinner,
 };
-use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event, interactive_tui_active};
+use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event};
 #[cfg(test)]
 use std::collections::HashMap;
 use std::io::Write;
@@ -333,7 +333,7 @@ struct MeshDownloadProgress {
 impl MeshDownloadProgress {
     fn new(filename: String) -> Self {
         let spinner_message = format!("Preparing download {}", filename);
-        let preflight_spinner = if interactive_tui_active() {
+        let preflight_spinner = if mesh_llm_events::console_err().is_suppressed() {
             None
         } else {
             Some(start_spinner(&spinner_message))
@@ -365,7 +365,7 @@ impl MeshDownloadProgress {
             return;
         }
         state.last_draw = Some(now);
-        if interactive_tui_active() {
+        if err.is_suppressed() {
             emit_model_progress(
                 &state.filename,
                 Some(&state.filename),
@@ -498,7 +498,7 @@ impl Drop for MeshDownloadProgress {
         if let Ok(mut spinner) = self.preflight_spinner.lock() {
             spinner.take();
         }
-        if !interactive_tui_active()
+        if !mesh_llm_events::console_err().is_suppressed()
             && self
                 .state
                 .lock()
@@ -615,7 +615,7 @@ async fn download_hf_assets_async(
         let multipart_controls_terminal = progress
             && multipart_progress.is_multipart()
             && is_required_primary_asset(required, &asset)
-            && !interactive_tui_active();
+            && !console.is_suppressed();
         if should_emit_required_asset_ensuring(progress, required, multipart_controls_terminal) {
             emit_or_print_model_progress(
                 label,
@@ -724,9 +724,9 @@ fn emit_completed_asset_progress(
     visible_tracker: Option<&Arc<MeshDownloadProgress>>,
 ) {
     let mut err = mesh_llm_events::console_err();
-    if required && interactive_tui_active() {
+    if required && err.is_suppressed() {
         emit_required_asset_ready_progress(label, asset_file, path, visible_tracker);
-    } else if interactive_tui_active() {
+    } else if err.is_suppressed() {
         emit_or_print_model_progress(
             label,
             Some(asset_file),
@@ -811,7 +811,7 @@ fn emit_multipart_progress(
     let completed = u64::try_from(completed).unwrap_or(u64::MAX);
     let total = u64::try_from(total).unwrap_or(u64::MAX);
     let label = multipart_progress_label(progress.label());
-    if interactive_tui_active() {
+    if mesh_llm_events::console_err().is_suppressed() {
         emit_model_progress(&label, None, Some(completed), Some(total), status);
     } else {
         print_multipart_terminal_progress(progress, terminal_frame_mode);

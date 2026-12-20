@@ -46,6 +46,22 @@ incomplete capacity returns `null`; stopped nodes reject. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```js
+const samples = await node.runtimeMetrics('exact-serving-id')
+for (const sample of samples) {
+  console.log(sample.sharedKvPool, sample.activeRequests, sample.waitingRequests,
+    sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs, sample.l2, sample.l3)
+}
+```
+
+Each entry is a local instance. A missing gauge is omitted.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Document OCR
 
 Discover an OCR provider, then submit the PDF or image bytes through Mesh:
