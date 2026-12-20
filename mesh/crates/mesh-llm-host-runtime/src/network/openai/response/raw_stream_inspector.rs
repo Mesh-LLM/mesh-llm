@@ -177,7 +177,15 @@ impl RawSseInspector {
                     self.line.push(byte);
                 } else {
                     self.line_overflowed = true;
-                    self.line_overflowed_is_data = self.line.starts_with(b"data:");
+                    // An initial BOM belongs to the first line, not to its field.
+                    let field = if self.first_line_done {
+                        &self.line[..]
+                    } else {
+                        self.line
+                            .strip_prefix(b"\xEF\xBB\xBF")
+                            .unwrap_or(&self.line)
+                    };
+                    self.line_overflowed_is_data = field.starts_with(b"data:");
                     self.line.clear();
                 }
             }
@@ -534,6 +542,38 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn an_initial_bom_is_dropped_before_the_first_event_is_classified() {
+        let bom = "\u{feff}";
+        let expected = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_value(
+            &serde_json::json!({"choices":[{"index":0,"text":"ab"}]}),
+        );
+
+        // Not oversized: the BOM-prefixed first event is folded, so the digest
+        // covers "ab", the same value as without the BOM.
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{bom}{}{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert_eq!(inspector.finish().output_digests, expected);
+
+        // Oversized: the BOM-prefixed first event is skipped as a data event
+        // and voids the digest instead of leaving one over the later text.
+        let oversized = completion_frame(&"x".repeat(MAX_SSE_LINE_BYTES + 1));
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!("{bom}{oversized}{}data: [DONE]\n\n", completion_frame("b")).as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
     }
 
     #[test]

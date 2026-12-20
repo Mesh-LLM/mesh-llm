@@ -76,6 +76,9 @@ pub(in crate::network::openai) struct StreamedChatAssembly {
 /// memory until the stream ends.
 const MAX_ASSEMBLED_STREAM_BYTES: usize = 4 * 1024 * 1024;
 
+/// Bytes charged for each distinct tool-call entry, on top of its strings.
+const TOOL_CALL_ENTRY_OVERHEAD_BYTES: usize = 128;
+
 impl StreamedChatAssembly {
     /// The assembly of a stream that continues one the caller already
     /// received `delivered` from, so its digest covers the whole answer.
@@ -124,6 +127,9 @@ impl StreamedChatAssembly {
     /// error frame, a bare `[DONE]`), is silently skipped — best-effort over
     /// whatever the client actually saw, never a guess.
     pub(in crate::network::openai) fn ingest_chunk(&mut self, data: &str) {
+        if self.overflowed {
+            return;
+        }
         let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
             return;
         };
@@ -175,26 +181,41 @@ impl StreamedChatAssembly {
                 .get("index")
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(position as u64);
-            let arguments = tool_call
-                .get("function")
-                .and_then(|function| function.get("arguments"))
-                .and_then(|v| v.as_str());
-            if let Some(arguments) = arguments
-                && !self.retain(arguments.len())
-            {
+            let function = tool_call.get("function");
+            let id = tool_call.get("id").and_then(serde_json::Value::as_str);
+            let kind = tool_call.get("type").and_then(serde_json::Value::as_str);
+            let name = function
+                .and_then(|f| f.get("name"))
+                .and_then(serde_json::Value::as_str);
+            let arguments = function
+                .and_then(|f| f.get("arguments"))
+                .and_then(serde_json::Value::as_str);
+            // Every string the entry can hold counts, and so does the entry
+            // itself, so a stream of argument-free calls is bounded too. Name,
+            // id and type replace rather than append; counting them each time
+            // only makes the bound stricter.
+            let entry_cost = if self.tool_calls.contains_key(&index) {
+                0
+            } else {
+                TOOL_CALL_ENTRY_OVERHEAD_BYTES
+            };
+            let cost = entry_cost
+                + [id, kind, name, arguments]
+                    .into_iter()
+                    .flatten()
+                    .map(str::len)
+                    .sum::<usize>();
+            if !self.retain(cost) {
                 return;
             }
             let entry = self.tool_calls.entry(index).or_default();
-            if let Some(id) = tool_call.get("id").and_then(|v| v.as_str()) {
+            if let Some(id) = id {
                 entry.id = Some(id.to_string());
             }
-            if let Some(kind) = tool_call.get("type").and_then(|v| v.as_str()) {
+            if let Some(kind) = kind {
                 entry.kind = Some(kind.to_string());
             }
-            let Some(function) = tool_call.get("function") else {
-                continue;
-            };
-            if let Some(name) = function.get("name").and_then(|v| v.as_str()) {
+            if let Some(name) = name {
                 entry.name = Some(name.to_string());
             }
             if let Some(arguments) = arguments {
@@ -1120,6 +1141,28 @@ data: [DONE]\n\n",
         let mut assembly = StreamedChatAssembly::default();
         assembly.ingest_chunk(r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#);
         assert!(assembly.output_digests().response.is_some());
+    }
+
+    #[test]
+    fn many_argument_free_tool_calls_are_bounded_and_stop_ingestion() {
+        let mut assembly = StreamedChatAssembly::default();
+        let count = MAX_ASSEMBLED_STREAM_BYTES / TOOL_CALL_ENTRY_OVERHEAD_BYTES + 10;
+        for index in 0..count {
+            assembly.ingest_chunk(
+                &serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[
+                    {"index": index, "id": "call", "type": "function", "function": {"name": "f"}}
+                ]}}]})
+                .to_string(),
+            );
+        }
+        assert!(assembly.overflowed);
+        assert!(assembly.tool_calls.is_empty(), "entries are freed");
+        // Later frames neither re-add entries nor revive the digest.
+        assembly.ingest_chunk(
+            r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"g"}}]}}]}"#,
+        );
+        assert!(assembly.tool_calls.is_empty());
+        assert_eq!(assembly.output_digests(), ExchangeOutputDigests::default());
     }
 
     #[test]
