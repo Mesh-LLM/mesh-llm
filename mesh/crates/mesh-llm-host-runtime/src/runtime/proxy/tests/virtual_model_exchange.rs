@@ -67,12 +67,13 @@ fn committee(
                         .await;
                     failed |= !reply.is_ok_and(|reply| reply.status_code == 200);
                 }
+                let status = answer["test_status"].as_u64().unwrap_or(200) as u16;
                 let (status_code, body) = if failed {
                     let usage = answer["usage"].clone();
                     let error = json!({"message": "no worker answered"});
                     (502, json!({"error": error, "usage": usage}))
                 } else {
-                    (200, answer)
+                    (status, answer)
                 };
                 sdk::structured_tool_result(sdk::VirtualModelResponse {
                     status_code,
@@ -108,6 +109,21 @@ fn good_answer() -> Value {
         "choices": [{"index": 0, "finish_reason": "stop",
                      "message": {"role": "assistant", "content": "agreed"}}],
         "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+    })
+}
+
+fn lookup_call() -> Value {
+    json!({"id": "call_lookup", "type": "function",
+           "function": {"name": "lookup", "arguments": "{\"q\":1}"}})
+}
+
+/// A Responses request that declares two tools and allows only `allowed`.
+fn responses_with_tools(allowed: &str, stream: bool) -> Value {
+    json!({
+        "model": VIRTUAL, "input": "worker-a", "stream": stream,
+        "tools": [{"type": "function", "name": "safe"}, {"type": "function", "name": "lookup"}],
+        "tool_choice": {"type": "allowed_tools",
+                        "tools": [{"type": "function", "name": allowed}]},
     })
 }
 
@@ -392,6 +408,104 @@ async fn a_responses_request_is_one_outer_exchange() {
         let outer = only_outer(&events);
         assert_nested(&events, &outer["exchange_id"], 2);
         assert!(outer["response_digest"].is_string(), "{outer}");
+    }
+}
+
+/// A good streamed Responses reply is digested from the events the client
+/// read, and the digest is the one a chat client's copy of the answer has.
+#[tokio::test]
+async fn a_streamed_responses_reply_is_digested_as_the_client_received_it() {
+    let mut answer = good_answer();
+    answer["choices"][0]["message"]["reasoning_content"] = json!("because");
+    answer["choices"][0]["message"]["tool_calls"] = json!([lookup_call()]);
+    answer["choices"][0]["finish_reason"] = json!("tool_calls");
+    let harness = Harness::start("200 OK", true, 1, answer).await;
+    let reply = harness
+        .post("/v1/responses", "", &responses_with_tools("lookup", true))
+        .await;
+    let events = responses_sse_events(&reply);
+    let completed = &events.last().unwrap()["response"];
+    assert_eq!(events.last().unwrap()["type"], "response.completed");
+    let output = completed["output"].as_array().unwrap();
+    let item = |kind: &str| output.iter().find(|item| item["type"] == kind).unwrap();
+    let call = item("function_call");
+    let message = json!({
+        "role": "assistant",
+        "content": item("message")["content"][0]["text"],
+        "reasoning_content": item("reasoning")["content"][0]["text"],
+        "tool_calls": [{"id": call["call_id"], "type": "function",
+                        "function": {"name": call["name"], "arguments": call["arguments"]}}],
+    });
+    let expected = ExchangeOutputDigests::from_response_value(
+        &json!({"choices": [{"index": 0, "message": message}]}),
+    );
+
+    let outer = only_outer(&harness.settled(3).await);
+    assert_eq!(outer["status"], 200);
+    assert!(outer.get("failure_class").is_none(), "{outer}");
+    for (field, digest) in [
+        ("response_digest", expected.response),
+        ("tool_calls_digest", expected.tool_calls),
+        ("reasoning_digest", expected.reasoning),
+    ] {
+        let digest = digest.map(hex::encode);
+        assert!(digest.is_some(), "{field}");
+        assert_eq!(outer[field].as_str(), digest.as_deref(), "{field}");
+    }
+}
+
+/// The plugin answers 200 with a call to a tool the request did not allow. The
+/// client is told the response failed and never sees the call.
+#[tokio::test]
+async fn a_responses_answer_the_host_rejects_is_classed_failed_without_digests() {
+    for stream in [false, true] {
+        let mut answer = good_answer();
+        answer["choices"][0]["message"]["tool_calls"] = json!([lookup_call()]);
+        answer["choices"][0]["finish_reason"] = json!("tool_calls");
+        let harness = Harness::start("200 OK", true, 1, answer).await;
+        let reply = harness
+            .post("/v1/responses", "", &responses_with_tools("safe", stream))
+            .await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(reply.contains("tool_choice_violation"), "{reply}");
+        assert!(!reply.contains("call_lookup"), "{reply}");
+        if stream {
+            let events = responses_sse_events(&reply);
+            assert_eq!(events.last().unwrap()["type"], "response.failed");
+        }
+
+        let events = harness.settled(3).await;
+        let outer = only_outer(&events);
+        assert_nested(&events, &outer["exchange_id"], 2);
+        assert_eq!(outer["status"], 200);
+        assert_eq!(outer["failure_class"], "upstream_error", "{outer}");
+        assert_eq!(outer["usage"]["total_tokens"], 5, "{outer}");
+        for digest in ["response_digest", "tool_calls_digest", "reasoning_digest"] {
+            assert!(outer.get(digest).is_none(), "{outer}");
+        }
+    }
+}
+
+/// A stream's head says 200 whichever 2xx the plugin answered with; a buffered
+/// reply carries the plugin's own status.
+#[tokio::test]
+async fn the_status_is_the_one_the_client_received() {
+    for path in ["/v1/chat/completions", "/v1/responses", "/v1/messages"] {
+        for (stream, status) in [(false, 201), (true, 200)] {
+            let mut answer = good_answer();
+            answer["test_status"] = json!(201);
+            let harness = Harness::start("200 OK", true, 1, answer).await;
+            let mut body = chat("worker-a", stream);
+            body["max_tokens"] = json!(32);
+            if path == "/v1/responses" {
+                body = json!({"model": VIRTUAL, "input": "worker-a", "stream": stream});
+            }
+            let reply = harness.post(path, "", &body).await;
+            assert!(reply.starts_with(&format!("HTTP/1.1 {status}")), "{reply}");
+            let outer = only_outer(&harness.settled(3).await);
+            assert_eq!(outer["status"], status, "{path} {outer}");
+            assert!(outer.get("failure_class").is_none(), "{outer}");
+        }
     }
 }
 

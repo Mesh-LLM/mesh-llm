@@ -16,12 +16,16 @@ pub(super) enum VirtualModelInterceptResult {
 /// subscribes to the channel, so no other request pays for a digest. Dropping
 /// it before [`finish`](Self::finish) publishes a `dropped` terminal: the
 /// ingress aborts a turn whose client has gone, and the exchange still ends.
+/// Both events are sent by tasks of their own and the terminal waits for the
+/// first one, so an abort at any point leaves neither without the other.
 struct AnnouncedExchange {
     plugins: PluginManager,
     exchange_id: String,
     model_id: String,
     request_digest: Option<String>,
     reply: ReplyDigestSink,
+    /// The `effective_request` while it is still being sent.
+    announcing: Option<tokio::task::JoinHandle<()>>,
     ended: bool,
 }
 
@@ -39,21 +43,27 @@ impl AnnouncedExchange {
             .body_json
             .as_ref()
             .and_then(|body| request_body_digest(body, request.body_bytes.as_deref()));
-        let exchange = Self {
+        let effective = OpenAiExchangeEnvelope::effective(
+            request.exchange_id(),
+            OpenAiExchangeDispatchPath::VirtualModel,
+            model_id,
+        );
+        let channel = plugins.clone();
+        let mut exchange = Self {
             plugins: plugins.clone(),
             exchange_id: request.exchange_id(),
             model_id: model_id.to_string(),
             request_digest,
             reply: ReplyDigestSink::default(),
+            announcing: Some(tokio::spawn(
+                async move { channel.publish(&effective).await },
+            )),
             ended: false,
         };
-        plugins
-            .publish(&OpenAiExchangeEnvelope::effective(
-                exchange.exchange_id.clone(),
-                OpenAiExchangeDispatchPath::VirtualModel,
-                model_id,
-            ))
-            .await;
+        if let Some(announcing) = exchange.announcing.as_mut() {
+            let _ = announcing.await;
+        }
+        exchange.announcing = None;
         Some(exchange)
     }
 
@@ -96,7 +106,13 @@ impl AnnouncedExchange {
             terminal = terminal.with_request_digest(digest);
         }
         let plugins = self.plugins.clone();
-        Some(runtime.spawn(async move { plugins.publish(&terminal).await }))
+        let announcing = self.announcing.take();
+        Some(runtime.spawn(async move {
+            if let Some(announcing) = announcing {
+                let _ = announcing.await;
+            }
+            plugins.publish(&terminal).await;
+        }))
     }
 }
 
@@ -217,4 +233,105 @@ async fn answer_virtual_model(
     .await;
     proxy::release_request_objects(ctx.node, &request.request_object_request_ids).await;
     outcome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::proxy::tests::start_in_process_plugin_manager;
+    use serde_json::{Value, json};
+    use std::time::Duration;
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::sync::mpsc;
+
+    /// A plugin that only subscribes to the channel.
+    async fn subscriber() -> (PluginManager, mpsc::UnboundedReceiver<Value>) {
+        use mesh_llm_plugin as sdk;
+        let (events, received) = mpsc::unbounded_channel();
+        let plugin = sdk::SimplePlugin::new(sdk::PluginMetadata::new(
+            "subscriber",
+            "1.0.0",
+            sdk::plugin_server_info("subscriber", "1.0.0", "Subscriber", "Test", None::<String>),
+        ))
+        .with_manifest(sdk::plugin_manifest![sdk::mesh_channel(
+            "openai.exchange.v1"
+        )])
+        .on_channel_message(move |message, _| {
+            let events = events.clone();
+            Box::pin(async move {
+                let _ = events.send(serde_json::from_slice(&message.body).unwrap());
+                Ok(())
+            })
+        });
+        let manager = start_in_process_plugin_manager(plugin, sdk::MeshVisibility::Private).await;
+        (manager, received)
+    }
+
+    async fn next(received: &mut mpsc::UnboundedReceiver<Value>) -> Value {
+        tokio::time::timeout(Duration::from_secs(20), received.recv())
+            .await
+            .expect("an event arrives")
+            .expect("the plugin is running")
+    }
+
+    #[tokio::test]
+    async fn a_turn_cancelled_while_it_is_announced_still_has_both_events() {
+        let (plugins, mut received) = subscriber().await;
+        let body = json!({"model": "committee", "messages": []}).to_string();
+        let wire = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let (mut client, mut stream) = tokio::io::duplex(4096);
+        client.write_all(wire.as_bytes()).await.unwrap();
+        let mut request = proxy::read_http_request(&mut stream).await.unwrap();
+        {
+            let mut begin = Box::pin(AnnouncedExchange::begin(
+                &plugins,
+                &mut request,
+                "committee",
+            ));
+            // One poll: the announcement has started and is not yet sent.
+            assert!(futures_util::poll!(begin.as_mut()).is_pending());
+        }
+        let first = next(&mut received).await;
+        let last = next(&mut received).await;
+        assert_eq!(first["phase"], "effective_request", "{first}");
+        assert_eq!(last["phase"], "terminal", "{last}");
+        assert_eq!(last["failure_class"], "dropped", "{last}");
+        assert_eq!(first["exchange_id"], last["exchange_id"]);
+    }
+
+    #[tokio::test]
+    async fn the_terminal_waits_for_an_announcement_still_being_sent() {
+        let (plugins, mut received) = subscriber().await;
+        let (release, held) = tokio::sync::oneshot::channel::<()>();
+        let channel = plugins.clone();
+        let announcing = tokio::spawn(async move {
+            let _ = held.await;
+            let effective = OpenAiExchangeEnvelope::effective(
+                "exchange",
+                OpenAiExchangeDispatchPath::VirtualModel,
+                "committee",
+            );
+            channel.publish(&effective).await;
+        });
+        drop(AnnouncedExchange {
+            plugins,
+            exchange_id: "exchange".into(),
+            model_id: "committee".into(),
+            request_digest: None,
+            reply: ReplyDigestSink::default(),
+            announcing: Some(announcing),
+            ended: false,
+        });
+        let early = tokio::time::timeout(Duration::from_millis(200), received.recv()).await;
+        assert!(
+            early.is_err(),
+            "nothing precedes the first event: {early:?}"
+        );
+        release.send(()).unwrap();
+        assert_eq!(next(&mut received).await["phase"], "effective_request");
+        assert_eq!(next(&mut received).await["phase"], "terminal");
+    }
 }

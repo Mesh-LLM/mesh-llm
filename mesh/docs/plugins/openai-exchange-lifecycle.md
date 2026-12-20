@@ -356,7 +356,12 @@ assembled from the chat chunks, whichever API the client called. The progress
 lines a chat client receives as `reasoning_content` are part of that message.
 The answer's own `reasoning_content` counts in a Responses or Messages stream,
 and not in a chat stream, which does not send it.
-A reply the host wrote itself has no digest.
+A Responses stream is digested from the events the client received, put in the
+same chat form. A reply the host wrote itself has no digest. That includes the
+error a Responses client gets, streamed or not, in place of an answer its request
+did not allow, such as a call to a tool outside `allowed_tools`: the terminal then
+says `upstream_error`. `status` is the one the client received, so it is 200 for
+any stream, also when the plugin answered with another 2xx.
 
 Each model call the plugin makes through the host to answer the request is an
 exchange of its own, with its own `exchange_id` and the events any client's call

@@ -603,24 +603,23 @@ pub(crate) async fn try_handle_virtual_model(
         };
     let status = response.status_code;
     let headers = virtual_response_headers(&response, continuation.is_some());
-    let reply;
-    let write = if requests_stream && (200..300).contains(&status) {
+    let streamed = requests_stream && (200..300).contains(&status);
+    let sent = if streamed {
         let header_already_sent = continuation.is_some();
-        reply = reply_digests::SentReply::Stream {
+        let chat_reply = reply_digests::SentReply::Stream {
             adapter: response_adapter,
             progress: progress_text,
         };
         match response_adapter {
-            proxy::ResponseAdapter::OpenAiResponsesStream => {
-                stream_adapters::send_responses_sse(
-                    tcp_stream,
-                    &response.body,
-                    &headers,
-                    continuation,
-                    responses_turn.as_deref(),
-                )
-                .await
-            }
+            proxy::ResponseAdapter::OpenAiResponsesStream => stream_adapters::send_responses_sse(
+                tcp_stream,
+                &response.body,
+                &headers,
+                continuation,
+                responses_turn.as_deref(),
+            )
+            .await
+            .map(|events| reply_digests::SentReply::ResponsesStream { events }),
             proxy::ResponseAdapter::AnthropicMessagesStream => {
                 stream_adapters::send_anthropic_messages_sse(
                     tcp_stream,
@@ -629,16 +628,16 @@ pub(crate) async fn try_handle_virtual_model(
                     header_already_sent,
                 )
                 .await
+                .map(|()| chat_reply)
             }
-            _ => {
-                stream_adapters::send_chat_sse(
-                    tcp_stream,
-                    &response.body,
-                    &headers,
-                    header_already_sent,
-                )
-                .await
-            }
+            _ => stream_adapters::send_chat_sse(
+                tcp_stream,
+                &response.body,
+                &headers,
+                header_already_sent,
+            )
+            .await
+            .map(|()| chat_reply),
         }
     } else {
         let body = match translated_json_body(
@@ -659,24 +658,25 @@ pub(crate) async fn try_handle_virtual_model(
                 .await;
             }
         };
-        let write = proxy::send_json_with_status_and_headers_observed(
+        proxy::send_json_with_status_and_headers_observed(
             tcp_stream,
             status,
             &body,
             &headers,
             route_observer,
         )
-        .await;
-        reply = reply_digests::SentReply::Json { body };
-        write
+        .await
+        .map(|()| reply_digests::SentReply::Json { body })
     };
-    if write.is_err() {
+    let Ok(reply) = sent else {
         return proxy::RouteDispatchOutcome::Dropped("virtual_model_response_write_failed");
-    }
+    };
     if let Some(sink) = announced {
         sink.record(&response.body, &reply);
     }
-    virtual_response_outcome(status, &response.body)
+    // A stream's head always says 200, whichever 2xx the plugin answered with.
+    let client_status = if streamed { 200 } else { status };
+    virtual_response_outcome(client_status, &response.body)
 }
 
 fn virtual_response_outcome(status: u16, body: &serde_json::Value) -> proxy::RouteDispatchOutcome {
