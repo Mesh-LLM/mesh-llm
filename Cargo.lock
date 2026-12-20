@@ -4535,6 +4535,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "skippy-runtime-install",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.29.0",
 ]
