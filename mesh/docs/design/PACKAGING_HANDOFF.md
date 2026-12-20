@@ -84,6 +84,18 @@ inventory digest. Leave the artifact ID empty in that case. For a newer
 release with its own inventory, use its published inventory and digest
 directly.
 
+To test the live handoff with a published prerelease, enable
+`dispatch_rehearsal` in **Prepare a packaging inventory fixture**. The
+workflow sends the fixture through the same repository dispatch and secret
+as a stable release. The fixture replaces the `version` field in the payload
+and mesh-packaging derives the version from the tag. The receiver requires
+dry run and all three publication flags off, then validates native packages
+and images, Homebrew, and npm.
+
+Find the downstream run by the correlation ID in the MeshLLM run summary.
+Check that its successful receipt matches the published tag commit and both
+digests, with all publication flags false and publish jobs skipped.
+
 ## What mesh-packaging must check
 
 - The tag resolves to `expected_mesh_sha`.

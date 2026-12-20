@@ -36,6 +36,7 @@ built-in runtime default.
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
 | `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
 | `MESH_LLM_JOIN_FILE` | Path to a file holding the invite token; equivalent to `--join-file`, and re-read on every rejoin attempt |
+| `MESH_MOA_CAPTURE_PATH` | File the `mesh-moa` plugin appends synthesized committee turns to, one JSON line each and best effort (turns can be skipped); unset or empty records nothing. Records are raw and unredacted, so keep the file in a `0700` directory. See [Capturing committee turns](/docs/capabilities/automatic-routing/#capturing-committee-turns) |
 | `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | Whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
 
 When neither `--join-file` nor `MESH_LLM_JOIN_FILE` names a file, an
@@ -150,7 +151,7 @@ produces a clear startup error rather than a partial start.
 | `runtime.reconcile_model_target_demand_upgrades` | boolean | `false` | node-level | process restart | wired | none |
 | `runtime.peer_model_downloads` | boolean | unset (a peer's split-stage request may download model files this node lacks); `false` limits peer requests to model files already on local disk. Local loads and configured models are unaffected; see [Peer model downloads](/docs/configuration/#peer-model-downloads) | node-level | process restart | wired | `--no-peer-model-downloads` |
 | `runtime.native_runtime.mesh_version`<br />`runtime.native_runtime.skippy_abi`<br />`runtime.native_runtime.selection` | string | unset (auto-selected) | node-level | process restart | wired | none |
-| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
+| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime; off in a build with `MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
 | `runtime.kv_cache.disk.mode` | enum | `off` (default), `auto`, `fixed` | node-level | process restart | wired | `--kv-cache-disk` |
 | `runtime.kv_cache.disk.directory` | absolute path | `$MESH_LLM_HOME/kv-cache` | node-level | process restart | wired | `--kv-cache-disk-dir` |
 | `runtime.kv_cache.disk.budget_mib` | integer | required and > 0 only for `fixed` | node-level | applies dynamically | wired | fixed size passed to `--kv-cache-disk` |
@@ -305,6 +306,7 @@ per-tensor device overrides. None of these has a schema key yet.
 | `skippy.binary_stage_transport` | string | unsupported | both | not applicable | rejected (binary transport is the only staged transport and is selected automatically) | none |
 | `skippy.lifecycle_startup_timeout_ms` | integer | `900000` ms | both | model reload | wired (bounds downstream stage load) | none |
 | `skippy.lifecycle_health_interval_ms` | integer | `30000` ms | both | model reload | wired (controls coordinator health checks) | none |
+| `skippy.generation_admission_timeout_secs` | integer | `0` s (no lane-wait limit; the prefill budget still applies) | both | model reload | wired (bounds the wait for a generation lane; Skippy adds it to the prompt-sized prefill budget, which assumes 64 tokens a second, so a slower host can raise it to finish long uncached prompts; a request routed to another node is still cut by the routing node's separate 5-minute wait for the first response byte, so a prompt that finishes locally can time out over the mesh; a local request is likewise cut after 10 minutes without a first byte unless `MESH_OPENAI_BACKEND_TIMEOUT_SECS` is raised, which the local proxy follows) | none |
 | `topology.mode` | enum | unset; `locked` when configured | both | model reload | wired (selects fail-closed locked planning) | none |
 | `topology.manifest_sha256` | string | unset | both | model reload | wired (must match the resolved package manifest) | none |
 | `topology.stages` | array of typed stage objects | unset | both | model reload | wired (unique endpoint ID or hostname selectors and contiguous half-open ranges) | none |
@@ -434,6 +436,7 @@ sampling at the backend when it selects mode `1` or `2`.
 | `plugin.<name>.allow_peer_blocks` | boolean | unset (`false`; the plugin's peer block requests are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.operation_bindings` | array of objects | empty; operator-fixed provider/profile, setup JSON and operation allowlist | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_inference_observation` | boolean | unset (`false`; the plugin's local inference observation subscription is refused until explicitly enabled) | plugin entry | plugin process restart | wired | none |
+| `plugin.<name>.allow_receipt_evidence` | boolean | unset (`false`; the plugin's requests for the kept evidence of a failed receipt audit are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.exclusive_gpu` | boolean | unset (`false`; routing to the plugin keeps on-demand native models resident unless explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.endpoints` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.phases` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |

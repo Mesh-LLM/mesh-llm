@@ -17,15 +17,15 @@ execution and OpenAI serving. It lives in its own repository,
 adds peer discovery, transport, routing, plugins and the console around the
 same Skippy serving implementation.
 
-This repository holds Mesh only: the host, console, website and SDKs. It uses
-the Skippy crates from crates.io at the exact version pinned in the root
-`Cargo.toml`, and loads Skippy's native runtime at run time instead of linking
-it.
+This repository holds Mesh only: the host, console, website and SDKs. It
+tracks the Skippy crates on Skippy's `main` branch, with the resolved commit
+pinned in the root `Cargo.toml` and `Cargo.lock`, and loads Skippy's native
+runtime at run time instead of linking it.
 
 Bare `just` (or `just build`) builds everything needed to run a model: it
-downloads the native runtime the pinned Skippy release published for this
-machine (or builds it from source when there is none), then builds the MeshLLM
-host and console. Another runtime can be
+builds the native runtime from source at the Skippy commit pinned in
+`Cargo.lock` (or downloads a published release runtime when that commit is a
+release), then builds the MeshLLM host and console. Another runtime can be
 supplied with `--runtime-bundle`. See
 [Skippy configuration](https://github.com/Mesh-LLM/skippy/blob/main/docs/CONFIGURATION.md)
 and [split serving](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md).
@@ -184,10 +184,15 @@ Hugging Face, resolve the cache symlink before passing the path:
 
 Send `model: "mesh"` (or the compatibility alias `auto`) to select one
 capability-compatible model. Streaming and non-streaming requests both use
-core single-model routing by default. The Mixture-of-Agents committee
-(`crates/mesh-llm-moa-plugin`) ships in the binary but is **off by default**;
-enable it with a `[[plugin]]` entry named `mesh-moa` in `~/.mesh-llm/config.toml`, and
-non-streaming text chat to `mesh` is then answered by the committee instead
+core single-model routing by default. The Mixture-of-Agents committee ships
+as the external plugin
+[Mesh-LLM/moa-plugin](https://github.com/Mesh-LLM/moa-plugin): install it
+with `mesh-llm plugins install Mesh-LLM/moa-plugin` (the `mesh-moa` short
+name resolves once the plugin catalog lists it) and the installed copy
+starts with the host. A `[[plugin]]` entry named `mesh-moa` in
+`~/.mesh-llm/config.toml` is an override — `enabled = false` in it keeps
+the installed copy from starting. Once installed, non-streaming text chat
+to `mesh` is answered by the committee instead
 (see [docs/design/MOA_GATEWAY.md](mesh/docs/design/MOA_GATEWAY.md)). Any
 installed virtual-model plugin can override `mesh` the same way.
 
@@ -211,14 +216,47 @@ full artifact, split, wire dtype, cache policy, and exception matrix. See
 [LLAMA_PARITY.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/LLAMA_PARITY.md) for the remaining llama.cpp parity
 queue.
 
+### Serve LLMs, Whisper, and ONNX models
+
+Use `--model` for a GGUF model, a native whisper.cpp model file, or an ONNX
+bundle. The examples below use the same Mesh HTTP listener.
+
+```bash
+curl -fL https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin -o ggml-tiny.bin
+
+mesh-llm serve \
+  --model Qwen/Qwen3-0.6B-GGUF@23749fefcc72300e3a2ad315e1317431b06b590a:Q8_0 \
+  --model "$PWD/ggml-tiny.bin" \
+  --model Xenova/all-MiniLM-L6-v2@751bff37182d3f1213fa05d7196b954e230abad9:onnx
+```
+
+Skippy selects the ANE policy for ONNX on supported Apple silicon and uses CPU
+when the Core ML provider is unavailable. Use a complete model directory or
+its primary graph for a local ONNX bundle. These models run whole on a serving
+node. Other Mesh nodes can route task requests to it.
+
+```bash
+curl -fsS http://127.0.0.1:9337/skippy/v1/models | jq '.data[] | {id, task}'
+```
+
+Use the returned IDs with `POST /v1/chat/completions`,
+`POST /v1/audio/transcriptions`, or `POST /v1/embeddings`. The Skippy listing
+includes ready task models. OpenAI and Anthropic model discovery lists
+available LLMs.
+
+The same listener exposes `/skippy/v1/documents/ocr` and the
+`/skippy/v1/images/similarity`, `/skippy/v1/images/depth`, and
+`/skippy/v1/images/classify` routes when the corresponding ONNX models are
+loaded. [Skippy task model examples](https://github.com/Mesh-LLM/skippy/blob/004cbf758946916888969a7b29fe263beed1372e/docs-site/content/running-models/onnx.mdx).
+
 ## Install and build notes
 
 Tagged releases package one MeshLLM host payload per platform for Apple Silicon,
 Linux x86_64 and ARM64, and Windows x86_64 and ARM64. The macOS archive includes Metal. The
-Linux and Windows archives include a CPU runtime. The host can also download
-compatible runtimes from the pinned Skippy release. CUDA is available for
-Linux x86_64 and ARM64 and Windows x86_64. ROCm and Vulkan are available for
-Linux and Windows x86_64.
+Linux and Windows archives include a CPU runtime built from the pinned Skippy
+commit. The host can also install compatible published runtimes from Skippy.
+CUDA is available for Linux x86_64 and ARM64 and Windows x86_64. ROCm and
+Vulkan are available for Linux and Windows x86_64.
 
 The Windows ARM64 archive is `mesh-llm-aarch64-pc-windows-msvc.zip`.
 The Linux ARM64 archive is `mesh-llm-aarch64-unknown-linux-gnu.tar.gz`.
@@ -238,8 +276,8 @@ Source builds require `just`, `cmake`, Rust, `sccache`, the platform fast linker
 these defaults from the checked-in configuration, including plain `cargo
 build`. See [CONTRIBUTING.md](CONTRIBUTING.md) for installation commands and
 linker fallback behavior. To exercise the release boundary locally, build the
-neutral host and point it at a Skippy runtime bundle built or downloaded from
-the Skippy repository:
+neutral host and point it at a Skippy runtime bundle built from the pinned
+Skippy commit or from the Skippy repository:
 
 ```bash
 just release-host-build

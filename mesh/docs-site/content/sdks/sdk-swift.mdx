@@ -11,7 +11,7 @@ Use the `MeshLLM` SwiftPM product in macOS, Mac Catalyst and iOS applications.
 Tagged packages resolve a prebuilt XCFramework. Add the package dependency:
 
 ```swift
-.package(url: "https://github.com/Mesh-LLM/mesh-llm", from: "0.81.0-rc.2")
+.package(url: "https://github.com/Mesh-LLM/mesh-llm", from: "0.81.0")
 ```
 
 Use `.product(name: "MeshLLM", package: "mesh-llm")` in your target dependencies.
@@ -68,6 +68,24 @@ resources. Unknown, unsupported, unavailable or incomplete capacity returns `nil
 stopped nodes throw. The timestamp is the oldest observation in Unix milliseconds;
 callers choose a freshness policy for long inference. The total pool is not a
 per-request context limit.
+
+## Read live runtime metrics
+
+```swift
+for sample in try await node.runtimeMetrics("exact-serving-id") {
+    print(sample.sharedKvPool as Any, sample.activeRequests as Any,
+          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any,
+          sample.decodeCapturedAtUnixMs as Any, sample.l2 as Any, sample.l3 as Any)
+}
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `nil`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 ## Discover advertised models
 
@@ -230,10 +248,19 @@ let node = try Node.fromConfig([
         "join_tokens": .array([.string(inviteToken)]),
         "enumerate_host": .bool(false)
     ]),
+    "mesh": .object([
+        "gpu": .object(["parallel": .number(2)]),
+        "plugin": .array([.object(["name": .string("telemetry"), "enabled": .bool(false)])])
+    ]),
     "startup_timeout": .object(["secs": .number(30), "nanos": .number(0)])
 ])
 try await node.start()
+try await node.stop()
 ```
+
+Use `mesh` for models, workers, plugins, and other Mesh settings. Configuration
+and owner-control revisions stay in memory. Set `storage.state_dir` for
+application state.
 
 The object preserves snake_case keys and native enum strings. Native defaults
 apply to omitted fields and unknown keys are rejected. Full-config `mode`

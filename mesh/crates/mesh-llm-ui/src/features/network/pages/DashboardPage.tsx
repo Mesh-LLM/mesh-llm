@@ -168,9 +168,10 @@ function DashboardPageContent({
     setDrawer(null)
     setSelectedModel(undefined)
   }
+  const connectRunCommand = liveMode && !hasLiveData ? null : displayData.connect.runCommand
   const copyConnectCommand = useCallback(() => {
-    void copyText(displayData.connect.runCommand)
-  }, [copyText, displayData.connect.runCommand])
+    if (connectRunCommand) void copyText(connectRunCommand)
+  }, [copyText, connectRunCommand])
   const retryLiveData = useCallback(() => {
     setLiveFetchPaused(false)
     void Promise.all([statusQuery.refetch(), modelsQuery.refetch()])
@@ -247,7 +248,7 @@ function DashboardPageContent({
           apiUrl={connectApiUrl}
           apiStatus={connectApiTargetLiveness === 'configured' ? 'configured target' : displayData.connect.apiStatus}
           apiTargetLiveness={connectApiTargetLiveness}
-          runCommand={displayData.connect.runCommand}
+          runCommand={connectRunCommand}
           description={displayData.connect.description}
           copyState={copyState}
           onCopy={copyConnectCommand}

@@ -2,8 +2,8 @@ use super::*;
 use mesh_llm_membership::load_or_create_key;
 
 /// The budget this host plans models against, the same one the local fit
-/// uses: accelerator memory, plus system RAM only when `gpu.host_ram_offload`
-/// is set, capped by `max_vram_gb`.
+/// uses: accelerator memory capped by `max_vram_gb`, plus system RAM only
+/// when `gpu.host_ram_offload` is set.
 pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) -> u64 {
     super::super::capacity::local_fit_capacity_bytes(
         &crate::system::hardware::survey(),
@@ -13,12 +13,65 @@ pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) 
 }
 
 pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<SecretKey> {
-    if matches!(role, NodeRole::Client) || std::env::var("MESH_LLM_EPHEMERAL_KEY").is_ok() {
+    if uses_ephemeral_key(
+        role,
+        std::env::var_os("MESH_LLM_EPHEMERAL_KEY").is_some(),
+        std::env::var_os("MESH_LLM_NODE_KEY_PATH").as_deref(),
+    ) {
         let key = SecretKey::generate();
         tracing::info!("Using ephemeral key (unique identity)");
         Ok(key)
     } else {
         load_or_create_key().await
+    }
+}
+
+/// Whether this node starts with a throwaway key. `MESH_LLM_EPHEMERAL_KEY`
+/// always wins. A client is ephemeral unless `MESH_LLM_NODE_KEY_PATH` names a
+/// key file: a client that buys inference through a payment plugin needs the
+/// same node id after a restart, since the seller binds each open paid
+/// request to it (#3213).
+fn uses_ephemeral_key(
+    role: &NodeRole,
+    ephemeral_requested: bool,
+    node_key_path: Option<&std::ffi::OsStr>,
+) -> bool {
+    if ephemeral_requested {
+        return true;
+    }
+    matches!(role, NodeRole::Client) && node_key_path.is_none_or(|path| path.is_empty())
+}
+
+#[cfg(test)]
+mod key_choice_tests {
+    use super::*;
+
+    #[test]
+    fn a_client_keeps_an_ephemeral_key_by_default() {
+        assert!(uses_ephemeral_key(&NodeRole::Client, false, None));
+        assert!(uses_ephemeral_key(
+            &NodeRole::Client,
+            false,
+            Some(std::ffi::OsStr::new(""))
+        ));
+    }
+
+    #[test]
+    fn a_client_with_a_node_key_path_keeps_its_identity() {
+        let path = std::ffi::OsStr::new("/var/lib/buyer/node.key");
+        assert!(!uses_ephemeral_key(&NodeRole::Client, false, Some(path)));
+    }
+
+    #[test]
+    fn an_ephemeral_request_wins_over_a_node_key_path() {
+        let path = std::ffi::OsStr::new("/var/lib/buyer/node.key");
+        assert!(uses_ephemeral_key(&NodeRole::Client, true, Some(path)));
+        assert!(uses_ephemeral_key(&NodeRole::Worker, true, None));
+    }
+
+    #[test]
+    fn a_serving_node_loads_its_key() {
+        assert!(!uses_ephemeral_key(&NodeRole::Worker, false, None));
     }
 }
 
@@ -189,6 +242,7 @@ pub(crate) fn hardware_snapshot_for_start(
     } else {
         0
     };
+    let cpu_onnx_capacity_bytes = super::super::capacity::cpu_onnx_capacity_bytes(&hw, max_vram_gb);
     let host_ram_offload_gain_bytes =
         super::super::capacity::host_ram_offload_gain_bytes(&hw, max_vram_gb, host_ram_offload);
     let mut vram_bytes = super::super::capacity::advertised_capacity_bytes(&hw, max_vram_gb);
@@ -230,6 +284,7 @@ pub(crate) fn hardware_snapshot_for_start(
         vram_bytes,
         local_runtime_capacity_bytes,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         host_ram_offload_gain_bytes,
         gpu_name,
         hostname,

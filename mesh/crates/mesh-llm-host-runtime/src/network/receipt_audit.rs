@@ -49,6 +49,7 @@ use tokio::sync::oneshot;
 
 use crate::mesh;
 use chat_request::ChatRequest;
+pub(crate) use outcome_detail::{NoAuditReason, PeerAction};
 
 mod answer_limits;
 mod auditability;
@@ -60,10 +61,15 @@ mod commit_budget;
 pub(crate) use collector::probe::CollectorProbe;
 mod drawn_turn;
 mod enforcement;
+mod evidence_serving;
 mod evidence_store;
+pub(crate) use evidence_serving::serve_receipt_evidence;
 mod http_answer;
 mod intake;
 mod opener;
+#[cfg(test)]
+mod ordinary_node_evidence_tests;
+mod outcome_detail;
 mod peer_text;
 #[cfg(test)]
 mod policy_tests;
@@ -139,6 +145,10 @@ pub(crate) struct ReceiptAuditOutcome {
     pub(crate) receipt_digest: Option<String>,
     pub(crate) receipt_version: Option<u32>,
     pub(crate) receipt_evidence_digest: Option<String>,
+    /// Set on `not_audited` and `unverified` when the audit named a reason.
+    pub(crate) no_audit_reason: Option<NoAuditReason>,
+    /// Set on `failed`.
+    pub(crate) peer_action: Option<PeerAction>,
 }
 
 impl ReceiptAuditOutcome {
@@ -148,6 +158,8 @@ impl ReceiptAuditOutcome {
             receipt_digest: None,
             receipt_version: None,
             receipt_evidence_digest: None,
+            no_audit_reason: None,
+            peer_action: None,
         }
     }
 }
@@ -179,6 +191,8 @@ impl Drop for WatchedTurn {
                 receipt_digest: self.receipt_digest.take(),
                 receipt_version: self.receipt_version,
                 receipt_evidence_digest: None,
+                no_audit_reason: None,
+                peer_action: None,
             });
         }
     }
@@ -192,6 +206,7 @@ impl WatchedTurn {
         runtime: Option<&tokio::runtime::Handle>,
     ) {
         let mut status = verdict.status(self.drawn);
+        let reason = verdict.no_audit_reason();
         if self.verdict.is_some() && self.drawn {
             self.note_drawn(subject, &verdict);
         }
@@ -205,6 +220,8 @@ impl WatchedTurn {
                 receipt_digest: self.receipt_digest.take(),
                 receipt_version: self.receipt_version,
                 receipt_evidence_digest: enforced.evidence_digest,
+                no_audit_reason: reason.filter(|_| status != ReceiptAuditStatus::Failed),
+                peer_action: enforced.peer_action,
             });
         }
     }
@@ -230,7 +247,7 @@ impl WatchedTurn {
         }
         standing.lapsed(&host, &self.asked.model);
         drop(standing);
-        let verdict::Verdict::Unsettled(reason) = verdict else {
+        let verdict::Verdict::Unsettled(_, reason) = verdict else {
             return;
         };
         let now_ms = crate::network::peer_blocks::now_ms();

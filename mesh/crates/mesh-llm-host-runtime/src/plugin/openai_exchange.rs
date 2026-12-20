@@ -187,6 +187,11 @@ pub struct ExchangeOutputDigests {
     /// Digest over the model's `reasoning_content` chunk(s), when the model
     /// emitted any. `None` (honest absence) for a response that carried none.
     pub reasoning: Option<[u8; 32]>,
+    /// The response body carried a top-level non-null `error` member, as an
+    /// OpenAI-style error envelope does. A backend can send one under HTTP 200,
+    /// so the status alone cannot tell the terminal event the exchange failed.
+    /// Never serialized: it only lets the host class the terminal event.
+    pub error_body: bool,
 }
 
 impl ExchangeOutputDigests {
@@ -213,6 +218,17 @@ impl ExchangeOutputDigests {
         Self::from_response_value_with_source(value, None)
     }
 
+    /// Mark the bundle when the body the client actually received (a
+    /// Responses or Anthropic reshape of the served chat completion) is an
+    /// error envelope, while the digests stay those of the served body. The
+    /// host can fail an exchange the backend answered with a plausible 200.
+    #[must_use]
+    pub(crate) fn with_client_visible_error(mut self, client_body: &[u8]) -> Self {
+        self.error_body |= serde_json::from_slice::<serde_json::Value>(client_body)
+            .is_ok_and(|value| value.get("error").is_some_and(|error| !error.is_null()));
+        self
+    }
+
     fn from_response_value_with_source(
         value: &serde_json::Value,
         source_json: Option<&[u8]>,
@@ -221,8 +237,12 @@ impl ExchangeOutputDigests {
         // arrays are extracted from this same body, so a body holding an
         // integer the reference refuses cannot yield a trustworthy digest for
         // any of them.
+        let error_body = value.get("error").is_some_and(|error| !error.is_null());
         let Some(response) = checked_canonical_digest_bytes(value, source_json) else {
-            return Self::default();
+            return Self {
+                error_body,
+                ..Self::default()
+            };
         };
         let tool_calls = collect_response_tool_calls(value);
         let reasoning = collect_response_reasoning(value);
@@ -232,14 +252,19 @@ impl ExchangeOutputDigests {
                 .then(|| canonical_digest_bytes(&serde_json::Value::Array(tool_calls))),
             reasoning: (!reasoning.is_empty())
                 .then(|| canonical_digest_bytes(&serde_json::Value::Array(reasoning))),
+            error_body,
         }
     }
 
-    /// True when the bundle carries at least one real digest — callers only
-    /// attach it to the terminal envelope then, so an all-`None` bundle never
-    /// adds empty fields.
+    /// True when the bundle carries at least one real digest or the
+    /// error-body marker — callers only keep it on the outcome and attach it
+    /// to the terminal envelope then, so an all-`None` bundle never adds empty
+    /// fields.
     pub fn has_any(&self) -> bool {
-        self.response.is_some() || self.tool_calls.is_some() || self.reasoning.is_some()
+        self.response.is_some()
+            || self.tool_calls.is_some()
+            || self.reasoning.is_some()
+            || self.error_body
     }
 }
 
@@ -398,13 +423,22 @@ pub struct OpenAiExchangeEnvelope {
     pub failure_class: Option<ExchangeFailureClass>,
     /// The mesh node that asked, as lowercase hex of its endpoint id (the
     /// encoding `serving_provenance.requested_by_node_id` uses), on a
-    /// raw-proxy terminal for an exchange that did not complete. A host-served
-    /// 2xx exchange states it inside `serving_provenance`; a failed one carries no
-    /// provenance, so this is how a plugin learns who was refused or failed.
-    /// Absent for a request that did not come over the mesh and on every
-    /// other envelope.
+    /// raw-proxy terminal for an exchange that did not complete or that a
+    /// plugin endpoint served. A host-served 2xx exchange states it inside
+    /// `serving_provenance`; a failed or plugin-served one carries no
+    /// provenance, so this is how a plugin learns who asked. Absent for a
+    /// request that did not come over the mesh and on every other envelope.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requested_by_node_id: Option<String>,
+    /// The id of the plugin whose inference endpoint served this exchange, on a
+    /// raw-proxy terminal for an exchange a plugin endpoint (an openai-endpoint
+    /// backend or any other plugin-served model) served with a 2xx; a
+    /// failed exchange never carries it. The model is
+    /// the provider's statement, not checked by the host. Absent on every
+    /// other envelope, so a plugin can tell a plugin-served exchange from one
+    /// the host served itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub served_by_plugin: Option<String>,
 }
 
 impl OpenAiExchangeEnvelope {
@@ -427,6 +461,7 @@ impl OpenAiExchangeEnvelope {
             reasoning_digest: None,
             failure_class: None,
             requested_by_node_id: None,
+            served_by_plugin: None,
         }
     }
 
@@ -450,6 +485,7 @@ impl OpenAiExchangeEnvelope {
             reasoning_digest: None,
             failure_class: None,
             requested_by_node_id: None,
+            served_by_plugin: None,
         }
     }
 
@@ -503,6 +539,14 @@ impl OpenAiExchangeEnvelope {
     #[must_use]
     pub fn with_requested_by_node_id(mut self, requested_by_node_id: Option<&str>) -> Self {
         self.requested_by_node_id = requested_by_node_id.map(str::to_string);
+        self
+    }
+
+    /// Attach the serving plugin's id (see
+    /// [`served_by_plugin`](Self::served_by_plugin)); `None` leaves it absent.
+    #[must_use]
+    pub fn with_served_by_plugin(mut self, served_by_plugin: Option<&str>) -> Self {
+        self.served_by_plugin = served_by_plugin.map(str::to_string);
         self
     }
 
@@ -1211,6 +1255,33 @@ mod tests {
         );
         assert!(digests.tool_calls.is_none());
         assert!(digests.reasoning.is_none());
+    }
+
+    /// A top-level non-null `error` member marks the body as an error envelope
+    /// whatever the HTTP status; a null `error` (the Responses API's completed
+    /// shape) and a body without one do not. The marker alone keeps the bundle
+    /// "present" so the outcome carries it.
+    #[test]
+    fn output_digests_mark_a_top_level_error_body() {
+        let error = ExchangeOutputDigests::from_response_body(
+            br#"{"error":{"message":"boom","type":"server_error"}}"#,
+        );
+        assert!(error.error_body);
+        assert!(error.has_any());
+        let null_error = ExchangeOutputDigests::from_response_body(
+            br#"{"id":"r","status":"completed","error":null}"#,
+        );
+        assert!(!null_error.error_body);
+        let plain = ExchangeOutputDigests::from_response_body(br#"{"id":"c","choices":[]}"#);
+        assert!(!plain.error_body);
+        assert!(!ExchangeOutputDigests::default().has_any());
+        // An integer the reference refuses to digest leaves no digest at all,
+        // yet the error marker must survive on its own.
+        let undigestable =
+            ExchangeOutputDigests::from_response_body(br#"{"error":{"code":9007199254740993}}"#);
+        assert!(undigestable.response.is_none());
+        assert!(undigestable.error_body);
+        assert!(undigestable.has_any());
     }
 
     /// When the model emits a tool call, `tool_calls` is present and equals the

@@ -1135,6 +1135,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
         behavior: WiringBehavior::None,
     },
     WiringEntry {
+        path: "skippy.generation_admission_timeout_secs",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "skippy.prefill_chunking",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -1780,6 +1787,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     },
     WiringEntry {
         path: "plugin.<name>.allow_inference_observation",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "plugin.<name>.allow_receipt_evidence",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",

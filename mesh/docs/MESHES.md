@@ -56,8 +56,9 @@ mesh-llm serve --auto
 
 `--auto` discovers published meshes, chooses the best candidate, joins it, and
 starts serving if this machine has usable hardware. With no configured model, a
-node with 1–8 GB of local model-fit capacity offers the small-node default,
-including when it joins an existing mesh. The current default is the CPU-default
+node with 1 GB to 8 GiB of local model-fit capacity (an 8 GB card counts,
+unless `gpu.host_ram_offload` raises its fit budget past that) offers the
+small-node default, including when it joins an existing mesh. The current default is the CPU-default
 `meshllm/laya-multilingual-F16-GGUF`, which serves typed `/systemone` decisions
 rather than chat completions. Larger nodes starting a new mesh keep the
 chat-model tiers; an explicit `--model` or configured model takes precedence.
@@ -235,9 +236,19 @@ that file exists — an operator who created it gets a startup error if it is
 empty or unreadable, rather than a node that quietly serves standalone.
 
 `mesh-llm setup --service` installs a unit that runs a bare `serve` and loads
-`~/.config/mesh-llm/service.env`, so writing the token to
+`~/.config/mesh-llm/service.env` (`%APPDATA%\mesh-llm\service.env` on Windows,
+read by the service host when the task starts, where
+`MESH_LLM_SERVE_ARGS=--auto --model "C:\path with spaces\model.gguf"` adds
+flags to `serve`, quotes keeping a path with spaces whole), so writing the token to
 `~/.mesh-llm/invite.token` is enough to run a node joining that mesh as a service
-with no unit edits and no env line at all;
+with no unit edits and no env line at all, as long as the service started after
+the token was written: a node that starts before `invite.token` exists runs
+standalone and never looks for one later, so the first token needs a restart —
+`schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm` on Windows,
+`systemctl --user restart mesh-llm.service` on Linux, or
+`launchctl kickstart -k gui/$(id -u)/com.mesh-llm.mesh-llm` on macOS. Once the
+node has a token, the file is re-read on every rejoin, and a rotation is just
+replacing its contents.
 `MESH_LLM_JOIN_FILE=/path/to/invite.token` remains available when the token
 lives somewhere else. `MESH_LLM_JOIN` that is set but blank is an error, not a
 silent skip. Keeping the token out of argv and out of the unit file also keeps

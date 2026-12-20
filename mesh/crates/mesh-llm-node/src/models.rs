@@ -63,6 +63,7 @@ pub enum ModelSource {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ModelKind {
     Gguf,
+    Onnx,
     Safetensors,
     LayerPackage,
     Unknown,
@@ -585,6 +586,8 @@ fn kind_for_path(path: &Path) -> ModelKind {
 fn kind_for_file(file: &str) -> ModelKind {
     if file.ends_with(".gguf") {
         ModelKind::Gguf
+    } else if file.ends_with(".onnx") {
+        ModelKind::Onnx
     } else if file.ends_with(".safetensors") || file == "model.safetensors.index.json" {
         ModelKind::Safetensors
     } else {
@@ -595,6 +598,11 @@ fn kind_for_file(file: &str) -> ModelKind {
 fn kind_for_artifact_format(format: ModelFormat) -> ModelKind {
     match format {
         ModelFormat::Gguf => ModelKind::Gguf,
+        ModelFormat::Onnx => ModelKind::Onnx,
+        // A whisper.cpp `ggml-*.bin` weight file is a speech model, not GGUF:
+        // Mesh has no speech-GGML serving lane, and `kind_for_file` reports the
+        // same files as unknown, so the artifact descriptor stays honest.
+        ModelFormat::SpeechGgml => ModelKind::Unknown,
     }
 }
 
@@ -833,6 +841,16 @@ mod tests {
         }));
 
         let _ = std::fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn artifact_format_maps_to_the_model_kind_mesh_reports() {
+        assert_eq!(kind_for_artifact_format(ModelFormat::Gguf), ModelKind::Gguf);
+        assert_eq!(kind_for_artifact_format(ModelFormat::Onnx), ModelKind::Onnx);
+        assert_eq!(
+            kind_for_artifact_format(ModelFormat::SpeechGgml),
+            ModelKind::Unknown
+        );
     }
 
     #[tokio::test]

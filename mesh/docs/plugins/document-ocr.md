@@ -19,11 +19,13 @@ Four task slots share a protocol label, a literal path, and multipart `file` plu
 | Task | Protocol | Path | Workload class |
 |---|---|---|---|
 | Document OCR | `document_ocr_v1` | `POST /mesh/v1/documents/ocr` | `DocumentOcr` |
-| Transcription | `transcription_v1` | `POST /v1/audio/transcriptions` | `SpeechRecognition` |
+| Transcription | `transcription_v1` | `POST /v1/audio/transcriptions` and `POST /v1/audio/translations` | `SpeechRecognition` |
 | Image/text similarity | `image_text_similarity_v1` | `POST /mesh/v1/images/similarity` | `ImageTextSimilarity` |
 | Relative depth | `depth_estimation_v1` | `POST /mesh/v1/images/depth` | `DepthEstimation` |
 
 Transcription keeps the OpenAI path because that endpoint already exists and an OpenAI client should find it; the other three have no OpenAI equivalent and sit under `/mesh/v1/`. These are Mesh task contracts, not a list of tasks implemented by the ONNX OCR provider. Check each provider's documented protocols before configuring it.
+
+`/v1/audio/transcriptions` and `/v1/audio/translations` share one request shape and one advertised workload, so a `transcription_v1` provider is dispatched both. Its endpoint advertises `SpeechRecognition` with verified audio input, and an ingress node admits either path only against that advertisement — a provider that cannot translate reports the error on the request rather than being hidden from routing.
 
 Mesh-specific tasks negotiate representations with `Accept`. Transcription also supports OpenAI's multipart `response_format` field, which takes precedence over `Accept`. A transcription provider must document its supported formats and reject formats it cannot produce; OCR support alone does not imply transcription support.
 

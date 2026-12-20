@@ -60,5 +60,4 @@ using the single advertised figure.
 | `mesh/crates/mesh-llm-ui/src/features/configuration/components/VRAMBar.tsx` | config math props | user-facing and internal UI | Displays total/reserved/free lanes; sizing is driven by system capacity. |
 | `mesh/crates/mesh-llm-ui/src/features/dashboard/components/details/NodeSidebar.tsx` | node GPU inventory | user-facing console | Displays per-GPU rated capacity. |
 | `mesh/crates/mesh-llm-ui/src/features/drawers/components/NodeDrawer.tsx` | adapted node breakdown (`Peer.memory`) | user-facing console | Itemizes the advertised memory (total, usable, driver reserve, platform reserve, configured reserve, system RAM, RAM-backed local budget). |
-| `mesh/crates/mesh-llm-ui/src/features/dashboard/components/topology/**` | adapted node VRAM | user-facing visual weighting | Uses adapted display VRAM for labels and node sizing. |
 | `mesh/crates/mesh-llm-ui/src/features/reserves/**` | wakeable node/status VRAM fields | user-facing reserve planning | Live mesh comparisons use GPU rated capacity when status inventory is available; reserve-provider VRAM still depends on wakeable upstream inventory. |

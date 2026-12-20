@@ -44,12 +44,49 @@ pub(super) fn scan_layer_package_metadata(
     None
 }
 
+pub(super) async fn local_gguf_metadata(
+    path: &Path,
+    package: Option<&skippy::SkippyPackageIdentity>,
+) -> Option<models::gguf::GgufCompactMeta> {
+    let path = path.to_path_buf();
+    let package = package.cloned();
+    tokio::task::spawn_blocking(move || match package.as_ref() {
+        Some(package) => scan_layer_package_metadata(package),
+        None => models::gguf::scan_gguf_compact_meta(&path),
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 pub(super) struct RuntimeModelSizing {
     pub(super) model_bytes: u64,
     pub(super) compact_meta: Option<models::gguf::GgufCompactMeta>,
+    pub(super) is_onnx: bool,
+}
+
+impl RuntimeModelSizing {
+    pub(super) fn with_clef_context(mut self, context: Option<u32>) -> Result<Self> {
+        if let Some(meta) = self
+            .compact_meta
+            .as_ref()
+            .filter(|meta| super::local_clef::is_clef(Some(meta)))
+        {
+            self.model_bytes =
+                super::local_clef::clef_resident_bytes(self.model_bytes, meta, context)?;
+        }
+        Ok(self)
+    }
 }
 
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
+    if let Some(model_bytes) = super::local_onnx::bundle_bytes(model_path)? {
+        return Ok(RuntimeModelSizing {
+            model_bytes,
+            compact_meta: None,
+            is_onnx: true,
+        });
+    }
     if model_path.join("model-package.json").is_file() {
         let package = skippy::identity_from_package_v2(model_path)?;
         let compact_meta = scan_layer_package_metadata(&package);
@@ -90,6 +127,7 @@ fn runtime_model_sizing_from_metadata(
     RuntimeModelSizing {
         model_bytes,
         compact_meta,
+        is_onnx: false,
     }
 }
 
@@ -97,11 +135,16 @@ pub(super) async fn split_runtime_compact_meta(
     package: &skippy::SkippyPackageIdentity,
 ) -> Result<models::gguf::GgufCompactMeta> {
     let package = package.clone();
-    tokio::task::spawn_blocking(move || scan_layer_package_metadata(&package))
+    let meta = tokio::task::spawn_blocking(move || scan_layer_package_metadata(&package))
         .await
         .ok()
         .flatten()
-        .context("split topology planning requires GGUF metadata")
+        .context("split topology planning requires GGUF metadata")?;
+    anyhow::ensure!(
+        !super::local_clef::is_clef(Some(&meta)),
+        "Clef requires a complete local GGUF file"
+    );
+    Ok(meta)
 }
 
 pub(super) fn split_runtime_kv_bytes_per_token(
