@@ -222,6 +222,13 @@ normal warnings in every mode.
 | `model_fit.prefix_cache.min_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_stride_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_record_limit` | integer | runtime default | both | model reload | wired | none |
+| `model_fit.prefix_cache.turn_persistence` | enum | `idle-only` (the default), `turn-end`, `off`. `turn-end` also writes a finished turn's prefix at once | both | model reload | wired | none |
+| `model_fit.prefix_cache.record_format` | enum | `append-only-delta` (the default), `full-snapshot`. A model whose durable tier stores whole state writes whole records either way | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush` | boolean | off; `true` writes the prefixes still in memory to the disk tier when the model stops | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_budget_bytes` | integer | `1073741824` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_timeout_ms` | integer | `5000` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_budget_bytes` | integer | unset leaves the model uncapped by the node-wide disk budget alone | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_low_water_percent` | integer | `75`; requires `model_disk_budget_bytes` | both | model reload | wired | none |
 | `model_fit.keep_tokens` | integer | unset | both | model reload | unwired | none |
 | `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired | none |
 | `model_fit.swa_full` | boolean | unset | both | model reload | wired | none |

@@ -102,7 +102,7 @@ pub(super) async fn send_chat_sse(
 /// Text and tool calls can coexist in a single assistant message, every tool
 /// call carries its stream position, and the terminal chunk preserves both
 /// the backend finish reason and usage accounting.
-fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
+pub(super) fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
     let message = response
         .pointer("/choices/0/message")
         .cloned()
@@ -163,20 +163,24 @@ fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
     vec![first, terminal]
 }
 
+/// Returns the events it wrote. They can differ from `response`: the turn
+/// rejects an answer the request did not allow and fails the stream instead.
 pub(super) async fn send_responses_sse(
     mut stream: ClientStream,
     response: &serde_json::Value,
     extra_headers: &[(&str, String)],
     continuation: Option<ProgressContinuation>,
     turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
-) -> std::io::Result<()> {
+) -> std::io::Result<Vec<Value>> {
     if continuation.is_none() {
         write_sse_headers(&mut stream, extra_headers).await?;
     }
-    for event in responses_stream_events(response, continuation, turn) {
-        write_named_sse_event(&mut stream, &event).await?;
+    let events = responses_stream_events(response, continuation, turn);
+    for event in &events {
+        write_named_sse_event(&mut stream, event).await?;
     }
-    finish_sse(&mut stream).await
+    finish_sse(&mut stream).await?;
+    Ok(events)
 }
 
 /// Serve an Anthropic Messages stream from a buffered chat-shaped body.

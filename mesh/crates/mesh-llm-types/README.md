@@ -18,5 +18,5 @@ process orchestration out of this crate. Those belong in the future protocol,
 control-plane, routing, and host-runtime crates.
 
 Model capability types and inference are owned by
-[`skippy-model-artifact`](../../../skippy/crates/skippy-model-artifact/README.md)
+[`skippy-model-artifact`](https://github.com/Mesh-LLM/skippy/blob/main/crates/skippy-model-artifact/README.md)
 and exposed through the existing `models::capabilities` path for compatibility.
