@@ -589,6 +589,12 @@ mod tests {
         println!("input idle: {:?}", imp::input_idle());
         println!("foreground: {:?}", imp::foreground_state());
         println!("busy GPU engines: {busy:?}");
+        let parents = imp::process_parents().expect("snapshot the processes");
+        println!(
+            "processes: {}, own tree: {:?}",
+            parents.len(),
+            process_tree(std::process::id(), &parents)
+        );
         let mut detector = WindowsHostActivityDetector::default();
         println!("detector: {:?}", detector.sample());
     }
