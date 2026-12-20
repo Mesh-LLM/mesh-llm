@@ -108,23 +108,13 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     }
     {
         for endpoint in endpoints {
-            let class = if endpoint.protocol.as_deref() == Some("document_ocr_v1") {
-                ModelWorkloadClass::DocumentOcr
-            } else {
-                ModelWorkloadClass::CausalGeneration
-            };
             for name in endpoint.models {
-                let descriptor = ServedModelDescriptor {
-                    identity: mesh::ServedModelIdentity {
-                        model_name: name.clone(),
-                        ..Default::default()
-                    },
-                    metadata: Some(mesh::ServedModelMetadata {
-                        workload_class: Some(class),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                };
+                // The descriptor gossip and routing use, so the catalog can't
+                // describe an endpoint's models differently.
+                let descriptor = crate::plugin::inference_routing::plugin_inference_descriptor(
+                    &name,
+                    endpoint.protocol.as_deref(),
+                );
                 insert_observations(
                     catalog,
                     &name,
