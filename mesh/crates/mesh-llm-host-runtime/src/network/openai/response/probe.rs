@@ -537,13 +537,6 @@ fn parse_first_byte_timeout(
     }
 }
 
-/// Whether a response head is an interim 1xx that the probe consumes before
-/// the final head. `101 Switching Protocols` is excluded: it hands the
-/// connection to another protocol, so no final HTTP head follows it.
-fn is_skippable_informational(status_code: u16) -> bool {
-    (100..200).contains(&status_code) && status_code != 101
-}
-
 /// Reads and parses an HTTP response under one overall deadline.
 ///
 /// The same `timeout` bounds the first byte and all continuation reads, so a
@@ -558,26 +551,6 @@ pub(in crate::network::openai::response) async fn probe_http_response_with_timeo
     let mut buffered = Vec::with_capacity(8192);
     let parsed = loop {
         if let Some(parsed) = try_parse_response_headers(&buffered)? {
-            if is_skippable_informational(parsed.status_code) {
-                // A 1xx head (103 Early Hints) precedes the real response. It
-                // carries no body, so drop it and parse the final head under
-                // the same deadline; the recorded status, failure class and
-                // relayed head are the final response's.
-                buffered.drain(..parsed.header_end);
-                // A reader that always has another 1xx head ready would
-                // outlive the deadline: a zero-length timeout still polls the
-                // read first, so the deadline is checked here.
-                if started.elapsed() >= timeout {
-                    return Err(anyhow::Error::new(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        format!(
-                            "upstream sent no final response within {:.3}s",
-                            timeout.as_secs_f64()
-                        ),
-                    )));
-                }
-                continue;
-            }
             break parsed;
         }
         let first_read = buffered.is_empty();
@@ -850,124 +823,6 @@ mod tests {
 
         assert!(is_timeout_error(&error), "unexpected error: {error:#}");
         assert!(error.to_string().contains("continuation read timeout"));
-    }
-
-    #[tokio::test]
-    async fn probe_consumes_early_hints_and_reports_the_final_status() {
-        let (mut writer, mut reader) = tokio::io::duplex(4096);
-        writer
-            .write_all(
-                b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\n\
-                  HTTP/1.1 500 Internal Server Error\r\nContent-Length: 2\r\n\r\n{}",
-            )
-            .await
-            .unwrap();
-
-        let probe = probe_http_response_with_timeout(&mut reader, Duration::from_secs(1))
-            .await
-            .unwrap();
-
-        assert_eq!(probe.status_code, 500);
-        assert!(probe.buffered.starts_with(b"HTTP/1.1 500"));
-        assert_eq!(&probe.buffered[probe.header_end..], b"{}");
-    }
-
-    #[tokio::test]
-    async fn probe_consumes_early_hints_split_across_reads_before_a_200() {
-        let (mut writer, mut reader) = tokio::io::duplex(4096);
-        let writer_task = tokio::spawn(async move {
-            writer
-                .write_all(b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n")
-                .await
-                .unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-            writer
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
-                .await
-                .unwrap();
-        });
-
-        let probe = probe_http_response_with_timeout(&mut reader, Duration::from_secs(1))
-            .await
-            .unwrap();
-        writer_task.await.unwrap();
-
-        assert_eq!(probe.status_code, 200);
-    }
-
-    #[tokio::test]
-    async fn probe_times_out_when_only_an_informational_head_arrives() {
-        let (mut writer, mut reader) = tokio::io::duplex(4096);
-        writer
-            .write_all(b"HTTP/1.1 103 Early Hints\r\n\r\n")
-            .await
-            .unwrap();
-
-        let result = tokio::time::timeout(
-            Duration::from_secs(1),
-            probe_http_response_with_timeout(&mut reader, Duration::from_millis(20)),
-        )
-        .await
-        .expect("a lone 1xx head must honor the probe deadline");
-
-        assert!(result.is_err(), "no final head was ever sent");
-    }
-
-    /// A reader that always has another informational head ready, and gives
-    /// up with a non-timeout error after a wall-clock cutoff so a regression
-    /// fails the test instead of hanging it (an always-ready read never yields
-    /// to an outer `tokio::time::timeout`).
-    struct EndlessEarlyHints {
-        started: Instant,
-    }
-
-    impl AsyncRead for EndlessEarlyHints {
-        fn poll_read(
-            self: std::pin::Pin<&mut Self>,
-            _cx: &mut std::task::Context<'_>,
-            buf: &mut tokio::io::ReadBuf<'_>,
-        ) -> std::task::Poll<std::io::Result<()>> {
-            if self.started.elapsed() > Duration::from_secs(2) {
-                return std::task::Poll::Ready(Err(std::io::Error::other(
-                    "test cutoff: probe ignored its deadline",
-                )));
-            }
-            buf.put_slice(b"HTTP/1.1 103 Early Hints\r\nLink: </a>; rel=preload\r\n\r\n");
-            std::task::Poll::Ready(Ok(()))
-        }
-    }
-
-    #[tokio::test]
-    async fn probe_enforces_its_deadline_against_endless_informational_heads() {
-        let mut reader = EndlessEarlyHints {
-            started: Instant::now(),
-        };
-        let result = tokio::time::timeout(
-            Duration::from_secs(5),
-            probe_http_response_with_timeout(&mut reader, Duration::from_millis(50)),
-        )
-        .await
-        .expect("an endless 1xx stream must hit the probe deadline");
-
-        let Err(error) = result else {
-            panic!("no final head was ever sent");
-        };
-        assert!(is_timeout_error(&error), "unexpected error: {error:#}");
-    }
-
-    #[tokio::test]
-    async fn probe_does_not_skip_switching_protocols() {
-        let (mut writer, mut reader) = tokio::io::duplex(4096);
-        writer
-            .write_all(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
-            .await
-            .unwrap();
-
-        let probe = probe_http_response_with_timeout(&mut reader, Duration::from_secs(1))
-            .await
-            .unwrap();
-
-        assert_eq!(probe.status_code, 101);
     }
 
     #[tokio::test]
