@@ -24,6 +24,7 @@ import type {
   RuntimeConfigSchemaReference
 } from './config-adapter-types'
 import { combineSettingsHarnessData } from './config-adapter-schema-values'
+import { serializeDefaultSettingValue } from './config-adapter-setting-value'
 import { rendererIdForEntry } from './config-adapter-schema-placement'
 import { configSectionForPath, lastPathSegment } from './config-adapter-paths'
 
@@ -393,6 +394,21 @@ function hasCategoryPresentation(entry: RuntimeConfigSchemaEntry) {
   )
 }
 
+// Show the declared default as the unset value. With no declared default, or one the control cannot show,
+// keep the generic placeholder value.
+function withDeclaredDefault(
+  setting: ConfigurationDefaultsSetting,
+  entry: RuntimeConfigSchemaEntry
+): ConfigurationDefaultsSetting {
+  if (entry.default === undefined) return setting
+  const value = serializeDefaultSettingValue(setting, entry.default)
+  if (value === undefined) return setting
+  if (setting.control.kind === 'choice' && !setting.control.options.some((option) => option.value === value)) {
+    return setting
+  }
+  return { ...setting, declaredDefault: value, control: { ...setting.control, value } }
+}
+
 function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): ConfigurationDefaultsSetting {
   const { entry, context, categoryId, controlState } = input
   const key = controlNameForPath(entry.canonical_path)
@@ -400,7 +416,7 @@ function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): Configurati
   const category = categoryFromEntry(entry, context)
   const resolvedCategoryId = categoryId ?? category.id
 
-  return {
+  const setting: ConfigurationDefaultsSetting = {
     id: settingIdFromPath(entry.canonical_path),
     categoryId: resolvedCategoryId,
     canonicalPath: entry.canonical_path,
@@ -437,6 +453,7 @@ function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): Configurati
     validationConstraints: entry.constraints,
     categoryOrder: category.order ?? DEFAULT_CATEGORY_ORDER
   }
+  return withDeclaredDefault(setting, entry)
 }
 
 export function createConfigurationDefaultsFromSchema(
@@ -717,20 +734,52 @@ export function createConfigurationIntegrationsFromSchema(
     }
   }
 
+  const declaredCategories = pluginDeclaredCategories(customSettings, pluginNames)
+  categories.push(...declaredCategories.values())
+
   for (const entry of customSettings) {
     const pluginName = pluginNameFromSchemaEntry(entry) ?? 'plugin'
+    const declaredCategory = declaredCategories.get(pluginDeclaredCategoryId(entry, pluginName) ?? '')
     const setting = schemaSettingFromEntry({
       entry,
       context: 'integrations',
-      categoryId: `plugin:${pluginName}`,
+      categoryId: declaredCategory?.id ?? `plugin:${pluginName}`,
       controlState: controlStateForPath(controlState, entry.canonical_path)
     })
     settings.push({
       ...setting,
+      keepsStoredValue: true,
       tomlSection: `plugin.${pluginName}.settings`,
       tomlKey: pluginSettingKeyFromPath(entry.canonical_path, pluginName)
     })
   }
 
-  return { categories, settings: sortSettings(settings), preview: [] }
+  return { categories: sortCategories(categories), settings: sortSettings(settings), preview: [] }
+}
+
+function pluginDeclaredCategoryId(entry: RuntimeConfigSchemaEntry, pluginName: string) {
+  const key = entry.presentation?.category_id ?? entry.presentation?.category_label
+  return key ? `plugin:${pluginName}:${key}` : undefined
+}
+
+// Plugin settings that declare a category_label get their own heading, placed right after the plugin's section.
+function pluginDeclaredCategories(entries: readonly RuntimeConfigSchemaEntry[], pluginNames: readonly string[]) {
+  const categories = new Map<string, ConfigurationDefaultsCategory>()
+  for (const entry of entries) {
+    const label = entry.presentation?.category_label
+    const pluginName = pluginNameFromSchemaEntry(entry) ?? 'plugin'
+    const id = pluginDeclaredCategoryId(entry, pluginName)
+    if (!label || !id || categories.has(id)) continue
+    const rank = Math.min(Math.max(entry.presentation?.category_order ?? 998, 0), 998)
+    const summary = entry.presentation?.category_summary ?? `${pluginName} plugin settings`
+    categories.set(id, {
+      id,
+      label: `${titleCaseIdentifier(pluginName)} · ${label}`,
+      summary,
+      help: summary,
+      tomlSection: `plugin.${pluginName}.settings`,
+      order: Math.max(pluginNames.indexOf(pluginName), 0) + (rank + 1) / 1000
+    })
+  }
+  return categories
 }

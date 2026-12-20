@@ -1703,14 +1703,9 @@ async fn route_self_targeted_model_attempts_a_registered_plugin_instead_of_faili
     let affinity = affinity::AffinityRouter::new();
     let model = "acme/plugin-model:Q4_K_M";
 
-    // Bind then immediately drop the listener: the port is real but nothing
-    // answers, so a dial there deterministically refuses instead of racing a
-    // live server this test doesn't need.
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let refusing_addr = reserved.local_addr().expect("addr");
-    drop(reserved);
+    // Nothing listens on port 1, so a dial there is refused; a port freed after
+    // binding could be taken by another socket first.
+    let refusing_addr = "127.0.0.1:1";
 
     let plugin_manager = empty_test_plugin_manager();
     plugin_manager
@@ -2648,11 +2643,8 @@ async fn local_plugin_serves_a_shared_model_name_no_mesh_candidate_admits() {
         mesh::ModelWorkloadClass::Embedding,
     )])
     .await;
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
@@ -2916,11 +2908,8 @@ async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
     )];
     node.insert_test_peer(peer).await;
 
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
@@ -3005,11 +2994,8 @@ async fn excluded_peer_does_not_suppress_the_local_plugin() {
     let excluded_hex = hex::encode(peer.id.as_bytes());
     node.insert_test_peer(peer).await;
 
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
