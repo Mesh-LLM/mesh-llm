@@ -3,7 +3,8 @@
 //!
 //! Three signals make the host `Active`:
 //! - another program keeping the GPU busy (the `GPU Engine` performance
-//!   counters Task Manager reads), the node's own process left out;
+//!   counters Task Manager reads), the node's own process and everything it
+//!   started (a plugin's inference engine, for one) left out;
 //! - keyboard or mouse input since the previous sample (`GetLastInputInfo`);
 //! - a full-screen app in the foreground (`SHQueryUserNotificationState`:
 //!   exclusive Direct3D, a borderless full-screen window, or presentation
@@ -14,6 +15,7 @@
 //! there only the GPU signal can answer; otherwise the detector reports
 //! `Unknown` rather than a permanent `Idle`.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use super::{HostActivity, HostActivityDetector, PriorityController, PriorityFailure};
@@ -79,17 +81,28 @@ impl WindowsHostActivityDetector {
         let Some(query) = self.gpu.as_mut() else {
             return false;
         };
-        match query.engine_utilisation() {
-            Some(samples) => other_process_uses_gpu(
-                std::process::id(),
-                samples
-                    .iter()
-                    .map(|(name, percent)| (name.as_str(), *percent)),
-            ),
-            None => {
-                self.gpu = None;
-                false
+        let Some(samples) = query.engine_utilisation() else {
+            self.gpu = None;
+            return false;
+        };
+        let own_pid = std::process::id();
+        let busy = busy_gpu_pids(
+            own_pid,
+            samples
+                .iter()
+                .map(|(name, percent)| (name.as_str(), *percent)),
+        );
+        if busy.is_empty() {
+            return false;
+        }
+        // Only now walk the process list: a busy engine may belong to a
+        // process the node started, which is the node's own work.
+        match imp::process_parents() {
+            Some(parents) => {
+                let own = process_tree(own_pid, &parents);
+                busy.iter().any(|pid| !own.contains(pid))
             }
+            None => true,
         }
     }
 }
@@ -104,22 +117,42 @@ fn parse_gpu_engine_instance(name: &str) -> Option<(u32, &str)> {
     Some((pid.parse().ok()?, engine))
 }
 
-/// Whether a process other than `own_pid` holds a busy engine at or above the
+/// Processes other than `own_pid` holding a busy engine at or above the
 /// threshold. Engines are not summed: the busiest one decides, as Task Manager
 /// shows it.
-fn other_process_uses_gpu<'a>(
-    own_pid: u32,
-    samples: impl IntoIterator<Item = (&'a str, f64)>,
-) -> bool {
-    samples.into_iter().any(|(instance, percent)| {
-        parse_gpu_engine_instance(instance).is_some_and(|(pid, engine)| {
-            pid != own_pid
+fn busy_gpu_pids<'a>(own_pid: u32, samples: impl IntoIterator<Item = (&'a str, f64)>) -> Vec<u32> {
+    let mut pids: Vec<u32> = samples
+        .into_iter()
+        .filter_map(|(instance, percent)| {
+            let (pid, engine) = parse_gpu_engine_instance(instance)?;
+            (pid != own_pid
                 && percent >= OTHER_GPU_BUSY_PERCENT
                 && BUSY_ENGINE_PREFIXES
                     .iter()
-                    .any(|prefix| engine.starts_with(prefix))
+                    .any(|prefix| engine.starts_with(prefix)))
+            .then_some(pid)
         })
-    })
+        .collect();
+    pids.sort_unstable();
+    pids.dedup();
+    pids
+}
+
+/// `root` and every process descended from it, from `(pid, parent pid)`
+/// pairs. Each pid is walked once, so a reused id cannot loop. A process
+/// whose parent exited and whose id was then reused could be taken for a
+/// descendant; that only keeps the node at its priority a little longer.
+fn process_tree(root: u32, parents: &[(u32, u32)]) -> HashSet<u32> {
+    let mut tree = HashSet::from([root]);
+    let mut frontier = vec![root];
+    while let Some(parent) = frontier.pop() {
+        for &(pid, parent_pid) in parents {
+            if parent_pid == parent && tree.insert(pid) {
+                frontier.push(pid);
+            }
+        }
+    }
+    tree
 }
 
 /// How far back input still counts as "since the previous sample".
@@ -194,7 +227,14 @@ fn reduced_class(current: u32) -> u32 {
 }
 
 mod imp {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::time::Duration;
+
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
 
     use windows_sys::Win32::System::Performance::{
         PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER,
@@ -370,6 +410,30 @@ mod imp {
         (class != 0).then_some(class)
     }
 
+    /// Every process as `(pid, parent pid)`, from a ToolHelp snapshot.
+    pub(super) fn process_parents() -> Option<Vec<(u32, u32)>> {
+        // SAFETY: a process snapshot takes values only; the invalid return is checked.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snapshot == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        // SAFETY: `snapshot` is a fresh handle owned from here on.
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot as RawHandle) };
+        let mut entry = PROCESSENTRY32W {
+            dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).ok()?,
+            ..Default::default()
+        };
+        let mut parents = Vec::new();
+        // SAFETY: `entry.dwSize` is set and the entry outlives each call.
+        let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
+        while found != 0 {
+            parents.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            // SAFETY: as above.
+            found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
+        }
+        Some(parents)
+    }
+
     pub(super) fn set_priority_class(class: u32) -> Result<(), ()> {
         // SAFETY: the pseudo handle of the current process is always valid.
         if unsafe { SetPriorityClass(GetCurrentProcess(), class) } != 0 {
@@ -480,19 +544,31 @@ mod tests {
         let desktop = "pid_300_luid_0x0_0x1_phys_0_eng_0_engtype_3D";
         let video = "pid_400_luid_0x0_0x1_phys_0_eng_4_engtype_VideoDecode";
         // The node's own inference never pauses the node.
-        assert!(!other_process_uses_gpu(100, [(node, 95.0), (desktop, 1.5)]));
+        assert!(busy_gpu_pids(100, [(node, 95.0), (desktop, 1.5)]).is_empty());
         // A game measured at 42-70 %.
-        assert!(other_process_uses_gpu(100, [(node, 95.0), (game, 42.0)]));
+        assert_eq!(busy_gpu_pids(100, [(node, 95.0), (game, 42.0)]), [200]);
         // Video playback runs on its own engine.
-        assert!(!other_process_uses_gpu(100, [(video, 60.0)]));
-        assert!(other_process_uses_gpu(
-            100,
-            [(game, OTHER_GPU_BUSY_PERCENT)]
-        ));
-        assert!(!other_process_uses_gpu(
-            100,
-            [(game, OTHER_GPU_BUSY_PERCENT - 0.1)]
-        ));
+        assert!(busy_gpu_pids(100, [(video, 60.0)]).is_empty());
+        assert_eq!(busy_gpu_pids(100, [(game, OTHER_GPU_BUSY_PERCENT)]), [200]);
+        assert!(busy_gpu_pids(100, [(game, OTHER_GPU_BUSY_PERCENT - 0.1)]).is_empty());
+        // Two engines of one process name it once.
+        let game_compute = "pid_200_luid_0x0_0x1_phys_0_eng_2_engtype_Compute";
+        assert_eq!(
+            busy_gpu_pids(100, [(game, 50.0), (game_compute, 50.0)]),
+            [200]
+        );
+    }
+
+    #[test]
+    fn processes_the_node_started_are_its_own() {
+        // 100 is the node; 110 a plugin it started; 120 an engine the plugin
+        // started; 200 a game started by the shell (4); 300 a stranger.
+        let parents = [(4, 0), (100, 4), (110, 100), (120, 110), (200, 4), (300, 1)];
+        let own = process_tree(100, &parents);
+        assert_eq!(own, HashSet::from([100, 110, 120]));
+        // A reused id that points back into the tree does not loop.
+        let looped = [(100, 120), (110, 100), (120, 110)];
+        assert_eq!(process_tree(100, &looped), HashSet::from([100, 110, 120]));
     }
 
     /// Reads the real signals once; run by hand with `--ignored --nocapture`
