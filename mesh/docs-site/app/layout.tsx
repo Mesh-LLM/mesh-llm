@@ -77,7 +77,9 @@ export default async function RootLayout({
 
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
-      <Head />
+      <Head>
+        <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml" />
+      </Head>
       <body>
         <Layout
           navbar={navbar}

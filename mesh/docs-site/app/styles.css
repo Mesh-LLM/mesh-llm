@@ -116,6 +116,13 @@ body {
   text-align: center;
 }
 
+.mesh-not-found__mascot {
+  display: block;
+  width: 96px;
+  height: auto;
+  margin-bottom: 16px;
+}
+
 .mesh-not-found {
   margin: 8rem auto;
   max-width: 36rem;
