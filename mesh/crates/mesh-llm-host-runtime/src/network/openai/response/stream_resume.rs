@@ -7,12 +7,23 @@
 //! A request resumes at most once in all: one held caller stream, one
 //! continuation. That continuation goes to the remaining targets in their
 //! usual order (the lost host is not retried) until one commits: a target that
-//! is busy or failing passes it on, but a target that answers without
-//! confirming it continued (see [`PREFILL_HEADER`]) ends the resume, since the
-//! next one would be asked for the same thing. The continuation's output cap
-//! is what the caller's cap leaves after what was already streamed. A resumed
+//! is busy or failing passes it on, but a target whose answer opens a new turn
+//! instead of continuing the text (see [`continuation_opens_new_turn`]) ends
+//! the resume, since the next one would be asked for the same thing. The
+//! continuation's output cap is what the caller's cap leaves after what was
+//! already streamed. A resumed
 //! request is counted as `resumed` in the routing metrics, on its own and as a
 //! successful request.
+//!
+//! A stream is resumed only when it really broke: a read error or an end
+//! without `[DONE]`, which is how a lost QUIC connection, a reset stream or a
+//! peer leaving the mesh reach the relay. Silence alone never cuts a stream: a
+//! long prefill, a slow split stage or a model between phases is healthy.
+//!
+//! Only models whose template continues a prefilled assistant turn as plain
+//! text are armed (see [`model_supports_resume`]): a reasoning template or a
+//! Harmony channel template renders the prefill as a closed turn, and its
+//! answer would be a second one under the same id.
 //!
 //! A request that sets `max_tokens` or `max_completion_tokens` resumes only
 //! when the stream carried an exact count of what the caller received: a
@@ -31,18 +42,6 @@
 
 use serde_json::Value;
 use std::cell::RefCell;
-
-/// The response header a backend sets, with the value
-/// [`PREFILL_CONTINUED`], when it continued the request's
-/// `prefill_assistant` text instead of rendering it as a closed turn.
-/// Skippy falls back to a closed turn for templates that add a channel or
-/// header first (Harmony) or open a reasoning block, and that fallback is a
-/// fresh answer: relayed into the caller's stream it would be a second
-/// answer under the same id. A continuation is relayed only when the
-/// target confirms it continued; a backend that does not say so is treated
-/// as one that did not.
-pub(in crate::network::openai) const PREFILL_HEADER: &str = "x-skippy-prefill";
-pub(in crate::network::openai) const PREFILL_CONTINUED: &str = "continued";
 
 tokio::task_local! {
     static STREAM_RESUME: RefCell<StreamResume>;
@@ -71,6 +70,9 @@ pub(in crate::network::openai) struct StreamResume {
     /// so the prior is kept here for the parent completion event, which must
     /// match the caller's stitched usage frames.
     prior_completion_tokens: u64,
+    /// Whether the routed model's template continues a prefill (see
+    /// [`model_supports_resume`]); set once before the route loop.
+    model_resumable: bool,
 }
 
 /// What the caller received before the stream broke.
@@ -117,7 +119,7 @@ fn with<T>(f: impl FnOnce(&mut StreamResume) -> T) -> Option<T> {
 const ENABLE_ENV: &str = "MESH_LLM_STREAM_RESUME";
 
 /// Whether this node resumes broken streams at all (`MESH_LLM_STREAM_RESUME=1`).
-fn enabled() -> bool {
+pub(in crate::network::openai) fn enabled() -> bool {
     #[cfg(test)]
     if ENABLED_FOR_TEST
         .try_with(|enabled| *enabled)
@@ -135,6 +137,13 @@ tokio::task_local! {
     pub(in crate::network::openai) static ENABLED_FOR_TEST: bool;
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Stands in for the served descriptors' verdict on the routed model in
+    /// a test node that serves no descriptor.
+    pub(in crate::network::openai) static MODEL_RESUMABLE_FOR_TEST: bool;
+}
+
 fn enabled_from(value: Option<&str>) -> bool {
     matches!(
         value.map(str::trim).map(str::to_ascii_lowercase).as_deref(),
@@ -142,12 +151,70 @@ fn enabled_from(value: Option<&str>) -> bool {
     )
 }
 
+/// Before the route loop: whether the routed model may be resumed at all
+/// (see [`model_supports_resume`]).
+pub(in crate::network::openai) fn set_model_resumable(resumable: bool) {
+    with(|state| state.model_resumable = resumable);
+}
+
 /// Before each attempt: whether its stream may be held open for a resume.
-/// Needs another target, the node's opt-in, and a request another target
-/// can continue from the delivered text alone (see
-/// [`request_supports_resume`]).
+/// Needs another target, the node's opt-in, a model whose template continues
+/// a prefill ([`set_model_resumable`]), and a request another target can
+/// continue from the delivered text alone (see [`request_supports_resume`]).
 pub(in crate::network::openai) fn set_allowed(another_target: bool, raw: &[u8]) {
-    set_allowed_when(another_target && enabled(), raw);
+    let model_resumable = with(|state| state.model_resumable).unwrap_or(false);
+    set_allowed_when(another_target && model_resumable && enabled(), raw);
+}
+
+/// Whether `model`'s chat template continues a prefilled assistant turn as
+/// plain text, judged on the mesh side from what it knows of the model.
+/// `reasoning` is the model's reasoning capability as its served descriptors
+/// report it, `None` when no descriptor names the model. A reasoning
+/// template opens a thinking block and a Harmony template (gpt-oss) opens a
+/// channel before the text, so both render the prefill as a closed turn; an
+/// unknown model is not armed either.
+pub(in crate::network::openai) fn model_supports_resume(
+    model: &str,
+    reasoning: Option<crate::models::CapabilityLevel>,
+) -> bool {
+    let name = model.to_ascii_lowercase();
+    let harmony = name.contains("gpt-oss") || name.contains("harmony");
+    !harmony && reasoning == Some(crate::models::CapabilityLevel::None)
+}
+
+/// For a continuation's frame: `None` when it carries no output yet, else
+/// whether that first output opens a new turn instead of continuing the
+/// delivered text. A thinking block, a channel or role token, reasoning
+/// content or a tool call is a fresh answer, which must not be relayed into
+/// the caller's stream. The check reads the first output frame only, as a
+/// backstop behind [`model_supports_resume`].
+pub(in crate::network::openai) fn continuation_opens_new_turn(data: &str) -> Option<bool> {
+    let value = serde_json::from_str::<Value>(data).ok()?;
+    let delta = value
+        .get("choices")
+        .and_then(Value::as_array)
+        .and_then(|choices| choices.first())
+        .and_then(|choice| choice.get("delta"))?;
+    let set = |key: &str| delta.get(key).is_some_and(|value| !value.is_null());
+    if set("reasoning_content") || set("tool_calls") {
+        return Some(true);
+    }
+    let content = delta
+        .get("content")
+        .and_then(Value::as_str)
+        .filter(|content| !content.is_empty())?;
+    let head = content.trim_start();
+    Some(
+        [
+            "<think>",
+            "<|channel|>",
+            "<|start|>",
+            "<|im_start|>",
+            "<|assistant|>",
+        ]
+        .iter()
+        .any(|token| head.starts_with(token)),
+    )
 }
 
 /// The env-free form of [`set_allowed`]: arm resume for `raw` directly. Used
@@ -230,27 +297,6 @@ fn request_parts(raw: &[u8]) -> Option<(&str, Value)> {
 
 pub(in crate::network::openai) fn allowed() -> bool {
     with(|state| state.allow).unwrap_or(false)
-}
-
-/// How long a committed stream that already produced output
-/// may stay silent before it counts as lost and is resumed elsewhere.
-const IDLE_LIMIT_ENV: &str = "MESH_LLM_STREAM_RESUME_IDLE_SECS";
-const DEFAULT_IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// The idle limit, or `None` when it is turned off (`0`).
-pub(in crate::network::openai) fn idle_limit() -> Option<std::time::Duration> {
-    idle_limit_from(std::env::var(IDLE_LIMIT_ENV).ok().as_deref())
-}
-
-fn idle_limit_from(value: Option<&str>) -> Option<std::time::Duration> {
-    match value.map(str::trim) {
-        None | Some("") => Some(DEFAULT_IDLE_LIMIT),
-        Some(text) => match text.parse::<u64>() {
-            Ok(0) => None,
-            Ok(secs) => Some(std::time::Duration::from_secs(secs)),
-            Err(_) => Some(DEFAULT_IDLE_LIMIT),
-        },
-    }
 }
 
 pub(in crate::network::openai) fn record_delivered(delivered: DeliveredStream) {
@@ -509,12 +555,62 @@ mod tests {
     }
 
     #[test]
-    fn the_idle_limit_defaults_to_ten_seconds_and_zero_turns_it_off() {
-        use std::time::Duration;
-        assert_eq!(idle_limit_from(None), Some(Duration::from_secs(10)));
-        assert_eq!(idle_limit_from(Some("0")), None);
-        assert_eq!(idle_limit_from(Some(" 4 ")), Some(Duration::from_secs(4)));
-        assert_eq!(idle_limit_from(Some("soon")), Some(Duration::from_secs(10)));
+    fn only_a_plain_template_model_is_armed() {
+        use crate::models::CapabilityLevel;
+        assert!(model_supports_resume(
+            "Llama-3.2-1B-Instruct",
+            Some(CapabilityLevel::None)
+        ));
+        assert!(!model_supports_resume(
+            "Qwen3-8B",
+            Some(CapabilityLevel::Likely)
+        ));
+        assert!(!model_supports_resume(
+            "DeepSeek-R1",
+            Some(CapabilityLevel::Supported)
+        ));
+        assert!(!model_supports_resume(
+            "gpt-oss-20b",
+            Some(CapabilityLevel::None)
+        ));
+        assert!(!model_supports_resume("unknown-model", None));
+    }
+
+    #[test]
+    fn a_continuation_that_opens_a_new_turn_is_refused() {
+        let frame = |delta: Value| json!({"choices":[{"index":0,"delta":delta}]}).to_string();
+        assert_eq!(
+            continuation_opens_new_turn(&frame(json!({"role":"assistant"}))),
+            None
+        );
+        assert_eq!(
+            continuation_opens_new_turn(&frame(json!({"content":""}))),
+            None
+        );
+        assert_eq!(
+            continuation_opens_new_turn(&frame(json!({"content":" 3\n"}))),
+            Some(false)
+        );
+        for opened in [
+            "<think>",
+            " <think>\nhm",
+            "<|channel|>final",
+            "<|im_start|>assistant",
+        ] {
+            assert_eq!(
+                continuation_opens_new_turn(&frame(json!({ "content": opened }))),
+                Some(true),
+                "{opened}"
+            );
+        }
+        assert_eq!(
+            continuation_opens_new_turn(&frame(json!({"reasoning_content":"hm"}))),
+            Some(true)
+        );
+        assert_eq!(
+            continuation_opens_new_turn(&frame(json!({"tool_calls":[{"index":0}]}))),
+            Some(true)
+        );
     }
 
     /// The continuation's prompt already holds the 12 delivered tokens as

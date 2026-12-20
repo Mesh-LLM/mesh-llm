@@ -79,6 +79,7 @@ pub async fn route_model_request(
     request: &BufferedHttpRequest,
     context: RouteModelRequestContext<'_>,
 ) -> RouteDispatchOutcome {
+    let model_resumable = model_resumable(&node, model).await;
     let args = RouteModelRequestArgs {
         node,
         tcp_stream,
@@ -96,7 +97,11 @@ pub async fn route_model_request(
     };
     // Boxed: the resume scope wraps the whole route loop, and that future on
     // the caller's stack overflows a 1 MiB Windows test thread.
-    stream_resume::with_stream_resume(Box::pin(route_model_request_inner(args))).await
+    stream_resume::with_stream_resume(Box::pin(async move {
+        stream_resume::set_model_resumable(model_resumable);
+        route_model_request_inner(args).await
+    }))
+    .await
 }
 
 /// End a caller's stream that was held open for a resume that did not happen.
@@ -620,6 +625,34 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         route_observer,
     )
     .await
+}
+
+/// Whether a broken stream of `model` may be continued on another target,
+/// judged from every served descriptor the node knows for it (its own and
+/// its peers'): one that reports reasoning wins, so a mesh serving the model
+/// with mixed templates is not armed. Read only when resume is on.
+async fn model_resumable(node: &mesh::Node, model: &str) -> bool {
+    if !stream_resume::enabled() {
+        return false;
+    }
+    #[cfg(test)]
+    if let Ok(resumable) = stream_resume::MODEL_RESUMABLE_FOR_TEST.try_with(|value| *value) {
+        return resumable;
+    }
+    let reasoning = node
+        .all_served_model_descriptors()
+        .await
+        .into_iter()
+        .filter(|descriptor| descriptor.identity.model_name == model)
+        .map(|descriptor| descriptor.capabilities.reasoning)
+        .reduce(|seen, level| {
+            if seen == crate::models::CapabilityLevel::None {
+                level
+            } else {
+                seen
+            }
+        });
+    stream_resume::model_supports_resume(model, reasoning)
 }
 
 /// After a committed stream broke with another target left, the request that

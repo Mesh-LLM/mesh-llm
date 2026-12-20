@@ -304,16 +304,11 @@ fn broken_stream() -> String {
 }
 
 /// A whole answer to the continuation request. Its prompt holds the 4
-/// delivered tokens as prefill (5 + 4). `confirmed` adds the header a target
-/// sends when it continued the prefill instead of answering afresh.
-fn continuation_stream(confirmed: bool, text: &str) -> String {
-    let head = if confirmed {
-        SSE_HEAD.replace("\r\n\r\n", "\r\nx-skippy-prefill: continued\r\n\r\n")
-    } else {
-        SSE_HEAD.to_owned()
-    };
+/// delivered tokens as prefill (5 + 4). `text` is its first output: plain
+/// text continues the delivered answer, a `<think>` opens a new turn.
+fn continuation_stream(text: &str) -> String {
     format!(
-        "{head}data: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+        "{SSE_HEAD}data: {}\n\ndata: {}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
         sse_chunk("c2", serde_json::json!({"role":"assistant"}), None),
         sse_chunk("c2", serde_json::json!({"content":text}), None),
         sse_chunk("c2", serde_json::json!({}), Some("stop")),
@@ -421,7 +416,9 @@ async fn route_with_resume(
     affinity: &AffinityRouter,
     ports: &[u16],
 ) -> (RouteDispatchOutcome, String) {
-    use crate::network::openai::response::stream_resume::ENABLED_FOR_TEST;
+    use crate::network::openai::response::stream_resume::{
+        ENABLED_FOR_TEST, MODEL_RESUMABLE_FOR_TEST,
+    };
 
     let downstream = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = downstream.local_addr().unwrap();
@@ -445,22 +442,25 @@ async fn route_with_resume(
         std::time::Duration::from_secs(30),
         ENABLED_FOR_TEST.scope(
             true,
-            route_model_request(
-                node.clone(),
-                downstream_stream.into(),
-                &targets,
-                MODEL,
-                &request,
-                RouteModelRequestContext {
-                    local_execution_only: false,
-                    automatic_retry: None,
-                    required_tokens: None,
-                    affinity,
-                    route_observer: OpenAiRouteObserver::default(),
-                    served_by_header: None,
-                    peer_served_model_sink: None,
-                    served_by_node_id: None,
-                },
+            MODEL_RESUMABLE_FOR_TEST.scope(
+                true,
+                route_model_request(
+                    node.clone(),
+                    downstream_stream.into(),
+                    &targets,
+                    MODEL,
+                    &request,
+                    RouteModelRequestContext {
+                        local_execution_only: false,
+                        automatic_retry: None,
+                        required_tokens: None,
+                        affinity,
+                        route_observer: OpenAiRouteObserver::default(),
+                        served_by_header: None,
+                        peer_served_model_sink: None,
+                        served_by_node_id: None,
+                    },
+                ),
             ),
         ),
     )
@@ -487,7 +487,7 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
     let received = Received::default();
     let mut ports = Vec::new();
     for _ in 0..2 {
-        ports.push(resume_backend(continuation_stream(true, "three"), received.clone()).await);
+        ports.push(resume_backend(continuation_stream("three"), received.clone()).await);
     }
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
         .await
@@ -548,19 +548,19 @@ async fn a_resumed_stream_is_admitted_and_dispatched_as_rewritten() {
     );
 }
 
-/// A target that answers the continuation afresh, without confirming it
-/// continued the delivered text, ends the resume: the caller's stream stays
+/// A target that answers the continuation afresh (its first output opens a
+/// thinking block instead of continuing the delivered text) ends the resume: the caller's stream stays
 /// incomplete with no second answer in it, no later target is asked to
 /// generate another answer that would be thrown away, and the target that
 /// answered keeps its health, since it did nothing wrong.
 #[tokio::test]
-async fn an_unconfirmed_continuation_ends_the_resume_without_blaming_its_target() {
+async fn a_continuation_opening_a_new_turn_ends_the_resume_without_blaming_its_target() {
     let received = Received::default();
     let mut ports = Vec::new();
     for _ in 0..3 {
         ports.push(
             resume_backend(
-                continuation_stream(false, "a second answer"),
+                continuation_stream("<think>a second answer"),
                 received.clone(),
             )
             .await,
@@ -623,17 +623,17 @@ async fn an_unconfirmed_continuation_ends_the_resume_without_blaming_its_target(
     );
 }
 
-/// The confirmation must survive a peer host: a host serving a peer's
+/// A continuation also works through a peer host: a host serving a peer's
 /// request relays its backend's answer through a rebuilt response header,
-/// and the peer resumes only when that header still says the target
-/// continued. Both targets here are hosts in front of their own backend, so
-/// whichever is asked to continue answers through that relay.
+/// and no backend header is needed for the peer to resume. Both targets
+/// here are hosts in front of their own backend, so whichever is asked to
+/// continue answers through that relay.
 #[tokio::test]
-async fn a_peer_host_relays_the_continuation_confirmation() {
+async fn a_continuation_resumes_through_a_peer_host() {
     let received = Received::default();
     let mut ports = Vec::new();
     for _ in 0..2 {
-        let backend = resume_backend(continuation_stream(true, "three"), received.clone()).await;
+        let backend = resume_backend(continuation_stream("three"), received.clone()).await;
         ports.push(peer_host(backend).await);
     }
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)

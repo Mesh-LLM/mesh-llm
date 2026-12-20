@@ -75,42 +75,41 @@ async fn flush_pending_usage(
 type StreamIdentity = (Option<Value>, Option<Value>, Option<Value>);
 
 /// Whether a continuation attempt can write into the caller's open stream:
-/// only a successful event stream whose target confirms it continued the
-/// delivered text can, never an error, a plain body, or a fresh answer (see
-/// [`stream_resume::PREFILL_HEADER`]).
+/// only a successful event stream can, never an error or a plain body. Its
+/// first output is checked again before any of it is relayed (see
+/// [`stream_resume::continuation_opens_new_turn`]).
 fn begin_continuation_relay(probe: &ResponseProbe) -> bool {
     let streams = try_parse_response_headers(&probe.buffered)
         .ok()
         .flatten()
         .is_some_and(|parsed| response_is_event_stream(&parsed));
-    let continued = prefill_confirmation(probe).is_some_and(|value| {
-        value
-            .trim()
-            .eq_ignore_ascii_case(stream_resume::PREFILL_CONTINUED)
-    });
-    if streams && !continued {
-        tracing::info!(
-            "openai continuation target did not confirm it continued the delivered text; not relayed"
-        );
-    }
-    let relayable = (200..300).contains(&probe.status_code) && streams && continued;
-    if relayable {
-        stream_resume::finish_continuation();
-    }
-    relayable
+    (200..300).contains(&probe.status_code) && streams
 }
 
-/// The backend's answer about the request's `prefill_assistant`
-/// ([`stream_resume::PREFILL_HEADER`]), as it sent it.
-fn prefill_confirmation(probe: &ResponseProbe) -> Option<String> {
-    super::super::probe::peer_response_header_value(
-        &probe.buffered,
-        probe.header_end,
-        stream_resume::PREFILL_HEADER,
-    )
+/// While a continuation is `pending`, check its frame: `true` when its first
+/// output opens a new turn, so nothing of it may reach the caller; plain
+/// text commits it (`pending` turns false). Frames without output wait.
+fn continuation_refused(pending: &mut bool, normalized: &str) -> bool {
+    if !*pending {
+        return false;
+    }
+    match stream_resume::continuation_opens_new_turn(normalized) {
+        Some(true) => {
+            tracing::info!(
+                "openai continuation target opened a new turn instead of continuing the delivered text; not relayed"
+            );
+            true
+        }
+        Some(false) => {
+            stream_resume::finish_continuation();
+            *pending = false;
+            false
+        }
+        None => false,
+    }
 }
 
-/// What a continuation attempt the target did not confirm returns. A 5xx is
+/// What a continuation attempt that is not a continuation returns. A 5xx is
 /// the target failing, so the next target may still continue the stream.
 /// Anything else is an answer that is not a continuation: the target is
 /// healthy, and the next one would be asked for the same thing, so the
@@ -226,36 +225,19 @@ fn continue_chunk(
     }
 }
 
-/// Read the next upstream bytes. Once output flows and another target can
-/// resume this stream (`resumable`), a host silent past the idle limit, or a
-/// broken read, counts as an early end (0): an abruptly killed peer is
-/// otherwise only noticed at the transport's idle timeout, tens of seconds
-/// later. A stream that cannot be handed over — nothing delivered yet, a
-/// spent output cap, a finished choice, resume off — keeps waiting and keeps
+/// Read the next upstream bytes. When another target can resume this stream
+/// (`resumable`), a broken read counts as an early end (0), as a lost QUIC
+/// connection or a reset stream reaches the relay. Silence never does: a
+/// slow host keeps its stream. A stream that cannot be handed over (nothing
+/// delivered yet, a spent output cap, a finished choice, resume off) keeps
 /// its read errors, so the caller sees the real failure instead of an early
 /// end nothing could have continued.
 async fn read_resumable<R: AsyncRead + Unpin>(
     reader: &mut R,
     chunk: &mut [u8],
-    output_seen: bool,
     resumable: bool,
-    idle_limit: Option<std::time::Duration>,
 ) -> Result<usize> {
-    let idle_limit = idle_limit.filter(|_| output_seen && resumable);
-    let read = match idle_limit {
-        Some(limit) => match tokio::time::timeout(limit, reader.read(chunk)).await {
-            Ok(read) => read,
-            Err(_) => {
-                tracing::info!(
-                    idle_ms = limit.as_millis(),
-                    "openai committed stream went silent past its idle limit"
-                );
-                Ok(0)
-            }
-        },
-        None => reader.read(chunk).await,
-    };
-    match read {
+    match reader.read(chunk).await {
         Ok(n) => Ok(n),
         Err(_) if resumable => Ok(0),
         Err(error) => {
@@ -270,8 +252,8 @@ async fn read_resumable<R: AsyncRead + Unpin>(
 /// needs a count the stream established exactly — a usage watermark that
 /// covers all delivered content; frame counting is a lower bound, and a
 /// lower bound cannot prove budget remains, so a capped request without
-/// one is not handed over. Only such a stream may convert silence or a
-/// broken read into an early end; one that cannot be handed over keeps its
+/// one is not handed over. Only such a stream may convert a broken read into
+/// an early end; one that cannot be handed over keeps its
 /// read errors so the failure stays visible.
 fn can_hand_off_stream(assembly: &StreamedChatAssembly, delivered: &DeliveredCount) -> bool {
     stream_resume::allowed()
@@ -326,14 +308,9 @@ async fn open_client_stream(
 /// events, and pick the response artifact capture: a continuation writes into
 /// the caller's already open stream, so it inherits the capture stashed when
 /// that stream was held for resume; a fresh attempt keeps the one it opened.
-///
-/// The header is rebuilt, so the backend's prefill confirmation is copied
-/// over: a host serving a peer's request relays through here, and the peer
-/// only resumes a stream on a target whose answer carries it.
 async fn open_relayed_stream(
     tcp_stream: &mut ClientStream,
     parsed: &crate::network::openai::response::probe::ParsedResponseHeaders,
-    prefill_confirmation: Option<&str>,
     served_by: Option<&str>,
     request_id: RequestId,
     continuing: bool,
@@ -348,7 +325,6 @@ async fn open_relayed_stream(
         parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
-    append_prefill_confirmation_header(&mut header, prefill_confirmation);
     append_mesh_served_by_header(&mut header, served_by);
     append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
@@ -358,24 +334,6 @@ async fn open_relayed_stream(
     } else {
         capture
     })
-}
-
-/// Echo the backend's prefill confirmation on a rebuilt response header. The
-/// value comes from a parsed header line, so it holds no line break; anything
-/// else unprintable is dropped rather than forwarded.
-fn append_prefill_confirmation_header(header: &mut String, value: Option<&str>) {
-    let Some(value) = value.map(str::trim).filter(|value| {
-        !value.is_empty()
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
-    }) else {
-        return;
-    };
-    header.push_str(stream_resume::PREFILL_HEADER);
-    header.push_str(": ");
-    header.push_str(value);
-    header.push_str("\r\n");
 }
 
 /// The assembly a streaming attempt starts from: a continuation's digest must
@@ -450,11 +408,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut observed_usage = None;
     let mut pending_usage = None;
     let mut observed_cache_cost = None;
-    let prefill_confirmation = prefill_confirmation(&probe);
     let mut response_capture = open_relayed_stream(
         tcp_stream,
         &parsed,
-        prefill_confirmation.as_deref(),
         served_by,
         request_id,
         continuation.is_some(),
@@ -466,7 +422,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     // Resume settings hold for the whole request: read them once. A stream
     // that can never be handed over skips the per-frame resume tracking.
     let resume_tracked = stream_resume::allowed();
-    let idle_limit = stream_resume::idle_limit();
+    // A continuation commits once its first output proves it continues the
+    // delivered text; until then nothing of it reaches the caller.
+    let mut continuation_pending = continuation.is_some();
 
     let mut done_seen = false;
     let mut first_chunk_seen = false;
@@ -508,6 +466,10 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             let Some(normalized) = continue_chunk(normalized, continuation.as_ref()) else {
                 continue;
             };
+            if continuation_refused(&mut continuation_pending, &normalized) {
+                stream_resume::stash_response_capture(response_capture.take());
+                return Ok(unconfirmed_continuation_result(probe.status_code));
+            }
             if hold_usage_frame(&normalized, &mut pending_usage) {
                 continue;
             }
@@ -524,14 +486,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
         let mut chunk = [0u8; 8192];
         let resumable = can_hand_off_stream(&assembly, &delivered);
-        let n = read_resumable(
-            reader,
-            &mut chunk,
-            delivered.content_frames > 0,
-            resumable,
-            idle_limit,
-        )
-        .await?;
+        let n = read_resumable(reader, &mut chunk, resumable).await?;
         if n == 0 {
             break;
         }
@@ -549,6 +504,8 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     // event. The transport emits the parent stream error only when no
     // continuation commits (the exhaustion and admission-rejection close
     // paths).
+    // A continuation that ended before any output commits as it is.
+    stream_resume::finish_continuation();
     if !done_seen && !upstream_error_seen && hold_for_resume(&assembly, identity, delivered) {
         // Keep the response artifact capture so the stitched answer the
         // continuation produces completes it instead of recording the whole
@@ -812,56 +769,34 @@ mod tests {
 
     #[tokio::test]
     async fn a_stream_that_cannot_resume_keeps_its_read_error() {
-        use std::time::Duration;
         let mut buffer = [0u8; 16];
         assert!(
-            read_resumable(&mut BrokenRead, &mut buffer, true, false, None)
+            read_resumable(&mut BrokenRead, &mut buffer, false)
                 .await
                 .is_err()
         );
         assert_eq!(
-            read_resumable(
-                &mut BrokenRead,
-                &mut buffer,
-                true,
-                true,
-                Some(Duration::from_secs(10))
-            )
-            .await
-            .unwrap(),
+            read_resumable(&mut BrokenRead, &mut buffer, true)
+                .await
+                .unwrap(),
             0
         );
     }
 
+    /// A slow but healthy host (long prefill, slow split stage, a model
+    /// between phases) is never cut: only a broken read ends a resumable
+    /// stream early.
     #[tokio::test(start_paused = true)]
-    async fn the_idle_limit_applies_only_to_a_resumable_stream() {
+    async fn a_silent_but_live_stream_is_never_cut() {
         use std::time::Duration;
         let (mut silent, _keep_open) = tokio::io::duplex(16);
         let mut buffer = [0u8; 16];
-        assert_eq!(
-            read_resumable(
-                &mut silent,
-                &mut buffer,
-                true,
-                true,
-                Some(Duration::from_millis(20))
-            )
-            .await
-            .unwrap(),
-            0
-        );
-        let waiting = read_resumable(
-            &mut silent,
-            &mut buffer,
-            true,
-            false,
-            Some(Duration::from_millis(20)),
-        );
+        let waiting = read_resumable(&mut silent, &mut buffer, true);
         assert!(
-            tokio::time::timeout(Duration::from_secs(60), waiting)
+            tokio::time::timeout(Duration::from_secs(600), waiting)
                 .await
                 .is_err(),
-            "a stream that cannot resume waits for its host"
+            "a resumable stream still waits for its host"
         );
     }
 
@@ -1067,28 +1002,100 @@ mod tests {
         }
     }
 
-    /// A target that rendered the prefill as a closed turn answers afresh;
-    /// relaying that would put a second answer under the caller's id. Only
-    /// a target that confirms it continued the delivered text is relayed.
+    /// Only a successful event stream can write into the caller's open
+    /// stream; no backend header is needed.
     #[test]
-    fn a_continuation_is_relayed_only_when_the_target_confirms_it_continued() {
-        let stream = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
-        assert!(!begin_continuation_relay(&probe_of(&format!(
-            "{stream}\r\n"
-        ))));
-        assert!(!begin_continuation_relay(&probe_of(&format!(
-            "{stream}x-skippy-prefill: rendered\r\n\r\n"
-        ))));
-        assert!(begin_continuation_relay(&probe_of(&format!(
-            "{stream}X-Skippy-Prefill: continued\r\n\r\n"
-        ))));
-        // The confirmation does not make an error or a plain body relayable.
+    fn a_continuation_is_relayed_only_from_an_event_stream() {
+        assert!(begin_continuation_relay(&probe_of(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"
+        )));
         assert!(!begin_continuation_relay(&probe_of(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-skippy-prefill: continued\r\n\r\n"
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n"
         )));
     }
 
-    /// A target that answers without confirming ends the resume without a
+    /// Relay one continuation attempt whose upstream sends `body`, and
+    /// return the result, what the caller received, and whether the
+    /// continuation is still pending (so the route loop closes the stream).
+    async fn relay_continuation(body: String) -> (RouteAttemptResult, String, bool) {
+        let header =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let (result, pending) = with_stream_resume(async move {
+            stream_resume::begin_continuation(stream_resume::StreamContinuation {
+                id: Some(json!("chatcmpl-first")),
+                created: Some(json!(100)),
+                model: Some(json!("m")),
+                prior_completion_tokens: 2,
+                delivered_content: "1\n2\n".into(),
+            });
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut client = ClientStream::from(socket);
+            let mut reader = std::io::Cursor::new(body.into_bytes());
+            let result = relay_normalized_chat_completion_stream(
+                &mut client,
+                &mut reader,
+                probe_of(header),
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .unwrap();
+            (result, stream_resume::continuation().is_some())
+        })
+        .await;
+        let mut bytes = Vec::new();
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            caller.read_to_end(&mut bytes),
+        )
+        .await;
+        (
+            result,
+            String::from_utf8_lossy(&bytes).into_owned(),
+            pending,
+        )
+    }
+
+    /// A target that rendered the prefill as a closed turn answers afresh
+    /// (here with a thinking block); relaying that would put a second answer
+    /// under the caller's id, so nothing of it reaches the caller and the
+    /// held stream is left for the route loop to close.
+    #[tokio::test]
+    async fn a_continuation_that_opens_a_new_turn_is_not_relayed() {
+        let role = json!({"choices":[{"index":0,"delta":{"role":"assistant"}}]});
+        let (result, wire, pending) = relay_continuation(format!(
+            "data: {role}\n\ndata: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            chunk("<think>"),
+            chunk("fresh answer")
+        ))
+        .await;
+        assert_eq!(
+            result,
+            RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            }
+        );
+        assert!(!wire.contains("fresh answer"), "{wire}");
+        assert!(pending, "the held stream stays for the route loop to close");
+    }
+
+    #[tokio::test]
+    async fn a_continuation_of_the_delivered_text_is_relayed() {
+        let (result, wire, pending) =
+            relay_continuation(format!("data: {}\n\ndata: [DONE]\n\n", chunk("3\n"))).await;
+        assert!(matches!(result, RouteAttemptResult::Delivered { .. }));
+        assert!(wire.contains("chatcmpl-first"), "{wire}");
+        assert!(wire.contains("[DONE]"), "{wire}");
+        assert!(!pending);
+    }
+
+    /// A target whose answer is not a continuation ends the resume without a
     /// mark against its health; only a failing target (5xx) passes the
     /// continuation on to the next one.
     #[test]
@@ -1114,44 +1121,6 @@ mod tests {
         );
     }
 
-    /// A host serving a peer's request relays its backend's stream through
-    /// a rebuilt header; the backend's prefill confirmation must be on it,
-    /// or the peer can never resume on that host.
-    #[tokio::test]
-    async fn the_relayed_header_keeps_the_prefill_confirmation() {
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let (socket, _) = listener.accept().await.unwrap();
-        let mut client = ClientStream::from(socket);
-        let mut reader = std::io::Cursor::new(
-            format!("data: {}\n\ndata: [DONE]\n\n", chunk("more")).into_bytes(),
-        );
-        let result = relay_normalized_chat_completion_stream(
-            &mut client,
-            &mut reader,
-            probe_of(header),
-            ResponseRetryPolicy::next_target_available(false),
-            None,
-            OpenAiRouteObserver::default(),
-            RequestId::new(),
-        )
-        .await;
-        assert!(matches!(result, Ok(RouteAttemptResult::Delivered { .. })));
-        drop(client);
-        let mut bytes = Vec::new();
-        let _ = caller.read_to_end(&mut bytes).await;
-        let wire = String::from_utf8_lossy(&bytes).into_owned();
-        let head = wire.split("\r\n\r\n").next().unwrap().to_ascii_lowercase();
-        assert!(head.contains("\r\nx-skippy-prefill: continued"), "{wire}");
-
-        let mut rebuilt = String::new();
-        append_prefill_confirmation_header(&mut rebuilt, Some("bad\u{7}value"));
-        append_prefill_confirmation_header(&mut rebuilt, None);
-        assert!(rebuilt.is_empty());
-    }
-
     #[tokio::test]
     async fn a_continuation_reports_stitched_usage_to_the_parent_event() {
         // The caller's terminal usage frame stitches the prior delivery onto
@@ -1171,7 +1140,7 @@ mod tests {
         .expect("lifecycle should register");
         let attachment = OpenAiLifecycleAttachment::new(Some(parent));
         let header =
-            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nx-skippy-prefill: continued\r\nConnection: close\r\n\r\n";
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mut caller = tokio::net::TcpStream::connect(addr).await.unwrap();
