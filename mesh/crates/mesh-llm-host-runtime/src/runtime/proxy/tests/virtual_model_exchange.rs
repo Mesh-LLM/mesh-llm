@@ -8,6 +8,8 @@ use serde_json::Value;
 use std::sync::Mutex as StdMutex;
 
 const VIRTUAL: &str = "committee";
+/// The same committee, streaming progress lines while it works.
+const DRIPPING: &str = "dripping-committee";
 const PLUGIN: &str = "test-committee";
 const WORKERS: [&str; 2] = ["worker-a", "worker-b"];
 const WORKER_REPLY: &str = r#"{"id":"w","object":"chat.completion","model":"worker","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"draft"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
@@ -25,15 +27,20 @@ fn committee(
 ) -> mesh_llm_plugin::SimplePlugin {
     use mesh_llm_plugin as sdk;
 
-    let model = || {
-        sdk::virtual_model(VIRTUAL, "chat")
+    let model = |name| {
+        sdk::virtual_model(name, "chat")
             .supports_streaming(true)
             .supports_tools(true)
     };
+    let dripping = model(DRIPPING).progress_lines(["asking"]);
     let manifest = if subscribed {
-        sdk::plugin_manifest![model(), sdk::mesh_channel("openai.exchange.v1")]
+        sdk::plugin_manifest![
+            model(VIRTUAL),
+            dripping,
+            sdk::mesh_channel("openai.exchange.v1")
+        ]
     } else {
-        sdk::plugin_manifest![model()]
+        sdk::plugin_manifest![model(VIRTUAL), dripping]
     };
     let barrier = Arc::new(tokio::sync::Barrier::new(rendezvous));
     let mut router = sdk::VirtualModelRouter::new();
@@ -61,7 +68,9 @@ fn committee(
                     failed |= !reply.is_ok_and(|reply| reply.status_code == 200);
                 }
                 let (status_code, body) = if failed {
-                    (502, json!({"error": {"message": "no worker answered"}}))
+                    let usage = answer["usage"].clone();
+                    let error = json!({"message": "no worker answered"});
+                    (502, json!({"error": error, "usage": usage}))
                 } else {
                     (200, answer)
                 };
@@ -217,7 +226,8 @@ fn only_outer(events: &[Value]) -> Value {
     assert_eq!(outer[0]["exchange_id"], outer[1]["exchange_id"]);
     for event in &outer {
         assert!(event.get("parent_exchange_id").is_none(), "{event}");
-        assert_eq!(event["model"], VIRTUAL);
+        assert_eq!(event["model"], outer[0]["model"]);
+        assert!([VIRTUAL, DRIPPING].contains(&event["model"].as_str().unwrap()));
     }
     outer[1].clone()
 }
@@ -229,14 +239,15 @@ fn assert_nested(events: &[Value], parent: &Value, count: usize) {
         .iter()
         .filter(|event| event["dispatch_path"] == "raw_proxy")
         .collect();
-    for phase in ["effective_request", "terminal"] {
-        let ids: std::collections::HashSet<&str> = nested
+    let [announced, ended] = ["effective_request", "terminal"].map(|phase| {
+        nested
             .iter()
             .filter(|event| event["phase"] == phase)
             .map(|event| event["exchange_id"].as_str().unwrap())
-            .collect();
-        assert_eq!(ids.len(), count, "{phase}: {events:#?}");
-    }
+            .collect::<std::collections::HashSet<&str>>()
+    });
+    assert_eq!(announced, ended, "{events:#?}");
+    assert_eq!(announced.len(), count, "{events:#?}");
     assert_eq!(nested.len(), 2 * count, "{events:#?}");
     for event in nested {
         assert_eq!(&event["parent_exchange_id"], parent, "{event}");
@@ -312,7 +323,27 @@ async fn every_nested_call_names_the_one_outer_exchange_on_failure() {
         assert_eq!(outer["status"], 502);
         assert_eq!(outer["failure_class"], "upstream_error");
         assert!(outer["request_digest"].is_string());
+        assert_eq!(outer["usage"]["total_tokens"], 5, "{outer}");
     }
+}
+
+/// The 200 head is already sent when this turn fails; the failure and the
+/// usage the plugin reported are still stated.
+#[tokio::test]
+async fn a_turn_that_fails_after_its_head_was_sent_keeps_its_usage() {
+    let harness = Harness::start("500 Internal Server Error", true, 1, good_answer()).await;
+    let mut body = chat("worker-a", true);
+    body["model"] = json!(DRIPPING);
+    let reply = harness.post("/v1/chat/completions", "", &body).await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert!(reply.contains("no worker answered"), "{reply}");
+
+    let events = harness.settled(3).await;
+    let outer = only_outer(&events);
+    assert_nested(&events, &outer["exchange_id"], 2);
+    assert_eq!(outer["status"], 200);
+    assert_eq!(outer["failure_class"], "upstream_error");
+    assert_eq!(outer["usage"]["total_tokens"], 5, "{outer}");
 }
 
 /// A plugin that answers 200 with an error envelope did not answer.

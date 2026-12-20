@@ -346,7 +346,7 @@ header, has both events too; one refused earlier, by admission control or a
 request hook, has neither. `model` is the virtual
 model's id. The terminal carries `status`, `failure_class`, `request_digest`,
 the digests of the reply the client received, and `usage` when the plugin
-reported it. It carries no `serving_provenance`: no model ran in this exchange.
+reported it, also for a turn that failed. It carries no `serving_provenance`: no model ran in this exchange.
 Its `usage` is the plugin's own figure, and the nested terminals carry theirs, so
 adding up every terminal's `usage` counts the same tokens twice.
 
@@ -364,6 +364,13 @@ would have. A call the host refuses before it picks a route (no capacity, an
 unknown model, a pinned peer that has left) has no events. Both envelopes of a
 nested exchange also carry `parent_exchange_id`, the `exchange_id` of the
 virtual-model exchange, so a plugin can join an answer to the calls behind it.
+Delivery on the channel is best effort, for the parent's events too: a
+subscriber can receive a `parent_exchange_id` whose own events it never got,
+and the host does not replay them.
+
+The host looks up the plugin's route once, when it takes the request.
+Withdrawing a virtual model affects later requests; one already taken may still
+reach the plugin.
 
 The host sets the parent from its own record of the running turn, and no
 header or body field can set it. The plugin's callback echoes the invocation id

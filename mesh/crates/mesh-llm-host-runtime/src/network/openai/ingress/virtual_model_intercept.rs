@@ -1,9 +1,7 @@
 //! Requests for a plugin's virtual model: handing them to the owning plugin,
 //! and the `openai.exchange.v1` events of the exchange the client asked for.
 //! The model calls the plugin makes to answer it are exchanges of their own.
-use super::exchange_events::{
-    exchange_failure_class, exchange_usage_from_outcome, plugin_route_status,
-};
+use super::exchange_events::{exchange_failure_class, exchange_usage, plugin_route_status};
 use super::*;
 use crate::network::openai::virtual_model::{self, ReplyDigestSink};
 use crate::plugin::openai_exchange::{ExchangeFailureClass, OpenAiExchangeChannel};
@@ -91,7 +89,7 @@ impl AnnouncedExchange {
         )
         .with_failure_class(failure_class)
         .with_output_digests(digests);
-        if let Some(usage) = exchange_usage_from_outcome(outcome) {
+        if let Some(usage) = self.reply.usage().as_ref().and_then(exchange_usage) {
             terminal = terminal.with_usage(usage);
         }
         if let Some(digest) = self.request_digest.take() {

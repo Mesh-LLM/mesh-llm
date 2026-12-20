@@ -153,6 +153,13 @@ pub(super) fn exchange_usage_from_outcome(
     let proxy::RouteDispatchOutcome::RespondedWithUsage { usage, .. } = outcome else {
         return None;
     };
+    exchange_usage(usage)
+}
+
+/// Reported token counts as a terminal event states them.
+pub(super) fn exchange_usage(
+    usage: &mesh_llm_events::logging::events::TokenUsage,
+) -> Option<ExchangeUsage> {
     // All three or none: a backend that reports two counts but not the
     // third has told us something is missing, and this mirrors the
     // invariant `mesh_llm_events::logging::events::TokenUsage::from_counts`

@@ -1,5 +1,5 @@
-//! Digests over the reply a virtual-model turn sent its client, for the
-//! exchange's terminal event.
+//! Digests over the reply a virtual-model turn sent its client, and the usage
+//! its plugin reported, for the exchange's terminal event.
 //!
 //! The same rules as a served model's reply: a buffered reply digests the chat
 //! completion the plugin answered with, a streamed one the message assembled
@@ -10,13 +10,18 @@ use super::stream_adapters;
 use crate::network::openai::response::StreamedChatAssembly;
 use crate::network::openai::transport::ResponseAdapter;
 use crate::plugin::openai_exchange::ExchangeOutputDigests;
+use mesh_llm_events::logging::events::TokenUsage;
 use serde_json::{Value, json};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Collects the digests of the reply that was sent. Only an exchange some
-/// plugin is subscribed to has one, so nothing is hashed for any other.
+/// Collects the digests of the reply that was sent, and the usage the plugin
+/// reported. Only an exchange some plugin is subscribed to has one, so nothing
+/// is hashed for any other.
 #[derive(Default)]
-pub(crate) struct ReplyDigestSink(Mutex<ExchangeOutputDigests>);
+pub(crate) struct ReplyDigestSink {
+    digests: Mutex<ExchangeOutputDigests>,
+    usage: Mutex<Option<TokenUsage>>,
+}
 
 /// How the plugin's answer went out.
 pub(super) enum SentReply {
@@ -38,18 +43,26 @@ impl ReplyDigestSink {
             SentReply::Stream { adapter, progress } => streamed_digests(answer, *adapter, progress)
                 .with_client_visible_error(answer.to_string().as_bytes()),
         };
-        *self.lock() = digests;
+        *lock(&self.digests) = digests;
     }
 
     pub(crate) fn digests(&self) -> ExchangeOutputDigests {
-        *self.lock()
+        *lock(&self.digests)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, ExchangeOutputDigests> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Keep the usage of the plugin's answer, taken when the answer arrives: a
+    /// failed turn, or one whose client has gone, still used the tokens.
+    pub(super) fn record_usage(&self, answer: &Value) {
+        *lock(&self.usage) = super::parse_usage(answer);
     }
+
+    pub(crate) fn usage(&self) -> Option<TokenUsage> {
+        *lock(&self.usage)
+    }
+}
+
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn streamed_digests(

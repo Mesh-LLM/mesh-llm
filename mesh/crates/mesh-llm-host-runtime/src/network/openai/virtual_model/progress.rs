@@ -34,6 +34,9 @@ use std::time::Duration;
 /// feels alive without flooding the wire.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(1000);
 
+/// Why a caller is gone when the head or a progress line could not be written.
+const PROGRESS_WRITE_FAILED: &str = "virtual_model_progress_write_failed";
+
 /// How the buffered body continues a stream whose head the progress phase
 /// already committed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,13 +50,19 @@ pub(super) struct ProgressContinuation {
 }
 
 /// Drive a virtual-model turn to completion, committing a progress head first
-/// when the route asks for one.
-pub(super) async fn drive<F>(plan: Option<ProgressPlan>, stream: ClientStream, work: F) -> Driven
+/// when the route asks for one. `keep_progress` keeps the text a chat caller
+/// was sent, which only an announced exchange needs.
+pub(super) async fn drive<F>(
+    plan: Option<ProgressPlan>,
+    stream: ClientStream,
+    work: F,
+    keep_progress: bool,
+) -> Driven
 where
     F: Future<Output = anyhow::Result<VirtualModelResponse>>,
 {
     match plan {
-        Some(plan) => plan.run(stream, work).await,
+        Some(plan) => plan.run(stream, work, keep_progress).await,
         None => match work.await {
             Ok(response) => Driven::Buffered { stream, response },
             Err(error) => Driven::WorkFailed { stream, error },
@@ -75,7 +84,8 @@ pub(super) enum Driven {
         response: VirtualModelResponse,
         continuation: ProgressContinuation,
         /// The progress text a chat caller received as `reasoning_content`;
-        /// empty for the other protocols, whose progress is not chat content.
+        /// empty when it was not kept, and for the other protocols, whose
+        /// progress is not chat content.
         chat_progress: String,
     },
     /// The turn failed before anything was written, so the caller can still
@@ -88,7 +98,7 @@ pub(super) enum Driven {
     /// in-band and only the outcome is left to record.
     FailedAfterCommit { reason: &'static str },
     /// A write failed; the caller is gone and there is nothing left to write.
-    ClientGone,
+    ClientGone { reason: &'static str },
 }
 
 /// Everything the progress phase needs for one request.
@@ -129,7 +139,7 @@ impl ProgressPlan {
         })
     }
 
-    pub(super) async fn run<F>(self, stream: ClientStream, work: F) -> Driven
+    async fn run<F>(self, stream: ClientStream, work: F, keep_progress: bool) -> Driven
     where
         F: Future<Output = anyhow::Result<VirtualModelResponse>>,
     {
@@ -138,14 +148,18 @@ impl ProgressPlan {
             .await
             .is_err()
         {
-            return Driven::ClientGone;
+            return Driven::ClientGone {
+                reason: PROGRESS_WRITE_FAILED,
+            };
         }
         // Responses-API clients reject a stream that opens with a delta, so
         // the envelope goes out before the first drip.
         if self.adapter == proxy::ResponseAdapter::OpenAiResponsesStream
             && self.write_created(&mut stream).await.is_err()
         {
-            return Driven::ClientGone;
+            return Driven::ClientGone {
+                reason: PROGRESS_WRITE_FAILED,
+            };
         }
 
         tokio::pin!(work);
@@ -178,18 +192,12 @@ impl ProgressPlan {
                         }
                         Ok(response) => {
                             let message = failure_message(&response);
-                            self.write_failure_tail(&mut stream, &message).await;
-                            Driven::FailedAfterCommit {
-                                reason: "virtual_model_failed_after_commit",
-                            }
+                            self.fail_after_commit(&mut stream, &message).await
                         }
                         Err(error) => {
                             let message =
                                 format!("virtual model '{}' failed: {error}", self.model_id);
-                            self.write_failure_tail(&mut stream, &message).await;
-                            Driven::FailedAfterCommit {
-                                reason: "virtual_model_failed_after_commit",
-                            }
+                            self.fail_after_commit(&mut stream, &message).await
                         }
                     };
                 }
@@ -204,9 +212,11 @@ impl ProgressPlan {
             {
                 // Dropping the pinned turn here cancels the host's wait rather
                 // than burning a plugin turn on a dead request.
-                return Driven::ClientGone;
+                return Driven::ClientGone {
+                    reason: PROGRESS_WRITE_FAILED,
+                };
             }
-            if self.sends_chat_progress() {
+            if keep_progress && self.sends_chat_progress() {
                 chat_progress.push_str(&line);
             }
         }
@@ -269,10 +279,40 @@ impl ProgressPlan {
 
     /// We already committed 200 OK, so a failed turn is reported in-band: the
     /// stream ends with an error event and its sentinel instead of truncating.
-    async fn write_failure_tail(&self, stream: &mut ClientStream, message: &str) {
-        let result = match self.adapter {
+    /// A caller that did not get the error event is gone, not told of the
+    /// failure; one that got it was told, even if the stream's end was lost.
+    async fn fail_after_commit(&self, stream: &mut ClientStream, message: &str) -> Driven {
+        if let Err(error) = self.write_failure_event(stream, message).await {
+            tracing::warn!("virtual-model progress: failure event write failed: {error}");
+            return Driven::ClientGone {
+                reason: "virtual_model_failure_tail_write_failed",
+            };
+        }
+        if let Err(error) = self.write_failure_end(stream).await {
+            tracing::warn!("virtual-model progress: stream end write failed: {error}");
+        }
+        Driven::FailedAfterCommit {
+            reason: "virtual_model_failed_after_commit",
+        }
+    }
+
+    async fn write_failure_event(
+        &self,
+        stream: &mut ClientStream,
+        message: &str,
+    ) -> std::io::Result<()> {
+        match self.adapter {
             proxy::ResponseAdapter::AnthropicMessagesStream => {
-                self.write_anthropic_failure_tail(stream, message).await
+                let event = skippy_inference_api::anthropic::translate_stream_error_body(
+                    &json!({"error": {"message": message}}),
+                );
+                let data = serde_json::to_string(&event).map_err(std::io::Error::other)?;
+                crate::network::openai::response_adapter::write_chunked_sse_event(
+                    stream,
+                    Some("error"),
+                    &data,
+                )
+                .await
             }
             proxy::ResponseAdapter::OpenAiResponsesStream => {
                 let failed = json!({
@@ -282,16 +322,12 @@ impl ProgressPlan {
                         "error": {"message": message},
                     },
                 });
-                let sent = stream_adapters::write_named_sse_data(
+                stream_adapters::write_named_sse_data(
                     stream,
                     "response.failed",
                     &failed.to_string(),
                 )
-                .await;
-                match sent {
-                    Ok(()) => write_done_and_close(stream).await,
-                    Err(error) => Err(error),
-                }
+                .await
             }
             _ => {
                 let chunk = json!({
@@ -304,34 +340,16 @@ impl ProgressPlan {
                         "finish_reason": "error",
                     }],
                 });
-                let sent = stream_adapters::write_sse_data(stream, &chunk.to_string()).await;
-                match sent {
-                    Ok(()) => write_done_and_close(stream).await,
-                    Err(error) => Err(error),
-                }
+                stream_adapters::write_sse_data(stream, &chunk.to_string()).await
             }
-        };
-        if let Err(error) = result {
-            tracing::warn!("virtual-model progress: failure tail write failed: {error}");
         }
     }
 
-    async fn write_anthropic_failure_tail(
-        &self,
-        stream: &mut ClientStream,
-        message: &str,
-    ) -> std::io::Result<()> {
+    async fn write_failure_end(&self, stream: &mut ClientStream) -> std::io::Result<()> {
         use tokio::io::AsyncWriteExt;
-        let event = skippy_inference_api::anthropic::translate_stream_error_body(
-            &json!({"error": {"message": message}}),
-        );
-        let data = serde_json::to_string(&event).map_err(std::io::Error::other)?;
-        crate::network::openai::response_adapter::write_chunked_sse_event(
-            stream,
-            Some("error"),
-            &data,
-        )
-        .await?;
+        if self.adapter != proxy::ResponseAdapter::AnthropicMessagesStream {
+            return write_done_and_close(stream).await;
+        }
         stream.write_all(b"0\r\n\r\n").await?;
         stream.shutdown().await
     }
@@ -566,6 +584,117 @@ mod tests {
         );
 
         assert_eq!(frame, ProgressFrame::Named("ping", json!({"type": "ping"})));
+    }
+
+    fn answer(status_code: u16) -> VirtualModelResponse {
+        VirtualModelResponse {
+            status_code,
+            body: json!({"choices": []}),
+            headers: Vec::new(),
+            event_stream: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failure_the_caller_never_received_is_a_gone_caller() {
+        for adapter in [
+            proxy::ResponseAdapter::OpenAiChatCompletionsStream,
+            proxy::ResponseAdapter::OpenAiResponsesStream,
+            proxy::ResponseAdapter::AnthropicMessagesStream,
+        ] {
+            for leaves in [false, true] {
+                for rejects in [false, true] {
+                    let (stream, caller) = ClientStream::capture_pair(64 * 1024);
+                    let mut caller = Some(caller);
+                    let work = async {
+                        if leaves {
+                            caller.take();
+                        }
+                        if rejects {
+                            Ok(answer(502))
+                        } else {
+                            Err(anyhow::anyhow!("no worker"))
+                        }
+                    };
+                    let driven = drive(Some(plan(vec!["one"], adapter)), stream, work, true).await;
+                    if leaves {
+                        let Driven::ClientGone { reason } = driven else {
+                            panic!("{adapter:?}: the error was not delivered");
+                        };
+                        assert_eq!(reason, "virtual_model_failure_tail_write_failed");
+                    } else {
+                        assert!(
+                            matches!(driven, Driven::FailedAfterCommit { .. }),
+                            "{adapter:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// The caller leaves as soon as it has the whole error event. The pipe
+    /// holds one byte, so nothing after that event can have been written yet.
+    #[tokio::test]
+    async fn a_caller_that_got_the_error_was_told_even_if_the_end_was_lost() {
+        use tokio::io::AsyncReadExt;
+        for adapter in [
+            proxy::ResponseAdapter::OpenAiChatCompletionsStream,
+            proxy::ResponseAdapter::OpenAiResponsesStream,
+            proxy::ResponseAdapter::AnthropicMessagesStream,
+        ] {
+            let (stream, mut caller) = ClientStream::capture_pair(1);
+            let read_the_error_then_leave = async move {
+                let mut read = Vec::new();
+                loop {
+                    read.push(caller.read_u8().await.expect("the stream is still open"));
+                    if read.ends_with(b"\n\n\r\n")
+                        && String::from_utf8_lossy(&read).contains("no worker")
+                    {
+                        break;
+                    }
+                }
+            };
+            let work = async { Err(anyhow::anyhow!("no worker")) };
+            let (driven, ()) = tokio::join!(
+                drive(Some(plan(vec!["one"], adapter)), stream, work, true),
+                read_the_error_then_leave,
+            );
+            assert!(
+                matches!(driven, Driven::FailedAfterCommit { .. }),
+                "{adapter:?}"
+            );
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn progress_text_is_kept_only_when_asked_for_and_sent_either_way() {
+        use tokio::io::AsyncReadExt;
+        for (keep, expected) in [(true, "one\ntwo\n"), (false, "")] {
+            let (stream, mut caller) = ClientStream::capture_pair(64 * 1024);
+            let work = async {
+                tokio::time::sleep(PROGRESS_INTERVAL * 5 / 2).await;
+                Ok(answer(200))
+            };
+            let plan = plan(
+                vec!["one", "two"],
+                proxy::ResponseAdapter::OpenAiChatCompletionsStream,
+            );
+            let Driven::Committed {
+                stream,
+                chat_progress,
+                ..
+            } = drive(Some(plan), stream, work, keep).await
+            else {
+                panic!("a good answer continues the committed stream");
+            };
+            assert_eq!(chat_progress, expected);
+            drop(stream);
+            let mut sent = String::new();
+            caller.read_to_string(&mut sent).await.unwrap();
+            assert!(sent.contains(r#""reasoning_content":"one\n""#), "{sent}");
+            assert!(sent.contains(r#""reasoning_content":"two\n""#), "{sent}");
+        }
     }
 
     #[test]

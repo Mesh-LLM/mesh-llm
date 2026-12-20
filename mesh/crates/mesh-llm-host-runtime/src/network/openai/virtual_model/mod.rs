@@ -538,6 +538,13 @@ pub(crate) async fn try_handle_virtual_model(
         Err(outcome) => return *outcome,
     };
     let invocation = invoke_in_scope(plugins, route, &input_json, nested_under.as_deref());
+    let invocation = async move {
+        let response = invocation.await;
+        if let (Some(sink), Ok(response)) = (announced, &response) {
+            sink.record_usage(&response.body);
+        }
+        response
+    };
     // A virtual model answers once, so a streaming caller would otherwise wait
     // out the whole turn with nothing on the wire. When the route declares
     // progress lines the host commits the head and drips them while the turn
@@ -549,7 +556,7 @@ pub(crate) async fn try_handle_virtual_model(
         responses_turn.is_some(),
     );
     let (tcp_stream, response, continuation, progress_text) =
-        match progress::drive(plan, tcp_stream, invocation).await {
+        match progress::drive(plan, tcp_stream, invocation, announced.is_some()).await {
             progress::Driven::Buffered { stream, response } => {
                 if !(200..=599).contains(&response.status_code) {
                     let result = proxy::send_error_observed(
@@ -590,8 +597,8 @@ pub(crate) async fn try_handle_virtual_model(
                     reason,
                 };
             }
-            progress::Driven::ClientGone => {
-                return proxy::RouteDispatchOutcome::Dropped("virtual_model_progress_write_failed");
+            progress::Driven::ClientGone { reason } => {
+                return proxy::RouteDispatchOutcome::Dropped(reason);
             }
         };
     let status = response.status_code;
