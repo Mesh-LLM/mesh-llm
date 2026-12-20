@@ -89,10 +89,8 @@ impl Node {
             local_mesh_requirements,
             identity,
         } = spec;
-        let secret_key = match identity.as_ref() {
-            Some(identity) => identity.key.clone(),
-            None => startup_secret_key(&role).await?,
-        };
+        let startup = node_startup_key(identity.as_ref(), &role).await?;
+        let secret_key = startup.key;
         let config_state_init = match memory_config_state {
             Some(state) => *state,
             None => super::startup::load_config_state(config_path)?,
@@ -116,6 +114,7 @@ impl Node {
             endpoint.id(),
             hardware.hostname.clone(),
             state_dir,
+            startup.ephemeral,
         )?;
         let owner_summary = verify_node_ownership(
             owner_runtime.owner_attestation.as_ref(),
@@ -256,7 +255,7 @@ impl Node {
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
-            owner_attestation_path: saved_owner_attestation_path(state_dir),
+            owner_attestation_path: saved_owner_attestation_path(state_dir, startup.ephemeral),
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
@@ -293,6 +292,21 @@ impl Node {
 /// A directory that cannot be resolved, or is relative to the working
 /// directory, keeps no evidence: the cause is logged here, once, and each
 /// failed audit then says its evidence was not kept.
+/// The key a node starts with: a scoped identity's own, which is never a
+/// throwaway one, or else the key chosen at startup.
+async fn node_startup_key(
+    identity: Option<&ScopedNodeIdentity>,
+    role: &NodeRole,
+) -> Result<StartupKey> {
+    match identity {
+        Some(identity) => Ok(StartupKey {
+            key: identity.key.clone(),
+            ephemeral: false,
+        }),
+        None => startup_secret_key(role).await,
+    }
+}
+
 fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::path::PathBuf> {
     let directory = match identity {
         Some(identity) => identity.state_dir.clone(),

@@ -84,10 +84,11 @@ async fn ordinary_node() -> Node {
         node.id(),
         Some("ordinary-host".into()),
         None,
+        false,
     )
     .unwrap();
     node.owner_keypair = config.keypair;
-    node.owner_attestation_path = super::super::startup::saved_owner_attestation_path(None);
+    node.owner_attestation_path = super::super::startup::saved_owner_attestation_path(None, false);
     *node.owner_attestation.lock().await = runtime.owner_attestation;
     node
 }
@@ -124,6 +125,49 @@ async fn renew_and_check(node: &Node, path: &Path) -> Vec<u8> {
         .verified
     );
     std::fs::read(path).unwrap()
+}
+
+/// A node started with `MESH_LLM_EPHEMERAL_KEY` next to a persistent one, on
+/// the same account, must leave the persistent node's certificate alone.
+#[tokio::test]
+async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
+    if !isolated_home(concat!(
+        module_path!(),
+        "::an_ephemeral_key_keeps_its_certificate_off_the_default_path"
+    )) {
+        return;
+    }
+    let ordinary = ordinary_node().await;
+    let default_path = default_node_ownership_path().unwrap();
+    let default_before = std::fs::read(&default_path).unwrap();
+
+    let ephemeral = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let config = owner_config("ephemeral", 0x81);
+    let runtime = super::super::startup::init_owner_runtime(
+        Some(&config),
+        ephemeral.id(),
+        Some("ephemeral-host".into()),
+        None,
+        true,
+    )
+    .unwrap();
+    let attestation = runtime.owner_attestation.expect("signed in memory");
+    assert_eq!(
+        attestation.claim.node_endpoint_id,
+        hex::encode(ephemeral.id().as_bytes())
+    );
+    assert_eq!(
+        attestation.claim.owner_id,
+        config.keypair.as_ref().unwrap().owner_id()
+    );
+    assert_eq!(std::fs::read(&default_path).unwrap(), default_before);
+    assert_eq!(
+        super::super::startup::saved_owner_attestation_path(None, true),
+        None,
+        "renewals of an ephemeral node are not saved either"
+    );
+    ephemeral.close_endpoint().await;
+    ordinary.close_endpoint().await;
 }
 
 #[tokio::test]
