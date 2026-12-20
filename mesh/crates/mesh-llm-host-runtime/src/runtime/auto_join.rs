@@ -539,8 +539,14 @@ pub(super) fn resolve_rejoin_tokens(
     literals: &[String],
     join_files: &[PathBuf],
     config_override: Option<&Path>,
+    use_default_join_token_file: bool,
 ) -> (Vec<String>, Option<String>) {
-    let resolved = join_sources::resolve_invite_tokens(literals, join_files, config_override);
+    let resolved = join_sources::resolve_invite_tokens(
+        literals,
+        join_files,
+        config_override,
+        use_default_join_token_file,
+    );
     // Report every broken source, not just the first: with two, an operator
     // should not have to fix one to discover the other.
     let failure = (!resolved.errors.is_empty()).then(|| resolved.errors.join("; "));
@@ -622,6 +628,7 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
     let rejoin_tokens: Vec<String> = options.join.clone();
     let rejoin_join_files: Vec<PathBuf> = options.join_files.clone();
     let rejoin_config: Option<PathBuf> = options.config.clone();
+    let use_default_join_token_file = options.use_default_join_token_file;
     tokio::spawn(async move {
         // A node is expected to stay joined, so report each change into a
         // failing rejoin once. An expired invite token or an unreadable token
@@ -634,8 +641,12 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             // Re-resolve file-backed tokens on every tick so a rotated invite
             // token is picked up without a service restart or a unit edit.
-            let (tokens, file_failure) =
-                resolve_rejoin_tokens(&rejoin_tokens, &rejoin_join_files, rejoin_config.as_deref());
+            let (tokens, file_failure) = resolve_rejoin_tokens(
+                &rejoin_tokens,
+                &rejoin_join_files,
+                rejoin_config.as_deref(),
+                use_default_join_token_file,
+            );
             let mut join_failure: Option<String> = None;
             for t in &tokens {
                 // A token that names this node's own identity can never join
@@ -770,7 +781,7 @@ mod tests {
         let join_files = vec![token_path.clone()];
 
         std::fs::write(&token_path, "first-token\n").expect("token file should write");
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None);
+        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None, true);
         assert_eq!(tokens, ["first-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
@@ -778,14 +789,14 @@ mod tests {
         // property that lets a private-mesh service rotate an expiring invite
         // token without a restart or a unit-file edit.
         std::fs::write(&token_path, "rotated-token\n").expect("token file should rewrite");
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None);
+        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None, true);
         assert_eq!(tokens, ["rotated-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
         // Argv tokens stay in play even when the file-backed source breaks.
         std::fs::remove_file(&token_path).expect("token file should remove");
         let (tokens, failure) =
-            resolve_rejoin_tokens(&["argv-token".to_string()], &join_files, None);
+            resolve_rejoin_tokens(&["argv-token".to_string()], &join_files, None, true);
         assert_eq!(tokens, ["argv-token"]);
         assert!(
             failure
@@ -825,12 +836,14 @@ mod tests {
             "startup must not fold the file-backed token into the literal set"
         );
 
-        let (tokens, failure) = resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None, true);
         assert_eq!(tokens, ["argv-token", "first-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
         std::fs::write(&token_path, "rotated-token\n").expect("token file should rewrite");
-        let (tokens, failure) = resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None, true);
         assert_eq!(tokens, ["argv-token", "rotated-token"]);
         assert!(
             !tokens.iter().any(|token| token == "first-token"),
@@ -847,7 +860,8 @@ mod tests {
         let first = temp.path().join("first.token");
         let second = temp.path().join("second.token");
 
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &[first.clone(), second.clone()], None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&[], &[first.clone(), second.clone()], None, true);
 
         assert!(tokens.is_empty(), "{tokens:?}");
         let failure = failure.expect("both sources are unusable");

@@ -55,13 +55,73 @@ orchestration in `mesh/crates/mesh-llm-commands`.
 
 Supported flags:
 
-- `--yes`: accept recommended core setup defaults without prompting.
+- `--yes`: accept recommended core setup defaults without prompting. This
+  accepts the core defaults, and because nobody is there to answer the plugin
+  picker, setup installs the recommended plugin set (see below);
+  `--skip-plugin-install` keeps it off.
 - `--no-interactive`: never prompt; use non-interactive defaults.
+- `--plugin-set NAME`: explicitly install this catalog plugin set, skipping
+  the recommendation prompt. Conflicts with `--skip-plugin-install`.
+- `--skip-plugin-install`: skip optional plugin installation and its prompt.
+  `--no-default-plugins` is kept as a deprecated alias, and the legacy
+  `MESH_LLM_NO_DEFAULT_PLUGINS=1` setting is honored as an installation-skip
+  default.
 - `--service`: request background service setup where supported.
 - `--no-service`: skip background service setup.
 - `--skip-runtime`: skip native-runtime install and prune.
 - `--verbose`: print detailed setup paths, commands, log locations, and
   status. Default setup output is concise and formatted for interactive use.
+
+### Installed-plugin check
+
+Bootstrap replaces the host before setup runs, so setup owes installed plugins
+the same compatibility check and repairs `mesh-llm update` runs, against the
+host now installed. It runs after the core steps and before the optional
+plugin phase, on every setup, whatever the plugin flags. Because the host is
+already replaced, a refusal warns and shows the retry command
+(`mesh-llm update`) and never fails core setup.
+
+### Optional plugin set offer
+
+After the core steps succeed and unless `--skip-plugin-install` is passed,
+setup resolves one catalog snapshot's plugin set — `recommended` by default,
+or the set named by `--plugin-set NAME` — against this platform and the host
+version now installed. The offer is skipped without a prompt when the set is
+absent, empty, or has no member installable here.
+
+Setup prints a disclosure of the installable members — one line each, name and
+description — and then:
+
+- on a terminal with a usable picker, shows one check-list with every member
+  kept, where space toggles a member and Enter installs the kept subset;
+- on a terminal without one, says so and installs the set if the offer record is empty, then
+  follows the offer record like an unattended run, because a terminal's limits
+  are not a decline.
+
+A run that is not attended — `--yes`, `--no-interactive`, or no terminal on
+stdin and stderr — has nobody to ask, so it prints the same disclosure
+(whose header names `--skip-plugin-install`) and installs the recommended set
+without a picker. This is the case agents and scripts that follow `install.md`
+are in. `--plugin-set` still selects another set, and `--skip-plugin-install`
+or the legacy `MESH_LLM_NO_DEFAULT_PLUGINS` setting still installs nothing.
+Setup and `mesh-llm update` record every offer in the plugin
+store (`offered-plugins.json`). An attended run offers the set every time; Esc counts as the offer, but never changes a plugin already on record. An
+unattended run installs every available member when a plugin
+store has had no earlier offer or set install (the store is per user); afterwards it only retries a member whose install failed,
+and announces a member the set gained later (or that gained a build for this
+platform) with the command to install it. A plugin that was installed, already
+present or unchecked is done, so an unattended run never puts back one the
+operator removed (`--plugin-set` and `mesh-llm plugins sets install <name>` do,
+and are recorded too). A terminal that cannot run the picker follows the same
+record. Writers take an advisory lock beside the record, so overlapping setup or update runs do not lose each other's entries. A record that cannot be read stops the unattended install with a warning rather than
+guessing, and is left as it is.
+`mesh-llm update` is different: an unattended update installs nothing new.
+
+An install is best-effort: it never fails core setup — a failure warns, shows
+the retry command (`mesh-llm plugins sets install <name>`), and reports the
+installation as incomplete in the summary. Installed members are left alone,
+including disabled ones; the set installs only missing members. Bootstrap
+reaches this flow exactly once, with no duplicate prompt.
 
 Unsupported in v1:
 
@@ -83,6 +143,46 @@ duplicate native runtime candidate scoring or hardware detection.
 Runtime install failure is a core setup failure. Runtime prune failure after a
 successful install is reported as a warning because the installed runtime is
 usable.
+
+## Plugin Setup
+
+Unless `--skip-plugin-install` is passed, setup offers a catalog plugin set,
+`recommended` by default, and installs the members the operator keeps. Setup
+introduces mesh-llm and runs the runtime steps first, then offers the plugins,
+then asks about the background service; the service answer selects the store
+the plugins install into, so the offer only collects a selection and the
+install runs after that question. Before it reads the plugin catalog setup
+prints which plugins it is about to install and how to skip them. An
+interactive terminal shows one check-list where space toggles a plugin, Enter
+installs the kept subset and Esc keeps none; a terminal that cannot run the
+check-list says so and installs the set (when the offer record is empty; afterwards it follows
+the offer record) rather than reporting a skip. A
+run that is not attended (`--yes`, `--no-interactive`, or no terminal) prints
+the same list and installs the available members when the offer record is empty (that plugin store has had no earlier offer or set install), then only
+retries failures and announces new members; `--plugin-set` names a different
+set. `--skip-plugin-install` omits only this step and leaves the
+service question as it is.
+
+The catalog, not the host, owns both the set membership and each plugin's
+repository: membership changes need no mesh-llm release, and setup installs
+whatever the catalog's `recommended` set names today. Each install takes the
+release and archive the catalog entry pins, verifying the digest for this
+platform before extracting it, so bytes the catalog has not pinned are never
+installed.
+
+A member the catalog lists no build for on this platform, or whose
+`compatibility` bounds exclude this host, is unavailable: setup leaves it out
+of the disclosure and warns that it was not installed. Recording does not
+change what an attended run offers; an unattended run handles only what the
+record allows. An already installed member is reported as installed and
+skipped.
+
+Plugin install is optional and never fails setup: an unreachable or slow
+catalog (reads are bounded), a set or member the catalog no longer lists, or a
+member that fails to install prints a warning and setup finishes. A failure a
+retry can fix also prints the retry command `mesh-llm plugins sets install
+<name>`. Each installed package's granted access is disclosed as it lands, as
+for `plugins install`.
 
 ## Service Setup
 
@@ -106,7 +206,22 @@ it when the task ends. The log moves to `service.previous.log` at each start
 and once it would pass 10 MiB, so the two stay under 20 MiB. Ending a
 task only ends its own process, so the service host watches that console host
 and holds the node in a kill-on-close job. The node reads its TOML config and
-`invite.token` beside it; Windows has no `service.env`. When the user has no
+`invite.token` beside it. Setup creates `%APPDATA%\mesh-llm\service.env`
+owner-only, as on Linux and macOS, and the service host reads it when it
+starts, resolving it as setup does: when `%APPDATA%` cannot be resolved, the
+home `.config` directory, and the fallback is logged. Its `KEY=value` lines
+go into the environment of `serve`, and `MESH_LLM_SERVE_ARGS` adds flags to
+`serve`, since flags such as `--auto` have no variable. Values are literal:
+no `%VAR%` expansion, no escapes, a `%NAME%` run refused and a stray `%`
+passed through; a value that starts with a quote keeps what sits inside its
+matching close, quotes of the other kind included. `MESH_LLM_SERVE_ARGS` is
+split at whitespace outside quotes: a run in double or single quotes stays in
+one argument without its quotes (`--model "C:\Program Files\m.gguf"`), `""`
+is an empty argument, and backslashes are literal, so `"C:\models\"` ends at
+its second quote. Quotes around the whole value are removed first when it
+holds no other quote. A file that cannot be read, a line that is not an
+assignment, or a quote left open in a value or in `MESH_LLM_SERVE_ARGS` stops
+the service with the line number in the log, without quoting the line. When the user has no
 desktop session, as when setup runs over SSH, the task cannot start until the
 next logon; setup reads the task's last result and reports that, instead of
 reporting a start that did not happen.

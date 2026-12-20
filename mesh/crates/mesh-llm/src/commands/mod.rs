@@ -119,9 +119,11 @@ async fn load_installed_native_runtime(cli: &Cli) {
 /// same local fit budget as `serve`, so they honour `gpu.host_ram_offload`
 /// from the config. An absent config leaves the default, off; an unreadable or
 /// invalid one fails the command, as it fails `serve`, rather than selecting
-/// against a budget the owner did not ask for.
+/// against a budget the owner did not ask for. Only `[gpu]` is read, so the
+/// config is not checked against plugin manifests: that check runs every
+/// configured plugin's executable, which these commands have no reason to start.
 fn apply_config_host_ram_offload(config_path: Option<&std::path::Path>) -> Result<()> {
-    let config = mesh_llm_host_runtime::command_support::plugin::load_config(config_path)?;
+    let config = mesh_llm_config::load_config(config_path)?;
     mesh_llm_system::capacity::set_process_host_ram_offload(
         config.gpu.host_ram_offload.unwrap_or(false),
     );
@@ -282,6 +284,70 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         | Command::Hermes(_)
         | Command::Openclaw(_) => unreachable!("handled by dispatch_command"),
         Command::ExternalPlugin(args) => run_external_plugin_command(cli, args).await,
+        Command::Completions { shell } => print_shell_completions(*shell),
+    }
+}
+
+/// Completion scripts are piped into pagers and `head` constantly; a consumer
+/// that closes the pipe early is not an error.
+pub(crate) fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
+    let mut out = mesh_llm_events::console_out();
+    print_shell_completions_into(shell, &mut out)
+}
+
+fn print_shell_completions_into(
+    shell: clap_complete::Shell,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let script = mesh_llm_cli::shell_completions(shell);
+    match out.write_all(script.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod completions_dispatch_tests {
+    use super::print_shell_completions_into;
+
+    /// `source <(mesh-llm completions bash)` closes the read end as soon as
+    /// the shell has the script; the write must resolve to Ok instead of
+    /// surfacing the pipe failure to the user.
+    #[test]
+    fn print_shell_completions_into_tolerates_a_broken_pipe() {
+        use std::io::{self, Write};
+        struct BrokenPipe;
+        impl Write for BrokenPipe {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = BrokenPipe;
+        print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect("a broken pipe on the completions output must not be an error");
+    }
+
+    /// The same helper still propagates ordinary write failures.
+    #[test]
+    fn print_shell_completions_into_surfaces_other_write_errors() {
+        use std::io::{self, Write};
+        struct AlwaysFails;
+        impl Write for AlwaysFails {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk gone"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = AlwaysFails;
+        let error = print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect_err("non-pipe write failures must surface");
+        assert!(error.to_string().contains("disk gone"), "got: {error}");
     }
 }
 

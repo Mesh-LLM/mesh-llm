@@ -101,7 +101,7 @@ pub struct ServingOptions {
     #[arg(long, hide = true)]
     pub mmproj: Option<PathBuf>,
 
-    /// API port (default: 9337).
+    /// API port.
     #[arg(long, default_value = "9337")]
     pub port: u16,
 
@@ -147,7 +147,7 @@ pub struct NodeModeOptions {
     #[arg(long)]
     pub client: bool,
 
-    /// Web console port (default: 3131).
+    /// Web console port.
     #[arg(long, default_value = "3131")]
     pub console: u16,
 
@@ -320,6 +320,7 @@ pub struct PlacementOptions {
     pub parallel: Option<std::num::NonZeroUsize>,
 
     /// Cap VRAM used for planning, local-fit decisions, and mesh advertisement (GB).
+    /// With `gpu.host_ram_offload`, the RAM-backed budget comes on top of it.
     #[arg(long)]
     pub max_vram: Option<f64>,
 

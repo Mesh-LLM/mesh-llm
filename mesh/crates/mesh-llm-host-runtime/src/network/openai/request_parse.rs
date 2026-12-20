@@ -13,6 +13,7 @@ use super::request_normalize::{
     resolve_request_object_references,
 };
 use super::routing_rank::descriptor_for_model;
+use super::workload_routing::is_audio_upload_path;
 
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
@@ -210,6 +211,9 @@ pub struct BufferedHttpRequest {
     /// Node-local sequence number assigned when the request was parsed; the
     /// host-only root of [`Self::exchange_id`].
     pub exchange_seq: u64,
+    /// The virtual-model exchange whose turn made this nested call. Set by
+    /// the ingress from host state; never read from an HTTP header.
+    pub parent_exchange_id: Option<String>,
     /// How many times an automatic route has re-picked a model for this
     /// request; 0 for the first dispatch. See [`Self::exchange_id`].
     pub automatic_repick: u32,
@@ -309,7 +313,7 @@ impl BufferedHttpRequest {
 
     /// Document and typed image uploads are media, not model context.
     pub fn is_document_ocr_request(&self) -> bool {
-        self.method == "POST" && is_document_ocr_path(&self.client_path)
+        self.method == "POST" && is_media_upload_path(&self.client_path)
     }
 
     /// A System One read renders `state` into every question's own bounded
@@ -650,7 +654,7 @@ where
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?
                 .to_owned(),
         )
-    } else if is_audio_upload_path(&parsed.path) || is_document_ocr_path(&parsed.path) {
+    } else if is_audio_upload_path(&parsed.path) || is_media_upload_path(&parsed.path) {
         match parsed.content_type.as_deref() {
             Some(content_type) => multipart_model_field(content_type, &body)
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?,
@@ -709,6 +713,7 @@ where
         correlation_id: parsed.correlation_id,
         exchange_observation_id: None,
         exchange_seq: next_exchange_seq(),
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: Default::default(),
@@ -1038,7 +1043,7 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
             max_body_bytes: MAX_AUDIO_UPLOAD_BODY_BYTES,
             max_chunked_wire_bytes: MAX_AUDIO_UPLOAD_CHUNKED_WIRE_BYTES,
         }
-    } else if is_document_ocr_path(path_only) {
+    } else if is_media_upload_path(path_only) {
         HttpReadLimits {
             max_header_bytes: default.max_header_bytes,
             max_body_bytes: MAX_DOCUMENT_UPLOAD_BODY_BYTES,
@@ -1049,18 +1054,18 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
     }
 }
 
-/// Identify multipart audio endpoints before attempting JSON parsing.
-fn is_audio_upload_path(path: &str) -> bool {
+/// Identify binary document and image upload endpoints (a superset of the
+/// document OCR path in `workload_routing`) before attempting JSON parsing.
+fn is_media_upload_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(path),
-        "/v1/audio/transcriptions" | "/v1/audio/translations"
-    )
-}
-
-fn is_document_ocr_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next().unwrap_or(path),
-        "/mesh/v1/documents/ocr" | "/mesh/v1/images/similarity" | "/mesh/v1/images/depth"
+        "/mesh/v1/documents/ocr"
+            | "/mesh/v1/images/similarity"
+            | "/mesh/v1/images/depth"
+            | "/skippy/v1/documents/ocr"
+            | "/skippy/v1/images/similarity"
+            | "/skippy/v1/images/depth"
+            | "/skippy/v1/images/classify"
     )
 }
 

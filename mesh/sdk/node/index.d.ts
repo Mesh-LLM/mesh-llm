@@ -231,11 +231,39 @@ export type LaneCapacity = {
   capturedAtUnixMs: bigint
 }
 
+export type SharedKvPool = {
+  usedCells: bigint
+  totalCells: bigint
+  capturedAtUnixMs: bigint
+}
+
+export type CacheTier = {
+  usedBytes?: bigint
+  budgetBytes: bigint
+  hits: bigint
+  misses: bigint
+  bytesRead?: bigint
+  bytesWritten?: bigint
+}
+
+export type RuntimeMetrics = {
+  instanceId: string
+  capturedAtUnixMs: bigint
+  sharedKvPool?: SharedKvPool
+  l2?: CacheTier
+  l3?: CacheTier
+  activeRequests?: bigint
+  waitingRequests?: bigint
+  decodeTokensPerSecond?: number
+  decodeCapturedAtUnixMs?: bigint
+}
+
 /** Known values are listed for completion; newer peers may advertise other workloads. */
 export type ModelWorkloadClass =
   | 'causal_generation' | 'embedding' | 'rerank' | 'encoder_decoder'
   | 'speech_synthesis' | 'decision' | 'speech_recognition' | 'document_ocr'
-  | 'unknown' | (string & {})
+  | 'image_text_similarity' | 'depth_estimation' | 'image_classification'
+  | 'transcription' | 'unknown' | (string & {})
 
 export type MeshModelQuery = {
   workloadClass?: ModelWorkloadClass
@@ -247,6 +275,14 @@ export type MeshModelQuery = {
 
 export type MeshModelMetadata = {
   workload_class?: ModelWorkloadClass
+  /** Artifact format reported by the serving runtime, such as `onnx`. */
+  artifact_format?: string
+  /** Operations reported by the serving runtime's own discovery API. */
+  operations?: string[]
+  /** Input modalities reported by the serving runtime's own discovery API. */
+  input_modalities?: string[]
+  /** Output modalities reported by the serving runtime's own discovery API. */
+  output_modalities?: string[]
   architecture?: string
   parameter_size?: string
   parameter_count_b?: number
@@ -365,6 +401,7 @@ export type EmbeddedMeshNodeConfig = {
     trust_policy?: 'off' | 'prefer_owned' | 'require_owned' | 'allowlist' | null
     trusted_owners?: string[]
     mesh_requirements?: {
+      require_signed_gossip?: boolean
       min_node_version?: string | null
       max_node_version?: string | null
       min_protocol_version?: number | null
@@ -373,7 +410,8 @@ export type EmbeddedMeshNodeConfig = {
       release_signer_keys?: string[]
     }
   }
-  storage?: { config_path?: string | null; isolated_config?: boolean }
+  storage?: { config_path?: string | null; isolated_config?: boolean; state_dir?: string | null }
+  mesh?: Record<string, unknown>
   log_format?: 'pretty' | 'json'
   startup_timeout?: { secs: number; nanos: number }
 }
@@ -381,8 +419,10 @@ export type EmbeddedMeshNodeConfig = {
 export declare class Node {
   /** Reads the latest observation; null for unknown, unsupported or incomplete capacity. */
   runtimeCapacity(model: string): Promise<LaneCapacity | null>
+  /** Latest observations for local instances of an exact serving ID with available metrics. */
+  runtimeMetrics(model: string): Promise<RuntimeMetrics[]>
   static create(options?: NodeOptions): Node
-  static fromConfig(config: EmbeddedMeshNodeConfig): Node
+  static fromConfig(config?: EmbeddedMeshNodeConfig): Node
   readonly inference: Inference
   readonly models: Models
   start(): Promise<void>

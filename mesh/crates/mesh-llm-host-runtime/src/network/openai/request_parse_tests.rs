@@ -750,6 +750,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -919,9 +920,17 @@ async fn chat_existing_template_kwargs_survive_forwarding_rewrite() {
 
     assert_eq!(forwarded["max_tokens"], serde_json::json!(32));
     assert!(forwarded.get("max_completion_tokens").is_none());
+    // Skippy 0.80.16 normalizes a forwarded Chat request with its serving
+    // policy: an explicit `reasoning_effort` is written into the template
+    // kwargs and decides `enable_thinking`, while kwargs the request did not
+    // name (here `custom`) survive untouched.
     assert_eq!(
         forwarded["chat_template_kwargs"],
-        serde_json::json!({"enable_thinking": false, "custom": "kept"})
+        serde_json::json!({
+            "custom": "kept",
+            "enable_thinking": true,
+            "reasoning_effort": "low"
+        })
     );
 }
 
@@ -1259,6 +1268,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             correlation_id: None,
             exchange_observation_id: None,
             exchange_seq: 0,
+            parent_exchange_id: None,
             automatic_repick: 0,
             automatic_route: false,
             trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1311,6 +1321,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1529,6 +1540,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,

@@ -131,6 +131,15 @@ impl RuntimeDataProducer {
         self.collector.replace_active_llama_slots_snapshot(snapshot)
     }
 
+    pub(crate) fn publish_runtime_observation(
+        &self,
+        slots: RuntimeLlamaSlotsSnapshot,
+        metrics: Option<crate::sdk::runtime_metrics::RuntimeMetrics>,
+    ) -> bool {
+        self.collector
+            .replace_active_runtime_observation(slots, metrics)
+    }
+
     pub(crate) fn publish_plugin_summary(&self, summary: PluginSummary) -> bool {
         let Some(plugin_name) = self.plugin_name() else {
             return false;

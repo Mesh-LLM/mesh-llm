@@ -31,7 +31,9 @@ pub(super) use common::{
     route_attempt_result_label, target_health_outcome_for_attempt,
 };
 pub(super) use external_endpoint::route_http_endpoint_attempt;
-pub(crate) use models::{error_response as model_error_response, models_response};
+pub(crate) use models::{
+    error_response as model_error_response, models_response, skippy_models_response,
+};
 pub(super) use routing::{route_local_attempt, route_remote_attempt};
 pub(crate) use send::{
     append_safe_header, is_valid_header_name, send_400, send_400_observed, send_409_observed,
@@ -40,6 +42,7 @@ pub(crate) use send::{
     send_plugin_denial_observed, send_route_not_found_observed,
 };
 pub(crate) use served_model_headers::ServedModelHeaders;
+pub(super) use stream_translation::StreamedChatAssembly;
 
 #[cfg(test)]
 pub(crate) use probe::TEST_RESPONSE_FIRST_BYTE_TIMEOUT;
