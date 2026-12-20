@@ -75,14 +75,14 @@ pub enum RuntimeCommand {
     /// Show local model status on a running mesh-llm instance.
     #[command(hide = true)]
     Status {
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
     /// Show the local-only owner-control bootstrap policy for a running mesh-llm instance.
     #[command(hide = true)]
     Bootstrap {
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
@@ -95,7 +95,7 @@ pub enum RuntimeCommand {
         /// Explicit owner-control endpoint token for the target node.
         #[arg(long)]
         endpoint: String,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
@@ -107,7 +107,7 @@ pub enum RuntimeCommand {
         /// Explicit owner-control endpoint token for the target node.
         #[arg(long)]
         endpoint: String,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
@@ -125,7 +125,7 @@ pub enum RuntimeCommand {
         /// Optional runtime profile to apply.
         #[arg(long)]
         profile: Option<String>,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON.
@@ -147,7 +147,7 @@ pub enum RuntimeCommand {
         /// Exact instance ID to unload.
         #[arg(long, required_unless_present = "model", conflicts_with = "model")]
         instance_id: Option<String>,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON.
@@ -165,7 +165,7 @@ pub enum RuntimeCommand {
         /// Optional runtime profile to maintain.
         #[arg(long)]
         profile: Option<String>,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON.
@@ -187,7 +187,7 @@ pub enum RuntimeCommand {
         /// Exact instance ID to drain.
         #[arg(long, required_unless_present = "model", conflicts_with = "model")]
         instance_id: Option<String>,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON.
@@ -200,7 +200,7 @@ pub enum RuntimeCommand {
         /// Explicit owner-control endpoint token for the target node.
         #[arg(long)]
         endpoint: String,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
@@ -219,7 +219,7 @@ pub enum RuntimeCommand {
         /// TOML config file to apply remotely.
         #[arg(long)]
         config: PathBuf,
-        /// Console/API port of the local mesh-llm instance (default: 3131)
+        /// Console/API port of the local mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
@@ -231,7 +231,7 @@ pub enum RuntimeCommand {
     Load {
         /// Model name/path/url to load
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Context size per lane, in tokens. Default: planned for this node.
@@ -246,7 +246,7 @@ pub enum RuntimeCommand {
     Unload {
         /// Model name to unload
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
@@ -256,7 +256,7 @@ pub enum RuntimeCommand {
         /// Guardrail mode to apply to active Skippy-backed OpenAI surfaces.
         #[arg(long, value_enum)]
         mode: MeshGuardrailCliMode,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.
