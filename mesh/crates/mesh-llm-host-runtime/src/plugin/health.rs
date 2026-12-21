@@ -4,7 +4,7 @@ use super::{
     proto,
 };
 use anyhow::Result;
-use endpoint_probe::probe_openai_compatible_http_endpoint_for_protocol;
+use endpoint_probe::{UnreadableModels, probe_openai_compatible_http_endpoint_for_protocol};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -366,15 +366,17 @@ async fn endpoint_health_for_summary(
         return endpoint_state_from_plugin_status(summary, now);
     }
 
-    let probe = probe_endpoint(endpoint)
-        .await
-        .unwrap_or(EndpointHealthRecord {
+    let probe = match probe_endpoint(endpoint).await {
+        Some(Ok(record)) => record,
+        Some(Err(unreadable)) => return apply_unreadable_models(previous, unreadable, now),
+        None => EndpointHealthRecord {
             state: "healthy".into(),
             available: true,
             detail: None,
             models: Vec::new(),
             parameter_counts_b: BTreeMap::new(),
-        });
+        },
+    };
     apply_endpoint_probe(
         previous,
         restrict_endpoint_models(probe, allowed_models),
@@ -461,7 +463,50 @@ fn apply_endpoint_probe(
     }
 }
 
-async fn probe_endpoint(endpoint: &proto::EndpointManifest) -> Option<EndpointHealthRecord> {
+/// An unreadable model list says nothing about the endpoint being down, so it
+/// stays available: it keeps its last models for the failure grace, then
+/// lists none, like an endpoint that reports no models.
+fn apply_unreadable_models(
+    previous: Option<&EndpointHealthState>,
+    unreadable: UnreadableModels,
+    now: Instant,
+) -> EndpointHealthState {
+    let first_checked_at = previous.map(|state| state.first_checked_at).unwrap_or(now);
+    match previous {
+        Some(state)
+            if state.record.available
+                && !state.record.models.is_empty()
+                && state.consecutive_failures.saturating_add(1) < ENDPOINT_FAILURE_THRESHOLD =>
+        {
+            EndpointHealthState {
+                record: EndpointHealthRecord {
+                    state: "degraded".into(),
+                    available: true,
+                    detail: Some(unreadable.detail),
+                    models: state.record.models.clone(),
+                    parameter_counts_b: state.record.parameter_counts_b.clone(),
+                },
+                first_checked_at,
+                consecutive_failures: state.consecutive_failures + 1,
+            }
+        }
+        _ => EndpointHealthState {
+            record: EndpointHealthRecord {
+                state: "healthy".into(),
+                available: true,
+                detail: Some(unreadable.detail),
+                models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
+            },
+            first_checked_at,
+            consecutive_failures: 0,
+        },
+    }
+}
+
+async fn probe_endpoint(
+    endpoint: &proto::EndpointManifest,
+) -> Option<std::result::Result<EndpointHealthRecord, UnreadableModels>> {
     match (
         proto::EndpointKind::try_from(endpoint.kind).unwrap_or(proto::EndpointKind::Unspecified),
         proto::EndpointTransportKind::try_from(endpoint.transport_kind)
@@ -648,6 +693,49 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_model_list_keeps_the_endpoint_available() {
+        let now = Instant::now();
+        let unreadable = || UnreadableModels {
+            detail: "GET /v1/models -> 200 OK, unreadable body".into(),
+        };
+        let healthy = EndpointHealthState {
+            record: EndpointHealthRecord {
+                state: "healthy".into(),
+                available: true,
+                detail: None,
+                models: vec!["demo".into()],
+                parameter_counts_b: BTreeMap::from([("demo".to_string(), 32.0)]),
+            },
+            first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
+            consecutive_failures: 0,
+        };
+
+        let degraded = apply_unreadable_models(Some(&healthy), unreadable(), now);
+        assert_eq!(degraded.record.state, "degraded");
+        assert!(degraded.record.available);
+        assert_eq!(degraded.record.models, healthy.record.models);
+        assert_eq!(
+            degraded.record.parameter_counts_b,
+            healthy.record.parameter_counts_b
+        );
+
+        let listing_none = apply_unreadable_models(Some(&degraded), unreadable(), now);
+        assert_eq!(listing_none.record.state, "healthy");
+        assert!(listing_none.record.available);
+        assert!(listing_none.record.models.is_empty());
+        assert!(listing_none.record.parameter_counts_b.is_empty());
+        assert_eq!(listing_none.consecutive_failures, 0);
+
+        let still_none = apply_unreadable_models(Some(&listing_none), unreadable(), now);
+        assert_eq!(still_none.record.state, "healthy");
+
+        let first_probe = apply_unreadable_models(None, unreadable(), now);
+        assert_eq!(first_probe.record.state, "healthy");
+        assert!(first_probe.record.available);
+        assert!(first_probe.record.models.is_empty());
+    }
+
+    #[test]
     fn unhealthy_endpoint_recovers_immediately_on_success() {
         let now = Instant::now();
         let unhealthy = EndpointHealthState {
@@ -692,7 +780,10 @@ mod tests {
             address: Some(address),
             ..Default::default()
         };
-        let health = probe_endpoint(&endpoint).await.expect("OCR probe");
+        let health = probe_endpoint(&endpoint)
+            .await
+            .expect("OCR probe")
+            .expect("models list readable");
         assert!(health.available);
         assert_eq!(health.models, ["datalab/indra-ocr"]);
         handle.await.unwrap();
