@@ -317,7 +317,8 @@ stops the installed copy from starting.
 
 With the plugin registered:
 
-1. Ingress (`try_handle_virtual_model_intercept` in `ingress.rs`) sees that
+1. Ingress (`try_handle_virtual_model_intercept` in
+   `ingress/virtual_model_intercept.rs`) sees that
    `mesh` is a plugin-declared virtual model and hands the request to the
    plugin with a snapshot of the callable candidate models. Non-streaming
    text chat that sets `x-mesh-target` / `x-mesh-exclude` is rejected with

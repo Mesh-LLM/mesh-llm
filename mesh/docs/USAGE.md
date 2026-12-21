@@ -542,7 +542,17 @@ max_bytes            = 0         # 0 = no explicit byte cap
 min_tokens           = 64
 shared_stride_tokens = 32        # stride for shared-prefix record matching
 shared_record_limit  = 4         # max retained shared-prefix records
-
+# Durable L3 (disk) KV cache policy, all optional. Leave every key unset to use
+# Skippy's defaults. A key left out takes its default whatever other keys are
+# set, so each key changes only itself:
+# turn_persistence             = "idle-only"        # (default) | turn-end | off
+# record_format                = "append-only-delta"  # (default) | full-snapshot
+# shutdown_flush               = true              # off by default: write prefixes still in
+#                                                    # memory to disk when the model stops
+# shutdown_flush_budget_bytes  = 1073741824        # 1 GiB once the flush is on
+# shutdown_flush_timeout_ms    = 5000              # 5 s once the flush is on
+# model_disk_budget_bytes      = 5368709120        # e.g. a 5 GiB cap for this model
+# model_disk_low_water_percent = 75                # requires model_disk_budget_bytes
 # Schema-reserved fields (accepted but not yet wired to runtime):
 # keep_tokens          = 256     # session prompt retention
 # context_shift        = "auto"  # long-context shift

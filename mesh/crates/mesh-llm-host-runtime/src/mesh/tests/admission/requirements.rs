@@ -574,6 +574,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_untrusted_release_signer
 
         let peer_id = make_test_endpoint_id(0x91);
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),
@@ -681,6 +682,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_invalid_release_attestat
             Some(&invalid_attestation),
         );
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),
@@ -775,6 +777,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_wrong_mesh_id() {
 
         let peer_id = make_test_endpoint_id(0x92);
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),

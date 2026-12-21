@@ -497,6 +497,56 @@ pub struct PrefixCacheConfig {
     pub shared_stride_tokens: Option<u32>,
     #[serde(default)]
     pub shared_record_limit: Option<u32>,
+    /// When a finished request's resident prefix is captured into the disk tier. `None` leaves
+    /// the serving default, `idle-only`.
+    #[serde(default)]
+    pub turn_persistence: Option<PrefixCacheTurnPersistence>,
+    /// How a capture that a disk record already covers in part is written. `None` leaves the
+    /// serving default, `append-only-delta`.
+    #[serde(default)]
+    pub record_format: Option<PrefixCacheRecordFormat>,
+    /// Whether hot prefixes still in memory are written when the model stops or unloads.
+    /// Inert without the node-wide disk tier.
+    #[serde(default)]
+    pub shutdown_flush: Option<bool>,
+    /// Bytes the shutdown flush may write. Defaults to the serving default of 1 GiB.
+    #[serde(default)]
+    pub shutdown_flush_budget_bytes: Option<u64>,
+    /// How long the shutdown flush may take, in milliseconds. Defaults to the serving default
+    /// of 5000.
+    #[serde(default)]
+    pub shutdown_flush_timeout_ms: Option<u64>,
+    /// Cap on what this model's own records may occupy in the node's disk cache root. The
+    /// node-wide disk budget stays the hard cap; `None` leaves the model uncapped.
+    #[serde(default)]
+    pub model_disk_budget_bytes: Option<u64>,
+    /// Percent of `model_disk_budget_bytes` this model's records are evicted down to once they
+    /// reach the cap. Defaults to 75.
+    #[serde(default)]
+    pub model_disk_low_water_percent: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrefixCacheTurnPersistence {
+    /// Never capture a resident prefix.
+    Off,
+    /// Capture only while the runtime is idle, between requests.
+    #[default]
+    IdleOnly,
+    /// Also offer the prefix a finished turn leaves at once, ahead of idle work.
+    TurnEnd,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrefixCacheRecordFormat {
+    /// Every capture writes the whole prefix as one complete record.
+    FullSnapshot,
+    /// A capture of a prefix a disk record already covers in part writes only the tokens
+    /// beyond that record.
+    #[default]
+    AppendOnlyDelta,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]

@@ -284,6 +284,31 @@ Scales to hundreds of clients without O(n²) gossip cost.
 - Standby nodes check on 60s timer + topology changes via `tokio::select!`
 - Promotion triggers: (1) model with 0 servers, (2) ≥3x demand imbalance + ≥10 req/min, (3) single hot model ≥10 req/min
 
+## Direct-Path Address Advertisement
+
+Iroh finds direct paths: the relay handles discovery and hole punching, and
+traffic moves to a direct UDP path when one works. Mesh's job is to give it
+correct candidates, never to remove working ones.
+
+Public candidates in invites and gossip come from three sources, strongest first:
+
+1. **Host-published port forward.** Providers with a static inbound forward
+   (vast.ai: `PUBLIC_IPADDR` + `VAST_UDP_PORT_<bind>`, read from our env or
+   PID 1's) publish the tuple inbound packets actually arrive on. It goes to
+   iroh's `external_addr` and is the startup public address.
+2. **Relay-observed tuple (QAD).** This shows how our *outgoing* packets leave,
+   so it carries a NAT-mapped port (#1300, #1774). When outbound mapping and
+   inbound forwarding differ, as on vast where outgoing packets keep the bind
+   port, it is unreachable inbound and must not displace (1).
+3. **Locally enumerated public IPv4.** Its port was never verified, so it only
+   fills a gap.
+
+The startup public address replaces same-IP candidates in the advertisement,
+because an unverified same-IP tuple sorts first and is dead (#1300).
+
+Placement uses the RTT iroh measures on the path it has selected. A relayed
+link is costed at its real RTT, with no separate multiplier.
+
 ## Latency-Aware Tensor Split
 
 When a model requires splitting across nodes:

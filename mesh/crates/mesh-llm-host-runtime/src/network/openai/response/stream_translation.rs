@@ -47,7 +47,7 @@ struct AssembledStreamToolCall {
 /// content/tool_calls/reasoning folded across every chunk actually sent to
 /// the client.
 #[derive(Debug, Default)]
-pub(super) struct StreamedChatAssembly {
+pub(in crate::network::openai) struct StreamedChatAssembly {
     content: String,
     saw_content: bool,
     reasoning_content: String,
@@ -93,7 +93,7 @@ impl StreamedChatAssembly {
     /// isn't a recognizable chat-completion chunk, or carries no delta (an
     /// error frame, a bare `[DONE]`), is silently skipped — best-effort over
     /// whatever the client actually saw, never a guess.
-    pub(super) fn ingest_chunk(&mut self, data: &str) {
+    pub(in crate::network::openai) fn ingest_chunk(&mut self, data: &str) {
         let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
             return;
         };
@@ -201,7 +201,7 @@ impl StreamedChatAssembly {
     /// result, or an all-`None` bundle when nothing was assembled — or when
     /// the stream carried more than one choice, which this fold cannot
     /// honestly cover (see [`Self::multi_choice`]).
-    pub(super) fn output_digests(&self) -> ExchangeOutputDigests {
+    pub(in crate::network::openai) fn output_digests(&self) -> ExchangeOutputDigests {
         if self.multi_choice {
             return ExchangeOutputDigests::default();
         }

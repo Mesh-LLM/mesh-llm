@@ -44,6 +44,7 @@ pub(crate) use send::{
     send_plugin_denial_observed, send_route_not_found_observed,
 };
 pub(crate) use served_model_headers::ServedModelHeaders;
+pub(super) use stream_translation::StreamedChatAssembly;
 
 #[cfg(test)]
 pub(crate) use probe::TEST_RESPONSE_FIRST_BYTE_TIMEOUT;

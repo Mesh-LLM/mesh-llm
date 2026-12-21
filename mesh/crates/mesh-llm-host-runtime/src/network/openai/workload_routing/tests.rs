@@ -46,6 +46,19 @@ fn document_ocr_uses_the_mesh_and_skippy_namespaces() {
 }
 
 #[test]
+fn audio_upload_paths_ignore_query_parameters() {
+    for path in [
+        "/v1/audio/transcriptions",
+        "/v1/audio/transcriptions?trace=1",
+        "/v1/audio/translations",
+        "/v1/audio/translations?trace=1",
+    ] {
+        assert!(is_audio_upload_path(path), "{path}");
+    }
+    assert!(!is_audio_upload_path("/v1/audio/speech"));
+}
+
+#[test]
 /// Every inference path the frontend router recognizes must carry a workload
 /// class (or be System One). An unclassified route gets no workload admission
 /// at all (fail-open), so a new route fails this gate until it is classified.

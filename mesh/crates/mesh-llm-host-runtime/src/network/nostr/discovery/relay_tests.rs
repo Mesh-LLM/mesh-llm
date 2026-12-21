@@ -93,13 +93,8 @@ fn listing(name: &str) -> Event {
     .unwrap()
 }
 
-/// A port nothing listens on: the connection is refused at once.
-async fn refused_relay() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    drop(listener);
-    format!("ws://{addr}")
-}
+/// A port nothing listens on, unlike a freed port another socket can take.
+const REFUSED_RELAY: &str = "ws://127.0.0.1:1";
 
 const DEADLINE: Duration = Duration::from_secs(2);
 
@@ -134,7 +129,7 @@ async fn completed_queries_count_and_refused_relays_are_silent() {
             live: vec![],
         })
         .await,
-        refused_relay().await,
+        REFUSED_RELAY.to_string(),
     ];
     let (meshes, health) = discover_round(&relays, &MeshFilter::default(), DEADLINE)
         .await
