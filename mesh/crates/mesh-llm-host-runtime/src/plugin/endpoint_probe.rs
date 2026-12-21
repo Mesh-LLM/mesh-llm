@@ -251,6 +251,23 @@ mod tests {
     }
 
     #[test]
+    fn task_endpoints_keep_entries_of_their_own_class() {
+        let ocr = json!({"id":"ocr", "workload_class":"document_ocr", "availability":"ready"});
+        let clip =
+            json!({"id":"clip", "workload_class":"image_text_similarity", "availability":"ready"});
+        assert!(model_matches_protocol(&ocr, Some("document_ocr_v1")));
+        assert!(model_matches_protocol(
+            &clip,
+            Some("image_text_similarity_v1")
+        ));
+        assert!(!model_matches_protocol(&clip, Some("document_ocr_v1")));
+        assert!(!model_matches_protocol(
+            &ocr,
+            Some("image_text_similarity_v1")
+        ));
+    }
+
+    #[test]
     fn a_stated_size_above_the_limit_counts_as_unknown() {
         let stated = |value: serde_json::Value| {
             entry_parameter_count_b(&json!({"id": "m", "parameter_count_b": value}))

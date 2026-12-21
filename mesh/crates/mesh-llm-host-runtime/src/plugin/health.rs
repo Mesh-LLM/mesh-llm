@@ -626,6 +626,25 @@ mod tests {
     }
 
     #[test]
+    fn degraded_plugin_endpoints_are_unhealthy() {
+        let summary = PluginSummary {
+            status: "degraded".into(),
+            error: Some("lost heartbeat".into()),
+            ..running_summary()
+        };
+        assert_eq!(
+            endpoint_record_from_plugin_status(&summary),
+            EndpointHealthRecord {
+                state: "unhealthy".into(),
+                available: false,
+                detail: Some("lost heartbeat".into()),
+                models: Vec::new(),
+                parameter_counts_b: BTreeMap::new(),
+            }
+        );
+    }
+
+    #[test]
     fn first_probe_failure_stays_in_startup_grace() {
         let now = Instant::now();
         let state = apply_endpoint_probe(
