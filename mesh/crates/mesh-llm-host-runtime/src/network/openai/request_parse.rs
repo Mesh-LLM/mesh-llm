@@ -291,6 +291,7 @@ impl BufferedHttpRequest {
             path: self.path.clone(),
             client_path: self.client_path.clone(),
             request_id: self.request_id,
+            parent_exchange_id: self.parent_exchange_id.clone(),
             body_json: None,
             body_json_attempted: false,
             body_bytes: None,

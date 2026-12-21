@@ -391,6 +391,7 @@ fn capped_stream_request() -> BufferedHttpRequest {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        parent_exchange_id: None,
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
