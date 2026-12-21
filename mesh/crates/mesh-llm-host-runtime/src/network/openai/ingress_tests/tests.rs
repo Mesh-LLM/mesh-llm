@@ -1118,6 +1118,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
     };
     let peer_id = iroh::EndpointId::from(secret.public());
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

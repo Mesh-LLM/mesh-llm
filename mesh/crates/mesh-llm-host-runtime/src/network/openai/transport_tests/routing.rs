@@ -91,6 +91,7 @@ impl crate::network::metrics::RoutingTelemetrySink for PromptShapeSink {
 /// Construct a reachable peer advertising the supplied model for routing tests.
 pub(super) fn test_peer_serving_model(peer_id: iroh::EndpointId, model: &str) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

@@ -8,6 +8,7 @@ use crate::mesh::{self, NodeRole};
 use crate::models;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
+use skippy_coordinator::topology::PairwiseRtt;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -264,6 +265,53 @@ pub(super) fn split_kv_cache_quant(
 pub(super) struct SplitParticipantSnapshot {
     pub(super) participants: Vec<SplitParticipant>,
     pub(super) excluded: Vec<SplitParticipantExclusion>,
+    /// Measured round trips between node pairs: this node's own, plus what
+    /// each peer gossips about its peers. Orders split stages along the
+    /// cheapest ring when it covers every planned node.
+    pub(super) pairwise_rtt: PairwiseRtt,
+}
+
+/// Every node-pair round trip this node knows: its own measurements to its
+/// peers, and each peer's gossiped measurements to the nodes it talks to.
+pub(super) fn split_pairwise_rtt(
+    local_id: iroh::EndpointId,
+    peers: &[mesh_llm_membership::peer_state::PeerInfo],
+) -> PairwiseRtt {
+    pairwise_rtt_from(
+        &local_id.to_string(),
+        peers.iter().map(|peer| {
+            (
+                peer.id.to_string(),
+                peer.stage_path_rtt_ms(),
+                &peer.peer_rtt_ms,
+            )
+        }),
+    )
+}
+
+/// `peers` yields each peer's id, this node's RTT to it, and the RTTs it gossips.
+pub(super) fn pairwise_rtt_from<'a>(
+    local: &str,
+    peers: impl IntoIterator<
+        Item = (
+            String,
+            Option<u32>,
+            &'a std::collections::BTreeMap<String, u32>,
+        ),
+    >,
+) -> PairwiseRtt {
+    let mut rtt = PairwiseRtt::new();
+    for (id, local_ms, gossiped) in peers {
+        if let Some(ms) = local_ms.filter(|ms| *ms > 0) {
+            rtt.insert(local, &id, ms);
+        }
+        for (other, ms) in gossiped {
+            if *ms > 0 && *other != id {
+                rtt.insert(&id, other, *ms);
+            }
+        }
+    }
+    rtt
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -604,7 +652,9 @@ pub(super) async fn collect_split_participant_membership(
     )];
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
-    for peer in node.peers().await {
+    let peers = node.peers().await;
+    let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
+    for peer in peers {
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,
@@ -645,6 +695,7 @@ pub(super) async fn collect_split_participant_membership(
     SplitParticipantSnapshot {
         participants,
         excluded,
+        pairwise_rtt,
     }
 }
 
@@ -695,7 +746,9 @@ pub(super) async fn collect_split_participants(
     ];
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
-    for peer in node.peers().await {
+    let peers = node.peers().await;
+    let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
+    for peer in peers {
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,
@@ -767,6 +820,7 @@ pub(super) async fn collect_split_participants(
     SplitParticipantSnapshot {
         participants,
         excluded,
+        pairwise_rtt,
     }
 }
 

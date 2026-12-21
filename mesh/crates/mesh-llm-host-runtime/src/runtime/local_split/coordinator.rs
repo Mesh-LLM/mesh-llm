@@ -25,6 +25,7 @@ use crate::runtime::local_package::{
 };
 use crate::runtime::survey;
 use anyhow::Result;
+use skippy_coordinator::topology::PairwiseRtt;
 use skippy_protocol::FlashAttentionType;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -371,16 +372,17 @@ impl SplitTopologyCoordinator {
             );
             return None;
         }
-        self.try_build_local_replan_candidate(reason, &planned_participants, &snapshot.excluded)
+        self.try_build_local_replan_candidate(reason, &planned_participants, snapshot)
     }
 
     fn try_build_local_replan_candidate(
         &self,
         reason: &'static str,
         planned_participants: &[SplitParticipant],
-        excluded: &[SplitParticipantExclusion],
+        snapshot: &SplitParticipantSnapshot,
     ) -> Option<PlannedReplanCandidate> {
-        match self.plan_replan_candidate(planned_participants) {
+        let excluded = snapshot.excluded.as_slice();
+        match self.plan_replan_candidate(planned_participants, &snapshot.pairwise_rtt) {
             Ok(candidate)
                 if split_candidate_stage0_is_local(self.node.id(), &candidate.generation) =>
             {
@@ -728,6 +730,7 @@ impl SplitTopologyCoordinator {
     fn plan_replan_candidate(
         &self,
         planned_participants: &[SplitParticipant],
+        pairwise_rtt: &PairwiseRtt,
     ) -> Result<PlannedReplanCandidate> {
         let generation = self.active.generation.saturating_add(1);
         let run_id = format!("mesh-split-{}-g{}", now_unix_nanos(), generation);
@@ -735,6 +738,7 @@ impl SplitTopologyCoordinator {
         let resources = SplitTopologyResourceInputs {
             ctx_size_override: Some(self.ctx_size),
             parallel_override: Some(self.slots),
+            pairwise_rtt: Some(pairwise_rtt.clone()),
             ..self.topology_resources.clone()
         };
         let planned = plan_runtime_slice_topology_with_resources(
