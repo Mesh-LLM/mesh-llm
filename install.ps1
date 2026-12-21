@@ -523,24 +523,40 @@ function Move-IfExists {
     return $false
 }
 
+# Undo a failed install. Only what this run replaced is touched: an entry with a
+# backup gets it back, and an entry that is new goes away. One entry that cannot
+# be put back does not keep the others from being restored.
 function Restore-InstallBackup {
+    param(
+        [object]$Paths,
+        [string[]]$Installed
+    )
+
+    foreach ($name in @("MeshBinary", "Runtime", "ProductManifest", "HostImports")) {
+        $destination = $Paths."${name}Destination"
+        $backup = $Paths."${name}Backup"
+        try {
+            if ($Installed -contains $destination) {
+                Remove-InstallStagingPath -Path $destination
+            }
+            if ((Test-Path $backup) -and -not (Test-Path $destination)) {
+                Move-Item -Path $backup -Destination $destination -Force
+            }
+        } catch {
+            Write-Warning "Could not restore $destination; the previous version is in $backup. $($_.Exception.Message)"
+        }
+    }
+}
+
+# An install that was cut short can leave the only copy of an entry in its
+# backup. Put it back before the backups are cleared.
+function Restore-InterruptedInstall {
     param([object]$Paths)
 
-    Remove-InstallStagingPath -Path $Paths.MeshBinaryDestination
-    Remove-InstallStagingPath -Path $Paths.RuntimeDestination
-    Remove-InstallStagingPath -Path $Paths.ProductManifestDestination
-    Remove-InstallStagingPath -Path $Paths.HostImportsDestination
-    if (Test-Path $Paths.MeshBinaryBackup) {
-        Move-Item -Path $Paths.MeshBinaryBackup -Destination $Paths.MeshBinaryDestination -Force
-    }
-    if (Test-Path $Paths.RuntimeBackup) {
-        Move-Item -Path $Paths.RuntimeBackup -Destination $Paths.RuntimeDestination -Force
-    }
-    if (Test-Path $Paths.ProductManifestBackup) {
-        Move-Item -Path $Paths.ProductManifestBackup -Destination $Paths.ProductManifestDestination -Force
-    }
-    if (Test-Path $Paths.HostImportsBackup) {
-        Move-Item -Path $Paths.HostImportsBackup -Destination $Paths.HostImportsDestination -Force
+    foreach ($name in @("MeshBinary", "Runtime", "ProductManifest", "HostImports")) {
+        if (-not (Test-Path $Paths."${name}Destination")) {
+            [void](Move-IfExists -Source $Paths."${name}Backup" -Destination $Paths."${name}Destination")
+        }
     }
 }
 
@@ -591,13 +607,18 @@ function Install-MeshBinary {
         try {
             [void](Move-IfExists -Source $destination -Destination $backup)
             Move-Item -Path $incoming -Destination $destination -Force
-            Remove-InstallStagingPath -Path $backup
         } catch {
-            Remove-InstallStagingPath -Path $destination
-            [void](Move-IfExists -Source $backup -Destination $destination)
+            if (-not (Test-Path $destination)) {
+                [void](Move-IfExists -Source $backup -Destination $destination)
+            }
             throw
         } finally {
             Remove-InstallStagingPath -Path $incoming
+        }
+        try {
+            Remove-InstallStagingPath -Path $backup
+        } catch {
+            Write-Warning "Could not remove the previous version in $backup. $($_.Exception.Message)"
         }
         return
     }
@@ -620,11 +641,13 @@ function Install-MeshBinary {
     Remove-InstallStagingPath -Path $paths.RuntimeStaging
     Remove-InstallStagingPath -Path $paths.ProductManifestStaging
     Remove-InstallStagingPath -Path $paths.HostImportsStaging
+    Restore-InterruptedInstall -Paths $paths
     Remove-InstallBackups -Paths $paths
 
     Stage-IncomingBundle -Bundle $bundle -Paths $paths
 
     $hostImportsDestination = $paths.HostImportsDestination
+    $installed = @()
     try {
         [void](Move-IfExists -Source $paths.MeshBinaryDestination -Destination $paths.MeshBinaryBackup)
         [void](Move-IfExists -Source $paths.RuntimeDestination -Destination $paths.RuntimeBackup)
@@ -632,27 +655,37 @@ function Install-MeshBinary {
         [void](Move-IfExists -Source $paths.HostImportsDestination -Destination $paths.HostImportsBackup)
 
         Move-Item -Path $paths.MeshBinaryStaging -Destination $paths.MeshBinaryDestination -Force
+        $installed += $paths.MeshBinaryDestination
         Move-Item -Path $paths.RuntimeStaging -Destination $paths.RuntimeDestination -Force
+        $installed += $paths.RuntimeDestination
         if ((Test-Truthy $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS) -and (Test-Truthy $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE)) {
             throw "test requested failure after runtime replacement"
         }
         Move-Item -Path $paths.ProductManifestStaging -Destination $paths.ProductManifestDestination -Force
+        $installed += $paths.ProductManifestDestination
         if (Test-Path $paths.HostImportsStaging) {
             Move-Item -Path $paths.HostImportsStaging -Destination $paths.HostImportsDestination -Force
+            $installed += $paths.HostImportsDestination
         } else {
             if (Test-Path $paths.HostImportsDestination) {
                 Remove-Item $hostImportsDestination -Force
             }
         }
-        Remove-InstallBackups -Paths $paths
     } catch {
-        Restore-InstallBackup -Paths $paths
-        throw
+        Restore-InstallBackup -Paths $paths -Installed $installed
+        throw "Could not install to $InstallDir. If MeshLLM is running, stop it and try again. $($_.Exception.Message)"
     } finally {
         Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
         Remove-InstallStagingPath -Path $paths.RuntimeStaging
         Remove-InstallStagingPath -Path $paths.ProductManifestStaging
         Remove-InstallStagingPath -Path $paths.HostImportsStaging
+    }
+    # The new version is in place: a backup that cannot be removed, because a
+    # scanner or the old process holds it, must not undo the install.
+    try {
+        Remove-InstallBackups -Paths $paths
+    } catch {
+        Write-Warning "Could not remove the previous version; the next install will. $($_.Exception.Message)"
     }
     Remove-StaleBinaries
 }
