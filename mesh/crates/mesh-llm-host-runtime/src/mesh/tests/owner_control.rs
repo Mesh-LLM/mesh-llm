@@ -1,5 +1,6 @@
 fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
     PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: EndpointAddr {
             id: peer_id,
@@ -1185,13 +1186,22 @@ async fn a_legacy_snapshot_keeps_network_dns_fallback() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_legacy_snapshot_keeps_plugin_exclusive_gpu() -> Result<()> {
+async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()> {
+    // Config loading reads MESH_LLM_* overrides, so this runs in a child process
+    // with every one of them removed (the one set here is a valid value).
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(module_path!(), "::a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry"),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return Ok(());
+    }
     let node = make_test_node(super::NodeRole::Worker).await?;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
-        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\n",
+        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\nallow_receipt_evidence = true\n",
     )?;
     *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
 
@@ -1207,6 +1217,8 @@ async fn a_legacy_snapshot_keeps_plugin_exclusive_gpu() -> Result<()> {
     node.restore_unsent_settings(&mut legacy_applied, &legacy_snapshot)
         .await;
     assert_eq!(legacy_applied.plugins[0].exclusive_gpu, Some(true));
+    // the grant is not in a legacy snapshot, and its absence must not revoke it
+    assert_eq!(legacy_applied.plugins[0].allow_receipt_evidence, Some(true));
 
     let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
         config_toml: Some("[[plugin]]\nname = \"layerstream\"\nenabled = true\n".into()),
@@ -1216,5 +1228,7 @@ async fn a_legacy_snapshot_keeps_plugin_exclusive_gpu() -> Result<()> {
     node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
         .await;
     assert_eq!(modern_applied.plugins[0].exclusive_gpu, None);
+    // a full TOML without the grant is an explicit revocation
+    assert_eq!(modern_applied.plugins[0].allow_receipt_evidence, None);
     Ok(())
 }

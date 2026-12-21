@@ -9,6 +9,7 @@ mod dashboard;
 mod dead_slots;
 mod discovery;
 mod embedded_readiness;
+mod embedded_startup;
 mod failed_node_start;
 pub mod instance;
 mod instance_lifecycle;
@@ -17,13 +18,18 @@ mod join_sources;
 pub(crate) mod kv_disk_config;
 pub(crate) mod live_request_defaults;
 mod local;
+pub(crate) use local::unix_nanos_to_unix_ms;
+mod local_clef;
+mod local_decision;
 mod local_dflash_plan;
 mod local_laya;
 mod local_memory_plan;
 mod local_model_only;
+pub(crate) mod local_onnx;
 mod local_package;
 mod local_speech;
 mod local_split;
+pub(crate) mod local_synthetic;
 mod memberships;
 mod model_lifecycle;
 mod model_presentation;
@@ -127,6 +133,9 @@ use self::control_loop::*;
 use self::dashboard::*;
 pub use self::discovery::nostr_relays;
 pub(crate) use self::embedded_readiness::EmbeddedRuntimeReadiness;
+pub(crate) use self::embedded_startup::{
+    EmbeddedRuntimeDiscoveryMode, EmbeddedRuntimeMode, EmbeddedRuntimeOptions, run_embedded_runtime,
+};
 use self::model_lifecycle::*;
 pub(crate) use self::operational_logging::{
     NativeSkippyOperationalEvent, RuntimeOperationalEvent, record_native_skippy_operational_event,
@@ -136,10 +145,7 @@ use self::pi_models::update_pi_models_json;
 use self::publication::*;
 pub use self::run_auto::load_resolved_plugins;
 use self::run_auto::*;
-pub(crate) use self::run_auto::{
-    EmbeddedRuntimeDiscoveryMode, EmbeddedRuntimeMode, EmbeddedRuntimeOptions, run, run_cli,
-    run_embedded_runtime,
-};
+pub(crate) use self::run_auto::{run, run_cli};
 use self::runtime_registry::*;
 use self::serving_surface::*;
 use self::shutdown_signal::*;

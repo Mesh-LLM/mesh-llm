@@ -15,7 +15,7 @@ use super::{
     record_runtime_operational_event, record_runtime_operational_event_with_context,
     refresh_dashboard_context_usage, register_runtime_instance, remove_dashboard_context_usage,
     remove_dashboard_process, remove_runtime_local_target, reserve_runtime_capacity_for_model,
-    runtime_capacity_pool_for_model, runtime_model_required_bytes, runtime_model_sizing,
+    runtime_capacity_for_model, runtime_model_required_bytes, runtime_model_sizing,
     runtime_process_payload_with_status, start_runtime_local_model, start_runtime_split_model,
     startup_runtime_plan, stop_split_generation_cleanup, unregister_runtime_instance,
     update_pi_models_json, upsert_dashboard_process,
@@ -145,8 +145,10 @@ where
     pinned_gpu: Option<&'a StartupPinnedGpuTarget>,
     device_override: Option<&'a str>,
     compact_meta: Option<&'a crate::models::gguf::GgufCompactMeta>,
+    cpu_onnx: bool,
     local_capacity: u64,
     host_ram_capacity_bytes: u64,
+    cpu_onnx_capacity_bytes: u64,
     model_bytes: u64,
     startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
     launch_failure: StartupLaunchFailureContext<'a>,
@@ -369,8 +371,10 @@ where
         pinned_gpu,
         device_override,
         compact_meta,
+        cpu_onnx,
         local_capacity,
         host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes,
         model_bytes,
         startup_load_gate,
         launch_failure,
@@ -393,8 +397,10 @@ where
             compact_meta,
             pinned_gpu,
             device_override,
+            cpu_onnx,
             node_capacity_bytes: local_capacity,
             host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes,
         },
         model_bytes,
     ) {
@@ -531,9 +537,11 @@ pub(super) async fn startup_register_loaded_runtime(
             context_length: Some(handle.context_length),
             thinking: handle.thinking.as_ref(),
             backend: handle.inference_backend(),
+            task_executor: handle.task_executor(),
             port: handle.port,
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
+            discovery_metadata: handle.discovery_metadata.as_ref(),
             receipts: handle.receipts,
         },
     )
@@ -696,27 +704,92 @@ pub(super) async fn startup_prepare_launch(
     } else {
         ctx.device_override.map(str::to_owned)
     };
-    let capacity_pool = runtime_capacity_pool_for_model(
-        sizing.compact_meta.as_ref(),
-        ctx.pinned_gpu,
-        device_override.as_deref(),
-        ctx.node.host_ram_capacity_bytes,
-    );
-    let local_capacity = match capacity_pool {
-        RuntimeCapacityPool::HostRam => ctx.node.host_ram_capacity_bytes,
-        RuntimeCapacityPool::Node => ctx.node.local_runtime_capacity_bytes(),
-        RuntimeCapacityPool::PinnedGpu(_) => startup_local_capacity_bytes(
-            ctx.pinned_gpu,
-            ctx.node.local_runtime_capacity_bytes(),
-            ctx.node.advertised_memory.ram_offload_bytes,
-        ),
+    let cpu_onnx = if sizing.is_onnx {
+        let selection =
+            match super::local_onnx::device_selection(device_override.as_deref(), ctx.pinned_gpu) {
+                Ok(selection) => selection,
+                Err(err) => {
+                    startup_emit_model_inspection_failure(
+                        ctx.target_tx,
+                        ctx.model_name,
+                        &err,
+                        ctx.console_state,
+                    )
+                    .await;
+                    return None;
+                }
+            };
+        match super::local_onnx::is_cpu_execution(selection) {
+            Ok(cpu) => cpu,
+            Err(err) => {
+                startup_emit_model_inspection_failure(
+                    ctx.target_tx,
+                    ctx.model_name,
+                    &err,
+                    ctx.console_state,
+                )
+                .await;
+                return None;
+            }
+        }
+    } else {
+        false
     };
-    let runtime_plan = startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes);
+    let (capacity_pool, capacity_bytes) = runtime_capacity_for_model(RuntimeCapacityTarget {
+        compact_meta: sizing.compact_meta.as_ref(),
+        pinned_gpu: ctx.pinned_gpu,
+        device_override: device_override.as_deref(),
+        cpu_onnx,
+        node_capacity_bytes: ctx.node.local_runtime_capacity_bytes(),
+        host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
+        cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
+    });
+    let local_capacity = if matches!(capacity_pool, RuntimeCapacityPool::PinnedGpu(_)) {
+        startup_local_capacity_bytes(
+            ctx.pinned_gpu,
+            capacity_bytes,
+            ctx.node.advertised_memory.ram_offload_bytes,
+        )
+    } else {
+        capacity_bytes
+    };
+    let runtime_plan = if super::local_clef::is_clef(sizing.compact_meta.as_ref()) {
+        if ctx.split {
+            startup_emit_model_inspection_failure(
+                ctx.target_tx,
+                ctx.model_name,
+                &anyhow::anyhow!("Clef requires a complete local GGUF file"),
+                ctx.console_state,
+            )
+            .await;
+            return None;
+        }
+        StartupRuntimePlan::Local
+    } else if super::local_onnx::bundle(ctx.model_path)
+        .ok()
+        .flatten()
+        .is_some()
+    {
+        if ctx.split {
+            startup_emit_model_inspection_failure(
+                ctx.target_tx,
+                ctx.model_name,
+                &anyhow::anyhow!("ONNX bundles must be served on an unsplit local runtime"),
+                ctx.console_state,
+            )
+            .await;
+            return None;
+        }
+        StartupRuntimePlan::Local
+    } else {
+        startup_runtime_plan(ctx.split, local_capacity, sizing.model_bytes)
+    };
     let launch_kind = startup_launch_kind(runtime_plan, ctx.survey_launch_kind);
     Some(StartupPreparedLaunch {
         local_capacity,
         model_bytes: sizing.model_bytes,
         compact_meta: sizing.compact_meta,
+        cpu_onnx,
         device_override,
         runtime_plan,
         launch_kind,
@@ -727,10 +800,13 @@ pub(super) async fn startup_planning_model_sizing(
     ctx: &StartupPrepareLaunchContext<'_>,
 ) -> Option<RuntimeModelSizing> {
     let model_path_for_sizing = ctx.model_path.to_path_buf();
-    match tokio::task::spawn_blocking(move || runtime_model_sizing(&model_path_for_sizing))
-        .await
-        .context("join runtime model sizing task")
-        .and_then(|result| result)
+    let context = ctx.ctx_size;
+    match tokio::task::spawn_blocking(move || {
+        runtime_model_sizing(&model_path_for_sizing)?.with_clef_context(context)
+    })
+    .await
+    .context("join runtime model sizing task")
+    .and_then(|result| result)
     {
         Ok(sizing) => Some(sizing),
         Err(err) => {
@@ -799,6 +875,7 @@ pub(super) async fn startup_launch_runtime(
         local_capacity,
         model_bytes,
         compact_meta,
+        cpu_onnx,
         runtime_plan,
         launch_kind,
     } = ctx;
@@ -869,8 +946,10 @@ pub(super) async fn startup_launch_runtime(
                 pinned_gpu,
                 device_override: device_override.as_deref(),
                 compact_meta,
+                cpu_onnx,
                 local_capacity,
                 host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
                 model_bytes,
                 startup_load_gate,
                 launch_failure: StartupLaunchFailureContext {

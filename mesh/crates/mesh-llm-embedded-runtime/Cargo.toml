@@ -14,6 +14,11 @@ categories = ["api-bindings", "network-programming"]
 default = []
 web-ui = ["mesh-llm-host-runtime/web-ui"]
 dynamic-native-runtime = ["mesh-llm-host-runtime/dynamic-native-runtime"]
+# Serve ONNX task models in-process. Off by default: embedding this runtime
+# pulls ONNX Runtime into the host process, and the Rust/Node/Python/Swift/
+# Kotlin SDK artifacts must not need it. Enable it for a local task-serving
+# node, or leave it off and route task requests to peers that advertise models.
+onnx-task-runtime = ["mesh-llm-host-runtime/onnx-task-runtime"]
 
 [lints]
 workspace = true

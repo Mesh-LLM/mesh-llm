@@ -485,8 +485,10 @@ mod tests {
                         compact_meta: Some(&laya_meta),
                         pinned_gpu: None,
                         device_override: None,
+                        cpu_onnx: false,
                         node_capacity_bytes: 1_000,
                         host_ram_capacity_bytes: 1_000,
+                        cpu_onnx_capacity_bytes: 0,
                     },
                     900,
                 ),
@@ -498,6 +500,48 @@ mod tests {
             runtime_model_required_bytes(900)
         );
         assert_eq!(laya.capacity_budget_bytes(), 1_000);
+    }
+
+    #[test]
+    fn cpu_onnx_uses_host_ram_separate_from_pinned_gpu_capacity() {
+        let ledger = RuntimeCapacityLedger::default();
+        let gpu = crate::runtime::StartupPinnedGpuTarget {
+            unified_memory: false,
+            index: 0,
+            stable_id: "gpu-a".to_string(),
+            backend_device: "CUDA0".to_string(),
+            vram_bytes: 1_000,
+            reserved_bytes: None,
+        };
+        let _gpu_model = ledger
+            .reserve(pooled_request(
+                "runtime-gpu",
+                "Qwen",
+                RuntimeCapacityPool::PinnedGpu("gpu-a".to_string()),
+                1_000,
+                900,
+            ))
+            .expect("GPU model should reserve its device capacity");
+
+        let cpu_onnx = crate::runtime::runtime_registry::runtime_capacity_request_for_model(
+            "runtime-onnx-cpu",
+            "MiniLM",
+            crate::runtime::runtime_registry::RuntimeCapacityTarget {
+                compact_meta: None,
+                pinned_gpu: Some(&gpu),
+                device_override: Some("CPU"),
+                cpu_onnx: true,
+                node_capacity_bytes: 1_000,
+                host_ram_capacity_bytes: 1_000,
+                cpu_onnx_capacity_bytes: 1_000,
+            },
+            100,
+        );
+        assert_eq!(cpu_onnx.pool, RuntimeCapacityPool::HostRam);
+        let _cpu_onnx_reservation = ledger
+            .reserve(cpu_onnx)
+            .expect("CPU ONNX should fit in available host RAM");
+        assert_eq!(ledger.used_bytes(&RuntimeCapacityPool::HostRam), 110);
     }
 
     #[test]
@@ -523,9 +567,11 @@ mod tests {
                 compact_meta: Some(&laya_meta),
                 pinned_gpu: None,
                 device_override: Some("CPU"),
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 // A CPU-only host's RAM is represented by its Node pool.
                 host_ram_capacity_bytes: 0,
+                cpu_onnx_capacity_bytes: 0,
             },
             100,
         );
@@ -555,8 +601,10 @@ mod tests {
                 compact_meta: Some(&laya_meta),
                 pinned_gpu: None,
                 device_override: None,
+                cpu_onnx: false,
                 node_capacity_bytes: 1_000,
                 host_ram_capacity_bytes: 800,
+                cpu_onnx_capacity_bytes: 0,
             },
             900,
         );

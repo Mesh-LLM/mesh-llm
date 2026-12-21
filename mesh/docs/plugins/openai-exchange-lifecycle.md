@@ -166,7 +166,7 @@ reference the exact artifact for third-party rechecking (e.g., with
 | --- | --- |
 | `receipt_digest` | Lowercase hex SHA-256 of the signed receipt JSON bytes as received from the peer |
 | `receipt_version` | Wire version stated by the received receipt (for example, `7`) |
-| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside `peer_blocks_receipts.json`, when evidence was persisted |
+| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept under `receipt-evidence/` in the node's state directory, when evidence was persisted. A plugin the operator granted `allow_receipt_evidence` can fetch the file by this digest ([Receipt evidence](README.md#receipt-evidence)) |
 
 `exchange_finished` also says why a turn was not audited, or what this node
 did to the peer on a failure, in optional, additive fields:
@@ -286,25 +286,122 @@ emission.
 ### Why an exchange did not complete (`failure_class`)
 
 On the `openai.exchange.v1` channel, the `terminal` envelope that the
-raw-proxy (`raw_proxy`) and mesh-routed (`remote_mesh`) paths publish carries an
-additive `failure_class` when the exchange did not complete:
+raw-proxy (`raw_proxy`), mesh-routed (`remote_mesh`) and virtual-model
+(`virtual_model`) paths publish carries an additive `failure_class` when the
+exchange did not complete:
 `payment_required` (a 402, including a peer's relayed one), `refused` (a
 policy denial, a failed required hook, another 4xx), `upstream_error` (a 5xx,
 a transport failure, a stream that ended before its body), `timeout` (a 408 or
 504) or `dropped`. `status` cannot say this alone: a stream
-cut after its 200 headers terminates with status 200.
+cut after its 200 headers terminates with status 200, and so does a backend
+that answers HTTP 200 with an OpenAI error envelope (a top-level non-null
+`error` member), which is classed `upstream_error` while the client still
+receives the body unchanged. The host inspects a body it holds whole and each
+SSE data frame of a chat completion stream, so a 200 stream that carries an
+error frame is classed `upstream_error` too. A JSON body relayed without
+buffering (chunked, or no `Content-Length`) is inspected as it passes: the host
+keeps a copy of at most 1 MiB of it and applies the same top-level non-null
+`error` check after the relay has finished, so it never delays the client. On
+this passthrough path a body over 1 MiB is not inspected (a response the host
+reshapes, such as a Responses or Anthropic translation, is inspected up to its
+larger reshape limit); an SSE stream is checked for `error` data frames and
+`event: error` events only, not for an error object elsewhere in it.
 
-On a `raw_proxy` terminal that carries a `failure_class`, `requested_by_node_id`
-names the asking mesh node (lowercase hex, the encoding
-`serving_provenance.requested_by_node_id` uses), so a plugin can tell who was
-refused or failed; a failed exchange has no serving provenance to carry it. It
-is absent for a request that did not come over the mesh.
+On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
+endpoint served, `requested_by_node_id` names the asking mesh node (lowercase
+hex, the encoding `serving_provenance.requested_by_node_id` uses), so a plugin
+can tell who was refused, failed or served; neither has serving provenance to
+carry it. It is absent for a request that did not come over the mesh, and for a
+host-served success, which states it inside `serving_provenance`.
 
-On those two paths an absent `failure_class` means the exchange completed. The
+On a `raw_proxy` terminal for an exchange that a plugin endpoint served with a 2xx
+response (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
+any other plugin-served model), the optional `served_by_plugin` names the
+plugin whose inference endpoint served it, so an evidence plugin can skip its
+own by name and seal every other plugin-served model. An exchange the host
+classed as failed never carries it. It is attribution, not proof of inference: it
+names the endpoint the host routed the exchange to and saw end in a 2xx it did
+not class as failed, and the host does not inspect every body (see above). A
+consumer that must assert successful inference validates completion itself. The
+response digests identify the response content and let it bind that validation
+to this exchange, but they do not establish completion: a buffered body that
+parses as JSON, `{"error":null}` included, gets a digest, unless it holds an
+integer outside the safe range (magnitude above 2^53 - 1), which the canonicalization
+refuses, so such a body gets none. Floats are stringified before hashing, so
+`{"v":0.7}` and `{"v":"0.7"}` share a digest: a match does not prove identical
+JSON types. It is additive:
+older plugins ignore the key, and a host that predates it omits it, so its
+absence says nothing about who served. The terminal carries no
+`serving_provenance` on this path (the model is the provider's statement, not
+checked by the host), and
+`usage` is attached only when the backend reported it, never as zeros.
+
+On those three paths an absent `failure_class` means the host saw no failure
+(a failure it does not inspect for, such as the unbuffered error body above, is
+not reported). The
 `typed_frontend` path does not set the field, so there its absence says
 nothing; the lifecycle service's `exchange_finished` callbacks do not carry
 it. Other phases never carry it, so existing consumers read what they read
 before.
+
+### Virtual models and the calls they make (`parent_exchange_id`)
+
+A request for a plugin's virtual model is one exchange on the
+`openai.exchange.v1` channel, with `dispatch_path` `virtual_model`: one
+`effective_request` when the host hands it to the plugin, and one `terminal`
+when the client has its reply or has gone (`failure_class` `dropped`). A
+request the host refuses at this step, such as one with an `x-mesh-target`
+header, has both events too; one refused earlier, by admission control or a
+request hook, has neither. `model` is the virtual
+model's id. The terminal carries `status`, `failure_class`, `request_digest`,
+the digests of the reply the client received, and `usage` when the plugin
+reported it, also for a turn that failed. It carries no `serving_provenance`: no model ran in this exchange.
+Its `usage` is the plugin's own figure, and the nested terminals carry theirs, so
+adding up every terminal's `usage` counts the same tokens twice.
+
+The digests follow the rules of any other exchange. A buffered reply digests
+the chat completion the plugin answered with, and a streamed one the message
+assembled from the chat chunks, whichever API the client called. The progress
+lines a chat client receives as `reasoning_content` are part of that message.
+The answer's own `reasoning_content` counts in a Responses or Messages stream,
+and not in a chat stream, which does not send it.
+A Responses stream is digested from the events the client received, put in the
+same chat form. A reply the host wrote itself has no digest. That includes the
+error a Responses client gets, streamed or not, in place of an answer its request
+did not allow, such as a call to a tool outside `allowed_tools`: the terminal then
+says `upstream_error`. `status` is the one the client received, so it is 200 for
+any stream, also when the plugin answered with another 2xx.
+
+Each model call the plugin makes through the host to answer the request is an
+exchange of its own, with its own `exchange_id` and the events any client's call
+would have. A call the host refuses before it picks a route (no capacity, an
+unknown model, a pinned peer that has left) has no events. Both envelopes of a
+nested exchange also carry `parent_exchange_id`, the `exchange_id` of the
+virtual-model exchange, so a plugin can join an answer to the calls behind it.
+Delivery on the channel is best effort, for the parent's events too: a
+subscriber can receive a `parent_exchange_id` whose own events it never got,
+and the host does not replay them.
+
+The host looks up the plugin's route once, when it takes the request.
+Withdrawing a virtual model affects later requests; one already taken may still
+reach the plugin.
+
+The host sets the parent from its own record of the running turn, and no
+header or body field can set it. The plugin's callback echoes the invocation id
+the host gave the turn, which keeps two turns running at once apart. These have
+no parent:
+
+- a call from a plugin whose SDK does not echo the id
+  (`invocation_callbacks.v1`); the host does not guess;
+- a call made more than five minutes after the host stopped waiting for the turn;
+- `typed_frontend` envelopes, which have their own `exchange_id`;
+- a call whose turn began while no plugin was subscribed to the channel;
+- a call the plugin timed out before the host had read it;
+- any call from a turn the passive or bootstrap proxy answered, which publishes
+  no exchange events.
+
+A host that predates this publishes no event for the virtual-model request, and
+its nested calls look like any client's.
 
 ### Which dispatch served
 

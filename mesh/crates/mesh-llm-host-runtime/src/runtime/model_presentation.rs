@@ -31,6 +31,31 @@ fn sanitized_model_url(source: &str) -> Option<String> {
     Some(url.into())
 }
 
+/// Publish a loadable ONNX ID derived from the selected Hub artifact.
+pub(super) fn onnx_model_id(source: &str, path: &Path) -> String {
+    let Some(url) = sanitized_model_url(source) else {
+        return source.to_owned();
+    };
+    let Some(source_ref) = crate::models::resolve::parse_onnx_model_ref(&url) else {
+        return source.to_owned();
+    };
+    if !source_ref.repo.contains('/') {
+        return url;
+    }
+    crate::models::huggingface_identity_for_path(path)
+        .filter(|identity| identity.repo_id.eq_ignore_ascii_case(&source_ref.repo))
+        .map_or_else(
+            || source_ref.display_id(),
+            |identity| {
+                skippy_model_ref::format_model_ref(
+                    &identity.repo_id,
+                    Some(&identity.revision),
+                    Some(&identity.file),
+                )
+            },
+        )
+}
+
 pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[StartupModelPlan]) {
     for (index, model) in models.iter().enumerate() {
         let descriptors = mesh::infer_served_model_descriptors(
@@ -78,6 +103,33 @@ mod tests {
                 "https://user:password@example.com/private/model.gguf?token=secret#download"
             )),
             "https://example.com/private/model.gguf"
+        );
+    }
+
+    #[test]
+    fn onnx_url_ids_use_the_resolved_artifact_without_url_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .join("models--example--encoder/snapshots/0123456789abcdef/onnx/model.onnx");
+        for source in [
+            "https://huggingface.co/example/encoder/resolve/main/onnx/model.onnx?token=fixture#download",
+            "https://user:fixture@huggingface.co/example/encoder/resolve/main/onnx/model.onnx?token=fixture#download",
+        ] {
+            let published = onnx_model_id(source, &path);
+            assert_eq!(
+                published,
+                "example/encoder@0123456789abcdef:onnx/model.onnx"
+            );
+            assert!(crate::models::is_onnx_ref(&published));
+        }
+        assert_eq!(
+            onnx_model_id("example/encoder@main:onnx", &path),
+            "example/encoder@main:onnx"
+        );
+        assert_eq!(
+            onnx_model_id("my-configured-alias", &path),
+            "my-configured-alias"
         );
     }
 }

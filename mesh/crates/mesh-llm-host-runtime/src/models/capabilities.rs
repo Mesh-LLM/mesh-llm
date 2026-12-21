@@ -89,10 +89,32 @@ pub fn runtime_verified_model_capabilities(
     path: &Path,
     evidence: RuntimeMediaCapabilityEvidence,
 ) -> ModelCapabilities {
-    runtime_verified_capabilities_from_static(
-        infer_local_model_capabilities(model_name, path),
-        evidence,
-    )
+    let mut caps = infer_local_model_capabilities(model_name, path);
+    if super::gguf::scan_gguf_chat_template(path)
+        .is_some_and(|template| chat_template_signals_reasoning(&template))
+    {
+        caps.upgrade_reasoning(CapabilityLevel::Supported);
+    }
+    runtime_verified_capabilities_from_static(caps, evidence)
+}
+
+/// Markers a chat template only carries for a model that can open a thinking
+/// block: `<think>` (Qwen3, DeepSeek-R1), the `enable_thinking` switch (Qwen3,
+/// Gemma 4), `reasoning_content` round-tripping, Gemma 4's `<|think|>` and
+/// Harmony's `<|channel|>`. A bare GGUF's name and sidecars may say nothing,
+/// so the template it embeds is the evidence left.
+const REASONING_TEMPLATE_MARKERS: [&str; 5] = [
+    "<think>",
+    "enable_thinking",
+    "reasoning_content",
+    "<|think|>",
+    "<|channel|>",
+];
+
+fn chat_template_signals_reasoning(template: &str) -> bool {
+    REASONING_TEMPLATE_MARKERS
+        .iter()
+        .any(|marker| template.contains(marker))
 }
 
 pub fn runtime_verified_capabilities_from_static(
@@ -212,9 +234,102 @@ async fn fetch_remote_json_with_api(
 mod tests {
     use super::{
         CapabilityLevel, ModelCapabilities, RuntimeMediaCapabilityEvidence,
-        runtime_verified_capabilities_from_static, runtime_verified_model_capabilities,
+        chat_template_signals_reasoning, runtime_verified_capabilities_from_static,
+        runtime_verified_model_capabilities,
     };
     use std::path::Path;
+
+    // Excerpts of the templates embedded in real GGUFs.
+    const QWEN3_TEMPLATE_TAIL: &str = r"{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+    {%- if enable_thinking is defined and enable_thinking is false %}
+        {{- '<think>\n\n</think>\n\n' }}
+    {%- endif %}
+{%- endif %}";
+    const QWEN3_HISTORY_LINE: &str = r"{{- '<|im_start|>' + message.role + '\n<think>\n' + reasoning_content.strip('\n') + '\n</think>\n\n' + content.lstrip('\n') }}";
+    const GEMMA4_SYSTEM_TURN: &str = r"{%- if enable_thinking is defined and enable_thinking -%}
+        {{- '<|think|>' -}}";
+    const HARMONY_ANALYSIS: &str = r#"{{- "<|start|>assistant<|channel|>analysis<|message|>" + message.thinking + "<|end|>" }}"#;
+    const QWEN25_TEMPLATE: &str = r#"{%- if tools %}
+    {{- '<|im_start|>system\n' }}
+    {%- if messages[0]['role'] == 'system' %}
+        {{- messages[0]['content'] }}
+    {%- else %}
+        {{- 'You are Qwen, created by Alibaba Cloud. You are a helpful assistant.' }}
+    {%- endif %}
+    {{- "\n\n# Tools\n\nYou may call one or more functions to assist with the user query." }}
+{%- endif %}
+        {{- '\n</tool_response>' }}
+{%- if add_generation_prompt %}
+    {{- '<|im_start|>assistant\n' }}
+{%- endif %}"#;
+    const LLAMA31_TAIL: &str = r#"        {{- "<|eot_id|>" }}
+    {%- endif %}
+{%- endfor %}
+{%- if add_generation_prompt %}
+    {{- '<|start_header_id|>assistant<|end_header_id|>\n\n' }}
+{%- endif %}"#;
+    const SMOLLM2_TEMPLATE: &str = "{% for message in messages %}{% if loop.first and messages[0]['role'] != 'system' %}{{ '<|im_start|>system\nYou are a helpful AI assistant named SmolLM, trained by Hugging Face<|im_end|>\n' }}{% endif %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}";
+
+    #[test]
+    fn thinking_templates_signal_reasoning() {
+        for template in [
+            QWEN3_TEMPLATE_TAIL,
+            QWEN3_HISTORY_LINE,
+            GEMMA4_SYSTEM_TURN,
+            HARMONY_ANALYSIS,
+        ] {
+            assert!(chat_template_signals_reasoning(template), "{template}");
+        }
+    }
+
+    #[test]
+    fn plain_chat_templates_do_not_signal_reasoning() {
+        for template in [QWEN25_TEMPLATE, LLAMA31_TAIL, SMOLLM2_TEMPLATE] {
+            assert!(!chat_template_signals_reasoning(template), "{template}");
+        }
+    }
+
+    #[test]
+    fn a_bare_gguf_with_a_thinking_template_is_served_as_reasoning() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let qwen3 = dir.path().join("Qwen3-0.6B-Q8_0.gguf");
+        let qwen25 = dir.path().join("qwen2.5-0.5b-instruct-q8_0.gguf");
+        std::fs::write(&qwen3, gguf_with_template(QWEN3_TEMPLATE_TAIL)).expect("write");
+        std::fs::write(&qwen25, gguf_with_template(QWEN25_TEMPLATE)).expect("write");
+        let served = |name: &str, path: &Path| {
+            runtime_verified_model_capabilities(
+                name,
+                path,
+                RuntimeMediaCapabilityEvidence::default(),
+            )
+            .reasoning
+        };
+
+        assert_eq!(
+            served("Qwen3-0.6B-Q8_0", &qwen3),
+            CapabilityLevel::Supported
+        );
+        assert_eq!(
+            served("qwen2.5-0.5b-instruct-q8_0", &qwen25),
+            CapabilityLevel::None
+        );
+    }
+
+    /// A metadata-only GGUF whose one key is the embedded chat template.
+    fn gguf_with_template(template: &str) -> Vec<u8> {
+        let key = "tokenizer.chat_template";
+        let mut bytes = Vec::from(*b"GGUF");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(key.as_bytes());
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        bytes.extend_from_slice(&(template.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(template.as_bytes());
+        bytes
+    }
 
     #[test]
     fn runtime_media_verification_downgrades_name_only_vision_without_loaded_projector() {

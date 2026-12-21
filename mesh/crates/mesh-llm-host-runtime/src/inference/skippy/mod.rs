@@ -8,10 +8,16 @@ use std::path::PathBuf;
 mod certification;
 mod dedicated;
 mod deployment;
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use dedicated::start_onnx_http_on;
+#[cfg(feature = "onnx-task-runtime")]
+mod onnx_task;
 pub(crate) use dedicated::{
-    load_laya_model, load_speech_recognition_model, start_laya_http_on,
+    load_laya_model, load_speech_recognition_model, start_dedicated_http_on, start_laya_http_on,
     start_speech_recognition_http_on,
 };
+#[cfg(feature = "onnx-task-runtime")]
+pub(crate) use onnx_task::OnnxTaskExecutor;
 mod dflash_draft;
 pub(crate) mod diagnostics;
 mod hooks;
@@ -73,7 +79,7 @@ use skippy_serving::serving_hooks::SharedModelServingHooksFactory;
 use skippy_serving::{
     EmbeddedRuntimeOptions, EmbeddedRuntimeStatus, EmbeddedServerHandle, EmbeddedState,
     InferenceGuardrailsConfig, InferenceGuardrailsStatus, SkippyRuntimeHandle,
-    binary_transport::PredictionReturnListener, binary_transport::WireCondition,
+    binary_transport::WireCondition,
 };
 
 pub use certification::{
@@ -84,7 +90,8 @@ pub(crate) use hooks::MeshAutoHookPolicy;
 pub(crate) use local_source::local_source_required_for_model;
 pub(crate) use local_source::{
     apply_verified_local_source, effective_local_source_required, into_content_addressed_identity,
-    is_content_addressed_gguf_ref, register_local_source_policy, unregister_local_source_policy,
+    is_content_addressed_gguf_ref, register_local_source_policy,
+    register_local_source_policy_alias, unregister_local_source_policy,
     verify_registered_content_source,
 };
 #[cfg(test)]
@@ -258,7 +265,9 @@ struct HandleState {
 }
 
 pub(crate) struct SkippyModelHandle {
-    runtime: SkippyRuntimeHandle,
+    /// Skippy's loaded model, kept whole: its drop stops the stage scheduler with its shutdown
+    /// prefix flush, and it owns the runtime handle and the prediction-return listener.
+    loaded: skippy_api::serving::LoadedModelBackend,
     backend: Arc<dyn InferenceBackend>,
     openai_guardrails: Option<InferenceGuardrailsConfig>,
     config: StageConfig,
@@ -269,12 +278,15 @@ pub(crate) struct SkippyModelHandle {
     thinking: Option<ThinkingControls>,
     started_at_unix_nanos: i64,
     status: Arc<Mutex<HandleState>>,
-    _prediction_return_listener: Option<PredictionReturnListener>,
 }
 
 pub(crate) struct SkippyHttpHandle {
     port: u16,
     native_backend: Option<Arc<dyn InferenceBackend>>,
+    /// The task families this server runs outside the backend trait, such as
+    /// the ONNX document and image router. Absent for chat-only servers.
+    task_executor:
+        Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>>,
     server: EmbeddedServerHandle,
 }
 
@@ -304,6 +316,12 @@ impl SkippyHttpHandle {
         self.native_backend.clone()
     }
 
+    pub(crate) fn task_executor(
+        &self,
+    ) -> Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>> {
+        self.task_executor.clone()
+    }
+
     pub(crate) fn port(&self) -> u16 {
         self.port
     }
@@ -318,6 +336,10 @@ impl SkippyHttpHandle {
 }
 
 impl SkippyModelHandle {
+    pub(crate) fn runtime_metrics(&self) -> skippy_serving::RuntimeMetricsSnapshot {
+        self.loaded.runtime_metrics.snapshot()
+    }
+
     pub(crate) fn backend(&self) -> Arc<dyn InferenceBackend> {
         self.backend.clone()
     }
@@ -347,6 +369,7 @@ impl SkippyModelHandle {
     ) -> Result<SkippyHttpHandle> {
         let port = bind_addr.port();
         let tokenizer = self
+            .loaded
             .runtime
             .tokenizer_capability()
             .context("loaded Skippy runtime cannot provide its stage-0 tokenizer capability")?;
@@ -361,17 +384,18 @@ impl SkippyModelHandle {
             self.backend(),
             tokenizer,
             lifecycle_observer,
-            self.runtime.receipts_router().unwrap_or_default(),
+            self.loaded.runtime.receipts_router().unwrap_or_default(),
         );
         Ok(SkippyHttpHandle {
             port,
             server,
             native_backend: None,
+            task_executor: None,
         })
     }
 
     pub(crate) fn status(&self) -> SkippyModelStatus {
-        let embedded = self.runtime.status();
+        let embedded = self.loaded.runtime.status();
         let local = self.status.lock().expect("skippy status lock poisoned");
         status_from_parts(
             &self.config,
@@ -393,7 +417,7 @@ impl SkippyModelHandle {
         record_native_skippy_operational_event(
             NativeSkippyOperationalEvent::RuntimeShutdownStarted,
         );
-        self.runtime.shutdown();
+        self.loaded.runtime.shutdown();
         let mut state = self.status.lock().expect("skippy status lock poisoned");
         state.state = SkippyModelState::Stopped;
         state.stopped_at_unix_nanos = Some(now_unix_nanos());
@@ -679,9 +703,12 @@ mod tests {
 
     fn thinking_fixture() -> ThinkingControls {
         ThinkingControls {
-            toggle: skippy_inference_api::thinking::ThinkingToggle::Observed,
             reasoning_parser: Some(true),
-            efforts: vec!["low".to_string(), "medium".to_string(), "high".to_string()],
+            efforts: vec![
+                skippy_inference_api::ReasoningEffort::Low,
+                skippy_inference_api::ReasoningEffort::Medium,
+                skippy_inference_api::ReasoningEffort::High,
+            ],
         }
     }
 
@@ -693,7 +720,6 @@ mod tests {
 
         register_local_thinking(model, Some(&thinking_fixture()));
         let value = local_thinking(model).expect("registered thinking");
-        assert_eq!(value["toggle"], "observed");
         assert_eq!(value["reasoning_parser"], true);
         assert_eq!(value["efforts"][2], "high");
 

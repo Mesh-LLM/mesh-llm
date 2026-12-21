@@ -14,6 +14,10 @@ pub(crate) enum PublicAddr {
     /// Enumerated from local interfaces. The port is the bound port and was
     /// never verified externally; only fills a gap when nothing better exists.
     LocallyEnumerated(std::net::SocketAddr),
+    /// The host's published UDP forward for our bound port (vast.ai
+    /// `PUBLIC_IPADDR` + `VAST_UDP_PORT_<port>`). Taken from the host's own
+    /// configuration, not probed, so it is not marked externally verified.
+    Forwarded(std::net::SocketAddr),
     /// A relay report observed address-dependent IPv4 mappings. Public IPv4
     /// candidates in `EndpointAddr` come from the same untrusted report/local
     /// mixture and must be suppressed from the invite.
@@ -90,30 +94,86 @@ async fn observe_public_ipv4(endpoint: &iroh::Endpoint) -> Option<PublicAddr> {
 /// no net report can complete (`relays_configured = false`) or one completes
 /// without a usable observation — preserving relay-less hosts, whose port is
 /// logged as unverified.
+/// The host's published UDP forward for one of the endpoint's bound ports.
+fn published_forward(endpoint: &iroh::Endpoint) -> Option<std::net::SocketAddr> {
+    endpoint.bound_sockets().into_iter().find_map(|bound| {
+        crate::mesh::node::forwarded_external_addrs(
+            Some(bound.port()),
+            crate::mesh::node::host_env_var,
+        )
+        .into_iter()
+        .find(|forward| forward.is_ipv4() == bound.is_ipv4())
+    })
+}
+
 pub(crate) async fn stun_public_addr(
     endpoint: &iroh::Endpoint,
     relays_configured: bool,
 ) -> Option<PublicAddr> {
-    if relays_configured && let Some(discovery) = wait_for_observed_public_ipv4(endpoint).await {
-        if let PublicAddr::Observed(addr) = discovery {
-            tracing::info!(%addr, "QUIC endpoint discovered public address (observed by relay probe)");
-        }
-        return Some(discovery);
-    }
+    // A static forward the host publishes is the tuple inbound packets really
+    // arrive on. It outranks the relay-observed one, which only reflects how
+    // our outgoing packets leave (on vast.ai, public-ip:bind-port, which
+    // nothing forwards inbound). Relay discovery still runs first, so iroh
+    // keeps any observed tuple on another IP as a further candidate.
+    let forwarded = published_forward(endpoint);
+    let observed = if relays_configured {
+        wait_for_observed_public_ipv4(endpoint).await
+    } else {
+        None
+    };
+    let chosen = choose_public_addr(forwarded, observed, || {
+        locally_enumerated_public_ipv4(&endpoint.addr())
+    });
+    log_public_addr(chosen);
+    chosen
+}
 
-    let addr = locally_enumerated_public_ipv4(&endpoint.addr());
-    if let Some(addr) = addr {
-        tracing::warn!(
-            %addr,
-            "advertising locally enumerated public address; port not externally verified"
-        );
-    }
-    addr.map(PublicAddr::LocallyEnumerated)
+/// Published forward, then relay-observed, then locally enumerated.
+fn choose_public_addr(
+    forwarded: Option<std::net::SocketAddr>,
+    observed: Option<PublicAddr>,
+    enumerated: impl FnOnce() -> Option<std::net::SocketAddr>,
+) -> Option<PublicAddr> {
+    forwarded
+        .map(PublicAddr::Forwarded)
+        .or(observed)
+        .or_else(|| enumerated().map(PublicAddr::LocallyEnumerated))
+}
+
+fn log_public_addr(chosen: Option<PublicAddr>) {
+    let (addr, source) = match chosen {
+        Some(PublicAddr::Forwarded(addr)) => (addr, "host's published port forward"),
+        Some(PublicAddr::Observed(addr)) => (addr, "observed by relay probe"),
+        Some(PublicAddr::LocallyEnumerated(addr)) => {
+            (addr, "locally enumerated; port not externally verified")
+        }
+        _ => return,
+    };
+    tracing::info!(%addr, source, "QUIC endpoint public address");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn published_forward_outranks_the_relay_observed_tuple() {
+        let fwd: std::net::SocketAddr = "182.221.142.251:42306".parse().unwrap();
+        let qad = PublicAddr::Observed("182.221.142.251:41000".parse().unwrap());
+        let local: std::net::SocketAddr = "182.221.142.251:41000".parse().unwrap();
+        assert_eq!(
+            choose_public_addr(Some(fwd), Some(qad), || Some(local)),
+            Some(PublicAddr::Forwarded(fwd))
+        );
+        assert_eq!(
+            choose_public_addr(None, Some(qad), || Some(local)),
+            Some(qad)
+        );
+        assert_eq!(
+            choose_public_addr(None, None, || Some(local)),
+            Some(PublicAddr::LocallyEnumerated(local))
+        );
+    }
 
     fn observed_report(
         global_v4: Option<std::net::SocketAddrV4>,

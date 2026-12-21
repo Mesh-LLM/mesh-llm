@@ -15,10 +15,14 @@ lint *ARGS:
     scripts/tests/ci-pin-skippy-test.sh
     scripts/tests/ci-skippy-runtime-test.sh
     python3 scripts/tests/ci-cpu-host-smoke-test.py
+    scripts/tests/release-skippy-runtime-test.sh
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
+    python3 scripts/tests/ci-split-stage-loss-smoke-test.py
     scripts/tests/install-asset-test.sh
+    scripts/tests/install-setup-flag-test.sh
     scripts/tests/check-host-imports-test.sh
+    scripts/tests/prepare-ort-build-dirs-test.sh
     scripts/tests/check-release-readiness-test.sh
     scripts/tests/packaging-handoff-test.sh
     scripts/tests/wait-packaging-receipt-test.sh
@@ -34,6 +38,7 @@ lint *ARGS:
     scripts/tests/published-crates-test.sh
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh
+    python3 scripts/tests/sim-cluster-test.py
 
 # Dependencies against the RustSec advisory database; policy in deny.toml.
 deny:
@@ -62,3 +67,13 @@ test-with-runtime runtime *ARGS:
 
 # Everything a pull request must pass, except the smoke (it needs a runtime and a model).
 test-all: lint test-rust test-ui
+
+# Build and run the synthetic-runtime unit tests plus the live multi-node
+# hardware-persona, routing, tool-call, and fault-injection smoke suite.
+[unix]
+test-sim:
+    python3 scripts/tests/sim-cluster-test.py
+    cargo test -p mesh-llm-system --features synthetic-runtime --lib hardware::simulated
+    cargo test -p mesh-llm-host-runtime --features synthetic-runtime --lib local_synthetic
+    just build-sim
+    python3 scripts/sim-cluster.py --smoke

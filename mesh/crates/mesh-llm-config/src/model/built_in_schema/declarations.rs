@@ -382,6 +382,17 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
             ConfigValueSchema::Boolean,
         ),
         {
+            // The host reads this on every request and during a transfer, so
+            // turning it off takes effect at once.
+            let mut setting = plugin_setting(
+                &format!("{plugin_prefix}.allow_receipt_evidence"),
+                ConfigValueSchema::Boolean,
+            );
+            setting.apply_mode = ConfigApplyMode::DynamicApply;
+            setting.restart_scope = ConfigRestartScope::None;
+            setting
+        },
+        {
             // Read on each plugin inference request, so toggling takes effect
             // immediately without restarting the node.
             let mut setting = plugin_setting(
@@ -513,6 +524,31 @@ fn model_fit_settings(
         ),
         basic_setting(
             &format!("{prefix}.prefix_cache.shared_record_limit"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.turn_persistence"),
+            string_enum(["idle-only", "turn-end", "off"]),
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.record_format"),
+            string_enum(["append-only-delta", "full-snapshot"]),
+        ),
+        basic_setting(&format!("{prefix}.prefix_cache.shutdown_flush"), ConfigValueSchema::Boolean),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_timeout_ms"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_low_water_percent"),
             ConfigValueSchema::Integer,
         ),
         unwired_setting(&format!("{prefix}.keep_tokens"), ConfigValueSchema::Integer),
@@ -796,6 +832,10 @@ fn skippy_settings(prefix: &str) -> Vec<ConfigSettingSchema> {
         ),
         basic_setting(
             &format!("{prefix}.lifecycle_health_interval_ms"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.generation_admission_timeout_secs"),
             ConfigValueSchema::Integer,
         ),
         basic_setting(
