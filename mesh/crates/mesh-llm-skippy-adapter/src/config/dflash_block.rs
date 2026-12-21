@@ -13,6 +13,10 @@ const BLOCK_SIZE_KEY: &str = "dflash.block_size";
 /// metadata this reader understands.
 const MAX_KEY_BYTES: u64 = 1024;
 
+/// Deepest array nesting skipped: an array of arrays. A deeper one means the
+/// header is not GGUF metadata this reader understands.
+const MAX_ARRAY_DEPTH: u32 = 2;
+
 const TYPE_UINT32: u32 = 4;
 const TYPE_INT32: u32 = 5;
 const TYPE_STRING: u32 = 8;
@@ -46,24 +50,29 @@ pub(super) fn scan_dflash_block_size(path: &Path) -> Option<u32> {
                 _ => None,
             };
         }
-        skip_value(&mut reader, value_type)?;
+        skip_value(&mut reader, value_type, 0)?;
     }
     None
 }
 
-fn skip_value(reader: &mut impl Read, value_type: u32) -> Option<()> {
+/// Skips one value of `value_type`, nested `depth` arrays down. Stops at the
+/// end of the file, whatever count a header claims.
+fn skip_value(reader: &mut impl Read, value_type: u32, depth: u32) -> Option<()> {
     match value_type {
         TYPE_STRING => {
             let bytes = read_u64(reader)?;
             skip_bytes(reader, bytes)
         }
         TYPE_ARRAY => {
+            if depth >= MAX_ARRAY_DEPTH {
+                return None;
+            }
             let element_type = read_u32(reader)?;
             let count = read_u64(reader)?;
             match scalar_bytes(element_type) {
                 Some(width) => skip_bytes(reader, count.checked_mul(width)?),
                 // Arrays of strings (the tokenizer) or of arrays.
-                None => (0..count).try_for_each(|_| skip_value(reader, element_type)),
+                None => (0..count).try_for_each(|_| skip_value(reader, element_type, depth + 1)),
             }
         }
         scalar => skip_bytes(reader, scalar_bytes(scalar)?),
@@ -107,7 +116,8 @@ mod tests {
     use std::io::Write;
 
     use super::super::test_support::{
-        temp_dflash_draft_file as draft_file, temp_model_file_with_architecture,
+        push_gguf_string, push_u32_kv, temp_dflash_draft_file as draft_file,
+        temp_model_file_with_architecture,
     };
     use super::*;
 
@@ -133,5 +143,62 @@ mod tests {
         truncated.write_all(b"GGUF\x03\0\0\0").expect("write draft");
         truncated.flush().expect("flush draft");
         assert_eq!(scan_dflash_block_size(truncated.path()), None);
+    }
+
+    /// A header with one value (`push_value` writes its type and payload)
+    /// ahead of `dflash.block_size` 8.
+    fn header_with(push_value: impl FnOnce(&mut Vec<u8>)) -> tempfile::NamedTempFile {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"GGUF");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&2u64.to_le_bytes());
+        push_gguf_string(&mut bytes, "test.value");
+        push_value(&mut bytes);
+        push_u32_kv(&mut bytes, BLOCK_SIZE_KEY, 8);
+        let mut file = tempfile::NamedTempFile::new().expect("temp draft");
+        file.write_all(&bytes).expect("write draft");
+        file.flush().expect("flush draft");
+        file
+    }
+
+    /// An array nested `depth` arrays deep around a single uint32.
+    fn push_nested_array(bytes: &mut Vec<u8>, depth: u32) {
+        bytes.extend_from_slice(&TYPE_ARRAY.to_le_bytes());
+        for _ in 1..depth {
+            bytes.extend_from_slice(&TYPE_ARRAY.to_le_bytes());
+            bytes.extend_from_slice(&1u64.to_le_bytes());
+        }
+        bytes.extend_from_slice(&TYPE_UINT32.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        bytes.extend_from_slice(&7u32.to_le_bytes());
+    }
+
+    #[test]
+    fn arrays_nest_at_most_two_deep() {
+        let two = header_with(|bytes| push_nested_array(bytes, 2));
+        assert_eq!(scan_dflash_block_size(two.path()), Some(8));
+        let three = header_with(|bytes| push_nested_array(bytes, 3));
+        assert_eq!(scan_dflash_block_size(three.path()), None);
+        let deep = header_with(|bytes| push_nested_array(bytes, 100_000));
+        assert_eq!(scan_dflash_block_size(deep.path()), None);
+    }
+
+    #[test]
+    fn a_huge_string_count_stops_at_the_end_of_the_file() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"GGUF");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&2u64.to_le_bytes());
+        push_gguf_string(&mut bytes, "tokenizer.ggml.tokens");
+        bytes.extend_from_slice(&TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&TYPE_STRING.to_le_bytes());
+        bytes.extend_from_slice(&u64::MAX.to_le_bytes());
+        push_gguf_string(&mut bytes, "<mask>");
+        let mut file = tempfile::NamedTempFile::new().expect("temp draft");
+        file.write_all(&bytes).expect("write draft");
+        file.flush().expect("flush draft");
+        assert_eq!(scan_dflash_block_size(file.path()), None);
     }
 }

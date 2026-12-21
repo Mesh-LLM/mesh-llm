@@ -199,6 +199,10 @@ pub(super) fn dflash_max_draft_tokens(
     }
     let metal = cfg!(target_os = "macos");
     match default_pairing {
+        // A catalog pairing is held to the backend default and its own limit;
+        // its header is not read, since the draft may not be fetched yet when
+        // this resolves. Its 8-token-block drafts therefore stay at 6 on Metal
+        // until a pairing's whole-block cap there is measured.
         Some(chosen) => {
             default_dflash_max_draft_tokens(metal, None).min(chosen.pairing.max_draft_tokens)
         }

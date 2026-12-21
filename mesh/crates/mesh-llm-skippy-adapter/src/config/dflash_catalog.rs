@@ -475,16 +475,17 @@ const METAL_WHOLE_BLOCK_TOKENS: u32 = 8;
 /// picks each block's length up to it. Held-out prompts put the best cap at 15
 /// on CUDA (DGX Spark) and 6 on Metal: an M3 Ultra decodes 150.7 tok/s at cap 6
 /// against 135 at cap 15, and an M6 is level between them. Those drafts train
-/// on 16-token blocks. A draft trained on a block of 8 or fewer
-/// (`draft_block_size`) drafts its whole block on Metal too, 7 tokens after the
-/// anchor: Inkling 2 Mini with its 8-token DFlash2 draft decodes 67.6 tok/s on
-/// an M5 Max at cap 7 against 61-65 at cap 6 (59.6 off).
+/// on 16-token blocks. A draft trained on a block of 2 to 8 tokens
+/// (`draft_block_size`) drafts its whole block on Metal too, block - 1 tokens
+/// after the anchor: Inkling 2 Mini with its 8-token DFlash2 draft decodes
+/// 67.6 tok/s on an M5 Max at cap 7 against 61-65 at cap 6 (59.6 off). A
+/// block under 2 is not a block a draft can fill and keeps the cap of 6.
 pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block_size: Option<u32>) -> u32 {
     if !metal {
         return 15;
     }
     match draft_block_size {
-        Some(block) if block <= METAL_WHOLE_BLOCK_TOKENS => METAL_WHOLE_BLOCK_TOKENS - 1,
+        Some(block) if (2..=METAL_WHOLE_BLOCK_TOKENS).contains(&block) => block - 1,
         _ => 6,
     }
 }
@@ -1054,8 +1055,15 @@ mod tests {
     #[test]
     fn a_short_block_drafts_whole_on_metal() {
         assert_eq!(default_dflash_max_draft_tokens(true, Some(8)), 7);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(5)), 7);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(5)), 4);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(2)), 1);
         assert_eq!(default_dflash_max_draft_tokens(true, Some(9)), 6);
+    }
+
+    #[test]
+    fn a_block_under_two_keeps_the_metal_cap() {
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(1)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, Some(0)), 6);
     }
 
     #[test]
