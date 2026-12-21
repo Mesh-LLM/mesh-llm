@@ -863,17 +863,17 @@ mesh-llm kv-cache clear --yes
 
 Subcommands:
 
-- `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes.
-- `kv-cache prune`: evict least-recently-used inactive entries, optionally down to `--target`.
+- `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes. With `--endpoint`, the human-readable output prints one line per node with its node id and effective state; the root and the used/budget bytes are only in the `--json` response.
+- `kv-cache prune`: evict least-recently-used inactive entries, down to `--target` or, without it, to 85% of the configured disk-cache budget. When the disk cache has no budget, `--target` is required and the request otherwise fails with HTTP 400; use `kv-cache clear` to remove every inactive entry.
 - `kv-cache clear`: remove all inactive entries; inference falls back to cold prefill.
 
 Switches:
 
-- `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`.
+- `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`. Optional when the disk cache has a budget (the default target is 85% of it); required when it has none.
 - `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. Display names are not accepted.
 - `--yes`: skip the interactive confirmation. Required when stdin is not a terminal.
 - `--endpoint <ENDPOINT>`: authenticated owner-control endpoint of an owned node; repeat for several nodes. Without it the command talks to the local node.
-- `--port <PORT>`: target management/API port (default `3131`).
+- `--port <PORT>`: management/API port of the controlling node (default `3131`). The CLI always sends through this local loopback API, even with `--endpoint`; it is not the remote target's port.
 - `--json`: print the raw management API response.
 
 `prune` and `clear` only remove inactive entries, so a running inference is never interrupted.
@@ -895,7 +895,7 @@ Switches:
 
 - `--json` (`status` only): print machine-readable JSON with the effective setting, the reason, the install ID, the ingestion endpoint, and the config path.
 
-A running node reads the setting at process start, so `analytics disable` does not reach into an already running process; it keeps reporting until it restarts.
+A running node reads the setting at process start, so `analytics disable` does not reach into an already running process; it keeps reporting until it restarts. A restart alone only helps when nothing in the environment overrides the config: a truthy `MESH_LLM_ANALYTICS` takes precedence over `[analytics] enabled = false`, so remove or unset that variable as well. Run `mesh-llm analytics status` with the node's config and environment to see the effective setting and the reason for it.
 
 ### `private`
 
