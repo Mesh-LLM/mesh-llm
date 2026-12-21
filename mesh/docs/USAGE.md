@@ -1254,7 +1254,10 @@ draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15
-elsewhere, held to the draft's trained block. Block length adapts to the
+elsewhere, held to the draft's trained block. On Metal a draft you configure
+that was trained on a block of 2 to 8 tokens, with the anchor at block
+position 0, drafts its whole block: cap block - 1. A DSpark draft that drafts
+from the anchor keeps the cap of 6. Block length adapts to the
 measured verify cost and acceptance of each request, up to the cap;
 `SKIPPY_DFLASH_ADAPTIVE=0` is an off switch that pins blocks at the cap.
 
