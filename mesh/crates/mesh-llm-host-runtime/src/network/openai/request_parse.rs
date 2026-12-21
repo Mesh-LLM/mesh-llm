@@ -265,6 +265,52 @@ fn exchange_id_for(seq: u64, dispatch: u32) -> String {
 }
 
 impl BufferedHttpRequest {
+    /// This request as a continuation forwards it: the same identity and
+    /// routing state over `raw`, the rewritten request that resumes a broken
+    /// stream. Admission and dispatch then see the same body, and the body
+    /// and its output cap are read again from `raw`.
+    pub(crate) fn forwarded_as(&self, raw: Vec<u8>) -> Self {
+        let body = http_header_terminator(&raw).and_then(|(body_start, _)| {
+            serde_json::from_slice::<serde_json::Value>(&raw[body_start..]).ok()
+        });
+        let cap = |key: &str| {
+            body.as_ref()
+                .and_then(|body| body.get(key))
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|cap| u32::try_from(cap).ok())
+        };
+        let completion_tokens = cap("max_completion_tokens")
+            .or_else(|| cap("max_tokens"))
+            .or(self.completion_tokens);
+        let body_len_bytes = http_header_terminator(&raw)
+            .map(|(body_start, _)| raw.len() - body_start)
+            .unwrap_or(self.body_len_bytes);
+        Self {
+            raw,
+            method: self.method.clone(),
+            path: self.path.clone(),
+            client_path: self.client_path.clone(),
+            request_id: self.request_id,
+            parent_exchange_id: self.parent_exchange_id.clone(),
+            body_json: None,
+            body_json_attempted: false,
+            body_bytes: None,
+            body_len_bytes,
+            completion_tokens,
+            stream: self.stream,
+            model_name: self.model_name.clone(),
+            request_object_request_ids: self.request_object_request_ids.clone(),
+            response_adapter: self.response_adapter,
+            responses_turn: self.responses_turn.clone(),
+            correlation_id: self.correlation_id.clone(),
+            exchange_observation_id: self.exchange_observation_id.clone(),
+            exchange_seq: self.exchange_seq,
+            automatic_repick: self.automatic_repick,
+            automatic_route: self.automatic_route,
+            trust: self.trust,
+        }
+    }
+
     /// The exchange id of this dispatch on the raw-proxy / remote-mesh paths.
     ///
     /// Internal to the serving node and deterministic there:
