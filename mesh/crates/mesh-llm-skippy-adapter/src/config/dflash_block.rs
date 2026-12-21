@@ -13,6 +13,11 @@ const BLOCK_SIZE_KEY: &str = "dflash.block_size";
 /// metadata this reader understands.
 const MAX_KEY_BYTES: u64 = 1024;
 
+/// Most of the file read while looking for the key. Metadata, tokenizer
+/// included, sits well inside it; a header claiming more than this is not read
+/// into the tensor data.
+const MAX_HEADER_BYTES: u64 = 64 << 20;
+
 /// Deepest array nesting skipped: an array of arrays. A deeper one means the
 /// header is not GGUF metadata this reader understands.
 const MAX_ARRAY_DEPTH: u32 = 2;
@@ -27,7 +32,7 @@ const TYPE_INT64: u32 = 11;
 /// The draft's trained block (`dflash.block_size`), in tokens. `None` when
 /// the file cannot be read, is not a GGUF v2 or later, or does not say.
 pub(super) fn scan_dflash_block_size(path: &Path) -> Option<u32> {
-    let mut reader = BufReader::new(File::open(path).ok()?);
+    let mut reader = BufReader::new(File::open(path).ok()?.take(MAX_HEADER_BYTES));
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic).ok()?;
     if &magic != b"GGUF" || read_u32(&mut reader)? < 2 {
@@ -56,7 +61,7 @@ pub(super) fn scan_dflash_block_size(path: &Path) -> Option<u32> {
 }
 
 /// Skips one value of `value_type`, nested `depth` arrays down. Stops at the
-/// end of the file, whatever count a header claims.
+/// end of the file or of the bounded header, whatever count a header claims.
 fn skip_value(reader: &mut impl Read, value_type: u32, depth: u32) -> Option<()> {
     match value_type {
         TYPE_STRING => {
@@ -182,6 +187,28 @@ mod tests {
         assert_eq!(scan_dflash_block_size(three.path()), None);
         let deep = header_with(|bytes| push_nested_array(bytes, 100_000));
         assert_eq!(scan_dflash_block_size(deep.path()), None);
+    }
+
+    #[test]
+    fn a_scalar_array_longer_than_the_header_bound_reads_as_none() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"GGUF");
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&2u64.to_le_bytes());
+        push_gguf_string(&mut bytes, "test.payload");
+        bytes.extend_from_slice(&TYPE_ARRAY.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&(MAX_HEADER_BYTES + 1).to_le_bytes());
+        bytes.resize(
+            bytes.len() + usize::try_from(MAX_HEADER_BYTES).unwrap() + 1,
+            0,
+        );
+        push_u32_kv(&mut bytes, BLOCK_SIZE_KEY, 8);
+        let mut file = tempfile::NamedTempFile::new().expect("temp draft");
+        file.write_all(&bytes).expect("write draft");
+        file.flush().expect("flush draft");
+        assert_eq!(scan_dflash_block_size(file.path()), None);
     }
 
     #[test]
