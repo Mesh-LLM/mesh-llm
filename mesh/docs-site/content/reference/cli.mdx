@@ -848,6 +848,55 @@ Switches:
 - `--port <PORT>`: target management/API port (default `3131`).
 - `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
 
+### `kv-cache`
+
+Use this to inspect and maintain the node-local durable prompt cache of a running local node. The disk tier itself is configured on `serve` with `--kv-cache-disk`, `--kv-cache-disk-dir`, and `--kv-cache-min-free`; [KV caching](/docs/capabilities/kv-caching/) covers the cache behavior, configuration, and failure modes.
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache status --json
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --yes
+```
+
+Subcommands:
+
+- `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes.
+- `kv-cache prune`: evict least-recently-used inactive entries, optionally down to `--target`.
+- `kv-cache clear`: remove all inactive entries; inference falls back to cold prefill.
+
+Switches:
+
+- `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`.
+- `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. Display names are not accepted.
+- `--yes`: skip the interactive confirmation. Required when stdin is not a terminal.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint of an owned node; repeat for several nodes. Without it the command talks to the local node.
+- `--port <PORT>`: target management/API port (default `3131`).
+- `--json`: print the raw management API response.
+
+`prune` and `clear` only remove inactive entries, so a running inference is never interrupted.
+
+### `analytics`
+
+Use this to inspect or change anonymous usage reporting. The setting is `[analytics] enabled` in the config file, so a change survives restarts and upgrades. [Anonymous analytics](/docs/reference/analytics/) lists exactly what is sent and every other way to turn reporting off.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable JSON with the effective setting, the reason, the install ID, the ingestion endpoint, and the config path.
+
+A running node reads the setting at process start, so `analytics disable` does not reach into an already running process; it keeps reporting until it restarts.
+
 ### `private`
 
 Use this to choose the other nodes your private requests (`@private`, `@incognito`) may go to. It edits `[private] nodes` in the config file, and a running node picks the change up without a restart. See [Private routing](/docs/meshes/private-routing/).
