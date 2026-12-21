@@ -1076,7 +1076,11 @@ fn dflash_draft_resolves_to_a_dflash_plan_without_a_draft_runner() {
 
 /// An explicit draft with no configured cap, trained on `block_size`.
 fn resolve_with_uncapped_dflash_draft(block_size: Option<u32>) -> ResolvedSkippyConfig {
-    let draft_file = super::test_support::temp_dflash_draft_file(block_size);
+    resolve_with_uncapped_draft(&super::test_support::temp_dflash_draft_file(block_size))
+}
+
+/// The explicit draft `draft_file` with no configured cap.
+fn resolve_with_uncapped_draft(draft_file: &NamedTempFile) -> ResolvedSkippyConfig {
     let mesh_config = parse_config(&format!(
         r#"
 [defaults.speculative]
@@ -1123,6 +1127,25 @@ fn an_uncapped_draft_follows_its_trained_block() {
         .decode
         .recurrent_rollback_tokens(None, None);
     assert_eq!(depth, if metal { 8 } else { 16 });
+}
+
+#[test]
+fn an_uncapped_anchor_first_draft_keeps_its_whole_block() {
+    let metal = cfg!(target_os = "macos");
+    let cap = |block_size, sample_from_anchor| {
+        let draft = super::test_support::temp_dspark_draft_file(block_size, sample_from_anchor);
+        resolve_with_uncapped_draft(&draft)
+            .speculative
+            .decode
+            .dflash
+            .expect("DFlash plan")
+            .max_draft_tokens
+    };
+    assert_eq!(cap(6, None), Some(if metal { 6 } else { 15 }));
+    assert_eq!(cap(8, Some(true)), Some(if metal { 8 } else { 15 }));
+    assert_eq!(cap(16, None), Some(if metal { 6 } else { 15 }));
+    // A DSpark draft exported with a bonus anchor reserves position 0.
+    assert_eq!(cap(6, Some(false)), Some(if metal { 5 } else { 15 }));
 }
 
 #[test]

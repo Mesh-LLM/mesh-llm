@@ -25,13 +25,36 @@ pub(super) fn push_string_kv(bytes: &mut Vec<u8>, key: &str, value: &str) {
 /// A DFlash draft header with a string array and a scalar array ahead of
 /// `dflash.block_size`, as converters write the tokenizer first.
 pub(super) fn temp_dflash_draft_file(block_size: Option<u32>) -> NamedTempFile {
+    temp_draft_file(block_size, None, &[])
+}
+
+/// A DSpark draft: a DFlash draft header with a Markov head after one other
+/// tensor, and `dflash.sample_from_anchor` when given.
+pub(super) fn temp_dspark_draft_file(
+    block_size: u32,
+    sample_from_anchor: Option<bool>,
+) -> NamedTempFile {
+    temp_draft_file(
+        Some(block_size),
+        sample_from_anchor,
+        &["token_embd.weight", "markov_w1.weight"],
+    )
+}
+
+fn temp_draft_file(
+    block_size: Option<u32>,
+    sample_from_anchor: Option<bool>,
+    tensor_names: &[&str],
+) -> NamedTempFile {
+    const BOOL: u32 = 7;
     const STRING: u32 = 8;
     const ARRAY: u32 = 9;
+    let entries = 3 + u64::from(block_size.is_some()) + u64::from(sample_from_anchor.is_some());
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"GGUF");
     bytes.extend_from_slice(&3u32.to_le_bytes());
-    bytes.extend_from_slice(&0u64.to_le_bytes());
-    bytes.extend_from_slice(&(3 + u64::from(block_size.is_some())).to_le_bytes());
+    bytes.extend_from_slice(&(tensor_names.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(&entries.to_le_bytes());
     push_string_kv(&mut bytes, "general.architecture", "dflash");
     push_gguf_string(&mut bytes, "tokenizer.ggml.tokens");
     bytes.extend_from_slice(&ARRAY.to_le_bytes());
@@ -47,6 +70,19 @@ pub(super) fn temp_dflash_draft_file(block_size: Option<u32>) -> NamedTempFile {
     bytes.extend_from_slice(&30u32.to_le_bytes());
     if let Some(block_size) = block_size {
         push_u32_kv(&mut bytes, "dflash.block_size", block_size);
+    }
+    if let Some(sample_from_anchor) = sample_from_anchor {
+        push_gguf_string(&mut bytes, "dflash.sample_from_anchor");
+        bytes.extend_from_slice(&BOOL.to_le_bytes());
+        bytes.push(u8::from(sample_from_anchor));
+    }
+    for name in tensor_names {
+        push_gguf_string(&mut bytes, name);
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&4u64.to_le_bytes());
+        bytes.extend_from_slice(&4u64.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
     }
     let mut file = NamedTempFile::new().expect("temp draft file");
     file.write_all(&bytes).expect("write fake draft");

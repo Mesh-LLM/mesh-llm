@@ -25,6 +25,7 @@ pub use skippy_package_format::{
 };
 use skippy_runtime::package::PackageGenerationInfo;
 
+use super::dflash_block::{DraftBlock, DraftLayout};
 #[cfg(test)]
 use super::dflash_index::load_dflash_pairing_index;
 
@@ -471,22 +472,33 @@ fn separators_as_hyphens(text: &str) -> String {
 /// Longest trained block, in tokens, that drafts whole on Metal.
 const METAL_WHOLE_BLOCK_TOKENS: u32 = 8;
 
+/// The default cap on DFlash draft tokens per block on Metal.
+const METAL_DRAFT_TOKENS: u32 = 6;
+
 /// The default cap on DFlash draft tokens per block. Adaptive block sizing
 /// picks each block's length up to it. Held-out prompts put the best cap at 15
 /// on CUDA (DGX Spark) and 6 on Metal: an M3 Ultra decodes 150.7 tok/s at cap 6
 /// against 135 at cap 15, and an M6 is level between them. Those drafts train
 /// on 16-token blocks. A draft trained on a block of 2 to 8 tokens
-/// (`draft_block_size`) drafts its whole block on Metal too, block - 1 tokens
-/// after the anchor: Inkling 2 Mini with its 8-token DFlash2 draft decodes
-/// 67.6 tok/s on an M5 Max at cap 7 against 61-65 at cap 6 (59.6 off). A
-/// block under 2 is not a block a draft can fill and keeps the cap of 6.
-pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block_size: Option<u32>) -> u32 {
+/// (`draft_block`) drafts its whole block on Metal too, as many tokens as its
+/// layout proposes from the block: Inkling 2 Mini with its 8-token DFlash2
+/// draft decodes 67.6 tok/s on an M5 Max at cap 7 against 61-65 at cap 6
+/// (59.6 off). A bonus-anchor draft proposes block - 1 tokens after the
+/// anchor; an anchor-first DSpark draft proposes one per block position and
+/// keeps at least the cap of 6. A block under 2, or a draft whose block or
+/// layout cannot be read, keeps the cap of 6.
+pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block: Option<DraftBlock>) -> u32 {
     if !metal {
         return 15;
     }
-    match draft_block_size {
-        Some(block) if (2..=METAL_WHOLE_BLOCK_TOKENS).contains(&block) => block - 1,
-        _ => 6,
+    match draft_block {
+        Some(DraftBlock { tokens, layout }) if (2..=METAL_WHOLE_BLOCK_TOKENS).contains(&tokens) => {
+            match layout {
+                DraftLayout::BonusAnchor => tokens - 1,
+                DraftLayout::AnchorFirst => tokens.max(METAL_DRAFT_TOKENS),
+            }
+        }
+        _ => METAL_DRAFT_TOKENS,
     }
 }
 
@@ -1047,23 +1059,50 @@ mod tests {
     #[test]
     fn draft_cap_defaults_per_backend() {
         assert_eq!(default_dflash_max_draft_tokens(true, None), 6);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(16)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(16)), 6);
         assert_eq!(default_dflash_max_draft_tokens(false, None), 15);
-        assert_eq!(default_dflash_max_draft_tokens(false, Some(8)), 15);
+        assert_eq!(default_dflash_max_draft_tokens(false, bonus(8)), 15);
+        assert_eq!(default_dflash_max_draft_tokens(false, anchor_first(6)), 15);
+    }
+
+    fn bonus(tokens: u32) -> Option<DraftBlock> {
+        Some(DraftBlock {
+            tokens,
+            layout: DraftLayout::BonusAnchor,
+        })
+    }
+
+    fn anchor_first(tokens: u32) -> Option<DraftBlock> {
+        Some(DraftBlock {
+            tokens,
+            layout: DraftLayout::AnchorFirst,
+        })
     }
 
     #[test]
-    fn a_short_block_drafts_whole_on_metal() {
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(8)), 7);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(5)), 4);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(2)), 1);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(9)), 6);
+    fn a_short_bonus_anchor_block_drafts_whole_on_metal() {
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(8)), 7);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(5)), 4);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(2)), 1);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(9)), 6);
+    }
+
+    #[test]
+    fn an_anchor_first_block_keeps_every_proposal_on_metal() {
+        // One proposal per block position, never under the cap of 6.
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(6)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(7)), 7);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(8)), 8);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(4)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(9)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(16)), 6);
     }
 
     #[test]
     fn a_block_under_two_keeps_the_metal_cap() {
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(1)), 6);
-        assert_eq!(default_dflash_max_draft_tokens(true, Some(0)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(1)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, bonus(0)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(1)), 6);
     }
 
     #[test]
