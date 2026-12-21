@@ -224,6 +224,21 @@ pub(in crate::network::openai::response) async fn relay_success_response<R: Asyn
     .await
 }
 
+/// Reads until `buffered` holds `end` bytes. `false` means the upstream stopped
+/// before that.
+async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> bool
+where
+    R: AsyncRead + Unpin,
+{
+    while buffered.len() < end {
+        if let Err(error) = read_response_chunk(reader, buffered).await {
+            tracing::debug!("upstream response ended before its Content-Length: {error}");
+            return false;
+        }
+    }
+    true
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::network::openai::response) async fn relay_success_response_with_sse_done<
     R: AsyncRead + Unpin,
@@ -250,8 +265,10 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 .header_end
                 .checked_add(content_length)
                 .ok_or_else(|| anyhow::anyhow!("upstream Content-Length overflow"))?;
-            while buffered.len() < body_end {
-                read_response_chunk(reader, &mut buffered).await?;
+            // Nothing has reached the client yet, so another target can still
+            // answer the request in full.
+            if !buffer_until(reader, &mut buffered, body_end).await {
+                return Ok(RouteAttemptResult::RetryableUnavailable);
             }
             let body = &buffered[parsed.header_end..body_end];
             if let Some(result) = retryable_quality_result(body, retry_policy) {

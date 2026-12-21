@@ -364,3 +364,51 @@ async fn shared_raw_relay_reports_backend_error_on_http_200_sse_error_frame() {
         }
     );
 }
+
+#[tokio::test]
+async fn a_bounded_response_cut_short_is_retryable_and_writes_nothing() {
+    let header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n";
+    let parsed = ParsedResponseHeaders {
+        header_end: header.len(),
+        status_code: 200,
+        content_length: Some(100),
+        content_type: Some("application/json".to_owned()),
+        chunked: false,
+        client_nonce: None,
+        nonce_origin: None,
+        served_model: Default::default(),
+    };
+    let probe = ResponseProbe {
+        buffered: header.as_bytes().to_vec(),
+        header_end: header.len(),
+        status_code: 200,
+        retryable_context_overflow: false,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let (client, _) = listener.accept().await.unwrap();
+        let mut client: ClientStream = client.into();
+        let mut reader = std::io::Cursor::new(b"{\"object\":\"list\",".to_vec());
+        relay_success_response(
+            &mut client,
+            &mut reader,
+            probe,
+            parsed,
+            ResponseRetryPolicy::next_target_available(true),
+            None,
+            OpenAiRouteObserver::default(),
+            RequestId::new(),
+        )
+        .await
+        .unwrap()
+    });
+    let mut socket = ClientStream::connect(address).await.unwrap();
+    let mut response = Vec::new();
+    let _ = socket.read_to_end(&mut response).await;
+    assert_eq!(
+        task.await.unwrap(),
+        RouteAttemptResult::RetryableUnavailable
+    );
+    assert!(response.is_empty());
+}
