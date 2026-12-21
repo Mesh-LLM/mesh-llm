@@ -1130,7 +1130,7 @@ fn an_uncapped_draft_follows_its_trained_block() {
 }
 
 #[test]
-fn an_uncapped_anchor_first_draft_keeps_its_whole_block() {
+fn an_uncapped_anchor_first_draft_keeps_the_metal_cap() {
     let metal = cfg!(target_os = "macos");
     let cap = |block_size, sample_from_anchor| {
         let draft = super::test_support::temp_dspark_draft_file(block_size, sample_from_anchor);
@@ -1142,7 +1142,7 @@ fn an_uncapped_anchor_first_draft_keeps_its_whole_block() {
             .max_draft_tokens
     };
     assert_eq!(cap(6, None), Some(if metal { 6 } else { 15 }));
-    assert_eq!(cap(8, Some(true)), Some(if metal { 8 } else { 15 }));
+    assert_eq!(cap(8, Some(true)), Some(if metal { 6 } else { 15 }));
     assert_eq!(cap(16, None), Some(if metal { 6 } else { 15 }));
     // A DSpark draft exported with a bonus anchor reserves position 0.
     assert_eq!(cap(6, Some(false)), Some(if metal { 5 } else { 15 }));

@@ -483,10 +483,11 @@ const METAL_DRAFT_TOKENS: u32 = 6;
 /// (`draft_block`) drafts its whole block on Metal too, as many tokens as its
 /// layout proposes from the block: Inkling 2 Mini with its 8-token DFlash2
 /// draft decodes 67.6 tok/s on an M5 Max at cap 7 against 61-65 at cap 6
-/// (59.6 off). A bonus-anchor draft proposes block - 1 tokens after the
-/// anchor; an anchor-first DSpark draft proposes one per block position and
-/// keeps at least the cap of 6. A block under 2, or a draft whose block or
-/// layout cannot be read, keeps the cap of 6.
+/// (59.6 off). This applies to a bonus-anchor draft, which proposes
+/// block - 1 tokens after the anchor. An anchor-first DSpark draft keeps the
+/// cap of 6: it can propose its whole block, but a longer cap for it has not
+/// been measured on Metal. A block under 2, or a draft whose block or layout
+/// cannot be read, keeps the cap of 6.
 pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block: Option<DraftBlock>) -> u32 {
     if !metal {
         return 15;
@@ -495,7 +496,7 @@ pub(super) fn default_dflash_max_draft_tokens(metal: bool, draft_block: Option<D
         Some(DraftBlock { tokens, layout }) if (2..=METAL_WHOLE_BLOCK_TOKENS).contains(&tokens) => {
             match layout {
                 DraftLayout::BonusAnchor => tokens - 1,
-                DraftLayout::AnchorFirst => tokens.max(METAL_DRAFT_TOKENS),
+                DraftLayout::AnchorFirst => METAL_DRAFT_TOKENS,
             }
         }
         _ => METAL_DRAFT_TOKENS,
@@ -1088,11 +1089,11 @@ mod tests {
     }
 
     #[test]
-    fn an_anchor_first_block_keeps_every_proposal_on_metal() {
+    fn an_anchor_first_block_keeps_the_metal_cap() {
         // One proposal per block position, never under the cap of 6.
         assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(6)), 6);
-        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(7)), 7);
-        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(8)), 8);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(7)), 6);
+        assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(8)), 6);
         assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(4)), 6);
         assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(9)), 6);
         assert_eq!(default_dflash_max_draft_tokens(true, anchor_first(16)), 6);
