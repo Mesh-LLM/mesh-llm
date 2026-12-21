@@ -96,12 +96,10 @@ impl WindowsHostActivityDetector {
             return false;
         }
         // Only now walk the process list: a busy engine may belong to a
-        // process the node started, which is the node's own work.
-        match imp::process_parents() {
-            Some(parents) => {
-                let own = process_tree(own_pid, &parents);
-                busy.iter().any(|pid| !own.contains(pid))
-            }
+        // process the node started, which is the node's own work, or to a
+        // browser or an animated wallpaper, which is not the owner playing.
+        match imp::processes() {
+            Some(processes) => others_use_gpu(own_pid, &busy, &processes),
             None => true,
         }
     }
@@ -136,6 +134,45 @@ fn busy_gpu_pids<'a>(own_pid: u32, samples: impl IntoIterator<Item = (&'a str, f
     pids.sort_unstable();
     pids.dedup();
     pids
+}
+
+/// Programs that keep a GPU engine busy without the owner playing: browsers
+/// (video, WebGL) and animated wallpapers, which render behind an empty
+/// desktop. A tray using the same 15 % reading unloaded its models for
+/// Wallpaper Engine 5 times and Chrome twice in a day with no game open.
+/// Browser use also moves the mouse, so input still marks the owner active.
+const NOT_GAMES: [&str; 9] = [
+    "chrome.exe",
+    "msedge.exe",
+    "msedgewebview2.exe",
+    "firefox.exe",
+    "brave.exe",
+    "opera.exe",
+    "wallpaper32.exe",
+    "wallpaper64.exe",
+    "lively.exe",
+];
+
+/// One process from a snapshot: its id, its parent's id, its file name.
+#[derive(Clone, Debug)]
+struct ProcessEntry {
+    pid: u32,
+    parent: u32,
+    name: String,
+}
+
+/// Whether a busy pid belongs to neither the node's process tree nor a
+/// program known not to be a game. A pid missing from the snapshot (it exited
+/// between the two reads) still counts.
+fn others_use_gpu(own_pid: u32, busy: &[u32], processes: &[ProcessEntry]) -> bool {
+    let parents: Vec<(u32, u32)> = processes.iter().map(|p| (p.pid, p.parent)).collect();
+    let own = process_tree(own_pid, &parents);
+    busy.iter().any(|pid| {
+        !own.contains(pid)
+            && !processes
+                .iter()
+                .any(|p| p.pid == *pid && NOT_GAMES.contains(&p.name.to_ascii_lowercase().as_str()))
+    })
 }
 
 /// `root` and every process descended from it, from `(pid, parent pid)`
@@ -410,8 +447,8 @@ mod imp {
         (class != 0).then_some(class)
     }
 
-    /// Every process as `(pid, parent pid)`, from a ToolHelp snapshot.
-    pub(super) fn process_parents() -> Option<Vec<(u32, u32)>> {
+    /// Every process with its parent and file name, from a ToolHelp snapshot.
+    pub(super) fn processes() -> Option<Vec<super::ProcessEntry>> {
         // SAFETY: a process snapshot takes values only; the invalid return is checked.
         let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         if snapshot == INVALID_HANDLE_VALUE {
@@ -427,7 +464,16 @@ mod imp {
         // SAFETY: `entry.dwSize` is set and the entry outlives each call.
         let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
         while found != 0 {
-            parents.push((entry.th32ProcessID, entry.th32ParentProcessID));
+            let len = entry
+                .szExeFile
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(entry.szExeFile.len());
+            parents.push(super::ProcessEntry {
+                pid: entry.th32ProcessID,
+                parent: entry.th32ParentProcessID,
+                name: String::from_utf16_lossy(&entry.szExeFile[..len]),
+            });
             // SAFETY: as above.
             found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
         }
@@ -560,6 +606,26 @@ mod tests {
     }
 
     #[test]
+    fn browsers_and_wallpapers_do_not_count_as_the_owner_playing() {
+        let entry = |pid, parent, name: &str| ProcessEntry {
+            pid,
+            parent,
+            name: name.into(),
+        };
+        let processes = [
+            entry(100, 4, "mesh-llm.exe"),
+            entry(200, 4, "wallpaper64.exe"),
+            entry(300, 4, "Chrome.exe"),
+            entry(400, 4, "crosvm.exe"),
+        ];
+        assert!(!others_use_gpu(100, &[200, 300], &processes));
+        // An Android game in Google Play Games runs in crosvm.
+        assert!(others_use_gpu(100, &[200, 400], &processes));
+        // A pid that exited between the two reads still counts.
+        assert!(others_use_gpu(100, &[999], &processes));
+    }
+
+    #[test]
     fn processes_the_node_started_are_its_own() {
         // 100 is the node; 110 a plugin it started; 120 an engine the plugin
         // started; 200 a game started by the shell (4); 300 a stranger.
@@ -589,10 +655,11 @@ mod tests {
         println!("input idle: {:?}", imp::input_idle());
         println!("foreground: {:?}", imp::foreground_state());
         println!("busy GPU engines: {busy:?}");
-        let parents = imp::process_parents().expect("snapshot the processes");
+        let processes = imp::processes().expect("snapshot the processes");
+        let parents: Vec<(u32, u32)> = processes.iter().map(|p| (p.pid, p.parent)).collect();
         println!(
             "processes: {}, own tree: {:?}",
-            parents.len(),
+            processes.len(),
             process_tree(std::process::id(), &parents)
         );
         let mut detector = WindowsHostActivityDetector::default();
