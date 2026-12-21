@@ -125,6 +125,9 @@ pub(super) enum DedicatedModel {
         models: skippy_api::serving::managed::ManagedModels,
         id: String,
     },
+    /// A compile-gated synthetic verification model. Absent in release builds.
+    #[cfg(feature = "synthetic-runtime")]
+    Synthetic(super::local_synthetic::SyntheticModelGuard),
 }
 
 pub(super) struct LocalRuntimeModelHandle {
@@ -284,6 +287,8 @@ impl LocalRuntimeModelHandle {
                     DedicatedModel::Speech(model) => drop(model),
                     #[cfg(feature = "onnx-task-runtime")]
                     DedicatedModel::Onnx { .. } => {}
+                    #[cfg(feature = "synthetic-runtime")]
+                    DedicatedModel::Synthetic(guard) => drop(guard),
                 }
             }
         }
@@ -377,6 +382,9 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
 }
 
 pub(super) fn resolved_model_name(path: &Path) -> String {
+    if let Some(name) = super::local_synthetic::display_name(path) {
+        return name;
+    }
     let stem = path
         .file_stem()
         .unwrap_or_default()
@@ -787,7 +795,12 @@ pub(super) async fn start_runtime_local_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    let is_onnx = super::local_onnx::bundle(spec.model_path)?.is_some();
+    let is_synthetic = super::local_synthetic::is_synthetic_path(spec.model_path);
+    anyhow::ensure!(
+        !(is_synthetic && spec.node.public_mesh),
+        "synthetic models cannot be served on a public or publishing mesh node"
+    );
+    let is_onnx = !is_synthetic && super::local_onnx::bundle(spec.model_path)?.is_some();
     let policy_model_id = if is_onnx {
         // ONNX has no split package to index. Use the same public ID the
         // runtime lifecycle releases on launch failure or unload.
@@ -803,7 +816,7 @@ pub(super) async fn start_runtime_local_model(
         spec.runtime_profile,
         spec.local_source_required,
     );
-    if spec.local_source_required && !is_onnx {
+    if spec.local_source_required && !is_onnx && !is_synthetic {
         // Locally-fit strict models are still eligible workers for another
         // node's split topology. Index their complete GGUF before advertising
         // the runtime so inventory can resolve the same content identity.
@@ -829,7 +842,8 @@ pub(super) async fn start_runtime_local_model(
     // layer-package reference or any other non-file path fails the stat and
     // yields `None` -- honest absence, never a fabricated digest.
     // A primary ONNX graph is only one file in the bundle.
-    let (weights_digest_before_state, weights_digest_handle) = if is_onnx {
+    let skip_file_digest = is_onnx || is_synthetic;
+    let (weights_digest_before_state, weights_digest_handle) = if skip_file_digest {
         (None, None)
     } else {
         let model_path_for_digest = spec.model_path.to_path_buf();
@@ -986,7 +1000,9 @@ pub(super) async fn start_local_openai_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
+    if super::local_synthetic::is_synthetic_path(spec.model_path) {
+        super::local_synthetic::start(spec, runtime_model_name.to_string()).await
+    } else if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
         super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
     } else {
         start_local_native_model(spec, runtime_model_name, progress_ingress).await

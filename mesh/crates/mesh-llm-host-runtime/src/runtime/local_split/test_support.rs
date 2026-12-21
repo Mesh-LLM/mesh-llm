@@ -138,6 +138,7 @@ pub(super) fn split_test_peer(
 ) -> mesh::PeerInfo {
     let id = make_id(seed);
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id,
         addr: iroh::EndpointAddr {
             id,

@@ -251,6 +251,9 @@ pub async fn resolve_model_spec_with_progress(input: &Path, progress: bool) -> R
 
     let mut err = mesh_llm_events::console_err();
     let raw = input.to_string_lossy();
+    if let Some(synthetic) = crate::runtime::local_synthetic::resolve_synthetic_spec(&raw) {
+        return Ok(synthetic);
+    }
     if !input.exists()
         && let Some(reference) = parse_onnx_model_ref(&raw)
     {

@@ -3,8 +3,9 @@ import { isUnifiedMemoryNode } from '@/features/configuration/lib/config-math'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
   evaluateSettingControlState,
-  getSettingBaselineValue,
-  getSettingValue
+  getSettingValue,
+  isKeptStoredValue,
+  isUnwrittenBaselineValue
 } from '@/features/configuration/lib/settings-utils'
 import type {
   ConfigAssign,
@@ -188,6 +189,8 @@ function numericSchemaTomlScalar(setting: ConfigurationDefaultsSetting, value: s
 export function defaultSettingTomlScalar(setting: ConfigurationDefaultsSetting, value: string): string {
   if (isBooleanToggleChoice(setting)) return value === 'on' ? 'true' : 'false'
   if (isBooleanChoiceValue(setting, value)) return value === 'on' ? 'true' : 'false'
+  // A string enum value stays a string, even when it looks like a number ("123").
+  if (setting.control.kind === 'choice' && isStringEnumSchema(setting.valueSchema)) return tomlString(value)
   if (
     setting.canonicalPath?.endsWith('.gpu_layers') ||
     ('name' in setting.control && setting.control.name === 'gpu_layers')
@@ -595,8 +598,8 @@ export function buildTOML(
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
       const value = getSettingValue(setting, defaultsValues)
-      if (value === getSettingBaselineValue(setting)) continue
-      if (shouldOmitDefaultSettingValue(setting, value)) continue
+      if (isUnwrittenBaselineValue(setting, value)) continue
+      if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
       const pluginPath = pluginPathParts(setting)
       if (pluginPath) {

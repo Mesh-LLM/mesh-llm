@@ -517,6 +517,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x6B; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,
@@ -657,6 +658,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x33; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,
@@ -810,6 +812,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x44; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,

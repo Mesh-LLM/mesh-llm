@@ -36,26 +36,82 @@ pub(super) struct UnboundedBodyCopyOutcome {
     pub(super) saw_error: bool,
     pub(super) saw_done: bool,
     pub(super) chunked_framing_complete: bool,
+    /// The collected non-SSE body, for the caller to evaluate with
+    /// [`JsonErrorEnvelopeProbe::finish`] once the client has been shut down:
+    /// a close-delimited response is only complete for the client at EOF, so
+    /// the parse must not run before it.
+    pub(super) json_probe: Option<JsonErrorEnvelopeProbe>,
+}
+
+/// Whether a response's `Content-Type` allows a JSON body: absent, or a JSON
+/// media type (`application/json`, `application/problem+json`, ...).
+fn content_type_may_be_json(content_type: Option<&str>) -> bool {
+    content_type.is_none_or(|value| {
+        value
+            .split(';')
+            .next()
+            .is_some_and(|media| media.trim().to_ascii_lowercase().contains("json"))
+    })
+}
+
+/// Largest unbuffered non-SSE body inspected for an error envelope. A larger
+/// body is relayed untouched and not classed, as before.
+const MAX_ERROR_ENVELOPE_INSPECT_BYTES: usize = 1024 * 1024;
+
+/// Collects the entity of an unbuffered JSON body, up to
+/// [`MAX_ERROR_ENVELOPE_INSPECT_BYTES`], so the relay can tell afterwards
+/// whether it was an error envelope. It only copies bytes the relay has
+/// already written; it never delays or alters the stream.
+#[derive(Debug, Default)]
+pub(super) struct JsonErrorEnvelopeProbe {
+    body: Vec<u8>,
+    overflowed: bool,
+}
+
+impl JsonErrorEnvelopeProbe {
+    fn feed(&mut self, entity: &[u8]) {
+        if self.overflowed {
+            return;
+        }
+        if self.body.len().saturating_add(entity.len()) > MAX_ERROR_ENVELOPE_INSPECT_BYTES {
+            self.overflowed = true;
+            self.body = Vec::new();
+            return;
+        }
+        self.body.extend_from_slice(entity);
+    }
+
+    /// Same predicate as the buffered relays, so both paths classify a body
+    /// the same way.
+    pub(super) fn finish(self) -> bool {
+        !self.overflowed
+            && crate::plugin::openai_exchange::ExchangeOutputDigests::default()
+                .with_client_visible_error(&self.body)
+                .error_body
+    }
 }
 
 fn feed_raw_stream_inspectors(
     bytes: &[u8],
     chunk_tracker: &mut Option<ChunkedFramingTracker>,
     sse_inspector: &mut Option<RawSseInspector>,
+    json_probe: &mut Option<JsonErrorEnvelopeProbe>,
     route_observer: OpenAiRouteObserver<'_>,
 ) {
+    let mut on_entity = |entity: &[u8]| {
+        if let Some(inspector) = sse_inspector.as_mut() {
+            inspector.feed(entity, || {
+                route_observer.inference_observation_first_output();
+            });
+        }
+        if let Some(probe) = json_probe.as_mut() {
+            probe.feed(entity);
+        }
+    };
     if let Some(tracker) = chunk_tracker.as_mut() {
-        tracker.feed(bytes, |entity| {
-            if let Some(inspector) = sse_inspector.as_mut() {
-                inspector.feed(entity, || {
-                    route_observer.inference_observation_first_output();
-                });
-            }
-        });
-    } else if let Some(inspector) = sse_inspector.as_mut() {
-        inspector.feed(bytes, || {
-            route_observer.inference_observation_first_output();
-        });
+        tracker.feed(bytes, on_entity);
+    } else {
+        on_entity(bytes);
     }
 }
 
@@ -70,11 +126,16 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     let mut chunk_tracker = chunked.then(ChunkedFramingTracker::default);
     let mut sse_inspector =
         is_event_stream_content_type(content_type).then(RawSseInspector::default);
+    // Only a body that can be an error envelope is copied for inspection: a
+    // binary body (audio, an image) is relayed without retaining anything.
+    let mut json_probe = (sse_inspector.is_none() && content_type_may_be_json(content_type))
+        .then(JsonErrorEnvelopeProbe::default);
     if !initial_body.is_empty() {
         feed_raw_stream_inspectors(
             initial_body,
             &mut chunk_tracker,
             &mut sse_inspector,
+            &mut json_probe,
             route_observer,
         );
     }
@@ -96,6 +157,7 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
             &buf[..n],
             &mut chunk_tracker,
             &mut sse_inspector,
+            &mut json_probe,
             route_observer,
         );
         copied_bytes += n as u64;
@@ -112,6 +174,7 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
         saw_error: sse_outcome.saw_error,
         saw_done: sse_outcome.saw_done,
         chunked_framing_complete,
+        json_probe,
     })
 }
 
@@ -381,6 +444,44 @@ mod tests {
     use mesh_llm_plugin::proto::inference_observation_event::Kind;
     use std::sync::Arc;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn only_json_or_untyped_bodies_are_inspected() {
+        for json in [
+            None,
+            Some("application/json"),
+            Some("application/json; charset=utf-8"),
+            Some("application/problem+json"),
+            Some("Application/JSON"),
+        ] {
+            assert!(content_type_may_be_json(json), "{json:?}");
+        }
+        for other in [
+            Some("audio/mpeg"),
+            Some("image/png"),
+            Some("application/octet-stream"),
+            Some("text/plain"),
+        ] {
+            assert!(!content_type_may_be_json(other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn json_error_envelope_probe_skips_a_body_over_the_bound() {
+        let mut probe = JsonErrorEnvelopeProbe::default();
+        probe.feed(br#"{"error":"failed","pad":""#);
+        probe.feed(&vec![b'x'; MAX_ERROR_ENVELOPE_INSPECT_BYTES]);
+        probe.feed(br#""}"#);
+        assert!(
+            !probe.finish(),
+            "an over-bound body is relayed, not classed"
+        );
+
+        let mut probe = JsonErrorEnvelopeProbe::default();
+        probe.feed(br#"{"error":"fai"#);
+        probe.feed(br#"led"}"#);
+        assert!(probe.finish(), "an error envelope split across chunks");
+    }
 
     async fn run_copy_case(
         content_type: Option<&str>,

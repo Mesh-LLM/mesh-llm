@@ -23,6 +23,7 @@ const OPENAI_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const OPENAI_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Result<()> {
+    super::local_synthetic::validate_safety_constraints(options)?;
     anyhow::ensure!(!options.client, "--local-model-only cannot run as a client");
     anyhow::ensure!(
         !options.auto && options.discover.is_none() && options.join.is_empty(),
