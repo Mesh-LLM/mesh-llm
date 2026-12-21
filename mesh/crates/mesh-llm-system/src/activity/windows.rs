@@ -99,7 +99,7 @@ impl WindowsHostActivityDetector {
         // process the node started, which is the node's own work, or to a
         // browser or an animated wallpaper, which is not the owner playing.
         match imp::processes() {
-            Some(processes) => others_use_gpu(own_pid, &busy, &processes),
+            Some(processes) => others_use_gpu(own_pid, &busy, &processes, imp::started_at),
             None => true,
         }
     }
@@ -164,9 +164,14 @@ struct ProcessEntry {
 /// Whether a busy pid belongs to neither the node's process tree nor a
 /// program known not to be a game. A pid missing from the snapshot (it exited
 /// between the two reads) still counts.
-fn others_use_gpu(own_pid: u32, busy: &[u32], processes: &[ProcessEntry]) -> bool {
+fn others_use_gpu(
+    own_pid: u32,
+    busy: &[u32],
+    processes: &[ProcessEntry],
+    started_at: impl Fn(u32) -> Option<u64>,
+) -> bool {
     let parents: Vec<(u32, u32)> = processes.iter().map(|p| (p.pid, p.parent)).collect();
-    let own = process_tree(own_pid, &parents);
+    let own = process_tree(own_pid, &parents, started_at);
     busy.iter().any(|pid| {
         !own.contains(pid)
             && !processes
@@ -176,15 +181,28 @@ fn others_use_gpu(own_pid: u32, busy: &[u32], processes: &[ProcessEntry]) -> boo
 }
 
 /// `root` and every process descended from it, from `(pid, parent pid)`
-/// pairs. Each pid is walked once, so a reused id cannot loop. A process
-/// whose parent exited and whose id was then reused could be taken for a
-/// descendant; that only keeps the node at its priority a little longer.
-fn process_tree(root: u32, parents: &[(u32, u32)]) -> HashSet<u32> {
+/// pairs. Each pid is walked once, so a reused id cannot loop.
+///
+/// Windows keeps a parent id after the parent exits and may give that id to a
+/// new process. Explorer's parent exits at sign-in, so a node that got its id
+/// would own the whole desktop, games included. A child therefore only counts
+/// when it started no earlier than its parent; when either start time cannot
+/// be read it is left out, which errs on the side of the owner.
+fn process_tree(
+    root: u32,
+    parents: &[(u32, u32)],
+    started_at: impl Fn(u32) -> Option<u64>,
+) -> HashSet<u32> {
     let mut tree = HashSet::from([root]);
     let mut frontier = vec![root];
     while let Some(parent) = frontier.pop() {
         for &(pid, parent_pid) in parents {
-            if parent_pid == parent && tree.insert(pid) {
+            if parent_pid == parent
+                && !tree.contains(&pid)
+                && let (Some(parent_start), Some(start)) = (started_at(parent), started_at(pid))
+                && start >= parent_start
+            {
+                tree.insert(pid);
                 frontier.push(pid);
             }
         }
@@ -267,7 +285,7 @@ mod imp {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::time::Duration;
 
-    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
         TH32CS_SNAPPROCESS,
@@ -281,7 +299,8 @@ mod imp {
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, SetPriorityClass,
+        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, GetProcessTimes, OpenProcess,
+        PROCESS_QUERY_LIMITED_INFORMATION, SetPriorityClass,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
     use windows_sys::Win32::UI::Shell::{
@@ -480,6 +499,33 @@ mod imp {
         Some(parents)
     }
 
+    /// When a process started, in 100 ns ticks, `None` when it is gone or
+    /// cannot be opened.
+    pub(super) fn started_at(pid: u32) -> Option<u64> {
+        // SAFETY: plain call; the null return is checked.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if process.is_null() {
+            return None;
+        }
+        // SAFETY: `process` is a fresh handle owned from here on.
+        let process = unsafe { OwnedHandle::from_raw_handle(process as RawHandle) };
+        let mut created = FILETIME::default();
+        let mut unused = [FILETIME::default(); 3];
+        let [exited, kernel, user] = &mut unused;
+        // SAFETY: the handle is open and every out pointer is valid.
+        let ok = unsafe {
+            GetProcessTimes(
+                process.as_raw_handle() as HANDLE,
+                &mut created,
+                exited,
+                kernel,
+                user,
+            )
+        };
+        (ok != 0)
+            .then(|| u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+    }
+
     pub(super) fn set_priority_class(class: u32) -> Result<(), ()> {
         // SAFETY: the pseudo handle of the current process is always valid.
         if unsafe { SetPriorityClass(GetCurrentProcess(), class) } != 0 {
@@ -502,6 +548,11 @@ mod tests {
 
     const NORMAL_CLASS: u32 = 0x20;
     const HIGH_CLASS: u32 = 0x80;
+
+    /// Start times in pid order.
+    fn by_pid(pid: u32) -> Option<u64> {
+        Some(u64::from(pid))
+    }
 
     fn secs(value: u64) -> Duration {
         Duration::from_secs(value)
@@ -618,11 +669,11 @@ mod tests {
             entry(300, 4, "Chrome.exe"),
             entry(400, 4, "crosvm.exe"),
         ];
-        assert!(!others_use_gpu(100, &[200, 300], &processes));
+        assert!(!others_use_gpu(100, &[200, 300], &processes, by_pid));
         // An Android game in Google Play Games runs in crosvm.
-        assert!(others_use_gpu(100, &[200, 400], &processes));
+        assert!(others_use_gpu(100, &[200, 400], &processes, by_pid));
         // A pid that exited between the two reads still counts.
-        assert!(others_use_gpu(100, &[999], &processes));
+        assert!(others_use_gpu(100, &[999], &processes, by_pid));
     }
 
     #[test]
@@ -630,11 +681,61 @@ mod tests {
         // 100 is the node; 110 a plugin it started; 120 an engine the plugin
         // started; 200 a game started by the shell (4); 300 a stranger.
         let parents = [(4, 0), (100, 4), (110, 100), (120, 110), (200, 4), (300, 1)];
-        let own = process_tree(100, &parents);
+        let own = process_tree(100, &parents, by_pid);
         assert_eq!(own, HashSet::from([100, 110, 120]));
         // A reused id that points back into the tree does not loop.
         let looped = [(100, 120), (110, 100), (120, 110)];
-        assert_eq!(process_tree(100, &looped), HashSet::from([100, 110, 120]));
+        assert_eq!(
+            process_tree(100, &looped, by_pid),
+            HashSet::from([100, 110, 120])
+        );
+    }
+
+    #[test]
+    fn a_reused_parent_id_does_not_make_the_desktop_the_node_s_own() {
+        // Explorer (50) names 100 as its parent, a process that exited long
+        // before the node got the same id. 200 is a game started from it.
+        let entry = |pid, parent, name: &str| ProcessEntry {
+            pid,
+            parent,
+            name: name.into(),
+        };
+        let processes = [
+            entry(100, 4, "mesh-llm.exe"),
+            entry(50, 100, "explorer.exe"),
+            entry(200, 50, "game.exe"),
+            entry(110, 100, "skippy.exe"),
+        ];
+        let started = |pid| match pid {
+            50 => Some(10),
+            100 => Some(500),
+            110 => Some(600),
+            200 => Some(700),
+            _ => None,
+        };
+        assert!(others_use_gpu(100, &[200], &processes, started));
+        assert!(!others_use_gpu(100, &[110], &processes, started));
+        // An unreadable start time leaves the process out of the tree.
+        assert!(others_use_gpu(100, &[110], &processes, |_| None));
+    }
+
+    #[test]
+    fn a_child_process_is_in_this_process_s_tree() {
+        let mut child = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("start a child");
+        let parents: Vec<(u32, u32)> = imp::processes()
+            .expect("snapshot the processes")
+            .iter()
+            .map(|p| (p.pid, p.parent))
+            .collect();
+        let tree = process_tree(std::process::id(), &parents, imp::started_at);
+        let found = tree.contains(&child.id());
+        child.kill().expect("stop the child");
+        child.wait().expect("reap the child");
+        assert!(found);
     }
 
     /// Reads the real signals once; run by hand with `--ignored --nocapture`
@@ -660,7 +761,7 @@ mod tests {
         println!(
             "processes: {}, own tree: {:?}",
             processes.len(),
-            process_tree(std::process::id(), &parents)
+            process_tree(std::process::id(), &parents, imp::started_at)
         );
         let mut detector = WindowsHostActivityDetector::default();
         println!("detector: {:?}", detector.sample());
