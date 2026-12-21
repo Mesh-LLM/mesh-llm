@@ -121,6 +121,68 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
 }
 
 #[test]
+fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let staged = staged_files(&fixture.extracted, true)?;
+    let mut caller = UpdateChild(
+        Command::new(std::env::current_exe()?)
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+    assert!(caller.wait_for_exit()?.success());
+    let caller_pid = caller.0.id();
+    drop(caller);
+    // cmd.exe stands in for the previous version, to see that it was started.
+    let exe = fixture.install_dir.join(mesh_binary_name());
+    let cmd = std::env::var_os("ComSpec").context("missing ComSpec")?;
+    fs::copy(cmd, &exe)?;
+    let update = WindowsUpdate {
+        exe: &exe,
+        install_dir: &fixture.install_dir,
+        workspace: &fixture.workspace,
+        extracted: &fixture.extracted,
+        backup: &fixture.workspace.join("backup"),
+        staged_files: &staged,
+    };
+    let script = update.script(PostInstallAction::RestartCurrentProcess, caller_pid)?;
+    let args = script
+        .lines()
+        .find(|line| line.starts_with("$args = "))
+        .context("script arguments")?;
+    let script = script.replace(
+        args,
+        "$args = @('/d', '/c', 'echo previous-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& exit 7')",
+    );
+    let script_path = fixture.workspace.join("apply-update.ps1");
+    write_script(&script_path, &script)?;
+    let stdout_path = fixture.root.path().join("updater.stdout");
+    let stderr_path = fixture.root.path().join("updater.stderr");
+    let status = UpdateChild(
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script_path)
+            .stdout(fs::File::create(&stdout_path)?)
+            .stderr(fs::File::create(&stderr_path)?)
+            .spawn()?,
+    )
+    .wait_for_exit()?;
+    let stdout = read_captured_stderr(&stdout_path)?;
+    let stderr = read_captured_stderr(&stderr_path)?;
+    assert!(stdout.contains("previous-1"), "{stdout}{stderr}");
+    assert_eq!(status.code(), Some(7), "{stderr}");
+    assert_manifest_move_failed(&stderr);
+    assert!(
+        fixture
+            .install_dir
+            .join(runtime_directory(OLD_VERSION))
+            .exists()
+    );
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
 #[ignore = "runs in a fixture subprocess"]
 fn updater_caller() -> Result<()> {
     let mut input = io::stdin().lock();

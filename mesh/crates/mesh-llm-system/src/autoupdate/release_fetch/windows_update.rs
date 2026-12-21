@@ -171,11 +171,21 @@ try {{
     exit 0
 }} catch {{
     $updateError = $_
+    $restored = $false
     try {{
         Restore-Backups $backedUp.ToArray() $installed.ToArray()
         $preserveWorkspace = $false
+        $restored = $true
     }} catch {{
         [Console]::Error.WriteLine("Windows update rollback failed. Recovery files are in '$workspace'. $($_.Exception.Message)")
+    }}
+    if ($restored -and $restartAfterUpdate) {{
+        # The node exited for this update, so nothing else brings it back. The
+        # variable keeps the previous version from trying the same update again.
+        [Console]::Error.WriteLine("Windows update failed; starting the previous version again. $($updateError.Exception.Message)")
+        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        & $exePath @args
+        exit $LASTEXITCODE
     }}
     throw $updateError
 }} finally {{
