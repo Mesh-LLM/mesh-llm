@@ -111,6 +111,7 @@ pub(in crate::runtime) struct StartupPrepareLaunchContext<'a> {
     pub(super) model_name: &'a str,
     pub(super) console_state: Option<&'a api::MeshApi>,
     pub(super) split: bool,
+    pub(super) ctx_size: Option<u32>,
     pub(super) survey_launch_kind: survey::SurveyLaunchKind,
 }
 
@@ -783,6 +784,7 @@ async fn prepare_startup_local_model_task(
         model_name: &params.model_name,
         console_state: params.console_state.as_ref(),
         split: params.split,
+        ctx_size: params.ctx_size,
         survey_launch_kind: params.survey_launch_kind,
     })
     .await

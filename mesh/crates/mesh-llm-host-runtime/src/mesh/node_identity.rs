@@ -14,7 +14,7 @@ pub(crate) fn merge_public_addr_into_advertisement(
     pub_addr: &stun::PublicAddr,
 ) {
     match *pub_addr {
-        stun::PublicAddr::Observed(observed) => {
+        stun::PublicAddr::Observed(observed) | stun::PublicAddr::Forwarded(observed) => {
             addr.addrs.retain(|candidate| match candidate {
                 TransportAddr::Ip(socket) => socket.ip() != observed.ip(),
                 _ => true,

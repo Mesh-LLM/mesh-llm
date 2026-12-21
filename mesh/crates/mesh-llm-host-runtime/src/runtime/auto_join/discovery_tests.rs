@@ -78,9 +78,8 @@ fn options(relay: String, client: bool) -> RuntimeOptions {
 #[serial_test::serial]
 async fn offline_discovery_refuses_serving_but_preserves_client_startup() {
     let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    drop(listener);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let url = "ws://127.0.0.1:1".to_string();
     for client in [false, true] {
         let mut options = options(url.clone(), client);
         let mut candidates = Vec::new();

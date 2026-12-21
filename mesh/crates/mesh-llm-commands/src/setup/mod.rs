@@ -11,6 +11,9 @@ pub(crate) mod plugin_disclosure;
 mod prompt;
 mod service;
 mod service_binary;
+// Only the Windows service host reads it; its tests run everywhere.
+#[cfg(any(windows, test))]
+mod service_env;
 pub(crate) mod service_files;
 pub(crate) mod service_host;
 #[cfg(windows)]

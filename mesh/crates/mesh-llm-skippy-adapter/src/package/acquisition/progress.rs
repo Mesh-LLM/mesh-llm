@@ -3,7 +3,7 @@ use hf_hub::progress::{DownloadEvent, ProgressEvent, ProgressHandler};
 use mesh_llm_events::terminal_progress::{
     SpinnerHandle, ratio_complete_u64, render_inline_gauge_with_reserved_width, start_spinner,
 };
-use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event, interactive_tui_active};
+use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event};
 use skippy_api::package::acquisition::progress::{PackageFileProgress, PackageProgress};
 use std::{
     fs,
@@ -181,7 +181,7 @@ impl LayerPackageDownloadProgress {
         package_scope: Option<Arc<LayerPackageDownloadScope>>,
         completed_before: usize,
     ) -> Self {
-        let preflight_spinner = if interactive_tui_active()
+        let preflight_spinner = if mesh_llm_events::console_err().is_suppressed()
             || package_scope
                 .as_ref()
                 .is_some_and(|scope| scope.has_drawn())
@@ -222,7 +222,7 @@ impl LayerPackageDownloadProgress {
     }
 
     fn emit_ensuring(&self) {
-        if !interactive_tui_active() {
+        if !mesh_llm_events::console_err().is_suppressed() {
             return;
         }
         let total = self
@@ -244,7 +244,7 @@ impl LayerPackageDownloadProgress {
                     .ok()
                     .and_then(|state| (state.total > 0).then_some(state.total))
             });
-        if interactive_tui_active() {
+        if err.is_suppressed() {
             self.emit(total, total, ModelProgressStatus::Ready);
             return;
         }
@@ -302,7 +302,7 @@ impl LayerPackageDownloadProgress {
         }
         state.last_draw = Some(now);
         state.showed_progress = true;
-        if interactive_tui_active() {
+        if mesh_llm_events::console_err().is_suppressed() {
             self.emit(
                 (state.downloaded > 0).then_some(state.downloaded),
                 (state.total > 0).then_some(state.total),

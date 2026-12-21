@@ -349,6 +349,7 @@ pub(super) async fn start_runtime_split_model(
                 placement: spec.placement,
                 final_stage_reserve_bytes: dflash.reserve_bytes,
                 final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
+                pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
             }
         },
         cache_type_k_override: spec.cache_type_k_override.map(str::to_string),
@@ -469,6 +470,7 @@ async fn prepare_split_runtime_start(
         placement: spec.placement,
         final_stage_reserve_bytes: dflash.reserve_bytes,
         final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
+        pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
     };
     if dflash.reserve_bytes > 0 {
         tracing::info!(

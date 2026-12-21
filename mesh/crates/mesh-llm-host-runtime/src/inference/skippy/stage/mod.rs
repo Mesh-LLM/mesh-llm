@@ -440,6 +440,7 @@ impl StageControlState {
             receipts: super::receipts::later_stage_options(&effective_load),
             compute_meter: Some(compute_meter.clone()),
             split_dflash: effective_load.dflash.clone(),
+            trace: Default::default(),
         });
         self.stages.insert(
             key.clone(),

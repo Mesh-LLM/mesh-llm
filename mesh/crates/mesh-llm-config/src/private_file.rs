@@ -20,20 +20,7 @@ use std::path::{Path, PathBuf};
 
 /// Reads a small owner-only file after verifying its open handle.
 pub fn read_private_file(target: &Path) -> io::Result<Vec<u8>> {
-    let mut options = fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
-        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let file = options.open(target)?;
+    let file = open_private(target)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || is_link_or_reparse_point(&metadata) {
         return Err(io::Error::new(
@@ -51,6 +38,41 @@ pub fn read_private_file(target: &Path) -> io::Result<Vec<u8>> {
         ));
     }
     Ok(contents)
+}
+
+/// Verifies that `target` is a regular file only the current user can open,
+/// without reading it: a file another principal can read, or a path another
+/// principal can replace, must not carry a token or configuration, so a
+/// caller that would trust its contents refuses the file when this fails.
+pub fn verify_private_file_path(target: &Path) -> io::Result<()> {
+    let file = open_private(target)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || is_link_or_reparse_point(&metadata) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "private file must be a regular file",
+        ));
+    }
+    platform::verify_private_file(&file)
+}
+
+/// Opens `target` for reading without following links: `O_NOFOLLOW` on Unix,
+/// a reparse-point-open flag on Windows.
+fn open_private(target: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    options.open(target)
 }
 
 /// Creates a complete owner-only file without replacing an existing target.

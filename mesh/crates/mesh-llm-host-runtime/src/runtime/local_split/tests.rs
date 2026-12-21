@@ -220,6 +220,7 @@ layer_end = 40
         &participants,
         &[],
         SplitTopologyResourceInputs {
+            pairwise_rtt: None,
             native_context_length: 4096,
             kv_bytes_per_token: 1,
             recurrent_bytes_per_sequence_by_layer: vec![0; 40],
@@ -473,6 +474,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
         &participants,
         &[],
         SplitTopologyResourceInputs {
+            pairwise_rtt: None,
             native_context_length: 65_536,
             kv_bytes_per_token: 64 * 1024,
             recurrent_bytes_per_sequence_by_layer: Vec::new(),

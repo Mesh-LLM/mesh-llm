@@ -794,7 +794,23 @@ describe('configuration schema and status adaptation', () => {
       }
     })
 
-    expect(integrations?.categories.map((category) => category.id)).toEqual(['plugin:blackboard', 'plugin:blobstore'])
+    expect(integrations?.categories.map((category) => category.id)).toEqual([
+      'plugin:blackboard',
+      'plugin:blackboard:blackboard-retention',
+      'plugin:blobstore'
+    ])
+    expect(integrations?.categories[1]).toMatchObject({ label: 'Blackboard · Retention', summary: 'Retention policy' })
+    // The backend fixture declares retention_days = 14; the unset control shows it instead of the range minimum.
+    expect(
+      integrations?.settings.find((setting) => setting.id === 'plugin.blackboard.settings.retention_days')
+    ).toMatchObject({
+      categoryId: 'plugin:blackboard:blackboard-retention',
+      control: { kind: 'range', min: 1, value: '14' }
+    })
+    // projector_path declares no default, so it keeps the empty text value.
+    expect(
+      integrations?.settings.find((setting) => setting.id === 'plugin.blackboard.settings.projector_path')
+    ).toMatchObject({ categoryId: 'plugin:blackboard', control: { kind: 'text', value: '' } })
 
     expect(integrations?.settings.some((setting) => setting.id === 'plugin.blackboard.url')).toBe(false)
 

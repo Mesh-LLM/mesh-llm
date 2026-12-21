@@ -45,7 +45,7 @@ pub(super) use model_loaded_analytics::{
 
 pub(super) use super::local_package::{
     RuntimeModelSizing, SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipant,
-    SplitParticipantExclusion, runtime_model_sizing, scan_layer_package_metadata,
+    SplitParticipantExclusion, runtime_model_sizing,
 };
 pub(super) use super::local_split::{
     DrainAnswer, SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
@@ -115,6 +115,7 @@ pub(super) enum LocalRuntimeBackendHandle {
 /// The native model behind a dedicated backend. Its HTTP server holds
 /// another reference; the model is freed once both are dropped.
 pub(super) enum DedicatedModel {
+    Clef(Arc<skippy_runtime::ClefModel>),
     Laya(Arc<skippy_runtime::LayaModel>),
     Speech(Arc<skippy_runtime::SpeechRecognitionModel>),
     /// An ONNX task model, held by the Skippy managed-model registry that also
@@ -124,6 +125,9 @@ pub(super) enum DedicatedModel {
         models: skippy_api::serving::managed::ManagedModels,
         id: String,
     },
+    /// A compile-gated synthetic verification model. Absent in release builds.
+    #[cfg(feature = "synthetic-runtime")]
+    Synthetic(super::local_synthetic::SyntheticModelGuard),
 }
 
 pub(super) struct LocalRuntimeModelHandle {
@@ -143,6 +147,13 @@ pub(super) struct LocalRuntimeModelHandle {
 }
 
 impl LocalRuntimeModelHandle {
+    pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
     pub(super) fn inference_backend(
         &self,
     ) -> Option<Arc<dyn skippy_inference_api::InferenceBackend>> {
@@ -271,10 +282,13 @@ impl LocalRuntimeModelHandle {
                 // then release this handle's reference.
                 let _ = http.shutdown().await;
                 match model {
+                    DedicatedModel::Clef(model) => drop(model),
                     DedicatedModel::Laya(model) => drop(model),
                     DedicatedModel::Speech(model) => drop(model),
                     #[cfg(feature = "onnx-task-runtime")]
                     DedicatedModel::Onnx { .. } => {}
+                    #[cfg(feature = "synthetic-runtime")]
+                    DedicatedModel::Synthetic(guard) => drop(guard),
                 }
             }
         }
@@ -290,7 +304,7 @@ pub(super) fn current_time_unix_ms() -> u64 {
 
 /// Convert a unix-nanosecond capture time to unix milliseconds. `None` for a
 /// non-positive input, meaning "never captured" rather than the epoch.
-fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
+pub(crate) fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
     u64::try_from(unix_nanos)
         .ok()
         .filter(|nanos| *nanos > 0)
@@ -368,6 +382,9 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
 }
 
 pub(super) fn resolved_model_name(path: &Path) -> String {
+    if let Some(name) = super::local_synthetic::display_name(path) {
+        return name;
+    }
     let stem = path
         .file_stem()
         .unwrap_or_default()
@@ -778,7 +795,12 @@ pub(super) async fn start_runtime_local_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    let is_onnx = super::local_onnx::bundle(spec.model_path)?.is_some();
+    let is_synthetic = super::local_synthetic::is_synthetic_path(spec.model_path);
+    anyhow::ensure!(
+        !(is_synthetic && spec.node.public_mesh),
+        "synthetic models cannot be served on a public or publishing mesh node"
+    );
+    let is_onnx = !is_synthetic && super::local_onnx::bundle(spec.model_path)?.is_some();
     let policy_model_id = if is_onnx {
         // ONNX has no split package to index. Use the same public ID the
         // runtime lifecycle releases on launch failure or unload.
@@ -794,7 +816,7 @@ pub(super) async fn start_runtime_local_model(
         spec.runtime_profile,
         spec.local_source_required,
     );
-    if spec.local_source_required && !is_onnx {
+    if spec.local_source_required && !is_onnx && !is_synthetic {
         // Locally-fit strict models are still eligible workers for another
         // node's split topology. Index their complete GGUF before advertising
         // the runtime so inventory can resolve the same content identity.
@@ -820,7 +842,8 @@ pub(super) async fn start_runtime_local_model(
     // layer-package reference or any other non-file path fails the stat and
     // yields `None` -- honest absence, never a fabricated digest.
     // A primary ONNX graph is only one file in the bundle.
-    let (weights_digest_before_state, weights_digest_handle) = if is_onnx {
+    let skip_file_digest = is_onnx || is_synthetic;
+    let (weights_digest_before_state, weights_digest_handle) = if skip_file_digest {
         (None, None)
     } else {
         let model_path_for_digest = spec.model_path.to_path_buf();
@@ -977,7 +1000,9 @@ pub(super) async fn start_local_openai_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
+    if super::local_synthetic::is_synthetic_path(spec.model_path) {
+        super::local_synthetic::start(spec, runtime_model_name.to_string()).await
+    } else if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
         super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
     } else {
         start_local_native_model(spec, runtime_model_name, progress_ingress).await
@@ -1062,38 +1087,16 @@ async fn start_local_native_model(
     // comes from the shared metadata file inside the package. Runs on a blocking
     // thread because the underlying calls do filesystem I/O (stat, open, read
     // GGUF headers).
-    let compact_meta = {
-        let package_clone = package.clone();
-        let model_path = spec.model_path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            if let Some(ref package) = package_clone {
-                scan_layer_package_metadata(package)
-            } else {
-                models::gguf::scan_gguf_compact_meta(&model_path)
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-    };
+    let compact_meta =
+        super::local_package::local_gguf_metadata(spec.model_path, package.as_ref()).await;
 
-    if let Some(meta) = compact_meta
+    if let Some(decision) = compact_meta
         .as_ref()
-        .filter(|meta| super::local_laya::is_laya(Some(meta)))
+        .and_then(super::local_decision::LocalDecision::from_metadata)
     {
-        // Laya has no stages, sessions, or KV cache for a layer package to
-        // carry; it opens from one GGUF file.
-        anyhow::ensure!(
-            package.is_none(),
-            "Laya models must be served from a GGUF file, not a layer package"
-        );
-        return super::local_laya::start_local_laya_model(
-            spec,
-            model_name,
-            total_model_bytes,
-            meta,
-        )
-        .await;
+        return decision
+            .start(spec, model_name, total_model_bytes, package.is_some())
+            .await;
     }
 
     let kv_cache = skippy::KvCachePolicy::from_publisher_defaults(
@@ -1171,7 +1174,7 @@ async fn start_local_native_model(
         !plan
             .breakdown
             .as_ref()
-            .is_some_and(|breakdown| breakdown.measured_fit == Some(false)),
+            .is_some_and(super::context_planning::measured_rejection),
         "measured native buffers leave no capacity for the minimum context under the current model configuration"
     );
 

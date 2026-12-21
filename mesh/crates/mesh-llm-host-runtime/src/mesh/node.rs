@@ -27,6 +27,7 @@ pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
 pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
+pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
 /// Upper bound on how long shutdown waits for one iroh endpoint to close.
 ///
@@ -130,6 +131,10 @@ pub struct Node {
     /// Tests opt into membership persistence with an explicit temporary file.
     pub(crate) adopted_membership_file: Option<std::path::PathBuf>,
     pub(crate) identity_state_dir: Option<std::path::PathBuf>,
+    /// The directory under which this node keeps `receipt-evidence/`, resolved
+    /// once at construction. `None` keeps no evidence: isolated and membership
+    /// nodes, and a node whose state directory cannot be resolved.
+    pub(crate) receipt_evidence_dir: Option<std::path::PathBuf>,
     /// An attachment to a host-owned full-model backend, never a GPU participant.
     pub(crate) full_model_only: bool,
     pub(crate) mesh_id: Arc<Mutex<Option<String>>>,
@@ -794,6 +799,7 @@ impl Node {
             #[cfg(test)]
             adopted_membership_file: None,
             identity_state_dir: None,
+            receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
             mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),

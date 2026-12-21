@@ -13,12 +13,65 @@ pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) 
 }
 
 pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<SecretKey> {
-    if matches!(role, NodeRole::Client) || std::env::var("MESH_LLM_EPHEMERAL_KEY").is_ok() {
+    if uses_ephemeral_key(
+        role,
+        std::env::var_os("MESH_LLM_EPHEMERAL_KEY").is_some(),
+        std::env::var_os("MESH_LLM_NODE_KEY_PATH").as_deref(),
+    ) {
         let key = SecretKey::generate();
         tracing::info!("Using ephemeral key (unique identity)");
         Ok(key)
     } else {
         load_or_create_key().await
+    }
+}
+
+/// Whether this node starts with a throwaway key. `MESH_LLM_EPHEMERAL_KEY`
+/// always wins. A client is ephemeral unless `MESH_LLM_NODE_KEY_PATH` names a
+/// key file: a client that buys inference through a payment plugin needs the
+/// same node id after a restart, since the seller binds each open paid
+/// request to it (#3213).
+fn uses_ephemeral_key(
+    role: &NodeRole,
+    ephemeral_requested: bool,
+    node_key_path: Option<&std::ffi::OsStr>,
+) -> bool {
+    if ephemeral_requested {
+        return true;
+    }
+    matches!(role, NodeRole::Client) && node_key_path.is_none_or(|path| path.is_empty())
+}
+
+#[cfg(test)]
+mod key_choice_tests {
+    use super::*;
+
+    #[test]
+    fn a_client_keeps_an_ephemeral_key_by_default() {
+        assert!(uses_ephemeral_key(&NodeRole::Client, false, None));
+        assert!(uses_ephemeral_key(
+            &NodeRole::Client,
+            false,
+            Some(std::ffi::OsStr::new(""))
+        ));
+    }
+
+    #[test]
+    fn a_client_with_a_node_key_path_keeps_its_identity() {
+        let path = std::ffi::OsStr::new("/var/lib/buyer/node.key");
+        assert!(!uses_ephemeral_key(&NodeRole::Client, false, Some(path)));
+    }
+
+    #[test]
+    fn an_ephemeral_request_wins_over_a_node_key_path() {
+        let path = std::ffi::OsStr::new("/var/lib/buyer/node.key");
+        assert!(uses_ephemeral_key(&NodeRole::Client, true, Some(path)));
+        assert!(uses_ephemeral_key(&NodeRole::Worker, true, None));
+    }
+
+    #[test]
+    fn a_serving_node_loads_its_key() {
+        assert!(!uses_ephemeral_key(&NodeRole::Worker, false, None));
     }
 }
 
@@ -121,7 +174,59 @@ pub(super) async fn bind_mesh_endpoint(
         builder = builder.bind_addr(addr)?;
     }
 
+    let bind = quic_bind_addr(quic_bind);
+    let bind_port = bind.map(|addr| addr.port());
+    let bind_is_ipv4 = bind.is_none_or(|addr| addr.is_ipv4());
+    for addr in forwarded_external_addrs(bind_port, host_env_var)
+        .into_iter()
+        .filter(|addr| addr.is_ipv4() == bind_is_ipv4)
+    {
+        tracing::info!("Advertising port-forwarded QUIC address {addr}");
+        builder = builder.external_addr(addr);
+    }
+
     builder.bind().await.map_err(Into::into)
+}
+
+/// A container environment variable: ours first, then PID 1's on Linux. Hosts
+/// publish their port forwards to the container's init environment, which a
+/// process started from an ssh shell doesn't inherit.
+pub(crate) fn host_env_var(key: &str) -> Option<String> {
+    if let Ok(value) = std::env::var(key) {
+        return Some(value);
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(raw) = std::fs::read("/proc/1/environ") {
+        let prefix = format!("{key}=");
+        return raw
+            .split(|byte| *byte == 0)
+            .filter_map(|entry| std::str::from_utf8(entry).ok())
+            .find_map(|entry| entry.strip_prefix(&prefix).map(str::to_string));
+    }
+    None
+}
+
+/// The public address of a static UDP port forward the host publishes for our
+/// bind port (vast.ai: `PUBLIC_IPADDR` + `VAST_UDP_PORT_<bind>`). Iroh learns
+/// its public address from outgoing packets, which keep the bind port, so on
+/// such hosts it would otherwise advertise `public-ip:bind-port`, which
+/// nothing forwards inbound, and only reach peers directly when hole punching
+/// happens to work.
+pub(crate) fn forwarded_external_addrs(
+    bind_port: Option<u16>,
+    env: impl Fn(&str) -> Option<String>,
+) -> Vec<std::net::SocketAddr> {
+    let Some(bind_port) = bind_port.filter(|port| *port != 0) else {
+        return Vec::new();
+    };
+    let ip = env("PUBLIC_IPADDR").and_then(|ip| ip.trim().parse::<std::net::IpAddr>().ok());
+    let port = env(&format!("VAST_UDP_PORT_{bind_port}"))
+        .and_then(|port| port.trim().parse::<u16>().ok())
+        .filter(|port| *port != 0);
+    match (ip, port) {
+        (Some(ip), Some(port)) => vec![std::net::SocketAddr::new(ip, port)],
+        _ => Vec::new(),
+    }
 }
 
 /// Ends startup once the embedded node is being stopped, before the hardware
@@ -424,5 +529,38 @@ mod tests {
         .await
         .expect("endpoint should bind with DnsFallbackMode::Never");
         endpoint.close().await;
+    }
+}
+
+#[cfg(test)]
+mod external_addr_tests {
+    use super::forwarded_external_addrs;
+
+    fn env(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |key| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn advertises_the_published_forward_for_the_bind_port() {
+        let host = &[
+            ("PUBLIC_IPADDR", "182.221.142.251"),
+            ("VAST_UDP_PORT_41000", "42363"),
+            ("VAST_UDP_PORT_7000", "0"),
+        ];
+        assert_eq!(
+            forwarded_external_addrs(Some(41000), env(host)),
+            vec!["182.221.142.251:42363".parse().unwrap()]
+        );
+        assert!(forwarded_external_addrs(Some(7000), env(host)).is_empty());
+        assert!(forwarded_external_addrs(Some(22), env(host)).is_empty());
+        assert!(forwarded_external_addrs(None, env(host)).is_empty());
+        assert!(
+            forwarded_external_addrs(Some(41000), env(&[("VAST_UDP_PORT_41000", "1")])).is_empty()
+        );
     }
 }

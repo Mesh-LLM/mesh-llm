@@ -164,10 +164,9 @@ impl Node {
             explicit_model_interests: Arc::new(Mutex::new(Vec::new())),
             model_demand: Arc::new(std::sync::Mutex::new(HashMap::new())),
             requirement_mesh_state: Arc::new(Mutex::new(None)),
-            adopted_membership_file: identity
-                .as_ref()
-                .map(|identity| identity.state_dir.join("adopted_membership.json")),
-            identity_state_dir: identity.as_ref().map(|identity| identity.state_dir.clone()),
+            adopted_membership_file: state_dir.map(|dir| dir.join("adopted_membership.json")),
+            identity_state_dir: state_dir.map(std::path::Path::to_path_buf),
+            receipt_evidence_dir: receipt_evidence_dir(identity.as_ref()),
             full_model_only: identity.is_some(),
             mesh_id: Arc::new(Mutex::new(None)),
             mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
@@ -288,6 +287,35 @@ impl Node {
 }
 
 /// Scoped full-model attachments must not offer capacity to split scheduling.
+/// Where a node keeps failed-audit evidence. A scoped identity keeps it in its
+/// own state directory; an ordinary node (no scoped identity) in the process
+/// default identity state directory, which is where its `peer_blocks.json` is.
+/// A directory that cannot be resolved, or is relative to the working
+/// directory, keeps no evidence: the cause is logged here, once, and each
+/// failed audit then says its evidence was not kept.
+fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::path::PathBuf> {
+    let directory = match identity {
+        Some(identity) => identity.state_dir.clone(),
+        None => match crate::mesh::identity_state_dir() {
+            Ok(directory) => directory,
+            Err(error) => {
+                tracing::warn!(
+                    "receipt evidence: no state directory ({error}); failed-audit evidence will not be kept"
+                );
+                return None;
+            }
+        },
+    };
+    if !directory.is_absolute() {
+        tracing::warn!(
+            "receipt evidence: the state directory {} is not absolute; failed-audit evidence will not be kept",
+            directory.display()
+        );
+        return None;
+    }
+    Some(directory)
+}
+
 fn hardware_for_identity(
     config: &crate::plugin::MeshConfig,
     role: &NodeRole,
@@ -369,4 +397,75 @@ fn routing_runtime_data_producer(
         plugin_data_key: None,
         plugin_endpoint_key: None,
     })
+}
+
+#[cfg(test)]
+mod receipt_evidence_dir_tests {
+    use super::receipt_evidence_dir;
+    use mesh_llm_config::env_override_in_child_for_test;
+
+    /// An ordinary node keeps evidence where its `peer_blocks.json` is: the
+    /// process default state directory (which `identity_state_dir` itself
+    /// moves under `identities/` for a custom key; that is its own logic and
+    /// tests, and this resolver adds none).
+    #[test]
+    fn an_ordinary_node_resolves_the_default_state_directory() {
+        let home = tempfile::tempdir().expect("home");
+        if !env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::an_ordinary_node_resolves_the_default_state_directory"
+            ),
+            "MESH_LLM_TEST_HOME",
+            home.path().to_str().expect("utf-8 path"),
+        ) {
+            return;
+        }
+        let resolved = receipt_evidence_dir(None).expect("a state directory");
+        assert_eq!(
+            Some(resolved.clone()),
+            crate::mesh::identity_state_dir().ok()
+        );
+        // the child made its own `home`: the directory it was given is in the environment
+        let given = std::env::var_os("MESH_LLM_TEST_HOME").expect("the child's home");
+        assert!(resolved.starts_with(&given), "{}", resolved.display());
+    }
+
+    /// A home relative to the working directory keeps no evidence: it would
+    /// be written wherever the process happens to run.
+    #[test]
+    fn a_relative_state_directory_keeps_no_evidence() {
+        if !env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_relative_state_directory_keeps_no_evidence"
+            ),
+            "MESH_LLM_TEST_HOME",
+            "relative-home",
+        ) {
+            return;
+        }
+        assert_eq!(receipt_evidence_dir(None), None);
+    }
+
+    #[test]
+    fn a_scoped_identity_with_a_relative_state_directory_keeps_no_evidence() {
+        let identity = super::ScopedNodeIdentity {
+            key: iroh::SecretKey::generate(),
+            state_dir: std::path::PathBuf::from("relative/state"),
+        };
+        assert_eq!(receipt_evidence_dir(Some(&identity)), None);
+    }
+
+    #[test]
+    fn a_scoped_identity_keeps_its_own_state_directory() {
+        // a temporary directory's path is absolute on every platform
+        let temp = tempfile::tempdir().expect("state directory");
+        let state = temp.path().join("scoped");
+        let identity = super::ScopedNodeIdentity {
+            key: iroh::SecretKey::generate(),
+            state_dir: state.clone(),
+        };
+        assert_eq!(receipt_evidence_dir(Some(&identity)), Some(state));
+    }
 }
