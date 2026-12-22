@@ -162,6 +162,8 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
         Command::new("powershell")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(&script_path)
+            // Only the script may set it, or the check below proves nothing.
+            .env_remove("MESH_LLM_SELF_UPDATE_ATTEMPTED")
             .stdout(fs::File::create(&stdout_path)?)
             .stderr(fs::File::create(&stderr_path)?)
             .spawn()?,
