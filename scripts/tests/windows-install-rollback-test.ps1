@@ -165,6 +165,25 @@ try {
     try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
     Assert-Version "old" "$case, next install"
 
+    # An install that failed and could not be undone: the executable is missing,
+    # and the new runtime is still in the place of the old one, which is held.
+    $case = "runtime held during recovery"
+    $bundle = New-Case "held-runtime"
+    foreach ($entry in @("mesh-llm.exe", "native-runtimes")) {
+        Move-Item (Join-Path $InstallDir $entry) (Join-Path $InstallDir "$entry.backup")
+    }
+    New-Item -ItemType Directory -Path (Join-Path $InstallDir "native-runtimes/runtime") -Force | Out-Null
+    Set-Content -Path (Join-Path $InstallDir "native-runtimes/runtime/lib.dll") -Value "new"
+    $lock = Lock-File (Join-Path $InstallDir "native-runtimes.backup/runtime/lib.dll")
+    $message = ""
+    try { Install-MeshBinary -BundleDir $bundle } catch { $message = $_.Exception.Message } finally { $lock.Dispose() }
+    Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
+    Remove-Item (Join-Path $bundle "product-manifest.json")
+    $failed = $false
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+    Assert-That $failed "${case}: the incomplete bundle is refused"
+    Assert-Version "old" "$case, next install"
+
     # A finished install of a version without host-imports.json, whose backups
     # could not be removed, is not an interrupted one.
     $case = "no imports report"

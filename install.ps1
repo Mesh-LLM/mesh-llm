@@ -580,16 +580,18 @@ function Restore-InstallEntry {
 function Restore-InterruptedInstall {
     param([object]$Paths)
 
-    $cutShort = @("MeshBinary", "Runtime", "ProductManifest") | Where-Object {
+    $entries = @("MeshBinary", "Runtime", "ProductManifest")
+    $cutShort = @($entries | Where-Object {
         (Test-Path $Paths."${_}Backup") -and -not (Test-Path $Paths."${_}Destination")
-    }
+    })
     if (-not $cutShort) {
         return
     }
-    # The manifest is replaced after the executable and the runtime, so putting it
-    # back last keeps the cut visible to the next install if this one stops here.
+    # What is missing goes back last: until everything else is done, it keeps the
+    # cut visible to the next install if this one stops here.
+    $others = @("HostImports") + @($entries | Where-Object { $cutShort -notcontains $_ })
     try {
-        foreach ($name in @("MeshBinary", "Runtime", "HostImports", "ProductManifest")) {
+        foreach ($name in $others + $cutShort) {
             if (Test-Path $Paths."${name}Backup") {
                 Restore-InstallEntry -Backup $Paths."${name}Backup" -Destination $Paths."${name}Destination" -Aside $Paths."${name}Staging"
             }
