@@ -62,6 +62,36 @@ fn windows_handoff_restores_the_previous_product_after_a_partial_swap() -> Resul
 }
 
 #[test]
+fn windows_handoff_restores_a_runtime_that_was_backed_up_half_way() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let held = open_denying_moves(&runtime_library(&fixture.install_dir, OLD_VERSION))?;
+    let stderr = fixture.run_live_handoff(false)?;
+    drop(held);
+    assert!(!stderr.is_empty(), "the update should have failed");
+    fixture.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_removes_a_runtime_that_was_installed_half_way() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let held = open_denying_moves(&runtime_library(&fixture.extracted, NEW_VERSION))?;
+    let stderr = fixture.run_live_handoff(false)?;
+    drop(held);
+    assert!(
+        stderr.contains(&format!(
+            "Failed to move staged update entry '{NATIVE_RUNTIMES_DIR_NAME}'."
+        )),
+        "{stderr}"
+    );
+    fixture.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+    // Only the held file is left, and a later update may remove it.
+    assert!(!fixture.workspace.join(UPDATE_RECOVERY_MARKER).exists());
+    Ok(())
+}
+
+#[test]
 fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let staged = staged_files(&fixture.extracted, true)?;
@@ -197,12 +227,7 @@ fn updater_caller() -> Result<()> {
     let missing_manifest = std::env::var_os(FIXTURE_MISSING_MANIFEST).is_some();
     let staged = staged_files(&extracted, missing_manifest)?;
     let exe = install_dir.join(mesh_binary_name());
-    // A live executable permits reads but denies rename and deletion.
-    const FILE_SHARE_READ: u32 = 1;
-    let _installed_file = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(&exe)?;
+    let _installed_file = open_denying_moves(&exe)?;
     finish_bundle_install(
         &exe,
         &install_dir,
@@ -215,6 +240,15 @@ fn updater_caller() -> Result<()> {
     // Keep the process and its file handle alive until the parent closes stdin.
     io::copy(&mut input, &mut io::sink())?;
     Ok(())
+}
+
+/// Opens a file as a live executable is: it can be read, not renamed or deleted.
+fn open_denying_moves(path: &Path) -> io::Result<fs::File> {
+    const FILE_SHARE_READ: u32 = 1;
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
 }
 
 fn staged_files(extracted: &Path, missing_manifest: bool) -> Result<Vec<String>> {
@@ -334,6 +368,13 @@ impl UpdateFixture {
 
 fn runtime_directory(version: &str) -> PathBuf {
     Path::new(NATIVE_RUNTIMES_DIR_NAME).join(format!("runtime-{version}"))
+}
+
+fn runtime_library(directory: &Path, version: &str) -> PathBuf {
+    directory
+        .join(runtime_directory(version))
+        .join("bin")
+        .join("ggml.dll")
 }
 
 fn product_files(version: &str) -> [(PathBuf, String); 5] {

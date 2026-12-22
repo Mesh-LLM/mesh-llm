@@ -102,8 +102,9 @@ function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
-    Move-Item -Force $dest $backupPath
+    # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
+    Move-Item -Force $dest $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
@@ -116,8 +117,22 @@ function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
     foreach ($name in $BackedUpNames) {{
         $backupPath = Join-Path $backupDir $name
         $dest = Join-Path $installDir $name
-        Ensure-Parent $dest
-        Move-Item -Force -LiteralPath $backupPath -Destination $dest
+        if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $backupPath)) {{
+            # It was held, and never left.
+            continue
+        }}
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) {{
+            Ensure-Parent $dest
+            Move-Item -Force -LiteralPath $backupPath -Destination $dest
+            continue
+        }}
+        # The backup stopped half way: put back the files it took.
+        $root = (Get-Item -LiteralPath $backupPath -Force).FullName
+        foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {{
+            $target = Join-Path $dest $file.FullName.Substring($root.Length + 1)
+            Ensure-Parent $target
+            Move-Item -Force -LiteralPath $file.FullName -Destination $target
+        }}
     }}
 }}
 
@@ -153,12 +168,13 @@ try {{
         $source = Join-Path $stagingDir $name
         $dest = Join-Path $installDir $name
         Ensure-Parent $dest
+        # Noted first, so that the rollback removes a directory moved half way.
+        $installed.Add($name) | Out-Null
         try {{
             Move-Item -Force -LiteralPath $source -Destination $dest
         }} catch {{
             throw "Failed to move staged update entry '$name'. $($_.Exception.Message)"
         }}
-        $installed.Add($name) | Out-Null
     }}
 
     if ($restartAfterUpdate) {{
