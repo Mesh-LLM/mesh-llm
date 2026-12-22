@@ -741,11 +741,16 @@ function Install-MeshBinary {
         }
         return
     }
-    Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
-    Remove-InstallStagingPath -Path $paths.RuntimeStaging
-    Remove-InstallStagingPath -Path $paths.ProductManifestStaging
-    Remove-InstallStagingPath -Path $paths.HostImportsStaging
-    Remove-InstallBackups -Paths $paths
+    # The process of the previous version holds its backup until it stops.
+    try {
+        Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
+        Remove-InstallStagingPath -Path $paths.RuntimeStaging
+        Remove-InstallStagingPath -Path $paths.ProductManifestStaging
+        Remove-InstallStagingPath -Path $paths.HostImportsStaging
+        Remove-InstallBackups -Paths $paths
+    } catch {
+        throw "Could not install to $InstallDir. If MeshLLM is running, stop it and try again. $($_.Exception.Message)"
+    }
 
     Stage-IncomingBundle -Bundle $bundle -Paths $paths
 

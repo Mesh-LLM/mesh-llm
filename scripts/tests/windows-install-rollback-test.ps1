@@ -113,6 +113,20 @@ try {
     Install-MeshBinary -BundleDir $bundle
     Assert-NoBackup "$case, next install"
 
+    # The previous version still runs from the backup the last install left.
+    $case = "backup held before the install"
+    $bundle = New-Case "held-before"
+    $backup = Join-Path $InstallDir "mesh-llm.exe.backup"
+    Set-Content -Path $backup -Value "older"
+    $lock = Lock-File $backup
+    $message = ""
+    try { Install-MeshBinary -BundleDir $bundle } catch { $message = $_.Exception.Message } finally { $lock.Dispose() }
+    Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
+    Assert-Version "old" $case
+    Install-MeshBinary -BundleDir $bundle
+    Assert-Version "new" "$case, next install"
+    Assert-NoBackup "$case, next install"
+
     # An install that fails half way, while something holds a part of the version
     # it is putting back, or of the one it is taking out. The manifest is the last
     # entry that counts, so the cases that hold it put it in place first.
