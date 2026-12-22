@@ -116,10 +116,10 @@ try {
     # An install that fails half way, while something holds one entry of the
     # version it is putting back.
     $restoreBackup = ${function:Restore-InstallBackup}
-    foreach ($held in @("mesh-llm.exe.backup", "native-runtimes.backup/runtime/lib.dll", "native-runtimes/runtime/lib.dll")) {
-        $case = "$held held during the rollback"
-        $bundle = New-Case ("rollback-" + ($held -replace "[/.]", "-"))
-        $script:held = Join-Path $InstallDir $held
+    foreach ($entry in @("mesh-llm.exe.backup", "native-runtimes.backup/runtime/lib.dll", "native-runtimes/runtime/lib.dll")) {
+        $case = "$entry held during the rollback"
+        $bundle = New-Case ("rollback-" + ($entry -replace "[/.]", "-"))
+        $script:held = Join-Path $InstallDir $entry
         $script:lock = $null
         function Restore-InstallBackup {
             param([object]$Paths, [string[]]$Installed)
@@ -145,15 +145,45 @@ try {
         $library = Join-Path $InstallDir "native-runtimes/runtime/lib.dll"
         Assert-That (Test-Path $executable) "${case}: an executable is still there"
         Assert-That (Test-Path $library) "${case}: a runtime is still there"
-        if ($held -like "native-runtimes*") {
-            Assert-That ((Get-Content $executable) -eq (Get-Content $library)) "${case}: they are of the same version"
-        }
+        Assert-That ((Get-Content $executable) -eq (Get-Content $library)) "${case}: they are of the same version"
         Remove-Item (Join-Path $bundle "product-manifest.json")
         $failed = $false
         try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
         Assert-That $failed "${case}: the incomplete bundle is refused"
         Assert-Version "old" "$case, next install"
     }
+
+    # The rollback works, but the new runtime it took out cannot be removed.
+    $case = "leftover kept after the rollback"
+    $bundle = New-Case "leftover"
+    $removePath = ${function:Remove-InstallStagingPath}
+    $script:refused = 0
+    function Remove-InstallStagingPath {
+        param([string]$Path)
+        if ($Path -like "*native-runtimes.incoming" -and (Test-Path $Path)) {
+            $script:refused += 1
+            throw "in use"
+        }
+        & $removePath -Path $Path
+    }
+    $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = "1"
+    $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE = "1"
+    $message = ""
+    try {
+        Install-MeshBinary -BundleDir $bundle -WarningAction SilentlyContinue
+    } catch {
+        $message = $_.Exception.Message
+    } finally {
+        ${function:Remove-InstallStagingPath} = $removePath
+        $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = $null
+        $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE = $null
+    }
+    Assert-That ($script:refused -gt 0) "${case}: the leftover was refused"
+    Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
+    Assert-Version "old" $case
+    Assert-NoBackup $case
+    Install-MeshBinary -BundleDir $bundle
+    Assert-Version "new" "$case, next install"
 
     # An install cut short left the only copy in the backup, and the next one fails.
     $case = "interrupted install"
