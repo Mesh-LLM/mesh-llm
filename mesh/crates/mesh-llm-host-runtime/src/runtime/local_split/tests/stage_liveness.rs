@@ -785,7 +785,52 @@ async fn a_dead_node_that_fails_status_and_gossip_is_lost() {
     assert_eq!(lost_after, Some(Duration::from_millis(21_500)));
 }
 
-/// A node with no connection fails the gossip check at once.
+/// A connection that just closed is being redialled, which can take longer than
+/// the status request. The check waits for that handshake instead of counting a
+/// miss at once. A dial that ends without an answer is still a miss.
+#[tokio::test]
+async fn the_gossip_check_waits_for_a_redial_under_way() -> anyhow::Result<()> {
+    use crate::mesh::heartbeat::GossipHealth;
+    use mesh_llm_membership::connection_reservation::{
+        PendingConnectionOutcome, PendingConnectionReservation,
+    };
+
+    let node = crate::mesh::Node::new_for_tests(NodeRole::Worker).await?;
+    let peer = iroh::SecretKey::from_bytes(&[0x73; 32]).public();
+    for (outcome, expected) in [
+        (
+            Some(PendingConnectionOutcome::Admitted),
+            GossipHealth::Alive,
+        ),
+        (
+            Some(PendingConnectionOutcome::Failed("refused".to_string())),
+            GossipHealth::Failed,
+        ),
+        // Dropped midway, as when a status request that was dialing times out.
+        (None, GossipHealth::Failed),
+    ] {
+        let PendingConnectionReservation::Owner(owner) =
+            node.reserve_pending_connection(peer).await
+        else {
+            anyhow::bail!("the previous handshake is still pending");
+        };
+        let check = tokio::spawn({
+            let node = node.clone();
+            async move { node.gossip_proof_of_life(peer).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(!check.is_finished(), "the check waits for the redial");
+        match outcome {
+            Some(outcome) => node.finish_pending_connection(owner, outcome).await,
+            None => drop(owner),
+        }
+        assert_eq!(check.await?, expected);
+    }
+    Ok(())
+}
+
+/// A node with no connection and no redial under way fails the gossip check at
+/// once.
 #[tokio::test]
 async fn the_gossip_check_fails_for_a_node_without_a_connection() -> anyhow::Result<()> {
     let node = crate::mesh::Node::new_for_tests(NodeRole::Worker).await?;
