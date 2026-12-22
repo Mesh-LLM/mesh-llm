@@ -3,6 +3,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "routing/cache_cost.rs"]
 mod cache_cost;
+#[path = "routing/media_context.rs"]
+mod media_context;
 #[path = "routing/responses.rs"]
 mod responses;
 
@@ -495,7 +497,7 @@ async fn remote_tokenizer_plan_routes_identity_model_without_context_rejection()
         .await
         .map_err(|_| anyhow::anyhow!("tokenizer request plan should resolve"))?;
 
-    assert_eq!(request_context_budget(&request), None);
+    assert_eq!(request_context_budget(&mut request), None);
     assert_eq!(plan.effective_model.as_deref(), Some(model));
     assert_eq!(plan.target_hosts, vec![peer_id]);
     assert_eq!(request.raw, raw_before_plan);
@@ -530,12 +532,12 @@ async fn remote_audio_upload_ignores_encoded_bytes_as_context_tokens() -> Result
         let mistaken_text_budget =
             request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
         assert!(mistaken_text_budget.is_some_and(|tokens| tokens > 8_192));
-        assert_eq!(request_context_budget(&request), None);
+        assert_eq!(request_context_budget(&mut request), None);
 
         let ranked = order_remote_hosts_by_context(
             &node,
             model,
-            request_context_budget(&request),
+            request_context_budget(&mut request),
             std::slice::from_ref(&peer_id),
         )
         .await;
@@ -550,14 +552,14 @@ async fn remote_audio_upload_ignores_encoded_bytes_as_context_tokens() -> Result
     text_request.path = "/v1/chat/completions".to_owned();
     text_request.client_path = text_request.path.clone();
     text_request.body_len_bytes = 1_048_576;
-    assert!(request_context_budget(&text_request).is_some());
+    assert!(request_context_budget(&mut text_request).is_some());
 
     let mut count_request = large_tokenize_request(model);
     count_request.path = "/v1/chat/completions".to_owned();
     count_request.client_path = "/v1/messages/count_tokens?beta=true".to_owned();
     count_request.body_len_bytes = 1_048_576;
     assert!(count_request.is_anthropic_count_tokens_request());
-    assert_eq!(request_context_budget(&count_request), None);
+    assert_eq!(request_context_budget(&mut count_request), None);
     Ok(())
 }
 
@@ -945,12 +947,12 @@ async fn system_one_read_is_not_sized_by_its_body() -> Result<()> {
             request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
         assert!(mistaken_text_budget.is_some_and(|tokens| tokens > 1_024));
         assert!(request.is_system_one_request());
-        assert_eq!(request_context_budget(&request), None);
+        assert_eq!(request_context_budget(&mut request), None);
         assert_eq!(
             order_remote_hosts_by_context(
                 &node,
                 model,
-                request_context_budget(&request),
+                request_context_budget(&mut request),
                 std::slice::from_ref(&peer_id),
             )
             .await,
