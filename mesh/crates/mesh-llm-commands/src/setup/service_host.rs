@@ -53,9 +53,11 @@ pub(crate) fn parse_service_root_record(record: &str) -> Option<(u32, i64, PathB
 }
 
 /// Entry point of the hidden `mesh-llm service-host` subcommand. `runtime_root`
-/// is the root its node will use: the node inherits this process's
-/// environment.
-pub fn run_service_host(runtime_root: anyhow::Result<PathBuf>) -> anyhow::Result<()> {
+/// gives the root of a child process from the variables added to this
+/// process's environment for it.
+pub fn run_service_host(
+    runtime_root: fn(&[(String, String)]) -> anyhow::Result<PathBuf>,
+) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
         super::service_host_windows::run(runtime_root)

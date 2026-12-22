@@ -16,7 +16,7 @@ pub mod discovery {
     pub use crate::mesh::load_last_mesh_id;
     pub use crate::network::discovery::{LAN_SERVICE_TYPE, LanDiscoveredMesh, discover_lan};
     pub use crate::runtime::instance::{
-        RuntimeProcessTarget, collect_runtime_stop_targets, runtime_root,
+        RuntimeProcessTarget, child_runtime_root, collect_runtime_stop_targets, runtime_root,
     };
     pub use crate::runtime::nostr_relays;
 }

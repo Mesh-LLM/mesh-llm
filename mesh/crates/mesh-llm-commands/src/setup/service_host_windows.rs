@@ -28,7 +28,7 @@ const PREVIOUS_LOG_FILE: &str = "service.previous.log";
 /// twice this size.
 const LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
 
-pub(super) fn run(runtime_root: Result<PathBuf>) -> Result<()> {
+pub(super) fn run(runtime_root: fn(&[(String, String)]) -> Result<PathBuf>) -> Result<()> {
     let binary = std::env::current_exe().context("could not determine the mesh-llm binary")?;
     let home = dirs::home_dir().context("could not determine the home directory")?;
     let local_data = dirs::data_local_dir().context("could not determine %LOCALAPPDATA%")?;
@@ -52,7 +52,7 @@ pub(super) fn run(runtime_root: Result<PathBuf>) -> Result<()> {
     };
 
     // From here on the log is the only place a failure can be reported.
-    if let Err(error) = record_this_host(&log_dir, runtime_root, &home) {
+    if let Err(error) = record_this_host(&log_dir) {
         note(
             &mut log,
             &format!(
@@ -64,6 +64,12 @@ pub(super) fn run(runtime_root: Result<PathBuf>) -> Result<()> {
     // some of what the operator asked for would run a different node.
     let result = read_service_env(&service_env_file(&config_root)).and_then(|env| {
         note_service_env(&mut log, &env);
+        if let Err(error) = record_runtime_root(&log_dir, runtime_root, &env, &home) {
+            note(
+                &mut log,
+                &format!("warning: could not record the node's runtime root for stop: {error:#}"),
+            );
+        }
         host(binary, home, env, &mut log)
     });
     if let Err(error) = &result {
@@ -114,19 +120,28 @@ fn host(binary: PathBuf, home: PathBuf, env: ServiceEnv, log: &mut ServiceLog) -
     }
 }
 
-/// Records this host's id and start time, then the runtime root its node
-/// uses: `serve` runs with this environment, in `home`. Without that root
-/// (or with one an earlier host left), `stop` ends the service whatever root
-/// it targets.
-fn record_this_host(log_dir: &Path, runtime_root: Result<PathBuf>, home: &Path) -> Result<()> {
-    let pid = std::process::id();
+fn record_this_host(log_dir: &Path) -> Result<()> {
     let started_at_unix = mesh_llm_system::process::current_process_start_time_unix()?;
     fs::write(
         log_dir.join(WINDOWS_SERVICE_HOST_RECORD),
-        render_service_host_record(pid, started_at_unix),
+        render_service_host_record(std::process::id(), started_at_unix),
     )?;
-    let root = runtime_root.context("could not determine the node's runtime root")?;
-    let record = render_service_root_record(pid, started_at_unix, &root, home)
+    Ok(())
+}
+
+/// Records the runtime root this host's node uses: `serve` runs in `home`
+/// with this environment and the variables of `service.env`. Without that
+/// root (or with one an earlier host left), `stop` ends the service whatever
+/// root it targets.
+fn record_runtime_root(
+    log_dir: &Path,
+    runtime_root: fn(&[(String, String)]) -> Result<PathBuf>,
+    env: &ServiceEnv,
+    home: &Path,
+) -> Result<()> {
+    let root = runtime_root(&env.vars).context("could not determine the node's runtime root")?;
+    let started_at_unix = mesh_llm_system::process::current_process_start_time_unix()?;
+    let record = render_service_root_record(std::process::id(), started_at_unix, &root, home)
         .with_context(|| format!("the runtime root {} is not Unicode", root.display()))?;
     fs::write(log_dir.join(WINDOWS_SERVICE_HOST_ROOT_RECORD), record)?;
     Ok(())
@@ -378,6 +393,27 @@ mod tests {
             [(OsStr::new("RUST_LOG"), Some(OsStr::new("info")))]
         );
         assert_eq!(serve.get_current_dir(), Some(temp.path()));
+    }
+
+    #[test]
+    fn the_recorded_root_is_the_one_service_env_gives_the_node() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let env = super::super::service_env::parse_service_env("MESH_LLM_RUNTIME_ROOT=D:\\state\n")
+            .expect("parses");
+        let runtime_root = |vars: &[(String, String)]| -> Result<PathBuf> {
+            let (_, root) = vars
+                .iter()
+                .find(|(name, _)| name == "MESH_LLM_RUNTIME_ROOT")
+                .context("no runtime root in the variables")?;
+            Ok(PathBuf::from(root))
+        };
+
+        record_runtime_root(temp.path(), runtime_root, &env, temp.path()).expect("record");
+
+        let record = read_log(temp.path(), WINDOWS_SERVICE_HOST_ROOT_RECORD);
+        let root = super::super::service_host::parse_service_root_record(&record)
+            .map(|(_, _, root)| root);
+        assert_eq!(root, Some(PathBuf::from("D:\\state")));
     }
 
     #[test]

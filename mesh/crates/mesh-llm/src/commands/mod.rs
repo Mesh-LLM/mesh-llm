@@ -241,7 +241,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
         Command::ServiceHost => mesh_llm_commands::setup::run_service_host(
-            mesh_llm_host_runtime::command_support::discovery::runtime_root(),
+            mesh_llm_host_runtime::command_support::discovery::child_runtime_root,
         ),
         Command::Discover(DiscoverArgs {
             name,
