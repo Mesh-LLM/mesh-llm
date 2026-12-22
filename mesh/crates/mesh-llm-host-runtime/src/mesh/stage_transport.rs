@@ -836,17 +836,18 @@ impl Node {
             run_id: Some(status.run_id.clone()),
             stage_id: Some(status.stage_id.clone()),
         };
+        let query = || {
+            self.send_stage_control(
+                peer_id,
+                crate::inference::skippy::StageControlRequest::Status(filter.clone()),
+            )
+        };
+        // A connection that drops under the query fails like a refusal. Ask
+        // once more: a peer that lost its stage refuses again.
         let refresh = async {
-            if peer_id == self.endpoint.id() {
-                self.query_local_stage_status(filter)
-                    .await
-                    .map(crate::inference::skippy::StageControlResponse::Status)
-            } else {
-                self.send_stage_control(
-                    peer_id,
-                    crate::inference::skippy::StageControlRequest::Status(filter),
-                )
-                .await
+            match query().await {
+                Err(_) => query().await,
+                answer => answer,
             }
         };
         match tokio::time::timeout(timeout, refresh).await {
