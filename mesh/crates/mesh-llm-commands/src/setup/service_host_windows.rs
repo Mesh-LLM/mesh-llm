@@ -411,8 +411,8 @@ mod tests {
         record_runtime_root(temp.path(), runtime_root, &env, temp.path()).expect("record");
 
         let record = read_log(temp.path(), WINDOWS_SERVICE_HOST_ROOT_RECORD);
-        let root = super::super::service_host::parse_service_root_record(&record)
-            .map(|(_, _, root)| root);
+        let root =
+            super::super::service_host::parse_service_root_record(&record).map(|(_, _, root)| root);
         assert_eq!(root, Some(PathBuf::from("D:\\state")));
     }
 
