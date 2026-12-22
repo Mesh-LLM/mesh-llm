@@ -73,9 +73,20 @@ pub(super) fn hosts_serving<'a>(peers: &[&'a PeerInfo], model: &str) -> Vec<&'a 
             }
         }
     }
-    resolve_public_id(model, matches.iter().map(|(id, hosts)| (hosts, id)))
-        .cloned()
-        .unwrap_or_default()
+    // All keys here are either the requested ID or a GGUF with that quant.
+    // One file can join the short ID, two distinct files cannot.
+    let mut hosts = matches.remove(model).unwrap_or_default();
+    if matches.len() == 1
+        && let Some((_, replicas)) = matches.pop_first()
+    {
+        let existing: std::collections::BTreeSet<_> = hosts.iter().map(|host| host.id).collect();
+        hosts.extend(
+            replicas
+                .into_iter()
+                .filter(|peer| !existing.contains(&peer.id)),
+        );
+    }
+    hosts
 }
 
 pub(crate) fn http_routable_models(peer: &PeerInfo) -> Vec<String> {

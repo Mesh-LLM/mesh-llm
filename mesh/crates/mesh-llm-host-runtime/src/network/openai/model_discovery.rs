@@ -8,6 +8,7 @@ use super::response::{
 use super::transport::RouteDispatchOutcome;
 use crate::logging::OpenAiRouteObserver;
 use crate::{mesh, models::discovery};
+use mesh_llm_types::models::discovery::catalog::group_replicas;
 
 /// These reads are handled locally rather than routed as model inference.
 pub(crate) fn is_request(method: &str, path: &str) -> bool {
@@ -58,7 +59,15 @@ async fn compatibility_response(
         Err(_) => return model_error_response(400, "invalid anthropic-version header", false),
     };
     match discovery::collect(node).await {
-        Ok(models) => models_response(&models, &request.path, anthropic),
+        Ok(models) => {
+            let path = request.path.split('?').next().unwrap_or_default();
+            let models = if matches!(path, "/v1/models" | "/models") {
+                group_replicas(models)
+            } else {
+                models
+            };
+            models_response(&models, &request.path, anthropic)
+        }
         Err(error) => {
             tracing::warn!(%error, "model discovery failed");
             model_error_response(503, "model discovery temporarily unavailable", anthropic)
@@ -77,7 +86,10 @@ async fn skippy_response(
         return model_error_response(400, "model list query parameters are not supported", false);
     }
     match discovery::collect(node).await {
-        Ok(models) => (200, super::response::skippy_models_response(&models)),
+        Ok(models) => (
+            200,
+            super::response::skippy_models_response(&group_replicas(models)),
+        ),
         Err(error) => {
             tracing::warn!(%error, "model discovery failed");
             model_error_response(503, "model discovery temporarily unavailable", false)

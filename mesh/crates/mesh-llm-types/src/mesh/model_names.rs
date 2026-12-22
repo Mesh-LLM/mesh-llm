@@ -72,6 +72,30 @@ pub fn quant_alias(id: &str) -> Option<String> {
     Some(alias)
 }
 
+/// Pair a published quant ID with its sole published GGUF filename. Keep
+/// different revisions, profiles and ambiguous filenames independent.
+pub fn quant_replicas<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+) -> std::collections::BTreeMap<&'a str, &'a str> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let ids: BTreeSet<_> = ids.into_iter().collect();
+    let mut pairs = BTreeMap::new();
+    for &file in &ids {
+        if let Some(alias) = quant_alias(file)
+            && let Some(&short) = ids.get(alias.as_str())
+        {
+            pairs
+                .entry(short)
+                .and_modify(|file| *file = None)
+                .or_insert(Some(file));
+        }
+    }
+    pairs
+        .into_iter()
+        .filter_map(|(id, file)| Some((id, file?)))
+        .collect()
+}
+
 pub fn matches_advertised_identity(identity: &ServedModelIdentity, name: &str) -> bool {
     let (runtime, runtime_profile) = identity
         .model_name
@@ -110,5 +134,28 @@ pub fn resolve_public_id<T, S: AsRef<str>>(
         None
     } else {
         matched.map(|(_, item)| item)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quant_replicas;
+
+    #[test]
+    fn only_one_file_in_the_same_revision_and_profile_can_join_a_quant() {
+        let short = "org/model@v1:Q4_K_M#small";
+        let file = "org/model@v1:base-Q4_K_M.gguf#small";
+        let ids = [
+            short,
+            file,
+            file,
+            "org/model@v1:base-Q4_K_M.gguf#large",
+            "org/model@v2:base-Q4_K_M.gguf#small",
+            "org/model@v1:base-Q4_K_M.onnx#small",
+        ];
+        assert_eq!(quant_replicas(ids), [(short, file)].into());
+        let other = "org/model@v1:instruct-Q4_K_M.gguf#small";
+        assert!(quant_replicas([file, short, other]).is_empty());
+        assert!(quant_replicas([other, file, short]).is_empty());
     }
 }

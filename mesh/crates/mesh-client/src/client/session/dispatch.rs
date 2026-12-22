@@ -64,24 +64,36 @@ impl<'a> Request<'a> {
         }
         let models = catalog::snapshot(&origin.to_string(), directory.peers.values());
         let requested = resolve_model(&models, name);
-        for model in models
-            .iter()
-            .filter(|model| automatic || requested.is_some_and(|r| r.id == model.id))
-        {
-            let mut peers: Vec<_> = model
-                .providers
-                .iter()
-                .filter(|provider| self.eligible(provider))
-                .filter_map(|p| {
+        let pairs =
+            mesh_llm_types::mesh::model_names::quant_replicas(models.iter().map(|m| m.id.as_str()));
+        // For automatic selection visit a mixed group once, even if the
+        // filename sorts before the quant. Keep the source ID for each dial.
+        let files: std::collections::BTreeSet<_> = pairs.values().copied().collect();
+        for model in models.iter().filter(|model| {
+            if automatic {
+                !files.contains(model.id.as_str())
+            } else {
+                requested.is_some_and(|r| r.id == model.id)
+            }
+        }) {
+            let replica = pairs
+                .get(model.id.as_str())
+                .and_then(|file| resolve_model(&models, file));
+            let mut peers: Vec<_> = std::iter::once(model)
+                .chain(replica)
+                .flat_map(|m| m.providers.iter().map(move |p| (m.id.as_str(), p)))
+                .filter(|(_, provider)| self.eligible(provider))
+                .filter_map(|(id, p)| {
                     directory
                         .peers
                         .get(&p.provider_id.parse::<EndpointId>().ok()?)
+                        .map(|peer| (id, peer))
                 })
                 .collect();
             if peers.is_empty() {
                 continue;
             }
-            peers.sort_by_key(|peer| {
+            peers.sort_by_key(|(_, peer)| {
                 replica_order_key(
                     origin,
                     peer.link.connection.remote_id(),
@@ -90,17 +102,14 @@ impl<'a> Request<'a> {
                 )
             });
             // A peer can advertise several compatible workloads for the same artifact.
-            peers.dedup_by_key(|peer| peer.link.connection.remote_id());
+            peers.dedup_by_key(|(_, peer)| peer.link.connection.remote_id());
             return peers
                 .into_iter()
-                .map(|peer| Replica {
+                .map(|(id, peer)| Replica {
                     connection: peer.link.connection.clone(),
-                    target: catalog::wire_id(
-                        &peer.announcement,
-                        &peer.descriptors,
-                        &model.id,
-                        |p| self.eligible(p),
-                    ),
+                    target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, |p| {
+                        self.eligible(p)
+                    }),
                 })
                 .collect();
         }

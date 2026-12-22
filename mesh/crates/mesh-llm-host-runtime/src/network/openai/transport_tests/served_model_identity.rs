@@ -223,6 +223,30 @@ async fn short_quant_alias_requires_one_artifact_across_eligible_peers() -> Resu
     node.insert_test_peer(peer(second, "replica", "base-Q4_K_M.gguf"))
         .await;
     assert_eq!(node.hosts_for_model(alias).await.len(), 2);
+    node.insert_test_peer(peer(second, "short", "Q4_K_M")).await;
+    assert_eq!(node.hosts_for_model(alias).await.len(), 2);
+    assert_eq!(
+        node.placements_for_models(&[alias.into()]).await[alias]
+            .remote
+            .len(),
+        2
+    );
+    assert_eq!(node.models_being_served().await, [alias]);
+    assert_eq!(
+        node.hosts_for_model("org/model:base-Q4_K_M.gguf").await,
+        [first]
+    );
+    let models = crate::models::discovery::collect(&node).await?;
+    let model = crate::models::discovery::lookup(models, alias)?;
+    assert_eq!(model.providers.len(), 2);
+
+    // A second distinct file makes the shorthand ambiguous. The peer
+    // explicitly advertising the shorthand remains directly addressable.
+    let third = iroh::SecretKey::generate().public();
+    node.insert_test_peer(peer(third, "other", "other-Q4_K_M.gguf"))
+        .await;
+    assert_eq!(node.hosts_for_model(alias).await, [second]);
+    assert_eq!(node.models_being_served().await.len(), 3);
     node.close_endpoint().await;
     Ok(())
 }

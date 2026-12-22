@@ -142,6 +142,47 @@ fn insert_provider(
     }
 }
 
+/// List a mixed quant/filename group once, under the ID that reaches both
+/// providers. Exact file lookups use the original observations instead.
+pub fn group_replicas(models: Vec<MeshModel>) -> Vec<MeshModel> {
+    use crate::mesh::model_names::quant_replicas;
+    let pairs = quant_replicas(
+        models
+            .iter()
+            .filter(|m| matches!(m.kind, MeshModelKind::Llm | MeshModelKind::Model))
+            .map(|m| m.id.as_str()),
+    );
+    if pairs.is_empty() {
+        return models;
+    }
+    let pairs: Vec<_> = pairs
+        .into_iter()
+        .map(|(short, file)| (short.to_owned(), file.to_owned()))
+        .collect();
+    let mut by_id: BTreeMap<_, _> = models.into_iter().map(|m| (m.id.clone(), m)).collect();
+    for (short, file) in pairs {
+        let Some(replica) = by_id.remove(&file) else {
+            continue;
+        };
+        let Some(mut model) = by_id.remove(&short) else {
+            continue;
+        };
+        if replica.kind == MeshModelKind::Llm {
+            model.kind = MeshModelKind::Llm;
+        }
+        for mut provider in replica.providers {
+            if let Some(runtime) = &mut provider.runtime {
+                runtime.model_name.clone_from(&short);
+            }
+            if !model.providers.contains(&provider) {
+                model.providers.push(provider);
+            }
+        }
+        by_id.insert(short, finish_model(model));
+    }
+    by_id.into_values().collect()
+}
+
 pub fn finish_model(mut model: MeshModel) -> MeshModel {
     model.providers.sort_by(|a, b| {
         a.provider_id

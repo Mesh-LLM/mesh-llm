@@ -8,15 +8,22 @@ use iroh::{Endpoint, EndpointAddr, EndpointId, TransportAddr};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::{task::JoinSet, time::Instant};
 
-// Every hint selected for this refresh can start in the same batch, regardless of ID order.
+// A listing probes one batch. Targeted misses can consume the remaining
+// candidates, without recursively following hints or extending the deadline.
 pub(super) const MAX_HINTS: usize = MAX_CONCURRENT_PROBES;
+pub(super) const MAX_CANDIDATES: usize = 8 * MAX_HINTS;
 const OPTIONAL_PROBE_BUDGET: Duration = Duration::from_secs(3);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
+
+enum Probe {
+    Linked,
+    Candidate,
+}
 
 #[derive(Default)]
 struct Discovery {
     peers: BTreeMap<EndpointId, Arc<Observation>>,
-    hints: BTreeMap<EndpointId, EndpointAddr>,
+    hints: Vec<EndpointAddr>,
     failure: Option<anyhow::Error>,
     has_provider: bool,
 }
@@ -26,7 +33,7 @@ impl ClientSession {
         ensure!(!self.endpoint.is_closed(), "node is not running");
         let directory = self.directory.lock().await;
         let replicas = request.replicas(self.endpoint.id(), &directory);
-        if directory.fresh() {
+        if directory.fresh() && (!replicas.is_empty() || directory.untried.is_empty()) {
             return Ok(replicas);
         }
         if !replicas.is_empty() {
@@ -45,22 +52,49 @@ impl ClientSession {
             return Ok(replicas);
         }
         drop(directory);
-        self.refresh().await?;
+        self.refresh_until(|d| !request.replicas(self.endpoint.id(), d).is_empty())
+            .await?;
         let directory = self.directory.lock().await;
         Ok(request.replicas(self.endpoint.id(), &directory))
     }
 
     // Serialize writers (including joins), never readers, across network I/O.
-    pub(super) async fn refresh(&self) -> Result<()> {
+    pub(super) async fn refresh_until(&self, ready: impl Fn(&Directory) -> bool) -> Result<()> {
         ensure!(!self.endpoint.is_closed(), "node is not running");
         let _writer = self.writer.lock().await;
         let directory = self.directory.lock().await;
-        if directory.fresh() {
+        let fresh = directory.fresh();
+        if fresh && (directory.untried.is_empty() || ready(&directory)) {
             return Ok(());
         }
-        let snapshot = directory.clone();
+        let mut snapshot = directory.clone();
         drop(directory);
-        snapshot.publish(&self.endpoint, &self.directory).await
+        let deadline = Instant::now() + DISCOVERY_TIMEOUT;
+        if !fresh {
+            snapshot.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
+        }
+        while !snapshot.untried.is_empty() && Instant::now() < deadline && !ready(&snapshot) {
+            let mut found = Discovery {
+                has_provider: snapshot
+                    .peers
+                    .values()
+                    .any(|p| super::catalog::has_available_model(p)),
+                ..Default::default()
+            };
+            let batch = snapshot.next_batch();
+            snapshot
+                .probe(
+                    &self.endpoint,
+                    batch,
+                    &mut found,
+                    deadline,
+                    Probe::Candidate,
+                )
+                .await;
+            snapshot.peers.extend(found.peers);
+        }
+        *self.directory.lock().await = snapshot;
+        Ok(())
     }
 }
 
@@ -93,6 +127,7 @@ impl Directory {
             invite_relays,
             retry_after: BTreeMap::new(),
             hint_offset: 0,
+            untried: Vec::new(),
         }
     }
 
@@ -113,12 +148,35 @@ impl Directory {
             .map(|peer| EndpointAddr::new(peer.link.connection.remote_id()))
             .collect();
         // Reserve time for trusted seeds even if all existing links are silent.
-        self.probe(endpoint, live, &mut found, start + budget / 2)
-            .await;
+        self.probe(
+            endpoint,
+            live,
+            &mut found,
+            start + budget / 2,
+            Probe::Linked,
+        )
+        .await;
+        // Reaching the batch deadline tells us nothing about an established
+        // connection. Keep its last verified observation for a bounded time.
+        // A rejected reply or closed connection must invalidate it immediately.
+        for (&id, peer) in &self.peers {
+            if !self.retry_after.contains_key(&id)
+                && peer.link.connection.close_reason().is_none()
+                && peer.observed_at.elapsed() < RETRY_AFTER
+                && peer.announcement.mesh_id == self.scope.mesh_id
+            {
+                found.peers.entry(id).or_insert_with(|| peer.clone());
+            }
+        }
         let seeds = self.seeds.values().cloned().collect();
-        self.probe(endpoint, seeds, &mut found, deadline).await;
-        let hints = std::mem::take(&mut found.hints).into_values().collect();
-        self.probe(endpoint, hints, &mut found, deadline).await;
+        self.probe(endpoint, seeds, &mut found, deadline, Probe::Candidate)
+            .await;
+        self.untried = std::mem::take(&mut found.hints);
+        self.untried
+            .retain(|addr| !found.peers.contains_key(&addr.id));
+        let hints = self.next_batch();
+        self.probe(endpoint, hints, &mut found, deadline, Probe::Candidate)
+            .await;
         self.hint_offset = self.hint_offset.wrapping_add(MAX_HINTS);
         if found.peers.is_empty() && !self.seeds.is_empty() {
             return Err(found
@@ -130,17 +188,26 @@ impl Directory {
         Ok(())
     }
 
+    fn next_batch(&mut self) -> Vec<EndpointAddr> {
+        self.untried
+            .drain(..self.untried.len().min(MAX_HINTS))
+            .collect()
+    }
+
     async fn probe(
         &mut self,
         endpoint: &Endpoint,
         addresses: Vec<EndpointAddr>,
         found: &mut Discovery,
         mut deadline: Instant,
+        kind: Probe,
     ) {
         let mut pending = addresses.into_iter();
         let mut probes = JoinSet::new();
         loop {
-            if found.has_provider {
+            // A slower established host must be able to renew its own model
+            // list even when another host has already answered.
+            if found.has_provider && matches!(kind, Probe::Candidate) {
                 deadline = deadline.min(Instant::now() + OPTIONAL_PROBE_BUDGET);
             }
             if Instant::now() >= deadline {
@@ -161,8 +228,13 @@ impl Directory {
                 let previous = self.link(id);
                 let scope = self.scope.clone();
                 let offset = self.hint_offset;
-                // Outstanding probes dropped at the deadline also get a cooldown.
-                self.retry_after.insert(id, Instant::now() + RETRY_AFTER);
+                // Only unverified dials need a cooldown if the batch is cancelled.
+                if previous
+                    .as_ref()
+                    .is_none_or(|p| p.connection.close_reason().is_some())
+                {
+                    self.retry_after.insert(id, Instant::now() + RETRY_AFTER);
+                }
                 probes.spawn(async move {
                     (id, observe(&endpoint, addr, previous, &scope, offset).await)
                 });
@@ -193,7 +265,7 @@ impl Directory {
 
     fn collect_hints(&self, found: &mut Discovery, hints: Vec<EndpointAddr>) {
         for mut addr in hints {
-            if found.hints.len() >= MAX_HINTS {
+            if found.hints.len() >= MAX_CANDIDATES {
                 break;
             }
             if found.peers.contains_key(&addr.id)
@@ -207,8 +279,8 @@ impl Directory {
                 TransportAddr::Relay(url) => self.invite_relays.contains(url),
                 _ => false,
             });
-            if !addr.addrs.is_empty() {
-                found.hints.entry(addr.id).or_insert(addr);
+            if !addr.addrs.is_empty() && !found.hints.iter().any(|other| other.id == addr.id) {
+                found.hints.push(addr);
             }
         }
     }
@@ -237,14 +309,13 @@ mod tests {
             ],
         );
         assert_eq!(found.hints.len(), 2);
-        assert_eq!(found.hints[&direct.id], direct);
-        assert_eq!(found.hints[&allowed.id], allowed);
+        assert_eq!(found.hints, [direct, allowed]);
         for _ in 0..2 {
-            let batch = (0..MAX_HINTS)
+            let batch = (0..MAX_CANDIDATES)
                 .map(|_| addr().with_ip_addr("127.0.0.1:9337".parse().unwrap()))
                 .collect();
             directory.collect_hints(&mut found, batch);
-            assert_eq!(found.hints.len(), MAX_HINTS);
+            assert_eq!(found.hints.len(), MAX_CANDIDATES);
         }
     }
 }

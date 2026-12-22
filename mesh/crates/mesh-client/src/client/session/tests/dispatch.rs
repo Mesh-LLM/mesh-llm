@@ -47,6 +47,102 @@ async fn pair() -> (Endpoint, Endpoint) {
 }
 
 #[tokio::test]
+async fn discovery_continues_past_unrelated_hosts_on_a_model_miss() {
+    let mut others = Vec::new();
+    for _ in 0..discovery::MAX_HINTS {
+        others.push(gossip_peer(&[], &["other"], None).await);
+    }
+    let host = endpoint().await;
+    let mut requests = serve(&host, gossip_frame(&host, &[], &["wanted"]));
+    let mut hints: Vec<_> = others.iter().map(Endpoint::addr).collect();
+    hints.push(host.addr());
+    let seed = endpoint().await;
+    let mut frame = gossip_frame(&seed, &hints, &[]);
+    frame.peers.rotate_left(1); // Keep the provider last when the sender is removed.
+    serve_peer(&seed, frame, None, None);
+    let client = join(vec![seed.addr()]).await;
+    assert!(client.get("wanted").await.unwrap().providers[0].available);
+    client.close().await;
+
+    let client = join(vec![seed.addr()]).await;
+    client.models().await.unwrap();
+    let call = client.request(CHAT, r#"{"model":"wanted"}"#);
+    let respond = async { reply(receive(&mut requests, "wanted").await, 200, "{}").await };
+    let (answer, ()) = timeout(Duration::from_secs(8), async {
+        tokio::join!(call, respond)
+    })
+    .await
+    .unwrap();
+    assert_eq!(answer.unwrap().status_code, 200);
+    client.close().await;
+}
+
+#[tokio::test]
+async fn mixed_quant_and_filename_share_one_model_and_two_replicas() {
+    let (short, file) = pair().await;
+    let mut servers = Vec::new();
+    for (ep, name, artifact) in [
+        (&short, "short", "Q4_K_M"),
+        (&file, "file", "x-Q4_K_M.gguf"),
+    ] {
+        let mut frame = gossip_frame(ep, &[], &[name]);
+        frame.peers[0]
+            .served_model_identities
+            .push(node::ServedModelIdentity {
+                model_name: name.into(),
+                repository: Some("org/model".into()),
+                source_kind: node::ModelSourceKind::HuggingFace.into(),
+                artifact: Some(artifact.into()),
+                ..Default::default()
+            });
+        servers.push(serve(ep, frame));
+    }
+    let client = join(vec![short.addr(), file.addr()]).await;
+    let models = client.models().await.unwrap();
+    assert_eq!(
+        models
+            .iter()
+            .filter(|m| m.id.starts_with("org/model:"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        client
+            .get("org/model:Q4_K_M")
+            .await
+            .unwrap()
+            .providers
+            .len(),
+        2
+    );
+    let exact = client.get("org/model:x-Q4_K_M.gguf").await.unwrap();
+    assert_eq!(exact.providers.len(), 1);
+    assert_eq!(exact.providers[0].provider_id, file.id().to_string());
+    let mut files = servers.pop().unwrap();
+    let mut shorts = servers.pop().unwrap();
+    let respond = async {
+        tokio::select! {
+            send = receive(&mut shorts, "org/model:Q4_K_M") => {
+                reply(send, 503, REFUSED).await;
+                reply(receive(&mut files, "file").await, 200, "{}").await;
+            }
+            send = receive(&mut files, "file") => {
+                reply(send, 503, REFUSED).await;
+                reply(receive(&mut shorts, "org/model:Q4_K_M").await, 200, "{}").await;
+            }
+        }
+    };
+    let call = client.request(CHAT, r#"{"model":"org/model:Q4_K_M"}"#);
+    let (answer, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(call, respond)
+    })
+    .await
+    .unwrap();
+    assert_eq!(answer.unwrap().status_code, 200);
+    client.close().await;
+}
+
+#[tokio::test]
 async fn image_requires_a_vision_provider_even_for_a_shared_model() {
     for model in ["z-vision", "a-text"] {
         let (text, vision) = pair().await;

@@ -9,7 +9,7 @@ const MAX_LIMIT: usize = 500;
 
 /// Select a bounded page from one collected snapshot. Cursors expire when the
 /// matching snapshot changes, rather than silently skipping changed records.
-pub fn query_models(mut models: Vec<MeshModel>, query: MeshModelQuery) -> Result<MeshModelPage> {
+pub fn query_models(models: Vec<MeshModel>, query: MeshModelQuery) -> Result<MeshModelPage> {
     let limit = query.limit.unwrap_or(DEFAULT_LIMIT);
     ensure!(
         (1..=MAX_LIMIT).contains(&limit),
@@ -19,6 +19,7 @@ pub fn query_models(mut models: Vec<MeshModel>, query: MeshModelQuery) -> Result
         query.kind != Some(MeshModelKind::Unknown),
         "unknown model kind"
     );
+    let mut models = super::catalog::group_replicas(models);
     models.retain(|model| matches_query(model, &query));
     models.sort_by(|a, b| a.id.cmp(&b.id));
     let fingerprint = snapshot_fingerprint(&models, &query)?;
@@ -85,6 +86,11 @@ pub fn resolve_model<'a>(models: &'a [MeshModel], id: &str) -> Option<&'a MeshMo
 
 pub fn lookup(models: Vec<MeshModel>, id: &str) -> Result<MeshModel> {
     validate_id(id)?;
+    let models = if crate::mesh::model_names::is_artifact_id(id) {
+        models
+    } else {
+        super::catalog::group_replicas(models)
+    };
     resolve_model(&models, id)
         .cloned()
         .context("model not found")

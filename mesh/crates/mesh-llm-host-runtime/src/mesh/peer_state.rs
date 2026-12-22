@@ -435,7 +435,15 @@ impl Node {
                 served.insert(m.clone());
             }
         }
-        let mut result: Vec<String> = served.into_iter().collect();
+        let files: std::collections::HashSet<_> =
+            mesh_llm_types::mesh::model_names::quant_replicas(served.iter().map(String::as_str))
+                .into_values()
+                .collect();
+        let mut result: Vec<String> = served
+            .iter()
+            .filter(|id| !files.contains(id.as_str()))
+            .cloned()
+            .collect();
         result.sort();
         result
     }

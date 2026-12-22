@@ -17,7 +17,7 @@ use iroh::{
     Endpoint, EndpointAddr, EndpointId,
     endpoint::{Connection, RecvStream},
 };
-use mesh_llm_types::models::discovery::query::{lookup, query_models};
+use mesh_llm_types::models::discovery::query::{lookup, query_models, resolve_model, validate_id};
 pub use mesh_llm_types::models::discovery::{MeshModel, MeshModelPage, MeshModelQuery};
 #[cfg(test)]
 use serde_json::Value;
@@ -38,6 +38,7 @@ struct Directory {
     invite_relays: iroh::RelayMap,
     retry_after: BTreeMap<EndpointId, Instant>,
     hint_offset: usize,
+    untried: Vec<EndpointAddr>,
 }
 
 pub struct ClientSession {
@@ -151,20 +152,29 @@ impl ClientSession {
     }
 
     pub async fn list(&self, query: MeshModelQuery) -> Result<MeshModelPage> {
-        query_models(self.models().await?, query)
+        self.refresh_until(|_| true).await?;
+        query_models(self.snapshot(&*self.directory.lock().await), query)
     }
 
     pub async fn get(&self, id: &str) -> Result<MeshModel> {
-        lookup(self.models().await?, id)
+        validate_id(id)?;
+        self.refresh_until(|directory| {
+            resolve_model(&self.snapshot(directory), id)
+                .is_some_and(|m| m.providers.iter().any(|p| p.available))
+        })
+        .await?;
+        lookup(self.snapshot(&*self.directory.lock().await), id)
     }
 
     pub async fn models(&self) -> Result<Vec<MeshModel>> {
-        self.refresh().await?;
-        let directory = self.directory.lock().await;
-        Ok(catalog::snapshot(
-            &self.endpoint.id().to_string(),
-            directory.peers.values(),
+        self.refresh_until(|_| true).await?;
+        Ok(mesh_llm_types::models::discovery::catalog::group_replicas(
+            self.snapshot(&*self.directory.lock().await),
         ))
+    }
+
+    fn snapshot(&self, directory: &Directory) -> Vec<MeshModel> {
+        catalog::snapshot(&self.endpoint.id().to_string(), directory.peers.values())
     }
 
     pub async fn request(&self, path: &str, body: &str) -> Result<OpenAiResponse> {

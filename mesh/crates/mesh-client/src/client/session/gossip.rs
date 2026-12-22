@@ -16,6 +16,7 @@ use std::{sync::Arc, time::Duration};
 const PEER_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub(super) struct Observation {
+    pub observed_at: tokio::time::Instant,
     pub announcement: PeerAnnouncement,
     pub descriptors: Vec<ServedModelDescriptor>,
     pub link: Arc<PeerLink>,
@@ -69,6 +70,7 @@ pub(super) async fn observe(
         });
         Ok((
             Observation {
+                observed_at: tokio::time::Instant::now(),
                 link,
                 announcement,
                 descriptors,
@@ -142,25 +144,23 @@ fn take_sender(
 }
 
 pub(super) fn peer_hints(frame: GossipFrame, scope: &Scope, offset: usize) -> Vec<EndpointAddr> {
-    use super::discovery::MAX_HINTS;
-    // Sample successive windows of large announcements. Bound signature checks as well as dials.
-    fn window<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
-        let start = if items.len() > MAX_HINTS {
-            offset % items.len()
-        } else {
-            0
-        };
-        items[start..].iter().chain(&items[..start]).take(MAX_HINTS)
+    use super::discovery::MAX_CANDIDATES;
+    fn rotated<T>(items: &[T], offset: usize) -> impl Iterator<Item = &T> {
+        let start = offset % items.len().max(1);
+        items[start..].iter().chain(&items[..start])
     }
     if scope.requires_signed_gossip() {
         let now = current_time_unix_ms();
-        window(&frame.signed_records, offset)
+        // Bound signature checks even if every record is invalid.
+        rotated(&frame.signed_records, offset)
+            .take(MAX_CANDIDATES)
             .filter_map(|record| signed_hint(record, now))
             .collect()
     } else {
-        window(&frame.peers, offset)
+        rotated(&frame.peers, offset)
             .filter(|p| p.role() == node::NodeRole::Host)
             .filter_map(peer_address)
+            .take(MAX_CANDIDATES)
             .collect()
     }
 }
@@ -197,10 +197,38 @@ mod tests {
     }
 
     #[test]
-    fn successive_refreshes_sample_beyond_the_first_window_of_hints() {
-        use super::super::discovery::MAX_HINTS;
+    fn clients_and_unusable_addresses_do_not_consume_the_host_window() {
         let mut frame = GossipFrame::default();
-        for _ in 0..MAX_HINTS * 2 {
+        for _ in 0..super::super::discovery::MAX_HINTS {
+            let addr = EndpointAddr::new(SecretKey::generate().public())
+                .with_ip_addr("127.0.0.1:9337".parse().unwrap());
+            frame.peers.push(PeerAnnouncement {
+                role: node::NodeRole::Client.into(),
+                endpoint_id: addr.id.as_bytes().to_vec(),
+                serialized_addr: serde_json::to_vec(&addr).unwrap(),
+                ..Default::default()
+            });
+            frame.peers.push(PeerAnnouncement {
+                role: node::NodeRole::Host.into(),
+                ..Default::default()
+            });
+        }
+        let addr = EndpointAddr::new(SecretKey::generate().public())
+            .with_ip_addr("127.0.0.1:9337".parse().unwrap());
+        frame.peers.push(PeerAnnouncement {
+            role: node::NodeRole::Host.into(),
+            endpoint_id: addr.id.as_bytes().to_vec(),
+            serialized_addr: serde_json::to_vec(&addr).unwrap(),
+            ..Default::default()
+        });
+        assert_eq!(peer_hints(frame, &Scope::default(), 0), [addr]);
+    }
+
+    #[test]
+    fn successive_refreshes_sample_beyond_the_first_window_of_hints() {
+        use super::super::discovery::MAX_CANDIDATES;
+        let mut frame = GossipFrame::default();
+        for _ in 0..MAX_CANDIDATES * 2 {
             let addr = EndpointAddr::new(SecretKey::generate().public())
                 .with_ip_addr("127.0.0.1:9337".parse().unwrap());
             frame.peers.push(PeerAnnouncement {
@@ -212,9 +240,9 @@ mod tests {
         }
         let scope = Scope::default();
         let first = peer_hints(frame.clone(), &scope, 0);
-        let next = peer_hints(frame, &scope, MAX_HINTS);
-        assert_eq!(first.len(), MAX_HINTS);
-        assert_eq!(next.len(), MAX_HINTS);
+        let next = peer_hints(frame, &scope, MAX_CANDIDATES);
+        assert_eq!(first.len(), MAX_CANDIDATES);
+        assert_eq!(next.len(), MAX_CANDIDATES);
         assert!(next.iter().all(|addr| !first.contains(addr)));
     }
 

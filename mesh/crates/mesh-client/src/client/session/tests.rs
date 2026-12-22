@@ -321,6 +321,85 @@ async fn validated_provider_survives_bootstrap_loss_and_an_optional_probe_deadli
 }
 
 #[tokio::test]
+async fn a_slow_link_can_renew_its_models_after_another_provider_answers() {
+    let fast = gossip_peer(&[], &["other"], None).await;
+    let slow = endpoint().await;
+    let client = join(vec![fast.addr()]).await;
+    let serve = async {
+        let connection = slow.accept().await.unwrap().await.unwrap();
+        for model in ["old", "new"] {
+            let (mut send, mut recv) = connection.accept_bi().await.unwrap();
+            let mut kind = [0];
+            recv.read_exact(&mut kind).await.unwrap();
+            assert_eq!(kind, [STREAM_GOSSIP]);
+            read_len_prefixed(&mut recv).await.unwrap();
+            if model == "new" {
+                tokio::time::sleep(Duration::from_secs(4)).await;
+            }
+            let frame = gossip_frame(&slow, &[], &[model]);
+            write_len_prefixed(&mut send, &frame.encode_to_vec())
+                .await
+                .unwrap();
+            send.finish().unwrap();
+        }
+        connection
+    };
+    let refresh = async {
+        client
+            .join(Invite {
+                addresses: vec![slow.addr()],
+                scope: Scope::default(),
+            })
+            .await
+            .unwrap();
+        assert!(client.get("new").await.unwrap().providers[0].available);
+        assert!(client.get("old").await.is_err());
+    };
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(serve, refresh)
+    })
+    .await
+    .unwrap();
+    client.close().await;
+}
+
+#[tokio::test]
+async fn unfinished_probe_retains_a_live_provider_without_a_cooldown() {
+    let slow = gossip_peer(&[], &["rare"], Some(1)).await;
+    let fast = gossip_peer(&[], &["other"], None).await;
+    let client = join(vec![slow.addr()]).await;
+    client
+        .join(Invite {
+            addresses: vec![fast.addr()],
+            scope: Scope::default(),
+        })
+        .await
+        .unwrap();
+    let mut directory = client.directory.lock().await;
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(directory.peers.contains_key(&fast.id()));
+    assert!(directory.peers.contains_key(&slow.id()));
+    assert!(!directory.retry_after.contains_key(&slow.id()));
+    drop(directory);
+    assert!(client.get("rare").await.unwrap().providers[0].available);
+    // A silent connection cannot keep advertising a stale model indefinitely.
+    let mut directory = client.directory.lock().await;
+    Arc::get_mut(directory.peers.get_mut(&slow.id()).unwrap())
+        .unwrap()
+        .observed_at -= Duration::from_secs(60);
+    directory
+        .refresh(&client.endpoint, Duration::from_secs(1))
+        .await
+        .unwrap();
+    assert!(!directory.peers.contains_key(&slow.id()));
+    drop(directory);
+    client.close().await;
+}
+
+#[tokio::test]
 async fn silent_established_link_leaves_time_to_dial_an_alternate_seed() {
     let silent = gossip_peer(&[], &[], Some(1)).await;
     let alternate = peer(&[]).await;
