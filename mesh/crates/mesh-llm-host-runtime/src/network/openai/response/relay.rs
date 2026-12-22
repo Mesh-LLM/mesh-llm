@@ -5,8 +5,9 @@ use super::common::{
 };
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
-    ParsedResponseHeaders, REQUEST_ID_HEADER, ResponseProbe, append_capsule_nonce_headers,
-    insert_header_before_body, read_response_chunk, try_parse_response_headers,
+    ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
+    append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
+    try_parse_response_headers,
 };
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
 use crate::network::openai::client_stream::ClientStream;
@@ -225,13 +226,14 @@ pub(in crate::network::openai::response) async fn relay_success_response<R: Asyn
 }
 
 /// Reads until `buffered` holds `end` bytes. `false` means the upstream stopped
-/// before that.
+/// before that, by closing or by going silent.
 async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> bool
 where
     R: AsyncRead + Unpin,
 {
     while buffered.len() < end {
-        if let Err(error) = read_response_chunk(reader, buffered).await {
+        let read = read_response_chunk_with_timeout(reader, buffered, RESPONSE_BODY_IDLE_TIMEOUT);
+        if let Err(error) = read.await {
             tracing::debug!("upstream response ended before its Content-Length: {error}");
             return false;
         }

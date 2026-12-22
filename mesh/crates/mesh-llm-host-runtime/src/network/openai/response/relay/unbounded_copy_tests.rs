@@ -367,6 +367,24 @@ async fn shared_raw_relay_reports_backend_error_on_http_200_sse_error_frame() {
 
 #[tokio::test]
 async fn a_bounded_response_cut_short_is_retryable_and_writes_nothing() {
+    let sent = std::io::Cursor::new(b"{\"object\":\"list\",".to_vec());
+    assert_bounded_response_is_retried(sent).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_bounded_response_that_goes_silent_is_retryable_and_writes_nothing() {
+    let (mut upstream, sent) = tokio::io::duplex(64);
+    upstream.write_all(b"{\"object\":\"list\",").await.unwrap();
+    assert_bounded_response_is_retried(sent).await;
+    // It was still open: only the silence ended the read.
+    drop(upstream);
+}
+
+/// The upstream announces 100 bytes and `sent` holds fewer.
+async fn assert_bounded_response_is_retried<R>(mut sent: R)
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
     let header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n";
     let parsed = ParsedResponseHeaders {
         header_end: header.len(),
@@ -389,10 +407,9 @@ async fn a_bounded_response_cut_short_is_retryable_and_writes_nothing() {
     let task = tokio::spawn(async move {
         let (client, _) = listener.accept().await.unwrap();
         let mut client: ClientStream = client.into();
-        let mut reader = std::io::Cursor::new(b"{\"object\":\"list\",".to_vec());
         relay_success_response(
             &mut client,
-            &mut reader,
+            &mut sent,
             probe,
             parsed,
             ResponseRetryPolicy::next_target_available(true),
