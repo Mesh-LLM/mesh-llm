@@ -175,6 +175,28 @@ async fn concurrent_response_streams_keep_their_own_deadlines() {
     manager.shutdown().await;
 }
 
+#[tokio::test(start_paused = true)]
+async fn response_streams_open_concurrently() {
+    // Opening one after the other would take 1 s, past the second observer's deadline.
+    let (manager, mut receiver) = response_observers(
+        &[("first", 600), ("second", 600)],
+        false,
+        Duration::from_millis(500),
+    )
+    .await;
+    let event = json!({"exchange_id": "concurrent", "endpoint": "chat_completions"});
+    let mut copies = super::super::exchange_streams::ResponseCopies::open(&manager, &event).await;
+    assert_eq!(copies.admission_failure(), (false, false));
+    assert!(copies.enqueue(0, b"response"));
+    let delivery = copies.close_with_receipts().await;
+    assert!(delivery["first"]);
+    assert!(delivery["second"]);
+    for _ in 0..2 {
+        assert_eq!(receiver.recv().await.unwrap(), b"response");
+    }
+    manager.shutdown().await;
+}
+
 #[tokio::test]
 async fn slow_allow_hook_preserves_independent_response_open_budget_and_releases_prompt() {
     let (manager, mut receiver) = observer_manager(false).await;
