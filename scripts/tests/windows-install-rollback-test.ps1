@@ -103,12 +103,13 @@ try {
         & $removeBackups -Paths $Paths
     }
     try {
-        Install-MeshBinary -BundleDir $bundle -WarningAction SilentlyContinue
+        $warning = Install-MeshBinary -BundleDir $bundle 3>&1 | Out-String -Width 4096
     } finally {
         if ($script:lock) { $script:lock.Dispose() }
         ${function:Remove-InstallBackups} = $removeBackups
     }
     Assert-That ($null -ne $script:lock) "${case}: the backup was held"
+    Assert-That ($warning -like "*restart it to use the new version*") "${case}: the warning says what to do, got '$warning'"
     Assert-Version "new" $case
     Install-MeshBinary -BundleDir $bundle
     Assert-NoBackup "$case, next install"

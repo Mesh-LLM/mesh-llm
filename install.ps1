@@ -790,7 +790,7 @@ function Install-MeshBinary {
     try {
         Remove-InstallBackups -Paths $paths
     } catch {
-        Write-Warning "Could not remove the previous version; the next install will. $($_.Exception.Message)"
+        Write-Warning "Could not remove the previous version; the next install will. If MeshLLM is running, restart it to use the new version. $($_.Exception.Message)"
     }
     Remove-StaleBinaries
 }
