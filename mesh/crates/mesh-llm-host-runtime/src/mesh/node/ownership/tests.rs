@@ -1,6 +1,8 @@
 use super::*;
-use crate::crypto::OwnershipStatus;
-use crate::mesh::NodeRole;
+use crate::crypto::{OwnerKeypair, OwnershipStatus, TrustPolicy, TrustStore};
+use crate::mesh::{
+    NodeRole, NodeStartupSpec, OwnerRuntimeConfig, QuicBindSelection, RelayConfig, RelayPolicy,
+};
 
 #[test]
 fn certificate_paths_preserve_scoped_and_ordinary_storage() {
@@ -33,13 +35,89 @@ fn certificate_paths_preserve_scoped_and_ordinary_storage() {
     assert!(path_with_key(state.join("second.key")).starts_with(state.join("identities")));
 }
 
+/// A node started with `MESH_LLM_EPHEMERAL_KEY` next to a persistent one, on
+/// the same account, must leave the persistent node's certificate alone, at
+/// startup and when it renews its own.
+#[tokio::test]
+async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
+    const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+    let directory = tempfile::tempdir().unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::an_ephemeral_key_keeps_its_certificate_off_the_default_path"
+        ),
+        "MESH_LLM_TEST_HOME",
+        directory.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    let home = PathBuf::from(std::env::var_os("MESH_LLM_TEST_HOME").unwrap());
+    let default_path = owner_attestation_path(None).unwrap();
+    assert!(
+        default_path.starts_with(&home),
+        "never write to the real user's default certificate"
+    );
+    let persistent = b"the persistent node's certificate";
+    std::fs::create_dir_all(default_path.parent().unwrap()).unwrap();
+    std::fs::write(&default_path, persistent).unwrap();
+    // SAFETY: the child runs this one test, on one thread.
+    unsafe { std::env::set_var("MESH_LLM_EPHEMERAL_KEY", "1") };
+
+    let (node, _channels) = Node::start_with_spec(NodeStartupSpec {
+        role: NodeRole::Worker,
+        relay: RelayConfig {
+            urls: &[],
+            auths: &Default::default(),
+            policy: RelayPolicy::Disabled,
+        },
+        quic_bind: QuicBindSelection {
+            ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
+            port: None,
+        },
+        max_vram_gb: Some(0.0),
+        enumerate_host: false,
+        owner_config: Some(OwnerRuntimeConfig {
+            keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),
+            control_bind: None,
+            control_advertise_addr: None,
+            node_label: None,
+            trust_store: TrustStore::default(),
+            trust_policy: TrustPolicy::Off,
+            activity: Default::default(),
+            drain_timeout_secs: 30,
+            drain_timeout_max_secs: 30,
+            public_mesh: false,
+            peer_model_downloads: true,
+        }),
+        config_path: Some(&home.join("config.toml")),
+        memory_config_state: None,
+        local_mesh_requirements: Default::default(),
+        identity: None,
+    })
+    .await
+    .unwrap();
+    let signed = node.owner_attestation.lock().await.clone();
+    let signed = signed.expect("signed in memory");
+    assert_eq!(
+        signed.claim.node_endpoint_id,
+        hex::encode(node.id().as_bytes())
+    );
+
+    node.renew_owner_attestation_on_heartbeat(signed.claim.expires_at_unix_ms - DAY_MS)
+        .await;
+    let renewed = node.owner_attestation.lock().await.clone();
+    assert_ne!(renewed, Some(signed), "renewed in memory");
+    assert_eq!(std::fs::read(&default_path).unwrap(), persistent);
+    node.close_endpoint().await;
+}
+
 /// A node whose 7-day certificate enters its 36-hour renewal window re-signs
 /// it for a full lifetime, so peers checking the expiry keep admitting it.
 #[tokio::test]
 async fn a_running_node_renews_its_ownership_certificate_inside_the_window() {
     use crate::crypto::{
-        DEFAULT_NODE_CERT_LIFETIME_SECS, TrustPolicy, TrustStore, sign_node_ownership,
-        verify_node_ownership,
+        DEFAULT_NODE_CERT_LIFETIME_SECS, sign_node_ownership, verify_node_ownership,
     };
     const HOUR_MS: u64 = 60 * 60 * 1000;
     let lifetime_ms = DEFAULT_NODE_CERT_LIFETIME_SECS * 1000;
