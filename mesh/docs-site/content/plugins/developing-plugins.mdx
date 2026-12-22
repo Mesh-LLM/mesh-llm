@@ -150,6 +150,17 @@ let plugin = plugin! {
 };
 ```
 
+Mesh reads an inference endpoint's models from its `GET /v1/models`. An entry may
+also state `parameter_count_b`, the model's total parameters in billions (for
+example `{"id": "my-model-32b", "parameter_count_b": 32.0}`). It is not a raw
+count such as llama-server's `n_params`: Mesh ignores a value that isn't a
+positive number of at most 10,000. Mesh advertises it as the model's size. The Mixture-of-Agents gateway uses it to pick committee
+members, and when `mesh` picks a single model it favours those of 10B and up.
+Without it the size is unknown: the gateway treats the model as small, and the
+single-model pick guesses from a number like `7b` in the name. Mesh can't check a
+stated size and takes it as given, so state the real one: an overstated size
+ranks the model above measured ones.
+
 Keep declarations narrow. A plugin receives mesh channels and events only when it explicitly declares them. Use capabilities for stable contracts, not as a second name for the plugin itself.
 
 ## Lifecycle and host context
