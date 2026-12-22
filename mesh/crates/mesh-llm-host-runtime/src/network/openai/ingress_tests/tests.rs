@@ -45,6 +45,7 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -226,6 +227,7 @@ fn dispatch_kind_request(
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -329,6 +331,7 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1115,6 +1118,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
     };
     let peer_id = iroh::EndpointId::from(secret.public());
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,
@@ -1256,6 +1260,7 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1665,6 +1670,7 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -2091,6 +2097,7 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -2263,11 +2270,13 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
                 weights_digest: Some("e".repeat(64)),
                 canonical_ref: Some("acme/remote-model@main:Q4_K_M".to_string()),
             },
+            parent_exchange_id: Some("outer".to_string()),
             request_digest: Some("d".repeat(64)),
         },
         &outcome,
     );
 
+    assert_eq!(terminal.parent_exchange_id.as_deref(), Some("outer"));
     assert_eq!(
         terminal.dispatch_path,
         OpenAiExchangeDispatchPath::RemoteMesh
@@ -2335,12 +2344,14 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
                 ..Default::default()
             },
             Some(digest.clone()),
+            None,
         )),
         RawProxyTerminalFacts {
             served_locally: true,
             request_digest: Some(&digest),
             requested_by_node_id: None,
             served_by_plugin: None,
+            parent_exchange_id: None,
         },
     )
     .await;

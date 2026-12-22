@@ -540,6 +540,37 @@ With a dynamically loaded native runtime (`dynamic-native-runtime` is a default 
 
 On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
 
+### `config validate`
+
+Use this to validate a mesh-llm config file before starting a node or applying
+the file through owner-control. A `hardware.model_path` that `serve` would
+refuse on this machine (relative, missing, or a symlink) is reported as a
+warning rather than an error, because the file may be applied to a different
+node, where that path can exist.
+
+Usage:
+
+```bash
+mesh-llm config validate
+mesh-llm config validate --config-path ~/.mesh-llm/config.toml
+mesh-llm config validate --config-path ./mesh.toml --json
+mesh-llm config validate --memberships-config ./memberships.toml
+```
+
+Switches:
+
+- `--config-path <CONFIG_PATH>`: config TOML file to validate. If omitted,
+  mesh-llm uses the global `--config` path, then `MESH_LLM_CONFIG`, then
+  `~/.mesh-llm/config.toml`.
+- `--json`: print a machine-readable validation report.
+- `--memberships-config <PATH>`: validate a local memberships manifest instead
+  of the ordinary configuration. Cannot be combined with `--config-path`.
+  Checks schema and limits without reading token/trust files or loading a model.
+
+Validation checks built-in settings and installed plugin config schemas.
+Warning diagnostics are printed but do not make the command fail; error
+diagnostics and TOML load/parse failures exit nonzero.
+
 ### `benchmark tune`
 
 Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s.
@@ -623,6 +654,55 @@ Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
 - `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+
+### `kv-cache`
+
+Use this to inspect and maintain the node-local durable prompt cache of a running local node. The disk tier itself is configured on `serve` with `--kv-cache-disk`, `--kv-cache-disk-dir`, and `--kv-cache-min-free`; [KV caching](../docs-site/content/capabilities/kv-caching.mdx) covers the cache behavior, configuration, and failure modes.
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache status --json
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --yes
+```
+
+Subcommands:
+
+- `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes. With `--endpoint`, the human-readable output prints one line per node with its node id and effective state; the root and the used/budget bytes are only in the `--json` response.
+- `kv-cache prune`: evict least-recently-used inactive entries, down to `--target` or, without it, to 85% of the configured disk-cache budget. When the disk cache has no budget, `--target` is required and the request otherwise fails with HTTP 400; use `kv-cache clear` to remove every inactive entry.
+- `kv-cache clear`: remove all inactive entries; inference falls back to cold prefill.
+
+Switches:
+
+- `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`. Optional when the disk cache has a budget (the default target is 85% of it); required when it has none.
+- `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. A display name is not rejected: it simply matches no entry, so the command still succeeds and reports `freed 0 bytes`. Do not read that as "nothing to clean" - the per-model inventory in `kv-cache status --json` is where the numerical identity of each model is listed; the human-readable status prints only the state, root and used/budget bytes.
+- `--yes`: skip the interactive confirmation. Required when stdin is not a terminal.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint of an owned node; repeat for several nodes. Without it the command talks to the local node.
+- `--port <PORT>`: management/API port of the controlling node (default `3131`). The CLI always sends through this local loopback API, even with `--endpoint`; it is not the remote target's port.
+- `--json`: print the raw management API response.
+
+`prune` and `clear` only remove inactive entries, so a running inference is never interrupted.
+
+### `analytics`
+
+Use this to inspect or change anonymous usage reporting. The setting is `[analytics] enabled` in the config file, so a change survives restarts and upgrades. [Anonymous analytics](../docs-site/content/reference/analytics.mdx) lists exactly what is sent and every other way to turn reporting off.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable JSON with the effective setting, the reason, the install ID, the ingestion endpoint, and the config path.
+
+A running node reads the setting at process start, so `analytics disable` does not reach into an already running process; it keeps reporting until it restarts. A restart alone only helps when nothing in the environment overrides the config: a truthy `MESH_LLM_ANALYTICS` takes precedence over `[analytics] enabled = false`, so remove or unset that variable as well. Run `mesh-llm analytics status` with the node's config and environment to see the effective setting and the reason for it.
 
 ### `private`
 

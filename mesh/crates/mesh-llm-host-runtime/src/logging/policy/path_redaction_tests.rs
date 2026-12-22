@@ -1,11 +1,14 @@
 //! Path API and boundary-aware free-form logging redaction contracts.
 
+use serial_test::serial;
+
 use super::{
     sanitize_json_paths_with_home, sanitize_path, sanitize_paths_in_json_text,
     sanitize_paths_in_text, sanitize_paths_with_home,
 };
 
 #[test]
+#[serial]
 fn path_sanitization_hides_home_dir() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     let test_path = home.join("some/deep/path/file.log");
@@ -16,6 +19,7 @@ fn path_sanitization_hides_home_dir() {
 }
 
 #[test]
+#[serial]
 fn sibling_path_and_text_are_unchanged() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     let sibling = std::path::PathBuf::from(format!("{}-backup", home.display())).join("log.txt");
@@ -23,17 +27,62 @@ fn sibling_path_and_text_are_unchanged() {
     let sanitized = sanitize_path(&sibling);
     assert_eq!(sanitized, sibling.display().to_string());
 
+    // The text wrapper also rewrites `/private/tmp/` to `/tmp/`, which would change
+    // a home under `/private/tmp` (macOS temp dirs), so this checks the boundary
+    // logic alone with the home read once above.
     let text = format!("Error in {}", sibling.display());
-    assert_eq!(sanitize_paths_in_text(&text), text);
+    assert_eq!(
+        sanitize_paths_with_home(&text, &home.to_string_lossy()),
+        text
+    );
+}
+
+/// Pins `HOME` for one test and restores it on drop. Callers are `#[serial]`, the
+/// process-environment contract in `mesh/docs/design/TESTING.md`.
+struct HomeGuard(Option<std::ffi::OsString>);
+
+impl HomeGuard {
+    fn set(home: &str) -> Self {
+        let previous = std::env::var_os("HOME");
+        // SAFETY: the only caller is `#[serial]`, as are all other tests that
+        // set `HOME`, and `Drop` restores the previous value.
+        unsafe { std::env::set_var("HOME", home) };
+        Self(previous)
+    }
+}
+
+impl Drop for HomeGuard {
+    fn drop(&mut self) {
+        // SAFETY: runs inside the same `#[serial]` test that created the guard.
+        match self.0.take() {
+            Some(value) => unsafe { std::env::set_var("HOME", value) },
+            None => unsafe { std::env::remove_var("HOME") },
+        }
+    }
 }
 
 #[test]
+#[serial]
+fn text_wrapper_normalizes_private_temp_prefixes() {
+    // A fixed home keeps the fixture paths clear of the redaction, whatever HOME
+    // the test runner has (for example `/tmp`, a prefix of `/private/tmp`).
+    let _home = HomeGuard::set("/home/redaction-fixture-user");
+    let text = "see /private/tmp/mesh-llm-redaction-fixture/a.log and /private/var/mesh-llm-redaction-fixture/b.log";
+    assert_eq!(
+        sanitize_paths_in_text(text),
+        "see /tmp/mesh-llm-redaction-fixture/a.log and /var/mesh-llm-redaction-fixture/b.log"
+    );
+}
+
+#[test]
+#[serial]
 fn the_home_directory_itself_collapses_to_a_tilde() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     assert_eq!(sanitize_path(&home), "~");
 }
 
 #[test]
+#[serial]
 fn sanitize_paths_in_text_replaces_home() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     let text = format!("Error in {}", home.join("mesh-llm/logs/app.log").display());
@@ -44,6 +93,7 @@ fn sanitize_paths_in_text_replaces_home() {
 }
 
 #[test]
+#[serial]
 fn bare_home_in_quotes_whitespace_and_punctuation_is_redacted() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     for (before, after) in [
@@ -66,6 +116,7 @@ fn bare_home_in_quotes_whitespace_and_punctuation_is_redacted() {
 }
 
 #[test]
+#[serial]
 fn bare_home_in_json_string_values_is_redacted() {
     let home = dirs::home_dir().expect("test runner has a home directory");
     let text = serde_json::to_string(&serde_json::json!({

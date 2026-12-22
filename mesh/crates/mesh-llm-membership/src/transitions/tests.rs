@@ -16,6 +16,7 @@ pub(crate) fn test_addr(seed: u8) -> EndpointAddr {
 
 pub(crate) fn test_announcement(ts: Option<u64>) -> PeerAnnouncement {
     PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: test_addr(0x11),
         role: NodeRole::Worker,
         first_joined_mesh_ts: ts,

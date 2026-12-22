@@ -274,3 +274,23 @@ async fn catalog_classifies_plugin_endpoint_models_as_routing_does() {
         );
     }
 }
+
+#[tokio::test]
+async fn mesh_lookup_reports_the_size_a_plugin_endpoint_states() {
+    let node = catalog_node().await;
+    let manager = node.plugin_manager().await.unwrap();
+    manager
+        .set_test_endpoint_parameter_counts_b(
+            "chat",
+            "chat",
+            std::collections::BTreeMap::from([("chat-model".to_string(), 32.0)]),
+        )
+        .await;
+
+    let (status, sized) = request(node.clone(), "/mesh/v1/models/lookup?id=chat-model", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(sized["metadata"]["parameter_count_b"], 32.0, "{sized}");
+    let (status, ocr) = request(node, "/mesh/v1/models/lookup?id=ocr-model", "").await;
+    assert_eq!(status, 200);
+    assert!(ocr["metadata"].get("parameter_count_b").is_none(), "{ocr}");
+}
