@@ -20,6 +20,9 @@ pub async fn fetch_plugin_operations(port: u16, plugin: &str) -> Vec<PluginOpera
 
 async fn request_operations(port: u16, plugin: &str) -> reqwest::Result<Vec<PluginOperation>> {
     local_http_client_builder()
+        // Windows retries a refused loopback connection for about 2 s, which
+        // would be paid on every `plugins info` with no node running.
+        .connect_timeout(std::time::Duration::from_millis(300))
         .timeout(std::time::Duration::from_secs(2))
         .build()?
         .get(format!(
