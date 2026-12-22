@@ -430,6 +430,25 @@ not persisted in config. `reduce_priority` is best-effort: it captures the
 original process state, applies only through a safe platform capability, and
 restores on idle/shutdown.
 
+**On Windows**, the host is active when any of these holds:
+
+- keyboard or mouse input since the previous poll;
+- a full-screen app in the foreground (a video too), or presentation mode;
+- another program using 15 % or more of one 3D, Compute, Cuda or Graphics
+  engine of a GPU, on average since the previous poll. Video and copy engines
+  do not count. Neither do the node, the processes it started, browsers
+  (Chrome, Edge, Firefox, Brave, Opera) and animated wallpapers (Wallpaper
+  Engine, Lively).
+
+A node running as a Windows service only sees the GPU signal.
+
+An inference server that the node did not start, such as Ollama or Lemonade
+behind the `openai-endpoint` plugin, counts as another program. A peer's request
+to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
+itself. It resumes once the host has been idle for `idle_after_secs` plus
+`resume_debounce_secs`, 330 seconds by default. On such a node, use
+`reduce_priority` or leave the activity policy off.
+
 **Privacy**: no raw owner payloads, input events, app/window names, usernames,
 idle durations, timestamps, or detector errors appear in gossip, public status,
 logs, or telemetry. Only the coarse admission enum and known-empty availability
@@ -1434,6 +1453,8 @@ curl http://localhost:9337/v1/chat/completions \
 Notes:
 
 - mesh-llm does not start or supervise Lemonade; run it separately with the Desktop app or CLI.
+- On Windows, that makes Lemonade another program on the GPU: read
+  [Host activity policy](#host-activity-policy) before enabling `runtime.activity`.
 - Use the exact model ID returned by Lemonade's `/api/v1/models`.
 - The plugin reads the URL from its validated settings at initialization.
 - Plugin-process health and Lemonade endpoint health are separate; verify both
