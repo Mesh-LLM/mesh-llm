@@ -510,6 +510,32 @@ function Remove-InstallStagingPath {
     }
 }
 
+# Move an entry whole, or leave it where it was. When something holds a file of
+# a directory, Move-Item goes on file by file and stops half way, with the
+# directory split between the two places.
+function Move-InstallEntry {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+
+    $isNew = -not (Test-Path $Destination)
+    try {
+        Move-Item -Path $Source -Destination $Destination -Force
+    } catch {
+        if ($isNew -and (Test-Path $Destination -PathType Container)) {
+            $root = (Get-Item $Destination -Force).FullName
+            foreach ($file in @(Get-ChildItem $root -Recurse -File -Force)) {
+                $back = Join-Path $Source $file.FullName.Substring($root.Length + 1)
+                New-Item -ItemType Directory -Path (Split-Path $back -Parent) -Force | Out-Null
+                Move-Item -LiteralPath $file.FullName -Destination $back -Force
+            }
+            Remove-Item $root -Recurse -Force
+        }
+        throw
+    }
+}
+
 function Move-IfExists {
     param(
         [string]$Source,
@@ -517,33 +543,48 @@ function Move-IfExists {
     )
 
     if (Test-Path $Source) {
-        Move-Item -Path $Source -Destination $Destination -Force
+        Move-InstallEntry -Source $Source -Destination $Destination
         return $true
     }
     return $false
 }
 
 # Undo a failed install. Only what this run replaced is touched: an entry with a
-# backup gets it back, and an entry that is new goes away. One entry that cannot
-# be put back does not keep the others from being restored.
+# backup gets it back, and an entry that is new goes away.
+#
+# When something holds one of them, the rest still goes on, in an order that
+# leaves a usable version. If the old runtime cannot go back, the new executable
+# stays with the new runtime. The manifest goes back last, and only after both:
+# without it, the next install sees the cut and finishes the repair.
 function Restore-InstallBackup {
     param(
         [object]$Paths,
         [string[]]$Installed
     )
 
-    foreach ($name in @("MeshBinary", "Runtime", "ProductManifest", "HostImports")) {
+    $complete = $true
+    foreach ($name in @("HostImports", "Runtime", "MeshBinary", "ProductManifest")) {
         $destination = $Paths."${name}Destination"
         $backup = $Paths."${name}Backup"
+        $keepNew = -not $complete -and $name -eq "MeshBinary" -and (Test-Path $destination)
+        if ($keepNew) {
+            continue
+        }
         try {
-            if ($Installed -contains $destination) {
+            if (-not $complete -and $name -eq "ProductManifest") {
+                if (Test-Path $backup) {
+                    Remove-InstallStagingPath -Path $destination
+                }
+            } elseif (Test-Path $backup) {
+                Restore-InstallEntry -Backup $backup -Destination $destination -Aside $Paths."${name}Staging"
+            } elseif ($Installed -contains $destination) {
                 Remove-InstallStagingPath -Path $destination
             }
-            if ((Test-Path $backup) -and -not (Test-Path $destination)) {
-                Move-Item -Path $backup -Destination $destination -Force
-            }
         } catch {
-            Write-Warning "Could not restore $destination; the previous version is in $backup. $($_.Exception.Message)"
+            if ($name -ne "HostImports") {
+                $complete = $false
+            }
+            Write-Warning "Could not restore $destination; the next install will. The previous version is in $backup. $($_.Exception.Message)"
         }
     }
 }
@@ -558,15 +599,15 @@ function Restore-InstallEntry {
     )
 
     if (-not (Test-Path $Destination)) {
-        Move-Item -Path $Backup -Destination $Destination -Force
+        Move-InstallEntry -Source $Backup -Destination $Destination
         return
     }
     Remove-InstallStagingPath -Path $Aside
-    Move-Item -Path $Destination -Destination $Aside -Force
+    Move-InstallEntry -Source $Destination -Destination $Aside
     try {
-        Move-Item -Path $Backup -Destination $Destination -Force
+        Move-InstallEntry -Source $Backup -Destination $Destination
     } catch {
-        Move-Item -Path $Aside -Destination $Destination -Force
+        Move-InstallEntry -Source $Aside -Destination $Destination
         throw
     }
     Remove-InstallStagingPath -Path $Aside
@@ -663,7 +704,7 @@ function Install-MeshBinary {
         try {
             Copy-Item -Path $bundle.HostSource -Destination $incoming -Force
             [void](Move-IfExists -Source $destination -Destination $backup)
-            Move-Item -Path $incoming -Destination $destination -Force
+            Move-InstallEntry -Source $incoming -Destination $destination
         } catch {
             if (-not (Test-Path $destination)) {
                 [void](Move-IfExists -Source $backup -Destination $destination)
@@ -695,17 +736,17 @@ function Install-MeshBinary {
         [void](Move-IfExists -Source $paths.ProductManifestDestination -Destination $paths.ProductManifestBackup)
         [void](Move-IfExists -Source $paths.HostImportsDestination -Destination $paths.HostImportsBackup)
 
-        Move-Item -Path $paths.MeshBinaryStaging -Destination $paths.MeshBinaryDestination -Force
+        Move-InstallEntry -Source $paths.MeshBinaryStaging -Destination $paths.MeshBinaryDestination
         $installed += $paths.MeshBinaryDestination
-        Move-Item -Path $paths.RuntimeStaging -Destination $paths.RuntimeDestination -Force
+        Move-InstallEntry -Source $paths.RuntimeStaging -Destination $paths.RuntimeDestination
         $installed += $paths.RuntimeDestination
         if ((Test-Truthy $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS) -and (Test-Truthy $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE)) {
             throw "test requested failure after runtime replacement"
         }
-        Move-Item -Path $paths.ProductManifestStaging -Destination $paths.ProductManifestDestination -Force
+        Move-InstallEntry -Source $paths.ProductManifestStaging -Destination $paths.ProductManifestDestination
         $installed += $paths.ProductManifestDestination
         if (Test-Path $paths.HostImportsStaging) {
-            Move-Item -Path $paths.HostImportsStaging -Destination $paths.HostImportsDestination -Force
+            Move-InstallEntry -Source $paths.HostImportsStaging -Destination $paths.HostImportsDestination
             $installed += $paths.HostImportsDestination
         } else {
             if (Test-Path $paths.HostImportsDestination) {

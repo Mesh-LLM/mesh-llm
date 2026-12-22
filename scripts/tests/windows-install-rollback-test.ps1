@@ -42,14 +42,17 @@ function New-Case {
         Set-Content -Path (Join-Path $InstallDir $file) -Value "old"
         Set-Content -Path (Join-Path $bundle $file) -Value "new"
     }
-    Set-Content -Path (Join-Path $InstallDir "native-runtimes/runtime/lib.dll") -Value "old"
-    Set-Content -Path (Join-Path $bundle "runtime/lib.dll") -Value "new"
+    # Two libraries: a move that stops at the held one must not lose the other.
+    foreach ($file in @("backend.dll", "lib.dll")) {
+        Set-Content -Path (Join-Path $InstallDir "native-runtimes/runtime/$file") -Value "old"
+        Set-Content -Path (Join-Path $bundle "runtime/$file") -Value "new"
+    }
     return $bundle
 }
 
 function Assert-Version {
     param([string]$Version, [string]$Case)
-    foreach ($file in @("mesh-llm.exe", "product-manifest.json", "host-imports.json", "native-runtimes/runtime/lib.dll")) {
+    foreach ($file in @("mesh-llm.exe", "product-manifest.json", "host-imports.json", "native-runtimes/runtime/backend.dll", "native-runtimes/runtime/lib.dll")) {
         $path = Join-Path $InstallDir $file
         Assert-That (Test-Path $path) "${Case}: $file is there"
         Assert-That ((Get-Content $path) -eq $Version) "${Case}: $file is the $Version one"
@@ -109,6 +112,48 @@ try {
     Assert-Version "new" $case
     Install-MeshBinary -BundleDir $bundle
     Assert-NoBackup "$case, next install"
+
+    # An install that fails half way, while something holds one entry of the
+    # version it is putting back.
+    $restoreBackup = ${function:Restore-InstallBackup}
+    foreach ($held in @("mesh-llm.exe.backup", "native-runtimes.backup/runtime/lib.dll", "native-runtimes/runtime/lib.dll")) {
+        $case = "$held held during the rollback"
+        $bundle = New-Case ("rollback-" + ($held -replace "[/.]", "-"))
+        $script:held = Join-Path $InstallDir $held
+        $script:lock = $null
+        function Restore-InstallBackup {
+            param([object]$Paths, [string[]]$Installed)
+            $script:lock = Lock-File $script:held
+            & $restoreBackup -Paths $Paths -Installed $Installed
+        }
+        $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = "1"
+        $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE = "1"
+        $message = ""
+        try {
+            Install-MeshBinary -BundleDir $bundle -WarningAction SilentlyContinue
+        } catch {
+            $message = $_.Exception.Message
+        } finally {
+            if ($script:lock) { $script:lock.Dispose() }
+            ${function:Restore-InstallBackup} = $restoreBackup
+            $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = $null
+            $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE = $null
+        }
+        Assert-That ($null -ne $script:lock) "${case}: it was held"
+        Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
+        $executable = Join-Path $InstallDir "mesh-llm.exe"
+        $library = Join-Path $InstallDir "native-runtimes/runtime/lib.dll"
+        Assert-That (Test-Path $executable) "${case}: an executable is still there"
+        Assert-That (Test-Path $library) "${case}: a runtime is still there"
+        if ($held -like "native-runtimes*") {
+            Assert-That ((Get-Content $executable) -eq (Get-Content $library)) "${case}: they are of the same version"
+        }
+        Remove-Item (Join-Path $bundle "product-manifest.json")
+        $failed = $false
+        try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+        Assert-That $failed "${case}: the incomplete bundle is refused"
+        Assert-Version "old" "$case, next install"
+    }
 
     # An install cut short left the only copy in the backup, and the next one fails.
     $case = "interrupted install"
