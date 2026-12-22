@@ -677,7 +677,7 @@ Subcommands:
 Switches:
 
 - `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`. Optional when the disk cache has a budget (the default target is 85% of it); required when it has none.
-- `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. A display name is not rejected: it simply matches no entry, so the command still succeeds and reports `freed 0 bytes`. Do not read that as "nothing to clean" - re-run `kv-cache status` and use the numerical identity it shows.
+- `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. A display name is not rejected: it simply matches no entry, so the command still succeeds and reports `freed 0 bytes`. Do not read that as "nothing to clean" - the per-model inventory in `kv-cache status --json` is where the numerical identity of each model is listed; the human-readable status prints only the state, root and used/budget bytes.
 - `--yes`: skip the interactive confirmation. Required when stdin is not a terminal.
 - `--endpoint <ENDPOINT>`: authenticated owner-control endpoint of an owned node; repeat for several nodes. Without it the command talks to the local node.
 - `--port <PORT>`: management/API port of the controlling node (default `3131`). The CLI always sends through this local loopback API, even with `--endpoint`; it is not the remote target's port.
