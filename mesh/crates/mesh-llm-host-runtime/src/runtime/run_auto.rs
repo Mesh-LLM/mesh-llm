@@ -1596,7 +1596,10 @@ async fn run_auto_inner(
     // legacy/profile-unaware request cannot bypass local-required policy in
     // that window. False entries deliberately clear stale in-process policy.
     register_pre_accept_local_source_policies(&config, &startup_specs);
-    let resolved_plugins = resolve_plugins_from_config(&config, &options)?;
+    // Only a node start serves a console; the standalone plugin CLI shares the
+    // resolver and must not be told a default console address.
+    let mut resolved_plugins = resolve_plugins_from_config(&config, &options)?;
+    resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(&options)?;
     tracing::debug!(
         mesh_requirements = ?runtime_startup_requirements(&startup_mesh_creation_state),

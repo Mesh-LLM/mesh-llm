@@ -282,6 +282,9 @@ impl ExternalPlugin {
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
         child.env("MESH_LLM_PLUGIN_NAME", &self.spec.name);
+        // The node's own inherited console URL may name another node's console;
+        // only the spec (the generated value or the operator's) may supply it.
+        child.env_remove(super::config::CONSOLE_URL_ENV);
         for (key, value) in &self.spec.env {
             child.env(key, value);
         }

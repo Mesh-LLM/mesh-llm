@@ -75,6 +75,18 @@ details through environment variables:
 | `MESH_LLM_PLUGIN_ENDPOINT`  | Local IPC endpoint the plugin connects to   |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe`    |
 | `MESH_LLM_PLUGIN_NAME`      | Configured plugin name                      |
+| `MESH_LLM_CONSOLE_URL`      | This node's console base URL, when known    |
+
+`MESH_LLM_CONSOLE_URL` is `http://127.0.0.1:<console port>` (the `--console`
+port, also with `--listen-all`) for a plugin the running node launches, not
+for a plugin run as a standalone command, so a plugin that reads the node's own
+`/api/*`, such as `GET /api/plugin-keys` (`plugin_keys.v1`), reads this node and
+not another one on the machine. It is set whenever the node is started with a
+non-zero console port, headless included. With console port `0` the address is
+not known when plugins start and the variable is not set. The console listener
+binds after plugins start, so a plugin retries until it answers. Startup waits for every plugin's `initialize` before the console binds, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the
+node inherited from its own environment never reaches the plugin: it is
+replaced, or removed when the node sets none.
 
 A plugin can declare an upstream URL under `[plugin.settings]`. The host
 validates declared settings and passes them to the plugin in the initialization
