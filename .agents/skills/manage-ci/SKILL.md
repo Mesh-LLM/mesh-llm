@@ -22,7 +22,8 @@ skill and the inventory in the same change.
 ## What runs
 
 - `ci.yml` runs on every pull request and on pushes to `main`: `just lint`,
-  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows, `just test-ui`,
+  `just test-rust --locked --no-fail-fast` on Linux, macOS and Windows,
+  the Node SDK Cargo path test on Windows, `just test-ui`,
   `just deny` (RustSec advisories, policy in `deny.toml`), and
   Linux CPU inference, mesh routing, host-loss, two-node split and split stage-loss smokes plus short CPU host smokes on
   macOS and both Windows architectures. Each host smoke installs the published

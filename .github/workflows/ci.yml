@@ -143,6 +143,14 @@ jobs:
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
         run: echo "Skippy source = $SKIPPY_REPOSITORY@$SKIPPY_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: runner.os == 'Windows'
+        with:
+          node-version: 24.20.0
+          package-manager-cache: false
+      - name: Check Node SDK with spaces in the Cargo path
+        if: runner.os == 'Windows'
+        run: node scripts/tests/node-client-deps-test.mjs
       - name: Check Windows release ZIP entry names
         if: runner.os == 'Windows'
         shell: powershell

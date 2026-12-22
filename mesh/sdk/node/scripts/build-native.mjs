@@ -36,9 +36,9 @@ if (profile === 'release' && platform === 'darwin') {
 
 const build = spawnSync(process.env.CARGO || 'cargo', cargoArgs, {
   cwd: repoRoot,
-  stdio: 'inherit',
-  shell: process.platform === 'win32'
+  stdio: 'inherit'
 })
+if (build.error) throw build.error
 if (build.status !== 0) process.exit(build.status || 1)
 
 const target = resolve(repoRoot, process.env.CARGO_TARGET_DIR || 'target')
