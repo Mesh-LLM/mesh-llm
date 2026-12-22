@@ -478,8 +478,8 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
 fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
     // The coordinator advertises the most memory but does not have the smallest
     // node id, where a measured ring starts when nothing is asked of stage 0.
-    // Another model has since taken part of its memory: the peer now has more
-    // left, which must not move the coordinator.
+    // It is pinned to one of its GPUs, smaller than the peer's memory, which
+    // must not move the coordinator.
     let mut ids = [make_id(1), make_id(2)];
     ids.sort_by_key(ToString::to_string);
     let [peer, coordinator] = ids;

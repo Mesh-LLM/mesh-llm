@@ -778,11 +778,7 @@ impl SplitTopologyCoordinator {
             &self.package,
             planned_participants,
             resources,
-            split_replan_coordinator(
-                planned_participants,
-                self.node.id(),
-                self.local_election_vram_bytes(),
-            ),
+            split_replan_coordinator(planned_participants, self.node.id(), self.node.vram_bytes()),
         )?;
         let stages = planned.stages.clone();
         let participants = split_participants_for_stages(planned_participants, &stages);
@@ -842,15 +838,6 @@ impl SplitTopologyCoordinator {
                 None
             }
         }
-    }
-
-    /// This node's memory as the startup election counted it: what it
-    /// advertises, or its capacity budget when every stage needs a local copy
-    /// of the model.
-    fn local_election_vram_bytes(&self) -> u64 {
-        self.capacity_budget_bytes
-            .filter(|_| self.local_source_required)
-            .unwrap_or_else(|| self.node.vram_bytes())
     }
 
     fn local_model_fits(&self) -> bool {
@@ -998,18 +985,19 @@ pub(super) fn split_replan_local_capacity_override(
 }
 
 /// The node `participants` elect as coordinator, by the startup election's rule.
-/// Their local entry carries this node's capacity for placement, which shrinks
-/// when another model loads: electing on it could pick another node although
-/// nobody joined or left, so the local entry counts `local_election_vram_bytes`.
+/// Their local entry carries this node's capacity for placement, which is only
+/// the pinned GPU's when one is set: electing on it could pick another node
+/// although nobody joined or left, so the local entry counts the memory this
+/// node advertises.
 pub(super) fn split_replan_coordinator(
     participants: &[SplitParticipant],
     local_node_id: iroh::EndpointId,
-    local_election_vram_bytes: u64,
+    local_advertised_vram_bytes: u64,
 ) -> Option<iroh::EndpointId> {
     let mut members = participants.to_vec();
     for member in &mut members {
         if member.node_id == local_node_id {
-            member.vram_bytes = local_election_vram_bytes;
+            member.vram_bytes = local_advertised_vram_bytes;
         }
     }
     canonical_split_coordinator(&members)
