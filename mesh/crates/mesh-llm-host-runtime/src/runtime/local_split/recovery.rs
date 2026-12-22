@@ -123,21 +123,33 @@ pub(super) fn split_add_stage_nodes(nodes: &mut Vec<iroh::EndpointId>, more: &[i
     }
 }
 
-/// The nodes of `unconfirmed` that are connected again and still run a stage
-/// of `active`. A node a re-plan replaced is no longer this split's concern.
-pub(super) fn split_rejoined_stage_nodes(
+/// The active stage nodes whose status refresh returned an error (such as a
+/// restarted peer refusing an unknown topology) for a stage in `active`.
+/// Stages of other topologies or runs, or stages replaced by a re-plan, are
+/// ignored.
+pub(super) fn split_refused_active_stage_nodes(
     active: &SplitTopologyGeneration,
-    unconfirmed: &[iroh::EndpointId],
-    connected_node_ids: &[iroh::EndpointId],
+    failed_statuses: &[mesh::StageRuntimeStatus],
 ) -> Vec<iroh::EndpointId> {
-    unconfirmed
-        .iter()
-        .filter(|node_id| {
-            connected_node_ids.contains(node_id)
-                && active.stages.iter().any(|stage| stage.node_id == **node_id)
-        })
-        .copied()
-        .collect()
+    let mut refused = Vec::new();
+    for status in failed_statuses {
+        if status.topology_id != active.topology_id
+            || status.run_id != active.run_id
+            || active
+                .stages
+                .iter()
+                .all(|stage| stage.stage_id != status.stage_id)
+        {
+            continue;
+        }
+        let Some(node_id) = status.node_id else {
+            continue;
+        };
+        if !refused.contains(&node_id) {
+            refused.push(node_id);
+        }
+    }
+    refused
 }
 
 pub(super) fn split_unavailable_active_stage_nodes(
