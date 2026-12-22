@@ -33,6 +33,9 @@ pub(super) fn is_event_stream_content_type(content_type: Option<&str>) -> bool {
 pub(super) struct UnboundedBodyCopyOutcome {
     pub(super) copied_bytes: u64,
     pub(super) usage: Option<TokenUsage>,
+    /// Response digest folded from a completions SSE stream (all-`None` for
+    /// any other body).
+    pub(super) output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
     pub(super) saw_error: bool,
     pub(super) saw_done: bool,
     pub(super) chunked_framing_complete: bool,
@@ -171,6 +174,7 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     Ok(UnboundedBodyCopyOutcome {
         copied_bytes,
         usage: sse_outcome.usage,
+        output_digests: sse_outcome.output_digests,
         saw_error: sse_outcome.saw_error,
         saw_done: sse_outcome.saw_done,
         chunked_framing_complete,

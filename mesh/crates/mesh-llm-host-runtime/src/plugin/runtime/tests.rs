@@ -475,6 +475,38 @@ fn child_env_includes_valid_package_web_ui_asset_root() {
     );
 }
 
+#[test]
+fn child_env_drops_inherited_console_url_unless_the_spec_sets_it() {
+    let temp_dir = TempDir::new().expect("temp dir should be created");
+    let key = crate::plugin::config::CONSOLE_URL_ENV;
+
+    // No console URL in the spec (e.g. --console 0): nothing is passed on and
+    // the value inherited from the node's environment is removed.
+    let plugin = plugin_for_spec(plugin_spec(
+        &temp_dir,
+        None,
+        InstalledPluginWebUiValidationStatus::Valid,
+        None,
+    ));
+    let command = plugin.configured_child_command("endpoint", "unix");
+    assert!(command_env_is_removed(&command, key));
+
+    // A spec value still reaches the child.
+    let mut spec = plugin_spec(
+        &temp_dir,
+        None,
+        InstalledPluginWebUiValidationStatus::Valid,
+        None,
+    );
+    spec.env
+        .insert(key.to_string(), "http://127.0.0.1:4000".into());
+    let command = plugin_for_spec(spec).configured_child_command("endpoint", "unix");
+    assert_eq!(
+        command_env_value(&command, key).as_deref(),
+        Some("http://127.0.0.1:4000")
+    );
+}
+
 #[tokio::test]
 async fn locally_connected_stream_completes_plugin_initialize_without_child_process() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")

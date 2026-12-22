@@ -57,7 +57,8 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     let descriptors = node.served_model_descriptors().await;
     let runtimes = node.model_runtime_descriptors.lock().await.clone();
     let hosted = node.hosted_models().await;
-    let endpoints = match node.plugin_manager().await {
+    let plugin_manager = node.plugin_manager().await;
+    let endpoints = match &plugin_manager {
         Some(manager) => manager.inference_endpoints().await?,
         None => Vec::new(),
     };
@@ -108,12 +109,22 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     }
     {
         for endpoint in endpoints {
+            // The sizes the endpoint states, as gossip advertises them.
+            let parameter_counts_b = match &plugin_manager {
+                Some(manager) => {
+                    manager
+                        .endpoint_parameter_counts_b(&endpoint.plugin_name, &endpoint.endpoint_id)
+                        .await
+                }
+                None => BTreeMap::new(),
+            };
             for name in endpoint.models {
                 // The descriptor gossip and routing use, so the catalog can't
                 // describe an endpoint's models differently.
                 let descriptor = crate::plugin::inference_routing::plugin_inference_descriptor(
                     &name,
                     endpoint.protocol.as_deref(),
+                    parameter_counts_b.get(&name).copied(),
                 );
                 insert_observations(
                     catalog,

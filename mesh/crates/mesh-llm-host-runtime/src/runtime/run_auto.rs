@@ -540,22 +540,6 @@ pub(super) fn configure_run_auto_process_state(
     runtime: Option<&std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
     config: &plugin::MeshConfig,
 ) {
-    // SAFETY: UNSAFE CONTRACT — callers must invoke this before concurrent
-    // runtime work can access the process environment. The current runtime
-    // startup path does not enforce that boundary; retain the audit TODO.
-    // TODO: Audit that the environment access only happens in single-threaded code.
-    unsafe {
-        if options.local_model_only {
-            // SAFETY: UNSAFE CONTRACT — callers must establish the startup ordering above.
-            // TODO: Audit that the environment access only happens in single-threaded code.
-            std::env::remove_var("MESH_API_PORT");
-        } else {
-            // SAFETY: UNSAFE CONTRACT — callers must establish the startup ordering above.
-            // TODO: Audit that the environment access only happens in single-threaded code.
-            std::env::set_var("MESH_API_PORT", options.console.to_string());
-        }
-    }
-
     let verbose_native_debug = options.debug
         && std::env::var("MESH_LLM_DEBUG_NATIVE_VERBOSE")
             .ok()
@@ -1596,7 +1580,10 @@ async fn run_auto_inner(
     // legacy/profile-unaware request cannot bypass local-required policy in
     // that window. False entries deliberately clear stale in-process policy.
     register_pre_accept_local_source_policies(&config, &startup_specs);
-    let resolved_plugins = resolve_plugins_from_config(&config, &options)?;
+    // Only a node start serves a console; the standalone plugin CLI shares the
+    // resolver and must not be told a default console address.
+    let mut resolved_plugins = resolve_plugins_from_config(&config, &options)?;
+    resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(&options)?;
     tracing::debug!(
         mesh_requirements = ?runtime_startup_requirements(&startup_mesh_creation_state),
