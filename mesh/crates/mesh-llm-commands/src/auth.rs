@@ -8,11 +8,10 @@ use mesh_llm_cli::AuthCommand;
 use mesh_llm_events::audit::{audit_events, emit_audit};
 use mesh_llm_identity::{
     KEYCHAIN_SERVICE, OwnerKeychainLoadError, OwnerKeypair, SignedNodeOwnership, TrustPolicy,
-    TrustStore, default_keystore_path, default_node_key_path, default_trust_store_path,
-    keystore_exists, keystore_metadata, load_keystore, load_node_key_bytes_from_path,
-    load_node_ownership, load_owner_keypair_from_keychain, load_trust_store, save_keystore,
-    save_keystore_with_keychain, save_node_key_bytes_to_path, save_node_ownership,
-    sign_node_ownership, verify_node_ownership,
+    TrustStore, default_keystore_path, default_trust_store_path, keystore_exists,
+    keystore_metadata, load_keystore, load_node_key_bytes_from_path, load_node_ownership,
+    load_owner_keypair_from_keychain, load_trust_store, save_keystore, save_keystore_with_keychain,
+    save_node_key_bytes_to_path, save_node_ownership, sign_node_ownership, verify_node_ownership,
 };
 use zeroize::Zeroizing;
 
@@ -35,7 +34,7 @@ fn resolve_owner_key_path(owner_key: Option<PathBuf>) -> Result<PathBuf> {
 fn resolve_node_key_path(node_key: Option<PathBuf>) -> Result<PathBuf> {
     match node_key {
         Some(path) => Ok(path),
-        None => Ok(default_node_key_path()?),
+        None => mesh_llm_membership::default_node_key_path(),
     }
 }
 
