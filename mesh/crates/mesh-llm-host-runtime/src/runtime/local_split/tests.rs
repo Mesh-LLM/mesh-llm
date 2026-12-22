@@ -475,6 +475,51 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
 }
 
 #[test]
+fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
+    // The coordinator has the most memory but not the smallest node id, where a
+    // measured ring starts when nothing is asked of stage 0.
+    let mut ids = [make_id(1), make_id(2)];
+    ids.sort_by_key(ToString::to_string);
+    let [peer, coordinator] = ids;
+    let participants = [
+        SplitParticipant::new(peer, 16_000_000_000, None),
+        SplitParticipant::new(coordinator, 24_000_000_000, None),
+    ];
+    let package = skippy::SkippyPackageIdentity {
+        source_model_bytes: 26_000_000_000,
+        ..package(40)
+    };
+    let mut rtt = skippy_coordinator::topology::PairwiseRtt::new();
+    rtt.insert(&peer.to_string(), &coordinator.to_string(), 5);
+
+    let planned = plan_split_replan_topology(
+        "topology-test",
+        "test-model",
+        &package,
+        &participants,
+        SplitTopologyResourceInputs {
+            pairwise_rtt: Some(rtt),
+            native_context_length: 8_192,
+            kv_bytes_per_token: 1024,
+            recurrent_bytes_per_sequence_by_layer: Vec::new(),
+            ctx_size_override: Some(8_192),
+            parallel_override: Some(1),
+            placement: Default::default(),
+            final_stage_reserve_bytes: 0,
+            final_stage_kv_bytes_per_token: 0,
+        },
+    )
+    .expect("replan topology");
+
+    let nodes = planned
+        .stages
+        .iter()
+        .map(|stage| stage.node_id)
+        .collect::<Vec<_>>();
+    assert_eq!(nodes, [coordinator, peer]);
+}
+
+#[test]
 fn split_topology_planner_prefers_cached_participant_in_runtime_path() {
     let cold = SplitParticipant::new(make_id(1), 24_000_000_000, None).with_package_signals(
         SplitParticipantPackageSignal {

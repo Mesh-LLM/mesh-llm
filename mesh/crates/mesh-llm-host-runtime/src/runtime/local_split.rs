@@ -28,7 +28,7 @@ use super::split_participant_settle::{
 };
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
-    plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
+    plan_locked_runtime_slice_topology_with_resources,
     plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
     split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };

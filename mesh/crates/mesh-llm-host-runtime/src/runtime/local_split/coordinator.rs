@@ -13,10 +13,11 @@ use super::{
     SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
     SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
     SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
-    collect_split_participants, load_split_runtime_generation, model_fits_runtime_capacity,
-    now_unix_nanos, plan_runtime_slice_topology_with_resources,
-    split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    canonical_split_coordinator, collect_split_participants, load_split_runtime_generation,
+    model_fits_runtime_capacity, now_unix_nanos,
+    plan_runtime_slice_topology_with_resources_and_stage0, split_coordinator_lease_until_unix_ms,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use crate::inference::{election, skippy};
 use crate::mesh;
@@ -771,12 +772,11 @@ impl SplitTopologyCoordinator {
             pairwise_rtt: Some(pairwise_rtt.clone()),
             ..self.topology_resources.clone()
         };
-        let planned = plan_runtime_slice_topology_with_resources(
+        let planned = plan_split_replan_topology(
             &topology_id,
             &self.model_ref,
             &self.package,
             planned_participants,
-            &[],
             resources,
         )?;
         let stages = planned.stages.clone();
@@ -981,6 +981,28 @@ pub(super) fn split_replan_local_capacity_override(
     capacity_budget_bytes
         .filter(|bytes| *bytes > 0)
         .or(pinned_gpu_capacity_bytes)
+}
+
+/// Plan the next topology of a running split. As for the first plan, the node
+/// the participants elect as coordinator owns stage 0. Without that, measured
+/// RTTs start the ring at the smallest node id, and the coordinator drops a plan
+/// that starts on another node.
+pub(super) fn plan_split_replan_topology(
+    topology_id: &str,
+    model_ref: &str,
+    package: &skippy::SkippyPackageIdentity,
+    participants: &[SplitParticipant],
+    resources: SplitTopologyResourceInputs,
+) -> Result<super::PlannedRuntimeSliceTopology> {
+    plan_runtime_slice_topology_with_resources_and_stage0(
+        topology_id,
+        model_ref,
+        package,
+        participants,
+        &[],
+        resources,
+        canonical_split_coordinator(participants),
+    )
 }
 
 fn split_candidate_stage0_is_local(
