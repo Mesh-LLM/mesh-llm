@@ -1348,6 +1348,48 @@ fn split_missing_active_stage_nodes_ignores_unused_lost_nodes() {
 }
 
 #[test]
+fn split_refused_active_stage_nodes_matches_only_active_run_stages() {
+    let active = SplitTopologyGeneration::new(
+        "topology-a".into(),
+        "run-a".into(),
+        1,
+        vec![participant(1), participant(2), participant(3)],
+        vec![stage(1, 0, 0, 10), stage(2, 1, 10, 20), stage(3, 2, 20, 30)],
+    );
+    let mut other_model =
+        runtime_status_for_stage(&active, &active.stages[2], skippy::StageRuntimeState::Ready);
+    other_model.topology_id = "topology-b".into();
+    other_model.run_id = "run-b".into();
+    let mut replaced_stage =
+        runtime_status_for_stage(&active, &active.stages[1], skippy::StageRuntimeState::Ready);
+    replaced_stage.stage_id = "stage-9".into();
+    replaced_stage.node_id = Some(make_id(4));
+    let active_refused =
+        runtime_status_for_stage(&active, &active.stages[1], skippy::StageRuntimeState::Ready);
+
+    assert_eq!(
+        split_refused_active_stage_nodes(
+            &active,
+            &[
+                other_model,
+                replaced_stage,
+                active_refused.clone(),
+                active_refused,
+            ]
+        ),
+        vec![make_id(2)]
+    );
+    assert!(split_refused_active_stage_nodes(&active, &[]).is_empty());
+}
+
+#[test]
+fn split_add_stage_nodes_adds_each_node_once() {
+    let mut nodes = vec![make_id(1), make_id(2)];
+    split_add_stage_nodes(&mut nodes, &[make_id(2), make_id(3)]);
+    assert_eq!(nodes, vec![make_id(1), make_id(2), make_id(3)]);
+}
+
+#[test]
 fn split_unavailable_active_stage_nodes_includes_failed_stage_without_missing_peer() {
     let active = SplitTopologyGeneration::new(
         "topology-a".into(),
