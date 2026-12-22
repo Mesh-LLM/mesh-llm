@@ -139,12 +139,6 @@ fn mesh_dir() -> Result<PathBuf, CryptoError> {
     Ok(home.join(".mesh-llm"))
 }
 
-/// The certificate of the default identity. A node may run with another key:
-/// `mesh_llm_membership::node_ownership_path` gives the file of the active one.
-pub fn default_node_ownership_path() -> Result<PathBuf, CryptoError> {
-    Ok(mesh_dir()?.join("node-ownership.json"))
-}
-
 pub fn default_trust_store_path() -> Result<PathBuf, CryptoError> {
     Ok(mesh_dir()?.join("trusted-owners.json"))
 }
