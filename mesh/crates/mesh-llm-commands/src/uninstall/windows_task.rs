@@ -455,15 +455,15 @@ fn end_service_host_for_root(
         let Some(host) = read_host() else {
             return BackgroundServiceForRoot::NotRunning;
         };
-        let service_root = read_root(host);
+        // Compared before the last look at the record: resolving a path can
+        // take a while, on a network share for one.
+        let other_root = read_root(host).filter(|service_root| !same_root(service_root, root));
         if read_host() != Some(host) {
             continue;
         }
-        return match service_root {
-            Some(service_root) if !same_root(&service_root, root) => {
-                BackgroundServiceForRoot::LeftRunning(service_root)
-            }
-            _ => BackgroundServiceForRoot::Ended(end_host(host)),
+        return match other_root {
+            Some(service_root) => BackgroundServiceForRoot::LeftRunning(service_root),
+            None => BackgroundServiceForRoot::Ended(end_host(host)),
         };
     }
     match read_host() {
@@ -491,13 +491,38 @@ fn recorded_service_root(root_record: &Path, host: (u32, i64)) -> Option<PathBuf
     ((pid, started_at_unix) == host).then_some(root)
 }
 
-/// Whether two runtime roots are one directory, however they are spelled.
+/// Whether two runtime roots are one directory, however they are spelled. One
+/// that cannot be resolved, such as a root the node has not created yet or one
+/// that was deleted, is compared as it is written.
 fn same_root(left: &Path, right: &Path) -> bool {
-    left == right
-        || matches!(
-            (fs::canonicalize(left), fs::canonicalize(right)),
-            (Ok(left), Ok(right)) if left == right
-        )
+    if left == right {
+        return true;
+    }
+    match (fs::canonicalize(left), fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => same_spelling(left, right),
+    }
+}
+
+/// Whether two paths name one place without asking the file system. `.` and
+/// repeated separators make no difference, nor on Windows do `..` and the case
+/// of ASCII letters.
+fn same_spelling(left: &Path, right: &Path) -> bool {
+    let (Ok(left), Ok(right)) = (std::path::absolute(left), std::path::absolute(right)) else {
+        return false;
+    };
+    let same_case = |left: &std::ffi::OsStr, right: &std::ffi::OsStr| {
+        if cfg!(windows) {
+            left.eq_ignore_ascii_case(right)
+        } else {
+            left == right
+        }
+    };
+    left.components().count() == right.components().count()
+        && left
+            .components()
+            .zip(right.components())
+            .all(|(left, right)| same_case(left.as_os_str(), right.as_os_str()))
 }
 
 /// The recorded host, ended as `end_service_host` does.
@@ -1182,6 +1207,22 @@ mod tests {
 
         assert_eq!(stop, BackgroundServiceForRoot::LeftRunning(elsewhere));
         assert!(ended.is_empty(), "ended {ended:?}");
+    }
+
+    #[test]
+    fn roots_that_do_not_exist_are_compared_as_written() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path().join("not-created").join("runtime");
+        let dotted = directory.path().join("not-created/./runtime/");
+        assert!(same_root(&root, &dotted));
+        assert!(!same_root(&root, &directory.path().join("elsewhere")));
+        assert!(!same_root(&root, &root.join("deeper")));
+        assert!(!same_root(&root, directory.path()));
+
+        let upper = PathBuf::from(root.to_str().expect("UTF-8 path").to_ascii_uppercase());
+        let parent = directory.path().join("other/../not-created/runtime");
+        assert_eq!(same_root(&root, &upper), cfg!(windows));
+        assert_eq!(same_root(&root, &parent), cfg!(windows));
     }
 
     /// The other way round: the first host served another root, its
