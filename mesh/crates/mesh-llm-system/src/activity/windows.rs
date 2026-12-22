@@ -52,8 +52,8 @@ enum ForegroundState {
 #[derive(Debug, Default)]
 pub struct WindowsHostActivityDetector {
     previous_sample: Option<Instant>,
-    /// Opened on the first sample; `None` again after a failed read, so the
-    /// next sample opens a fresh query.
+    /// Opened on the first sample and again after a failed read; each is read
+    /// from the next sample on (see `read_since_previous`).
     gpu: Option<imp::GpuQuery>,
 }
 
@@ -79,7 +79,8 @@ enum GpuUse {
     /// A program that is not the node's.
     Other,
     /// Nobody, the node itself, or a program known not to be a game. Also when
-    /// the counters cannot be read: the other signals then decide.
+    /// the counters cannot be read or were only just opened: the other signals
+    /// then decide.
     NotOther,
     /// A process that may or may not be one the node started.
     Unknown,
@@ -97,14 +98,11 @@ fn with_gpu_use(session: HostActivity, gpu: GpuUse) -> HostActivity {
 
 impl WindowsHostActivityDetector {
     fn gpu_use(&mut self) -> GpuUse {
-        if self.gpu.is_none() {
-            self.gpu = imp::GpuQuery::open();
-        }
-        let Some(query) = self.gpu.as_mut() else {
-            return GpuUse::NotOther;
-        };
-        let Some(samples) = query.engine_utilisation() else {
-            self.gpu = None;
+        let Some(samples) = read_since_previous(
+            &mut self.gpu,
+            imp::GpuQuery::open,
+            imp::GpuQuery::engine_utilisation,
+        ) else {
             return GpuUse::NotOther;
         };
         let own_pid = std::process::id();
@@ -125,6 +123,22 @@ impl WindowsHostActivityDetector {
             None => GpuUse::Unknown,
         }
     }
+}
+
+/// What `query` measured since the previous sample. `None` when there is no
+/// query yet or its read failed: a new one is opened, for the next sample to
+/// read. Read right after opening, it would cover a millisecond or two, where
+/// one short burst from any program passes for a busy GPU.
+fn read_since_previous<Q, T>(
+    query: &mut Option<Q>,
+    open: impl FnOnce() -> Option<Q>,
+    read: impl FnOnce(&mut Q) -> Option<T>,
+) -> Option<T> {
+    let samples = query.as_mut().and_then(read);
+    if samples.is_none() {
+        *query = open();
+    }
+    samples
 }
 
 /// Parses a `GPU Engine` instance name such as
@@ -664,6 +678,24 @@ mod tests {
     }
 
     #[test]
+    fn a_gpu_query_is_never_read_as_soon_as_it_is_opened() {
+        // The fake query is the time it last collected at; reading it gives the
+        // time the reading covers.
+        let now = std::cell::Cell::new(0);
+        let open = || Some(now.get());
+        let read = |last: &mut u32| Some(now.get() - std::mem::replace(last, now.get()));
+        let mut query = None;
+        assert_eq!(read_since_previous(&mut query, open, read), None);
+        now.set(5);
+        assert_eq!(read_since_previous(&mut query, open, read), Some(5));
+        now.set(10);
+        assert_eq!(read_since_previous(&mut query, open, |_| None::<u32>), None);
+        // The query opened after the failure has had a whole interval too.
+        now.set(15);
+        assert_eq!(read_since_previous(&mut query, open, read), Some(5));
+    }
+
+    #[test]
     fn gpu_engine_instance_names_parse() {
         assert_eq!(
             parse_gpu_engine_instance(
@@ -857,6 +889,8 @@ mod tests {
             )
         );
         let mut detector = WindowsHostActivityDetector::default();
+        println!("detector, first sample: {:?}", detector.sample());
+        std::thread::sleep(Duration::from_millis(1500));
         println!("detector: {:?}", detector.sample());
     }
 
