@@ -447,11 +447,13 @@ async fn run_plugin_command(command: &mesh_llm_cli::PluginCommand, cli: &Cli) ->
                 mesh_llm_commands::plugin::fetch_capability_providers(cli.node.console).await;
             mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
         }
-        mesh_llm_cli::PluginCommand::Info { .. } => {
+        mesh_llm_cli::PluginCommand::Info { name } => {
             if !mesh_llm_commands::plugin::run_plugin_command(command, None).await? {
                 let rows = resolved_plugin_list_rows(cli)?;
                 mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
             }
+            mesh_llm_commands::plugin_operations::print_plugin_operations(cli.node.console, name)
+                .await?;
         }
         _ => {
             mesh_llm_commands::plugin::run_plugin_command(command, None).await?;
