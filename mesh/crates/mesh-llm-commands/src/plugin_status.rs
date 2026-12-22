@@ -59,7 +59,15 @@ pub fn add_plugin_status(payload: &mut Value, plugins: Map<String, Value>) {
 mod tests {
     use super::*;
     use crate::local_node_fixture::serve_once;
+    use mesh_llm_system::local_http::local_http_client_builder;
     use serde_json::json;
+
+    fn client() -> reqwest::Client {
+        local_http_client_builder()
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .expect("local client")
+    }
 
     fn plugins() -> Map<String, Value> {
         let Value::Object(plugins) = json!({
@@ -81,7 +89,7 @@ mod tests {
         let body = json!({"node_id": "n", "plugins": plugins()}).to_string();
         let (port, request) = serve_once(200, &body).await;
 
-        let fetched = fetch_plugin_status(&reqwest::Client::new(), port).await;
+        let fetched = fetch_plugin_status(&client(), port).await;
 
         assert_eq!(fetched, plugins());
         assert!(
@@ -94,12 +102,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_node_without_plugins_or_status_gives_none() {
-        let (port, _request) = serve_once(200, r#"{"node_id":"n"}"#).await;
-        let client = reqwest::Client::new();
-        assert!(fetch_plugin_status(&client, port).await.is_empty());
+        let (port, request) = serve_once(200, r#"{"node_id":"n"}"#).await;
+        assert!(fetch_plugin_status(&client(), port).await.is_empty());
+        request.await.expect("fixture task");
 
-        let (port, _request) = serve_once(500, "boom").await;
-        assert!(fetch_plugin_status(&client, port).await.is_empty());
+        let (port, request) = serve_once(500, "boom").await;
+        assert!(fetch_plugin_status(&client(), port).await.is_empty());
+        request.await.expect("fixture task");
     }
 
     #[test]

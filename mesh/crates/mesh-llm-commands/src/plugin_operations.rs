@@ -1,6 +1,7 @@
 //! The operations a running node publishes for one plugin, for
 //! `mesh-llm plugins info <name>`.
 
+use mesh_llm_system::local_http::local_http_client_builder;
 use std::io::Write;
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize)]
@@ -18,8 +19,7 @@ pub async fn fetch_plugin_operations(port: u16, plugin: &str) -> Vec<PluginOpera
 }
 
 async fn request_operations(port: u16, plugin: &str) -> reqwest::Result<Vec<PluginOperation>> {
-    reqwest::Client::builder()
-        .no_proxy()
+    local_http_client_builder()
         .timeout(std::time::Duration::from_secs(2))
         .build()?
         .get(format!(
@@ -95,8 +95,9 @@ mod tests {
         drop(closed);
         assert!(fetch_plugin_operations(port, "wallet").await.is_empty());
 
-        let (port, _request) = serve_once(404, r#"{"error":"unknown plugin"}"#).await;
+        let (port, request) = serve_once(404, r#"{"error":"unknown plugin"}"#).await;
         assert!(fetch_plugin_operations(port, "wallet").await.is_empty());
+        request.await.expect("fixture task");
     }
 
     #[test]
