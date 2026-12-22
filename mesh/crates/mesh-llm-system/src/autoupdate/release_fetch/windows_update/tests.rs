@@ -180,9 +180,13 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
         .lines()
         .find(|line| line.starts_with("$args = "))
         .context("script arguments")?;
+    let marker = Path::new(".mesh-llm-update-test").join(UPDATE_RECOVERY_MARKER);
     let script = script.replace(
         args,
-        "$args = @('/d', '/c', 'echo previous-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& exit 7')",
+        &format!(
+            "$args = @('/d', '/c', 'echo previous-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& (if exist {} echo marked)& exit 7')",
+            marker.display()
+        ),
     );
     let script_path = fixture.workspace.join("apply-update.ps1");
     write_script(&script_path, &script)?;
@@ -192,6 +196,7 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
         Command::new("powershell")
             .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(&script_path)
+            .current_dir(&fixture.install_dir)
             // Only the script may set it, or the check below proves nothing.
             .env_remove("MESH_LLM_SELF_UPDATE_ATTEMPTED")
             .stdout(fs::File::create(&stdout_path)?)
@@ -202,6 +207,7 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
     let stdout = read_captured_stderr(&stdout_path)?;
     let stderr = read_captured_stderr(&stderr_path)?;
     assert!(stdout.contains("previous-1"), "{stdout}{stderr}");
+    assert!(!stdout.contains("marked"), "the recovery marker was left");
     assert_eq!(status.code(), Some(7), "{stderr}");
     assert_manifest_move_failed(&stderr);
     assert!(

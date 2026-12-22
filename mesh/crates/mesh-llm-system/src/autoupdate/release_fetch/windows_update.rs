@@ -200,6 +200,9 @@ try {{
         # variable keeps the previous version from trying the same update again.
         [Console]::Error.WriteLine("Windows update failed; starting the previous version again. $($updateError.Exception.Message)")
         $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        # The node may run until the machine stops, and the marker would then
+        # keep this workspace for good. Nothing in it is needed any more.
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
         & $exePath @args
         exit $LASTEXITCODE
     }}
