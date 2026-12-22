@@ -488,8 +488,10 @@ fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
         SplitParticipant::new(coordinator, 18_000_000_000, None),
     ];
     assert_eq!(canonical_split_coordinator(&participants), Some(peer));
-    let elected = split_replan_coordinator(&participants, coordinator, 24_000_000_000);
-    assert_eq!(elected, Some(coordinator));
+    assert_eq!(
+        split_replan_yields_to(&participants, coordinator, 24_000_000_000, false),
+        None
+    );
     let package = skippy::SkippyPackageIdentity {
         source_model_bytes: 26_000_000_000,
         ..package(40)
@@ -513,7 +515,7 @@ fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
             final_stage_reserve_bytes: 0,
             final_stage_kv_bytes_per_token: 0,
         },
-        elected,
+        coordinator,
     )
     .expect("replan topology");
 
@@ -526,17 +528,17 @@ fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
 }
 
 #[test]
-fn split_replan_elects_a_larger_node_that_joined() {
+fn split_replan_yields_to_a_larger_node_unless_a_stage_was_lost() {
     let local = make_id(1);
     let joined = make_id(2);
     let participants = [
         SplitParticipant::new(local, 18_000_000_000, None),
         SplitParticipant::new(joined, 48_000_000_000, None),
     ];
-    assert_eq!(
-        split_replan_coordinator(&participants, local, 24_000_000_000),
-        Some(joined)
-    );
+    let yields_to =
+        |stage_loss| split_replan_yields_to(&participants, local, 24_000_000_000, stage_loss);
+    assert_eq!(yields_to(false), Some(joined));
+    assert_eq!(yields_to(true), None);
 }
 
 #[test]
