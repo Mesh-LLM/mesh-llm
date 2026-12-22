@@ -1,5 +1,6 @@
 //! A one-request HTTP server standing in for a running node's console in tests.
 
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// Serve `body` with `status` to the first request and return the port and a
@@ -14,7 +15,11 @@ pub(crate) async fn serve_once(status: u16, body: &str) -> (u16, tokio::task::Jo
         body.len()
     );
     let task = tokio::spawn(async move {
-        let (mut stream, _) = listener.accept().await.expect("accept");
+        // Bounded, so a caller that never connects fails the test.
+        let (mut stream, _) = tokio::time::timeout(Duration::from_secs(30), listener.accept())
+            .await
+            .expect("a request within 30 s")
+            .expect("accept");
         let mut request = vec![0; 4096];
         let read = stream.read(&mut request).await.expect("read request");
         stream
