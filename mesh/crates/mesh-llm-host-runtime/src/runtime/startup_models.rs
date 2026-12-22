@@ -422,6 +422,13 @@ pub(super) fn runtime_startup_requirements(state: &StartupMeshCreationState) -> 
 }
 
 pub(super) fn validate_runtime_cli_model_options(options: &RuntimeOptions) -> Result<()> {
+    if let Some(download_source) = options.download_source.as_deref() {
+        anyhow::ensure!(
+            !options.client,
+            "--download-source cannot be used with --client"
+        );
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+    }
     if options.client && (!options.model.is_empty() || !options.gguf.is_empty()) {
         anyhow::bail!("--client and --model are mutually exclusive");
     }
@@ -1154,31 +1161,42 @@ async fn resolve_startup_models_with_package_discovery(
             .clone()
             .or_else(|| spec.declared_ref.clone())
             .unwrap_or_else(|| spec.model_ref.to_string_lossy().into_owned());
+        let selected_sources =
+            models::download_policy::effective_sources_for_target(Some(&requested_ref), None);
 
-        // Check the remote catalog for a pre-split layer package before
-        // downloading a remote monolithic GGUF. Auto-split can decide to split
-        // later, so layer-package discovery must not depend on `--split`.
-        let requested_ref_for_catalog = requested_ref.clone();
-        let model_ref_for_catalog = spec.model_ref.clone();
+        // Carry this model's selected download sources across both the primary
+        // model resolution and its projector (`mmproj`) so per-model overrides
+        // (such as `org/repo:Q4_K_M` on a mirror vs `org/repo:Q8_0` on HF)
+        // never lose their source policy on `mmproj`.
         let synthetic_ref = super::local_synthetic::is_synthetic_path(&spec.model_ref);
         let onnx_ref = models::is_onnx_ref(&spec.model_ref.to_string_lossy());
-        let resolved_path = if synthetic_ref || onnx_ref {
-            resolve_model(&spec.model_ref).await?
-        } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
-            resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
-        })
-        .await
-        .context("join resolve layer package task")?
-        {
-            PathBuf::from(package_ref)
-        } else {
-            resolve_model(&spec.model_ref).await?
-        };
+        let (resolved_path, mmproj_path) =
+            models::download_policy::with_scoped_download_sources(selected_sources, async {
+                // Check the remote catalog for a pre-split layer package before
+                // downloading a remote monolithic GGUF. Auto-split can decide to split
+                // later, so layer-package discovery must not depend on `--split`.
+                let requested_ref_for_catalog = requested_ref.clone();
+                let model_ref_for_catalog = spec.model_ref.clone();
+                let resolved_path = if synthetic_ref || onnx_ref {
+                    resolve_model(&spec.model_ref).await?
+                } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
+                    resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
+                })
+                .await
+                .context("join resolve layer package task")?
+                {
+                    PathBuf::from(package_ref)
+                } else {
+                    resolve_model(&spec.model_ref).await?
+                };
 
-        let mmproj_path = match spec.mmproj_ref.as_ref() {
-            Some(mmproj) => Some(resolve_model(mmproj).await?),
-            None => None,
-        };
+                let mmproj_path = match spec.mmproj_ref.as_ref() {
+                    Some(mmproj) => Some(resolve_model(mmproj).await?),
+                    None => None,
+                };
+                Ok::<_, anyhow::Error>((resolved_path, mmproj_path))
+            })
+            .await?;
         // A remote model ref can resolve to a GGUF in the Hugging Face cache.
         // Its synthetic split package keeps the same content-addressed shape
         // as an explicit local GGUF, but derives the shard digests from the
@@ -1359,6 +1377,22 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
         return None;
     }
 
+    // Direct plugin URIs and models whose primary configured download source is
+    // not Hugging Face must bypass Hugging Face layer-package substitution so
+    // the configured `model_source.v1` plugin chain is consulted first.
+    if models::download_policy::parse_direct_uri_scheme(model_query).is_some()
+        || models::download_policy::parse_direct_uri_scheme(&path_str).is_some()
+    {
+        return None;
+    }
+    let effective_sources = models::download_policy::effective_sources_for_model(Some(model_query));
+    if effective_sources
+        .first()
+        .is_none_or(|source| !models::download_policy::is_huggingface_source(source))
+    {
+        return None;
+    }
+
     // Try remote catalog first for curated source-model metadata, then probe
     // Hugging Face directly for uncataloged package repos.
     let catalog_reason = match models::remote_catalog::ensure_catalog() {
@@ -1381,6 +1415,46 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
         );
     }
     package_ref
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_split_layer_package_for_test(
+    model_query: &str,
+    model_path: &Path,
+) -> Option<String> {
+    resolve_split_layer_package(model_query, model_path)
+}
+
+#[cfg(test)]
+pub(crate) async fn resolve_startup_model_with_mmproj_for_test(
+    config_model_id: &str,
+    model_ref: PathBuf,
+    mmproj_ref: Option<PathBuf>,
+) -> Result<(PathBuf, Option<PathBuf>)> {
+    let spec = StartupModelSpec {
+        model_ref,
+        declared_ref: Some(config_model_id.to_string()),
+        config_model_id: Some(config_model_id.to_string()),
+        mmproj_ref,
+        ctx_size: None,
+        gpu_id: None,
+        cli_device_override: false,
+        resolve_pinned_gpu: false,
+        parallel: None,
+        cache_type_k: None,
+        cache_type_v: None,
+        n_batch: None,
+        n_ubatch: None,
+        flash_attention: FlashAttentionType::Auto,
+        local_source_required: false,
+        profile: "default".to_string(),
+    };
+    let plans = resolve_startup_models(&[spec], false).await?;
+    let plan = plans
+        .into_iter()
+        .next()
+        .context("expected one resolved startup model plan")?;
+    Ok((plan.resolved_path, plan.mmproj_path))
 }
 
 pub(super) fn preflight_pinned_startup_models(
