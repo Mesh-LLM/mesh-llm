@@ -504,6 +504,11 @@ pub(super) fn return_to_split_standby_expired(
         && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
 }
 
+/// How long to wait for this node's own stage statuses. A free stage-control
+/// loop answers at once; one loading a stage of any model answers only when the
+/// load ends, and a stop must not wait for that.
+const LOCAL_STAGE_STATUS_WAIT: Duration = Duration::from_secs(5);
+
 /// Whether this node runs a stage of `model_ref` that `coordinator` assigned
 /// (any coordinator when `None`), still starting or ready. A participant keeps getting `Standby` after its
 /// stage was assigned, so the return-to-split deadline must not restore a
@@ -515,9 +520,11 @@ async fn stage_assigned_by(
     model_ref: &str,
     coordinator: Option<iroh::EndpointId>,
 ) -> StageAssignment {
-    let statuses = match node
-        .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
+    let query =
+        node.query_local_stage_status(crate::inference::skippy::StageStatusFilter::default());
+    let statuses = match tokio::time::timeout(LOCAL_STAGE_STATUS_WAIT, query)
         .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in {LOCAL_STAGE_STATUS_WAIT:?}")))
     {
         Ok(statuses) => statuses,
         Err(error) => {
@@ -1585,6 +1592,25 @@ mod return_to_split_standby_tests {
         assert_eq!(second, super::StageAssignment::Held);
         assert!(!super::standby_gives_up(second));
         assert!(super::standby_gives_up(super::StageAssignment::None));
+    }
+
+    /// A load of any model holds the stage gate until it ends: the status is
+    /// unknown for this round instead of holding the launch, and a stop, for
+    /// as long as that load.
+    #[tokio::test(start_paused = true)]
+    async fn a_load_holding_the_stage_gate_leaves_the_status_unknown() {
+        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        let _load = node.stage_control_tx.lock().await;
+
+        let assigned = tokio::time::timeout(
+            SPLIT_STANDBY_RETRY_INTERVAL,
+            super::stage_assigned_by(&node, "model-a", None),
+        )
+        .await
+        .expect("the status must not wait for the load");
+        assert_eq!(assigned, super::StageAssignment::Unknown);
     }
 
     #[test]
