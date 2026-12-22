@@ -163,10 +163,12 @@ fn cli_trust_policy_to_identity(value: mesh_llm_cli::TrustPolicy) -> TrustPolicy
     }
 }
 
-fn resolve_node_ownership_path(path: Option<PathBuf>) -> Result<PathBuf> {
+/// Unless a path is given, the certificate is the one the node with this key
+/// reads.
+fn resolve_node_ownership_path(path: Option<PathBuf>, node_key_path: &Path) -> Result<PathBuf> {
     match path {
         Some(path) => Ok(path),
-        None => mesh_llm_membership::node_ownership_path(),
+        None => mesh_llm_membership::node_ownership_path_for(node_key_path),
     }
 }
 
@@ -411,7 +413,7 @@ pub(crate) fn run_status(
 ) -> Result<()> {
     let owner_key_path = resolve_owner_key_path(owner_key)?;
     let node_key_path = resolve_node_key_path(node_key)?;
-    let node_ownership_path = resolve_node_ownership_path(node_ownership)?;
+    let node_ownership_path = resolve_node_ownership_path(node_ownership, &node_key_path)?;
     let trust_store_path = resolve_trust_store_path(trust_store)?;
 
     let mut err = mesh_llm_events::console_err();
@@ -573,7 +575,7 @@ pub(crate) fn run_sign_node(
 ) -> Result<()> {
     let owner_key_path = resolve_owner_key_path(owner_key)?;
     let node_key_path = resolve_node_key_path(node_key)?;
-    let output_path = resolve_node_ownership_path(out)?;
+    let output_path = resolve_node_ownership_path(out, &node_key_path)?;
     let owner = load_owner_keypair_from_path(&owner_key_path)?;
     let node_secret_key = load_node_key_from_path(&node_key_path)?;
     let ownership = sign_node_certificate(
@@ -636,7 +638,7 @@ pub(crate) fn run_verify_node(
     trust_store: Option<PathBuf>,
     trust_policy: Option<TrustPolicy>,
 ) -> Result<()> {
-    let certificate_path = resolve_node_ownership_path(file)?;
+    let certificate_path = resolve_node_ownership_path(file, &resolve_node_key_path(None)?)?;
     let trust_store_path = resolve_trust_store_path(trust_store)?;
     let ownership = load_node_ownership(&certificate_path)?;
     let trust_store = load_effective_trust_store(&trust_store_path)?;
@@ -703,7 +705,7 @@ pub(crate) const RUN_ROTATE_NODE: RunRotateNodeFn =
      reason,
      trust_store| {
         let node_key_path = resolve_node_key_path(node_key)?;
-        let certificate_path = resolve_node_ownership_path(out)?;
+        let certificate_path = resolve_node_ownership_path(out, &node_key_path)?;
         let trust_store_path = resolve_trust_store_path(trust_store)?;
 
         let previous_node_key = node_key_path

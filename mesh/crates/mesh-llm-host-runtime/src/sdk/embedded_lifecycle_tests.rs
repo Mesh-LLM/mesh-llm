@@ -512,6 +512,7 @@ fn isolated_with_hub<F: std::future::Future<Output = ()>>(
         .env("HOME", &home)
         .env("MESH_LLM_TEST_HOME", &home)
         .env("MESH_LLM_NODE_KEY_PATH", home.join(".mesh-llm").join("key"))
+        .env_remove("MESH_LLM_EPHEMERAL_KEY")
         .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log))
         .spawn()
