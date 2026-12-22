@@ -292,21 +292,6 @@ impl Node {
 /// A directory that cannot be resolved, or is relative to the working
 /// directory, keeps no evidence: the cause is logged here, once, and each
 /// failed audit then says its evidence was not kept.
-/// The key a node starts with: a scoped identity's own, which is never a
-/// throwaway one, or else the key chosen at startup.
-async fn node_startup_key(
-    identity: Option<&ScopedNodeIdentity>,
-    role: &NodeRole,
-) -> Result<StartupKey> {
-    match identity {
-        Some(identity) => Ok(StartupKey {
-            key: identity.key.clone(),
-            ephemeral: false,
-        }),
-        None => startup_secret_key(role).await,
-    }
-}
-
 fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::path::PathBuf> {
     let directory = match identity {
         Some(identity) => identity.state_dir.clone(),
@@ -328,6 +313,21 @@ fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::pa
         return None;
     }
     Some(directory)
+}
+
+/// The key a node starts with: a scoped identity's own, which is never a
+/// throwaway one, or else the key chosen at startup.
+async fn node_startup_key(
+    identity: Option<&ScopedNodeIdentity>,
+    role: &NodeRole,
+) -> Result<StartupKey> {
+    match identity {
+        Some(identity) => Ok(StartupKey {
+            key: identity.key.clone(),
+            ephemeral: false,
+        }),
+        None => startup_secret_key(role).await,
+    }
 }
 
 fn hardware_for_identity(
