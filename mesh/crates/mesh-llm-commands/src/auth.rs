@@ -638,7 +638,10 @@ pub(crate) fn run_verify_node(
     trust_store: Option<PathBuf>,
     trust_policy: Option<TrustPolicy>,
 ) -> Result<()> {
-    let certificate_path = resolve_node_ownership_path(file, &resolve_node_key_path(None)?)?;
+    let certificate_path = match file {
+        Some(file) => file,
+        None => resolve_node_ownership_path(None, &resolve_node_key_path(None)?)?,
+    };
     let trust_store_path = resolve_trust_store_path(trust_store)?;
     let ownership = load_node_ownership(&certificate_path)?;
     let trust_store = load_effective_trust_store(&trust_store_path)?;
