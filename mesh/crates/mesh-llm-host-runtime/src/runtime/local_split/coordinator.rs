@@ -25,7 +25,8 @@ use crate::inference::{election, skippy};
 use crate::mesh;
 use crate::plugin;
 use crate::runtime::local_package::{
-    SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipantSnapshot, split_node_labels,
+    SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipantExclusionReason, SplitParticipantSnapshot,
+    split_node_labels,
 };
 use crate::runtime::survey;
 use anyhow::Result;
@@ -199,6 +200,30 @@ pub(super) fn relaunch_elects_another(
     membership: &[SplitParticipant],
 ) -> Option<iroh::EndpointId> {
     super::canonical_split_coordinator(membership).filter(|elected| *elected != local)
+}
+
+/// The nodes a relaunch elects among. When every node must hold the model, the
+/// start verifies each copy before it elects, so a peer whose copy differs
+/// cannot win; counting it would hold the return back for as long as it stays.
+/// A peer the inventory could not reach may still answer the start, and counts.
+pub(super) fn relaunch_electorate(
+    mut membership: Vec<SplitParticipant>,
+    excluded: &[SplitParticipantExclusion],
+    local_source_required: bool,
+) -> Vec<SplitParticipant> {
+    if local_source_required {
+        membership.retain(|member| {
+            !excluded.iter().any(|exclusion| {
+                exclusion.node_id == member.node_id
+                    && matches!(
+                        exclusion.reason,
+                        SplitParticipantExclusionReason::PackageManifestMismatch
+                            | SplitParticipantExclusionReason::UnverifiedLocalSource
+                    )
+            })
+        });
+    }
+    membership
 }
 
 pub(super) fn spawn_split_topology_coordinator(
@@ -812,7 +837,10 @@ impl SplitTopologyCoordinator {
         // would put stage 0 elsewhere from blocking the return for good.
         let candidate = self.replan_candidate(reason, &snapshot, &[], Some(self.node.id()))?;
         let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
-        if self.return_held_back(reason, &stage_nodes).await {
+        if self
+            .return_held_back(reason, &stage_nodes, &snapshot.excluded)
+            .await
+        {
             return None;
         }
         tracing::info!(
@@ -831,6 +859,7 @@ impl SplitTopologyCoordinator {
         &self,
         reason: &'static str,
         stage_nodes: &[iroh::EndpointId],
+        excluded: &[SplitParticipantExclusion],
     ) -> bool {
         if !self.return_retry.allows(stage_nodes, Instant::now()) {
             tracing::debug!(
@@ -840,12 +869,16 @@ impl SplitTopologyCoordinator {
             );
             return true;
         }
-        self.relaunch_would_elect_another(reason).await
+        self.relaunch_would_elect_another(reason, excluded).await
     }
 
     /// Whether a relaunch would elect another node coordinator; see
     /// [`relaunch_elects_another`]. Logs the reason the local model stays.
-    async fn relaunch_would_elect_another(&self, reason: &'static str) -> bool {
+    async fn relaunch_would_elect_another(
+        &self,
+        reason: &'static str,
+        excluded: &[SplitParticipantExclusion],
+    ) -> bool {
         let membership = crate::runtime::local_package::collect_split_participant_membership(
             &self.node,
             &self.model_ref,
@@ -853,8 +886,12 @@ impl SplitTopologyCoordinator {
             self.local_source_required,
         )
         .await;
-        let Some(elected) = relaunch_elects_another(self.node.id(), &membership.participants)
-        else {
+        let electorate = relaunch_electorate(
+            membership.participants,
+            excluded,
+            self.local_source_required,
+        );
+        let Some(elected) = relaunch_elects_another(self.node.id(), &electorate) else {
             return false;
         };
         tracing::info!(
