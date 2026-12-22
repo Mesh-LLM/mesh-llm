@@ -825,10 +825,10 @@ impl SplitTopologyCoordinator {
     }
 
     /// Whether this return waits: the plan was just declined and is backing
-    /// off, or a relaunch would elect another coordinator (recorded as a
-    /// decline).
+    /// off, or a relaunch would elect another coordinator. The latter is no
+    /// decline, as nothing was tried: the plan goes ahead once that node leaves.
     async fn return_held_back(
-        &mut self,
+        &self,
         reason: &'static str,
         stage_nodes: &[iroh::EndpointId],
     ) -> bool {
@@ -840,12 +840,7 @@ impl SplitTopologyCoordinator {
             );
             return true;
         }
-        if self.relaunch_would_elect_another(reason).await {
-            self.return_retry
-                .record_decline(stage_nodes.to_vec(), Instant::now());
-            return true;
-        }
-        false
+        self.relaunch_would_elect_another(reason).await
     }
 
     /// Whether a relaunch would elect another node coordinator; see
