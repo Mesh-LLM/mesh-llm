@@ -151,9 +151,11 @@ impl Node {
         &self,
         claim: &crate::inference::skippy::StageCoordinatorClaim,
     ) {
-        // Only the stage-control loop knows what still runs: the cache being
-        // pruned cannot vouch for itself. If the loop does not answer, keep
-        // the cache as it is.
+        // The cache being pruned cannot vouch for itself, so only the stages
+        // the stage-control loop still runs are kept. That drops stage 0 too,
+        // which runs in the host runtime: a superseded coordinator withdraws it
+        // on its next check, and an unloaded one left an old `Ready` behind.
+        // If the loop does not answer, keep the cache as it is.
         let Ok(running) = self
             .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
             .await
