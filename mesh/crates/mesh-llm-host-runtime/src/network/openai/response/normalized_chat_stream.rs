@@ -25,6 +25,30 @@ fn frame_data(frame: &str) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+/// Append `bytes` to `text`. A character cut by the end of `bytes` waits in
+/// `partial` for the read that completes it; bytes that can never be valid
+/// become U+FFFD.
+fn push_utf8(text: &mut String, partial: &mut Vec<u8>, bytes: &[u8]) {
+    partial.extend_from_slice(bytes);
+    let mut consumed = 0;
+    for chunk in partial.utf8_chunks() {
+        text.push_str(chunk.valid());
+        consumed += chunk.valid().len();
+        let invalid = chunk.invalid();
+        if invalid.is_empty() {
+            continue;
+        }
+        let cut_short = consumed + invalid.len() == partial.len()
+            && std::str::from_utf8(invalid).is_err_and(|error| error.error_len().is_none());
+        if cut_short {
+            break;
+        }
+        text.push(char::REPLACEMENT_CHARACTER);
+        consumed += invalid.len();
+    }
+    partial.drain(..consumed);
+}
+
 fn hold_usage_frame(data: &str, pending: &mut Option<String>) -> bool {
     let usage_only = serde_json::from_str::<serde_json::Value>(data).is_ok_and(|value| {
         value
@@ -402,7 +426,13 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
-    let mut carry = String::from_utf8_lossy(&probe.buffered[parsed.header_end..]).to_string();
+    let mut carry = String::new();
+    let mut partial_char = Vec::new();
+    push_utf8(
+        &mut carry,
+        &mut partial_char,
+        &probe.buffered[parsed.header_end..],
+    );
     let mut state = ChatStreamNormalizationState::default();
     let mut assembly = initial_assembly(continuation.as_ref());
     let mut observed_usage = None;
@@ -490,8 +520,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         if n == 0 {
             break;
         }
-        let new_data = String::from_utf8_lossy(&chunk[..n]);
-        carry.push_str(&new_data);
+        push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
         if carry.contains('\r') {
             carry = carry.replace("\r\n", "\n");
         }
@@ -884,6 +913,37 @@ mod tests {
             String::from_utf8_lossy(&bytes).into_owned(),
             task.await.unwrap(),
         )
+    }
+
+    #[tokio::test]
+    async fn a_character_split_between_reads_reaches_the_client_intact() {
+        let text = "déjà 你好 🎉";
+        let event = json!({"id":"c1","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"content":text},"finish_reason":null}]});
+        let body = format!("data: {event}\n\ndata: [DONE]\n\n").into_bytes();
+        for split in 1..body.len() {
+            let (first, second) = body.split_at(split);
+            let reader =
+                std::io::Cursor::new(first.to_vec()).chain(std::io::Cursor::new(second.to_vec()));
+            let (wire, result) = relay_stream(reader, None).await;
+            result.unwrap();
+            assert!(wire.contains(text), "split at byte {split}: {wire}");
+        }
+    }
+
+    #[test]
+    fn invalid_bytes_are_replaced_and_do_not_hold_back_the_stream() {
+        let mut text = String::new();
+        let mut partial = Vec::new();
+        push_utf8(&mut text, &mut partial, b"a\xffb\xc3");
+        assert_eq!(
+            (text.as_str(), partial.as_slice()),
+            ("a\u{fffd}b", &b"\xc3"[..])
+        );
+        push_utf8(&mut text, &mut partial, b"(\xf0\x9f");
+        assert_eq!(text, "a\u{fffd}b\u{fffd}(");
+        push_utf8(&mut text, &mut partial, b"\x8e\x89");
+        assert_eq!(text, "a\u{fffd}b\u{fffd}(🎉");
+        assert!(partial.is_empty());
     }
 
     fn result_is_upstream_read_error(result: Result<RouteAttemptResult>) -> bool {
