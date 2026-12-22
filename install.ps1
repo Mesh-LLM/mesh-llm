@@ -548,8 +548,32 @@ function Restore-InstallBackup {
     }
 }
 
+# Put one entry back from its backup. What is in its place is only removed once
+# the backup is there, so a backup that something holds leaves it as it was.
+function Restore-InstallEntry {
+    param(
+        [string]$Backup,
+        [string]$Destination,
+        [string]$Aside
+    )
+
+    if (-not (Test-Path $Destination)) {
+        Move-Item -Path $Backup -Destination $Destination -Force
+        return
+    }
+    Remove-InstallStagingPath -Path $Aside
+    Move-Item -Path $Destination -Destination $Aside -Force
+    try {
+        Move-Item -Path $Backup -Destination $Destination -Force
+    } catch {
+        Move-Item -Path $Aside -Destination $Destination -Force
+        throw
+    }
+    Remove-InstallStagingPath -Path $Aside
+}
+
 # An install that was cut short can leave the only copy of an entry in its
-# backup. Put the previous version back, whole, before the backups are cleared.
+# backup. Put the previous version back, whole, before anything else can fail.
 # Every version has an executable, a runtime and a manifest, so one of them that
 # is only in its backup shows the cut. host-imports.json is optional: without
 # it, nothing tells a cut from a version that has none.
@@ -564,11 +588,14 @@ function Restore-InterruptedInstall {
     }
     # The manifest is replaced after the executable and the runtime, so putting it
     # back last keeps the cut visible to the next install if this one stops here.
-    foreach ($name in @("MeshBinary", "Runtime", "HostImports", "ProductManifest")) {
-        if (Test-Path $Paths."${name}Backup") {
-            Remove-InstallStagingPath -Path $Paths."${name}Destination"
-            Move-Item -Path $Paths."${name}Backup" -Destination $Paths."${name}Destination" -Force
+    try {
+        foreach ($name in @("MeshBinary", "Runtime", "HostImports", "ProductManifest")) {
+            if (Test-Path $Paths."${name}Backup") {
+                Restore-InstallEntry -Backup $Paths."${name}Backup" -Destination $Paths."${name}Destination" -Aside $Paths."${name}Staging"
+            }
         }
+    } catch {
+        throw "An earlier install was cut short, and the previous version could not be put back in $InstallDir. If MeshLLM is running, stop it and try again. $($_.Exception.Message)"
     }
 }
 
@@ -607,6 +634,22 @@ function Stage-IncomingBundle {
 function Install-MeshBinary {
     param([string]$BundleDir)
 
+    $paths = [PSCustomObject]@{
+        MeshBinaryDestination = Join-Path $InstallDir "mesh-llm.exe"
+        RuntimeDestination = Join-Path $InstallDir "native-runtimes"
+        ProductManifestDestination = Join-Path $InstallDir "product-manifest.json"
+        HostImportsDestination = Join-Path $InstallDir "host-imports.json"
+        MeshBinaryStaging = Join-Path $InstallDir "mesh-llm.exe.incoming"
+        RuntimeStaging = Join-Path $InstallDir "native-runtimes.incoming"
+        ProductManifestStaging = Join-Path $InstallDir "product-manifest.json.incoming"
+        HostImportsStaging = Join-Path $InstallDir "host-imports.json.incoming"
+        MeshBinaryBackup = Join-Path $InstallDir "mesh-llm.exe.backup"
+        RuntimeBackup = Join-Path $InstallDir "native-runtimes.backup"
+        ProductManifestBackup = Join-Path $InstallDir "product-manifest.json.backup"
+        HostImportsBackup = Join-Path $InstallDir "host-imports.json.backup"
+    }
+    Restore-InterruptedInstall -Paths $paths
+
     $bundle = Assert-ProductBundle -BundleDir $BundleDir
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
@@ -634,26 +677,10 @@ function Install-MeshBinary {
         }
         return
     }
-    $paths = [PSCustomObject]@{
-        MeshBinaryDestination = Join-Path $InstallDir "mesh-llm.exe"
-        RuntimeDestination = Join-Path $InstallDir "native-runtimes"
-        ProductManifestDestination = Join-Path $InstallDir "product-manifest.json"
-        HostImportsDestination = Join-Path $InstallDir "host-imports.json"
-        MeshBinaryStaging = Join-Path $InstallDir "mesh-llm.exe.incoming"
-        RuntimeStaging = Join-Path $InstallDir "native-runtimes.incoming"
-        ProductManifestStaging = Join-Path $InstallDir "product-manifest.json.incoming"
-        HostImportsStaging = Join-Path $InstallDir "host-imports.json.incoming"
-        MeshBinaryBackup = Join-Path $InstallDir "mesh-llm.exe.backup"
-        RuntimeBackup = Join-Path $InstallDir "native-runtimes.backup"
-        ProductManifestBackup = Join-Path $InstallDir "product-manifest.json.backup"
-        HostImportsBackup = Join-Path $InstallDir "host-imports.json.backup"
-    }
-
     Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
     Remove-InstallStagingPath -Path $paths.RuntimeStaging
     Remove-InstallStagingPath -Path $paths.ProductManifestStaging
     Remove-InstallStagingPath -Path $paths.HostImportsStaging
-    Restore-InterruptedInstall -Paths $paths
     Remove-InstallBackups -Paths $paths
 
     Stage-IncomingBundle -Bundle $bundle -Paths $paths

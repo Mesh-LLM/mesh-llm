@@ -16,6 +16,7 @@ function Assert-That {
 }
 
 # Stubs for the bundle check and the cleanup of older layouts.
+$realBundleCheck = ${function:Assert-ProductBundle}
 function Assert-ProductBundle {
     param([string]$BundleDir)
     return [PSCustomObject]@{
@@ -119,6 +120,22 @@ try {
     Assert-That $failed "${case}: the incomplete bundle is refused"
     Assert-Version "old" $case
 
+    # A bundle the real check refuses, and a leftover that cannot be removed.
+    $case = "interrupted install, refused bundle"
+    $bundle = New-Case "refused"
+    Move-Item (Join-Path $InstallDir "mesh-llm.exe") (Join-Path $InstallDir "mesh-llm.exe.backup")
+    Set-Content -Path (Join-Path $InstallDir "mesh-llm.exe.incoming") -Value "partial"
+    $stub = ${function:Assert-ProductBundle}
+    ${function:Assert-ProductBundle} = $realBundleCheck
+    $lock = Lock-File (Join-Path $InstallDir "mesh-llm.exe.incoming")
+    $failed = $false
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true } finally {
+        $lock.Dispose()
+        ${function:Assert-ProductBundle} = $stub
+    }
+    Assert-That $failed "${case}: the bundle is refused"
+    Assert-Version "old" $case
+
     # The same, cut once the new executable was already in place.
     $case = "interrupted between two entries"
     $bundle = New-Case "between"
@@ -131,6 +148,22 @@ try {
     try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
     Assert-That $failed "${case}: the incomplete bundle is refused"
     Assert-Version "old" $case
+
+    # The same again, with the old executable held while it is put back.
+    $case = "backup held during recovery"
+    $bundle = New-Case "held-recovery"
+    foreach ($entry in @("mesh-llm.exe", "native-runtimes", "product-manifest.json", "host-imports.json")) {
+        Move-Item (Join-Path $InstallDir $entry) (Join-Path $InstallDir "$entry.backup")
+    }
+    Set-Content -Path (Join-Path $InstallDir "mesh-llm.exe") -Value "new"
+    $lock = Lock-File (Join-Path $InstallDir "mesh-llm.exe.backup")
+    $message = ""
+    try { Install-MeshBinary -BundleDir $bundle } catch { $message = $_.Exception.Message } finally { $lock.Dispose() }
+    Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
+    Assert-That (Test-Path (Join-Path $InstallDir "mesh-llm.exe")) "${case}: an executable is still there"
+    Remove-Item (Join-Path $bundle "product-manifest.json")
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+    Assert-Version "old" "$case, next install"
 
     # A finished install of a version without host-imports.json, whose backups
     # could not be removed, is not an interrupted one.
