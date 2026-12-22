@@ -778,6 +778,11 @@ impl SplitTopologyCoordinator {
             &self.package,
             planned_participants,
             resources,
+            split_replan_coordinator(
+                planned_participants,
+                self.node.id(),
+                self.local_election_vram_bytes(),
+            ),
         )?;
         let stages = planned.stages.clone();
         let participants = split_participants_for_stages(planned_participants, &stages);
@@ -837,6 +842,15 @@ impl SplitTopologyCoordinator {
                 None
             }
         }
+    }
+
+    /// This node's memory as the startup election counted it: what it
+    /// advertises, or its capacity budget when every stage needs a local copy
+    /// of the model.
+    fn local_election_vram_bytes(&self) -> u64 {
+        self.capacity_budget_bytes
+            .filter(|_| self.local_source_required)
+            .unwrap_or_else(|| self.node.vram_bytes())
     }
 
     fn local_model_fits(&self) -> bool {
@@ -983,16 +997,35 @@ pub(super) fn split_replan_local_capacity_override(
         .or(pinned_gpu_capacity_bytes)
 }
 
-/// Plan the next topology of a running split. As for the first plan, the node
-/// the participants elect as coordinator owns stage 0. Without that, measured
-/// RTTs start the ring at the smallest node id, and the coordinator drops a plan
-/// that starts on another node.
+/// The node `participants` elect as coordinator, by the startup election's rule.
+/// Their local entry carries this node's capacity for placement, which shrinks
+/// when another model loads: electing on it could pick another node although
+/// nobody joined or left, so the local entry counts `local_election_vram_bytes`.
+pub(super) fn split_replan_coordinator(
+    participants: &[SplitParticipant],
+    local_node_id: iroh::EndpointId,
+    local_election_vram_bytes: u64,
+) -> Option<iroh::EndpointId> {
+    let mut members = participants.to_vec();
+    for member in &mut members {
+        if member.node_id == local_node_id {
+            member.vram_bytes = local_election_vram_bytes;
+        }
+    }
+    canonical_split_coordinator(&members)
+}
+
+/// Plan the next topology of a running split. As for the first plan, the
+/// elected `coordinator` owns stage 0. Without that, measured RTTs start the
+/// ring at the smallest node id, and the coordinator drops a plan that starts
+/// on another node.
 pub(super) fn plan_split_replan_topology(
     topology_id: &str,
     model_ref: &str,
     package: &skippy::SkippyPackageIdentity,
     participants: &[SplitParticipant],
     resources: SplitTopologyResourceInputs,
+    coordinator: Option<iroh::EndpointId>,
 ) -> Result<super::PlannedRuntimeSliceTopology> {
     plan_runtime_slice_topology_with_resources_and_stage0(
         topology_id,
@@ -1001,7 +1034,7 @@ pub(super) fn plan_split_replan_topology(
         participants,
         &[],
         resources,
-        canonical_split_coordinator(participants),
+        coordinator,
     )
 }
 

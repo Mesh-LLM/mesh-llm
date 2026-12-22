@@ -476,15 +476,20 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
 
 #[test]
 fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
-    // The coordinator has the most memory but not the smallest node id, where a
-    // measured ring starts when nothing is asked of stage 0.
+    // The coordinator advertises the most memory but does not have the smallest
+    // node id, where a measured ring starts when nothing is asked of stage 0.
+    // Another model has since taken part of its memory: the peer now has more
+    // left, which must not move the coordinator.
     let mut ids = [make_id(1), make_id(2)];
     ids.sort_by_key(ToString::to_string);
     let [peer, coordinator] = ids;
     let participants = [
-        SplitParticipant::new(peer, 16_000_000_000, None),
-        SplitParticipant::new(coordinator, 24_000_000_000, None),
+        SplitParticipant::new(peer, 20_000_000_000, None),
+        SplitParticipant::new(coordinator, 18_000_000_000, None),
     ];
+    assert_eq!(canonical_split_coordinator(&participants), Some(peer));
+    let elected = split_replan_coordinator(&participants, coordinator, 24_000_000_000);
+    assert_eq!(elected, Some(coordinator));
     let package = skippy::SkippyPackageIdentity {
         source_model_bytes: 26_000_000_000,
         ..package(40)
@@ -508,6 +513,7 @@ fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
             final_stage_reserve_bytes: 0,
             final_stage_kv_bytes_per_token: 0,
         },
+        elected,
     )
     .expect("replan topology");
 
@@ -517,6 +523,20 @@ fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
         .map(|stage| stage.node_id)
         .collect::<Vec<_>>();
     assert_eq!(nodes, [coordinator, peer]);
+}
+
+#[test]
+fn split_replan_elects_a_larger_node_that_joined() {
+    let local = make_id(1);
+    let joined = make_id(2);
+    let participants = [
+        SplitParticipant::new(local, 18_000_000_000, None),
+        SplitParticipant::new(joined, 48_000_000_000, None),
+    ];
+    assert_eq!(
+        split_replan_coordinator(&participants, local, 24_000_000_000),
+        Some(joined)
+    );
 }
 
 #[test]
