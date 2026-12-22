@@ -1476,7 +1476,10 @@ mesh silently collapses to one node and no peer ever appears. If you run a
 second `mesh-llm serve` on the same machine, give it its own identity first:
 
 - `MESH_LLM_NODE_KEY_PATH=/path/to/second.key` — stable dedicated identity for
-  the second node (recommended; the key file is created on first start).
+  the second node (recommended; the key file is created on first start). Its
+  state, ownership certificate included, is kept apart from the default node's
+  under `~/.mesh-llm/identities/`. Set the same variable for `mesh-llm auth`
+  commands about that node.
 - `MESH_LLM_EPHEMERAL_KEY=1` — throwaway in-memory identity for the process's
   lifetime; the node gets a fresh id on every restart, which discards owner
   attestation and node certificates.

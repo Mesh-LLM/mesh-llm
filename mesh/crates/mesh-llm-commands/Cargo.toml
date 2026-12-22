@@ -39,6 +39,7 @@ skippy-native-runtime = { workspace = true }
 mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0" }
 mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0" }
 mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"] }
+mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0", features = ["host-io"] }
 skippy-runtime-install = { workspace = true }
 skippy-ffi = { workspace = true }
 mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["dynamic-native-runtime"] }

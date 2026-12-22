@@ -9,10 +9,28 @@ fn certificate_paths_preserve_scoped_and_ordinary_storage() {
         owner_attestation_path(Some(directory.path())).unwrap(),
         directory.path().join("node-ownership.json")
     );
+    // The home and key overrides belong to the process, so a child reads them.
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::certificate_paths_preserve_scoped_and_ordinary_storage"
+        ),
+        "MESH_LLM_TEST_HOME",
+        directory.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    let state = Path::new(&std::env::var_os("MESH_LLM_TEST_HOME").unwrap()).join(".mesh-llm");
+    let path_with_key = |key: PathBuf| {
+        // SAFETY: the child runs this one test, on one thread.
+        unsafe { std::env::set_var("MESH_LLM_NODE_KEY_PATH", key) };
+        owner_attestation_path(None).unwrap()
+    };
     assert_eq!(
-        owner_attestation_path(None).unwrap(),
-        crate::crypto::default_node_ownership_path().unwrap()
+        path_with_key(state.join("key")),
+        state.join("node-ownership.json")
     );
+    assert!(path_with_key(state.join("second.key")).starts_with(state.join("identities")));
 }
 
 /// A node whose 7-day certificate enters its 36-hour renewal window re-signs

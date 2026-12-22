@@ -126,6 +126,10 @@ async fn in_memory_configuration_scenario() {
         .await
         .expect("file-backed node serves requests");
     legacy.stop().await.expect("stop the file-backed node");
+    assert!(
+        temp.join("home/.mesh-llm/node-ownership.json").exists(),
+        "the certificate belongs in the test home, not the real one"
+    );
     assert_eq!(std::fs::read_to_string(legacy_path).unwrap(), legacy_toml);
 }
 

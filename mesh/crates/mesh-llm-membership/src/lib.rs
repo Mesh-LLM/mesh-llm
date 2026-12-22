@@ -61,8 +61,8 @@ pub use cache_affinity_gossip::{
 pub use identity_persistence::{
     adopted_mesh_membership_path, clear_public_identity, default_node_key_path, generate_mesh_id,
     identity_home_dir, identity_state_dir, load_last_mesh_id, load_node_key_from_path,
-    load_or_create_key, mark_was_public, mesh_genesis_policy_path, save_last_mesh_id,
-    save_node_key_to_path, was_previously_public,
+    load_or_create_key, mark_was_public, mesh_genesis_policy_path, node_ownership_path,
+    save_last_mesh_id, save_node_key_to_path, was_previously_public,
 };
 pub use lan_bootstrap::{is_private_lan_ipv4, lan_ipv4_candidates};
 pub use model_identity::{

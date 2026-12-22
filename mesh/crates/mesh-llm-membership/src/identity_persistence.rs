@@ -107,6 +107,13 @@ pub fn identity_state_dir() -> Result<std::path::PathBuf> {
     Ok(identity_state_dir_for(&home, &active_key_path))
 }
 
+/// Where the active node key's ownership certificate is saved: with the rest of
+/// that identity's state, so a second node with its own key path leaves the
+/// default identity's certificate alone.
+pub fn node_ownership_path() -> Result<std::path::PathBuf> {
+    Ok(identity_state_dir()?.join("node-ownership.json"))
+}
+
 pub fn identity_home_dir() -> std::path::PathBuf {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(home) = std::env::var_os("MESH_LLM_TEST_HOME") {
@@ -488,6 +495,23 @@ mod clear_identity_tests {
             expected
         );
         assert!(expected.is_absolute());
+    }
+
+    #[test]
+    #[serial]
+    fn a_custom_key_keeps_its_ownership_certificate_in_its_own_state() {
+        let default_state = identity_home_dir().join(".mesh-llm");
+        let default_key = default_state.join("key");
+        let paths = [default_key, default_state.join("second.key")].map(|key| {
+            let _env = NodeKeyPathEnvGuard::set(key.to_str().expect("UTF-8 home"));
+            assert_eq!(
+                node_ownership_path().unwrap().parent().unwrap(),
+                identity_state_dir().unwrap()
+            );
+            node_ownership_path().unwrap()
+        });
+        assert_eq!(paths[0], default_state.join("node-ownership.json"));
+        assert!(paths[1].starts_with(default_state.join("identities")));
     }
 
     #[cfg(unix)]
