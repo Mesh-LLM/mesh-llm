@@ -826,7 +826,10 @@ fn an_accepted_claim_retires_the_fenced_local_statuses_of_its_model() {
     other_model.model_id = "model-b".to_string();
     other_model.topology_id = "topology-b".to_string();
     let remote = test_stage_status(peer, "stage-0", 0, "127.0.0.1:51237", ready);
-    for status in [&fenced, &kept, &other_model, &remote] {
+    // The claim's own load may start before the fenced statuses are retired.
+    let mut claimed = test_stage_status(local, "stage-1", 1, "127.0.0.1:51238", ready);
+    claimed.run_id = "run-c".to_string();
+    for status in [&fenced, &kept, &other_model, &remote, &claimed] {
         state.record_status(status.clone());
     }
     let running = std::collections::HashSet::from([stage_runtime_status_key(
@@ -835,7 +838,9 @@ fn an_accepted_claim_retires_the_fenced_local_statuses_of_its_model() {
         &kept.stage_id,
     )]);
 
-    state.retire_local_statuses(local, "model-a", &running);
+    let mut claim = identity_test_claim(peer, 2);
+    claim.run_id = claimed.run_id.clone();
+    state.retire_local_statuses(local, &claim, &running);
 
     let mut left: Vec<_> = state
         .runtime_statuses()
@@ -848,6 +853,7 @@ fn an_accepted_claim_retires_the_fenced_local_statuses_of_its_model() {
         [
             ("model-a".into(), "run-a".into(), "stage-0".into()),
             ("model-a".into(), "run-b".into(), "stage-2".into()),
+            ("model-a".into(), "run-c".into(), "stage-1".into()),
             ("model-b".into(), "run-a".into(), "stage-1".into()),
         ]
     );

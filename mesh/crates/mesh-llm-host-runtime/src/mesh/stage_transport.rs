@@ -483,19 +483,23 @@ impl StageTopologyState {
         self.record_topology(topology);
     }
 
-    /// Forget this node's own cached statuses of `model_id` whose stage the
-    /// stage-control loop no longer runs. A newer coordinator's claim shuts
+    /// Forget this node's own cached statuses of the claimed model whose stage
+    /// the stage-control loop no longer runs. A newer coordinator's claim shuts
     /// down the older stages of the model there, but their last cached
     /// status stays here, and an old `Ready` would keep reading as a live
-    /// stage. `running` holds the status keys of the stages still running.
+    /// stage. `running` holds the status keys of the stages still running. The
+    /// claim's own run stays too: its load may have started since.
     pub(crate) fn retire_local_statuses(
         &mut self,
         local: EndpointId,
-        model_id: &str,
+        claim: &crate::inference::skippy::StageCoordinatorClaim,
         running: &std::collections::HashSet<String>,
     ) {
         self.statuses.retain(|key, status| {
-            status.node_id != Some(local) || status.model_id != model_id || running.contains(key)
+            status.node_id != Some(local)
+                || status.model_id != claim.model_id
+                || (status.topology_id == claim.topology_id && status.run_id == claim.run_id)
+                || running.contains(key)
         });
     }
 

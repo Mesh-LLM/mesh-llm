@@ -138,7 +138,7 @@ impl Node {
                 }
             }
             crate::inference::skippy::StageControlResponse::ClaimAccepted(ack) if ack.accepted => {
-                self.retire_fenced_local_statuses(&ack.claim.model_id).await;
+                self.retire_fenced_local_statuses(&ack.claim).await;
             }
             _ => {}
         }
@@ -147,7 +147,10 @@ impl Node {
     /// After an accepted claim, drop the cached statuses of the stages it
     /// fenced, so a stage the new coordinator never loads cannot keep
     /// reading as live. Keeps everything when the loop cannot be asked.
-    async fn retire_fenced_local_statuses(&self, model_id: &str) {
+    async fn retire_fenced_local_statuses(
+        &self,
+        claim: &crate::inference::skippy::StageCoordinatorClaim,
+    ) {
         // Only the stage-control loop knows what still runs: the cache being
         // pruned cannot vouch for itself. If the loop does not answer, keep
         // the cache as it is.
@@ -169,7 +172,7 @@ impl Node {
             .collect();
         self.stage_topologies.lock().await.retire_local_statuses(
             self.endpoint.id(),
-            model_id,
+            claim,
             &running,
         );
     }
@@ -264,11 +267,23 @@ impl Node {
             .await?;
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
-        self.record_stage_control_response(&response).await;
-        let proto_response = stage_control_response_to_proto(response);
-        write_len_prefixed(&mut send, &proto_response.encode_to_vec()).await?;
+        // Recording an accepted claim asks the stage-control loop again, behind
+        // any load already waiting for it. That can take minutes and the
+        // claimant gives up after 30 s, so a claim is answered first.
+        let reply_first = matches!(
+            response,
+            crate::inference::skippy::StageControlResponse::ClaimAccepted(_)
+        );
+        if !reply_first {
+            self.record_stage_control_response(&response).await;
+        }
+        let proto_response = stage_control_response_to_proto(response.clone());
+        let replied = write_len_prefixed(&mut send, &proto_response.encode_to_vec()).await;
         let _ = send.finish();
-        Ok(())
+        if reply_first {
+            self.record_stage_control_response(&response).await;
+        }
+        replied
     }
 
     pub(super) async fn authorize_resolve_and_execute_stage_control(
