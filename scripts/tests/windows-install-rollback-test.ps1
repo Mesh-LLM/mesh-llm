@@ -113,17 +113,29 @@ try {
     Install-MeshBinary -BundleDir $bundle
     Assert-NoBackup "$case, next install"
 
-    # An install that fails half way, while something holds one entry of the
-    # version it is putting back.
+    # An install that fails half way, while something holds a part of the version
+    # it is putting back, or of the one it is taking out. The manifest is the last
+    # entry that counts, so the cases that hold it put it in place first.
     $restoreBackup = ${function:Restore-InstallBackup}
-    foreach ($entry in @("mesh-llm.exe.backup", "native-runtimes.backup/runtime/lib.dll", "native-runtimes/runtime/lib.dll")) {
-        $case = "$entry held during the rollback"
-        $bundle = New-Case ("rollback-" + ($entry -replace "[/.]", "-"))
-        $script:held = Join-Path $InstallDir $entry
-        $script:lock = $null
+    foreach ($entries in @(
+        "mesh-llm.exe.backup",
+        "native-runtimes.backup/runtime/lib.dll",
+        "native-runtimes/runtime/lib.dll",
+        "product-manifest.json",
+        "product-manifest.json.backup",
+        "mesh-llm.exe.backup, product-manifest.json"
+    )) {
+        $case = "$entries held during the rollback"
+        $bundle = New-Case ("rollback-" + ($entries -replace "[^a-z]", "-"))
+        $script:held = @($entries -split ", " | ForEach-Object { Join-Path $InstallDir $_ })
+        $script:locks = @()
         function Restore-InstallBackup {
             param([object]$Paths, [string[]]$Installed)
-            $script:lock = Lock-File $script:held
+            if ($script:held -contains $Paths.ProductManifestDestination) {
+                Move-InstallEntry -Source $Paths.ProductManifestStaging -Destination $Paths.ProductManifestDestination
+                $Installed += $Paths.ProductManifestDestination
+            }
+            $script:locks = @($script:held | ForEach-Object { Lock-File $_ })
             & $restoreBackup -Paths $Paths -Installed $Installed
         }
         $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = "1"
@@ -134,23 +146,17 @@ try {
         } catch {
             $message = $_.Exception.Message
         } finally {
-            if ($script:lock) { $script:lock.Dispose() }
+            $script:locks | ForEach-Object { $_.Dispose() }
             ${function:Restore-InstallBackup} = $restoreBackup
             $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS = $null
             $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE = $null
         }
-        Assert-That ($null -ne $script:lock) "${case}: it was held"
+        Assert-That ($script:locks.Count -eq $script:held.Count) "${case}: it was held"
         Assert-That ($message -like "*stop it and try again*") "${case}: the error says what to do, got '$message'"
-        $executable = Join-Path $InstallDir "mesh-llm.exe"
-        $library = Join-Path $InstallDir "native-runtimes/runtime/lib.dll"
-        Assert-That (Test-Path $executable) "${case}: an executable is still there"
-        Assert-That (Test-Path $library) "${case}: a runtime is still there"
-        Assert-That ((Get-Content $executable) -eq (Get-Content $library)) "${case}: they are of the same version"
-        Remove-Item (Join-Path $bundle "product-manifest.json")
-        $failed = $false
-        try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
-        Assert-That $failed "${case}: the incomplete bundle is refused"
-        Assert-Version "old" "$case, next install"
+        Assert-Version "new" $case
+        Install-MeshBinary -BundleDir $bundle
+        Assert-Version "new" "$case, next install"
+        Assert-NoBackup "$case, next install"
     }
 
     # The rollback works, but the new runtime it took out cannot be removed.

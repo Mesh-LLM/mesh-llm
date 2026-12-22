@@ -579,18 +579,19 @@ function Switch-InstallEntry {
 # Undo a failed install. Only what this run replaced is touched: an entry with a
 # backup gets it back, and an entry that is new goes away.
 #
-# The runtime and the executable go back together or not at all, because one of
-# each version may not run. The manifest goes back last: without it, the next
-# install sees that this one was cut and finishes the repair.
+# A version only works whole: the executable, its runtime and the manifest that
+# ties them. If something holds a part and the previous version cannot go back
+# whole, the new one goes in whole instead, and the next install replaces it.
 function Restore-InstallBackup {
     param(
         [object]$Paths,
         [string[]]$Installed
     )
 
+    $names = @("Runtime", "MeshBinary", "ProductManifest", "HostImports")
     $done = @()
     try {
-        foreach ($name in @("Runtime", "MeshBinary", "HostImports", "ProductManifest")) {
+        foreach ($name in $names) {
             $destination = $Paths."${name}Destination"
             $backup = $Paths."${name}Backup"
             if ((Test-Path $backup) -or $Installed -contains $destination) {
@@ -598,20 +599,22 @@ function Restore-InstallBackup {
                 $done += $name
             }
         }
+        return
     } catch {
-        Write-Warning "Could not put the previous version back; the next install will. $($_.Exception.Message)"
+        Write-Warning "Could not put the previous version back, so the new one stays until the next install. $($_.Exception.Message)"
+    }
+    try {
+        foreach ($name in $names) {
+            $staging = $Paths."${name}Staging"
+            if ((Test-Path $staging) -or $done -contains $name) {
+                Switch-InstallEntry -Backup $staging -Destination $Paths."${name}Destination" -Aside $Paths."${name}Backup"
+            }
+        }
+    } catch {
+        Write-Warning "Could not keep the new version whole either. $($_.Exception.Message)"
+        # Without its manifest, the next install sees the cut and repairs it.
         if (Test-Path $Paths.ProductManifestBackup) {
             Remove-InstallStagingPath -Path $Paths.ProductManifestDestination
-        }
-        if ($done -contains "MeshBinary") {
-            return
-        }
-        try {
-            foreach ($name in $done) {
-                Switch-InstallEntry -Backup $Paths."${name}Staging" -Destination $Paths."${name}Destination" -Aside $Paths."${name}Backup"
-            }
-        } catch {
-            Write-Warning "Could not keep the new version either. $($_.Exception.Message)"
         }
     }
 }
