@@ -19,7 +19,7 @@ function Assert-That {
 function Assert-ProductBundle {
     param([string]$BundleDir)
     return [PSCustomObject]@{
-        IsLegacy = $false
+        IsLegacy = $script:isLegacy
         HostSource = Join-Path $BundleDir "mesh-llm.exe"
         RuntimeSource = Join-Path $BundleDir "runtime"
         RuntimeId = "runtime"
@@ -28,6 +28,7 @@ function Assert-ProductBundle {
     }
 }
 function Remove-StaleBinaries {}
+$script:isLegacy = $false
 
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("mesh-install-rollback-test-" + [guid]::NewGuid().ToString("N"))
 
@@ -117,6 +118,46 @@ try {
     try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
     Assert-That $failed "${case}: the incomplete bundle is refused"
     Assert-Version "old" $case
+
+    # The same, cut once the new executable was already in place.
+    $case = "interrupted between two entries"
+    $bundle = New-Case "between"
+    foreach ($entry in @("mesh-llm.exe", "native-runtimes", "product-manifest.json", "host-imports.json")) {
+        Move-Item (Join-Path $InstallDir $entry) (Join-Path $InstallDir "$entry.backup")
+    }
+    Set-Content -Path (Join-Path $InstallDir "mesh-llm.exe") -Value "new"
+    Remove-Item (Join-Path $bundle "product-manifest.json")
+    $failed = $false
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+    Assert-That $failed "${case}: the incomplete bundle is refused"
+    Assert-Version "old" $case
+
+    # A finished install of a version without host-imports.json, whose backups
+    # could not be removed, is not an interrupted one.
+    $case = "no imports report"
+    $bundle = New-Case "no-imports"
+    Move-Item (Join-Path $InstallDir "host-imports.json") (Join-Path $InstallDir "host-imports.json.backup")
+    Remove-Item (Join-Path $bundle "product-manifest.json")
+    $failed = $false
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+    Assert-That $failed "${case}: the incomplete bundle is refused"
+    Assert-That (-not (Test-Path (Join-Path $InstallDir "host-imports.json"))) "${case}: the older version's report stays out"
+
+    # A bundle from before the product manifest: the executable alone.
+    $case = "interrupted legacy install"
+    $bundle = New-Case "legacy"
+    $script:isLegacy = $true
+    Move-Item (Join-Path $InstallDir "mesh-llm.exe") (Join-Path $InstallDir "mesh-llm.exe.backup")
+    $newExe = Join-Path $bundle "mesh-llm.exe"
+    Move-Item $newExe "$newExe.away"
+    $failed = $false
+    try { Install-MeshBinary -BundleDir $bundle } catch { $failed = $true }
+    Assert-That $failed "${case}: the incomplete bundle is refused"
+    Assert-Version "old" $case
+    Move-Item "$newExe.away" $newExe
+    Install-MeshBinary -BundleDir $bundle
+    Assert-That ((Get-Content (Join-Path $InstallDir "mesh-llm.exe")) -eq "new") "${case}: the next install works"
+    Assert-NoBackup "$case, next install"
 
     Write-Host "install.ps1 rollback: all cases passed"
 } finally {

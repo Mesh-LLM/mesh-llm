@@ -549,13 +549,25 @@ function Restore-InstallBackup {
 }
 
 # An install that was cut short can leave the only copy of an entry in its
-# backup. Put it back before the backups are cleared.
+# backup. Put the previous version back, whole, before the backups are cleared.
+# Every version has an executable, a runtime and a manifest, so one of them that
+# is only in its backup shows the cut. host-imports.json is optional: without
+# it, nothing tells a cut from a version that has none.
 function Restore-InterruptedInstall {
     param([object]$Paths)
 
-    foreach ($name in @("MeshBinary", "Runtime", "ProductManifest", "HostImports")) {
-        if (-not (Test-Path $Paths."${name}Destination")) {
-            [void](Move-IfExists -Source $Paths."${name}Backup" -Destination $Paths."${name}Destination")
+    $cutShort = @("MeshBinary", "Runtime", "ProductManifest") | Where-Object {
+        (Test-Path $Paths."${_}Backup") -and -not (Test-Path $Paths."${_}Destination")
+    }
+    if (-not $cutShort) {
+        return
+    }
+    # The manifest is replaced after the executable and the runtime, so putting it
+    # back last keeps the cut visible to the next install if this one stops here.
+    foreach ($name in @("MeshBinary", "Runtime", "HostImports", "ProductManifest")) {
+        if (Test-Path $Paths."${name}Backup") {
+            Remove-InstallStagingPath -Path $Paths."${name}Destination"
+            Move-Item -Path $Paths."${name}Backup" -Destination $Paths."${name}Destination" -Force
         }
     }
 }
@@ -603,8 +615,8 @@ function Install-MeshBinary {
         $destination = Join-Path $InstallDir "mesh-llm.exe"
         $backup = Join-Path $InstallDir "mesh-llm.exe.backup"
         Remove-InstallStagingPath -Path $incoming
-        Copy-Item -Path $bundle.HostSource -Destination $incoming -Force
         try {
+            Copy-Item -Path $bundle.HostSource -Destination $incoming -Force
             [void](Move-IfExists -Source $destination -Destination $backup)
             Move-Item -Path $incoming -Destination $destination -Force
         } catch {
