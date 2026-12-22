@@ -223,6 +223,35 @@ async fn a_return_no_longer_viable_after_the_drain_resumes_the_local_model() {
     assert_eq!(seen_now(&seen), vec!["drain"], "no relaunch asked");
 }
 
+/// The recheck asks peers while the drained local model turns requests away. A
+/// peer that does not answer ends the return, and the local model serves again.
+#[tokio::test(start_paused = true)]
+async fn a_recheck_that_does_not_end_reopens_the_local_model() {
+    let lifecycle = serving_lifecycle();
+    let (event_tx, event_rx) = tokio::sync::mpsc::channel(4);
+    let (_runtime, seen) = fake_runtime_loop(event_rx, lifecycle.clone(), IMMEDIATE);
+    let nodes = vec![make_id(2)];
+    let (mut recheck, _calls) = ScriptedRecheck::new([Some(nodes.clone())]);
+    let (_silent_peer, held) = tokio::sync::oneshot::channel();
+    recheck.hold_first = Some(held);
+
+    let attempt = tokio::time::timeout(
+        Duration::from_secs(120),
+        attempt_return(
+            &event_tx,
+            Duration::from_secs(30),
+            nodes.clone(),
+            &mut recheck,
+        ),
+    )
+    .await
+    .expect("the drained model must not wait for the recheck");
+
+    assert!(matches!(attempt, ReturnAttempt::Unconfirmed(held) if held == nodes));
+    assert!(lifecycle.lock().await.is_accepting_work());
+    assert_eq!(seen_now(&seen), vec!["drain"]);
+}
+
 /// A return still viable after the drain goes ahead, the local model staying
 /// closed to new requests until the relaunch.
 #[tokio::test(start_paused = true)]
@@ -392,7 +421,7 @@ async fn two_unacknowledged_drains_keep_the_local_model() {
         &mut recheck,
     )
     .await;
-    assert!(matches!(attempt, ReturnAttempt::Unacknowledged(held) if held == nodes));
+    assert!(matches!(attempt, ReturnAttempt::Unconfirmed(held) if held == nodes));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     drop(event_tx);
     runtime.await.unwrap();

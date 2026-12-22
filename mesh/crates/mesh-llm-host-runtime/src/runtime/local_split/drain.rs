@@ -19,6 +19,10 @@ pub(super) const AUTO_BALANCE_DRAIN_TIMEOUT: Duration = Duration::from_secs(180)
 /// requests: the same bound as a planned cutover.
 pub(super) const RETURN_TO_SPLIT_DRAIN_TIMEOUT: Duration = AUTO_BALANCE_DRAIN_TIMEOUT;
 
+/// Longest the recheck after a drain may take. It asks each peer in turn, up
+/// to 30 s each, while the drained local model turns requests away.
+const RETURN_RECHECK_LIMIT: Duration = Duration::from_secs(30);
+
 /// How a drain request ended.
 pub(super) enum DrainOutcome {
     /// The loop stopped admissions and the wait for in-flight work ended
@@ -143,9 +147,10 @@ pub(super) enum ReturnAttempt<T> {
     /// serves.
     NotViable,
     /// No drain was acknowledged, so the model may still be taking
-    /// requests: no `ReturnToSplit` was sent, the local model serves, and the
-    /// caller backs off on these stage nodes.
-    Unacknowledged(T),
+    /// requests, or the recheck after one took too long: no `ReturnToSplit`
+    /// was sent, the local model serves, and the caller backs off on these
+    /// stage nodes.
+    Unconfirmed(T),
     /// `ReturnToSplit` was sent for these stage nodes.
     Requested(T, Result<bool>),
 }
@@ -174,8 +179,14 @@ pub(super) async fn return_after_drain<T, R: ReturnRecheck<T>>(
     loop {
         match drain_and_wait(event_tx, model_ref, reason, timeout).await {
             DrainOutcome::Drained { lifecycle } => {
-                let Some(nodes) = settle_after_drain(&lifecycle, recheck.recheck().await).await
+                let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck.recheck()).await;
+                let timed_out = rechecked.is_err();
+                let Some(nodes) = settle_after_drain(&lifecycle, rechecked.ok().flatten()).await
                 else {
+                    if timed_out {
+                        log_slow_recheck(model_ref, reason);
+                        return ReturnAttempt::Unconfirmed(stage_nodes);
+                    }
                     log_return_fell_through(model_ref, reason);
                     return ReturnAttempt::NotViable;
                 };
@@ -187,7 +198,7 @@ pub(super) async fn return_after_drain<T, R: ReturnRecheck<T>>(
             }
             DrainOutcome::NoAnswer if unanswered => {
                 log_unacknowledged_return(model_ref, reason);
-                return ReturnAttempt::Unacknowledged(stage_nodes);
+                return ReturnAttempt::Unconfirmed(stage_nodes);
             }
             DrainOutcome::NoAnswer => {
                 let Some(nodes) = recheck.recheck().await else {
@@ -223,6 +234,14 @@ fn log_unacknowledged_return(model_ref: &str, reason: &'static str) {
         model_ref,
         reason,
         "local fallback did not acknowledge a drain twice; keeping the local model"
+    );
+}
+
+fn log_slow_recheck(model_ref: &str, reason: &'static str) {
+    tracing::warn!(
+        model_ref,
+        reason,
+        "split peers took too long to confirm the return after the drain; the local model serves again"
     );
 }
 

@@ -772,7 +772,7 @@ impl SplitTopologyCoordinator {
         .await;
         let (stage_nodes, requested) = match attempt {
             ReturnAttempt::NotViable => return true,
-            ReturnAttempt::Unacknowledged(stage_nodes) => {
+            ReturnAttempt::Unconfirmed(stage_nodes) => {
                 // The local model serves on; back off as after a decline.
                 self.return_retry
                     .record_decline(stage_nodes, Instant::now());
