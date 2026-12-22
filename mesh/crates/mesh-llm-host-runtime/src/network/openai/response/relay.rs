@@ -1,7 +1,7 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
@@ -225,20 +225,18 @@ pub(in crate::network::openai::response) async fn relay_success_response<R: Asyn
     .await
 }
 
-/// Reads until `buffered` holds `end` bytes. `false` means the upstream stopped
-/// before that, by closing or by going silent.
-async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> bool
+/// Reads until `buffered` holds `end` bytes. The error tells an upstream that
+/// closed before that from one that went silent.
+async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> Result<()>
 where
     R: AsyncRead + Unpin,
 {
     while buffered.len() < end {
-        let read = read_response_chunk_with_timeout(reader, buffered, RESPONSE_BODY_IDLE_TIMEOUT);
-        if let Err(error) = read.await {
-            tracing::debug!("upstream response ended before its Content-Length: {error}");
-            return false;
-        }
+        read_response_chunk_with_timeout(reader, buffered, RESPONSE_BODY_IDLE_TIMEOUT)
+            .await
+            .inspect_err(|err| tracing::debug!("upstream response body is incomplete: {err}"))?;
     }
-    true
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -269,8 +267,8 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 .ok_or_else(|| anyhow::anyhow!("upstream Content-Length overflow"))?;
             // Nothing has reached the client yet, so another target can still
             // answer the request in full.
-            if !buffer_until(reader, &mut buffered, body_end).await {
-                return Ok(RouteAttemptResult::RetryableUnavailable);
+            if let Err(err) = buffer_until(reader, &mut buffered, body_end).await {
+                return Ok(retryable_route_result_from_error(&err));
             }
             let body = &buffered[parsed.header_end..body_end];
             if let Some(result) = retryable_quality_result(body, retry_policy) {

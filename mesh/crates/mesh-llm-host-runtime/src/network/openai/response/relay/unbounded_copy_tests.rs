@@ -368,20 +368,22 @@ async fn shared_raw_relay_reports_backend_error_on_http_200_sse_error_frame() {
 #[tokio::test]
 async fn a_bounded_response_cut_short_is_retryable_and_writes_nothing() {
     let sent = std::io::Cursor::new(b"{\"object\":\"list\",".to_vec());
-    assert_bounded_response_is_retried(sent).await;
+    assert_bounded_response_fails_with(sent, RouteAttemptResult::RetryableUnavailable).await;
 }
 
+/// A silence is a timeout, not an unavailable target: a request whose attempts
+/// all time out gets a 504 instead of a 503.
 #[tokio::test(start_paused = true)]
-async fn a_bounded_response_that_goes_silent_is_retryable_and_writes_nothing() {
+async fn a_bounded_response_that_goes_silent_times_out_and_writes_nothing() {
     let (mut upstream, sent) = tokio::io::duplex(64);
     upstream.write_all(b"{\"object\":\"list\",").await.unwrap();
-    assert_bounded_response_is_retried(sent).await;
+    assert_bounded_response_fails_with(sent, RouteAttemptResult::RetryableTimeout).await;
     // It was still open: only the silence ended the read.
     drop(upstream);
 }
 
 /// The upstream announces 100 bytes and `sent` holds fewer.
-async fn assert_bounded_response_is_retried<R>(mut sent: R)
+async fn assert_bounded_response_fails_with<R>(mut sent: R, expected: RouteAttemptResult)
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
 {
@@ -423,9 +425,6 @@ where
     let mut socket = ClientStream::connect(address).await.unwrap();
     let mut response = Vec::new();
     let _ = socket.read_to_end(&mut response).await;
-    assert_eq!(
-        task.await.unwrap(),
-        RouteAttemptResult::RetryableUnavailable
-    );
+    assert_eq!(task.await.unwrap(), expected);
     assert!(response.is_empty());
 }
