@@ -282,6 +282,14 @@ impl Node {
                 Self::stage_control_load_failure_response(remote, request.clone(), error)?
             }
         };
+        if let crate::inference::skippy::StageControlRequest::Load(load)
+        | crate::inference::skippy::StageControlRequest::LoadLocal(load) = &request
+        {
+            // Under the guard, so no status query is answered in between and no
+            // other load can delay this one's answer.
+            self.record_replaced_stages_stopped(control_tx_guard.clone(), load)
+                .await;
+        }
         drop(control_tx_guard);
         // The stage-to-stage transport bridge is aborted only after the
         // stage-control loop removed a running stage for this requester, so a
@@ -296,6 +304,47 @@ impl Node {
                 .await;
         }
         Ok(response)
+    }
+
+    /// A load stops the stages it replaces before it starts its own, so they are
+    /// gone even when it then fails. Record that in the status cache, which
+    /// also answers status queries: the coordinator must not keep hearing that
+    /// a stage runs when the stage-control loop has stopped it.
+    async fn record_replaced_stages_stopped(
+        &self,
+        control_tx: Option<
+            tokio::sync::mpsc::UnboundedSender<crate::inference::skippy::StageControlCommand>,
+        >,
+        load: &crate::inference::skippy::StageLoadRequest,
+    ) {
+        let Ok(crate::inference::skippy::StageControlResponse::Status(running)) =
+            Self::execute_stage_control_request_with_sender(
+                control_tx,
+                self.endpoint.id(),
+                crate::inference::skippy::StageControlRequest::Status(Default::default()),
+                self.peer_stage_source_fetch,
+            )
+            .await
+        else {
+            return;
+        };
+        let mut state = self.stage_topologies.lock().await;
+        for mut status in state.active_statuses() {
+            // Stage 0 runs in the host runtime, so the loop never lists it.
+            let replaced = status.node_id == Some(self.endpoint.id())
+                && status.stage_index != 0
+                && status.model_id == load.model_id
+                && status.run_id != load.run_id
+                && !running.iter().any(|stage| {
+                    stage.topology_id == status.topology_id
+                        && stage.run_id == status.run_id
+                        && stage.stage_id == status.stage_id
+                });
+            if replaced {
+                status.state = crate::inference::skippy::StageRuntimeState::Stopped;
+                state.record_status(status);
+            }
+        }
     }
 
     async fn append_locally_executing_statuses(

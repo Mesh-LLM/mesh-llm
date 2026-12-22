@@ -241,6 +241,160 @@ async fn accepted_coordinator_claim_allows_fenced_load() {
     assert_eq!(state.validate_load_claim(&load), None);
 }
 
+/// The load of a stage `coordinator_id()` issued at `term`, in a topology of
+/// its own.
+fn generation_load(term: u64) -> StageLoadRequest {
+    let mut load = load_request();
+    load.topology_id = format!("topology-{term}");
+    load.run_id = format!("run-{term}");
+    load.coordinator_term = term;
+    load.coordinator_id = Some(coordinator_id());
+    load.lease_until_unix_ms = u64::MAX;
+    load
+}
+
+fn run_stage(state: &mut StageControlState, load: StageLoadRequest) {
+    let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
+    state.stages.insert(key, test_running_stage(load));
+}
+
+async fn accept_claim(
+    state: &mut StageControlState,
+    load: &StageLoadRequest,
+    claimant: iroh::EndpointId,
+) {
+    let ack = state
+        .claim(coordinator_claim_from_load(load, claimant), claimant)
+        .await
+        .unwrap();
+    assert!(ack.accepted, "{:?}", ack.error);
+}
+
+fn running_topologies(state: &StageControlState) -> Vec<String> {
+    let mut topologies = state
+        .statuses(&StageStatusFilter::default())
+        .into_iter()
+        .map(|status| status.topology_id)
+        .collect::<Vec<_>>();
+    topologies.sort();
+    topologies
+}
+
+/// Run the term 11 stage of `coordinator_id()`, accept one newer claim per
+/// claimant, load nothing, and return the topologies still running.
+async fn topologies_running_after_claims(claimants: &[iroh::EndpointId]) -> Vec<String> {
+    let mut state = StageControlState::default();
+    let serving = generation_load(11);
+    accept_claim(&mut state, &serving, coordinator_id()).await;
+    run_stage(&mut state, serving);
+    for (term, claimant) in (12..).zip(claimants) {
+        accept_claim(&mut state, &generation_load(term), *claimant).await;
+    }
+    let running = running_topologies(&state);
+    state.shutdown().await.unwrap();
+    running
+}
+
+/// A replan claims the workers before it loads anything. If it then fails,
+/// the coordinator keeps the generation it serves, so its claims alone must
+/// not stop that generation's stages, however many replans fail in a row.
+#[tokio::test]
+async fn newer_claims_of_the_same_coordinator_leave_its_stage_running() {
+    let own = coordinator_id();
+    assert_eq!(
+        topologies_running_after_claims(&[own]).await,
+        ["topology-11"]
+    );
+    assert_eq!(
+        topologies_running_after_claims(&[own, own]).await,
+        ["topology-11"]
+    );
+}
+
+/// Another coordinator takes the model over at its claim, also when the stage
+/// is older than the claim it supersedes.
+#[tokio::test]
+async fn a_newer_claim_of_another_coordinator_stops_the_running_stage() {
+    let own = coordinator_id();
+    let other = iroh::SecretKey::from_bytes(&[0x5b; 32]).public();
+    assert!(topologies_running_after_claims(&[other]).await.is_empty());
+    assert!(
+        topologies_running_after_claims(&[own, other])
+            .await
+            .is_empty()
+    );
+}
+
+/// The running stage stops once the files of its replacement are resolved, not
+/// before. A stage of the same generation or of another model is not replaced.
+#[tokio::test]
+async fn a_load_stops_the_older_stages_only_once_its_files_resolve() {
+    let mut state = StageControlState::default();
+    let mut older = generation_load(11);
+    older.package_ref = NEVER_CACHED_PACKAGE.to_string();
+    let mut same_generation = generation_load(13);
+    same_generation.package_ref = older.package_ref.clone();
+    same_generation.stage_id = "stage-1".to_string();
+    let mut other_model = generation_load(10);
+    other_model.model_id = "model-b".to_string();
+    let mut replacement = generation_load(13);
+    replacement.package_ref = older.package_ref.clone();
+    for load in [older, same_generation, other_model] {
+        run_stage(&mut state, load);
+    }
+
+    let error = state
+        .resolve_package_then_stop_replaced_stages(
+            &mut replacement.clone(),
+            StageSourceFetch::LocalOnly,
+        )
+        .await
+        .expect_err("an uncached package must not resolve");
+    assert!(
+        format!("{error:#}").contains("refuses peer model downloads"),
+        "{error:#}"
+    );
+    assert_eq!(
+        running_topologies(&state),
+        ["topology-10", "topology-11", "topology-13"]
+    );
+
+    // A direct GGUF needs no package, so the same load now resolves.
+    for stage in state.stages.values_mut() {
+        stage.load.package_ref = "gguf:///models/model.gguf".to_string();
+    }
+    replacement.package_ref = "gguf:///models/model.gguf".to_string();
+    state
+        .resolve_package_then_stop_replaced_stages(&mut replacement, StageSourceFetch::LocalOnly)
+        .await
+        .unwrap();
+    assert_eq!(running_topologies(&state), ["topology-10", "topology-13"]);
+    state.shutdown().await.unwrap();
+}
+
+/// The coordinator stops its older generation with that generation's own term,
+/// after the newer claim.
+#[tokio::test]
+async fn the_coordinator_can_stop_its_older_stage_after_a_newer_claim() {
+    let mut state = StageControlState::default();
+    let serving = generation_load(11);
+    let stop = StageStopRequest {
+        topology_id: serving.topology_id.clone(),
+        run_id: serving.run_id.clone(),
+        stage_id: serving.stage_id.clone(),
+        shutdown_generation: serving.shutdown_generation,
+        coordinator_term: serving.coordinator_term,
+    };
+    accept_claim(&mut state, &serving, coordinator_id()).await;
+    run_stage(&mut state, serving);
+    accept_claim(&mut state, &generation_load(12), coordinator_id()).await;
+
+    let stopped = state.stop(stop, coordinator_id()).await.unwrap();
+
+    assert!(stopped.accepted && stopped.removed_running_stage);
+    assert!(state.stages.is_empty());
+}
+
 #[test]
 fn stage_config_preserves_backend_neutral_load_fields() {
     let request = load_request();

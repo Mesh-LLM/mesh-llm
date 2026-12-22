@@ -26,6 +26,7 @@ mod activation_codec;
 mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
+mod failed_replacement;
 mod peer_model_downloads;
 
 fn lifecycle_config() -> plugin::MeshConfig {

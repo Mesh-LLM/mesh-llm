@@ -942,6 +942,101 @@ async fn non_coordinator_stop_of_absent_stage_preserves_transport_bridge() -> Re
     Ok(())
 }
 
+/// Cache an older ready stage of the model on a worker, fail a load there, and
+/// return the state the worker then reports for that older stage.
+/// `still_running` tells whether the stage-control loop still lists it.
+async fn older_stage_state_after_a_failed_load(
+    still_running: bool,
+) -> Result<crate::inference::skippy::StageRuntimeState> {
+    use crate::inference::skippy::{
+        StageControlCommand, StageControlRequest, StageControlResponse, StageRuntimeState,
+        StageStatusFilter,
+    };
+
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let model = tempfile::NamedTempFile::new()?;
+    let mut load = identity_test_load_request();
+    load.model_path = Some(model.path().to_string_lossy().into_owned());
+    load.downstream = None;
+    let mut older = stage_status_from_load(&load, StageRuntimeState::Ready);
+    older.topology_id = "older-topology".to_string();
+    older.run_id = "older-run".to_string();
+    // A split this node coordinates itself: the loop never lists its stage 0.
+    let mut own_stage0 = older.clone();
+    own_stage0.run_id = "own-run".to_string();
+    own_stage0.stage_id = "stage-0".to_string();
+    own_stage0.stage_index = 0;
+    for status in [&older, &own_stage0] {
+        node.record_stage_status(Some(node.id()), status.clone())
+            .await;
+    }
+
+    let running = still_running.then_some(older).into_iter().collect::<Vec<_>>();
+    let (control_tx, mut control_rx) = tokio::sync::mpsc::unbounded_channel();
+    node.set_stage_control_sender(control_tx).await;
+    tokio::spawn(async move {
+        while let Some(command) = control_rx.recv().await {
+            match command {
+                StageControlCommand::ValidateLoad { resp, .. } => {
+                    let _ = resp.send(None);
+                }
+                StageControlCommand::Execute {
+                    request: StageControlRequest::Status(_),
+                    resp,
+                    ..
+                } => {
+                    let _ = resp.send(Ok(StageControlResponse::Status(running.clone())));
+                }
+                StageControlCommand::Execute { resp, .. } => {
+                    let _ = resp.send(Err(anyhow::anyhow!("injected stage load failure")));
+                }
+            }
+        }
+    });
+    let response = node
+        .authorize_resolve_and_execute_stage_control(
+            make_test_endpoint_id(0x70),
+            "load",
+            StageControlRequest::Load(load),
+        )
+        .await?;
+    let StageControlResponse::Ready(ready) = response else {
+        anyhow::bail!("unexpected answer to a load");
+    };
+    assert_eq!(ready.error.as_deref(), Some("injected stage load failure"));
+
+    let mut states = Vec::new();
+    for run_id in ["own-run", "older-run"] {
+        let filter = StageStatusFilter {
+            run_id: Some(run_id.to_string()),
+            ..Default::default()
+        };
+        let reported = node.locally_executing_stage_statuses(&filter).await;
+        assert_eq!(reported.len(), 1, "{run_id}");
+        states.push(reported[0].state);
+    }
+    assert_eq!(states[0], StageRuntimeState::Ready, "own stage 0");
+    Ok(states[1])
+}
+
+#[tokio::test]
+async fn a_failed_load_reports_the_older_stage_it_stopped_as_stopped() -> Result<()> {
+    assert_eq!(
+        older_stage_state_after_a_failed_load(false).await?,
+        crate::inference::skippy::StageRuntimeState::Stopped
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_load_keeps_reporting_an_older_stage_that_still_runs() -> Result<()> {
+    assert_eq!(
+        older_stage_state_after_a_failed_load(true).await?,
+        crate::inference::skippy::StageRuntimeState::Ready
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn stage_transport_bridge_cleanup_removes_only_owning_reservation() -> Result<()> {
     let node = make_test_node(super::NodeRole::Worker).await?;

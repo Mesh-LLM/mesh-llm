@@ -60,6 +60,36 @@ impl StageControlHandle {
         }
         self.task.await.context("join stage control loop")?
     }
+
+    /// A stage-control loop that already runs `load` under the claim of
+    /// `coordinator`, as a worker does while a split serves.
+    #[cfg(test)]
+    pub(crate) async fn serving_for_tests(
+        load: StageLoadRequest,
+        coordinator: iroh::EndpointId,
+    ) -> Self {
+        let claim = StageCoordinatorClaim {
+            model_id: load.model_id.clone(),
+            package_ref: load.package_ref.clone(),
+            manifest_sha256: load.manifest_sha256.clone(),
+            topology_id: load.topology_id.clone(),
+            run_id: load.run_id.clone(),
+            coordinator_id: coordinator.to_string(),
+            coordinator_term: load.coordinator_term,
+            participant_set_hash: load.participant_set_hash.clone(),
+            topology_hash: load.topology_hash.clone(),
+            lease_until_unix_ms: u64::MAX,
+        };
+        let mut state = StageControlState::default();
+        let ack = state
+            .claim(claim, coordinator)
+            .await
+            .expect("the serving generation's claim runs");
+        assert!(ack.accepted, "the serving generation holds the claim");
+        let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
+        state.stages.insert(key, test_running_stage(load));
+        spawn_stage_control_loop_with_state(state)
+    }
 }
 
 pub(crate) fn spawn_stage_control_loop(
@@ -109,6 +139,21 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
         sender: tx,
         shutdown: Some(shutdown_tx),
         task,
+    }
+}
+
+/// A running stage for tests. Its server only listens on a loopback port, so
+/// it needs no native runtime and no model.
+#[cfg(test)]
+fn test_running_stage(load: StageLoadRequest) -> RunningStage {
+    RunningStage {
+        load,
+        server: skippy_serving::embedded::start_inference_router(
+            std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+            axum::Router::new(),
+        ),
+        compute_meter: Default::default(),
+        package: None,
     }
 }
 
@@ -194,7 +239,8 @@ impl StageControlState {
                 supersedes_term: Some(_),
                 claim,
             } => {
-                self.fence_stale_runtime_for_claim(&claim).await?;
+                self.fence_stale_runtime_for_claim(&claim, requester)
+                    .await?;
                 Ok(StageCoordinatorClaimAck {
                     accepted: true,
                     claim,
@@ -397,24 +443,9 @@ impl StageControlState {
             crate::inference::skippy::materialize_split_dflash_draft(plan, source_fetch).await;
         }
         settle_final_stage_dflash(&mut effective_load);
-        let package_request = effective_load.clone();
-        let mut resolved_package = None;
-        if let Some(package) = tokio::task::spawn_blocking(move || {
-            resolve_stage_load_package_with_borrowed_tensors(&package_request, source_fetch)
-        })
-        .await
-        .context("join resolve stage load package task")??
-        {
-            effective_load.model_path = Some(package.local_ref.clone());
-            effective_load.source_model_bytes = package.source_model_bytes;
-            resolved_package = Some(package);
-        }
-        // Stop a running stage only once its replacement's files are on disk,
-        // so a replacement that cannot resolve (a refused fetch, a network
-        // error) leaves the running stage serving.
-        if let Some(existing) = self.stages.remove(&key) {
-            existing.server.shutdown().await?;
-        }
+        let resolved_package = self
+            .resolve_package_then_stop_replaced_stages(&mut effective_load, source_fetch)
+            .await?;
         let bind_addr = materialize_stage_bind_addr(parse_bind_addr(&effective_load.bind_addr)?)?;
         effective_load.bind_addr = bind_addr.to_string();
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
@@ -584,7 +615,71 @@ impl StageControlState {
             .map(|error| error.to_string())
     }
 
-    async fn fence_stale_runtime_for_claim(&mut self, claim: &StageCoordinatorClaim) -> Result<()> {
+    /// Resolve the files of `load`, then stop the running stages it replaces.
+    /// In this order, a replacement that cannot resolve (a refused fetch, a
+    /// network error) leaves them serving, and a worker never holds a stage and
+    /// its replacement in memory together.
+    async fn resolve_package_then_stop_replaced_stages(
+        &mut self,
+        load: &mut StageLoadRequest,
+        source_fetch: StageSourceFetch,
+    ) -> Result<Option<super::materialization::ResolvedStagePackage>> {
+        let package_request = load.clone();
+        let package = tokio::task::spawn_blocking(move || {
+            resolve_stage_load_package_with_borrowed_tensors(&package_request, source_fetch)
+        })
+        .await
+        .context("join resolve stage load package task")??;
+        if let Some(package) = &package {
+            load.model_path = Some(package.local_ref.clone());
+            load.source_model_bytes = package.source_model_bytes;
+        }
+        self.stop_replaced_stages(load).await;
+        Ok(package)
+    }
+
+    /// Stop the stage `load` reloads, if any, and the stages of the model's
+    /// older generations, which a claim of the same coordinator left running.
+    async fn stop_replaced_stages(&mut self, load: &StageLoadRequest) {
+        let reloaded_key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
+        let replaced_keys = self
+            .stages
+            .iter()
+            .filter_map(|(key, stage)| {
+                (*key == reloaded_key
+                    || (stage.load.model_id == load.model_id
+                        && stage.load.package_ref == load.package_ref
+                        && stage.load.manifest_sha256 == load.manifest_sha256
+                        && stage.load.coordinator_term < load.coordinator_term))
+                    .then_some(key.clone())
+            })
+            .collect::<Vec<_>>();
+        for key in replaced_keys {
+            if let Some(stage) = self.stages.remove(&key)
+                && let Err(error) = stage.server.shutdown().await
+            {
+                // The server had already failed on its own and is gone, which
+                // is no reason to refuse its replacement.
+                tracing::warn!(
+                    topology_id = %stage.load.topology_id,
+                    run_id = %stage.load.run_id,
+                    stage_id = %stage.load.stage_id,
+                    error = %error,
+                    "replaced stage had already failed"
+                );
+            }
+        }
+    }
+
+    /// Stop the older stages of the claimed model when another coordinator
+    /// takes it over. The claimant's own older stages keep serving, because its
+    /// new generation may still fail to load: `stop_replaced_stages` stops them
+    /// once the new stage's files are here.
+    async fn fence_stale_runtime_for_claim(
+        &mut self,
+        claim: &StageCoordinatorClaim,
+        claimant: iroh::EndpointId,
+    ) -> Result<()> {
         let stale_keys = self
             .stages
             .iter()
@@ -592,8 +687,9 @@ impl StageControlState {
                 (stage.load.model_id == claim.model_id
                     && stage.load.package_ref == claim.package_ref
                     && stage.load.manifest_sha256 == claim.manifest_sha256
-                    && stage.load.coordinator_term < claim.coordinator_term)
-                    .then_some(key.clone())
+                    && stage.load.coordinator_term < claim.coordinator_term
+                    && stage.load.coordinator_id != Some(claimant))
+                .then_some(key.clone())
             })
             .collect::<Vec<_>>();
         for key in stale_keys {
