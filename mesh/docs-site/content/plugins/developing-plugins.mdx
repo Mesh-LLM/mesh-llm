@@ -167,8 +167,7 @@ Read the node's own `/api/*` (for example `GET /api/plugin-keys`) from
 `MESH_LLM_CONSOLE_URL`, not from a default address: a machine can run several
 nodes. The running node sets it for any non-zero console port, headless included, and
 not for console port `0`; a plugin run as a standalone command does not get it. The console listener binds after plugins start, so
-retry until it answers. The value replaces one the node inherited from its own
-environment.
+retry until it answers. A value the node inherited from its own environment never reaches the plugin: it is replaced, or removed when the node sets none.
 
 Use lifecycle hooks only when the plugin needs them:
 

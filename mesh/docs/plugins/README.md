@@ -84,8 +84,9 @@ for a plugin run as a standalone command, so a plugin that reads the node's own
 not another one on the machine. It is set whenever the node is started with a
 non-zero console port, headless included. With console port `0` the address is
 not known when plugins start and the variable is not set. The console listener
-binds after plugins start, so a plugin retries until it answers. The value
-replaces one the node inherited from its own environment.
+binds after plugins start, so a plugin retries until it answers. A value the
+node inherited from its own environment never reaches the plugin: it is
+replaced, or removed when the node sets none.
 
 A plugin can declare an upstream URL under `[plugin.settings]`. The host
 validates declared settings and passes them to the plugin in the initialization
