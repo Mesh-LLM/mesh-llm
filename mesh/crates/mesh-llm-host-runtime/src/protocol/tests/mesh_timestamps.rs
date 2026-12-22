@@ -10,6 +10,7 @@ fn test_peer_announcement_first_joined_mesh_ts_roundtrip() {
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xEF; 32]).public());
 
     let ann_with_timestamp = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -76,6 +77,7 @@ fn test_peer_announcement_first_joined_mesh_ts_roundtrip() {
     );
 
     let ann_without_timestamp = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),

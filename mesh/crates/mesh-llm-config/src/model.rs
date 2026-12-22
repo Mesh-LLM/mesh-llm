@@ -1,4 +1,5 @@
 mod built_in_schema;
+mod downloads;
 mod multimodal;
 mod native_runtime;
 mod network;
@@ -14,6 +15,10 @@ pub use built_in_schema::{
     BuiltInConfigPathResolution, built_in_config_schema_descriptor, built_in_config_settings,
     canonicalize_built_in_config_identifier, canonicalize_built_in_config_path,
     resolve_built_in_config_identifier, resolve_built_in_config_path,
+};
+pub use downloads::{
+    BUILTIN_HUGGINGFACE_SOURCE, DownloadsConfig, normalize_source_name,
+    validate_cli_download_source, validate_download_sources,
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
@@ -77,6 +82,8 @@ pub struct MeshConfig {
     pub plugins: Vec<PluginConfigEntry>,
     #[serde(default, skip_serializing_if = "ReceiptsConfig::is_default")]
     pub receipts: ReceiptsConfig,
+    #[serde(default, skip_serializing_if = "DownloadsConfig::is_default")]
+    pub downloads: DownloadsConfig,
     #[serde(flatten, default)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -350,6 +357,7 @@ pub struct ModelConfigEntry {
     pub provider_request_defaults: BTreeMap<String, toml::Value>,
     pub lifecycle: crate::managed_models::ModelLifecycle,
     pub source: crate::managed_models::ModelSource,
+    pub download_sources: Option<Vec<String>>,
     pub mmproj: Option<String>,
     pub ctx_size: Option<u32>,
     pub gpu_id: Option<String>,
@@ -376,9 +384,12 @@ impl Serialize for ModelConfigEntry {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("ModelConfigEntry", 19)?;
+        let mut state = serializer.serialize_struct("ModelConfigEntry", 20)?;
         state.serialize_field("model", &self.model)?;
         self.serialize_model_management(&mut state)?;
+        if let Some(value) = &self.download_sources {
+            state.serialize_field("download_sources", value)?;
+        }
         if let Some(value) = &self.mmproj {
             state.serialize_field("mmproj", value)?;
         }
@@ -497,6 +508,56 @@ pub struct PrefixCacheConfig {
     pub shared_stride_tokens: Option<u32>,
     #[serde(default)]
     pub shared_record_limit: Option<u32>,
+    /// When a finished request's resident prefix is captured into the disk tier. `None` leaves
+    /// the serving default, `idle-only`.
+    #[serde(default)]
+    pub turn_persistence: Option<PrefixCacheTurnPersistence>,
+    /// How a capture that a disk record already covers in part is written. `None` leaves the
+    /// serving default, `append-only-delta`.
+    #[serde(default)]
+    pub record_format: Option<PrefixCacheRecordFormat>,
+    /// Whether hot prefixes still in memory are written when the model stops or unloads.
+    /// Inert without the node-wide disk tier.
+    #[serde(default)]
+    pub shutdown_flush: Option<bool>,
+    /// Bytes the shutdown flush may write. Defaults to the serving default of 1 GiB.
+    #[serde(default)]
+    pub shutdown_flush_budget_bytes: Option<u64>,
+    /// How long the shutdown flush may take, in milliseconds. Defaults to the serving default
+    /// of 5000.
+    #[serde(default)]
+    pub shutdown_flush_timeout_ms: Option<u64>,
+    /// Cap on what this model's own records may occupy in the node's disk cache root. The
+    /// node-wide disk budget stays the hard cap; `None` leaves the model uncapped.
+    #[serde(default)]
+    pub model_disk_budget_bytes: Option<u64>,
+    /// Percent of `model_disk_budget_bytes` this model's records are evicted down to once they
+    /// reach the cap. Defaults to 75.
+    #[serde(default)]
+    pub model_disk_low_water_percent: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrefixCacheTurnPersistence {
+    /// Never capture a resident prefix.
+    Off,
+    /// Capture only while the runtime is idle, between requests.
+    #[default]
+    IdleOnly,
+    /// Also offer the prefix a finished turn leaves at once, ahead of idle work.
+    TurnEnd,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrefixCacheRecordFormat {
+    /// Every capture writes the whole prefix as one complete record.
+    FullSnapshot,
+    /// A capture of a prefix a disk record already covers in part writes only the tokens
+    /// beyond that record.
+    #[default]
+    AppendOnlyDelta,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -1249,6 +1310,8 @@ struct RawMeshConfig {
     plugins: Vec<PluginConfigEntry>,
     #[serde(default)]
     receipts: ReceiptsConfig,
+    #[serde(default)]
+    downloads: DownloadsConfig,
     #[serde(flatten, default)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -1306,6 +1369,8 @@ pub(crate) struct RawModelConfigEntry {
     lifecycle: crate::managed_models::ModelLifecycle,
     #[serde(default)]
     source: crate::managed_models::ModelSource,
+    #[serde(default)]
+    download_sources: Option<Vec<String>>,
     #[serde(default)]
     mmproj: Option<String>,
     #[serde(default)]
@@ -1373,6 +1438,7 @@ impl<'de> Deserialize<'de> for MeshConfig {
             models: raw.models,
             plugins: raw.plugins,
             receipts: raw.receipts,
+            downloads: raw.downloads,
             extra: raw.extra,
         })
     }
@@ -1465,6 +1531,7 @@ impl ModelConfigEntry {
             provider_request_defaults: Default::default(),
             lifecycle: raw.lifecycle,
             source: raw.source,
+            download_sources: raw.download_sources,
 
             mmproj: multimodal
                 .as_ref()

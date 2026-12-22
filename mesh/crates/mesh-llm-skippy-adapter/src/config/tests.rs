@@ -1636,6 +1636,85 @@ enabled = false
 }
 
 #[test]
+fn prefix_cache_persistence_reaches_the_stage_config() {
+    use skippy_protocol::{
+        CachePersistencePolicy, L3RecordFormat, LowWaterPercent, ModelDiskBudget,
+        ShutdownFlushPolicy, TurnPersistenceTrigger,
+    };
+    use std::num::NonZeroU64;
+    let flush = ShutdownFlushPolicy::Bounded {
+        budget_bytes: NonZeroU64::new(1 << 30).unwrap(),
+        timeout_ms: NonZeroU64::new(5_000).unwrap(),
+    };
+    let stated = CachePersistencePolicy {
+        record_format: L3RecordFormat::FullSnapshot,
+        turn_persistence: TurnPersistenceTrigger::TurnEnd,
+        model_disk_budget: Some(ModelDiskBudget {
+            budget_bytes: NonZeroU64::new(4096).unwrap(),
+            low_water: LowWaterPercent::new(50).unwrap(),
+        }),
+        shutdown_flush: flush,
+    };
+    for (table, expected) in [
+        ("", None),
+        (
+            "turn_persistence = \"turn-end\"\n",
+            Some(CachePersistencePolicy {
+                turn_persistence: TurnPersistenceTrigger::TurnEnd,
+                ..CachePersistencePolicy::default()
+            }),
+        ),
+        (
+            "shutdown_flush = true\n",
+            Some(CachePersistencePolicy {
+                shutdown_flush: flush,
+                ..CachePersistencePolicy::default()
+            }),
+        ),
+        (
+            "shutdown_flush_timeout_ms = 2500\n",
+            Some(CachePersistencePolicy {
+                shutdown_flush: ShutdownFlushPolicy::Bounded {
+                    budget_bytes: NonZeroU64::new(1 << 30).unwrap(),
+                    timeout_ms: NonZeroU64::new(2_500).unwrap(),
+                },
+                ..CachePersistencePolicy::default()
+            }),
+        ),
+        (
+            "turn_persistence = \"turn-end\"\nrecord_format = \"full-snapshot\"\nshutdown_flush = false\nmodel_disk_budget_bytes = 4096\nmodel_disk_low_water_percent = 50\n",
+            Some(CachePersistencePolicy {
+                shutdown_flush: ShutdownFlushPolicy::Disabled,
+                ..stated
+            }),
+        ),
+    ] {
+        let config = parse_config(&format!(
+            "[defaults.model_fit.prefix_cache]\nenabled = true\n{table}"
+        ));
+        let resolved = resolve_skippy_config(SkippyConfigResolveRequest {
+            mesh_config: &config,
+            model_id: "Qwen/Qwen3-0.6B:Q4_K_M",
+            model_path: temp_model_file().path(),
+            model_bytes: 4 * 1024 * 1024 * 1024,
+            allocatable_memory_bytes: None,
+            request_defaults: None,
+            package_generation: None,
+            compact_meta: None,
+        })
+        .expect("config should resolve");
+        let stage_config = resolved
+            .to_stage_config(Some(fake_package_identity(24)), LoadMode::RuntimeSlice)
+            .expect("stage config should build");
+        let persistence = stage_config
+            .kv_cache
+            .expect("prefix cache should be enabled")
+            .persistence;
+        assert_eq!(persistence, expected, "{table}");
+    }
+}
+
+#[test]
 fn staged_controls_propagate_into_stage_config_and_embedded_openai_args() {
     let mesh_config = parse_config(
         r#"

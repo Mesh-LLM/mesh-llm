@@ -110,6 +110,7 @@ pub(super) fn minimal_valid_config() -> MeshConfig {
         plugins: vec![],
         logging: Default::default(),
         receipts: Default::default(),
+        downloads: Default::default(),
         extra: Default::default(),
     }
 }

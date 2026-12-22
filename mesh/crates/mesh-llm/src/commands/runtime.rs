@@ -1045,6 +1045,7 @@ mod tests {
             defaults: None,
             runtime: Default::default(),
             receipts: Default::default(),
+            downloads: Default::default(),
             extra: Default::default(),
         };
 

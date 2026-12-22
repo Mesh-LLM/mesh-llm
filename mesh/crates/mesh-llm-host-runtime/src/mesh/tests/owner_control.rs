@@ -1,5 +1,6 @@
 fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
     PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: EndpointAddr {
             id: peer_id,
@@ -1229,5 +1230,56 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     assert_eq!(modern_applied.plugins[0].exclusive_gpu, None);
     // a full TOML without the grant is an explicit revocation
     assert_eq!(modern_applied.plugins[0].allow_receipt_evidence, None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_downloads_and_model_download_sources() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        concat!(
+            "[downloads]\n",
+            "sources = [\"mirror\", \"huggingface\"]\n\n",
+            "[[models]]\n",
+            "model = \"org/private:Q4_K_M\"\n",
+            "download_sources = [\"huggingface\"]\n",
+        ),
+    )?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let legacy_snapshot = crate::proto::node::NodeConfigSnapshot {
+        models: vec![crate::proto::node::NodeModelEntry {
+            model: "org/private:Q4_K_M".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut legacy_applied = crate::protocol::convert::proto_config_to_mesh(&legacy_snapshot);
+    node.restore_unsent_settings(&mut legacy_applied, &legacy_snapshot)
+        .await;
+    assert_eq!(
+        legacy_applied.downloads.sources,
+        Some(vec!["mirror".to_string(), "huggingface".to_string()])
+    );
+    assert_eq!(
+        legacy_applied.models[0].download_sources,
+        Some(vec!["huggingface".to_string()])
+    );
+
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some("[[models]]\nmodel = \"org/private:Q4_K_M\"\n".into()),
+        ..legacy_snapshot
+    };
+    let mut modern_applied = crate::protocol::convert::proto_config_to_mesh(&modern_snapshot);
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(
+        modern_applied.downloads.sources,
+        mesh_llm_config::DownloadsConfig::default().sources
+    );
+    assert_eq!(modern_applied.models[0].download_sources, None);
     Ok(())
 }
