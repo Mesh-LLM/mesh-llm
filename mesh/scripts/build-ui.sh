@@ -28,6 +28,7 @@ export VITE_MESH_LLM_DEBUG_UI
 ui_build_inputs=(
     "$UI_DIR/package.json"
     "$UI_DIR/pnpm-lock.yaml"
+    "$UI_DIR/pnpm-workspace.yaml"
     "$UI_DIR/vite.config.ts"
     "$UI_DIR/tsconfig.json"
     "$UI_DIR/tsconfig.app.json"
@@ -40,7 +41,7 @@ ui_build_inputs=(
 )
 
 dist_has_output() {
-    [[ -d "$DIST_DIR" ]] && find "$DIST_DIR" -type f -print -quit | grep -q .
+    [[ -d "$DIST_DIR" ]] && find "$DIST_DIR" -type f -print -quit | grep . >/dev/null
 }
 
 expected_build_env_stamp() {
@@ -78,7 +79,7 @@ ui_build_is_stale() {
 
     for path in "${ui_build_inputs[@]}"; do
         [[ -e "$path" ]] || continue
-        if find "$path" -type f -newer "$DIST_DIR" -print -quit | grep -q .; then
+        if find "$path" -type f -newer "$DIST_DIR" -print -quit | grep . >/dev/null; then
             return 0
         fi
     done
@@ -92,7 +93,7 @@ pnpm_install_is_stale() {
     fi
 
     local manifest
-    for manifest in "$UI_DIR/package.json" "$UI_DIR/pnpm-lock.yaml"; do
+    for manifest in "$UI_DIR/package.json" "$UI_DIR/pnpm-lock.yaml" "$UI_DIR/pnpm-workspace.yaml"; do
         [[ -e "$manifest" ]] || continue
         if [[ "$manifest" -nt "$NODE_MODULES_DIR" ]]; then
             return 0

@@ -21,7 +21,8 @@ import {
 import * as configQueryModule from '@/features/configuration/api/use-config-query'
 
 vi.mock('@tanstack/react-router', () => ({
-  useBlocker: (...args: unknown[]) => globalThis.__meshConfigurationPageTestGlobals.useBlocker(...args)
+  useBlocker: (...args: unknown[]) => globalThis.__meshConfigurationPageTestGlobals.useBlocker(...args),
+  useRouter: () => undefined
 }))
 
 vi.mock('@/lib/feature-flags', async (importOriginal) => {

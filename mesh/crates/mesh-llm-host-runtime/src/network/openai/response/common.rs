@@ -722,6 +722,28 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn caller_capped_empty_reply_does_not_select_another_target() {
+        let body = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"completion_tokens":16}}"#;
+        let policy = ResponseRetryPolicy::next_target_available(true);
+        assert!(
+            retryable_quality_result(body, policy.with_caller_completion_cap(Some(16))).is_none()
+        );
+        assert!(matches!(
+            retryable_quality_result(body, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::LengthFinishReason
+            ))
+        ));
+        let empty = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}"#;
+        assert!(matches!(
+            retryable_quality_result(empty, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::EmptyAssistantOutput
+            ))
+        ));
+    }
+
+    #[test]
     fn test_route_attempt_result_label_values() {
         assert_eq!(
             route_attempt_result_label(&RouteAttemptResult::Delivered {

@@ -1,34 +1,10 @@
-//! How much context a request needs from a target, estimated before routing.
+//! Context a request needs from a target, estimated before routing.
 
 use super::request_parse::BufferedHttpRequest;
 use super::routing_rank::request_budget_tokens_from_parts;
 use serde_json::Value;
 
-#[cfg(test)]
-mod tests;
-
-/// Most bytes one inline image adds to the estimate: 256 tokens, at the four
-/// bytes per token used for text.
-///
-/// The real cost depends on the projector, which routing does not know. In the
-/// llama.cpp revision Skippy pins, Gemma 3 spends 256 tokens on an image, and
-/// the default caps of other projectors go from 256 (LFM2-VL) to 4,096
-/// (Qwen-VL) and more. The low end is the safe one: when the real image does
-/// not fit, the backend fails that attempt and routing tries the next host,
-/// while an estimate that is too high refuses a request that fits.
-const MAX_COUNTED_IMAGE_BYTES: usize = 256 * 4;
-
-/// Content part fields that hold a media payload.
-const MEDIA_CONTAINERS: [&str; 8] = [
-    "image_url",
-    "input_image",
-    "image",
-    "input_audio",
-    "audio",
-    "audio_url",
-    "input_file",
-    "file",
-];
+mod media;
 
 /// Generation context cannot be estimated from every request body's byte size.
 /// Tokenizer requests use no target KV context, and multipart audio bodies
@@ -38,9 +14,9 @@ const MEDIA_CONTAINERS: [&str; 8] = [
 /// `max_len`; DiffusionGemma refuses a prompt its context cannot hold), so the
 /// backend is the authority there too.
 ///
-/// Media inlined in a JSON body is not text either, so this reads the body.
-/// Routing needs the same parsed body right after for cache affinity, and the
-/// request keeps it, so the parse only happens earlier.
+/// Embedding and rerank batches are evaluated one item at a time by the model,
+/// so their budget comes from the largest item rather than the whole body.
+/// Media inlined in any other JSON body is not text either: see `media`.
 pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Option<u32> {
     if request.is_tokenize_request()
         || request.is_anthropic_count_tokens_request()
@@ -50,95 +26,206 @@ pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Optio
     {
         return None;
     }
+    let body_bytes =
+        batch_item_bytes(request).unwrap_or_else(|| media::counted_body_bytes(request));
+    request_budget_tokens_from_parts(body_bytes, request.completion_tokens)
+}
+
+/// Largest item bytes for batch routes, or None when the body uses another shape.
+fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
+    if request.method != "POST" {
+        return None;
+    }
+    let path = request.client_path.split('?').next()?;
+    let embeddings = path == "/v1/embeddings";
+    let rerank = path == "/v1/rerank";
+    if !embeddings && !rerank {
+        return None;
+    }
     request.ensure_body_json();
-    request_budget_tokens_from_parts(counted_body_bytes(request), request.completion_tokens)
-}
-
-/// The body size without the inline media bytes that are not prompt text.
-fn counted_body_bytes(request: &BufferedHttpRequest) -> usize {
-    let wire_bytes = request.body_len_bytes;
-    let Some(body) = request.body_json.as_ref() else {
-        return wire_bytes;
-    };
-    let uncounted = uncounted_media_bytes(body);
-    if uncounted == 0 {
-        return wire_bytes;
+    let body = request.body_json.as_ref()?;
+    if embeddings {
+        embedding_bytes(body)
+    } else {
+        rerank_bytes(body)
     }
-    // A client may escape every `/` of a base64 payload. The parsed payload is
-    // then shorter than what it took on the wire, so measure the parsed body.
-    wire_bytes
-        .min(serialized_len(body))
-        .saturating_sub(uncounted)
 }
 
-/// Only typed content parts are media. Text or tool arguments that contain a
-/// data URL do reach the model as text. `/v1/responses` and `/v1/messages`
-/// bodies are already rewritten to chat messages here.
-fn uncounted_media_bytes(body: &Value) -> usize {
-    body.get("messages")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|message| message.get("content")?.as_array())
-        .flatten()
-        .map(uncounted_part_bytes)
-        .sum()
+/// Bytes for an embeddings `input`: strings use their UTF-8 length, while token
+/// arrays use four bytes per token so the shared byte estimator yields tokens.
+fn embedding_bytes(body: &Value) -> Option<usize> {
+    match body.get("input")? {
+        Value::String(text) => positive_bytes(text.len()),
+        Value::Array(items) => embedding_array_bytes(items),
+        _ => None,
+    }
 }
 
-fn uncounted_part_bytes(part: &Value) -> usize {
-    let counted = match part.get("type").and_then(Value::as_str) {
-        Some("image_url" | "input_image" | "image") => MAX_COUNTED_IMAGE_BYTES,
-        // The size of an audio clip or a file says nothing about its tokens.
-        Some("input_audio" | "audio" | "audio_url" | "input_file" | "file") => 0,
-        _ => return 0,
-    };
-    let payload: usize = MEDIA_CONTAINERS
-        .iter()
-        .filter_map(|key| part.get(*key))
-        .chain(std::iter::once(part))
-        .map(inline_payload_bytes)
-        .sum();
-    payload.saturating_sub(counted)
+fn embedding_array_bytes(items: &[Value]) -> Option<usize> {
+    if items.is_empty() {
+        return None;
+    }
+    if items.iter().all(Value::is_string) {
+        return positive_bytes(longest_string_bytes(items)?);
+    }
+    if items.iter().all(|item| item.as_u64().is_some()) {
+        return positive_bytes(items.len().saturating_mul(4));
+    }
+    let mut longest_tokens = 0usize;
+    for item in items {
+        let tokens = item.as_array()?;
+        if !tokens.iter().all(|token| token.as_u64().is_some()) {
+            return None;
+        }
+        longest_tokens = longest_tokens.max(tokens.len());
+    }
+    positive_bytes(longest_tokens.saturating_mul(4))
 }
 
-/// Inline payload held by a media container, or flat in the part itself.
-fn inline_payload_bytes(container: &Value) -> usize {
-    let url = container
-        .as_str()
-        .or_else(|| container.get("url")?.as_str())
-        .filter(|url| !is_remote_url(url));
-    let data = container.get("data").and_then(Value::as_str);
-    let file_data = container.get("file_data").and_then(Value::as_str);
-    [url, data, file_data]
-        .into_iter()
-        .flatten()
-        .map(str::len)
-        .sum()
+fn rerank_bytes(body: &Value) -> Option<usize> {
+    let query = body.get("query")?.as_str()?;
+    let documents = body.get("documents")?.as_array()?;
+    let document = longest_document_bytes(documents)?;
+    positive_bytes(query.len().saturating_add(document))
 }
 
-/// Skippy decodes any other `url` as an inline payload, data URL or bare base64.
-fn is_remote_url(url: &str) -> bool {
-    url.starts_with("http://") || url.starts_with("https://")
+fn longest_string_bytes(items: &[Value]) -> Option<usize> {
+    let mut longest = 0usize;
+    for item in items {
+        longest = longest.max(item.as_str()?.len());
+    }
+    Some(longest)
 }
 
-/// Length of `body` as compact JSON, counted without building the string.
-fn serialized_len(body: &Value) -> usize {
-    struct ByteCount(usize);
+fn longest_document_bytes(documents: &[Value]) -> Option<usize> {
+    let mut longest = 0usize;
+    for document in documents {
+        let text = document
+            .as_str()
+            .or_else(|| document.get("text")?.as_str())?;
+        longest = longest.max(text.len());
+    }
+    Some(longest)
+}
 
-    impl std::io::Write for ByteCount {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0 += bytes.len();
-            Ok(bytes.len())
+fn positive_bytes(bytes: usize) -> Option<usize> {
+    (bytes > 0).then_some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::openai::request_parse::read_http_request;
+    use serde_json::json;
+    use tokio::io::AsyncWriteExt;
+
+    async fn read_request(path: &str, body: &str) -> BufferedHttpRequest {
+        let raw = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let (mut client, mut server) = tokio::io::duplex(raw.len());
+        client.write_all(raw.as_bytes()).await.unwrap();
+        read_http_request(&mut server).await.unwrap()
+    }
+
+    fn text_budget(bytes: usize) -> Option<u32> {
+        request_budget_tokens_from_parts(bytes, None)
+    }
+
+    #[tokio::test]
+    async fn embeddings_context_budget_uses_longest_input() {
+        let longest = "y".repeat(2_000);
+        let batch = json!({"model": "test", "input": ["short", longest.clone()]}).to_string();
+        let mut request = read_request("/v1/embeddings?trace=1", &batch).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(longest.len())
+        );
+
+        let single = json!({"model": "test", "input": longest}).to_string();
+        let mut request = read_request("/v1/embeddings", &single).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(longest.len())
+        );
+    }
+
+    #[tokio::test]
+    async fn embeddings_token_arrays_use_longest_sequence() {
+        let single = json!({"model": "test", "input": [1, 2, 3, 4, 5]}).to_string();
+        let mut request = read_request("/v1/embeddings", &single).await;
+        assert_eq!(request_context_budget(&mut request), text_budget(5 * 4));
+
+        let batch = json!({"model": "test", "input": [[1, 2], [3, 4, 5, 6]]}).to_string();
+        let mut request = read_request("/v1/embeddings", &batch).await;
+        assert_eq!(request_context_budget(&mut request), text_budget(4 * 4));
+    }
+
+    #[tokio::test]
+    async fn rerank_context_budget_uses_query_plus_longest_document() {
+        let query = "q".repeat(20);
+        let longest = "d".repeat(2_000);
+        let body =
+            json!({"model": "test", "query": query.clone(), "documents": ["short", longest.clone()]})
+                .to_string();
+        let mut request = read_request("/v1/rerank?trace=1", &body).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(query.len() + longest.len())
+        );
+
+        for documents in [
+            json!([{"text": "short"}, {"text": longest.clone()}]),
+            json!(["short", {"text": longest.clone()}]),
+        ] {
+            let body = json!({"model": "test", "query": query.clone(), "documents": documents})
+                .to_string();
+            let mut request = read_request("/v1/rerank", &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                text_budget(query.len() + longest.len())
+            );
         }
 
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
+        let query = "q".repeat(1_000);
+        for documents in [json!([""]), json!([])] {
+            let body = json!({"model": "test", "query": query.clone(), "documents": documents})
+                .to_string();
+            let mut request = read_request("/v1/rerank", &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                text_budget(query.len())
+            );
         }
     }
 
-    let mut count = ByteCount(0);
-    match serde_json::to_writer(&mut count, body) {
-        Ok(()) => count.0,
-        Err(_) => usize::MAX,
+    #[tokio::test]
+    async fn unrecognized_batch_shapes_keep_body_budget() {
+        let mut bodies = vec![
+            ("/v1/embeddings", json!({"input": []}).to_string()),
+            ("/v1/embeddings", json!({"input": ["text", 7]}).to_string()),
+            (
+                "/v1/embeddings",
+                json!({"input": [[1, 2], ["text"]]}).to_string(),
+            ),
+            (
+                "/v1/rerank",
+                json!({"query": "q", "documents": ["text", 7]}).to_string(),
+            ),
+            (
+                "/v1/rerank",
+                json!({"query": "q", "documents": [{"text": 7}]}).to_string(),
+            ),
+        ];
+        bodies.push(("/v1/embeddings", "{not json".to_string()));
+        for (path, body) in bodies {
+            let mut request = read_request(path, &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                request_budget_tokens_from_parts(body.len(), None),
+                "{path}: {body}"
+            );
+        }
     }
 }

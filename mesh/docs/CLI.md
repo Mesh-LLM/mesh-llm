@@ -721,12 +721,12 @@ Switches:
 
 ### `status`
 
-Use this to inspect model status from a running local runtime.
+Use this to inspect model status from a running local runtime. Status snapshots that plugins publish (`plugins` in `/api/status`) are printed under `Plugins`, each with its state (`ready`, `stale` or `unavailable`), also when no model is served.
 
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
-- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`; a `plugins` key is added when plugins have published status.
 
 ### `kv-cache`
 
@@ -1058,7 +1058,8 @@ Subcommands:
 - `plugins delete <NAME>`: remove the installed archive contents and local
   metadata.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
-  status for an installed or configured plugin.
+  status for an installed or configured plugin. When a node is running (on the
+  global `--console` port), also list the operations the plugin publishes there.
 - `plugins sets list`: list the catalog's named plugin sets. Read-only; needs
   no running node.
 - `plugins sets show <NAME>`: show one set's membership, descriptions,
