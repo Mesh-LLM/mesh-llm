@@ -8,7 +8,7 @@ use super::{
     mesh_peer_operational_context, parse_invite_token, record_mesh_operational_event,
     record_mesh_operational_event_with_context,
 };
-use crate::crypto::{OwnershipSummary, verify_node_ownership};
+use crate::crypto::{OwnershipSummary, SignedNodeOwnership, verify_node_ownership};
 use crate::mesh::peer_state::policy_accepts_peer;
 use crate::mesh::plugin_keys::Announced;
 use crate::mesh::requirements::current_time_unix_ms;
@@ -375,14 +375,14 @@ impl Node {
         }
     }
 
-    pub(crate) async fn direct_peer_owner_summary(
+    pub(crate) async fn peer_owner_summary(
         &self,
         id: EndpointId,
-        ann: &PeerAnnouncement,
+        attestation: Option<&SignedNodeOwnership>,
     ) -> OwnershipSummary {
         let trust_store = self.trust_store.lock().await.clone();
         verify_node_ownership(
-            ann.owner_attestation.as_ref(),
+            attestation,
             id.as_bytes(),
             &trust_store,
             self.trust_policy,
@@ -416,6 +416,7 @@ impl Node {
         if let Some(admitted_count) = state.remove_disallowed_peer(id) {
             let _ = self.peer_change_tx.send(admitted_count);
         }
+        let connection = state.connections.get(&id).cloned();
         drop(state);
         if newly_rejected
             && let Some(reason) =
@@ -425,6 +426,10 @@ impl Node {
                 MeshOperationalEvent::GossipPolicyRejected(reason),
                 mesh_peer_operational_context(id, self.authenticated_peer_path(id).await),
             );
+        }
+        // Otherwise the streams it already opened would keep running.
+        if let Some(connection) = connection {
+            connection.close(0u32.into(), b"owner-policy");
         }
         true
     }
@@ -1083,7 +1088,9 @@ impl Node {
             self.remove_disallowed_peer(id).await;
             return false;
         }
-        let owner_summary = self.direct_peer_owner_summary(id, ann).await;
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
         if self.reject_direct_peer_for_policy(id, &owner_summary).await {
             self.capture_peer_rejected(id, &addr, ann, &owner_summary, "direct", None);
             return false;
@@ -1171,14 +1178,9 @@ impl Node {
             }
             return;
         }
-        let trust_store = self.trust_store.lock().await.clone();
-        let owner_summary = verify_node_ownership(
-            ann.owner_attestation.as_ref(),
-            id.as_bytes(),
-            &trust_store,
-            self.trust_policy,
-            current_time_unix_ms(),
-        );
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
         if !policy_accepts_peer(self.trust_policy, &owner_summary) {
             if !has_fresh_direct_admission && self.reject_transitive_peer(id).await {
                 self.capture_peer_rejected(

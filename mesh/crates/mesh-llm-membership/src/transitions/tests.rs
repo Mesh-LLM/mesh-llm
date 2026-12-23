@@ -163,6 +163,7 @@ fn direct_admission_promotes_transitive_peer_and_clears_policy_rejection() {
         )
         .expect("existing transitive peer");
     assert!(update.peer.is_admitted());
+    assert!(update.publish_count);
     assert!(update.peer.local_gguf_content_id_supported);
     assert!(update.peer.persistent_lane_marker_supported);
     assert_eq!(update.peer.last_seen, now);

@@ -472,6 +472,7 @@ pub(super) fn init_owner_runtime(
 
     Ok(OwnerRuntimeInit {
         trust_store,
+        trust_store_source: owner_config.and_then(|config| config.trust_store_source.clone()),
         trust_policy,
         owner_attestation,
     })

@@ -222,6 +222,7 @@ pub struct Node {
     pub(crate) owner_summary: Arc<Mutex<OwnershipSummary>>,
     pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     /// Nodes besides this one that may serve its private requests.
     pub(crate) private_nodes: super::private_nodes::PrivateNodes,
@@ -863,6 +864,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             private_nodes: Default::default(),
             request_tier_owners: Default::default(),

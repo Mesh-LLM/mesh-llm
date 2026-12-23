@@ -26,6 +26,8 @@ const OWNER_CONTROL_SERVER_HANDSHAKE_TIMEOUT_SECS: u64 = 2;
 /// small limit rather than the general 8 MiB control frame limit.
 pub(crate) const MAX_OWNER_CONTROL_HANDSHAKE_BYTES: usize = 64 * 1024;
 const OWNER_CONTROL_SERVER_REQUEST_TIMEOUT_SECS: u64 = 5;
+/// How soon an idle config watch notices that its operator is refused.
+const OWNER_CONTROL_WATCH_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
 const OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS: u64 = 2;
 const OWNER_CONTROL_STREAM_RESET_ERROR_CODE: u32 = 0;
 
@@ -444,37 +446,50 @@ impl Node {
             return Ok(());
         };
 
-        let local_owner = self.owner_summary.lock().await.clone();
-        let trust_store = self.trust_store.lock().await.clone();
-        if let Err(error) = crate::crypto::verify_control_plane_peer_ownership(
-            &local_owner,
-            handshake.ownership.as_ref(),
-            remote.as_bytes(),
-            &trust_store,
-            self.trust_policy,
-            current_time_unix_ms(),
-        ) {
-            let _ = self
-                .send_owner_control_terminal_envelope(
-                    send,
-                    self.owner_control_auth_error_envelope(&error),
-                )
-                .await;
-            return Ok(());
-        }
-
-        loop {
+        let ownership = handshake.ownership.as_ref();
+        while self.operator_still_admitted(remote, ownership, send).await {
             let Some(request) = self.read_owner_control_request(send, recv).await? else {
                 break;
             };
+            // Waiting for the request can outlast a revocation.
+            if !self.operator_still_admitted(remote, ownership, send).await {
+                break;
+            }
             let execution_shape = self
-                .handle_owner_control_request(remote, send, recv, request)
+                .handle_owner_control_request(remote, ownership, send, recv, request)
                 .await?;
             if execution_shape == OwnedNodeCommandExecutionShape::Watch {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// Checks the operator's certificate against the trust now in force, and
+    /// ends the stream with the reason when it is refused.
+    async fn operator_still_admitted(
+        &self,
+        remote: EndpointId,
+        ownership: Option<&crate::proto::node::SignedNodeOwnership>,
+        send: &mut iroh::endpoint::SendStream,
+    ) -> bool {
+        let local_owner = self.owner_summary.lock().await.clone();
+        let trust_store = self.trust_store.lock().await.clone();
+        let Err(error) = crate::crypto::verify_control_plane_peer_ownership(
+            &local_owner,
+            ownership,
+            remote.as_bytes(),
+            &trust_store,
+            self.trust_policy,
+            current_time_unix_ms(),
+        ) else {
+            return true;
+        };
+        let refusal = self.owner_control_auth_error_envelope(&error);
+        let _ = self
+            .send_owner_control_terminal_envelope(send, refusal)
+            .await;
+        false
     }
 }
 impl Node {
@@ -711,8 +726,8 @@ impl Node {
         &self,
         send: &mut iroh::endpoint::SendStream,
         request_id: u64,
-        update: crate::proto::node::OwnerControlConfigUpdate,
     ) -> anyhow::Result<()> {
+        let update = self.current_owner_control_update().await;
         self.send_owner_control_envelope(
             send,
             self.owner_control_watch_envelope(
@@ -761,6 +776,7 @@ impl Node {
         send: &mut iroh::endpoint::SendStream,
         recv: &mut iroh::endpoint::RecvStream,
         remote: EndpointId,
+        ownership: Option<&crate::proto::node::SignedNodeOwnership>,
         request_id: u64,
         watch: crate::proto::node::OwnerControlWatchConfigRequest,
     ) -> anyhow::Result<()> {
@@ -768,8 +784,15 @@ impl Node {
         self.send_owner_control_watch_start(send, request_id, watch.include_snapshot)
             .await?;
 
-        self.stream_owner_control_watch_updates(send, recv, remote, request_id, &mut rev_rx)
-            .await;
+        self.stream_owner_control_watch_updates(
+            send,
+            recv,
+            remote,
+            ownership,
+            request_id,
+            &mut rev_rx,
+        )
+        .await;
 
         Ok(())
     }
@@ -803,24 +826,20 @@ impl Node {
         send: &mut iroh::endpoint::SendStream,
         recv: &mut iroh::endpoint::RecvStream,
         remote: EndpointId,
+        ownership: Option<&crate::proto::node::SignedNodeOwnership>,
         request_id: u64,
         rev_rx: &mut tokio::sync::watch::Receiver<u64>,
     ) {
+        let mut recheck = tokio::time::interval(OWNER_CONTROL_WATCH_RECHECK);
         loop {
-            tokio::select! {
+            let config_changed = tokio::select! {
                 changed = rev_rx.changed() => {
                     if changed.is_err() {
                         break;
                     }
-                    let update = self.current_owner_control_update().await;
-                    if self
-                        .send_owner_control_watch_update(send, request_id, update)
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
+                    true
                 }
+                _ = recheck.tick() => false,
                 inbound = read_len_prefixed(recv) => {
                     if inbound.is_ok() {
                         tracing::debug!(
@@ -830,6 +849,17 @@ impl Node {
                     }
                     break;
                 }
+            };
+            if !self.operator_still_admitted(remote, ownership, send).await {
+                break;
+            }
+            if config_changed
+                && self
+                    .send_owner_control_watch_update(send, request_id)
+                    .await
+                    .is_err()
+            {
+                break;
             }
         }
     }
@@ -1047,6 +1077,7 @@ impl Node {
     pub(crate) async fn handle_owner_control_request(
         &self,
         remote: EndpointId,
+        ownership: Option<&crate::proto::node::SignedNodeOwnership>,
         send: &mut iroh::endpoint::SendStream,
         recv: &mut iroh::endpoint::RecvStream,
         request: crate::proto::node::OwnerControlRequest,
@@ -1134,8 +1165,10 @@ impl Node {
                     request_id,
                     request,
                 } => {
-                    self.handle_owner_control_watch_config(send, recv, remote, request_id, request)
-                        .await?
+                    self.handle_owner_control_watch_config(
+                        send, recv, remote, ownership, request_id, request,
+                    )
+                    .await?
                 }
                 OwnedNodeCommand::ApplyConfig {
                     request_id,

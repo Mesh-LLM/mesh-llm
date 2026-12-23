@@ -102,12 +102,13 @@ impl MembershipState {
     ) -> Option<DirectPeerUpdate> {
         self.policy_rejected_peers.remove(&id);
         let existing = self.peers.get_mut(&id)?;
+        let newly_admitted = !existing.admitted;
         let (peer, changed, role_changed, serving_changed) =
             update_existing_direct_peer(existing, addr, ann, owner_summary, now);
         Some(DirectPeerUpdate {
             peer,
             changed,
-            publish_count: role_changed || serving_changed,
+            publish_count: newly_admitted || role_changed || serving_changed,
             admitted_count: self.admitted_peer_count(),
         })
     }

@@ -1026,6 +1026,7 @@ mod layer_diagnostics;
 mod local_required;
 mod pinned_gpu_preflight;
 mod startup_resolution;
+mod trust_store;
 
 #[tokio::test]
 async fn prepare_runtime_startup_defers_model_resolution_until_after_surfaces() {

@@ -222,6 +222,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(owner_runtime.trust_store)),
+            trust_store_source: owner_runtime.trust_store_source,
             trust_policy: owner_runtime.trust_policy,
             private_nodes: PrivateNodes::kept_current(config, config_path, reload),
             request_tier_owners: RequestTierOwners::kept_current(config, config_path, reload),

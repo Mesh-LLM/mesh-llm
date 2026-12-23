@@ -37,6 +37,9 @@ pub struct MembershipState {
     /// Last policy-rejection status per peer — used to suppress duplicate log lines.
     /// Only logs when the status transitions (first rejection or status change).
     pub policy_rejected_peers: HashMap<EndpointId, OwnershipStatus>,
+    /// Counts the changes of the trust store, so that a connection verifies its
+    /// peer's certificate again only after one.
+    pub trust_revision: u64,
     /// Peers rejected by immutable mesh requirements. Used to keep pre-admission
     /// streams from disclosing topology after a deterministic requirement reject.
     pub requirement_rejected_peers: HashSet<EndpointId>,
@@ -67,6 +70,7 @@ impl Default for MembershipState {
             peer_down_rejections: HashMap::new(),
             direct_path_request_last_at: HashMap::new(),
             policy_rejected_peers: HashMap::new(),
+            trust_revision: 0,
             requirement_rejected_peers: HashSet::new(),
             recent_mesh_rejections: VecDeque::new(),
             test_peer_liveness: HashSet::new(),

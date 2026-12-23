@@ -501,6 +501,7 @@ impl Node {
         &self,
         fail_counts: &mut std::collections::HashMap<EndpointId, u32>,
     ) {
+        self.refresh_trust_on_heartbeat().await;
         // Renewed before gossiping, so this cycle already carries it.
         self.renew_owner_attestation_on_heartbeat(super::current_time_unix_ms())
             .await;

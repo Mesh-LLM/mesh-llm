@@ -444,6 +444,16 @@ mesh-llm auth trust add <owner-id>
 mesh-llm auth trust policy allowlist
 ```
 
+Trusted owners and revocations do not need a restart: a running node reads its
+trust store again on every heartbeat, about once a minute, and then drops and
+disconnects each peer its policy no longer accepts. Owners passed with
+`--trust-owner` stay trusted unless they are revoked.
+
+If the file is missing or does not load, a running node keeps the trust it last
+loaded. The next start is different: without the file the node has an empty
+trust store, with no revocations, and no policy (`off`) unless `--trust-policy`
+sets one. With a file that does not load, the node does not start.
+
 Related commands:
 
 ```bash

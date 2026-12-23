@@ -76,7 +76,10 @@ impl Node {
     ) -> Result<()> {
         let direct_announcement = direct_announcement(their_announcements, context.remote)?;
         let owner_summary = self
-            .direct_peer_owner_summary(context.remote, direct_announcement)
+            .peer_owner_summary(
+                context.remote,
+                direct_announcement.owner_attestation.as_ref(),
+            )
             .await;
         if self
             .reject_direct_peer_for_policy(context.remote, &owner_summary)
