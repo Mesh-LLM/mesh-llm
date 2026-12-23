@@ -123,8 +123,11 @@ Useful JSON fields:
 - `benchmarks[].trials[].decode_tok_s`: completion tokens over the whole request,
   prefill included. `decode_only_tok_s` leaves out the time to the first token.
 - `benchmarks[].trials[].prefill`: `cached_tokens`, `uncached_tokens` and
-  `uncached_ms` of the measured prompt. Treat `ttft_ms` as uncached prefill only
-  when `cached_tokens` is `0`.
+  `uncached_ms` of the measured prompt. Report `uncached_ms` as the prefill time,
+  never `ttft_ms`, which also covers the request and the first token. A trial is
+  known to be uncached only when `cached_tokens` is `0`; a missing `prefill` means
+  unknown. The recommendation doesn't check this, so do it before you compare
+  trials.
 - `benchmarks[].trials[].candidate.speculative`: speculative mode and settings
   used for that isolated trial.
 - `benchmarks[].trials[].timings`: lifecycle timing stats: `setup_ms`,

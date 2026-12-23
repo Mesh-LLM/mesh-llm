@@ -281,7 +281,7 @@ fn render_metrics_schema(schema: TuneBenchmarkMetricsSchema) -> &'static str {
         }
         TuneBenchmarkMetricsSchema::StreamingV1 => "streaming_v1 (prompt may be cached)",
         TuneBenchmarkMetricsSchema::StreamingV2 => {
-            "streaming_v2 (decode_tok_s = completion tokens / whole request, prefill included)"
+            "streaming_v2 (decode_tok_s = completion tokens / whole request, prefill included; the prompt was uncached only where cached_tokens=0)"
         }
     }
 }

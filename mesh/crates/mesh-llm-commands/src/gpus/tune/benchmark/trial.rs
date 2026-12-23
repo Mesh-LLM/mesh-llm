@@ -373,8 +373,8 @@ pub(crate) fn wait_for_trial_ready(wait: TrialReadinessWait<'_>) -> anyhow::Resu
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_secs(wait.startup_timeout_secs.max(1));
     let mut last_error = String::new();
-    // As large as the measured prompt but different from its first character on,
-    // so the measured request can't restore this one's prefix (issue #2194).
+    // As large as the measured prompt but with a different start, so that request
+    // doesn't restore this one (issue #2194). `cached_tokens` shows if some was.
     let prompt = format!("(warmup) {}", wait.prompt);
     while std::time::Instant::now() < deadline {
         if let Some(status) = wait.child.child.try_wait()? {
@@ -558,9 +558,11 @@ mod tests {
 
     #[test]
     fn readiness_leaves_the_measured_prompt_out_of_the_prefix_cache() {
-        const CHILD: &str = "MESH_LLM_TEST_TUNE_TRIAL_CHILD";
-        if std::env::var_os(CHILD).is_some() {
-            // Stand in for a running `serve` until the parent kills it.
+        // An argument, because the environment can be inherited. The test runner
+        // takes it for one more test name, which matches nothing.
+        const CHILD: &str = "stand-in-for-a-running-serve";
+        if std::env::args().any(|arg| arg == CHILD) {
+            // Runs until the parent kills it.
             let _ = std::io::stdin().read_to_end(&mut Vec::new());
             return;
         }
@@ -569,8 +571,8 @@ mod tests {
                 .args([
                     "--exact",
                     "gpus::tune::benchmark::trial::tests::readiness_leaves_the_measured_prompt_out_of_the_prefix_cache",
+                    CHILD,
                 ])
-                .env(CHILD, "1")
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::null())
                 .spawn()

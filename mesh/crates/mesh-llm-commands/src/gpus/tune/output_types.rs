@@ -152,8 +152,9 @@ pub(crate) struct TuneBenchmarkTrial {
     // function that computes this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_only_tok_s: Option<f64>,
-    // What `ttft_ms` covers: it is an uncached prefill time only when
-    // `cached_tokens` is zero. Null when the server reported no counts.
+    // Use `uncached_ms` for the prefill time: `ttft_ms` also covers the request
+    // and the first token. Null, meaning unknown and not uncached, when the
+    // trial failed or the server left out a count or timing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefill: Option<TuneBenchmarkPrefillStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -205,7 +206,8 @@ pub(crate) enum TuneBenchmarkMetricsSchema {
     // The readiness request sent the same prompt, so `ttft_ms` and
     // `decode_tok_s` can leave out most of its prefill.
     StreamingV1,
-    // The measured prompt is prefilled from scratch.
+    // The readiness request sends a different prompt. That a trial was uncached
+    // is known only from `prefill.cached_tokens` being zero.
     StreamingV2,
 }
 
