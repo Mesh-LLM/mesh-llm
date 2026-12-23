@@ -113,6 +113,9 @@ struct ParsedHeaders {
     method: String,
     path: String,
     request_id: RequestId,
+    /// What a refusal of this request repeats. The nonce in it is only used
+    /// then: a request that goes on gets its own when its head is rebuilt.
+    response_headers: String,
     content_length: Option<usize>,
     content_type: Option<String>,
     is_chunked: bool,
@@ -126,13 +129,14 @@ struct ParsedHeaders {
 }
 
 /// The bounded metadata available after HTTP headers parse, even if consuming
-/// or normalizing the body later fails. It is deliberately body/header-value
-/// free so an error response can be attached to the real ingress lifecycle
-/// without retaining raw request data.
+/// or normalizing the body later fails. It is deliberately free of the body and
+/// of unvalidated header values so an error response can be attached to the real
+/// ingress lifecycle without retaining raw request data.
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedOpenAiRequestContext {
     pub(crate) request_id: RequestId,
     pub(crate) client_path: String,
+    response_headers: String,
 }
 
 /// A request-reader failure with optional safe lifecycle context.
@@ -159,6 +163,7 @@ impl OpenAiRequestReadError {
             context: Some(ParsedOpenAiRequestContext {
                 request_id: parsed.request_id,
                 client_path: parsed.path.clone(),
+                response_headers: parsed.response_headers.clone(),
             }),
         }
     }
@@ -521,10 +526,13 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     )
     .await;
     match &result {
-        Ok(request) => stream.set_client_path(&request.client_path),
+        Ok(request) => {
+            let headers = stamped_headers_from_raw(&request.raw);
+            stream.set_client_request(&request.client_path, headers);
+        }
         Err(error) => {
             if let Some(context) = error.context() {
-                stream.set_client_path(&context.client_path);
+                stream.set_client_request(&context.client_path, context.response_headers.clone());
             }
         }
     }
@@ -1129,7 +1137,7 @@ fn finalize_forwarded_request(
     // every retry/hop path receives the identical, stabilized value regardless
     // of which downstream code forwards `request.raw`. Mirrors how the
     // canonical `x-request-id` is resolved and re-stamped below.
-    let (client_nonce, client_nonce_origin) = client_nonce_from_headers(req.headers);
+    let stamped_headers = stamped_header_lines(request_id, req.headers);
 
     let mut rebuilt = Vec::with_capacity(raw.len() + 256);
     rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
@@ -1204,7 +1212,7 @@ fn finalize_forwarded_request(
     if ensure_json_content_type {
         rebuilt.extend_from_slice(b"Content-Type: application/json\r\n");
     }
-    rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
+    rebuilt.extend_from_slice(stamped_headers.as_bytes());
     if mesh_peer {
         rebuilt.extend_from_slice(
             format!("{}: 1\r\n", super::routing_scope::MESH_PEER_CALLER_HEADER).as_bytes(),
@@ -1212,23 +1220,6 @@ fn finalize_forwarded_request(
     }
     if private_base {
         rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
-    }
-    rebuilt.extend_from_slice(
-        format!(
-            "{}: {}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-            client_nonce,
-        )
-        .as_bytes(),
-    );
-    if let Some(origin) = client_nonce_origin {
-        rebuilt.extend_from_slice(
-            format!(
-                "{}: {origin}\r\n",
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-            )
-            .as_bytes(),
-        );
     }
 
     // The proxy buffers exactly one request for routing, so force a single-request
@@ -1321,6 +1312,7 @@ where
                     content_length = None;
                 }
 
+                let request_id = request_id_from_headers(req.headers);
                 let is_websocket_upgrade = upgrade_requested
                     && connection_upgrade
                     && method.eq_ignore_ascii_case("GET")
@@ -1332,7 +1324,8 @@ where
                     header_end,
                     method,
                     path,
-                    request_id: request_id_from_headers(req.headers),
+                    request_id,
+                    response_headers: stamped_header_lines(request_id, req.headers),
                     content_length,
                     content_type,
                     is_chunked,
@@ -1442,6 +1435,40 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
         .filter(|header| header.name.eq_ignore_ascii_case("x-request-id"))
         .map(|header| std::str::from_utf8(header.value).ok());
     skippy_inference_api::parse_single_request_id(request_id_values)
+}
+
+/// The request id and capsule client nonce this node settles on for a request,
+/// as header lines: stamped on the request it forwards, and repeated on every
+/// response it builds itself.
+fn stamped_header_lines(request_id: RequestId, headers: &[httparse::Header<'_>]) -> String {
+    let (nonce, origin) = client_nonce_from_headers(headers);
+    let mut lines = format!(
+        "x-request-id: {}\r\n{}: {nonce}\r\n",
+        request_id.as_uuid(),
+        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+    );
+    if let Some(origin) = origin {
+        lines.push_str(&format!(
+            "{}: {origin}\r\n",
+            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+        ));
+    }
+    lines
+}
+
+/// [`stamped_header_lines`], read back off the head they were stamped on.
+fn stamped_headers_from_raw(raw: &[u8]) -> String {
+    let mut lines = String::new();
+    for name in [
+        "x-request-id",
+        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+        skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+    ] {
+        for value in header_values_from_raw(raw, name).unwrap_or_default() {
+            super::response::append_safe_header(&mut lines, name, &value);
+        }
+    }
+    lines
 }
 
 /// Resolve the capsule client nonce for a forwarded request, using the same

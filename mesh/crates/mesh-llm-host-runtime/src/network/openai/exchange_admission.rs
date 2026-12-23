@@ -296,13 +296,14 @@ async fn send_selected_route_denial(
         "code": if denied { "plugin_policy_denied" } else { "plugin_hook_unavailable" }}})
     .to_string();
     let bytes = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{}Connection: close\r\n\r\n{body}",
         match status {
             402 => "Payment Required",
             403 => "Forbidden",
             _ => "Service Unavailable",
         },
-        body.len()
+        body.len(),
+        stream.response_headers()
     );
     match stream.write_all(bytes.as_bytes()).await {
         Ok(()) => transport::RouteDispatchOutcome::admission_rejected(status),

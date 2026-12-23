@@ -920,6 +920,10 @@ fn virtual_response_header_allowed(name: &str, value: &str) -> bool {
             | "trailer"
             | "transfer-encoding"
             | "upgrade"
+            // The host sets these on every response from the request.
+            | "x-capsule-client-nonce"
+            | "x-capsule-nonce-origin"
+            | "x-request-id"
     )
 }
 
@@ -971,6 +975,10 @@ mod tests {
             "worker-a"
         ));
         assert!(!virtual_response_header_allowed("content-length", "0"));
+        assert!(!virtual_response_header_allowed(
+            "X-Capsule-Client-Nonce",
+            "11111111-1111-4111-8111-111111111111"
+        ));
         assert!(!virtual_response_header_allowed(
             "Transfer-Encoding",
             "chunked"
