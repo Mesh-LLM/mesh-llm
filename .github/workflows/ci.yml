@@ -323,11 +323,12 @@ jobs:
 
       # The same split, with the other stage owner killed in the middle of a
       # streamed answer: the stream must end without looking complete and
-      # the coordinator must serve the model again.
+      # the coordinator must serve the model again. When only the connection's
+      # own timeout noticed the loss, that took 56 to 89 s here.
       - name: Lose a split stage in the middle of a streamed answer
         env:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
-        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
+        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf --recover-within 50
 
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked
