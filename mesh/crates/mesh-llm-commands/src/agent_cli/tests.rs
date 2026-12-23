@@ -3,10 +3,11 @@ use super::{
     OPENCODE_OUTPUT_LIMIT, build_mesh_provider_spec_for_test, build_opencode_launch_spec,
     build_opencode_launch_spec_with_limits, build_pi_provider_config,
     build_pi_provider_config_with_limits, cleanup_mesh_child, configure_claude_launch_command,
-    configure_opencode_launch_command, goose_config_dir_for, launcher_exit_code, local_mcp_url,
-    merge_goose_mcp_config, mesh_mcp_claude_config_json, normalize_opencode_host,
-    opencode_missing_binary_guidance, pi_missing_binary_guidance, resolve_opencode_config_path_for,
-    write_opencode_config_for_test, write_pi_config_for_test, write_pi_config_to_path,
+    configure_opencode_launch_command, goose_config_dir_for, is_loopback_http_url,
+    launcher_exit_code, local_mcp_url, merge_goose_mcp_config, mesh_mcp_claude_config_json,
+    normalize_opencode_host, opencode_missing_binary_guidance, pi_missing_binary_guidance,
+    resolve_opencode_config_path_for, write_opencode_config_for_test, write_pi_config_for_test,
+    write_pi_config_to_path,
 };
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
@@ -1231,4 +1232,30 @@ fn an_agent_installed_by_npm_starts_from_its_batch_file() {
 fn launcher_exit_code_reports_a_spawn_failure_as_one() {
     let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "agent not found");
     assert_eq!(launcher_exit_code(&Err(not_found)), Some(1));
+}
+
+#[test]
+fn only_plain_http_loopback_targets_get_the_local_client() {
+    for (host, local) in [
+        ("127.0.0.1:9337", true),
+        ("9337", true),
+        ("localhost", true),
+        ("http://LOCALHOST:9337", true),
+        ("http://127.0.0.2:9337", true),
+        ("[::1]:9337", true),
+        ("http://[::1]:9337/v1", true),
+        ("https://127.0.0.1:9337", false),
+        ("https://[::1]:9337", false),
+        ("http://192.168.1.10:9337", false),
+        ("mesh.example.com", false),
+        ("https://mesh.example.com", false),
+    ] {
+        let target = normalize_opencode_host(host).unwrap();
+        assert_eq!(
+            is_loopback_http_url(&target.api_base_url),
+            local,
+            "{host} -> {}",
+            target.api_base_url
+        );
+    }
 }
