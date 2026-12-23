@@ -157,6 +157,33 @@ async fn a_config_entry_by_path_name_is_listed_once_after_a_restart() {
     assert_eq!(listing.on_disk, Vec::<String>::new());
 }
 
+/// The content name is the file's SHA-256, so anyone who reads a listing could
+/// tell which file it is.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_listing_never_names_an_unserved_local_gguf_by_its_content() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.listed_gguf("private.gguf", 5008);
+    let path_name = models::model_ref_for_path(&path);
+    let on_disk = async |node: &mesh::Node| {
+        crate::network::discovery::build_local_mesh_listing(node, None, None, None)
+            .await
+            .on_disk
+    };
+    assert_eq!(on_disk(&scanned_node().await).await, [path_name]);
+
+    let content_name = load(&path);
+    let node = scanned_node().await;
+    assert_eq!(node.available_models().await, [content_name]);
+    assert_eq!(on_disk(&node).await, Vec::<String>::new());
+
+    let mut spec = direct_gguf_startup_spec(&path, None);
+    spec.config_model_id = Some("my-model".to_string());
+    let (served, listing) = serve(&node, spec).await;
+    assert_eq!(listing.serving, [served]);
+    assert_eq!(listing.on_disk, Vec::<String>::new());
+}
+
 /// A cold model has to load by the name it is listed under, also after a restart.
 #[tokio::test]
 #[serial_test::serial]
