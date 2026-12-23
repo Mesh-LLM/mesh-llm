@@ -11,14 +11,15 @@
 //!   mode). A game driven by a gamepad does not reset the last-input time, so
 //!   input alone would call the host idle in the middle of a match.
 //!
-//! A process in session 0 (a Windows service) has no user input to read, so
-//! there only the GPU signal can answer; otherwise the detector reports
-//! `Unknown` rather than a permanent `Idle`.
+//! A process in session 0 (started over SSH, or by a service wrapper) has no
+//! user input to read, so there the GPU signal answers alone: `Idle` when it was
+//! read and nothing else was busy, `Unknown` when it could not be read.
 
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use super::{HostActivity, HostActivityDetector, PriorityController, PriorityFailure};
+use crate::process_lifetime::{ProcessEntry, processes};
 
 /// Input this recent counts as activity on the first sample, before there is a
 /// previous sample to measure from.
@@ -30,8 +31,8 @@ const FIRST_SAMPLE_WINDOW: Duration = Duration::from_secs(1);
 const MAX_SAMPLE_WINDOW: Duration = Duration::from_secs(60);
 
 /// Utilisation, in percent of one engine, that another process must reach for
-/// the GPU to count as in use. The desktop compositor stays under 2 %; a game
-/// measured on an RTX 4070 Ti held 42-70 % of its 3D engine.
+/// the GPU to count as in use. A game measured on an RTX 4070 Ti held 42-70 %
+/// of its 3D engine.
 const OTHER_GPU_BUSY_PERCENT: f64 = 15.0;
 
 /// Engine types that carry real work: games draw on 3D, inference runtimes run
@@ -63,48 +64,37 @@ impl HostActivityDetector for WindowsHostActivityDetector {
         let window = sample_window(self.previous_sample.map(|at| now.duration_since(at)));
         self.previous_sample = Some(now);
 
-        let gpu = self.gpu_use();
-        let session = if imp::in_interactive_session() {
-            classify(imp::input_idle(), window, imp::foreground_state())
-        } else {
-            HostActivity::Unknown
-        };
-        with_gpu_use(session, gpu)
+        let other_on_gpu = self.other_on_gpu();
+        let session = imp::in_interactive_session()
+            .then(|| classify(imp::input_idle(), window, imp::foreground_state()));
+        with_gpu(session, other_on_gpu)
     }
 }
 
-/// Who keeps the GPU busy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum GpuUse {
-    /// A program that is not the node's.
-    Other,
-    /// Nobody, the node itself, or a program known not to be a game. Also when
-    /// the counters cannot be read or were only just opened: the other signals
-    /// then decide.
-    NotOther,
-    /// A process that may or may not be one the node started.
-    Unknown,
-}
-
-/// Adds the GPU to what the session says. Not knowing whose work it is does not
-/// make the host active, and does not let it pass for idle either.
-fn with_gpu_use(session: HostActivity, gpu: GpuUse) -> HostActivity {
-    match (gpu, session) {
-        (GpuUse::Other, _) => HostActivity::Active,
-        (GpuUse::Unknown, HostActivity::Idle) => HostActivity::Unknown,
-        (_, session) => session,
+/// Adds the GPU to what the session says. `session` is `None` in session 0,
+/// `other_on_gpu` when there is no reading.
+///
+/// A quiet reading in session 0 is `Idle`, not `Unknown`: the monitor applies
+/// `Unknown` at once, so a loading screen would end a pause in mid-game, while
+/// `Idle` has to last.
+fn with_gpu(session: Option<HostActivity>, other_on_gpu: Option<bool>) -> HostActivity {
+    match (session, other_on_gpu) {
+        (_, Some(true)) => HostActivity::Active,
+        (Some(session), _) => session,
+        (None, Some(false)) => HostActivity::Idle,
+        (None, None) => HostActivity::Unknown,
     }
 }
 
 impl WindowsHostActivityDetector {
-    fn gpu_use(&mut self) -> GpuUse {
-        let Some(samples) = read_since_previous(
+    /// Whether another program keeps the GPU busy, `None` when the counters
+    /// cannot be read or were only just opened.
+    fn other_on_gpu(&mut self) -> Option<bool> {
+        let samples = read_since_previous(
             &mut self.gpu,
             imp::GpuQuery::open,
             imp::GpuQuery::engine_utilisation,
-        ) else {
-            return GpuUse::NotOther;
-        };
+        )?;
         let own_pid = std::process::id();
         let busy = busy_gpu_pids(
             own_pid,
@@ -113,15 +103,19 @@ impl WindowsHostActivityDetector {
                 .map(|(name, percent)| (name.as_str(), *percent)),
         );
         if busy.is_empty() {
-            return GpuUse::NotOther;
+            return Some(false);
         }
         // Only now walk the process list: a busy engine may belong to a
         // process the node started, which is the node's own work, or to a
         // browser or an animated wallpaper, which is not the owner playing.
-        match imp::processes() {
-            Some(processes) => whose_gpu_use(own_pid, &busy, &processes, imp::started_at),
-            None => GpuUse::Unknown,
-        }
+        // Without the list, the work may be the node's own.
+        let processes = processes().unwrap_or_default();
+        Some(another_program_is_busy(
+            own_pid,
+            &busy,
+            &processes,
+            imp::started_at,
+        ))
     }
 }
 
@@ -173,11 +167,13 @@ fn busy_gpu_pids<'a>(own_pid: u32, samples: impl IntoIterator<Item = (&'a str, f
 }
 
 /// Programs that keep a GPU engine busy without the owner playing: browsers
-/// (video, WebGL) and animated wallpapers, which render behind an empty
-/// desktop. A tray using the same 15 % reading unloaded its models for
-/// Wallpaper Engine 5 times and Chrome twice in a day with no game open.
-/// Browser use also moves the mouse, so input still marks the owner active.
-const NOT_GAMES: [&str; 9] = [
+/// (video, WebGL), animated wallpapers, which render behind an empty desktop,
+/// and the compositor, which draws the frames of both. A tray using the same
+/// 15 % reading unloaded its models for Wallpaper Engine 5 times and Chrome
+/// twice in a day with no game open. Browser use also moves the mouse, so input
+/// still marks the owner active.
+const NOT_GAMES: [&str; 10] = [
+    "dwm.exe",
     "chrome.exe",
     "msedge.exe",
     "msedgewebview2.exe",
@@ -189,76 +185,46 @@ const NOT_GAMES: [&str; 9] = [
     "lively.exe",
 ];
 
-/// One process from a snapshot: its id, its parent's id, its file name.
-#[derive(Clone, Debug)]
-struct ProcessEntry {
-    pid: u32,
-    parent: u32,
-    name: String,
-}
-
-/// `Other` when a busy pid belongs to neither the node's process tree nor a
-/// program known not to be a game. A pid missing from the snapshot (it exited
-/// between the two reads) still counts.
-fn whose_gpu_use(
+/// Whether a busy pid belongs to a program outside the node's process tree that
+/// may be a game. A pid missing from the snapshot exited since the reading, so
+/// it no longer counts.
+fn another_program_is_busy(
     own_pid: u32,
     busy: &[u32],
     processes: &[ProcessEntry],
     started_at: impl Fn(u32) -> Option<u64>,
-) -> GpuUse {
-    let parents: Vec<(u32, u32)> = processes.iter().map(|p| (p.pid, p.parent)).collect();
-    let own = process_tree(own_pid, &parents, &started_at, UnreadableStart::LeftOut);
-    let maybe_own = process_tree(own_pid, &parents, &started_at, UnreadableStart::Kept);
-    let is_game = |pid: u32| {
-        !processes
-            .iter()
-            .any(|p| p.pid == pid && NOT_GAMES.contains(&p.name.to_ascii_lowercase().as_str()))
-    };
-    let mut result = GpuUse::NotOther;
-    for &pid in busy {
-        if own.contains(&pid) || !is_game(pid) {
-            continue;
-        }
-        if !maybe_own.contains(&pid) {
-            return GpuUse::Other;
-        }
-        result = GpuUse::Unknown;
-    }
-    result
+) -> bool {
+    let own = process_tree(own_pid, processes, started_at);
+    processes.iter().any(|process| {
+        busy.contains(&process.pid)
+            && !own.contains(&process.pid)
+            && !NOT_GAMES.contains(&process.name.to_ascii_lowercase().as_str())
+    })
 }
 
-/// What `process_tree` does with a child when its start time or its parent's
-/// cannot be read, as when a launcher exits just after the snapshot.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum UnreadableStart {
-    /// Only processes that are certainly in the tree.
-    LeftOut,
-    /// Those that may be in it as well.
-    Kept,
-}
-
-/// `root` and every process descended from it, from `(pid, parent pid)`
-/// pairs. Each pid is walked once, so a reused id cannot loop.
+/// `root` and every process descended from it. Each pid is walked once, so a
+/// reused id cannot loop.
 ///
 /// Windows keeps a parent id after the parent exits and may give that id to a
 /// new process. Explorer's parent exits at sign-in, so a node that got its id
-/// would own the whole desktop, games included. A child therefore only counts
-/// when it started no earlier than its parent.
+/// would own the whole desktop, games included. A child therefore does not
+/// count when it started before its parent. When a start time cannot be read it
+/// does: the node must not pause itself for its own work.
 fn process_tree(
     root: u32,
-    parents: &[(u32, u32)],
+    processes: &[ProcessEntry],
     started_at: impl Fn(u32) -> Option<u64>,
-    unreadable: UnreadableStart,
 ) -> HashSet<u32> {
     let is_child = |parent, pid| match (started_at(parent), started_at(pid)) {
         (Some(parent_start), Some(start)) => start >= parent_start,
-        _ => unreadable == UnreadableStart::Kept,
+        _ => true,
     };
     let mut tree = HashSet::from([root]);
     let mut frontier = vec![root];
     while let Some(parent) = frontier.pop() {
-        for &(pid, parent_pid) in parents {
-            if parent_pid == parent && !tree.contains(&pid) && is_child(parent, pid) {
+        for process in processes {
+            let pid = process.pid;
+            if process.parent == parent && !tree.contains(&pid) && is_child(parent, pid) {
                 tree.insert(pid);
                 frontier.push(pid);
             }
@@ -342,12 +308,7 @@ mod imp {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::time::Duration;
 
-    use windows_sys::Win32::Foundation::{FILETIME, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-
+    use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Performance::{
         PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE,
         PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW, PdhCloseQuery,
@@ -356,7 +317,7 @@ mod imp {
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     use windows_sys::Win32::System::SystemInformation::GetTickCount;
     use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, GetProcessTimes, OpenProcess,
+        GetCurrentProcess, GetCurrentProcessId, GetPriorityClass, OpenProcess,
         PROCESS_QUERY_LIMITED_INFORMATION, SetPriorityClass,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
@@ -366,6 +327,7 @@ mod imp {
     };
 
     use super::ForegroundState;
+    use crate::process_lifetime::creation_time;
 
     pub(super) use windows_sys::Win32::System::Threading::{
         BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS,
@@ -527,39 +489,6 @@ mod imp {
         (class != 0).then_some(class)
     }
 
-    /// Every process with its parent and file name, from a ToolHelp snapshot.
-    pub(super) fn processes() -> Option<Vec<super::ProcessEntry>> {
-        // SAFETY: a process snapshot takes values only; the invalid return is checked.
-        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-        if snapshot == INVALID_HANDLE_VALUE {
-            return None;
-        }
-        // SAFETY: `snapshot` is a fresh handle owned from here on.
-        let snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot as RawHandle) };
-        let mut entry = PROCESSENTRY32W {
-            dwSize: u32::try_from(std::mem::size_of::<PROCESSENTRY32W>()).ok()?,
-            ..Default::default()
-        };
-        let mut parents = Vec::new();
-        // SAFETY: `entry.dwSize` is set and the entry outlives each call.
-        let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
-        while found != 0 {
-            let len = entry
-                .szExeFile
-                .iter()
-                .position(|&c| c == 0)
-                .unwrap_or(entry.szExeFile.len());
-            parents.push(super::ProcessEntry {
-                pid: entry.th32ProcessID,
-                parent: entry.th32ParentProcessID,
-                name: String::from_utf16_lossy(&entry.szExeFile[..len]),
-            });
-            // SAFETY: as above.
-            found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
-        }
-        Some(parents)
-    }
-
     /// When a process started, in 100 ns ticks, `None` when it is gone or
     /// cannot be opened.
     pub(super) fn started_at(pid: u32) -> Option<u64> {
@@ -570,21 +499,7 @@ mod imp {
         }
         // SAFETY: `process` is a fresh handle owned from here on.
         let process = unsafe { OwnedHandle::from_raw_handle(process as RawHandle) };
-        let mut created = FILETIME::default();
-        let mut unused = [FILETIME::default(); 3];
-        let [exited, kernel, user] = &mut unused;
-        // SAFETY: the handle is open and every out pointer is valid.
-        let ok = unsafe {
-            GetProcessTimes(
-                process.as_raw_handle() as HANDLE,
-                &mut created,
-                exited,
-                kernel,
-                user,
-            )
-        };
-        (ok != 0)
-            .then(|| u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+        creation_time(process.as_raw_handle() as HANDLE).ok()
     }
 
     pub(super) fn set_priority_class(class: u32) -> Result<(), ()> {
@@ -735,51 +650,63 @@ mod tests {
         );
     }
 
-    #[test]
-    fn browsers_and_wallpapers_do_not_count_as_the_owner_playing() {
-        let entry = |pid, parent, name: &str| ProcessEntry {
+    fn entry(pid: u32, parent: u32, name: &str) -> ProcessEntry {
+        ProcessEntry {
             pid,
             parent,
             name: name.into(),
-        };
+        }
+    }
+
+    #[test]
+    fn browsers_wallpapers_and_the_compositor_are_not_the_owner_playing() {
         let processes = [
             entry(100, 4, "mesh-llm.exe"),
             entry(200, 4, "wallpaper64.exe"),
             entry(300, 4, "Chrome.exe"),
+            entry(350, 4, "dwm.exe"),
             entry(400, 4, "crosvm.exe"),
         ];
-        let whose = |busy: &[u32]| whose_gpu_use(100, busy, &processes, by_pid);
-        assert_eq!(whose(&[200, 300]), GpuUse::NotOther);
+        let other = |busy: &[u32]| another_program_is_busy(100, busy, &processes, by_pid);
+        assert!(!other(&[200, 300, 350]));
         // An Android game in Google Play Games runs in crosvm.
-        assert_eq!(whose(&[200, 400]), GpuUse::Other);
-        // A pid that exited between the two reads still counts.
-        assert_eq!(whose(&[999]), GpuUse::Other);
+        assert!(other(&[200, 400]));
+        // A pid that exited since the reading may have been a child of the node.
+        assert!(!other(&[999]));
     }
 
     #[test]
     fn processes_the_node_started_are_its_own() {
         // 100 is the node; 110 a plugin it started; 120 an engine the plugin
         // started; 200 a game started by the shell (4); 300 a stranger.
-        let parents = [(4, 0), (100, 4), (110, 100), (120, 110), (200, 4), (300, 1)];
-        let own = process_tree(100, &parents, by_pid, UnreadableStart::LeftOut);
-        assert_eq!(own, HashSet::from([100, 110, 120]));
+        let processes = [
+            entry(4, 0, "explorer.exe"),
+            entry(100, 4, "mesh-llm.exe"),
+            entry(110, 100, "plugin.exe"),
+            entry(120, 110, "engine.exe"),
+            entry(200, 4, "game.exe"),
+            entry(300, 1, "stranger.exe"),
+        ];
+        let own = HashSet::from([100, 110, 120]);
+        assert_eq!(process_tree(100, &processes, by_pid), own);
+        // Start times that cannot be read keep the node's work its own, and do
+        // not hide a game, which has no link to the node.
+        assert_eq!(process_tree(100, &processes, |_| None), own);
+        assert!(!another_program_is_busy(100, &[120], &processes, |_| None));
+        assert!(another_program_is_busy(100, &[200], &processes, |_| None));
         // A reused id that points back into the tree does not loop.
-        let looped = [(100, 120), (110, 100), (120, 110)];
-        assert_eq!(
-            process_tree(100, &looped, by_pid, UnreadableStart::Kept),
-            HashSet::from([100, 110, 120])
-        );
+        let looped = [
+            entry(100, 120, "mesh-llm.exe"),
+            entry(110, 100, "plugin.exe"),
+            entry(120, 110, "engine.exe"),
+        ];
+        assert_eq!(process_tree(100, &looped, by_pid), own);
     }
 
     #[test]
     fn a_reused_parent_id_does_not_make_the_desktop_the_node_s_own() {
         // Explorer (50) names 100 as its parent, a process that exited long
         // before the node got the same id. 200 is a game started from it.
-        let entry = |pid, parent, name: &str| ProcessEntry {
-            pid,
-            parent,
-            name: name.into(),
-        };
         let processes = [
             entry(100, 4, "mesh-llm.exe"),
             entry(50, 100, "explorer.exe"),
@@ -793,45 +720,23 @@ mod tests {
             200 => Some(700),
             _ => None,
         };
-        let whose = |pid| whose_gpu_use(100, &[pid], &processes, started);
-        assert_eq!(whose(200), GpuUse::Other);
-        assert_eq!(whose(110), GpuUse::NotOther);
+        let other = |pid| another_program_is_busy(100, &[pid], &processes, started);
+        assert!(other(200));
+        assert!(!other(110));
     }
 
     #[test]
-    fn work_that_may_be_the_node_s_own_is_neither_active_nor_idle() {
-        // 110 is a launcher the node started, gone since the snapshot, and 120
-        // the engine it left running. 200 is a game started by the shell.
-        let entry = |pid, parent| ProcessEntry {
-            pid,
-            parent,
-            name: format!("{pid}.exe"),
-        };
-        let processes = [
-            entry(100, 4),
-            entry(110, 100),
-            entry(120, 110),
-            entry(200, 4),
-        ];
-        let started = |pid: u32| (pid != 110).then_some(u64::from(pid));
-        let whose = |busy: &[u32]| whose_gpu_use(100, busy, &processes, started);
-        assert_eq!(whose(&[120]), GpuUse::Unknown);
-        // A game settles it, in whichever order the two come.
-        assert_eq!(whose(&[120, 200]), GpuUse::Other);
-        assert_eq!(whose(&[200, 120]), GpuUse::Other);
-        // The game has no link to the node, so its own start time is not needed.
-        assert_eq!(
-            whose_gpu_use(100, &[200], &processes, |_| None),
-            GpuUse::Other
-        );
-
+    fn a_quiet_gpu_in_session_0_is_idle_and_no_reading_is_unknown() {
         use HostActivity::{Active, Idle, Unknown};
-        assert_eq!(with_gpu_use(Idle, GpuUse::Unknown), Unknown);
-        assert_eq!(with_gpu_use(Active, GpuUse::Unknown), Active);
-        assert_eq!(with_gpu_use(Idle, GpuUse::NotOther), Idle);
-        // A service has no session to read: only the GPU answers there.
-        assert_eq!(with_gpu_use(Unknown, GpuUse::Other), Active);
-        assert_eq!(with_gpu_use(Unknown, GpuUse::NotOther), Unknown);
+        assert_eq!(with_gpu(None, Some(true)), Active);
+        assert_eq!(with_gpu(None, Some(false)), Idle);
+        assert_eq!(with_gpu(None, None), Unknown);
+        // On the desktop, a GPU that is not busy leaves the answer to the session.
+        assert_eq!(with_gpu(Some(Idle), Some(true)), Active);
+        for session in [Active, Idle, Unknown] {
+            assert_eq!(with_gpu(Some(session), Some(false)), session);
+            assert_eq!(with_gpu(Some(session), None), session);
+        }
     }
 
     #[test]
@@ -841,57 +746,11 @@ mod tests {
             .stdout(std::process::Stdio::null())
             .spawn()
             .expect("start a child");
-        let parents: Vec<(u32, u32)> = imp::processes()
-            .expect("snapshot the processes")
-            .iter()
-            .map(|p| (p.pid, p.parent))
-            .collect();
-        let tree = process_tree(
-            std::process::id(),
-            &parents,
-            imp::started_at,
-            UnreadableStart::LeftOut,
-        );
-        let found = tree.contains(&child.id());
+        let processes = processes().expect("snapshot the processes");
+        let tree = process_tree(std::process::id(), &processes, imp::started_at);
         child.kill().expect("stop the child");
         child.wait().expect("reap the child");
-        assert!(found);
-    }
-
-    /// Reads the real signals once; run by hand with `--ignored --nocapture`
-    /// from a desktop session.
-    #[test]
-    #[ignore = "reads the live machine state"]
-    fn live_sample() {
-        let mut gpu = imp::GpuQuery::open().expect("open the GPU query");
-        std::thread::sleep(Duration::from_millis(1500));
-        let mut busy: Vec<_> = gpu
-            .engine_utilisation()
-            .expect("read the GPU engines")
-            .into_iter()
-            .filter(|(_, percent)| *percent > 0.5)
-            .collect();
-        busy.sort_by(|a, b| b.1.total_cmp(&a.1));
-        println!("interactive session: {}", imp::in_interactive_session());
-        println!("input idle: {:?}", imp::input_idle());
-        println!("foreground: {:?}", imp::foreground_state());
-        println!("busy GPU engines: {busy:?}");
-        let processes = imp::processes().expect("snapshot the processes");
-        let parents: Vec<(u32, u32)> = processes.iter().map(|p| (p.pid, p.parent)).collect();
-        println!(
-            "processes: {}, own tree: {:?}",
-            processes.len(),
-            process_tree(
-                std::process::id(),
-                &parents,
-                imp::started_at,
-                UnreadableStart::LeftOut
-            )
-        );
-        let mut detector = WindowsHostActivityDetector::default();
-        println!("detector, first sample: {:?}", detector.sample());
-        std::thread::sleep(Duration::from_millis(1500));
-        println!("detector: {:?}", detector.sample());
+        assert!(tree.contains(&child.id()));
     }
 
     #[test]
