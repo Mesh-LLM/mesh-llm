@@ -78,11 +78,10 @@ fn embedding_array_bytes(items: &[Value]) -> Option<usize> {
     positive_bytes(longest_tokens.saturating_mul(4))
 }
 
-// shortcut: only string rerank documents are counted; handle object documents if the backend accepts them.
 fn rerank_bytes(body: &Value) -> Option<usize> {
     let query = body.get("query")?.as_str()?;
     let documents = body.get("documents")?.as_array()?;
-    let document = longest_string_bytes(documents)?;
+    let document = longest_document_bytes(documents)?;
     positive_bytes(query.len().saturating_add(document))
 }
 
@@ -90,6 +89,17 @@ fn longest_string_bytes(items: &[Value]) -> Option<usize> {
     let mut longest = 0usize;
     for item in items {
         longest = longest.max(item.as_str()?.len());
+    }
+    Some(longest)
+}
+
+fn longest_document_bytes(documents: &[Value]) -> Option<usize> {
+    let mut longest = 0usize;
+    for document in documents {
+        let text = document
+            .as_str()
+            .or_else(|| document.get("text")?.as_str())?;
+        longest = longest.max(text.len());
     }
     Some(longest)
 }
@@ -161,6 +171,19 @@ mod tests {
             text_budget(query.len() + longest.len())
         );
 
+        for documents in [
+            json!([{"text": "short"}, {"text": longest.clone()}]),
+            json!(["short", {"text": longest.clone()}]),
+        ] {
+            let body = json!({"model": "test", "query": query.clone(), "documents": documents})
+                .to_string();
+            let mut request = read_request("/v1/rerank", &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                text_budget(query.len() + longest.len())
+            );
+        }
+
         let query = "q".repeat(1_000);
         for documents in [json!([""]), json!([])] {
             let body = json!({"model": "test", "query": query.clone(), "documents": documents})
@@ -185,6 +208,10 @@ mod tests {
             (
                 "/v1/rerank",
                 json!({"query": "q", "documents": ["text", 7]}).to_string(),
+            ),
+            (
+                "/v1/rerank",
+                json!({"query": "q", "documents": [{"text": 7}]}).to_string(),
             ),
         ];
         bodies.push(("/v1/embeddings", "{not json".to_string()));
