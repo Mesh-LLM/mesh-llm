@@ -1,4 +1,5 @@
 use super::*;
+use crate::mesh::state_owner::StateOwner;
 use mesh_llm_membership::load_or_create_key;
 
 /// The budget this host plans models against, the same one the local fit
@@ -21,11 +22,7 @@ pub(super) struct StartupKey {
 }
 
 pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<StartupKey> {
-    if uses_ephemeral_key(
-        role,
-        std::env::var_os("MESH_LLM_EPHEMERAL_KEY").is_some(),
-        std::env::var_os("MESH_LLM_NODE_KEY_PATH").as_deref(),
-    ) {
+    if StateOwner::for_role(role) != StateOwner::NodeKey {
         let key = SecretKey::generate();
         tracing::info!("Using ephemeral key (unique identity)");
         Ok(StartupKey {
@@ -45,7 +42,7 @@ pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<StartupKey> {
 /// key file: a client that buys inference through a payment plugin needs the
 /// same node id after a restart, since the seller binds each open paid
 /// request to it (#3213).
-fn uses_ephemeral_key(
+pub(crate) fn uses_ephemeral_key(
     role: &NodeRole,
     ephemeral_requested: bool,
     node_key_path: Option<&std::ffi::OsStr>,

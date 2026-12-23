@@ -385,6 +385,8 @@ async fn make_configured_test_node(
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
+        // A test node leaves the home folder alone unless the test says otherwise.
+        state_owner: crate::mesh::state_owner::StateOwner::Nobody,
         receipt_evidence_dir: None,
         full_model_only: false,
         endpoint,
