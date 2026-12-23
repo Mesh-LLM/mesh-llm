@@ -253,9 +253,15 @@ one of them: a 403 before a 402, then a deny with a reason, then the plugin name
 A candidate that was skipped contributes nothing to the answer.
 A reason is shown to a caller, so put no secrets or internal detail in it.
 
-Host fan-out shares one absolute deadline across plugins. Deny wins over allow;
-a required unavailable policy produces a stable OpenAI 503 hook error, while a
-policy denial produces 403, or the 402 a plugin asks for when the caller can
+The host runs hooks concurrently from a common phase start. Each hook gets
+the smaller of its declared and granted `deadline_ms`. A short deadline
+cannot cut another hook's time. Opening response streams starts a new phase
+with the same per-plugin limits. Dispatch waits for every subscribed stream
+to open or time out, including best-effort observers. A stalled observer
+with a 30-second effective deadline can delay dispatch by up to 30 seconds.
+
+Deny wins over allow. An unavailable required policy produces a stable OpenAI
+503 hook error. A denial returns 403, or 402 at the plugin's request if the caller can
 satisfy its gate and retry. Best-effort observer faults mark evidence incomplete
 without converting successful inference into a backend failure. Circuit and
 in-flight limits bound repeated failures. Backend deadlines and hook deadlines

@@ -1,14 +1,14 @@
 //! Renewal and persistence of the ownership certificate for one node identity.
 
 use super::Node;
-use crate::crypto::{SignedNodeOwnership, default_node_ownership_path, save_node_ownership};
+use crate::crypto::{SignedNodeOwnership, save_node_ownership};
 use std::path::{Path, PathBuf};
 
 /// Resolve the same storage scope used when the node first signs its certificate.
 pub(super) fn owner_attestation_path(identity_directory: Option<&Path>) -> anyhow::Result<PathBuf> {
     match identity_directory {
         Some(directory) => Ok(directory.join("node-ownership.json")),
-        None => Ok(default_node_ownership_path()?),
+        None => mesh_llm_membership::node_ownership_path(),
     }
 }
 

@@ -6,9 +6,10 @@ use super::drain::{
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
     SplitLossRecoveryDecision, SplitWithdrawGraceAction,
-    split_active_stage_nodes_pending_eligibility, split_connected_node_ids,
+    split_active_stage_nodes_pending_eligibility, split_add_stage_nodes, split_connected_node_ids,
     split_locked_loss_recovery_decision, split_loss_recovery_decision,
-    split_missing_active_stage_nodes, split_participants_meet_minimum, split_stages_meet_minimum,
+    split_missing_active_stage_nodes, split_participants_meet_minimum,
+    split_refused_active_stage_nodes, split_stages_meet_minimum,
     split_unavailable_active_stage_nodes, split_withdraw_grace_action,
 };
 use super::{
@@ -335,17 +336,13 @@ impl SplitTopologyCoordinator {
         )
         .await;
         let connected_node_ids = split_connected_node_ids(&self.node).await;
-        self.node
+        let failed_stage_statuses = self
+            .node
             .refresh_stage_runtime_statuses(Duration::from_secs(2))
             .await;
-        let runtime_statuses = self.node.stage_runtime_statuses().await;
-        let missing_stage_nodes =
-            split_missing_active_stage_nodes(&self.active, &connected_node_ids);
-        let unavailable_stage_nodes = split_unavailable_active_stage_nodes(
-            &self.active,
-            &connected_node_ids,
-            &runtime_statuses,
-        );
+        let (missing_stage_nodes, unavailable_stage_nodes) = self
+            .active_stage_loss(&connected_node_ids, &failed_stage_statuses)
+            .await;
         let pending_eligibility_nodes = split_active_stage_nodes_pending_eligibility(
             &self.active,
             &connected_node_ids,
@@ -388,6 +385,39 @@ impl SplitTopologyCoordinator {
         }
         self.apply_replan_candidate(reason, snapshot.participants.len(), candidate)
             .await
+    }
+
+    /// The active stage nodes that are off the mesh, and those unavailable:
+    /// off the mesh, with a failed or stopped stage, or refusing status queries
+    /// for their active stage.
+    async fn active_stage_loss(
+        &self,
+        connected_node_ids: &[iroh::EndpointId],
+        failed_stage_statuses: &[mesh::StageRuntimeStatus],
+    ) -> (Vec<iroh::EndpointId>, Vec<iroh::EndpointId>) {
+        let missing_stage_nodes =
+            split_missing_active_stage_nodes(&self.active, connected_node_ids);
+        let runtime_statuses = self.node.stage_runtime_statuses().await;
+        let mut unavailable_stage_nodes = split_unavailable_active_stage_nodes(
+            &self.active,
+            connected_node_ids,
+            &runtime_statuses,
+        );
+        let refused_stage_nodes =
+            split_refused_active_stage_nodes(&self.active, failed_stage_statuses);
+        for node_id in &refused_stage_nodes {
+            if connected_node_ids.contains(node_id) {
+                tracing::warn!(
+                    model_ref = self.model_ref,
+                    topology_id = self.active.topology_id,
+                    generation = self.active.generation,
+                    node = %node_id.fmt_short(),
+                    "split stage peer refused status query for its active stage; counting it unavailable"
+                );
+            }
+        }
+        split_add_stage_nodes(&mut unavailable_stage_nodes, &refused_stage_nodes);
+        (missing_stage_nodes, unavailable_stage_nodes)
     }
 
     /// Loss recovery may offer the candidate as a replacement split, so on a

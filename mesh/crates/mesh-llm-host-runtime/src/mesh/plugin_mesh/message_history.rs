@@ -46,6 +46,12 @@ impl PluginMessageHistory {
         true
     }
 
+    /// Whether no message was recorded.
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.seen_plugin_messages.is_empty()
+    }
+
     /// Whether `message_id` is already recorded, without recording it.
     #[cfg(test)]
     pub(crate) fn contains(&self, message_id: &str) -> bool {

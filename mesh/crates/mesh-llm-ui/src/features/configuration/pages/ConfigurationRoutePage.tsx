@@ -3,25 +3,22 @@ import { useCallback } from 'react'
 import { ConfigurationPageContent } from '@/features/configuration/pages/ConfigurationPage'
 import {
   isConfigurationTabId,
+  resolveConfigurationTabAlias,
   type ConfigurationTabId
 } from '@/features/configuration/components/configuration-tab-ids'
+import { useConfigurationTabAvailability } from '@/features/configuration/components/use-configuration-tab-availability'
 import { useBooleanFeatureFlag } from '@/lib/feature-flags'
 
 function configurationTabFromParams(params: object) {
   if (!('configurationTab' in params) || typeof params.configurationTab !== 'string') return undefined
-  if (params.configurationTab === 'defaults') return 'general'
-  if (params.configurationTab === 'integrations') return 'plugins'
-  return params.configurationTab
+  return resolveConfigurationTabAlias(params.configurationTab)
 }
 
 export function ConfigurationRoutePage() {
   const navigate = useNavigate()
   const activeTab = configurationTabFromParams(useParams({ strict: false }))
   const newConfigurationPageEnabled = useBooleanFeatureFlag('global/newConfigurationPage')
-  const signingAttestationEnabled = useBooleanFeatureFlag('configuration/signingAttestation')
-  const integrationsEnabled = useBooleanFeatureFlag('configuration/integrations')
-  const wakePolicyConfigurationEnabled = useBooleanFeatureFlag('configuration/wakePolicyConfiguration')
-  const logsSettingsEnabled = useBooleanFeatureFlag('configuration/logsSettings')
+  const tabAvailability = useConfigurationTabAvailability()
 
   const navigateToTab = useCallback(
     (configurationTab: ConfigurationTabId) => {
@@ -43,15 +40,7 @@ export function ConfigurationRoutePage() {
     )
   }
 
-  if (
-    activeTab === undefined ||
-    !isConfigurationTabId(activeTab, {
-      pluginsEnabled: integrationsEnabled,
-      signingAttestationEnabled,
-      wakePolicyEnabled: wakePolicyConfigurationEnabled,
-      logsSettingsEnabled
-    })
-  ) {
+  if (activeTab === undefined || !isConfigurationTabId(activeTab, tabAvailability)) {
     return <Navigate replace to="/configuration/$configurationTab" params={{ configurationTab: 'general' }} />
   }
 

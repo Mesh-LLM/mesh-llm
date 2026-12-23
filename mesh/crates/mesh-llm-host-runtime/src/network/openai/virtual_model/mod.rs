@@ -331,6 +331,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
             .into_iter()
             .map(|descriptor| descriptor.identity.model_name),
     );
+    let required_tokens = proxy::request_context_budget(request);
     Err(try_handle_virtual_model(
         &plugin_manager,
         node,
@@ -341,7 +342,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         &model_id,
         body,
         candidates,
-        proxy::request_context_budget(request),
+        required_tokens,
         request.response_adapter,
         request.responses_turn.clone(),
         route_observer,
