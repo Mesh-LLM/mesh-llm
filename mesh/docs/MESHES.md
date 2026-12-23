@@ -526,7 +526,9 @@ owner-account credentials, and trust-store settings are preserved. Restarts
 within the same discovery mode retain identity; a node's expired invite cannot restore
 the membership it had before it crossed this boundary. A supplied fresh invite can
 still join its intended mesh normally. If a start is stopped while it deletes these
-files, the next start finishes that first, in whichever mode it runs.
+files, the next start finishes that first, in whichever mode it runs. If a start can't
+delete them and none is gone yet, it refuses to run, and the previous mode still starts
+with the old identity.
 
 This applies to nodes that run on their saved key. A node on a throwaway key
 (`MESH_LLM_EPHEMERAL_KEY`, or `mesh-llm client` without `MESH_LLM_NODE_KEY_PATH`)

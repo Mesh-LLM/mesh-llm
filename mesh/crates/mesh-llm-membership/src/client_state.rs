@@ -48,7 +48,10 @@ pub fn load_client_adopted_membership() -> Result<Option<AdoptedMeshMembership>>
 /// Start a client in public or private mode, forgetting its mesh if its last
 /// run was in the other one.
 pub fn enter_client_mode(public: bool) -> Result<()> {
-    let files = [state_file(LAST_MESH)?, state_file(ADOPTED_MEMBERSHIP)?];
+    let files = [
+        ("client's last mesh", state_file(LAST_MESH)?),
+        ("client's mesh membership", state_file(ADOPTED_MEMBERSHIP)?),
+    ];
     match enter_mode(&state_file(WAS_PUBLIC)?, &files, public) {
         // Nothing of a private mesh is left, so an unmarked client can go public.
         // What it saves then counts as private, and its next public start forgets it.
@@ -56,7 +59,7 @@ pub fn enter_client_mode(public: bool) -> Result<()> {
             if public
                 && files
                     .iter()
-                    .all(|file| matches!(file.try_exists(), Ok(false))) =>
+                    .all(|(_, file)| matches!(file.try_exists(), Ok(false))) =>
         {
             tracing::warn!("cannot mark this client as public: {error:#}");
             Ok(())

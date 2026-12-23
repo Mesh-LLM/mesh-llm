@@ -175,7 +175,8 @@ fn a_private_throwaway_start_leaves_a_public_saved_identity_alone() {
 }
 
 /// Whichever file a rotation stops at, and whichever mode the next start is in,
-/// nothing of the old identity is left to mix with the new one.
+/// nothing of the old identity is left to mix with the new one. The key goes
+/// first, so a rotation that stops there has not begun, and the old mode goes on.
 #[test]
 #[serial_test::serial]
 fn the_next_start_finishes_a_rotation_that_was_cut_short() {
@@ -193,11 +194,165 @@ fn the_next_start_finishes_a_rotation_that_was_cut_short() {
             std::fs::remove_dir(&stop).unwrap();
             std::fs::write(&stop, "saved").unwrap();
 
+            let before = saved.read();
             handle_public_identity_transition(&start_options(false, next_public)).unwrap();
-            saved.assert_rotated();
+            if *stopped_at == "key" && next_public != to_public {
+                assert_eq!(saved.read(), before);
+            } else {
+                saved.assert_rotated();
+            }
             assert_eq!(saved.dir.join("was-public").exists(), next_public);
         }
     }
+}
+
+/// Two first starts can coincide. One that marks a deletion gives the other time
+/// to save its key, and then deletes it.
+#[test]
+#[serial_test::serial]
+fn a_first_start_has_nothing_to_delete() {
+    let saved = SavedIdentity::with(&[]);
+    // Even the mark of a deletion would create the folder again.
+    std::fs::remove_dir(&saved.dir).unwrap();
+    mesh::clear_public_identity().unwrap();
+    assert!(!saved.dir.exists());
+
+    for (client, marker) in [(false, "was-public"), (true, "client-was-public")] {
+        handle_public_identity_transition(&start_options(client, true)).expect("first start");
+        let content = std::fs::read_to_string(saved.dir.join(marker)).unwrap();
+        assert_eq!(content, "1", "{marker}");
+    }
+}
+
+/// A link to a missing file is still there, so this is not a first start.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_rotation_deletes_a_dangling_link() {
+    let saved = SavedIdentity::with(&[]);
+    let key = saved.dir.join("key");
+    std::os::unix::fs::symlink("gone", &key).unwrap();
+    handle_public_identity_transition(&start_options(false, true)).expect("public start");
+    assert!(key.symlink_metadata().is_err(), "the link is still there");
+}
+
+/// The key can be in a folder of its own that this user cannot write to.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_key_that_cannot_be_deleted_leaves_the_old_mode_usable() {
+    let mut broken = Vec::new();
+    for (client, to_public) in [(false, true), (false, false), (true, true), (true, false)] {
+        let saved = SavedIdentity::with(&[]);
+        let keys = saved.home.path().join("keys");
+        let key = keys.join("node.key");
+        let _path = EnvVarGuard::set("MESH_LLM_NODE_KEY_PATH", key.to_str().unwrap());
+        let membership = mesh_llm_membership::adopted_mesh_membership_path().unwrap();
+        let state = membership.parent().unwrap();
+        std::fs::create_dir(&keys).unwrap();
+        std::fs::create_dir_all(state).unwrap();
+        let start = |public| handle_public_identity_transition(&start_options(client, public));
+
+        start(!to_public).expect("first start");
+        let files: Vec<_> = SAVED_FILES[1..]
+            .iter()
+            .map(|name| state.join(name))
+            .chain([key])
+            .collect();
+        for file in files.iter().filter(|file| !file.ends_with("was-public")) {
+            std::fs::write(file, "old").unwrap();
+        }
+        let read = || {
+            files
+                .iter()
+                .map(|f| std::fs::read(f).ok())
+                .collect::<Vec<_>>()
+        };
+        let before = read();
+        let Some(folder) = NoNewFiles::in_folder(&keys) else {
+            return;
+        };
+
+        let refused = format!("{:#}", start(to_public).expect_err("the key stays"));
+        if start(!to_public).is_err() || read() != before {
+            broken.push((client, to_public));
+            continue;
+        }
+        assert!(refused.contains("saved node key"), "{refused}");
+
+        drop(folder);
+        start(to_public).expect("crossing");
+        assert_eq!(read().iter().flatten().count(), usize::from(to_public));
+    }
+    assert_eq!(broken, [], "old mode broken, as (client, to public)");
+}
+
+/// A refused crossing is under way only if a file is really gone, by it or by
+/// an earlier one. A file that was never there does not count.
+#[test]
+#[serial_test::serial]
+fn a_refused_crossing_stays_marked_only_if_a_file_is_gone() {
+    let mut wrong = Vec::new();
+    let node = (false, "was-public", ["key", "nostr.nsec"]);
+    let client_files = ["client-last-mesh", "client-adopted-membership.json"];
+    for (client, marker, files) in [node, (true, "client-was-public", client_files)] {
+        for old in [None, Some("1"), Some("rotating")] {
+            for first in ["blocked", "missing", "deleted"] {
+                let saved = SavedIdentity::with(&[]);
+                let [first_file, second_file] = files.map(|name| saved.dir.join(name));
+                let marker = saved.dir.join(marker);
+                if let Some(old) = old {
+                    std::fs::write(&marker, old).unwrap();
+                }
+                // A folder in the place of a file cannot be deleted as one.
+                std::fs::create_dir(second_file).unwrap();
+                match first {
+                    "blocked" => std::fs::create_dir(first_file).unwrap(),
+                    "deleted" => std::fs::write(first_file, "old").unwrap(),
+                    _ => {}
+                }
+
+                handle_public_identity_transition(&start_options(client, old.is_none()))
+                    .expect_err("the crossing should be refused");
+                let expected = if first == "deleted" {
+                    Some("rotating")
+                } else {
+                    old
+                };
+                let found = std::fs::read_to_string(&marker).ok();
+                if found.as_deref() != expected {
+                    wrong.push((client, old, first, found));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        wrong,
+        [],
+        "as (client, old marker, first file, marker found)"
+    );
+}
+
+/// Then the deletion counts as begun, and the error is still the first one.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_marker_that_cannot_be_put_back_says_rotating() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let saved = SavedIdentity::with(&["was-public"]);
+    std::fs::create_dir(saved.dir.join("key")).unwrap();
+    let marker = saved.dir.join("was-public");
+    std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&marker).is_ok() {
+        eprintln!("skipped: this user can read any file");
+        return;
+    }
+
+    let refused = handle_public_identity_transition(&start_options(false, false));
+    let refused = format!("{:#}", refused.expect_err("the key stays"));
+    assert!(refused.contains("saved node key"), "{refused}");
+    assert_eq!(std::fs::read_to_string(&marker).unwrap(), "rotating");
 }
 
 /// A run that is killed while it saves leaves the old file or the new one.
