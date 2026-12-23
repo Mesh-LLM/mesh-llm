@@ -47,12 +47,14 @@ pub(super) async fn discover_join_candidates_once_online(
 ) -> Result<ControlFlow<(), Option<f64>>> {
     let embedded = crate::sdk::embedded_shutdown::is_embedded();
     let discovery = async {
+        let mut local_fit_gb = None;
         loop {
             let result = maybe_discover_join_candidates(
                 options,
                 has_startup_models,
                 auto_join_candidates,
                 host_ram_offload,
+                &mut local_fit_gb,
             )
             .await;
             let offline = matches!(&result, Err(error) if error.is::<NoRelayAnswered>());
@@ -75,11 +77,14 @@ pub(super) async fn discover_join_candidates_once_online(
     }
 }
 
+/// `local_fit_gb` keeps the measured capacity for the next round: the hardware
+/// survey runs external tools and blocks this task meanwhile.
 pub(super) async fn maybe_discover_join_candidates(
     options: &mut RuntimeOptions,
     has_startup_models: bool,
     auto_join_candidates: &mut Vec<(String, Option<String>)>,
     host_ram_offload: bool,
+    local_fit_gb: &mut Option<f64>,
 ) -> Result<Option<f64>> {
     // Ask the resolver rather than `options.join`: a token that lives only in
     // a file is still a configured token, and discovery must not run over it.
@@ -102,7 +107,9 @@ pub(super) async fn maybe_discover_join_candidates(
     // Plan the model a new mesh starts with on what this node can hold without
     // spilling into RAM, the same budget as the local fit and the capacity
     // the node advertises, unless the owner opted into host-RAM offload.
-    let my_vram_gb = mesh::detect_local_fit_bytes(options.max_vram, host_ram_offload) as f64 / 1e9;
+    let my_vram_gb = *local_fit_gb.get_or_insert_with(|| {
+        mesh::detect_local_fit_bytes(options.max_vram, host_ram_offload) as f64 / 1e9
+    });
     let target_name = options.mesh_name.clone();
 
     match options.mesh_discovery_mode {

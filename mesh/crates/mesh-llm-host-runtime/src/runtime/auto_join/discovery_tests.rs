@@ -206,6 +206,34 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
     assert!(error.is::<NoRelayAnswered>(), "{error:#}");
 }
 
+/// The hardware survey runs external tools: a night offline must not repeat it
+/// at every round.
+#[tokio::test]
+#[serial_test::serial]
+async fn rounds_without_a_relay_measure_the_hardware_once() {
+    let _tokens = NoJoinTokenEnv::new();
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    let mut options = options("ws://127.0.0.1:1".to_string(), false);
+    let mut local_fit_gb = None;
+    let mut measured = Vec::new();
+    // A second survey would see the changed limit.
+    for max_vram in [1.0, 0.5] {
+        options.max_vram = Some(max_vram);
+        let error = maybe_discover_join_candidates(
+            &mut options,
+            true,
+            &mut Vec::new(),
+            false,
+            &mut local_fit_gb,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.is::<NoRelayAnswered>(), "{error:#}");
+        measured.push(local_fit_gb.expect("a round measures when nothing did yet"));
+    }
+    assert_eq!(measured[0], measured[1]);
+}
+
 /// A relay that accepts and then stays silent holds a round until its deadline.
 /// A stop does not wait for it.
 #[tokio::test]
