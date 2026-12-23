@@ -530,6 +530,35 @@ mod tests {
         .expect("endpoint should bind with DnsFallbackMode::Never");
         endpoint.close().await;
     }
+
+    #[tokio::test]
+    async fn default_bind_listens_beyond_ipv4_loopback() {
+        let auths = std::collections::HashMap::new();
+        let relay = RelayConfig {
+            urls: &[],
+            auths: &auths,
+            policy: crate::mesh::connections::RelayPolicy::Disabled,
+        };
+        let bind = bind_mesh_endpoint(
+            SecretKey::generate(),
+            relay,
+            QuicBindSelection::default(),
+            None,
+        );
+        let endpoint = tokio::time::timeout(std::time::Duration::from_secs(30), bind)
+            .await
+            .expect("binding the default sockets should not hang")
+            .expect("endpoint should bind without an explicit address");
+        let bound = endpoint.bound_sockets();
+        endpoint.close().await;
+
+        assert!(
+            bound
+                .iter()
+                .any(|addr| addr.is_ipv4() && !addr.ip().is_loopback()),
+            "no IPv4 socket is reachable from another machine: {bound:?}"
+        );
+    }
 }
 
 #[cfg(test)]
