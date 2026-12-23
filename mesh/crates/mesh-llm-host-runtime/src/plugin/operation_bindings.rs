@@ -209,18 +209,21 @@ impl PluginManager {
             else {
                 return denied("binding revoked");
             };
-            // Read under the same locks as the send: a requirement added
-            // while approvers or the provider were awaited is not skipped.
-            if self.inner.operation_approvals.approvers(&operation) != approved_by {
-                return refused("approval requirements changed");
-            }
             if context.expired() {
                 return denied("binding deadline expired");
             }
             if setup {
                 current.handle = None;
             }
-            admission.send()
+            // Lock order: bindings, then requirements.
+            match self
+                .inner
+                .operation_approvals
+                .send_if_unchanged(&operation, &approved_by, || admission.send())
+            {
+                Some(dispatched) => dispatched,
+                None => return refused("approval requirements changed"),
+            }
         };
         let mut response = dispatched.response(deadline).await;
         if let Response::Responded {
@@ -388,7 +391,7 @@ fn setup_directory_payload(caller_payload: &str, provider: &str) -> anyhow::Resu
     Ok(serde_json::json!({ "directory": directory.display().to_string() }).to_string())
 }
 
-fn denied(reason: &str) -> Response {
+pub(super) fn denied(reason: &str) -> Response {
     // Callers retry refused setups silently for a while; the reason must be
     // visible to an operator running with debug logging.
     tracing::debug!(reason, "Bound operation refused before dispatch");

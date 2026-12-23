@@ -1,6 +1,6 @@
 //! Authenticated, bounded forwarding for local provider requests.
 use super::*;
-use crate::plugin::BoundCallContext;
+use crate::plugin::{BoundCallContext, CALL_DEADLINE};
 use mesh_llm_plugin::operation_approval::{self, BoundOperationRequestV2};
 use mesh_llm_plugin::operation_binding::{BoundOperationRequest, BoundOperationResponse};
 
@@ -88,7 +88,8 @@ async fn dispatch(
     {
         return denied("host queue unavailable");
     }
-    match tokio::time::timeout(Duration::from_secs(32), response_rx).await {
+    // Longer than the host's own deadline, so this side gives up second.
+    match tokio::time::timeout(CALL_DEADLINE + Duration::from_secs(2), response_rx).await {
         Ok(Ok(response)) => response,
         _ => BoundOperationResponse::Uncertain {
             reason: "host response unavailable".into(),

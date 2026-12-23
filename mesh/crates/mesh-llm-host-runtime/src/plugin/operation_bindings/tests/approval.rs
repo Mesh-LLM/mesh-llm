@@ -12,8 +12,11 @@ enum Answer {
     Deny(&'static str),
     Error,
     Garbage,
+    Raw(&'static str),
     Silent,
     Crash,
+    /// Dies on its first request; its replacement would allow.
+    CrashOnce(&'static AtomicUsize),
 }
 
 type Seen = Arc<std::sync::Mutex<Vec<String>>>;
@@ -39,23 +42,28 @@ async fn serve_recording(
                 })
             }
             Some(proto::envelope::Payload::InvokeServiceRequest(request)) => {
-                if request.service_name == "probe" {
+                if request.service_name != "probe" {
+                    seen.lock().unwrap().push(request.input_json.clone());
+                }
+                if request.service_name != OPERATION {
                     reply(request.input_json, false)
                 } else {
-                    seen.lock().unwrap().push(request.input_json.clone());
-                    if request.service_name != OPERATION {
-                        reply(request.input_json, false)
-                    } else {
-                        match answer {
-                            Answer::Allow => reply(r#"{"allow":true}"#.into(), false),
-                            Answer::Deny(reason) => reply(
-                                serde_json::json!({"allow": false, "reason": reason}).to_string(),
-                                false,
-                            ),
-                            Answer::Error => reply(r#"{"allow":true}"#.into(), true),
-                            Answer::Garbage => reply("yes".into(), false),
-                            Answer::Silent => continue,
-                            Answer::Crash => anyhow::bail!("approver crashed"),
+                    match answer {
+                        Answer::Allow => reply(r#"{"allow":true}"#.into(), false),
+                        Answer::Deny(reason) => reply(
+                            serde_json::json!({"allow": false, "reason": reason}).to_string(),
+                            false,
+                        ),
+                        Answer::Error => reply(r#"{"allow":true}"#.into(), true),
+                        Answer::Garbage => reply("yes".into(), false),
+                        Answer::Raw(output) => reply(output.into(), false),
+                        Answer::Silent => continue,
+                        Answer::Crash => anyhow::bail!("approver crashed"),
+                        Answer::CrashOnce(asked) => {
+                            if asked.fetch_add(1, Ordering::SeqCst) == 0 {
+                                anyhow::bail!("approver crashed");
+                            }
+                            reply(r#"{"allow":true}"#.into(), false)
                         }
                     }
                 }
@@ -249,6 +257,12 @@ async fn anything_but_allow_never_reaches_the_provider() {
         (Answer::Deny("over the cap"), "rules: over the cap"),
         (Answer::Error, "rules failed to decide"),
         (Answer::Garbage, "rules sent an unreadable decision"),
+        (Answer::Raw("[true]"), "rules sent an unreadable decision"),
+        (
+            Answer::Raw("[true,null]"),
+            "rules sent an unreadable decision",
+        ),
+        (Answer::Raw("{}"), "rules sent an unreadable decision"),
         (Answer::Silent, "rules did not answer in time"),
         // A crash closes the connection: unavailable, not allowed.
         (Answer::Crash, "rules is unavailable"),
@@ -383,7 +397,49 @@ async fn a_disabled_approver_from_the_owner_config_refuses() {
         host.manager
             .approve_bound_operation("payer", "pay", "{}", &BoundCallContext::starting_now())
             .await,
-        Err("rules is unavailable".into())
+        Err("rules is disabled".into())
     );
     host.manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_crash_is_not_replayed_to_the_replacement_process() {
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let host = Host::start(&[("rules", Answer::CrashOnce(&ASKED))]).await;
+    host.require(&["rules"]);
+    assert_eq!(
+        host.refusal(BoundCallContext::starting_now()).await,
+        "approval refused: rules is unavailable"
+    );
+    assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+    host.manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn disabling_a_running_approver_refuses_until_restart() {
+    let host = Host::start(&[("rules", Answer::Allow)]).await;
+    host.require(&["rules"]);
+    assert!(matches!(
+        host.pay(BoundCallContext::starting_now()).await,
+        Response::Responded { .. }
+    ));
+    host.paid.lock().unwrap().clear();
+    for enabled in [Some(false), Some(true)] {
+        host.manager
+            .require_operation_approvals(&requiring(&["rules"], enabled));
+        assert_eq!(
+            host.refusal(BoundCallContext::starting_now()).await,
+            "approval refused: rules is disabled"
+        );
+    }
+    host.manager.shutdown().await;
+}
+
+#[test]
+fn a_requirement_cannot_be_added_between_the_last_check_and_the_send() {
+    let manager = PluginManager::for_test_summaries(Vec::new());
+    let approvals = &manager.inner.operation_approvals;
+    let held = approvals.send_if_unchanged("pay", &[], || approvals.is_locked());
+    assert_eq!(held, Some(true));
+    assert!(!approvals.is_locked());
 }

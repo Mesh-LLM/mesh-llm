@@ -6,7 +6,6 @@ use anyhow::{Context, Result, bail};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TransportReplay {
     Allow,
-    #[cfg(test)]
     Never,
 }
 

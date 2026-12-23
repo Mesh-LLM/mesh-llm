@@ -1927,9 +1927,11 @@ Each must reply `{"allow": true}`. Anything else refuses the call:
 `{"allow": false, "reason": "…"}`, an error, an unreadable reply, no reply
 within 10 seconds, or an approver that is crashed, failed to start, disabled or
 not installed. The caller gets `not_dispatched` with a reason that starts
-`approval refused: `, and the provider receives nothing. With no
+`approval refused: `, and the provider receives nothing. An approver is asked
+once: a crash while it decides is a refusal. With no
 `approve_operations` entry nothing changes. A name added to the config applies
-at once; removing one applies when the node restarts. Operation names are not
+at once, and disabling an approver refuses at once; removing a name, or
+enabling the approver again, applies when the node restarts. Operation names are not
 checked against any manifest, so a misspelled one matches nothing.
 
 The host checks bound operations only. It does not check the operator's own

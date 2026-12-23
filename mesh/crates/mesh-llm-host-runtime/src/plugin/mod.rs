@@ -40,6 +40,7 @@ pub mod openai_exchange;
 mod operation_approval;
 mod operation_bindings;
 pub use operation_approval::BoundCallContext;
+use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
 pub(crate) mod private_invocations;
 mod request_transform;

@@ -1,5 +1,6 @@
 //! Asks the plugins an operator named before a bound operation is dispatched.
 use super::PluginManager;
+use super::operations::TransportReplay;
 use mesh_llm_config::MeshConfig;
 use mesh_llm_plugin::operation_approval::{
     OPERATION, OperationApprovalDecision, OperationApprovalRequest, REFUSAL_PREFIX,
@@ -12,7 +13,7 @@ use tokio::time::Instant;
 
 /// One bound call, approvals and provider together. Inside the transport's
 /// wait for the reply, so a caller never gives up on a call still being sent.
-const CALL_DEADLINE: Duration = Duration::from_secs(30);
+pub(super) const CALL_DEADLINE: Duration = Duration::from_secs(30);
 /// The approvers' share of [`CALL_DEADLINE`].
 const APPROVAL_DEADLINE: Duration = Duration::from_secs(10);
 /// How much of an approver's reason is passed on.
@@ -42,28 +43,19 @@ impl BoundCallContext {
 
 /// Which operations each plugin must approve.
 #[derive(Default)]
-pub(super) struct ApprovalRegistry(Mutex<BTreeMap<String, BTreeSet<String>>>);
+pub(super) struct ApprovalRegistry(Mutex<Requirements>);
 
-impl ApprovalRegistry {
-    /// Adds what `config` requires. A disabled or missing plugin's entry
-    /// counts, so it refuses instead of going unasked. Nothing is removed: a
-    /// dropped requirement ends when the node restarts.
-    fn require(&self, config: &MeshConfig) {
-        let mut required = self.0.lock().unwrap();
-        for entry in &config.plugins {
-            if !entry.approve_operations.is_empty() {
-                required
-                    .entry(entry.name.clone())
-                    .or_default()
-                    .extend(entry.approve_operations.iter().cloned());
-            }
-        }
-    }
+#[derive(Default)]
+struct Requirements {
+    operations: BTreeMap<String, BTreeSet<String>>,
+    /// Approvers the config has disabled since the node started. A plugin
+    /// still running is not asked: what it must approve is refused.
+    disabled: BTreeSet<String>,
+}
 
-    pub(super) fn approvers(&self, operation: &str) -> Vec<String> {
-        self.0
-            .lock()
-            .unwrap()
+impl Requirements {
+    fn approvers(&self, operation: &str) -> Vec<String> {
+        self.operations
             .iter()
             .filter(|(_, operations)| operations.contains(operation))
             .map(|(plugin, _)| plugin.clone())
@@ -71,10 +63,63 @@ impl ApprovalRegistry {
     }
 }
 
-pub(super) fn refused(reason: &str) -> BoundOperationResponse {
-    BoundOperationResponse::NotDispatched {
-        reason: format!("{REFUSAL_PREFIX}{reason}"),
+impl ApprovalRegistry {
+    /// Adds what `config` requires. A disabled or missing plugin's entry
+    /// counts, so it refuses instead of going unasked. Nothing is lifted: a
+    /// dropped requirement, or a re-enabled approver, takes a node restart.
+    fn require(&self, config: &MeshConfig) {
+        let mut required = self.0.lock().unwrap();
+        for entry in &config.plugins {
+            if !entry.approve_operations.is_empty() {
+                required
+                    .operations
+                    .entry(entry.name.clone())
+                    .or_default()
+                    .extend(entry.approve_operations.iter().cloned());
+            }
+            if entry.enabled == Some(false) && required.operations.contains_key(&entry.name) {
+                required.disabled.insert(entry.name.clone());
+            }
+        }
     }
+
+    pub(super) fn approvers(&self, operation: &str) -> Vec<String> {
+        self.0.lock().unwrap().approvers(operation)
+    }
+
+    fn is_disabled(&self, approver: &str) -> bool {
+        self.0.lock().unwrap().disabled.contains(approver)
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_locked(&self) -> bool {
+        self.0.try_lock().is_err()
+    }
+
+    /// Runs `send` only if the approvers of `operation` are still `approved`
+    /// and all enabled, holding the requirements so none changes meanwhile.
+    pub(super) fn send_if_unchanged<T>(
+        &self,
+        operation: &str,
+        approved: &[String],
+        send: impl FnOnce() -> T,
+    ) -> Option<T> {
+        let required = self.0.lock().unwrap();
+        let unchanged = required.approvers(operation) == approved
+            && !approved.iter().any(|name| required.disabled.contains(name));
+        unchanged.then(send)
+    }
+}
+
+/// A JSON object only: serde would also read a struct from an array.
+fn decision_from(content: &str) -> Option<OperationApprovalDecision> {
+    let value: serde_json::Value = serde_json::from_str(content).ok()?;
+    value.is_object().then_some(())?;
+    serde_json::from_value(value).ok()
+}
+
+pub(super) fn refused(reason: &str) -> BoundOperationResponse {
+    super::operation_bindings::denied(&format!("{REFUSAL_PREFIX}{reason}"))
 }
 
 impl PluginManager {
@@ -115,7 +160,19 @@ impl PluginManager {
         request: &str,
         deadline: Instant,
     ) -> Result<(), String> {
-        let reply = tokio::time::timeout_at(deadline, self.call_tool(approver, OPERATION, request))
+        if self.inner.operation_approvals.is_disabled(approver) {
+            return Err(format!("{approver} is disabled"));
+        }
+        // One attempt: a restarted process must not be asked again for a
+        // request that its predecessor died holding.
+        let call = self.invoke_operation_with_replay(
+            approver,
+            OPERATION,
+            request,
+            None,
+            TransportReplay::Never,
+        );
+        let reply = tokio::time::timeout_at(deadline, call)
             .await
             .map_err(|_| format!("{approver} did not answer in time"))?
             .map_err(|error| {
@@ -125,8 +182,8 @@ impl PluginManager {
         if reply.is_error {
             return Err(format!("{approver} failed to decide"));
         }
-        let decision: OperationApprovalDecision = serde_json::from_str(&reply.content_json)
-            .map_err(|_| format!("{approver} sent an unreadable decision"))?;
+        let decision = decision_from(&reply.content_json)
+            .ok_or_else(|| format!("{approver} sent an unreadable decision"))?;
         if decision.allow {
             return Ok(());
         }
