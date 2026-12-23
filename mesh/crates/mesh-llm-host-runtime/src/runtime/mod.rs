@@ -2,6 +2,7 @@ pub(crate) mod activity_policy;
 mod auto_join;
 mod capacity;
 pub(crate) mod config_state;
+mod console_reservation;
 mod context_planning;
 mod control_loop;
 mod daemon_startup;
@@ -143,8 +144,8 @@ pub(crate) use self::operational_logging::{
 };
 use self::pi_models::update_pi_models_json;
 use self::publication::*;
-pub use self::run_auto::load_resolved_plugins;
 use self::run_auto::*;
+pub use self::run_auto::{load_resolved_plugins, load_resolved_plugins_for_names};
 pub(crate) use self::run_auto::{run, run_cli};
 use self::runtime_registry::*;
 use self::serving_surface::*;
@@ -152,5 +153,9 @@ use self::shutdown_signal::*;
 use self::startup_handles::*;
 pub(crate) use self::startup_models::StartupPinnedGpuTarget;
 use self::startup_models::*;
+#[cfg(test)]
+pub(crate) use self::startup_models::{
+    resolve_split_layer_package_for_test, resolve_startup_model_with_mmproj_for_test,
+};
 pub use self::tracing_writer::initialize_audit_logging_for_cli;
 use self::tracing_writer::*;

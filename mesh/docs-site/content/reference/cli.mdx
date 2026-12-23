@@ -576,6 +576,8 @@ mesh-llm download Qwen3-0.6B-Q4_K_M --draft
 Switches:
 
 - `--draft`: download recommended draft model too.
+- `--download-source <SOURCE>`: override configured `[downloads].sources` for this command (`auto`, `huggingface`, or an installed `model_source.v1` plugin name).
+- `--file <SELECTOR>`: select a specific file or quant when downloading a multi-file direct URI through a `model_source.v1` plugin.
 
 ### `update`
 
@@ -892,12 +894,12 @@ The command targets the local runtime. Remote same-owner control uses
 
 ### `status`
 
-Use this to inspect model status from a running local runtime.
+Use this to inspect model status from a running local runtime. Status snapshots that plugins publish (`plugins` in `/api/status`) are printed under `Plugins`, each with its state (`ready`, `stale` or `unavailable`), also when no model is served.
 
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
-- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`; a `plugins` key is added when plugins have published status.
 
 ### `kv-cache`
 
@@ -1139,7 +1141,7 @@ Subcommands:
 - `plugins enable <name>`: mark an installed plugin runnable by mesh-llm.
 - `plugins disable <name>`: keep the plugin on disk but prevent host startup from launching it.
 - `plugins delete <name>`: remove the extracted files and local metadata.
-- `plugins info <name>`: show source, version, target, path, and latest known status.
+- `plugins info <name>`: show source, version, target, path, and latest known status. When a node is running (on the `--console` port), also list the operations the plugin publishes there.
 - `plugins search [query]`: search the plugin catalog.
 - `plugins list`: list installed, auto-registered, and configured plugins. Each
   row starts with the plugin name. Installed rows carry `version=`, `state=`, and
