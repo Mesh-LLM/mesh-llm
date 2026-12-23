@@ -168,6 +168,12 @@ pub(in crate::network::openai) enum CommittedStreamFailureCause {
     Truncated,
     /// The upstream sent an explicit error frame inside a 200 stream.
     BackendError,
+    /// The target asked to continue a held stream answered without
+    /// confirming it continued the delivered text, so its answer could not
+    /// be relayed into the caller's stream. It produced a well-formed
+    /// response, so this is no mark against its health, but the resume ends
+    /// here: the next target would be asked for the same thing.
+    ContinuationNotConfirmed,
 }
 
 impl CommittedStreamFailureCause {
@@ -175,6 +181,7 @@ impl CommittedStreamFailureCause {
         match self {
             Self::Truncated => "upstream_stream_incomplete",
             Self::BackendError => "upstream_stream_error",
+            Self::ContinuationNotConfirmed => "continuation_not_confirmed",
         }
     }
 }
@@ -277,6 +284,10 @@ pub(in crate::network::openai) fn route_attempt_result_label(
             cause: CommittedStreamFailureCause::BackendError,
             ..
         } => "committed_stream_backend_error",
+        RouteAttemptResult::CommittedStreamFailure {
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            ..
+        } => "continuation_not_confirmed",
         RouteAttemptResult::ClientDisconnected => "client_disconnected",
     }
 }
@@ -304,6 +315,11 @@ pub(in crate::network::openai) fn target_health_outcome_for_attempt(
         | RouteAttemptResult::RetryableUpstreamUnavailable => TargetHealthOutcome::Unavailable,
         RouteAttemptResult::RetryableContextOverflow => TargetHealthOutcome::ContextOverflow,
         RouteAttemptResult::RetryableResponseQuality(_) => TargetHealthOutcome::Rejected,
+        // A healthy host that would not continue someone else's answer.
+        RouteAttemptResult::CommittedStreamFailure {
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            ..
+        } => TargetHealthOutcome::Rejected,
         RouteAttemptResult::CommittedStreamFailure { .. } => TargetHealthOutcome::Unavailable,
         RouteAttemptResult::ClientDisconnected => TargetHealthOutcome::ClientDisconnected,
     }
@@ -532,6 +548,10 @@ pub(in crate::network::openai) fn attempt_outcome_for_result(
         RouteAttemptResult::RetryableResponseQuality(_) => {
             crate::network::metrics::AttemptOutcome::Rejected
         }
+        RouteAttemptResult::CommittedStreamFailure {
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            ..
+        } => crate::network::metrics::AttemptOutcome::Rejected,
         RouteAttemptResult::CommittedStreamFailure { .. } => {
             crate::network::metrics::AttemptOutcome::Unavailable
         }
@@ -561,6 +581,12 @@ pub(in crate::network::openai) fn attempt_report_for_result(
             RouteOutcome::ClientDisconnected,
             score_client_disconnect.then_some(metrics_outcome),
         ),
+        // Not scored against the target: it answered, only not as a
+        // continuation (see `target_health_outcome_for_attempt`).
+        RouteAttemptResult::CommittedStreamFailure {
+            cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            ..
+        } => (metrics_outcome.into(), None),
         RouteAttemptResult::CommittedStreamFailure { .. } => {
             (RouteOutcome::StreamFailed, Some(metrics_outcome))
         }
@@ -696,6 +722,28 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    fn caller_capped_empty_reply_does_not_select_another_target() {
+        let body = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"completion_tokens":16}}"#;
+        let policy = ResponseRetryPolicy::next_target_available(true);
+        assert!(
+            retryable_quality_result(body, policy.with_caller_completion_cap(Some(16))).is_none()
+        );
+        assert!(matches!(
+            retryable_quality_result(body, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::LengthFinishReason
+            ))
+        ));
+        let empty = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}"#;
+        assert!(matches!(
+            retryable_quality_result(empty, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::EmptyAssistantOutput
+            ))
+        ));
+    }
+
+    #[test]
     fn test_route_attempt_result_label_values() {
         assert_eq!(
             route_attempt_result_label(&RouteAttemptResult::Delivered {
@@ -772,6 +820,13 @@ mod tests {
         assert_eq!(
             target_health_outcome_for_attempt(&RouteAttemptResult::RetryableTimeout),
             TargetHealthOutcome::Timeout
+        );
+        assert_eq!(
+            target_health_outcome_for_attempt(&RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::ContinuationNotConfirmed,
+            }),
+            TargetHealthOutcome::Rejected
         );
     }
     #[test]

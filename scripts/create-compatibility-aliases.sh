@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Offer legacy 0.80.0 GPU archive names only where the pinned Skippy release
-# publishes a replacement runtime.
+# Offer legacy 0.80.0 GPU archive names alongside the plain host archives.
 set -euo pipefail
 
 (($# == 1)) || { echo "usage: $0 <release-artifact-dir>" >&2; exit 2; }

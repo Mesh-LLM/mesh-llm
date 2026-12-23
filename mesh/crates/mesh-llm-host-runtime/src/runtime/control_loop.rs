@@ -366,7 +366,7 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
 
     shutdown_step(
         "unpublish_nostr_listing",
-        unpublish_run_auto_nostr_listing(options),
+        unpublish_run_auto_nostr_listing(options, node),
     )
     .await;
     if let Some(handle) = discovery_publisher {

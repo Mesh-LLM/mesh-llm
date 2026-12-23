@@ -58,6 +58,24 @@ capacity returns `null`; stopped nodes reject. The timestamp is the oldest
 observation in Unix milliseconds; callers choose a freshness policy for long
 inference. The total pool is not a per-request context limit.
 
+## Read live runtime metrics
+
+```js
+for (const sample of await node.runtimeMetrics('exact-serving-id')) {
+  console.log(sample.sharedKvPool, sample.activeRequests,
+    sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs,
+    sample.l2, sample.l3)
+}
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Optional cell and request counts and capture timestamps use `bigint`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Discover advertised models
 
 `node.models` queries the embedded node's mesh inventory directly, including
@@ -232,11 +250,16 @@ TypeScript `EmbeddedMeshNodeConfig` type describes these fields.
 const node = Node.fromConfig({
   mode: 'client',
   network: { join_tokens: [inviteToken], enumerate_host: false },
-  storage: { isolated_config: true },
+  mesh: { gpu: { parallel: 2 }, plugin: [{ name: 'telemetry', enabled: false }] },
   startup_timeout: { secs: 30, nanos: 0 }
 })
 await node.start()
+await node.stop()
 ```
+
+Use `mesh` for standard Mesh settings such as models, workers, and plugins.
+Configuration and owner-control revisions stay in memory. Set
+`storage.state_dir` for application state.
 
 Keys and enum values use the Rust schema's snake_case without language-specific
 filtering. Omitted fields use the Rust defaults; unknown fields are rejected by

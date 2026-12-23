@@ -9,6 +9,7 @@ use super::{
     routes::dispatch_request,
 };
 use crate::{inference::election, network::proxy};
+use std::task::Poll;
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::watch,
@@ -22,7 +23,7 @@ pub(crate) async fn start_with_listener(
     target_rx: watch::Receiver<election::InferenceTarget>,
     listen_all: bool,
     headless: bool,
-    existing_listener: Option<TcpListener>,
+    existing_listeners: Vec<TcpListener>,
 ) {
     state.set_headless(headless).await;
     spawn_target_watcher(state.clone(), target_rx);
@@ -30,18 +31,20 @@ pub(crate) async fn start_with_listener(
     spawn_inflight_watcher(state.clone()).await;
     spawn_latest_version_check(state.clone());
 
-    let Some(listener) = bind_management_listener(port, listen_all, existing_listener).await else {
+    let Some(listeners) = bind_management_listeners(port, listen_all, existing_listeners).await
+    else {
         return;
     };
     {
         let mut inner = state.inner.lock().await;
         inner.listeners_ready = true;
     }
-    let management_url = management_url(&listener, port);
+    let management_url = management_url(&listeners[0], port);
     tracing::info!("Management API on {management_url}");
 
+    let mut turn = 0;
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok((stream, _)) = accept_any(&listeners, &mut turn).await else {
             continue;
         };
         let state = state.clone();
@@ -153,26 +156,56 @@ where
     state.push_status().await;
 }
 
-async fn bind_management_listener(
+async fn bind_management_listeners(
     port: u16,
     listen_all: bool,
-    existing_listener: Option<TcpListener>,
-) -> Option<TcpListener> {
-    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-    match existing_listener {
-        Some(listener) => Some(listener),
-        None => match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-            "{addr}:{port}"
-        ))
-        .await
-        {
-            Ok(listener) => Some(listener),
-            Err(e) => {
-                tracing::error!("Management API: failed to bind :{port}: {e}");
-                None
-            }
-        },
+    existing_listeners: Vec<TcpListener>,
+) -> Option<Vec<TcpListener>> {
+    if !existing_listeners.is_empty() {
+        return Some(existing_listeners);
     }
+    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
+    match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!("{addr}:{port}"))
+        .await
+    {
+        Ok(listener) => Some(vec![listener]),
+        Err(e) => {
+            tracing::error!("Management API: failed to bind :{port}: {e}");
+            None
+        }
+    }
+}
+
+/// The next connection on any of `listeners`. `turn` names the listener asked
+/// first and moves past the one that answered, so a busy listener cannot keep
+/// the others waiting.
+pub(crate) async fn accept_any(
+    listeners: &[TcpListener],
+    turn: &mut usize,
+) -> std::io::Result<(TcpStream, std::net::SocketAddr)> {
+    std::future::poll_fn(|cx| {
+        poll_in_turn(listeners.len(), turn, |index| {
+            listeners[index].poll_accept(cx)
+        })
+    })
+    .await
+}
+
+/// Polls `count` sources once each, starting at `turn`, and moves `turn` past
+/// the first that is ready.
+fn poll_in_turn<T>(
+    count: usize,
+    turn: &mut usize,
+    mut poll: impl FnMut(usize) -> Poll<T>,
+) -> Poll<T> {
+    for offset in 0..count {
+        let index = (*turn + offset) % count;
+        if let Poll::Ready(ready) = poll(index) {
+            *turn = index + 1;
+            return Poll::Ready(ready);
+        }
+    }
+    Poll::Pending
 }
 
 fn management_url(listener: &TcpListener, port: u16) -> String {
@@ -364,5 +397,30 @@ async fn read_management_request(
         Ok(Ok(request)) => Ok(Some(request)),
         Ok(Err(e)) => Err(e),
         Err(_) => Ok(None), // read timeout — health check probe, just close
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_source_does_not_keep_the_others_waiting() {
+        let mut turn = 0;
+        let served: Vec<_> = (0..4)
+            .map(|_| poll_in_turn(2, &mut turn, Poll::Ready))
+            .collect();
+        assert_eq!(served, [0, 1, 0, 1].map(Poll::Ready));
+    }
+
+    #[test]
+    fn a_source_that_is_not_ready_is_passed_over() {
+        let mut turn = 0;
+        let only_second = |index| match index {
+            1 => Poll::Ready(index),
+            _ => Poll::Pending,
+        };
+        assert_eq!(poll_in_turn(2, &mut turn, only_second), Poll::Ready(1));
+        assert_eq!(poll_in_turn(2, &mut turn, only_second), Poll::Ready(1));
     }
 }

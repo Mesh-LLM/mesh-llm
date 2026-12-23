@@ -394,6 +394,7 @@ mod tests {
 
     #[cfg(not(windows))]
     #[test]
+    #[serial_test::serial]
     fn resolve_default_without_environment_override_falls_back_to_home() {
         let resolved =
             resolve_app_state_root_with(None, None, RootPlatform::NonWindows, || None).unwrap();

@@ -303,6 +303,11 @@ async fn install(
     // The package's granted access was disclosed as it landed
     // (`CliPluginProgress`).
     progress.finish();
+    record_manual_install(
+        &options.store_root,
+        &outcome.metadata.name,
+        &mut mesh_llm_events::console_err(),
+    );
     if outcome.changed {
         let mut err = mesh_llm_events::console_err();
         writeln!(
@@ -312,6 +317,20 @@ async fn install(
         )?;
     }
     Ok(())
+}
+
+/// Settle setup's `failed` mark for a plugin installed by hand. The install
+/// already landed, so a record that cannot be written only warns: the plugin
+/// would otherwise stay `failed` and a later unattended setup could put it back
+/// after the operator deletes it.
+fn record_manual_install(store_root: &std::path::Path, name: &str, err: &mut impl Write) {
+    if let Err(error) = crate::setup::offered_plugins::mark_installed(store_root, name) {
+        let _ = writeln!(
+            err,
+            "⚠️  Installed {name}, but could not update the plugin offer record ({error:#}). \
+             Fix the record file, then run the same install command again to retry."
+        );
+    }
 }
 
 async fn update(name: &str) -> Result<()> {
@@ -498,13 +517,22 @@ fn info(name: &str, runtime_rows: Option<&PluginListRows>) -> Result<bool> {
     bail!("plugin '{name}' is not installed")
 }
 
+/// The one built-in the node resolves as a runtime plugin. A `[[plugin]]`
+/// entry of this name can only enable or disable it.
+const BUILT_IN_RUNTIME_PLUGIN: &str = "blobstore";
+
 fn runtime_plugin_info_lines(row: &RuntimePluginRow) -> Vec<String> {
+    let source = if row.name == BUILT_IN_RUNTIME_PLUGIN {
+        "built-in/runtime"
+    } else {
+        "config"
+    };
     vec![
         format!("name\t{}", row.name),
         "kind\truntime".to_string(),
         format!("command\t{}", row.command),
         format!("args\t{}", row.args.join(" ")),
-        "source\tbuilt-in/runtime".to_string(),
+        format!("source\t{source}"),
     ]
 }
 
@@ -964,6 +992,22 @@ mod tests {
     }
 
     #[test]
+    fn runtime_plugin_info_lines_name_the_config_as_a_configured_plugins_source() {
+        let row = runtime_row("image-tools", "/opt/image-tools");
+
+        assert_eq!(
+            runtime_plugin_info_lines(&row),
+            vec![
+                "name\timage-tools".to_string(),
+                "kind\truntime".to_string(),
+                "command\t/opt/image-tools".to_string(),
+                "args\t--log-format json".to_string(),
+                "source\tconfig".to_string(),
+            ]
+        );
+    }
+
+    #[test]
     fn inactive_plugin_info_lines_describe_startup_failure() {
         let row = InactivePluginRow {
             name: "image-tools".to_string(),
@@ -1191,6 +1235,28 @@ mod tests {
         ])
         .unwrap_err();
         assert!(error.to_string().contains("cannot be used with"), "{error}");
+    }
+
+    #[test]
+    fn an_unwritable_offer_record_only_warns_after_a_manual_install() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("offered-plugins.json"), b"{ not json").unwrap();
+        let mut out = Vec::new();
+        record_manual_install(root.path(), "capsules", &mut out);
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("could not update the plugin offer record"),
+            "{text}"
+        );
+        assert!(
+            text.contains("run the same install command again"),
+            "{text}"
+        );
+        // A readable record produces no warning.
+        let ok = tempfile::tempdir().unwrap();
+        let mut quiet = Vec::new();
+        record_manual_install(ok.path(), "capsules", &mut quiet);
+        assert!(quiet.is_empty());
     }
 
     #[test]

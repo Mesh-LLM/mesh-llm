@@ -451,12 +451,16 @@ fn is_commit_empty(message: &str) -> bool {
 }
 
 /// TLS for `wss://` nodes, trusting the platform's roots. The provider is the
-/// process default when one is installed, AWS-LC otherwise; the SDK never
-/// installs one itself.
+/// process default when one is installed, `aws-lc-rs` (with hybrid post-quantum
+/// key exchange) otherwise; the SDK never installs one itself.
+fn fallback_tls_provider() -> rustls::crypto::CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
+}
+
 fn tls_connector() -> Result<Connector> {
     let provider = rustls::crypto::CryptoProvider::get_default()
         .cloned()
-        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+        .unwrap_or_else(|| Arc::new(fallback_tls_provider()));
     let mut roots = rustls::RootCertStore::empty();
     let native = rustls_native_certs::load_native_certs();
     let (added, _) = roots.add_parsable_certificates(native.certs);
@@ -857,13 +861,10 @@ mod tests {
 
     #[tokio::test]
     async fn wss_connects_through_tls_and_fails_cleanly() {
-        // Nothing listens here; the point is reaching the connect with a TLS
-        // configuration rather than panicking over the crypto provider.
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        // Nothing listens on port 1; the point is reaching the connect with a
+        // TLS configuration rather than panicking over the crypto provider.
         let result = LiveTranscription::start(
-            &format!("https://{address}/v1"),
+            "https://127.0.0.1:1/v1",
             LiveTranscriptionOptions::default(),
         )
         .await;
@@ -955,5 +956,14 @@ mod tests {
         let transcription = &fast["session"]["audio"]["input"]["transcription"];
         assert_eq!(transcription["step_ms"], 400);
         assert_eq!(transcription["tentative"], true);
+    }
+
+    #[test]
+    fn fallback_tls_provider_prefers_hybrid_post_quantum_key_exchange() {
+        let provider = fallback_tls_provider();
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
     }
 }

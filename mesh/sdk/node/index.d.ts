@@ -231,6 +231,33 @@ export type LaneCapacity = {
   capturedAtUnixMs: bigint
 }
 
+export type SharedKvPool = {
+  usedCells: bigint
+  totalCells: bigint
+  capturedAtUnixMs: bigint
+}
+
+export type CacheTier = {
+  usedBytes?: bigint
+  budgetBytes: bigint
+  hits: bigint
+  misses: bigint
+  bytesRead?: bigint
+  bytesWritten?: bigint
+}
+
+export type RuntimeMetrics = {
+  instanceId: string
+  capturedAtUnixMs: bigint
+  sharedKvPool?: SharedKvPool
+  l2?: CacheTier
+  l3?: CacheTier
+  activeRequests?: bigint
+  waitingRequests?: bigint
+  decodeTokensPerSecond?: number
+  decodeCapturedAtUnixMs?: bigint
+}
+
 /** Known values are listed for completion; newer peers may advertise other workloads. */
 export type ModelWorkloadClass =
   | 'causal_generation' | 'embedding' | 'rerank' | 'encoder_decoder'
@@ -374,6 +401,7 @@ export type EmbeddedMeshNodeConfig = {
     trust_policy?: 'off' | 'prefer_owned' | 'require_owned' | 'allowlist' | null
     trusted_owners?: string[]
     mesh_requirements?: {
+      require_signed_gossip?: boolean
       min_node_version?: string | null
       max_node_version?: string | null
       min_protocol_version?: number | null
@@ -382,7 +410,8 @@ export type EmbeddedMeshNodeConfig = {
       release_signer_keys?: string[]
     }
   }
-  storage?: { config_path?: string | null; isolated_config?: boolean }
+  storage?: { config_path?: string | null; isolated_config?: boolean; state_dir?: string | null }
+  mesh?: Record<string, unknown>
   log_format?: 'pretty' | 'json'
   startup_timeout?: { secs: number; nanos: number }
 }
@@ -390,8 +419,10 @@ export type EmbeddedMeshNodeConfig = {
 export declare class Node {
   /** Reads the latest observation; null for unknown, unsupported or incomplete capacity. */
   runtimeCapacity(model: string): Promise<LaneCapacity | null>
+  /** Latest observations for local instances of an exact serving ID with available metrics. */
+  runtimeMetrics(model: string): Promise<RuntimeMetrics[]>
   static create(options?: NodeOptions): Node
-  static fromConfig(config: EmbeddedMeshNodeConfig): Node
+  static fromConfig(config?: EmbeddedMeshNodeConfig): Node
   readonly inference: Inference
   readonly models: Models
   start(): Promise<void>

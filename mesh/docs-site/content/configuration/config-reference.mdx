@@ -99,6 +99,8 @@ produces a clear startup error rather than a partial start.
 | `receipts.offline` | boolean | `false`; experimental. `true` never audits a receipt, whatever `receipts.audit`, `receipts.require` or `x-mesh-trust` ask, so the node never contacts Hugging Face and keeps no model data for an audit. No peer then counts as serving with receipts: a request that requires them is served by this node's own runtime or fails with `trust_policy_unsatisfied`. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_one_in` | integer | unset, which audits one in 10; experimental. Audits one in this many of the receipted turns peers serve this node's clients, from 1 (every turn) to 10,000. The VRF of each turn still decides which turns, with one in this many as its threshold, so a peer cannot tell which. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_threads` | integer | unset, which audits on 2 threads; experimental. The threads this node audits drawn turns on, from 1 to 16. Each audits one turn at a time and keeps the claimed models it audited against open, so more threads audit more turns at once and hold more model data. A drawn turn that waits longer than 10 minutes for a thread is not audited. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
+| `downloads.sources` | array of string | `["huggingface"]`; ordered model download sources. `"huggingface"` uses the built-in Hugging Face transport; any other entry names an installed `model_source.v1` plugin | node-level | process restart | wired | `--download-source` |
+| `downloads.allow_full_audit_downloads` | boolean | `false`; permit cold receipt audits to download full multi-shard models through a `model_source.v1` plugin when sparse byte-range reads are unavailable or Hugging Face LFS digest verification requires the full file | node-level | process restart | wired | none |
 | `telemetry.enabled` | boolean | `false` | node-level | process restart | wired | none |
 | `telemetry.service_name` | string | `mesh-llm` | node-level | process restart | wired | none |
 | `telemetry.endpoint` | URL | unset | node-level | process restart | wired | none |
@@ -151,7 +153,7 @@ produces a clear startup error rather than a partial start.
 | `runtime.reconcile_model_target_demand_upgrades` | boolean | `false` | node-level | process restart | wired | none |
 | `runtime.peer_model_downloads` | boolean | unset (a peer's split-stage request may download model files this node lacks); `false` limits peer requests to model files already on local disk. Local loads and configured models are unaffected; see [Peer model downloads](/docs/configuration/#peer-model-downloads) | node-level | process restart | wired | `--no-peer-model-downloads` |
 | `runtime.native_runtime.mesh_version`<br />`runtime.native_runtime.skippy_abi`<br />`runtime.native_runtime.selection` | string | unset (auto-selected) | node-level | process restart | wired | none |
-| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
+| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime; off in a build with `MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
 | `runtime.kv_cache.disk.mode` | enum | `off` (default), `auto`, `fixed` | node-level | process restart | wired | `--kv-cache-disk` |
 | `runtime.kv_cache.disk.directory` | absolute path | `$MESH_LLM_HOME/kv-cache` | node-level | process restart | wired | `--kv-cache-disk-dir` |
 | `runtime.kv_cache.disk.budget_mib` | integer | required and > 0 only for `fixed` | node-level | applies dynamically | wired | fixed size passed to `--kv-cache-disk` |
@@ -205,6 +207,7 @@ normal warnings in every mode.
 | `options` | object | empty; typed and validated by the selected provider | `[[models]]` only | model reload | wired | none |
 | `request_defaults` | object | empty provider-specific request defaults | `[[models]]` only | model reload | wired | none |
 | `source` | object | model reference; optional local_dir or repo/revision override | `[[models]]` only | model reload | wired | none |
+| `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
 | `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
 | `model_fit.ctx_size` | integer | `0` = auto | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
@@ -222,6 +225,13 @@ normal warnings in every mode.
 | `model_fit.prefix_cache.min_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_stride_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_record_limit` | integer | runtime default | both | model reload | wired | none |
+| `model_fit.prefix_cache.turn_persistence` | enum | `idle-only` (the default), `turn-end`, `off`. `turn-end` also writes a finished turn's prefix at once | both | model reload | wired | none |
+| `model_fit.prefix_cache.record_format` | enum | `append-only-delta` (the default), `full-snapshot`. A model whose durable tier stores whole state writes whole records either way | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush` | boolean | off; `true` writes the prefixes still in memory to the disk tier when the model stops | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_budget_bytes` | integer | `1073741824` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_timeout_ms` | integer | `5000` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_budget_bytes` | integer | unset leaves the model uncapped by the node-wide disk budget alone | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_low_water_percent` | integer | `75`; requires `model_disk_budget_bytes` | both | model reload | wired | none |
 | `model_fit.keep_tokens` | integer | unset | both | model reload | unwired | none |
 | `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired | none |
 | `model_fit.swa_full` | boolean | unset | both | model reload | wired | none |
@@ -306,6 +316,7 @@ per-tensor device overrides. None of these has a schema key yet.
 | `skippy.binary_stage_transport` | string | unsupported | both | not applicable | rejected (binary transport is the only staged transport and is selected automatically) | none |
 | `skippy.lifecycle_startup_timeout_ms` | integer | `900000` ms | both | model reload | wired (bounds downstream stage load) | none |
 | `skippy.lifecycle_health_interval_ms` | integer | `30000` ms | both | model reload | wired (controls coordinator health checks) | none |
+| `skippy.generation_admission_timeout_secs` | integer | `0` s (no lane-wait limit; the prefill budget still applies) | both | model reload | wired (bounds the wait for a generation lane; Skippy adds it to the prompt-sized prefill budget, which assumes 64 tokens a second, so a slower host can raise it to finish long uncached prompts; a request routed to another node is still cut by the routing node's separate 5-minute wait for the first response byte, so a prompt that finishes locally can time out over the mesh; a local request is likewise cut after 10 minutes without a first byte unless `MESH_OPENAI_BACKEND_TIMEOUT_SECS` is raised, which the local proxy follows) | none |
 | `topology.mode` | enum | unset; `locked` when configured | both | model reload | wired (selects fail-closed locked planning) | none |
 | `topology.manifest_sha256` | string | unset | both | model reload | wired (must match the resolved package manifest) | none |
 | `topology.stages` | array of typed stage objects | unset | both | model reload | wired (unique endpoint ID or hostname selectors and contiguous half-open ranges) | none |
@@ -435,6 +446,7 @@ sampling at the backend when it selects mode `1` or `2`.
 | `plugin.<name>.allow_peer_blocks` | boolean | unset (`false`; the plugin's peer block requests are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.operation_bindings` | array of objects | empty; operator-fixed provider/profile, setup JSON and operation allowlist | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_inference_observation` | boolean | unset (`false`; the plugin's local inference observation subscription is refused until explicitly enabled) | plugin entry | plugin process restart | wired | none |
+| `plugin.<name>.allow_receipt_evidence` | boolean | unset (`false`; the plugin's requests for the kept evidence of a failed receipt audit are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.exclusive_gpu` | boolean | unset (`false`; routing to the plugin keeps on-demand native models resident unless explicitly enabled) | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.endpoints` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |
 | `plugin.<name>.openai_exchange_grant.phases` | array of enum | absent grant denies access | plugin entry | applies dynamically | wired | none |

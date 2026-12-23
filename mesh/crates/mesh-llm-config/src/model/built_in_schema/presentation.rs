@@ -802,6 +802,14 @@ fn skippy_multimodal_presentation(rendered: &str) -> Option<SettingPresentation>
         )
         .unit("tokens")
         .hint("range")),
+        "defaults.skippy.generation_admission_timeout_secs" => Some(sp(
+            "Generation admission timeout",
+            "Set how long a request may wait for a free generation lane. Skippy adds it to the prefill budget, so slow hosts can raise it to finish long prompts. 0 removes the lane-wait limit; the prefill budget still applies.",
+            SKIPPY_CATEGORY,
+            65,
+        )
+        .unit("s")
+        .hint("range")),
         "defaults.skippy.prefill_chunk_schedule" => Some(sp(
             "Prefill chunk schedule",
             "Provide a comma-separated schedule for scheduled prefill chunking.",
@@ -886,6 +894,24 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .renderer("model-placement-model"),
         ),
+        "downloads.sources" => Some(sp(
+            "Model download sources",
+            "Ordered list of model download sources (default [\"huggingface\"]). Any other entry names an installed model_source.v1 plugin.",
+            RUNTIME_POLICY_CATEGORY,
+            35,
+        )),
+        "downloads.allow_full_audit_downloads" => Some(sp(
+            "Allow full audit downloads via plugins",
+            "Allow receipt audits to download full model shards through a model_source.v1 plugin when sparse range reads or verified local caches are unavailable (default false).",
+            RUNTIME_POLICY_CATEGORY,
+            36,
+        )),
+        "models.<model-ref>.download_sources" => Some(sp(
+            "Download sources",
+            "Per-model override for the ordered list of model download sources.",
+            RUNTIME_CATEGORY,
+            15,
+        )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(
                 "Context window size",
@@ -958,6 +984,15 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
                 "Let the plugin follow what this node executes: requests, timing and token counts, never prompts or answers. Off unless turned on.",
                 PLUGIN_HOST_CATEGORY,
                 18,
+            )
+            .hint("toggle"),
+        ),
+        "plugin.<plugin-name>.allow_receipt_evidence" => Some(
+            sp(
+                "Receipt evidence",
+                "Let the plugin fetch the kept evidence of a failed receipt audit by its digest. Evidence holds the turn's prompt token ids and activations. Off unless turned on.",
+                PLUGIN_HOST_CATEGORY,
+                20,
             )
             .hint("toggle"),
         ),
@@ -1184,6 +1219,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     if rendered.starts_with("receipts.") {
         return Some(RECEIPTS_CATEGORY);
     }
+    if rendered.starts_with("downloads.") {
+        return Some(RUNTIME_POLICY_CATEGORY);
+    }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);
     }
@@ -1258,6 +1296,7 @@ fn unit_for_path(rendered: &str) -> Option<&'static str> {
         "safety_margin_gb" => Some("GB"),
         "cache_ram_mib" | "fit_target_mib" => Some("MiB"),
         "lifecycle_startup_timeout_ms" | "lifecycle_health_interval_ms" => Some("ms"),
+        "generation_admission_timeout_secs" => Some("s"),
         _ => None,
     }
 }

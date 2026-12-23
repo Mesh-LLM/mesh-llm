@@ -265,10 +265,14 @@ fn sleeping_test_command() -> Command {
     command
 }
 
+// `ping` itself, not `cmd /C ping`: `kill_on_drop` ends only the direct child,
+// and a ping left behind by cmd would keep the test's stderr open for a minute.
 #[cfg(windows)]
 fn sleeping_test_command() -> Command {
-    let mut command = Command::new("cmd");
-    command.args(["/C", "ping -n 61 127.0.0.1 >NUL"]);
+    let mut command = Command::new("ping");
+    command
+        .args(["-n", "61", "127.0.0.1"])
+        .stdout(std::process::Stdio::null());
     command
 }
 
@@ -472,6 +476,38 @@ fn child_env_includes_valid_package_web_ui_asset_root() {
     assert_eq!(
         command_env_value(&command, "MESH_LLM_PLUGIN_WEB_UI_DIR"),
         Some(asset_root.display().to_string())
+    );
+}
+
+#[test]
+fn child_env_drops_inherited_console_url_unless_the_spec_sets_it() {
+    let temp_dir = TempDir::new().expect("temp dir should be created");
+    let key = crate::plugin::config::CONSOLE_URL_ENV;
+
+    // No console URL in the spec (e.g. --console 0): nothing is passed on and
+    // the value inherited from the node's environment is removed.
+    let plugin = plugin_for_spec(plugin_spec(
+        &temp_dir,
+        None,
+        InstalledPluginWebUiValidationStatus::Valid,
+        None,
+    ));
+    let command = plugin.configured_child_command("endpoint", "unix");
+    assert!(command_env_is_removed(&command, key));
+
+    // A spec value still reaches the child.
+    let mut spec = plugin_spec(
+        &temp_dir,
+        None,
+        InstalledPluginWebUiValidationStatus::Valid,
+        None,
+    );
+    spec.env
+        .insert(key.to_string(), "http://127.0.0.1:4000".into());
+    let command = plugin_for_spec(spec).configured_child_command("endpoint", "unix");
+    assert_eq!(
+        command_env_value(&command, key).as_deref(),
+        Some("http://127.0.0.1:4000")
     );
 }
 

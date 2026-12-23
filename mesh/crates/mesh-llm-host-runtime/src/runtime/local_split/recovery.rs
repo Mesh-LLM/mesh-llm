@@ -114,6 +114,44 @@ pub(super) fn split_missing_active_stage_nodes(
     missing
 }
 
+/// Adds the nodes of `more` that `nodes` does not hold yet.
+pub(super) fn split_add_stage_nodes(nodes: &mut Vec<iroh::EndpointId>, more: &[iroh::EndpointId]) {
+    for node_id in more {
+        if !nodes.contains(node_id) {
+            nodes.push(*node_id);
+        }
+    }
+}
+
+/// The active stage nodes whose status refresh returned an error (such as a
+/// restarted peer refusing an unknown topology) for a stage in `active`.
+/// Stages of other topologies or runs, or stages replaced by a re-plan, are
+/// ignored.
+pub(super) fn split_refused_active_stage_nodes(
+    active: &SplitTopologyGeneration,
+    failed_statuses: &[mesh::StageRuntimeStatus],
+) -> Vec<iroh::EndpointId> {
+    let mut refused = Vec::new();
+    for status in failed_statuses {
+        if status.topology_id != active.topology_id
+            || status.run_id != active.run_id
+            || active
+                .stages
+                .iter()
+                .all(|stage| stage.stage_id != status.stage_id)
+        {
+            continue;
+        }
+        let Some(node_id) = status.node_id else {
+            continue;
+        };
+        if !refused.contains(&node_id) {
+            refused.push(node_id);
+        }
+    }
+    refused
+}
+
 pub(super) fn split_unavailable_active_stage_nodes(
     active: &SplitTopologyGeneration,
     connected_node_ids: &[iroh::EndpointId],

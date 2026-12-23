@@ -45,6 +45,7 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -226,6 +227,7 @@ fn dispatch_kind_request(
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -329,6 +331,7 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -574,12 +577,12 @@ async fn api_proxy_tokenizer_route_ignores_generation_context_budget() {
     assert_eq!(request.raw, raw_before_decision);
     assert!(request.body_json.is_none());
     assert!(!request.body_json_attempted);
-    assert_eq!(proxy::request_context_budget(&request), None);
+    assert_eq!(proxy::request_context_budget(&mut request), None);
     assert_eq!(
         crate::network::openai::routing_rank::order_targets_by_context(
             &node,
             model,
-            proxy::request_context_budget(&request),
+            proxy::request_context_budget(&mut request),
             std::slice::from_ref(&target),
         )
         .await,
@@ -1115,6 +1118,7 @@ pub(super) fn test_remote_peer(seed: u32, model: &str) -> mesh::PeerInfo {
     };
     let peer_id = iroh::EndpointId::from(secret.public());
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,
@@ -1256,6 +1260,7 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1665,6 +1670,7 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1703,14 +1709,9 @@ async fn route_self_targeted_model_attempts_a_registered_plugin_instead_of_faili
     let affinity = affinity::AffinityRouter::new();
     let model = "acme/plugin-model:Q4_K_M";
 
-    // Bind then immediately drop the listener: the port is real but nothing
-    // answers, so a dial there deterministically refuses instead of racing a
-    // live server this test doesn't need.
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let refusing_addr = reserved.local_addr().expect("addr");
-    drop(reserved);
+    // Nothing listens on port 1, so a dial there is refused; a port freed after
+    // binding could be taken by another socket first.
+    let refusing_addr = "127.0.0.1:1";
 
     let plugin_manager = empty_test_plugin_manager();
     plugin_manager
@@ -2096,6 +2097,7 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -2268,11 +2270,13 @@ fn remote_delivered_terminal_carries_the_relayed_response_digests() {
                 weights_digest: Some("e".repeat(64)),
                 canonical_ref: Some("acme/remote-model@main:Q4_K_M".to_string()),
             },
+            parent_exchange_id: Some("outer".to_string()),
             request_digest: Some("d".repeat(64)),
         },
         &outcome,
     );
 
+    assert_eq!(terminal.parent_exchange_id.as_deref(), Some("outer"));
     assert_eq!(
         terminal.dispatch_path,
         OpenAiExchangeDispatchPath::RemoteMesh
@@ -2340,11 +2344,14 @@ async fn local_route_terminal_names_the_peer_that_delivered() {
                 ..Default::default()
             },
             Some(digest.clone()),
+            None,
         )),
         RawProxyTerminalFacts {
             served_locally: true,
             request_digest: Some(&digest),
             requested_by_node_id: None,
+            served_by_plugin: None,
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -2647,11 +2654,8 @@ async fn local_plugin_serves_a_shared_model_name_no_mesh_candidate_admits() {
         mesh::ModelWorkloadClass::Embedding,
     )])
     .await;
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
@@ -2915,11 +2919,8 @@ async fn peer_ingress_ignores_a_remote_candidate_it_cannot_forward() {
     )];
     node.insert_test_peer(peer).await;
 
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
@@ -3004,11 +3005,8 @@ async fn excluded_peer_does_not_suppress_the_local_plugin() {
     let excluded_hex = hex::encode(peer.id.as_bytes());
     node.insert_test_peer(peer).await;
 
-    let reserved = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind reserved port");
-    let reserved_port = reserved.local_addr().expect("addr").port();
-    drop(reserved);
+    // Nothing listens on port 1, unlike a freed port another socket can take.
+    let reserved_port = 1;
     let mut targets = election::ModelTargets::default();
     targets.targets.insert(
         model.to_string(),
