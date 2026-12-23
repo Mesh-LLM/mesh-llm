@@ -388,13 +388,7 @@ async fn a_requirement_added_while_an_approval_is_outstanding_stops_the_dispatch
 
 #[tokio::test]
 async fn a_disabled_approver_from_the_owner_config_refuses() {
-    let mut config = requiring(&["rules"], Some(false));
-    // The name must be one some binding lists, or the config is refused.
-    let payer = serde_json::json!({ "name": "payer", "enabled": false, "operation_bindings": [{
-        "name": "wallet", "provider": "wallet", "profile": "one",
-        "setup_operation": "open", "setup_input_json": "{}", "operations": ["pay"],
-    }]});
-    config.plugins.push(serde_json::from_value(payer).unwrap());
+    let config = requiring(&["rules"], Some(false));
     let specs = resolve_plugins(
         &config,
         PluginHostMode {
@@ -494,22 +488,28 @@ async fn a_setup_refused_before_the_send_keeps_the_previous_handle() {
 }
 
 #[tokio::test]
-async fn an_idle_requirement_shows_in_the_approver_status() {
+async fn an_idle_requirement_stays_shown_until_its_binding_is_loaded() {
     let host = Host::start(&[("rules", Answer::Allow)]).await;
-    let mut config = requiring(&["rules"], None);
-    let payer = serde_json::json!({ "name": "payer", "enabled": false, "operation_bindings": [{
+    let status = || async {
+        let all = host.manager.list().await;
+        let rules = all.iter().find(|summary| summary.name == "rules");
+        rules.and_then(|summary| summary.error.clone())
+    };
+    let mut granted = requiring(&["rules"], None);
+    let payer = serde_json::json!({ "name": "payer", "operation_bindings": [{
         "name": "wallet", "provider": "wallet", "profile": "one",
-        "setup_operation": "open", "setup_input_json": "{}", "operations": ["pay"],
+        "setup_operation": "open", "setup_input_json": "{}",
+        "operations": ["pay", "balance"],
     }]});
-    config.plugins.push(serde_json::from_value(payer).unwrap());
-    host.manager.apply_exchange_grants(&config).await;
-    let rules = host.manager.list().await;
-    let error = rules.iter().find(|summary| summary.name == "rules");
-    assert_eq!(
-        error.and_then(|summary| summary.error.as_deref()),
-        Some(
-            "approve_operations 'pay' checks nothing right now: no enabled plugin binding sends it"
-        )
-    );
+    granted.plugins.push(serde_json::from_value(payer).unwrap());
+    host.manager.apply_exchange_grants(&granted).await;
+    assert_eq!(status().await, None);
+    // Revocation is immediate; a grant given back waits for a restart.
+    let idle = "approve_operations 'pay' checks nothing right now: \
+                no enabled plugin binding sends it";
+    for config in [&requiring(&["rules"], None), &granted] {
+        host.manager.apply_exchange_grants(config).await;
+        assert_eq!(status().await.as_deref(), Some(idle));
+    }
     host.manager.shutdown().await;
 }

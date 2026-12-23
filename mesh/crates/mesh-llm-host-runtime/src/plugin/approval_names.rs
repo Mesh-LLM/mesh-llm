@@ -7,16 +7,55 @@ use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_stor
 use std::collections::BTreeSet;
 
 /// Refuses a name that no configured binding and no installed manifest lists.
-/// Returns each `(approver, name)` that no binding can send as `config` stands.
-pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<Vec<(String, String)>> {
-    if config
-        .plugins
-        .iter()
-        .all(|entry| entry.approve_operations.is_empty())
-    {
+/// For the node that will run `config`: another machine's installs differ.
+pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
+    let mut known: BTreeSet<&String> = BTreeSet::new();
+    for grant in config.plugins.iter().flat_map(|e| &e.operation_bindings) {
+        known.insert(&grant.setup_operation);
+        known.extend(&grant.operations);
+    }
+    let required = || {
+        config.plugins.iter().flat_map(|entry| {
+            let names = entry.approve_operations.iter();
+            names.map(move |name| (&entry.name, name))
+        })
+    };
+    if required().all(|(_, name)| known.contains(name)) {
+        return Ok(());
+    }
+    // An unreadable store runs no installed plugin, so startup carries on and
+    // the name shows as checking nothing.
+    let Ok(installed) = installed_plugins() else {
+        return Ok(());
+    };
+    for plugin in &installed {
+        for request in plugin.manifest.iter().flat_map(|m| &m.operation_bindings) {
+            known.insert(&request.setup_operation);
+            known.extend(&request.operations);
+        }
+    }
+    if let Some((approver, name)) = required().find(|(_, name)| !known.contains(name)) {
+        let allowed = known.into_iter().cloned().collect::<Vec<_>>().join(", ");
+        let allowed = if allowed.is_empty() {
+            "none until the paying plugin's operation_bindings are set up".to_string()
+        } else {
+            allowed
+        };
+        bail!(
+            "plugin '{approver}': approve_operations names unknown operation '{name}'; \
+             correct the name or remove the entry (allowed: {allowed})"
+        );
+    }
+    Ok(())
+}
+
+fn installed_plugins() -> Result<Vec<InstalledPluginMetadata>> {
+    #[cfg(test)]
+    if std::env::var_os("MESH_LLM_PLUGIN_DIR").is_none() {
         return Ok(Vec::new());
     }
-    classify(config, &installed_plugins()?)
+    let root = default_store_root().context("Cannot determine plugin install root")?;
+    PluginStore::new(root).list()
 }
 
 fn idle_message(operation: &str) -> String {
@@ -27,15 +66,24 @@ fn idle_message(operation: &str) -> String {
 }
 
 impl PluginManager {
-    /// Logs the required approvals nothing can trigger, and keeps them for the
-    /// plugin status. Runs at start and after each applied config.
+    /// Logs the required approvals no loaded binding can trigger, and keeps
+    /// them for the plugin status. Runs after grants are applied.
     pub(super) fn note_idle_approvals(&self, config: &MeshConfig) {
-        let idle = check_approval_names(config).unwrap_or_default();
-        for (_, operation) in &idle {
-            let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
-                message: idle_message(operation),
-                context: Some("plugins".to_string()),
-            });
+        let sendable = self
+            .inner
+            .operation_bindings
+            .sendable_operations(|provider| self.inner.plugins.contains_key(provider));
+        let mut idle = Vec::new();
+        for entry in &config.plugins {
+            for name in &entry.approve_operations {
+                if !sendable.contains(name) {
+                    let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
+                        message: idle_message(name),
+                        context: Some("plugins".to_string()),
+                    });
+                    idle.push((entry.name.clone(), name.clone()));
+                }
+            }
         }
         self.inner.operation_approvals.set_idle(idle);
     }
@@ -47,81 +95,17 @@ impl PluginManager {
                 .iter()
                 .filter(|(approver, _)| *approver == summary.name);
             let warnings: Vec<_> = names.map(|(_, name)| idle_message(name)).collect();
-            if summary.error.is_none() && !warnings.is_empty() {
-                summary.error = Some(warnings.join("; "));
+            for warning in warnings {
+                match &mut summary.error {
+                    None => summary.error = Some(warning),
+                    Some(error) if !error.contains(&warning) => {
+                        *error = format!("{error}; {warning}");
+                    }
+                    Some(_) => {}
+                }
             }
         }
     }
-}
-
-fn installed_plugins() -> Result<Vec<InstalledPluginMetadata>> {
-    #[cfg(test)]
-    if std::env::var_os("MESH_LLM_PLUGIN_DIR").is_none() {
-        return Ok(Vec::new());
-    }
-    let root = default_store_root().context("Cannot determine plugin install root")?;
-    PluginStore::new(root)
-        .list()
-        .context("Cannot read installed plugins to check approve_operations")
-}
-
-fn classify(
-    config: &MeshConfig,
-    installed: &[InstalledPluginMetadata],
-) -> Result<Vec<(String, String)>> {
-    let disabled = |name: &str| {
-        config
-            .plugins
-            .iter()
-            .any(|entry| entry.name == name && entry.enabled == Some(false))
-    };
-    let mut known = BTreeSet::new();
-    let mut bound = BTreeSet::new();
-    for entry in &config.plugins {
-        for grant in &entry.operation_bindings {
-            let names = std::iter::once(&grant.setup_operation).chain(&grant.operations);
-            known.extend(names.clone().cloned());
-            if !disabled(&entry.name) && !disabled(&grant.provider) {
-                bound.extend(names.cloned());
-            }
-        }
-    }
-    for plugin in installed {
-        // A config entry with bindings of its own replaces the package's.
-        let replaced = config
-            .plugins
-            .iter()
-            .any(|entry| entry.name == plugin.name && !entry.operation_bindings.is_empty());
-        for request in plugin.manifest.iter().flat_map(|m| &m.operation_bindings) {
-            let names = std::iter::once(&request.setup_operation).chain(&request.operations);
-            known.extend(names.clone().cloned());
-            if plugin.enabled && !replaced && !disabled(&plugin.name) {
-                bound.extend(names.cloned());
-            }
-        }
-    }
-    let mut idle = Vec::new();
-    for entry in &config.plugins {
-        for name in &entry.approve_operations {
-            if !known.contains(name) {
-                let allowed = known.iter().cloned().collect::<Vec<_>>().join(", ");
-                let allowed = if allowed.is_empty() {
-                    "none until the paying plugin's operation_bindings are set up".to_string()
-                } else {
-                    allowed
-                };
-                bail!(
-                    "plugin '{}': approve_operations names unknown operation '{name}'; \
-                     correct the name or remove the entry (allowed: {allowed})",
-                    entry.name
-                );
-            }
-            if !bound.contains(name) {
-                idle.push((entry.name.clone(), name.clone()));
-            }
-        }
-    }
-    Ok(idle)
 }
 
 #[cfg(test)]
@@ -154,20 +138,31 @@ mod tests {
     }
 
     #[test]
-    fn a_name_warns_only_while_its_binding_is_off() {
-        let on = check_approval_names(&config("wallet_pay", true)).unwrap();
-        assert!(on.is_empty());
-        let off = check_approval_names(&config("wallet_pay", false)).unwrap();
-        assert_eq!(off, [("rules".to_string(), "wallet_pay".to_string())]);
+    fn a_name_bound_only_by_a_disabled_entry_is_still_known() {
+        check_approval_names(&config("wallet_pay", false)).unwrap();
     }
 
     #[test]
-    fn an_unknown_name_refuses_startup() {
-        let bad = config("wallet_pya", true);
+    fn only_node_start_and_pushed_config_refuse_a_name() {
+        // The shared resolver also serves one-shot and sender-side callers.
         let mode = crate::plugin::PluginHostMode {
             mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
         };
-        let started = crate::plugin::resolve_plugins(&bad, mode).unwrap_err();
-        assert!(started.to_string().contains("'wallet_pya'"), "{started:#}");
+        crate::plugin::resolve_plugins(&config("wallet_pya", true), mode).unwrap();
+    }
+
+    #[test]
+    fn a_broken_install_does_not_refuse_a_configured_name() {
+        let store = tempfile::tempdir().unwrap();
+        let broken = store.path().join("broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join("plugin.json"), "not json").unwrap();
+        mesh_llm_config::with_env_override_for_test(
+            "MESH_LLM_PLUGIN_DIR",
+            store.path().to_str().unwrap(),
+            || {
+                check_approval_names(&config("wallet_pay", true)).unwrap();
+            },
+        );
     }
 }

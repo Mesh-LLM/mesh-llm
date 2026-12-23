@@ -37,6 +37,25 @@ impl Binding {
 pub(super) struct BindingRegistry(Mutex<BTreeMap<(String, String), Binding>>);
 
 impl BindingRegistry {
+    /// Every operation some granted binding can dispatch. A named provider
+    /// must be `loaded`; a capability grant resolves at call time.
+    pub(super) fn sendable_operations(
+        &self,
+        loaded: impl Fn(&str) -> bool,
+    ) -> std::collections::BTreeSet<String> {
+        self.0
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|binding| binding.provider().is_none_or(&loaded))
+            .flat_map(|binding| {
+                let grant = &binding.grant;
+                std::iter::once(&grant.setup_operation).chain(&grant.operations)
+            })
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn from_specs(specs: &[ExternalPluginSpec]) -> anyhow::Result<Self> {
         let mut bindings = BTreeMap::new();
         let mut providers = std::collections::BTreeSet::new();

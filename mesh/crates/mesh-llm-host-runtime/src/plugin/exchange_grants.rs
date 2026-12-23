@@ -120,9 +120,9 @@ impl super::PluginManager {
     /// Persisted owner config takes effect for security grants immediately,
     /// even when unrelated settings require a runtime restart.
     pub(crate) async fn apply_exchange_grants(&self, config: &MeshConfig) {
-        self.note_idle_approvals(config);
         self.revoke_changed_operation_bindings(config);
         self.require_operation_approvals(config);
+        self.note_idle_approvals(config);
         let revoked = {
             let mut states = self.inner.exchange_grants.0.lock().unwrap();
             let mut changed = Vec::new();
