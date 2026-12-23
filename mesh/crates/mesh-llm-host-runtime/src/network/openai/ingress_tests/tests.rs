@@ -577,12 +577,12 @@ async fn api_proxy_tokenizer_route_ignores_generation_context_budget() {
     assert_eq!(request.raw, raw_before_decision);
     assert!(request.body_json.is_none());
     assert!(!request.body_json_attempted);
-    assert_eq!(proxy::request_context_budget(&request), None);
+    assert_eq!(proxy::request_context_budget(&mut request), None);
     assert_eq!(
         crate::network::openai::routing_rank::order_targets_by_context(
             &node,
             model,
-            proxy::request_context_budget(&request),
+            proxy::request_context_budget(&mut request),
             std::slice::from_ref(&target),
         )
         .await,
