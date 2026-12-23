@@ -29,6 +29,13 @@ pub(super) fn is_event_stream_content_type(content_type: Option<&str>) -> bool {
     })
 }
 
+/// Whether a raw SSE answer on `request_path` is whole only after `[DONE]`.
+/// Every supported backend ends a `/v1/completions` stream with it. Other raw
+/// streams (speech, transcription) don't, so only their HTTP framing counts.
+pub(super) fn raw_stream_ends_with_done(request_path: &str) -> bool {
+    request_path.split('?').next() == Some("/v1/completions")
+}
+
 #[derive(Debug, Default)]
 pub(super) struct UnboundedBodyCopyOutcome {
     pub(super) usage: Option<TokenUsage>,
