@@ -1127,10 +1127,16 @@ impl Node {
         peer_addr: Option<EndpointAddr>,
     ) -> bool {
         if let Some(conn) = conn_opt {
-            return !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(5), conn.open_bi()).await,
-                Ok(Ok(_))
-            );
+            // Opening a stream only asks the local QUIC state, and dropping it
+            // unused sends the peer an empty stream. Gossip instead, as a
+            // heartbeat does: an answer also counts as direct proof of life.
+            // One slow exchange is not a death while the connection is open;
+            // QUIC closes it on its own when the peer is really gone.
+            let health = self
+                .gossip_existing_heartbeat_connection(dead_id, conn.clone())
+                .await;
+            return health == super::heartbeat::GossipHealth::Failed
+                && conn.close_reason().is_some();
         }
         let Some(addr) = peer_addr else {
             return true;

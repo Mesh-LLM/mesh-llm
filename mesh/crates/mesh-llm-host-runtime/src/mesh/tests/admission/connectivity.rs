@@ -1252,3 +1252,74 @@ async fn listed_models(node: &Node) -> Vec<String> {
         })
         .unwrap_or_default()
 }
+
+/// Two connected nodes, and the connection each one holds to the other.
+async fn connected_pair() -> Result<(Node, Node, Connection, Connection)> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    let remote = make_test_node(super::super::NodeRole::Worker).await?;
+    node.start_accepting();
+    remote.start_accepting();
+    node.join(&encode_endpoint_addr_token(
+        &remote.endpoint_addr_for_advertisement(),
+    ))
+    .await?;
+    wait_for_peer(&remote, node.id()).await;
+    let to_remote = node.state.lock().await.connections[&remote.id()].clone();
+    let to_node = remote.state.lock().await.connections[&node.id()].clone();
+    Ok((node, remote, to_remote, to_node))
+}
+
+/// Dropping a stream before its type byte sends an empty stream. The receiver
+/// skips it and keeps serving the connection, instead of dropping it with
+/// every stream it carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_dropped_before_its_type_byte_keeps_the_connection() -> Result<()> {
+    let (node, remote, to_remote, to_node) = connected_pair().await?;
+
+    drop(to_remote.open_bi().await?);
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        node.gossip_round_trip(&to_remote, remote.id()),
+    )
+    .await
+    .expect("the remote must keep serving the connection")?;
+    let current = remote.state.lock().await.connections[&node.id()].stable_id();
+    assert_eq!(current, to_node.stable_id());
+    assert!(to_remote.close_reason().is_none());
+    Ok(())
+}
+
+/// A peer reported dead is asked for an answer, which counts as proof of life
+/// and leaves its connection alone. Only a closed connection confirms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_reported_dead_is_probed_by_an_exchange() -> Result<()> {
+    let (node, remote, to_remote, to_node) = connected_pair().await?;
+    let long_ago = std::time::Instant::now()
+        - std::time::Duration::from_secs(super::super::PEER_STALE_SECS * 2);
+    node.state
+        .lock()
+        .await
+        .peers
+        .get_mut(&remote.id())
+        .expect("the remote is a peer")
+        .last_seen = long_ago;
+
+    let dead = node
+        .peer_down_probe_should_remove(remote.id(), Some(to_remote.clone()), None)
+        .await;
+
+    assert!(!dead, "a peer that answers is alive");
+    let seen = node.state.lock().await.peers[&remote.id()].last_seen;
+    assert!(seen > long_ago, "the answer is proof of life");
+    let current = remote.state.lock().await.connections[&node.id()].stable_id();
+    assert_eq!(current, to_node.stable_id());
+
+    remote.close_endpoint().await;
+    to_remote.closed().await;
+    assert!(
+        node.peer_down_probe_should_remove(remote.id(), Some(to_remote), None)
+            .await
+    );
+    Ok(())
+}
