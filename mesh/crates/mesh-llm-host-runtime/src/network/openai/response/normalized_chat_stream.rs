@@ -270,6 +270,32 @@ async fn read_resumable<R: AsyncRead + Unpin>(
     }
 }
 
+async fn read_with_terminal_error<R: AsyncRead + Unpin>(
+    reader: &mut R,
+    chunk: &mut [u8],
+    resumable: bool,
+    stream: &mut ClientStream,
+    capture: &mut Option<OpenAiStreamArtifactCapture>,
+    progress: (bool, bool),
+) -> Result<usize> {
+    let result = read_resumable(reader, chunk, resumable).await;
+    if let Err(error) = &result {
+        let upstream = matches!(
+            error.downcast_ref::<crate::network::openai::response::common::RelayIoError>(),
+            Some(crate::network::openai::response::common::RelayIoError::UpstreamRead(_))
+        );
+        if upstream && normalized_stream_is_truncated(progress.0, progress.1) {
+            write_incomplete_chat_error(stream, capture).await?;
+            stream.finish_wire_bytes(
+                skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
+            );
+            let _ = stream.write_all(b"0\r\n\r\n").await;
+            let _ = stream.shutdown().await;
+        }
+    }
+    result
+}
+
 /// Whether this attempt's stream can still be handed to another target:
 /// resume is on, no choice has finished, the caller already received
 /// content, and the request's output budget is established. The budget
@@ -516,7 +542,15 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 
         let mut chunk = [0u8; 8192];
         let resumable = can_hand_off_stream(&assembly, &delivered);
-        let n = read_resumable(reader, &mut chunk, resumable).await?;
+        let n = read_with_terminal_error(
+            reader,
+            &mut chunk,
+            resumable,
+            tcp_stream,
+            &mut response_capture,
+            (done_seen, upstream_error_seen),
+        )
+        .await?;
         if n == 0 {
             break;
         }
@@ -876,6 +910,14 @@ mod tests {
         reader: R,
         resume_raw: Option<Vec<u8>>,
     ) -> (String, Result<RouteAttemptResult>) {
+        relay_stream_with_origin(reader, resume_raw, false).await
+    }
+
+    async fn relay_stream_with_origin<R: AsyncRead + Unpin + Send + 'static>(
+        reader: R,
+        resume_raw: Option<Vec<u8>>,
+        remote: bool,
+    ) -> (String, Result<RouteAttemptResult>) {
         let header =
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -887,6 +929,9 @@ mod tests {
                 }
                 let (socket, _) = listener.accept().await.unwrap();
                 let mut client = ClientStream::from(socket);
+                if remote {
+                    client.mark_remote_ingress();
+                }
                 let mut reader = reader;
                 relay_normalized_chat_completion_stream(
                     &mut client,
@@ -956,6 +1001,34 @@ mod tests {
             return false;
         };
         matches!(relay_error, RelayIoError::UpstreamRead(_))
+    }
+
+    #[tokio::test]
+    async fn unresumed_read_failure_reports_one_error_only_at_the_final_client() {
+        for remote in [false, true] {
+            let body = format!("data: {}\n\n", chunk("partial"));
+            let (wire, result) =
+                relay_stream_with_origin(PrefixThenBroken(body.into_bytes()), None, remote).await;
+            assert!(result_is_upstream_read_error(result));
+            assert_eq!(
+                wire.matches("upstream_stream_incomplete").count(),
+                usize::from(!remote),
+                "{wire}"
+            );
+            assert_eq!(wire.matches("partial").count(), 1, "{wire}");
+            assert!(!wire.contains("[DONE]"), "{wire}");
+            assert!(wire.ends_with("0\r\n\r\n"), "{wire}");
+        }
+    }
+
+    #[tokio::test]
+    async fn backend_error_before_read_failure_is_not_followed_by_an_incomplete_error() {
+        let body =
+            "data: {\"error\":{\"message\":\"backend failed\",\"type\":\"server_error\"}}\n\n";
+        let (wire, result) = relay_stream(PrefixThenBroken(body.as_bytes().to_vec()), None).await;
+        assert!(result_is_upstream_read_error(result));
+        assert_eq!(wire.matches("backend failed").count(), 1, "{wire}");
+        assert!(!wire.contains("upstream_stream_incomplete"), "{wire}");
     }
 
     #[tokio::test]

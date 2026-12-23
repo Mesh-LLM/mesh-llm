@@ -289,6 +289,24 @@ pub(super) async fn write_captured_sse_event(
         .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
 }
 
+pub(in crate::network::openai) async fn write_incomplete_chat_error(
+    stream: &mut ClientStream,
+    capture: &mut Option<OpenAiStreamArtifactCapture>,
+) -> Result<()> {
+    if stream.is_remote_ingress() {
+        return Ok(());
+    }
+    let error = serde_json::json!({
+        "error": {
+            "message": "upstream chat stream ended before completion",
+            "type": "server_error",
+            "param": serde_json::Value::Null,
+            "code": "upstream_stream_incomplete",
+        }
+    });
+    write_captured_sse_event(stream, capture, None, &error.to_string()).await
+}
+
 pub(super) use normalized_chat_stream::relay_normalized_chat_completion_stream;
 
 fn normalized_stream_is_truncated(done_seen: bool, upstream_error_seen: bool) -> bool {

@@ -1,7 +1,7 @@
 //! Terminal emission and outcome recording for normalized chat SSE.
 use super::{
     CacheCostObservation, CommittedStreamFailureCause, RouteAttemptResult, StreamedChatAssembly,
-    normalized_stream_is_truncated, write_captured_sse_event,
+    normalized_stream_is_truncated, write_incomplete_chat_error,
 };
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
@@ -24,18 +24,7 @@ pub(super) async fn finish_normalized_chat_stream(
         tcp_stream.record_exchange_outcome("backend_error");
     }
     if normalized_stream_is_truncated(done_seen, upstream_error_seen) {
-        if !tcp_stream.is_remote_ingress() {
-            let error = serde_json::json!({
-                "error": {
-                    "message": "upstream chat stream ended before completion",
-                    "type": "server_error",
-                    "param": serde_json::Value::Null,
-                    "code": "upstream_stream_incomplete",
-                }
-            });
-            write_captured_sse_event(tcp_stream, &mut response_capture, None, &error.to_string())
-                .await?;
-        }
+        write_incomplete_chat_error(tcp_stream, &mut response_capture).await?;
         tcp_stream.finish_wire_bytes(
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );
