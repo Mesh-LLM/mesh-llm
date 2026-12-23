@@ -617,6 +617,20 @@ mesh-llm doctor split --model-ref '<exact-layer-package-ref>' \
   --port 3131 --output-dir '<diagnostic-directory>'
 ```
 
+The bundle only counts active warnings. Read their text on the waiting worker
+and on the coordinator it names:
+
+```sh
+curl -sN --max-time 2 http://127.0.0.1:3131/api/runtime/events/v1 |
+  sed -n 's/^data: //p' | head -n 1 |
+  jq '.state.node.diagnostics.active_warnings'
+```
+
+`split_start_failed` carries the error that stopped a split start.
+`split_standby_stalled` means the split made no progress on this worker for 40
+minutes and its coordinator is not serving the model. `null` or `[]` means no
+active warning.
+
 ### 8. Diagnose failures from the main node
 
 Start with evidence available locally:
