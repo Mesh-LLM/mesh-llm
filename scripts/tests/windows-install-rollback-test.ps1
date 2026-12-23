@@ -493,6 +493,8 @@ try {
     Assert-That ($script:output -notlike "*Installed*") "${case}: it does not say it is installed, got '$script:output'"
     Assert-Version "old" $case
 
+    # GitHub Actions ends the step with the code of the last program, PING.EXE here.
+    $global:LASTEXITCODE = 0
     Write-Host "install.ps1 rollback: all cases passed"
 } finally {
     Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
