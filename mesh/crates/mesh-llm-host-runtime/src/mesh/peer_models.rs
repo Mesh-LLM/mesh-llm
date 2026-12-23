@@ -102,20 +102,27 @@ pub(crate) fn routes_http_model(peer: &PeerInfo, model: &str) -> bool {
 }
 
 pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -> String {
+    advertised_model_for_runtime(peer, model)
+        .map(|(id, _)| id)
+        .unwrap_or_else(|| canonical_demand_model_ref(model))
+}
+
+pub(crate) fn advertised_model_for_runtime<'a>(
+    peer: &'a PeerInfo,
+    model: &str,
+) -> Option<(String, &'a ServedModelDescriptor)> {
     let (base, profile) = model.rsplit_once('#').unwrap_or((model, ""));
     let descriptors = &peer.served_model_descriptors;
     let descriptor = descriptors
         .iter()
         .find(|descriptor| descriptor.identity.model_name == model)
-        .or_else(|| descriptors.iter().find(|d| d.identity.model_name == base));
-    let Some(id) = descriptor.and_then(|d| public_model_id_from_identity(&d.identity)) else {
-        return canonical_demand_model_ref(model);
-    };
-    if profile.is_empty() {
-        id
-    } else {
-        format!("{id}#{profile}")
+        .or_else(|| descriptors.iter().find(|d| d.identity.model_name == base))?;
+    let mut id = public_model_id_from_identity(&descriptor.identity)?;
+    if !profile.is_empty() {
+        id.push('#');
+        id.push_str(profile);
     }
+    Some((id, descriptor))
 }
 
 pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {

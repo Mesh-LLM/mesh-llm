@@ -3,6 +3,8 @@
 //! Keep mutation local, drop locks before publish, and let readers observe
 //! shared snapshots through this boundary.
 
+mod model_catalog;
+
 use super::event_cutover::{
     FieldId, ShadowHealth, field_of_dirty, merge_legacy_publish, should_apply_legacy_write,
 };
@@ -528,35 +530,7 @@ impl RuntimeDataCollector {
         let mut metadata_by_name = std::mem::take(&mut input.local_inventory.metadata_by_name);
         let mut size_by_name = std::mem::take(&mut input.local_inventory.size_by_name);
         let display_name_by_name = std::mem::take(&mut input.local_inventory.display_name_by_name);
-        for peer in &input.peers {
-            for meta in &peer.available_model_metadata {
-                metadata_by_name
-                    .entry(meta.model_key.clone())
-                    .or_insert_with(|| meta.clone());
-            }
-            for (model_name, size) in &peer.available_model_sizes {
-                size_by_name.entry(model_name.clone()).or_insert(*size);
-            }
-        }
-
-        let mut catalog = std::mem::take(&mut input.catalog);
-        let mut catalog_names = catalog
-            .iter()
-            .map(|entry| entry.model_name.clone())
-            .collect::<HashSet<_>>();
-        for model_name in input
-            .served_models
-            .iter()
-            .chain(input.my_hosted_models.iter())
-        {
-            if model_name.trim().is_empty() || !catalog_names.insert(model_name.clone()) {
-                continue;
-            }
-            catalog.push(mesh::MeshCatalogEntry {
-                model_name: model_name.clone(),
-                descriptor: None,
-            });
-        }
+        let catalog = model_catalog::entries(&mut input, &mut metadata_by_name, &mut size_by_name);
 
         let build_ctx = ModelViewBuildContext {
             input: &input,
