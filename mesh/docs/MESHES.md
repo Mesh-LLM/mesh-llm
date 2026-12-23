@@ -523,7 +523,21 @@ Switching between unpublished operation and Nostr public discovery (`--auto`,
 direction. The active node key, Nostr key, mesh ID, last-mesh hint, signed
 genesis policy, and adopted membership are cleared. Other node-key namespaces,
 owner-account credentials, and trust-store settings are preserved. Restarts
-within the same discovery mode retain identity; an expired invite cannot restore prior
-membership after crossing this boundary. A supplied fresh invite can still join
-its intended mesh normally. If a start is stopped while it deletes these files, the
-next start finishes that first, in whichever mode it runs.
+within the same discovery mode retain identity; a node's expired invite cannot restore
+the membership it had before it crossed this boundary. A supplied fresh invite can
+still join its intended mesh normally. If a start is stopped while it deletes these
+files, the next start finishes that first, in whichever mode it runs.
+
+This applies to nodes that run on their saved key. A node on a throwaway key
+(`MESH_LLM_EPHEMERAL_KEY`, or `mesh-llm client` without `MESH_LLM_NODE_KEY_PATH`)
+never changes or deletes the files listed above, so starting one next to a `serve`
+node does not rotate that node's identity. Its own ownership certificate
+stays in memory. Other state is still shared with that node, such as `peer_blocks.json`
+and `receipt-evidence/`.
+
+- Such a client keeps its last-mesh hint and adopted membership in files of its own
+  (`~/.mesh-llm/client-*`), and forgets them when it crosses the same boundary. While
+  it has no membership file, an expired invite you supply is also accepted if it
+  matches the saved identity's membership, which is where clients kept theirs before.
+- A run with `MESH_LLM_EPHEMERAL_KEY` keeps neither. After its invite expires it can
+  rejoin the mesh it is running in, but once restarted it needs a fresh invite.

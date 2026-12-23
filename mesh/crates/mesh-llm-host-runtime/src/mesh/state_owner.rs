@@ -11,7 +11,9 @@ use std::path::PathBuf;
 
 /// Decided by the key the run starts with. A run on a throwaway key is not the
 /// saved identity, so it does not take that identity's Nostr key, mesh ID,
-/// genesis policy or last mesh.
+/// genesis policy or last mesh, and does not change or delete the files kept
+/// through here. `peer_blocks.json` and `receipt-evidence/` are kept
+/// elsewhere, and such a run still shares them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StateOwner {
     /// The saved node key: the run is that identity.

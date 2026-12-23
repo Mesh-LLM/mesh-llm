@@ -140,6 +140,40 @@ fn start_options(client: bool, public: bool) -> RuntimeOptions {
     }
 }
 
+#[test]
+#[serial_test::serial]
+fn a_public_client_leaves_a_private_saved_identity_alone() {
+    let private = SAVED_FILES.map(|name| if name == "was-public" { "key" } else { name });
+    let saved = SavedIdentity::with(&private);
+
+    handle_public_identity_transition(&start_options(true, true)).expect("client start");
+    saved.assert_untouched("a public client");
+
+    // It is still private, so its own first public start rotates it.
+    handle_public_identity_transition(&start_options(false, true)).expect("public start");
+    saved.assert_rotated();
+    assert!(saved.dir.join("was-public").exists());
+}
+
+#[test]
+#[serial_test::serial]
+fn a_private_throwaway_start_leaves_a_public_saved_identity_alone() {
+    let saved = SavedIdentity::with(&SAVED_FILES);
+
+    {
+        let _key = ephemeral_key();
+        handle_public_identity_transition(&start_options(false, false)).expect("ephemeral start");
+    }
+    saved.assert_untouched("a private ephemeral node");
+    handle_public_identity_transition(&start_options(true, false)).expect("client start");
+    saved.assert_untouched("a private client");
+
+    // It is still public, so its own first private start rotates it.
+    handle_public_identity_transition(&start_options(false, false)).expect("private start");
+    saved.assert_rotated();
+    assert!(!saved.dir.join("was-public").exists());
+}
+
 /// Whichever file a rotation stops at, and whichever mode the next start is in,
 /// nothing of the old identity is left to mix with the new one.
 #[test]
@@ -396,6 +430,7 @@ fn a_client_forgets_its_mesh_when_it_crosses_between_public_and_private() {
             assert!(file.exists(), "a restart cleared {}", file.display());
         }
     }
+    saved.assert_untouched("a client that crossed");
 }
 
 #[test]

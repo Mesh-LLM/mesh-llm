@@ -38,8 +38,12 @@ pub(super) fn state_owner(options: &RuntimeOptions) -> StateOwner {
 pub(super) fn handle_public_identity_transition(options: &RuntimeOptions) -> Result<()> {
     let is_public = options.mesh_discovery_mode == mesh_discovery::MeshDiscoveryMode::Nostr
         && (options.auto || options.publish || options.discover.is_some());
-    if state_owner(options) == StateOwner::Client {
-        enter_client_mode(is_public)?;
+    // The saved identity takes no part in a run on a throwaway key. It stays on
+    // the side it was last used on, so its own next start still sees a crossing.
+    match state_owner(options) {
+        StateOwner::NodeKey => {}
+        StateOwner::Client => return enter_client_mode(is_public),
+        StateOwner::Nobody => return Ok(()),
     }
     if is_public {
         mesh::mark_was_public()?;
