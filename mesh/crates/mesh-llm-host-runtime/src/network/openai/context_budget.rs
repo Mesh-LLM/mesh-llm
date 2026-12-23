@@ -51,7 +51,7 @@ fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
 fn embedding_bytes(body: &Value) -> Option<usize> {
     match body.get("input")? {
         Value::String(text) => positive_bytes(text.len()),
-        Value::Array(items) => longest_string_bytes(items),
+        Value::Array(items) => positive_bytes(longest_string_bytes(items)?),
         _ => None,
     }
 }
@@ -68,7 +68,7 @@ fn longest_string_bytes(items: &[Value]) -> Option<usize> {
     for item in items {
         longest = longest.max(item.as_str()?.len());
     }
-    positive_bytes(longest)
+    Some(longest)
 }
 
 fn positive_bytes(bytes: usize) -> Option<usize> {
@@ -126,6 +126,17 @@ mod tests {
             request_context_budget(&mut request),
             text_budget(query.len() + longest.len())
         );
+
+        let query = "q".repeat(1_000);
+        for documents in [json!([""]), json!([])] {
+            let body = json!({"model": "test", "query": query.clone(), "documents": documents})
+                .to_string();
+            let mut request = read_request("/v1/rerank", &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                text_budget(query.len())
+            );
+        }
     }
 
     #[tokio::test]
@@ -135,7 +146,7 @@ mod tests {
             ("/v1/embeddings", json!({"input": ["text", 7]}).to_string()),
             (
                 "/v1/rerank",
-                json!({"query": "q", "documents": []}).to_string(),
+                json!({"query": "q", "documents": ["text", 7]}).to_string(),
             ),
         ];
         bodies.push(("/v1/embeddings", "{not json".to_string()));
