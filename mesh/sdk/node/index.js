@@ -16,8 +16,8 @@ function loadNativeAddon() {
   const candidates = [
     path.join(__dirname, 'native', platformArch, 'mesh_llm_nodejs.node'),
     path.join(__dirname, 'native', 'mesh_llm_nodejs.node'),
-    path.join(__dirname, '..', '..', 'target', 'release', nativeAddonName()),
-    path.join(__dirname, '..', '..', 'target', 'debug', nativeAddonName())
+    path.join(__dirname, '..', '..', '..', 'target', 'release', nativeAddonName()),
+    path.join(__dirname, '..', '..', '..', 'target', 'debug', nativeAddonName())
   ]
 
   const errors = []
