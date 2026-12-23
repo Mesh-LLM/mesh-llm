@@ -25,6 +25,12 @@ Every archive is also published under a versioned name
 
 `release.yml` validates the requested version in its first job, `release_readiness`.
 
+- **A published Skippy release.** The host downloads GPU runtimes from the
+  Skippy release named by its pinned package version. Before a release, pin a
+  commit that a Skippy release tag points at. The job stops a stable release
+  when the pinned commit is not the tagged one or that release has no valid
+  `native-runtimes.json`. Prereleases and canaries only get a warning.
+  Run `scripts/identify-packaging-skippy-release.sh` to check the current pin.
 - **Docker images and npm.** The December 10, 2026 rehearsal sent an authenticated
   repository dispatch from MeshLLM `main` to `mesh-packaging` using the published
   `v0.81.0-rc.2` assets and the Skippy `v0.80.11` catalog. The receiver passed
@@ -91,8 +97,25 @@ just release v0.81.0-rc.1       # publishes as a GitHub prerelease
 just release v0.81.0 --canary   # rehearsal: builds, packages and runs CPU host smokes; publishes nothing
 ```
 
-`scripts/release.sh` dispatches `release.yml` on `main` with two inputs,
-`version` and `canary`. The workflow then:
+`scripts/release.sh` dispatches `release.yml` on `main` using `version` and
+`canary`. On protected `main`, the runtime download gate and SDK jobs use
+Depot when both `DEPOT_RUNNERS_ENABLED` and `DEPOT_PRODUCTION_RUNNERS_ENABLED`
+are true. GitHub-hosted runners build and sign the host archives and publish
+the release.
+
+After the [protected Depot rehearsal](.agents/skills/manage-ci/references/current-inventory.md#depot-placement-and-rollback)
+passes, a maintainer can authorize this non-publishing release canary while
+production Depot placement is still off:
+
+```bash
+gh workflow run release.yml --ref main -f version=v0.81.0 -f canary=true -f depot_canary=true
+```
+
+If a release is waiting for a Depot runner, cancel the blocked run first to
+free the release concurrency group. Set `DEPOT_RUNNERS_ENABLED=false` and
+start a fresh run without `depot_canary` to use GitHub-hosted runners.
+
+The workflow then:
 
 1. **Prepares the source.** It sets the version with
    `scripts/release-version.sh`, commits `<tag>: prepare release source`, and

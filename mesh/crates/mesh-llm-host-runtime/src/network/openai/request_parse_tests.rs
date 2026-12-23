@@ -5,6 +5,8 @@ mod audio_multipart_tests;
 mod responses_retention_tests;
 #[path = "request_parse/responses_validation_tests.rs"]
 mod responses_validation_tests;
+#[path = "request_parse/routing_metadata_tests.rs"]
+mod routing_metadata_tests;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -750,6 +752,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1267,6 +1270,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             correlation_id: None,
             exchange_observation_id: None,
             exchange_seq: 0,
+            parent_exchange_id: None,
             automatic_repick: 0,
             automatic_route: false,
             trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1319,6 +1323,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1537,6 +1542,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,

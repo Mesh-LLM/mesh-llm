@@ -332,6 +332,7 @@ fn test_model(name: &str) -> ModelConfigEntry {
         provider_request_defaults: BTreeMap::new(),
         lifecycle: Default::default(),
         source: Default::default(),
+        download_sources: None,
         mmproj: None,
         ctx_size: None,
         gpu_id: None,
@@ -1799,4 +1800,43 @@ fn mesh_requirements_config_rejects_required_attestation_without_signer_keys() {
 #[test]
 fn mesh_requirements_config_rejects_non_ed25519_signer_key() {
     assert_mesh_requirements_config_rejects_non_ed25519_signer_key();
+}
+
+fn console_url_spec(name: &str, env: &[(&str, &str)]) -> ExternalPluginSpec {
+    let mut spec = in_process_builtin_spec(name);
+    spec.env = env
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    spec
+}
+
+fn resolved_with(externals: Vec<ExternalPluginSpec>) -> ResolvedPlugins {
+    ResolvedPlugins {
+        externals,
+        inactive: Vec::new(),
+    }
+}
+
+#[test]
+fn console_url_reaches_every_plugin_on_the_configured_port() {
+    let mut resolved = resolved_with(vec![
+        console_url_spec("one", &[]),
+        console_url_spec("two", &[("OTHER", "kept")]),
+    ]);
+    resolved.provide_console_url(19611);
+    for spec in &resolved.externals {
+        assert_eq!(
+            spec.env.get(CONSOLE_URL_ENV).map(String::as_str),
+            Some("http://127.0.0.1:19611")
+        );
+    }
+    assert_eq!(resolved.externals[1].env["OTHER"], "kept");
+}
+
+#[test]
+fn console_url_is_not_added_for_port_zero() {
+    let mut resolved = resolved_with(vec![console_url_spec("one", &[])]);
+    resolved.provide_console_url(0);
+    assert!(!resolved.externals[0].env.contains_key(CONSOLE_URL_ENV));
 }

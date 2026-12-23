@@ -31,8 +31,8 @@ use self::requirements::{
 };
 use crate::crypto::{
     DEFAULT_NODE_CERT_LIFETIME_SECS, DEFAULT_NODE_CERT_RENEW_WINDOW_SECS, OwnershipSummary,
-    SignedNodeOwnership, TrustPolicy, TrustStore, certificate_needs_renewal,
-    default_node_ownership_path, save_node_ownership, sign_node_ownership, verify_node_ownership,
+    SignedNodeOwnership, TrustPolicy, TrustStore, certificate_needs_renewal, save_node_ownership,
+    sign_node_ownership, verify_node_ownership,
 };
 use crate::protocol::*;
 
@@ -114,6 +114,7 @@ mod stage_artifacts;
 mod stage_proto;
 mod stage_transport;
 mod stage_transport_bridge;
+pub(crate) mod state_owner;
 mod stun;
 mod weights_digest;
 

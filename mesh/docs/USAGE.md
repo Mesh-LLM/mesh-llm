@@ -542,7 +542,17 @@ max_bytes            = 0         # 0 = no explicit byte cap
 min_tokens           = 64
 shared_stride_tokens = 32        # stride for shared-prefix record matching
 shared_record_limit  = 4         # max retained shared-prefix records
-
+# Durable L3 (disk) KV cache policy, all optional. Leave every key unset to use
+# Skippy's defaults. A key left out takes its default whatever other keys are
+# set, so each key changes only itself:
+# turn_persistence             = "idle-only"        # (default) | turn-end | off
+# record_format                = "append-only-delta"  # (default) | full-snapshot
+# shutdown_flush               = true              # off by default: write prefixes still in
+#                                                    # memory to disk when the model stops
+# shutdown_flush_budget_bytes  = 1073741824        # 1 GiB once the flush is on
+# shutdown_flush_timeout_ms    = 5000              # 5 s once the flush is on
+# model_disk_budget_bytes      = 5368709120        # e.g. a 5 GiB cap for this model
+# model_disk_low_water_percent = 75                # requires model_disk_budget_bytes
 # Schema-reserved fields (accepted but not yet wired to runtime):
 # keep_tokens          = 256     # session prompt retention
 # context_shift        = "auto"  # long-context shift
@@ -625,6 +635,14 @@ prefill_chunking                = "fixed"   # fixed schedule none
 prefill_chunk_size              = 512       # tokens per prefill chunk
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
+# generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
+#                                           # prefill budget, which helps hosts slower than 64 tok/s.
+#                                           # 0 = no lane-wait limit; the prefill budget still applies.
+#                                           # A request served by another node still has to send its
+#                                           # first byte within the routing node's own 5 min limit.
+#                                           # A local request is also cut after 10 min without a first
+#                                           # byte unless MESH_OPENAI_BACKEND_TIMEOUT_SECS is raised
+#                                           # (the local proxy follows it).
 
 # Staged-only / manual topology (set by planner; override carefully)
 # stage_model_path       = "/packages/stage-0.pkg"
@@ -1236,7 +1254,10 @@ draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15
-elsewhere, held to the draft's trained block. Block length adapts to the
+elsewhere, held to the draft's trained block. On Metal a draft you configure
+that was trained on a block of 2 to 8 tokens, with the anchor at block
+position 0, drafts its whole block: cap block - 1. A DSpark draft that drafts
+from the anchor keeps the cap of 6. Block length adapts to the
 measured verify cost and acceptance of each request, up to the cap;
 `SKIPPY_DFLASH_ADAPTIVE=0` is an off switch that pins blocks at the cap.
 
@@ -1458,10 +1479,24 @@ mesh silently collapses to one node and no peer ever appears. If you run a
 second `mesh-llm serve` on the same machine, give it its own identity first:
 
 - `MESH_LLM_NODE_KEY_PATH=/path/to/second.key` — stable dedicated identity for
-  the second node (recommended; the key file is created on first start).
+  the second node (recommended; the key file is created on first start). Its
+  state, ownership certificate included, is kept apart from the default node's
+  under `~/.mesh-llm/identities/`. Set the same variable for `mesh-llm auth`
+  commands about that node.
 - `MESH_LLM_EPHEMERAL_KEY=1` — throwaway in-memory identity for the process's
   lifetime; the node gets a fresh id on every restart, which discards owner
   attestation and node certificates.
+
+A client (`mesh-llm client`) starts with an ephemeral key by default. Set
+`MESH_LLM_NODE_KEY_PATH` to give it a stable identity instead, for example a
+client that buys inference through a payment plugin: the seller binds each
+open paid request to the buyer's node id, so a restart with a new id strands
+it. `MESH_LLM_EPHEMERAL_KEY` still wins over the key path. Give the client its
+own path, not the one a `serve` on the same machine uses, or both processes
+present the same node id. Moving that client between a public mesh (`--auto`,
+`--publish`, `--discover`) and a private one still rotates the key, in either
+direction, to keep the two identities apart: settle open paid requests before
+switching, because the new id cannot claim them.
 
 `mesh-llm serve --join` now rejects an invite token that names the joiner's
 own node id with an explicit error, instead of failing silently.

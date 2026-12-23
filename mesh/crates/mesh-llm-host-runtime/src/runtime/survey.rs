@@ -789,6 +789,7 @@ impl RequestAttributes {
     ) -> Self {
         let (request_outcome, route_service) = match outcome {
             RequestOutcome::Success(service) => ("success", request_service_label(service)),
+            RequestOutcome::Resumed(service) => ("resumed", request_service_label(service)),
             RequestOutcome::Rejected(service) => ("rejected", request_service_label(service)),
             RequestOutcome::Unavailable => ("unavailable", "unavailable"),
         };
@@ -826,6 +827,7 @@ impl PromptShapeAttributes {
     fn from_outcome(outcome: RequestOutcome) -> Self {
         let (request_outcome, route_service) = match outcome {
             RequestOutcome::Success(service) => ("success", request_service_label(service)),
+            RequestOutcome::Resumed(service) => ("resumed", request_service_label(service)),
             RequestOutcome::Rejected(service) => ("rejected", request_service_label(service)),
             RequestOutcome::Unavailable => ("unavailable", "unavailable"),
         };

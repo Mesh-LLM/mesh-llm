@@ -54,10 +54,11 @@ callbacks and side streams, including queued bytes.
 `max_in_flight` limits persistent response subscriptions as well as callback
 concurrency. Each response subscription has an exact `max_queue_bytes` budget,
 including an active write, so total queued response payload per plugin is
-bounded by their product. Request delivery, admission callbacks, and response
-stream setup share one absolute operator deadline. Required delivery or
-capacity failures prevent backend dispatch; best-effort failures mark evidence
-unavailable while inference continues.
+bounded by their product. For each plugin, request delivery and its admission
+callback share the shorter of the declared and granted deadlines. Response
+stream setup starts a separate phase with a fresh budget for each plugin.
+Required delivery or capacity failures prevent backend dispatch. Best-effort
+failures mark evidence unavailable while inference continues.
 
 Response annotations are namespaced by their author plugin. Lifecycle delivery
 includes only the recipient's own annotation namespace, preventing a plugin

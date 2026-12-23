@@ -91,6 +91,8 @@ fn rejected_load(open_events: ModelOpenEvents) -> ModelLoadRequest {
             telemetry_level: skippy_serving::telemetry::TelemetryLevel::Off,
             session_lifecycle_observer: None,
             receipts: None,
+            trace: Default::default(),
+            local_stream_mode: Default::default(),
         },
         open_events,
         hooks_factory: None,

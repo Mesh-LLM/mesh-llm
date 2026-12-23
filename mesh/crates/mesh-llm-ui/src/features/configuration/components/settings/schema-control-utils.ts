@@ -141,7 +141,9 @@ export function numericMetadataForSetting(setting: ConfigurationDefaultsSetting)
 
 export function acceptedValuesForSetting(setting: ConfigurationDefaultsSetting) {
   const fromSchema = [
-    ...enumValues(setting.valueSchema).map(normalizedChoiceValue),
+    ...enumValues(setting.valueSchema).map((value) =>
+      hasSchemaKind(setting.valueSchema, 'boolean') ? normalizedChoiceValue(value) : value
+    ),
     ...booleanValues(setting.valueSchema)
   ]
   const fromControl = setting.control.kind === 'choice' ? setting.control.options.map((option) => option.value) : []

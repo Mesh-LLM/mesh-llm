@@ -45,6 +45,16 @@ fn build_built_in_config_schema() -> ConfigSchema {
         receipts_request_setting("receipts.offline"),
         receipts_dynamic_setting("receipts.audit_one_in", ConfigValueSchema::Integer),
         receipts_dynamic_setting("receipts.audit_threads", ConfigValueSchema::Integer),
+        top_level_setting(
+            "downloads.sources",
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::String),
+            },
+        ),
+        top_level_setting(
+            "downloads.allow_full_audit_downloads",
+            ConfigValueSchema::Boolean,
+        ),
         private_nodes_setting(),
         request_tier_owners_setting(),
         local_kv_reserve_setting(),
@@ -259,6 +269,12 @@ fn model_entry_settings() -> Vec<ConfigSettingSchema> {
         basic_setting(
             &format!("{model_prefix}.source"),
             ConfigValueSchema::object(),
+        ),
+        basic_setting(
+            &format!("{model_prefix}.download_sources"),
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::String),
+            },
         ),
     ]);
     settings.extend(model_fit_settings(
@@ -524,6 +540,31 @@ fn model_fit_settings(
         ),
         basic_setting(
             &format!("{prefix}.prefix_cache.shared_record_limit"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.turn_persistence"),
+            string_enum(["idle-only", "turn-end", "off"]),
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.record_format"),
+            string_enum(["append-only-delta", "full-snapshot"]),
+        ),
+        basic_setting(&format!("{prefix}.prefix_cache.shutdown_flush"), ConfigValueSchema::Boolean),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.shutdown_flush_timeout_ms"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_budget_bytes"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.prefix_cache.model_disk_low_water_percent"),
             ConfigValueSchema::Integer,
         ),
         unwired_setting(&format!("{prefix}.keep_tokens"), ConfigValueSchema::Integer),
@@ -807,6 +848,10 @@ fn skippy_settings(prefix: &str) -> Vec<ConfigSettingSchema> {
         ),
         basic_setting(
             &format!("{prefix}.lifecycle_health_interval_ms"),
+            ConfigValueSchema::Integer,
+        ),
+        basic_setting(
+            &format!("{prefix}.generation_admission_timeout_secs"),
             ConfigValueSchema::Integer,
         ),
         basic_setting(

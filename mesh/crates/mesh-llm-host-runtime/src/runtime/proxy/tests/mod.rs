@@ -914,6 +914,8 @@ pub(crate) async fn start_in_process_plugin_manager(
     .expect("start in-process plugin")
 }
 
+mod virtual_model_exchange;
+
 include!("basic.rs");
 include!("virtual_models.rs");
 include!("nested_single_model.rs");
