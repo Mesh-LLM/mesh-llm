@@ -54,13 +54,20 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     if status_code < 400 || header_end > full_response.len() {
         return None;
     }
-    let mapped_body =
-        skippy_inference_api::map_upstream_error_body(status_code, &full_response[header_end..])?;
+    let upstream = try_parse_response_headers(full_response).ok().flatten();
+    let chunked = upstream.as_ref().is_some_and(|parsed| parsed.chunked);
+    let mut body = Vec::new();
+    BodyFraming::new(chunked, None).feed(&full_response[header_end..], |entity| {
+        body.extend_from_slice(entity);
+    });
+    // An error already in OpenAI's shape needs no mapping, but the callers read
+    // what they relay as the body, so its chunk sizes have to go.
+    let mapped_body = skippy_inference_api::map_upstream_error_body(status_code, &body)
+        .or_else(|| chunked.then_some(body))?;
     // The upstream frontend echoes the capsule nonce on its error responses too;
     // rebuilding the header from scratch would drop it, so re-append whatever the
     // upstream sent. This keeps the nonce contract intact even when a llama.cpp
     // error body is remapped into an OpenAI-shaped one.
-    let upstream = try_parse_response_headers(full_response).ok().flatten();
     let mut header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         status_code,

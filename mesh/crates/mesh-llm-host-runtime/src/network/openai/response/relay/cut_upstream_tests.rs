@@ -287,3 +287,26 @@ async fn a_whole_error_body_is_committed_whole_even_if_the_connection_resets() {
         ));
     }
 }
+
+/// The chunk sizes of a chunked error body are framing, not its text.
+#[tokio::test]
+async fn a_chunked_error_body_reaches_the_client_without_its_framing() {
+    let head = "HTTP/1.1 500 Internal Server Error\r\nTransfer-Encoding: chunked\r\n";
+    for body in [ERROR_BODY, "model crashed", r#"{"error":"model crashed"}"#] {
+        let (first, rest) = body.split_at(5);
+        let upstream = format!("{head}\r\n{}{}0\r\n\r\n", chunk(first), chunk(rest));
+        let relayed = relay(
+            ResponseAdapter::OpenAiChatCompletionsStream,
+            upstream.as_bytes(),
+        )
+        .await;
+        let (_, sent) = relayed.wire.split_once("\r\n\r\n").unwrap();
+        let sent: serde_json::Value = serde_json::from_str(sent).expect(&relayed.wire);
+        assert_eq!(
+            sent["error"]["message"], "model crashed",
+            "{}",
+            relayed.wire
+        );
+        assert_eq!(relayed.incomplete, None);
+    }
+}
