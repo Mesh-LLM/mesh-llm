@@ -149,18 +149,22 @@ mod tests {
     }
 
     #[test]
-    #[serial_test::serial]
     fn a_broken_install_refuses_no_name() {
         let store = tempfile::tempdir().unwrap();
         let broken = store.path().join("broken");
         std::fs::create_dir_all(&broken).unwrap();
         std::fs::write(broken.join("plugin-install.json"), "not json").unwrap();
-        assert!(PluginStore::new(store.path().to_path_buf()).list().is_err());
-        let path = store.path().to_str().unwrap();
-        mesh_llm_config::with_env_override_for_test("MESH_LLM_PLUGIN_DIR", path, || {
-            check_approval_names(&config("wallet_pay", true)).unwrap();
-            // Unknown, but the store that might list it cannot be read.
-            check_approval_names(&config("wallet_pya", true)).unwrap();
-        });
+        // In a child process: other tests must not see this store.
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(module_path!(), "::a_broken_install_refuses_no_name"),
+            "MESH_LLM_PLUGIN_DIR",
+            store.path().to_str().unwrap(),
+        ) {
+            return;
+        }
+        assert!(installed_plugins().is_err());
+        check_approval_names(&config("wallet_pay", true)).unwrap();
+        // Unknown, but the store that might list it cannot be read.
+        check_approval_names(&config("wallet_pya", true)).unwrap();
     }
 }
