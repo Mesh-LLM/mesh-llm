@@ -76,12 +76,8 @@ pub(super) fn retained_remote_install(
 ) -> Result<Option<InstalledPluginMetadata>> {
     let current = store.load_optional(name)?;
     if let Some(current) = current.as_ref() {
-        let same_source =
-            GitHubPluginSource::from_url(&current.source_repository).is_ok_and(|installed| {
-                installed
-                    .repo_slug()
-                    .eq_ignore_ascii_case(&source.repo_slug())
-            });
+        let same_source = GitHubPluginSource::from_url(&current.source_repository)
+            .is_ok_and(|installed| installed.is_same_repository(source));
         anyhow::ensure!(
             same_source,
             "'{name}' is installed from {}; refusing to replace a different package by name with {}",

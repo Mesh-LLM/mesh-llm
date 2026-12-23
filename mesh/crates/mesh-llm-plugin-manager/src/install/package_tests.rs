@@ -286,6 +286,7 @@ fn remote_reinstall_retains_state_only_for_the_same_repository() {
     for (source, accepted) in [
         ("https://github.com/mesh-llm/demo", true),
         ("https://github.com/operator/demo", false),
+        ("https://github.com/mesh-llm/demo-plugin", false),
         ("local:/operator/demo.tar.gz", false),
         ("bundled:/operator/demo.tar.gz", false),
     ] {
