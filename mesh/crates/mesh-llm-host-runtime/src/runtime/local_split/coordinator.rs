@@ -14,10 +14,9 @@ use super::{
     SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
     SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
     canonical_split_coordinator, collect_split_participants, load_split_runtime_generation,
-    model_fits_runtime_capacity, now_unix_nanos,
-    plan_runtime_slice_topology_with_resources_and_stage0, split_coordinator_lease_until_unix_ms,
-    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
-    split_stage_plan_labels,
+    model_fits_runtime_capacity, now_unix_nanos, plan_runtime_slice_topology_with_resources,
+    split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
+    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
 use crate::inference::{election, skippy};
 use crate::mesh;
@@ -428,20 +427,7 @@ impl SplitTopologyCoordinator {
     ) -> Option<PlannedReplanCandidate> {
         let excluded = snapshot.excluded.as_slice();
         match self.plan_replan_candidate(planned_participants, &snapshot.pairwise_rtt) {
-            Ok(candidate)
-                if split_candidate_stage0_is_local(self.node.id(), &candidate.generation) =>
-            {
-                Some(candidate)
-            }
-            Ok(candidate) => {
-                tracing::debug!(
-                    model_ref = self.model_ref,
-                    reason,
-                    candidate_stages = ?split_stage_plan_labels(&candidate.generation.stages),
-                    "split topology replan skipped; stage 0 would move to another node"
-                );
-                None
-            }
+            Ok(candidate) => Some(candidate),
             Err(err) => {
                 tracing::warn!(
                     model_ref = self.model_ref,
@@ -786,11 +772,15 @@ impl SplitTopologyCoordinator {
             pairwise_rtt: Some(pairwise_rtt.clone()),
             ..self.topology_resources.clone()
         };
-        let planned = plan_split_replan_topology(
+        // As for the first plan, this node owns stage 0. With an unmeasured
+        // pair the planner orders stages by memory, so it finds no plan here
+        // when another participant has more memory than this node.
+        let planned = plan_runtime_slice_topology_with_resources(
             &topology_id,
             &self.model_ref,
             &self.package,
             planned_participants,
+            &[],
             resources,
             self.node.id(),
         )?;
@@ -1023,39 +1013,6 @@ pub(super) fn split_replan_yields_to(
         }
     }
     canonical_split_coordinator(&members).filter(|elected| *elected != local_node_id)
-}
-
-/// Plan the next topology of a running split. As for the first plan, the
-/// `coordinator` owns stage 0. Without that, measured RTTs start the ring at
-/// the smallest node id, and the coordinator drops a plan that starts on
-/// another node.
-pub(super) fn plan_split_replan_topology(
-    topology_id: &str,
-    model_ref: &str,
-    package: &skippy::SkippyPackageIdentity,
-    participants: &[SplitParticipant],
-    resources: SplitTopologyResourceInputs,
-    coordinator: iroh::EndpointId,
-) -> Result<super::PlannedRuntimeSliceTopology> {
-    plan_runtime_slice_topology_with_resources_and_stage0(
-        topology_id,
-        model_ref,
-        package,
-        participants,
-        &[],
-        resources,
-        Some(coordinator),
-    )
-}
-
-fn split_candidate_stage0_is_local(
-    local_node_id: iroh::EndpointId,
-    candidate: &SplitTopologyGeneration,
-) -> bool {
-    candidate
-        .stages
-        .first()
-        .is_some_and(|stage0| stage0.node_id == local_node_id)
 }
 
 /// Longest a planned performance cutover waits for in-flight requests.
@@ -1415,16 +1372,14 @@ pub(super) fn split_replan_decision(
     split_replan_decision_with_reason(active, candidate).0
 }
 
+/// Whether a healthy split reloads as `candidate`: stage losses and ineligible
+/// stage peers are handled before. Only more stages, or a better balance over
+/// as many, are worth it. A candidate that only picks other nodes is not, or
+/// the split would move each time the measured RTTs drift.
 pub(super) fn split_replan_decision_with_reason(
     active: &SplitTopologyGeneration,
     candidate: &SplitTopologyGeneration,
 ) -> (SplitReplanDecision, &'static str) {
-    if split_active_stage_node_missing_from_participants(active, &candidate.participants) {
-        return (
-            SplitReplanDecision::Candidate,
-            "active_stage_participant_missing",
-        );
-    }
     if candidate.stages.len() > active.stages.len() {
         return (SplitReplanDecision::Candidate, "candidate_has_more_stages");
     }
@@ -1436,7 +1391,9 @@ pub(super) fn split_replan_decision_with_reason(
             "candidate_has_more_participants",
         );
     }
-    if split_stage_node_signature(&candidate.stages) != split_stage_node_signature(&active.stages)
+    if candidate.stages.len() == active.stages.len()
+        && split_stage_node_signature(&candidate.stages)
+            != split_stage_node_signature(&active.stages)
         && split_stage_balance_score(&candidate.stages) < split_stage_balance_score(&active.stages)
     {
         return (SplitReplanDecision::Candidate, "candidate_improves_balance");
@@ -1481,17 +1438,6 @@ pub(super) fn log_split_replan_quorum_not_met(
         excluded = ?split_participant_exclusion_labels(excluded),
         "split topology replan skipped; quorum not met"
     );
-}
-
-pub(super) fn split_active_stage_node_missing_from_participants(
-    active: &SplitTopologyGeneration,
-    participants: &[SplitParticipant],
-) -> bool {
-    active.stages.iter().any(|stage| {
-        participants
-            .iter()
-            .all(|participant| participant.node_id != stage.node_id)
-    })
 }
 
 pub(super) async fn stop_split_generation(

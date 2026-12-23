@@ -27,6 +27,7 @@ mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
+mod replan;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
@@ -450,7 +451,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
     let participants = [canonical, fast_a, fast_b];
     let package = package(40);
 
-    let planned = plan_runtime_slice_topology_with_resources_and_stage0(
+    let planned = plan_runtime_slice_topology_with_resources(
         "topology-test",
         "test-model",
         &package,
@@ -467,78 +468,11 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
             final_stage_reserve_bytes: 0,
             final_stage_kv_bytes_per_token: 0,
         },
-        Some(canonical.node_id),
+        canonical.node_id,
     )
     .expect("canonical stage-zero topology");
 
     assert_eq!(planned.stages.first().unwrap().node_id, canonical.node_id);
-}
-
-#[test]
-fn split_replan_keeps_stage_zero_on_the_coordinator_with_measured_rtts() {
-    // The coordinator advertises the most memory but does not have the smallest
-    // node id, where a measured ring starts when nothing is asked of stage 0.
-    // It is pinned to one of its GPUs, smaller than the peer's memory, which
-    // must not move the coordinator.
-    let mut ids = [make_id(1), make_id(2)];
-    ids.sort_by_key(ToString::to_string);
-    let [peer, coordinator] = ids;
-    let participants = [
-        SplitParticipant::new(peer, 20_000_000_000, None),
-        SplitParticipant::new(coordinator, 18_000_000_000, None),
-    ];
-    assert_eq!(canonical_split_coordinator(&participants), Some(peer));
-    assert_eq!(
-        split_replan_yields_to(&participants, coordinator, 24_000_000_000, false),
-        None
-    );
-    let package = skippy::SkippyPackageIdentity {
-        source_model_bytes: 26_000_000_000,
-        ..package(40)
-    };
-    let mut rtt = skippy_coordinator::topology::PairwiseRtt::new();
-    rtt.insert(&peer.to_string(), &coordinator.to_string(), 5);
-
-    let planned = plan_split_replan_topology(
-        "topology-test",
-        "test-model",
-        &package,
-        &participants,
-        SplitTopologyResourceInputs {
-            pairwise_rtt: Some(rtt),
-            native_context_length: 8_192,
-            kv_bytes_per_token: 1024,
-            recurrent_bytes_per_sequence_by_layer: Vec::new(),
-            ctx_size_override: Some(8_192),
-            parallel_override: Some(1),
-            placement: Default::default(),
-            final_stage_reserve_bytes: 0,
-            final_stage_kv_bytes_per_token: 0,
-        },
-        coordinator,
-    )
-    .expect("replan topology");
-
-    let nodes = planned
-        .stages
-        .iter()
-        .map(|stage| stage.node_id)
-        .collect::<Vec<_>>();
-    assert_eq!(nodes, [coordinator, peer]);
-}
-
-#[test]
-fn split_replan_yields_to_a_larger_node_unless_a_stage_was_lost() {
-    let local = make_id(1);
-    let joined = make_id(2);
-    let participants = [
-        SplitParticipant::new(local, 18_000_000_000, None),
-        SplitParticipant::new(joined, 48_000_000_000, None),
-    ];
-    let yields_to =
-        |stage_loss| split_replan_yields_to(&participants, local, 24_000_000_000, stage_loss);
-    assert_eq!(yields_to(false), Some(joined));
-    assert_eq!(yields_to(true), None);
 }
 
 #[test]
@@ -1794,29 +1728,6 @@ fn split_replan_decision_keeps_equivalent_topology() {
     assert_eq!(
         split_replan_decision_with_reason(&active, &candidate),
         (SplitReplanDecision::Keep, "candidate_not_materially_better")
-    );
-}
-
-#[test]
-fn split_replan_decision_accepts_degraded_topology_when_active_stage_peer_is_lost() {
-    let active = SplitTopologyGeneration::new(
-        "topology-a".into(),
-        "run-a".into(),
-        1,
-        vec![participant(1), participant(2), participant(3)],
-        vec![stage(1, 0, 0, 10), stage(2, 1, 10, 20), stage(3, 2, 20, 30)],
-    );
-    let candidate = SplitTopologyGeneration::new(
-        "topology-b".into(),
-        "run-b".into(),
-        2,
-        vec![participant(1), participant(3)],
-        vec![stage(1, 0, 0, 15), stage(3, 1, 15, 30)],
-    );
-
-    assert_eq!(
-        split_replan_decision(&active, &candidate),
-        SplitReplanDecision::Candidate
     );
 }
 
