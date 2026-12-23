@@ -310,3 +310,57 @@ async fn a_chunked_error_body_reaches_the_client_without_its_framing() {
         assert_eq!(relayed.incomplete, None);
     }
 }
+
+/// A Messages answer that isn't a stream is only written once the backend's is
+/// whole. A cut one must be left to another target, not end the request with an
+/// empty reply.
+#[tokio::test]
+async fn a_cut_body_leaves_a_messages_request_to_another_target() {
+    let head = "Content-Type: application/json\r\n";
+    let length = ERROR_BODY.len();
+    let part = &ERROR_BODY[..40];
+    for upstream in [
+        format!("HTTP/1.1 500 Error\r\n{head}Content-Length: {length}\r\n\r\n{part}"),
+        format!(
+            "HTTP/1.1 500 Error\r\n{head}Transfer-Encoding: chunked\r\n\r\n{length:x}\r\n{part}"
+        ),
+        format!("HTTP/1.1 200 OK\r\n{head}Content-Length: 900\r\n\r\n{{\"choices\":["),
+        format!("HTTP/1.1 200 OK\r\n{head}\r\n{{\"choices\":["),
+    ] {
+        for adapter in [
+            ResponseAdapter::AnthropicMessagesStream,
+            ResponseAdapter::AnthropicMessagesJson,
+        ] {
+            let relayed = relay(adapter, upstream.as_bytes()).await;
+            assert_eq!(relayed.wire, "", "{adapter:?}: {upstream}");
+            assert_eq!(
+                relayed.result,
+                RouteAttemptResult::RetryableUnavailable,
+                "{adapter:?}: {upstream}"
+            );
+        }
+    }
+}
+
+/// Nor can a whole answer that isn't a chat completion become a Messages one.
+#[tokio::test]
+async fn an_answer_without_choices_leaves_a_messages_request_to_another_target() {
+    for body in [r#"{"object":"chat.completion"}"#, r#"{"choices":[]}"#] {
+        let upstream = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        for adapter in [
+            ResponseAdapter::AnthropicMessagesStream,
+            ResponseAdapter::AnthropicMessagesJson,
+        ] {
+            let relayed = relay(adapter, upstream.as_bytes()).await;
+            assert_eq!(relayed.wire, "", "{adapter:?}: {body}");
+            assert_eq!(
+                relayed.result,
+                RouteAttemptResult::RetryableUnavailable,
+                "{adapter:?}: {body}"
+            );
+        }
+    }
+}

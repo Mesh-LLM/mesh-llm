@@ -1,7 +1,7 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::{
     ParsedResponseHeaders, RESPONSE_BODY_IDLE_TIMEOUT, ResponseBodyReadLimits, ResponseProbe,
@@ -147,7 +147,12 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     let mut buffered = probe.buffered;
     let parsed = try_parse_response_headers(&buffered)?
         .ok_or_else(|| anyhow!("incomplete HTTP response"))?;
-    let body = read_whole_response_body(reader, &mut buffered, &parsed).await?;
+    let body = match read_whole_response_body(reader, &mut buffered, &parsed).await {
+        Ok(body) => body,
+        // Nothing has reached the client yet, so another target can still
+        // answer, also when the client asked for a stream.
+        Err(err) => return Ok(retryable_route_result_from_error(&err)),
+    };
     let body = body.as_slice();
     if let Some(result) = retryable_quality_result(body, retry_policy) {
         return Ok(result);
@@ -161,11 +166,12 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
             Err(_) if !(200..300).contains(&status_code) => {
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without a JSON error body")}})
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Ok(retryable_route_result_from_error(&error.into())),
         };
-        serde_json::to_vec(&skippy_inference_api::anthropic::translate_chat_value(
-            &value,
-        )?)?
+        match skippy_inference_api::anthropic::translate_chat_value(&value) {
+            Ok(message) => serde_json::to_vec(&message)?,
+            Err(error) => return Ok(retryable_route_result_from_error(&error.into())),
+        }
     } else {
         match responses_turn {
             Some(turn) => {
