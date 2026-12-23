@@ -74,8 +74,28 @@ function hasPresentValue(value: string | undefined) {
   return value != null && value.trim().length > 0
 }
 
-function getSettingValue(setting: ConfigurationDefaultsSetting, values: ConfigurationDefaultsValues) {
-  return values[setting.id] ?? setting.control.value
+// A declared default that is only shown (the key is not stored and the value still equals that default, so
+// saving leaves the key out) is still the value the plugin runs with. Only presence checks ask whether the key
+// is in the config, so only they see such a default as not set.
+function isPresenceOperator(operator: ConfigurationControlConditionOperator) {
+  return operator === 'present' || operator === 'absent'
+}
+
+function getConditionValue(
+  setting: ConfigurationDefaultsSetting,
+  values: ConfigurationDefaultsValues,
+  operator: ConfigurationControlConditionOperator
+) {
+  const value = values[setting.id] ?? setting.control.value
+  if (
+    isPresenceOperator(operator) &&
+    setting.declaredDefault !== undefined &&
+    setting.storedValue === undefined &&
+    value === setting.declaredDefault
+  ) {
+    return undefined
+  }
+  return value
 }
 
 function valueForComparison(
@@ -116,7 +136,9 @@ export function evaluateControlCondition(
 ) {
   const resolvedPath = conditionPathKey(condition, currentSetting)
   const referencedSetting = findSettingByPath(resolvedPath, allSettings)
-  const rawValue = referencedSetting ? getSettingValue(referencedSetting, values) : values[resolvedPath]
+  const rawValue = referencedSetting
+    ? getConditionValue(referencedSetting, values, condition.operator)
+    : values[resolvedPath]
   const expectedValues = condition.values ?? []
 
   switch (condition.operator) {

@@ -8,11 +8,10 @@ use mesh_llm_cli::AuthCommand;
 use mesh_llm_events::audit::{audit_events, emit_audit};
 use mesh_llm_identity::{
     KEYCHAIN_SERVICE, OwnerKeychainLoadError, OwnerKeypair, SignedNodeOwnership, TrustPolicy,
-    TrustStore, default_keystore_path, default_node_key_path, default_node_ownership_path,
-    default_trust_store_path, keystore_exists, keystore_metadata, load_keystore,
-    load_node_key_bytes_from_path, load_node_ownership, load_owner_keypair_from_keychain,
-    load_trust_store, save_keystore, save_keystore_with_keychain, save_node_key_bytes_to_path,
-    save_node_ownership, sign_node_ownership, verify_node_ownership,
+    TrustStore, default_keystore_path, default_trust_store_path, keystore_exists,
+    keystore_metadata, load_keystore, load_node_key_bytes_from_path, load_node_ownership,
+    load_owner_keypair_from_keychain, load_trust_store, save_keystore, save_keystore_with_keychain,
+    save_node_key_bytes_to_path, save_node_ownership, sign_node_ownership, verify_node_ownership,
 };
 use zeroize::Zeroizing;
 
@@ -35,7 +34,7 @@ fn resolve_owner_key_path(owner_key: Option<PathBuf>) -> Result<PathBuf> {
 fn resolve_node_key_path(node_key: Option<PathBuf>) -> Result<PathBuf> {
     match node_key {
         Some(path) => Ok(path),
-        None => Ok(default_node_key_path()?),
+        None => mesh_llm_membership::default_node_key_path(),
     }
 }
 
@@ -163,10 +162,12 @@ fn cli_trust_policy_to_identity(value: mesh_llm_cli::TrustPolicy) -> TrustPolicy
     }
 }
 
-fn resolve_node_ownership_path(path: Option<PathBuf>) -> Result<PathBuf> {
+/// Unless a path is given, the certificate is the one the node with this key
+/// reads.
+fn resolve_node_ownership_path(path: Option<PathBuf>, node_key_path: &Path) -> Result<PathBuf> {
     match path {
         Some(path) => Ok(path),
-        None => Ok(default_node_ownership_path()?),
+        None => mesh_llm_membership::node_ownership_path_for(node_key_path),
     }
 }
 
@@ -411,7 +412,7 @@ pub(crate) fn run_status(
 ) -> Result<()> {
     let owner_key_path = resolve_owner_key_path(owner_key)?;
     let node_key_path = resolve_node_key_path(node_key)?;
-    let node_ownership_path = resolve_node_ownership_path(node_ownership)?;
+    let node_ownership_path = resolve_node_ownership_path(node_ownership, &node_key_path)?;
     let trust_store_path = resolve_trust_store_path(trust_store)?;
 
     let mut err = mesh_llm_events::console_err();
@@ -573,7 +574,7 @@ pub(crate) fn run_sign_node(
 ) -> Result<()> {
     let owner_key_path = resolve_owner_key_path(owner_key)?;
     let node_key_path = resolve_node_key_path(node_key)?;
-    let output_path = resolve_node_ownership_path(out)?;
+    let output_path = resolve_node_ownership_path(out, &node_key_path)?;
     let owner = load_owner_keypair_from_path(&owner_key_path)?;
     let node_secret_key = load_node_key_from_path(&node_key_path)?;
     let ownership = sign_node_certificate(
@@ -636,7 +637,10 @@ pub(crate) fn run_verify_node(
     trust_store: Option<PathBuf>,
     trust_policy: Option<TrustPolicy>,
 ) -> Result<()> {
-    let certificate_path = resolve_node_ownership_path(file)?;
+    let certificate_path = match file {
+        Some(file) => file,
+        None => resolve_node_ownership_path(None, &resolve_node_key_path(None)?)?,
+    };
     let trust_store_path = resolve_trust_store_path(trust_store)?;
     let ownership = load_node_ownership(&certificate_path)?;
     let trust_store = load_effective_trust_store(&trust_store_path)?;
@@ -703,7 +707,7 @@ pub(crate) const RUN_ROTATE_NODE: RunRotateNodeFn =
      reason,
      trust_store| {
         let node_key_path = resolve_node_key_path(node_key)?;
-        let certificate_path = resolve_node_ownership_path(out)?;
+        let certificate_path = resolve_node_ownership_path(out, &node_key_path)?;
         let trust_store_path = resolve_trust_store_path(trust_store)?;
 
         let previous_node_key = node_key_path

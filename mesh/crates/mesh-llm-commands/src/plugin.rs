@@ -517,13 +517,22 @@ fn info(name: &str, runtime_rows: Option<&PluginListRows>) -> Result<bool> {
     bail!("plugin '{name}' is not installed")
 }
 
+/// The one built-in the node resolves as a runtime plugin. A `[[plugin]]`
+/// entry of this name can only enable or disable it.
+const BUILT_IN_RUNTIME_PLUGIN: &str = "blobstore";
+
 fn runtime_plugin_info_lines(row: &RuntimePluginRow) -> Vec<String> {
+    let source = if row.name == BUILT_IN_RUNTIME_PLUGIN {
+        "built-in/runtime"
+    } else {
+        "config"
+    };
     vec![
         format!("name\t{}", row.name),
         "kind\truntime".to_string(),
         format!("command\t{}", row.command),
         format!("args\t{}", row.args.join(" ")),
-        "source\tbuilt-in/runtime".to_string(),
+        format!("source\t{source}"),
     ]
 }
 
@@ -978,6 +987,22 @@ mod tests {
                 "command\t/tmp/mesh-llm".to_string(),
                 "args\t--log-format json --plugin blobstore".to_string(),
                 "source\tbuilt-in/runtime".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn runtime_plugin_info_lines_name_the_config_as_a_configured_plugins_source() {
+        let row = runtime_row("image-tools", "/opt/image-tools");
+
+        assert_eq!(
+            runtime_plugin_info_lines(&row),
+            vec![
+                "name\timage-tools".to_string(),
+                "kind\truntime".to_string(),
+                "command\t/opt/image-tools".to_string(),
+                "args\t--log-format json".to_string(),
+                "source\tconfig".to_string(),
             ]
         );
     }

@@ -457,6 +457,13 @@ pub(crate) enum StageStatusRefreshFailure {
     Transient,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StageStatusRefreshOutcome {
+    Answered,
+    Failed,
+    TimedOut,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StageTopologyState {
     pub(crate) topologies: HashMap<String, StageTopologyInstance>,
@@ -811,54 +818,73 @@ impl Node {
             .collect()
     }
 
-    pub async fn refresh_stage_runtime_statuses(&self, timeout: std::time::Duration) {
+    /// Refreshes every active remote stage's status and returns the stages
+    /// whose query failed (such as a restarted peer refusing an unknown
+    /// topology). Timeouts are omitted so a busy worker loading another model
+    /// is not counted unavailable.
+    pub async fn refresh_stage_runtime_statuses(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Vec<StageRuntimeStatus> {
         let active_statuses = self.stage_topologies.lock().await.active_statuses();
+        let mut failed = Vec::new();
         for status in active_statuses {
-            self.refresh_stage_runtime_status(status, timeout).await;
+            if self
+                .refresh_stage_runtime_status(status.clone(), timeout)
+                .await
+                == StageStatusRefreshOutcome::Failed
+            {
+                failed.push(status);
+            }
         }
+        failed
     }
 
     async fn refresh_stage_runtime_status(
         &self,
         status: StageRuntimeStatus,
         timeout: std::time::Duration,
-    ) {
+    ) -> StageStatusRefreshOutcome {
         let Some(peer_id) = status.node_id else {
-            return;
+            return StageStatusRefreshOutcome::Answered;
         };
         if peer_id == self.endpoint.id() {
-            return;
+            return StageStatusRefreshOutcome::Answered;
         }
         let filter = crate::inference::skippy::StageStatusFilter {
             topology_id: Some(status.topology_id.clone()),
             run_id: Some(status.run_id.clone()),
             stage_id: Some(status.stage_id.clone()),
         };
+        let query = || {
+            self.send_stage_control(
+                peer_id,
+                crate::inference::skippy::StageControlRequest::Status(filter.clone()),
+            )
+        };
+        // A connection that drops under the query fails like a refusal. Ask
+        // once more: a peer that lost its stage refuses again.
         let refresh = async {
-            if peer_id == self.endpoint.id() {
-                self.query_local_stage_status(filter)
-                    .await
-                    .map(crate::inference::skippy::StageControlResponse::Status)
-            } else {
-                self.send_stage_control(
-                    peer_id,
-                    crate::inference::skippy::StageControlRequest::Status(filter),
-                )
-                .await
+            match query().await {
+                Err(_) => query().await,
+                answer => answer,
             }
         };
         match tokio::time::timeout(timeout, refresh).await {
             Ok(Ok(response)) => {
                 self.record_stage_status_refresh(&status, peer_id, response)
                     .await;
+                StageStatusRefreshOutcome::Answered
             }
             Ok(Err(error)) => {
                 self.record_transient_stage_status_refresh_failure(&status, peer_id, Some(&error))
                     .await;
+                StageStatusRefreshOutcome::Failed
             }
             Err(_) => {
                 self.record_transient_stage_status_refresh_failure(&status, peer_id, None)
                     .await;
+                StageStatusRefreshOutcome::TimedOut
             }
         }
     }

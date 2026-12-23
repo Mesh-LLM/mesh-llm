@@ -1,5 +1,6 @@
 #[cfg(feature = "dynamic-native-runtime")]
 mod dynamic {
+    mod fetch_fallback;
     use crate::runtime_events::runtime_event_engine;
     use crate::system::native_runtime_events::{native_family_fact, submit_native_family_fact};
     use crate::system::native_runtime_install::{
@@ -479,19 +480,13 @@ mod dynamic {
                     NativeRuntimePlanSource::PostInstall,
                 )?))
             }
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    cache_root = %cache.root().display(),
-                    mesh_version = %options.release_version,
-                    manifest_path = ?options.manifest_path,
-                    manifest_url = ?options.manifest_url,
-                    bundle_dirs = ?options.bundle_dirs,
-                    allow_download = options.allow_download,
-                    "Failed to install a compatible MeshLLM native runtime during startup; stopping before Skippy FFI load"
-                );
-                Err(err.context(startup_missing_native_runtime_guidance(&options)))
-            }
+            Err(err) => fetch_fallback::resolve_after_install_error(
+                err,
+                &cache,
+                &profile,
+                &options,
+                &startup_selection,
+            ),
         }
     }
 
@@ -2152,7 +2147,7 @@ mod dynamic {
             );
         }
 
-        fn vulkan_capable_profile() -> HostRuntimeProfile {
+        pub(super) fn vulkan_capable_profile() -> HostRuntimeProfile {
             let mut profile = HostRuntimeProfile::current_without_gpu_probe();
             profile
                 .available_flavors
@@ -2170,7 +2165,7 @@ mod dynamic {
             profile
         }
 
-        fn write_runtime_with_backend(
+        pub(super) fn write_runtime_with_backend(
             dir: &Path,
             version: Option<&str>,
             id: &str,
@@ -2239,6 +2234,9 @@ mod dynamic {
 
     #[cfg(test)]
     mod download_tests;
+
+    #[cfg(test)]
+    mod fetch_fallback_tests;
 
     #[cfg(test)]
     mod native_runtime_event_sink_tests {

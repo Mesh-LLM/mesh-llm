@@ -499,6 +499,9 @@ impl ResolvedSkippyConfig {
                 if let Some(value) = template.shared_prefix_record_limit {
                     cache.shared_prefix_record_limit = value as u64;
                 }
+                if let Some(policy) = &template.persistence {
+                    cache.persistence = Some(*policy);
+                }
                 Some(cache)
             }
         };

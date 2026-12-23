@@ -282,6 +282,9 @@ async fn resolve_runtime_model_source(
         local_required_runtime_model_name(configured_model_id, &model_path)
     } else if models::is_onnx_ref(spec) {
         spec.to_owned()
+    } else if let Some(synthetic_name) = crate::runtime::local_synthetic::display_name(&model_path)
+    {
+        synthetic_name
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
@@ -618,6 +621,17 @@ fn size_runtime_load_admission(
     })
 }
 
+fn ensure_runtime_load_source_allowed(spec: &str, public_mesh: bool) -> Result<()> {
+    if crate::runtime::local_synthetic::is_synthetic_path(Path::new(spec)) {
+        anyhow::ensure!(
+            !public_mesh,
+            "synthetic models cannot be loaded on a public or publishing mesh node"
+        );
+        return Ok(());
+    }
+    crate::system::native_runtime_requirement::ensure_native_runtime_available()
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -627,13 +641,13 @@ pub(crate) async fn run_auto_load_runtime_model(
     native_residency: bool,
     requested: api::RuntimeLoadSizing,
 ) -> Result<api::RuntimeLoadResponse> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let (spec, profile) = normalize_runtime_model_request_for_config(
         ctx.config,
         config_model_id.as_deref(),
         spec,
         profile,
     )?;
+    ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
     // Reservation acquired before any load work begins, per plan task 9. A

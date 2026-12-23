@@ -226,3 +226,48 @@ async fn chat_candidates_keep_a_local_plugin_when_an_ocr_peer_shares_the_id() {
     node.endpoint.close().await;
     remote.endpoint.close().await;
 }
+
+/// A plugin-served model has no weights to measure, so a committee plugin can
+/// rank it only by the size its endpoint's `/v1/models` states.
+#[tokio::test]
+async fn plugin_candidates_carry_the_size_their_endpoint_states() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let plugin_manager = crate::plugin::PluginManager::for_test_summaries(Vec::new());
+    plugin_manager
+        .set_test_inference_endpoints(vec![crate::plugin::InferenceEndpointRoute {
+            plugin_name: "chat-plugin".into(),
+            endpoint_id: "chat".into(),
+            protocol: Some("openai_compatible".into()),
+            address: "http://127.0.0.1:1".into(),
+            models: vec!["sized-model".into(), "unsized-model".into()],
+            observe_local_inference: false,
+        }])
+        .await;
+    plugin_manager
+        .set_test_endpoint_parameter_counts_b(
+            "chat-plugin",
+            "chat",
+            std::collections::BTreeMap::from([("sized-model".to_string(), 32.0)]),
+        )
+        .await;
+    node.set_plugin_manager(plugin_manager).await;
+
+    let candidates = virtual_model_candidates(
+        &node,
+        vec!["sized-model".into(), "unsized-model".into()],
+        &Default::default(),
+        None,
+    )
+    .await;
+    let sizes = candidates
+        .iter()
+        .map(|candidate| (candidate.model_id.as_str(), candidate.parameter_count_b))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sizes,
+        [("sized-model", Some(32.0)), ("unsized-model", None)]
+    );
+    node.endpoint.close().await;
+}

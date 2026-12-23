@@ -1010,6 +1010,7 @@ mod redaction_corpus_tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn policy_sanitize_value_full_pipeline() {
         use mesh_llm_config::LoggingConfig;
         let config = LoggingConfig::default();
@@ -1027,6 +1028,7 @@ mod redaction_corpus_tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn lifecycle_strings_are_secret_path_and_length_safe() {
         let home = dirs::home_dir().expect("home");
         let long_tail = "x".repeat(MAX_LOG_STRING_LEN + 100);
