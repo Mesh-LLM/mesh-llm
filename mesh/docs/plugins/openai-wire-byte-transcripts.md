@@ -1,11 +1,17 @@
 # OpenAI wire byte commitments
 
-Lifecycle `wire_bytes` commitments use SHA-256 over the HTTP entity bytes at
+Wire byte commitments use SHA-256 over the HTTP entity bytes at
 the named observation point. They exclude the HTTP status line, headers,
 transfer chunk lengths, transfer chunk delimiters, and trailers. They include
 JSON whitespace and field order. An SSE response includes every encoded SSE
 field, line delimiter, event delimiter, and terminal event, including `[DONE]`
 where that endpoint emits it.
+
+The lifecycle events carry them: `request_received` as `request_wire_digest`,
+`backend_selected` as `effective_request_wire_digest`, and `exchange_finished`
+as `response_wire_commitment`. The `terminal` envelope on the
+`openai.exchange.v1` channel has none; its `response_digest` covers the parsed
+answer, not the bytes sent.
 
 The original request commitment covers the received entity before JSON parsing
 or core transformations. The effective request commitment covers the serialized
@@ -28,13 +34,46 @@ HTTP transport chunk boundaries do not change the commitment. SSE frame bytes
 do. A compression or response-rewrite layer must precede the final tap if its
 output is the promised observation point.
 
-`incomplete` is absent only after the entire entity reaches its natural end.
+`incomplete` is `null` only after the entire entity reaches its natural end.
 Cancellation, transport error, timeout, and invalid framing preserve the hash
 and length of the observed prefix and identify why it ended early. A successful
 execution outcome must not imply complete evidence. `side_stream_complete`
 becomes false if the bounded, ordered observer queue overflows or disconnects,
 even when the host's constant-space SHA-256 computation reaches the end. The
 observer cannot edit response bytes, and queue pressure never stalls streaming.
+
+## When a response is whole
+
+A backend that stops early can still close its HTTP framing properly:
+llama.cpp does when it shuts down. The host therefore also looks for the end
+the protocol names, but only where every supported backend sends one:
+
+| Client request | The backend's answer is whole after | A backend error is |
+| --- | --- | --- |
+| `/v1/chat/completions`, `/v1/completions`, streamed | `data: [DONE]` | a `data:` frame with `error`, with or without `[DONE]` after it |
+| `/v1/messages`, streamed (relayed from a chat stream) | `data: [DONE]`, which the client gets as `message_stop` | the same frame, which the client gets as `event: error` |
+| `/v1/responses`, streamed (relayed from a chat stream) | a finish reason, then `data: [DONE]` or the end of the framing; the client gets `response.completed` or `response.incomplete` | the same frame, which the client gets as `response.failed` |
+| any other stream (speech, transcription, NDJSON) | the end of the HTTP framing; `[DONE]` isn't expected | for SSE, an `error` frame or `event: error` |
+| any body that isn't a stream | the end of the HTTP framing | its HTTP status |
+
+What `exchange_finished` then reports:
+
+| How the answer ended | `execution_outcome` | `incomplete` |
+| --- | --- | --- |
+| whole | `completed` | `null` |
+| a backend error, then the end of the framing | `backend_error`; for a status, `request_invalid` (4xx) or `timed_out` (504) | `null` |
+| cut: the framing or the connection broke, or the end above never came | `transport_error` | `transport_error` |
+| a backend error, then a cut | `transport_error` | `transport_error` |
+| the client left | `client_cancelled` | `cancelled` |
+
+A `/v1/responses` stream is read no further than the backend's error, so a cut
+after it isn't seen and the outcome is `backend_error`.
+
+If nothing of a cut answer has reached the client yet, the host can ask another
+target instead. The client's framing alone doesn't say that the answer is whole:
+the host can still end a cut stream properly, and it gives a cut error body the
+length of what arrived. Another mesh node gets a chat stream or error body that
+broke off without its proper end, so that its plugins learn of the cut too.
 
 ## Ordered observer delivery
 

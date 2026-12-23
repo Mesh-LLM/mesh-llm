@@ -111,10 +111,11 @@ range limits are rejected during validation.
 
 Events include `exchange_id`, `phase`, `endpoint`, `observation_point`, method,
 path, optional model, sanitized headers, and permissioned parsed body data.
-They also carry original/effective request byte commitments and, at termination,
-a response byte commitment. A local observation ID distinguishes observations
-of the same exchange. IDs asserted by a peer provide correlation; they are not
-proof of a global execution claim.
+They also carry original/effective request byte commitments and, on
+`exchange_finished`, a response byte commitment, `response_wire_commitment`. A
+local observation ID distinguishes observations of the same exchange. IDs
+asserted by a peer provide correlation; they are not proof of a global execution
+claim.
 
 Rust authors can call `OpenAiExchangeEvent::parse(&event)` inside the existing
 raw JSON callback. The typed view preserves `request_id` (the request's own id,
