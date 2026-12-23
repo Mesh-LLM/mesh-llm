@@ -2,12 +2,25 @@ use super::*;
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use nostr_sdk::prelude::*;
+use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
 async fn relay(events: Vec<Event>, eose: bool) -> (String, tokio::task::JoinHandle<()>) {
+    relay_after_outage(0, events, eose).await
+}
+
+/// A relay that drops its first `dropped` connections before it answers one.
+async fn relay_after_outage(
+    dropped: usize,
+    events: Vec<Event>,
+    eose: bool,
+) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
+        for _ in 0..dropped {
+            drop(listener.accept().await.unwrap());
+        }
         let (stream, _) = listener.accept().await.unwrap();
         let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
         let Some(Ok(Message::Text(text))) = socket.next().await else {
@@ -96,6 +109,69 @@ async fn offline_discovery_refuses_serving_but_preserves_client_startup() {
         assert!(options.model.is_empty());
         assert!(candidates.is_empty());
     }
+}
+
+/// A serving node started before its network is up keeps asking, then finds
+/// the mesh. It neither exits nor starts a mesh of its own.
+#[tokio::test]
+#[serial_test::serial]
+async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    let (url, server) = relay_after_outage(2, vec![listing("mesh-llm")], true).await;
+    let mut options = options(url, false);
+    let mut candidates = Vec::new();
+    let discovery = discover_join_candidates_once_online(
+        &mut options,
+        true,
+        &mut candidates,
+        false,
+        Duration::ZERO,
+        std::future::pending(),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert!(matches!(discovery, ControlFlow::Continue(Some(_))));
+    assert_eq!(candidates.len(), 1);
+    assert!(options.model.is_empty());
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node() {
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    let mut options = options("ws://127.0.0.1:1".to_string(), false);
+    let mut candidates = Vec::new();
+    let hour = Duration::from_secs(3600);
+
+    let stopped = discover_join_candidates_once_online(
+        &mut options,
+        true,
+        &mut candidates,
+        false,
+        hour,
+        std::future::ready(()),
+    )
+    .await
+    .unwrap();
+    assert!(stopped.is_break());
+
+    let (_stop, receiver) = tokio::sync::watch::channel(false);
+    let error = crate::sdk::embedded_shutdown::SHUTDOWN
+        .scope(
+            receiver,
+            discover_join_candidates_once_online(
+                &mut options,
+                true,
+                &mut candidates,
+                false,
+                hour,
+                std::future::pending(),
+            ),
+        )
+        .await
+        .unwrap_err();
+    assert!(error.is::<NoRelayAnswered>(), "{error:#}");
 }
 
 #[tokio::test]

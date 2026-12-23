@@ -10,7 +10,66 @@ use crate::models;
 use crate::network::{discovery as mesh_discovery, nostr};
 use anyhow::{Context, Result};
 use mesh_llm_events::{ConsoleSessionMode, OutputEvent, emit_event};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+
+/// Pause between two startup discovery rounds that no Nostr relay answered.
+pub(super) const OFFLINE_DISCOVERY_RETRY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// No Nostr relay answered a discovery round: this node is most likely offline.
+#[derive(Debug)]
+pub(super) struct NoRelayAnswered;
+
+impl std::fmt::Display for NoRelayAnswered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Nostr auto-discovery is unavailable: no relay answered")
+    }
+}
+
+impl std::error::Error for NoRelayAnswered {}
+
+/// Run [`maybe_discover_join_candidates`] again every `retry` while no Nostr
+/// relay answers.
+///
+/// A machine can start this node before its network is up, and an outage must
+/// not start a new mesh. Exiting is no answer either: the Windows service
+/// stops restarting a node that fails six times in a row. Breaks once
+/// `stopped` resolves. An embedded node still gets the error at once, as its
+/// application decides when to try again.
+pub(super) async fn discover_join_candidates_once_online(
+    options: &mut RuntimeOptions,
+    has_startup_models: bool,
+    auto_join_candidates: &mut Vec<(String, Option<String>)>,
+    host_ram_offload: bool,
+    retry: std::time::Duration,
+    stopped: impl Future<Output = ()>,
+) -> Result<ControlFlow<(), Option<f64>>> {
+    tokio::pin!(stopped);
+    loop {
+        let result = maybe_discover_join_candidates(
+            options,
+            has_startup_models,
+            auto_join_candidates,
+            host_ram_offload,
+        )
+        .await;
+        let offline = matches!(&result, Err(error) if error.is::<NoRelayAnswered>());
+        if !offline || crate::sdk::embedded_shutdown::is_embedded() {
+            return result.map(ControlFlow::Continue);
+        }
+        let _ = emit_event(OutputEvent::Info {
+            message: format!(
+                "Waiting for the network: no Nostr relay answered, trying again in {} s",
+                retry.as_secs()
+            ),
+            context: None,
+        });
+        tokio::select! {
+            () = &mut stopped => return Ok(ControlFlow::Break(())),
+            () = tokio::time::sleep(retry) => {}
+        }
+    }
+}
 
 pub(super) async fn maybe_discover_join_candidates(
     options: &mut RuntimeOptions,
@@ -192,10 +251,7 @@ pub(super) async fn discover_nostr_meshes(
     nostr::discover_with_health(relays, &filter, None)
         .await
         .and_then(|(meshes, health)| {
-            anyhow::ensure!(
-                health.any_relay_answered(),
-                "Nostr auto-discovery is unavailable: no relay answered"
-            );
+            anyhow::ensure!(health.any_relay_answered(), NoRelayAnswered);
             Ok((meshes, health))
         })
         .inspect_err(record_nostr_discovery_failure)
