@@ -1,5 +1,7 @@
 //! Adapt local launch configuration to the shared model host behind `serve`.
 
+use std::path::Path;
+
 use anyhow::{Context, Result, ensure};
 use mesh_llm_config::memberships::MembershipsConfig;
 
@@ -17,7 +19,7 @@ pub(crate) fn load(options: &RuntimeOptions) -> Result<(SharedServingConfig, u16
         "configured memberships require exactly one local GGUF"
     );
     let manifest = MembershipsConfig::load(path)?;
-    let relays = membership_relays(options, manifest.lan_only)?;
+    let relays = membership_relays(options.config.as_deref(), manifest.lan_only)?;
     let config = SharedServingConfig {
         model_path: options.gguf[0].clone(),
         model_id: manifest.model_id,
@@ -45,30 +47,18 @@ pub(crate) fn load(options: &RuntimeOptions) -> Result<(SharedServingConfig, u16
     Ok((config, manifest.management_port))
 }
 
-/// The iroh relays every membership attaches through: `--relay` when given,
-/// otherwise `network.iroh_relays` from the mesh config.
-///
-/// A LAN-only manifest turns relays off. As with `--mesh-discovery-mode mdns`,
-/// `--relay` is refused there and the configured lists are ignored, so a
-/// shared `config.toml` that names relays for other runs does not stop it.
+/// The iroh relays every membership attaches through: `network.iroh_relays`
+/// from the mesh config. A LAN-only manifest turns relays off, so a shared
+/// `config.toml` that names relays for other runs does not stop it.
 ///
 /// The config is read with `mesh_llm_config::load_config`, which validates it
 /// without running plugin commands: this path starts no plugin. A config named
 /// with `--config` or `MESH_LLM_CONFIG` that does not exist is refused, since
 /// reading it as the defaults would attach through the public relays.
-fn membership_relays(options: &RuntimeOptions, lan_only: bool) -> Result<Vec<String>> {
+fn membership_relays(config_path: Option<&Path>, lan_only: bool) -> Result<Vec<String>> {
     if lan_only {
-        ensure!(
-            options.relay.is_empty(),
-            "the memberships config is LAN-only, which turns iroh relays off; \
-             remove --relay, or set lan_only = false"
-        );
         return Ok(Vec::new());
     }
-    if !options.relay.is_empty() {
-        return Ok(options.relay.clone());
-    }
-    let config_path = options.config.as_deref();
     mesh_llm_config::ensure_explicit_config_exists(config_path)?;
     Ok(mesh_llm_config::load_config(config_path)?
         .network
@@ -103,7 +93,7 @@ mod tests {
         assert!(!directory.path().join("state").exists());
     }
 
-    fn relay_fixture(lan_only: bool) -> (tempfile::TempDir, RuntimeOptions) {
+    fn relay_fixture() -> (tempfile::TempDir, RuntimeOptions) {
         let directory = tempfile::tempdir().unwrap();
         let model = directory.path().join("model.gguf");
         let manifest = directory.path().join("memberships.toml");
@@ -114,9 +104,11 @@ mod tests {
             "[network]\niroh_relays = ['https://relay.private.example/']\n",
         )
         .unwrap();
+        std::fs::write(directory.path().join("work.token"), "TOKEN").unwrap();
         std::fs::write(
             &manifest,
-            format!("version=1\nmodel_id='shared'\nstate_dir='state'\nlan_only={lan_only}\n"),
+            "version=1\nmodel_id='shared'\nstate_dir='state'\nlan_only=false\n\
+             [[memberships]]\nname='work'\njoin_token_file='work.token'\n",
         )
         .unwrap();
         let options = RuntimeOptions {
@@ -129,39 +121,19 @@ mod tests {
     }
 
     #[test]
-    fn memberships_attach_through_the_configured_relays() {
-        let (_directory, options) = relay_fixture(false);
+    fn memberships_attach_through_the_configured_relays_unless_lan_only() {
+        let (_directory, options) = relay_fixture();
+        let config = options.config.as_deref();
         assert_eq!(
-            membership_relays(&options, false).unwrap(),
+            membership_relays(config, false).unwrap(),
             ["https://relay.private.example/"]
         );
-
-        let options = RuntimeOptions {
-            relay: vec!["https://relay.cli.example/".to_string()],
-            ..options
-        };
-        assert_eq!(
-            membership_relays(&options, false).unwrap(),
-            ["https://relay.cli.example/"]
-        );
-    }
-
-    #[test]
-    fn a_lan_only_manifest_ignores_configured_relays_and_refuses_relay_flags() {
-        let (_directory, options) = relay_fixture(true);
-        assert!(membership_relays(&options, true).unwrap().is_empty());
-
-        let options = RuntimeOptions {
-            relay: vec!["https://relay.cli.example/".to_string()],
-            ..options
-        };
-        let error = membership_relays(&options, true).unwrap_err().to_string();
-        assert!(error.contains("LAN-only"), "{error}");
+        assert!(membership_relays(config, true).unwrap().is_empty());
     }
 
     #[test]
     fn configured_relays_are_read_without_running_plugin_commands() {
-        let (directory, options) = relay_fixture(false);
+        let (directory, options) = relay_fixture();
         // A plugin with settings: the `serve` loader runs its command to
         // check them, and this one does not exist.
         let command = directory.path().join("no-such-plugin");
@@ -176,7 +148,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            membership_relays(&options, false).unwrap(),
+            membership_relays(options.config.as_deref(), false).unwrap(),
             ["https://relay.private.example/"]
         );
     }
@@ -194,14 +166,7 @@ mod tests {
         ) {
             return;
         }
-        let (directory, options) = relay_fixture(false);
-        std::fs::write(directory.path().join("work.token"), "TOKEN").unwrap();
-        std::fs::write(
-            options.memberships_config.as_ref().unwrap(),
-            "version=1\nmodel_id='shared'\nstate_dir='state'\nlan_only=false\n\
-             [[memberships]]\nname='work'\njoin_token_file='work.token'\n",
-        )
-        .unwrap();
+        let (directory, options) = relay_fixture();
         let options = RuntimeOptions {
             config: None,
             ..options
@@ -216,14 +181,7 @@ mod tests {
 
     #[test]
     fn a_missing_explicit_config_is_refused_before_attaching() {
-        let (directory, options) = relay_fixture(false);
-        std::fs::write(directory.path().join("work.token"), "TOKEN").unwrap();
-        std::fs::write(
-            options.memberships_config.as_ref().unwrap(),
-            "version=1\nmodel_id='shared'\nstate_dir='state'\nlan_only=false\n\
-             [[memberships]]\nname='work'\njoin_token_file='work.token'\n",
-        )
-        .unwrap();
+        let (directory, options) = relay_fixture();
         let options = RuntimeOptions {
             config: Some(directory.path().join("privte.toml")),
             ..options
@@ -231,15 +189,5 @@ mod tests {
         let error = format!("{:#}", load(&options).unwrap_err());
         assert!(error.contains("privte.toml does not exist"), "{error}");
         assert!(!directory.path().join("state").exists());
-
-        // `--relay` still overrides the config, so it is never read.
-        let options = RuntimeOptions {
-            relay: vec!["https://relay.cli.example/".to_string()],
-            ..options
-        };
-        assert_eq!(
-            membership_relays(&options, false).unwrap(),
-            ["https://relay.cli.example/"]
-        );
     }
 }

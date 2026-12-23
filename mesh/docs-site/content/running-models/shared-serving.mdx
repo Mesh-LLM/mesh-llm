@@ -75,8 +75,9 @@ override the manifest's `context_size` and `concurrency`. The other accepted
 runtime flags are `--config`, `--log-format`, and `--debug`. Configure topology,
 GPU offload, and the management port in the manifest. Other explicit runtime
 flags, including `--join`, `--auto`, `--port`, and `--console`, are rejected.
-`--config` still selects ordinary logging/analytics settings, but its model,
-topology, and GPU settings do not configure this host.
+`--config` still selects ordinary logging/analytics settings and
+`network.iroh_relays`, but its model, topology, and GPU settings do not
+configure this host.
 
 | Setting | Default and meaning |
 | --- | --- |
@@ -86,7 +87,7 @@ topology, and GPU settings do not configure this host.
 | `membership_queue_capacity` | `16`; 0–4096 waiting requests per membership |
 | `gpu_layers` | `-1` for all supported layers; `0` for CPU |
 | `management_port` | `0` to choose an available loopback port |
-| `lan_only` | `false`; `true` disables public relay and STUN. Otherwise attachments use `--relay`, or `network.iroh_relays` from the mesh config, or the managed relays. With `true`, `--relay` is refused and `network.iroh_relays` is ignored |
+| `lan_only` | `false`; `true` disables public relay and STUN. Otherwise attachments use `network.iroh_relays` from the mesh config, or the managed relays when it is empty. Relays that need a token (`--relay-auth`) do not work here |
 | `bind_ip` | Unset; optionally select a local QUIC interface |
 
 Concurrency is a host-wide limit. Do not multiply it by the membership count.
