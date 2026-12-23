@@ -1,3 +1,4 @@
+use crate::runtime_native::human_bytes;
 use anyhow::{Context, Result};
 use mesh_llm_cli::{GpuCommand, benchmark::GpuBenchmarkBackend};
 use mesh_llm_system::{
@@ -341,7 +342,12 @@ fn format_advertised_memory(hw: &HardwareSurvey, margin: &FitSettings) -> String
         format_bytes(memory.usable_bytes)
     ));
     if let Some(system_ram_bytes) = memory.system_ram_bytes {
-        lines.push(format!("  System RAM: {}", format_bytes(system_ram_bytes)));
+        // RAM is sold in binary sizes: a "16 GB" machine is 17.2 decimal GB.
+        lines.push(format!(
+            "  System RAM: {} ({})",
+            format_bytes(system_ram_bytes),
+            human_bytes(system_ram_bytes)
+        ));
     }
     if memory.total_bytes > 0 && !margin.host_ram_offload {
         // An accelerator host that did not opt in plans on its device memory
@@ -407,13 +413,17 @@ fn format_gpu(gpu: &GpuFacts) -> String {
     lines.join("\n")
 }
 
+/// The rated class, with the exact size the mesh breakdown starts from.
 fn format_vram(bytes: u64) -> String {
-    mesh_llm_system::vram::format_rated_capacity(bytes)
+    let rated = mesh_llm_system::vram::format_rated_capacity(bytes);
+    if bytes == 0 {
+        return rated;
+    }
+    format!("{rated} class ({} reported)", format_bytes(bytes))
 }
 
-/// Exact decimal GB, for itemized values that are not capacity classes. The
-/// per-GPU `VRAM:` line keeps the rated class; a reserve of 0.5 GB has no
-/// class to round to and must be shown as it is.
+/// Exact decimal GB, for itemized values that are not capacity classes: a
+/// reserve of 0.5 GB has no class to round to and must be shown as it is.
 fn format_bytes(bytes: u64) -> String {
     format!("{:.1} GB", mesh_llm_system::vram::decimal_gb(bytes))
 }
@@ -494,6 +504,37 @@ mod tests {
         let output = format_gpus(&hw, &opted_in);
         assert!(output.contains("  RAM-backed local budget: 18.0 GB"));
         assert!(output.contains("  Usable for mesh placement: 9.4 GB"));
+    }
+
+    #[test]
+    fn human_output_reconciles_the_memory_figures_of_a_16_gb_mac() {
+        // The M1 Pro from #3337: a 12.7 GB Metal working set in 16 GiB of RAM.
+        let mut gpu = sample_gpu(0);
+        gpu.vram_bytes = 12_713_115_648;
+        gpu.reserved_bytes = None;
+        gpu.unified_memory = true;
+        let hw = HardwareSurvey {
+            vram_bytes: 12_713_115_648,
+            is_soc: true,
+            gpus: vec![gpu],
+            system_ram_bytes: Some(17_179_869_184),
+            ..HardwareSurvey::default()
+        };
+
+        let output = format_gpus(&hw, &built_in_margin());
+
+        assert!(
+            output.contains("  VRAM: 12 GB class (12.7 GB reported)\n"),
+            "{output}"
+        );
+        assert!(
+            output.contains("  Total device memory: 12.7 GB\n"),
+            "{output}"
+        );
+        assert!(
+            output.contains("  System RAM: 17.2 GB (16.0 GiB)\n"),
+            "{output}"
+        );
     }
 
     #[test]
@@ -627,8 +668,14 @@ mod tests {
 
     #[test]
     fn test_format_vram_gb() {
-        assert_eq!(format_vram(24_000_000_000), "24 GB");
-        assert_eq!(format_vram(32 * 1024 * 1024 * 1024), "32 GB");
+        assert_eq!(
+            format_vram(24_000_000_000),
+            "24 GB class (24.0 GB reported)"
+        );
+        assert_eq!(
+            format_vram(32 * 1024 * 1024 * 1024),
+            "32 GB class (34.4 GB reported)"
+        );
     }
 
     #[test]
@@ -705,7 +752,7 @@ mod tests {
 
         assert_eq!(
             gpu_section,
-            "🖥️ GPU 0\n  Name: AMD Instinct MI300X\n  Stable ID: pci:0000:65:00.0\n  Backend device: ROCm0\n  VRAM: 24 GB\n  Bandwidth: unavailable\n  Unified memory: no\n  PCI BDF: 0000:65:00.0"
+            "🖥️ GPU 0\n  Name: AMD Instinct MI300X\n  Stable ID: pci:0000:65:00.0\n  Backend device: ROCm0\n  VRAM: 24 GB class (24.0 GB reported)\n  Bandwidth: unavailable\n  Unified memory: no\n  PCI BDF: 0000:65:00.0"
         );
     }
 
