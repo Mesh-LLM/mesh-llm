@@ -34,7 +34,8 @@ impl std::error::Error for NoRelayAnswered {}
 /// A machine can start this node before its network is up, and an outage must
 /// not start a new mesh. Exiting is no answer either: the Windows service
 /// stops restarting a node that fails six times in a row. Breaks once
-/// `stopped` resolves. An embedded node still gets the error at once, as its
+/// `stopped` resolves, even in the middle of a round: a silent relay can hold
+/// one for seconds. An embedded node still gets the error at once, as its
 /// application decides when to try again.
 pub(super) async fn discover_join_candidates_once_online(
     options: &mut RuntimeOptions,
@@ -44,30 +45,33 @@ pub(super) async fn discover_join_candidates_once_online(
     retry: std::time::Duration,
     stopped: impl Future<Output = ()>,
 ) -> Result<ControlFlow<(), Option<f64>>> {
-    tokio::pin!(stopped);
-    loop {
-        let result = maybe_discover_join_candidates(
-            options,
-            has_startup_models,
-            auto_join_candidates,
-            host_ram_offload,
-        )
-        .await;
-        let offline = matches!(&result, Err(error) if error.is::<NoRelayAnswered>());
-        if !offline || crate::sdk::embedded_shutdown::is_embedded() {
-            return result.map(ControlFlow::Continue);
+    let embedded = crate::sdk::embedded_shutdown::is_embedded();
+    let discovery = async {
+        loop {
+            let result = maybe_discover_join_candidates(
+                options,
+                has_startup_models,
+                auto_join_candidates,
+                host_ram_offload,
+            )
+            .await;
+            let offline = matches!(&result, Err(error) if error.is::<NoRelayAnswered>());
+            if !offline || embedded {
+                return result;
+            }
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Waiting for the network: no Nostr relay answered, trying again in {} s",
+                    retry.as_secs()
+                ),
+                context: None,
+            });
+            tokio::time::sleep(retry).await;
         }
-        let _ = emit_event(OutputEvent::Info {
-            message: format!(
-                "Waiting for the network: no Nostr relay answered, trying again in {} s",
-                retry.as_secs()
-            ),
-            context: None,
-        });
-        tokio::select! {
-            () = &mut stopped => return Ok(ControlFlow::Break(())),
-            () = tokio::time::sleep(retry) => {}
-        }
+    };
+    tokio::select! {
+        result = discovery => result.map(ControlFlow::Continue),
+        () = stopped, if !embedded => Ok(ControlFlow::Break(())),
     }
 }
 

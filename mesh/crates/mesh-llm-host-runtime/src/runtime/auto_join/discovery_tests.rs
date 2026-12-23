@@ -78,11 +78,41 @@ fn listing(name: &str) -> Event {
     .unwrap()
 }
 
+/// Clears the join tokens of the environment, which would skip discovery.
+struct NoJoinTokenEnv(Vec<(&'static str, Option<std::ffi::OsString>)>);
+
+impl NoJoinTokenEnv {
+    fn new() -> Self {
+        use crate::runtime::join_sources::{MESH_LLM_JOIN_ENV, MESH_LLM_JOIN_FILE_ENV};
+        let previous = [MESH_LLM_JOIN_ENV, MESH_LLM_JOIN_FILE_ENV]
+            .map(|key| (key, std::env::var_os(key)))
+            .to_vec();
+        for (key, _) in &previous {
+            // SAFETY: only `serial` tests use this guard, and `Drop` restores
+            // the values before the next one starts.
+            unsafe { std::env::remove_var(key) };
+        }
+        Self(previous)
+    }
+}
+
+impl Drop for NoJoinTokenEnv {
+    fn drop(&mut self) {
+        for (key, value) in self.0.drain(..) {
+            if let Some(value) = value {
+                // SAFETY: see `new`.
+                unsafe { std::env::set_var(key, value) };
+            }
+        }
+    }
+}
+
 fn options(relay: String, client: bool) -> RuntimeOptions {
     RuntimeOptions {
         auto: true,
         client,
         nostr_relay: vec![relay],
+        use_default_join_token_file: false,
         ..RuntimeOptions::default()
     }
 }
@@ -116,6 +146,7 @@ async fn offline_discovery_refuses_serving_but_preserves_client_startup() {
 #[tokio::test]
 #[serial_test::serial]
 async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
+    let _tokens = NoJoinTokenEnv::new();
     let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
     let (url, server) = relay_after_outage(2, vec![listing("mesh-llm")], true).await;
     let mut options = options(url, false);
@@ -139,6 +170,7 @@ async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
 #[tokio::test]
 #[serial_test::serial]
 async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node() {
+    let _tokens = NoJoinTokenEnv::new();
     let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
     let mut options = options("ws://127.0.0.1:1".to_string(), false);
     let mut candidates = Vec::new();
@@ -172,6 +204,41 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
         .await
         .unwrap_err();
     assert!(error.is::<NoRelayAnswered>(), "{error:#}");
+}
+
+/// A relay that accepts and then stays silent holds a round until its deadline.
+/// A stop does not wait for it.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_stop_ends_a_round_that_a_silent_relay_holds() {
+    let _tokens = NoJoinTokenEnv::new();
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (stop, stopped) = tokio::sync::oneshot::channel();
+    let server = tokio::spawn(async move {
+        let connection = listener.accept().await.unwrap();
+        stop.send(tokio::time::Instant::now()).unwrap();
+        std::future::pending::<()>().await;
+        drop(connection);
+    });
+    let mut options = options(url, false);
+    let mut candidates = Vec::new();
+    let mut asked = None;
+    let discovery = discover_join_candidates_once_online(
+        &mut options,
+        true,
+        &mut candidates,
+        false,
+        Duration::from_secs(3600),
+        async { asked = Some(stopped.await.unwrap()) },
+    )
+    .await
+    .unwrap();
+    server.abort();
+    assert!(discovery.is_break());
+    let waited = asked.unwrap().elapsed();
+    assert!(waited < Duration::from_secs(2), "stopped after {waited:?}");
 }
 
 #[tokio::test]
