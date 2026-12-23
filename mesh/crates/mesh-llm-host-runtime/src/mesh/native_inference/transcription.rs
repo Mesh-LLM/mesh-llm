@@ -304,7 +304,7 @@ mod tests {
             model: "speech#fast".into(),
             input_sample_rate: 48_000,
             language: Some("de".into()),
-            prompt: Some("jargon".into()),
+            prompt: None,
             turn_detection: None,
             step_ms: Some(400),
             tentative: true,
