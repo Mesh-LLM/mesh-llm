@@ -47,6 +47,11 @@ fn map_gpu_backend(backend: GpuBenchmarkBackend) -> &'static str {
 }
 
 pub fn run_gpus(json_output: bool, config_path: Option<&Path>) -> Result<()> {
+    // The native runtime is already loaded by the caller. Unlike `serve`, this
+    // command has no native log file, so drop native log lines (e.g.
+    // ggml_metal_pso_cache_flush at exit) instead of printing them to stderr on
+    // a successful run.
+    skippy_runtime::suppress_native_logs();
     let mut hw = hardware::survey();
     attach_cached_bandwidth(&mut hw);
     let margin = configured_fit_settings(config_path);
