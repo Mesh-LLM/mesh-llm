@@ -903,10 +903,10 @@ pub(super) async fn split_peer_package_signal(
         expected_source_model_sha256: Some(package.source_model_sha256.clone()),
         local_source_required,
     };
-    let result = node
-        .send_stage_control(peer_id, skippy::StageControlRequest::Inventory(request))
-        .await;
-    let Ok(response) = result else {
+    let Ok(response) = node
+        .send_stage_control_to_member(peer_id, skippy::StageControlRequest::Inventory(request))
+        .await
+    else {
         return Err(SplitParticipantExclusionReason::StageControlUnreachable);
     };
     let skippy::StageControlResponse::Inventory(inventory) = response else {
