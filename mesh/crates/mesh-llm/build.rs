@@ -11,10 +11,25 @@ fn main() {
     let stack = 8 * 1024 * 1024;
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg-bins=/STACK:{stack}");
+        if std::env::var_os("CARGO_FEATURE_ONNX_TASK_RUNTIME").is_some() {
+            delay_load_directml();
+        }
         embed_icon();
     } else {
         println!("cargo:rustc-link-arg-bins=-Wl,--stack,{stack}");
     }
+}
+
+/// Load `DirectML.dll` on first use instead of at startup.
+///
+/// The static ONNX Runtime always contains its DirectML provider, which Mesh
+/// never registers, and imports `DMLCreateDevice1` for it. Windows has that
+/// function since Windows 10 version 2004. On an older one, such as Windows
+/// Server 2019, a normal import stops `mesh-llm.exe` before `main`, and prints
+/// nothing.
+fn delay_load_directml() {
+    println!("cargo:rustc-link-arg-bins=/DELAYLOAD:DirectML.dll");
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
 /// Give `mesh-llm.exe` the MeshLLM icon, so Explorer and the Start menu entry

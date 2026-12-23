@@ -177,8 +177,8 @@ The host launches the plugin as a child process and supplies:
 Read the node's own `/api/*` (for example `GET /api/plugin-keys`) from
 `MESH_LLM_CONSOLE_URL`, not from a default address: a machine can run several
 nodes. The running node sets it for any non-zero console port, headless included, and
-not for console port `0`; a plugin run as a standalone command does not get it. The console listener binds after plugins start, so
-retry until it answers. Startup waits for every plugin's `initialize` before the console binds, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the node inherited from its own environment never reaches the plugin: it is replaced, or removed when the node sets none.
+not for console port `0`; a plugin run as a standalone command does not get it. The node holds that port from before plugins start, but serves it only after they have:
+until then a connection is closed at once, so retry until it answers. Startup waits for every plugin's `initialize` before the console serves, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the node inherited from its own environment never reaches the plugin: it is replaced, or removed when the node sets none.
 
 Use lifecycle hooks only when the plugin needs them:
 

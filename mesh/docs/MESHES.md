@@ -357,8 +357,10 @@ nothing matched and no relay reached EOSE below the requested event limit,
 so scripts can tell an unreachable or incomplete search from an empty one.
 Listings received before interruption or truncation remain usable, but cannot
 prove an unlisted mesh is absent. `serve --auto` refuses to start a new mesh
-unless a relay completed a query below the requested event limit. Partial
-results can still supply join candidates. `client --auto` reports discovery
+unless a relay completed a query below the requested event limit. When no relay
+answers at all, it waits and asks again every 15 seconds, so a node started
+before its network is up joins once it is. Partial results can still supply
+join candidates. `client --auto` reports discovery
 outages but starts its local API and continues discovery instead of exiting.
 When using `--mesh-discovery-mode mdns`, discovery is LAN-scoped: mDNS TXT
 records advertise bounded capacity/model summaries and a token fingerprint.

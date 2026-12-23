@@ -2,6 +2,7 @@ pub(crate) mod activity_policy;
 mod auto_join;
 mod capacity;
 pub(crate) mod config_state;
+mod console_reservation;
 mod context_planning;
 mod control_loop;
 mod daemon_startup;

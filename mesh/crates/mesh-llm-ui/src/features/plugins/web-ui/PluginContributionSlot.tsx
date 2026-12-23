@@ -1,4 +1,6 @@
+import { useRouter } from '@tanstack/react-router'
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useConfigurationTabAvailability } from '@/features/configuration/components/use-configuration-tab-availability'
 import {
   buildPluginWebUiContributionItems,
   resolvePluginWebUiAssetUrl,
@@ -11,6 +13,7 @@ import {
   assertPluginUiRegistration,
   importPluginUiBundle
 } from '@/features/plugins/web-ui/bundle-loader'
+import { navigateInConsole, pluginPagePath } from '@/features/plugins/web-ui/in-console-navigation'
 import type { MeshPluginUiContributionSubject } from '@/features/plugins/web-ui/host-contract'
 import { createMeshPluginUiHost } from '@/features/plugins/web-ui/host-surface'
 import type { PluginSummaryRaw, PluginWebUiContributionRaw, PluginWebUiPageRaw } from '@/lib/api/plugin-types'
@@ -61,6 +64,11 @@ function PluginContributionMount({
   const mountRef = useRef<HTMLDivElement | null>(null)
   const visibleConfigQuery = usePluginWebUiConfigQuery(pluginName)
   const configMutation = usePluginWebUiConfigMutation(pluginName)
+  // No router outside the app shell; navigation then loads in the browser.
+  const router = useRouter({ warn: false })
+  const routerRef = useRef(router)
+  const configurationTabs = useConfigurationTabAvailability()
+  const configurationTabsRef = useRef(configurationTabs)
   const mutateConfigRef = useRef(configMutation.mutateAsync)
   const visibleConfigRef = useRef(visibleConfigQuery.data)
   const subjectRef = useRef(subject)
@@ -76,6 +84,7 @@ function PluginContributionMount({
     mutateConfigRef.current = configMutation.mutateAsync
     visibleConfigRef.current = visibleConfigQuery.data
     subjectRef.current = subject
+    configurationTabsRef.current = configurationTabs
   })
 
   useEffect(() => {
@@ -102,9 +111,8 @@ function PluginContributionMount({
         page: contributionPage(contribution),
         webUi: current.webUi,
         visibleConfig,
-        navigateTo: (path) => window.location.assign(path),
-        openPluginPage: (pageId) =>
-          window.location.assign(`/plugins/${encodeURIComponent(pluginName)}/${encodeURIComponent(pageId)}`),
+        navigateTo: (path) => navigateInConsole(routerRef.current, path, configurationTabsRef.current),
+        openPluginPage: (pageId) => navigateInConsole(routerRef.current, pluginPagePath(pluginName, pageId)),
         requestConfigMutation: (request) => mutateConfigRef.current(request)
       })
       const registration = await module.registerMeshPluginUi(host)
