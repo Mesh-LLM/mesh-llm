@@ -62,6 +62,7 @@ async fn console_catalog_shows_one_warm_model_for_a_peer_serving_a_gguf_filename
     assert_eq!(models.len(), 1);
     let model = &models[0];
     assert_eq!(model["name"], "org/model:x-Q4_K_M.gguf");
+    assert_eq!(model["quant_alias"], "org/model:Q4_K_M");
     assert_eq!(model["status"], "warm");
     assert_eq!(model["node_count"], 1);
     assert_eq!(model["source_file"], "x-Q4_K_M.gguf");

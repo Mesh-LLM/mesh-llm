@@ -619,6 +619,8 @@ pub(crate) struct LocalInstance {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct MeshModelPayload {
     pub(crate) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) quant_alias: Option<String>,
     pub(crate) display_name: String,
     pub(crate) status: String,
     /// The workload the loaded runtime actually serves, the same value the

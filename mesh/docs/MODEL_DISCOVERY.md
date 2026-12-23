@@ -24,9 +24,15 @@ GET /mesh/v1/models?workload_class=document_ocr&available=true
 GET /mesh/v1/models/lookup?id=org%2Fmodel%40revision%23profile
 ```
 
-The lookup uses the exact public serving ID. URL-encode the query value once;
-native SDK callers pass the unchanged ID. Distinct quantizations and profiles
+Use the public serving ID from the listing. URL-encode the query value once.
+Native SDK callers pass the unchanged ID. Distinct quantizations and profiles
 retain their serving IDs. Multiple providers of one ID remain under that entry.
+
+For a peer serving `org/repo/file-Q4_K_M.gguf`, the catalog and `/v1/models`
+now list `org/repo:file-Q4_K_M.gguf` in place of `org/repo:Q4_K_M`. Save
+the returned ID for exact comparisons. A saved quant ID still resolves when
+it matches a single filename in the same repository, revision and profile.
+An exact ID always wins. If several files match, select the filename explicitly.
 
 Illustrative page:
 

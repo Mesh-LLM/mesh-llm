@@ -39,6 +39,19 @@ fn llm(id: &str) -> MeshModel {
 }
 
 #[test]
+fn model_detail_resolves_only_a_unique_saved_quant() {
+    let path = "/v1/models/org%2Frepo%3AQ4_K_M";
+    let mut models = vec![llm("org/repo:file-Q4_K_M.gguf")];
+    let (status, detail) = models_response(&models, path, false);
+    assert_eq!(status, 200);
+    assert_eq!(detail["id"], models[0].id);
+    models.push(llm("org/repo:other-Q4_K_M.gguf"));
+    assert_eq!(models_response(&models, path, false).0, 404);
+    models.push(llm("org/repo:Q4_K_M"));
+    assert_eq!(models_response(&models, path, true).1["id"], models[2].id);
+}
+
+#[test]
 fn openai_list_is_llm_only_and_contains_only_standard_fields() {
     let mut models = vec![llm("llm"), model("legacy", None)];
     for workload in [

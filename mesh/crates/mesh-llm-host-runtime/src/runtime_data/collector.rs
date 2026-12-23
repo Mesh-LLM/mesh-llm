@@ -787,6 +787,7 @@ fn build_model_payload_from_catalog_entry(
 
     MeshModelPayload {
         name: name.clone(),
+        quant_alias: mesh_llm_types::mesh::model_names::quant_alias(name),
         display_name,
         status: if is_warm {
             "warm".into()

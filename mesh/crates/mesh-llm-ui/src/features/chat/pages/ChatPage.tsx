@@ -40,7 +40,8 @@ import {
   AUTO_MODEL_OPTION,
   AUTO_MODEL_VALUE,
   isChatSelectableModel,
-  modelStatusBadge
+  modelStatusBadge,
+  resolveChatModel
 } from '@/features/chat/pages/chat-page-models'
 import {
   createQueuedSubmissionId,
@@ -115,7 +116,8 @@ export function ChatPageContent({ data = CHAT_HARNESS, target, onClearTarget }: 
   // Auto. A pick that isn't currently selectable stays selected, is shown as unavailable, and
   // blocks sending until it returns or the user picks something else.
   const [routingPreferences, setRoutingPreferences] = useState(loadChatRoutingPreferences)
-  const model = routingPreferences.model === AUTO_MODEL_VALUE ? '' : routingPreferences.model
+  const savedModel = routingPreferences.model === AUTO_MODEL_VALUE ? '' : routingPreferences.model
+  const model = resolveChatModel(savedModel, displayModels)
   const updateRoutingPreferences = useCallback((patch: Partial<ChatRoutingPreferences>) => {
     setRoutingPreferences((current) => {
       const next = { ...current, ...patch }
@@ -707,7 +709,7 @@ export function ChatPageContent({ data = CHAT_HARNESS, target, onClearTarget }: 
 
     const nextSubmission = queuedSubmissions.find((submission) => submission.conversationId === chatConversationId)
     if (!nextSubmission) return
-    if (model !== '' && !selectableModels.some((item) => item.name === model)) return
+    if (pickedModelUnavailable) return
 
     queueDrainInFlightRef.current = true
     setQueuedSubmissions((current) => {
@@ -730,7 +732,7 @@ export function ChatPageContent({ data = CHAT_HARNESS, target, onClearTarget }: 
         queueDrainInFlightRef.current = false
       }
     })()
-  }, [chatConversationId, isStreaming, model, queuedSubmissions, selectableModels, submitPromptNow])
+  }, [chatConversationId, isStreaming, pickedModelUnavailable, queuedSubmissions, submitPromptNow])
 
   const removeQueuedSubmission = useCallback(
     (submissionId: string) => {

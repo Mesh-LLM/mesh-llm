@@ -19,6 +19,27 @@ import {
 } from './ChatPage.test-support'
 
 describe('ChatPage', () => {
+  it('sends a saved quant pick to its unique listed GGUF without rewriting the saved preference', async () => {
+    const key = 'mesh-llm.chat.routing-preferences'
+    const quantAlias = 'org/repo:Q4_K_M'
+    const name = 'org/repo:file-Q4_K_M.gguf'
+    const model = { ...CHAT_HARNESS.models[0], name, displayName: name, quantAlias, status: 'warm' as const }
+    const user = userEvent.setup()
+    window.localStorage.setItem(key, JSON.stringify({ model: quantAlias }))
+    vi.mocked(adaptModelsToSummary).mockReturnValue([model])
+    try {
+      renderChatPage({ mode: 'live' })
+      expect(screen.getByRole('combobox', { name: 'Select model' })).toHaveTextContent(name)
+      await user.type(screen.getByLabelText('Prompt'), 'Hello')
+      await user.click(screen.getByRole('button', { name: 'Send' }))
+      await waitFor(() => expect(chatMock.sendCalls[0]?.model).toBe(name))
+      expect(JSON.parse(window.localStorage.getItem(key) ?? '{}').model).toBe(quantAlias)
+    } finally {
+      window.localStorage.removeItem(key)
+      vi.mocked(adaptModelsToSummary).mockReturnValue(CHAT_HARNESS.models)
+    }
+  })
+
   it('renders streamed thinking separately, formats final markdown, and persists the raw assistant body', async () => {
     const user = userEvent.setup()
     const streamedBody = 'Reasoning text.</think> The capital of France is **Paris**.'
