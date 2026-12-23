@@ -818,7 +818,13 @@ impl Node {
         let (mut send, mut recv) = conn.open_bi().await?;
         send.write_all(&[STREAM_GOSSIP]).await?;
 
-        let outbound = self.collect_outbound_gossip().await;
+        // Whether the remote is admitted shows only in its answer. The rest of
+        // the table follows with the next exchange.
+        let outbound = if self.may_receive_mesh_data(remote).await {
+            self.collect_outbound_gossip().await
+        } else {
+            self.collect_own_outbound_gossip().await
+        };
         write_gossip_payload(
             &mut send,
             protocol,

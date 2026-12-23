@@ -1334,15 +1334,7 @@ impl Node {
     }
 
     async fn regossip_connections(&self) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
-        for (peer_id, conn) in conns {
+        for (peer_id, conn) in self.mesh_data_connections().await {
             let node = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = node.initiate_gossip(conn, peer_id).await {
@@ -1356,15 +1348,7 @@ impl Node {
     /// Used by: (1) passive nodes' periodic 60s heartbeat, (2) background
     /// refresh on tunnel failure so future requests have fresh routing.
     pub async fn gossip_one_peer(&self) {
-        let conn = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .next()
-                .map(|(id, c)| (*id, c.clone()))
-        };
-        if let Some((peer_id, conn)) = conn {
+        if let Some((peer_id, conn)) = self.mesh_data_connections().await.into_iter().next() {
             let _ = self.initiate_gossip_inner(conn, peer_id, false).await;
         }
     }
