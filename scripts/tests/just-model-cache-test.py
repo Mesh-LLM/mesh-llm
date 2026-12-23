@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Empty cache overrides retain the same model path as an unset override."""
 import os
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -48,6 +49,46 @@ class ModelCacheTests(unittest.TestCase):
             for overrides, expected in cases:
                 with self.subTest(overrides=overrides):
                     self.assertEqual(model_path(home, overrides), expected)
+
+    def test_launch_recipes_preserve_model_paths_and_optional_arguments(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            home = root / "home with spaces"
+            expected = str(home / ".cache" / "huggingface" / "hub" / MODEL)
+            stub = root / "capture-argv"
+            stub.write_text(
+                "#!/usr/bin/env python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+            )
+            stub.chmod(0o700)
+            cases = [
+                ("mesh-worker", [str(root / "ordinary.gguf")],
+                 ["--model", str(root / "ordinary.gguf")]),
+                ("mesh-join", ["", "9337", str(root / "ordinary.gguf")],
+                 ["--model", str(root / "ordinary.gguf"), "--port", "9337"]),
+                ("mesh-worker", [], ["--model", expected]),
+                ("mesh-join", [], ["--model", expected, "--port", "9337"]),
+                ("mesh-join", ["invite token", "9444", expected, "1,2"],
+                 ["--model", expected, "--port", "9444", "--join", "invite token",
+                  "--tensor-split", "1,2"]),
+                ("mesh-worker", [str(root / "explicit model.gguf")],
+                 ["--model", str(root / "explicit model.gguf")]),
+                ("mesh-join", ["", "9337", str(root / "explicit model.gguf")],
+                 ["--model", str(root / "explicit model.gguf"), "--port", "9337"]),
+            ]
+            for overrides in ({}, dict.fromkeys(KEYS, "")):
+                env = os.environ.copy()
+                for key in KEYS:
+                    env.pop(key, None)
+                env.update(overrides)
+                for recipe, arguments, expected_argv in cases:
+                    with self.subTest(overrides=overrides, recipe=recipe, arguments=arguments):
+                        result = subprocess.run(
+                            [JUST, "--justfile", str(ROOT / "Justfile"), "--set", "home_dir",
+                             str(home), "--set", "mesh_bin", str(stub), recipe, *arguments],
+                            cwd=ROOT, env=env, check=True, capture_output=True, text=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(json.loads(result.stdout), expected_argv)
 
 
 if __name__ == "__main__":
