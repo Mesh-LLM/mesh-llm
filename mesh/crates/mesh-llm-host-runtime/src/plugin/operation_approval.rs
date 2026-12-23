@@ -51,6 +51,8 @@ struct Requirements {
     /// Approvers the config has disabled since the node started. A plugin
     /// still running is not asked: what it must approve is refused.
     disabled: BTreeSet<String>,
+    /// `(approver, operation)` pairs that no binding can send now.
+    idle: Vec<(String, String)>,
 }
 
 impl Requirements {
@@ -81,6 +83,14 @@ impl ApprovalRegistry {
                 required.disabled.insert(entry.name.clone());
             }
         }
+    }
+
+    pub(super) fn set_idle(&self, idle: Vec<(String, String)>) {
+        self.0.lock().unwrap().idle = idle;
+    }
+
+    pub(super) fn idle(&self) -> Vec<(String, String)> {
+        self.0.lock().unwrap().idle.clone()
     }
 
     pub(super) fn approvers(&self, operation: &str) -> Vec<String> {

@@ -414,6 +414,7 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
     }
 
     append_installed_plugins(&mut externals, &mut inactive, &mut names);
+    super::check_approval_names(config)?;
 
     if blobstore_enabled {
         externals.push(builtin_plugin_spec(BLOBSTORE_PLUGIN_ID, &[])?);

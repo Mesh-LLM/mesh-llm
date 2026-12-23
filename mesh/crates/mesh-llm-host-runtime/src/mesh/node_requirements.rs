@@ -21,6 +21,7 @@ pub(crate) fn preflight_pushed_config_for_current_node_with_gpus(
     config: &crate::plugin::MeshConfig,
     gpus: &[crate::system::hardware::GpuFacts],
 ) -> Result<()> {
+    crate::plugin::check_approval_names(config)?;
     if config.gpu.assignment != crate::plugin::GpuAssignment::Pinned {
         return Ok(());
     }

@@ -1931,8 +1931,21 @@ not installed. The caller gets `not_dispatched` with a reason that starts
 once: a crash while it decides is a refusal. With no
 `approve_operations` entry nothing changes. A name added to the config applies
 at once, and disabling an approver refuses at once; removing a name, or
-enabling the approver again, applies when the node restarts. Operation names are not
-checked against any manifest, so a misspelled one matches nothing.
+enabling the approver again, applies when the node restarts.
+
+List every operation that can pay: naming only `wallet_pay` leaves on-chain
+payments unchecked. A name must be one that a configured `operation_bindings`
+entry or an installed plugin's manifest lists, so set up the paying plugin's
+binding before the rule. Otherwise the node does not start, or refuses the
+config change, with an error that shows the name and the allowed ones: correct
+the name or remove the entry, for example after uninstalling the paying plugin.
+A listed name that no enabled binding sends checks nothing right now; the node
+says so in its log, at start and after a config change, and in the approver's
+plugin status.
+
+`wallet_pay` carries the most the payment may cost. `wallet_pay_onchain` carries
+only the amount sent, and the network fee is added on top, so an approver cannot
+cap an on-chain payment's full cost.
 
 The host checks bound operations only. It does not check the operator's own
 calls to a plugin's tools, or a plugin that pays with a wallet of its own.

@@ -1,3 +1,4 @@
+mod approval_names;
 mod capability_registration;
 mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;
@@ -39,6 +40,7 @@ pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
 mod operation_approval;
 mod operation_bindings;
+pub(crate) use approval_names::check_approval_names;
 pub use operation_approval::BoundCallContext;
 use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
@@ -695,6 +697,7 @@ impl PluginManager {
         let mut summaries = self.inner.runtime_data.plugins_snapshot().plugins;
         if !summaries.is_empty() {
             self.project_exchange_status(&mut summaries).await;
+            self.project_approval_status(&mut summaries);
             summaries.sort_by(|a, b| a.name.cmp(&b.name));
             return summaries;
         }
@@ -705,6 +708,7 @@ impl PluginManager {
         }
         summaries.extend(self.inner.inactive.values().cloned());
         self.project_exchange_status(&mut summaries).await;
+        self.project_approval_status(&mut summaries);
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
         summaries
     }
