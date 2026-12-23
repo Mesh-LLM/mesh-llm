@@ -15,7 +15,7 @@ pub(super) fn apply_with_exchange_grants(
     config: MeshConfig,
     expected_revision: u64,
     persist: impl FnOnce(&PendingConfigApply) -> ConfigPersistence,
-    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    manager_provider: impl Fn() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
     apply_with_exchange_grants_and_raw_toml(
@@ -35,43 +35,42 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: impl FnOnce(&PendingConfigApply) -> ConfigPersistence,
-    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    manager_provider: impl Fn() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
-    let committed = config.clone();
+    let requirements = config.clone();
+    let applied = |result: &ApplyResult| {
+        matches!(
+            result,
+            ApplyResult::Applied { .. }
+                | ApplyResult::AppliedWithRestartRequired { .. }
+                | ApplyResult::PersistedWithRevisionTrackingError { .. }
+        )
+    };
     let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
         raw_toml,
         expected_revision,
         persist,
+        // Approval requirements and disables are recorded per commit: a later
+        // apply may publish first, having dropped one that holds until restart.
+        |result| {
+            if applied(result)
+                && let Some(manager) = manager_provider()
+            {
+                manager.require_operation_approvals(&requirements);
+            }
+        },
     );
-    if matches!(
-        &result.0,
-        ApplyResult::Applied { .. }
-            | ApplyResult::AppliedWithRestartRequired { .. }
-            | ApplyResult::PersistedWithRevisionTrackingError { .. }
-    ) {
-        publish_applied(config_state, &committed, manager_provider, runtime);
+    if applied(&result.0) {
+        with_serialized_config(config_state, |config| {
+            if let Some(manager) = manager_provider() {
+                runtime.block_on(manager.apply_exchange_grants(&config));
+            }
+        });
     }
     result
-}
-
-/// Publishes the latest persisted grants after `committed` was applied. Its
-/// approval requirements are recorded too: a later apply may already have
-/// dropped one, and a requirement holds until restart.
-fn publish_applied(
-    config_state: Arc<Mutex<ConfigState>>,
-    committed: &MeshConfig,
-    manager_provider: impl FnOnce() -> Option<PluginManager>,
-    runtime: tokio::runtime::Handle,
-) {
-    with_serialized_config(config_state, |config| {
-        if let Some(manager) = manager_provider() {
-            manager.require_operation_approvals(committed);
-            runtime.block_on(manager.apply_exchange_grants(&config));
-        }
-    });
 }
 
 impl super::Node {
@@ -190,21 +189,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_requirement_survives_a_successor_that_published_first() {
-        // The stored config is the successor, which requires nothing.
+    async fn approval_changes_are_recorded_in_commit_order() {
         let (directory, state, manager) = granted_fixture().await;
-        let committed: MeshConfig = serde_json::from_value(serde_json::json!({
-            "plugin": [{"name": "rules", "approve_operations": ["wallet_pay"]}],
-        }))
-        .unwrap();
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let runtime = tokio::runtime::Handle::current();
-        let published = manager.clone();
+        let seen = manager.clone();
         tokio::task::spawn_blocking(move || {
-            publish_applied(state, &committed, || Some(published), runtime);
+            let rules = |value: serde_json::Value| -> MeshConfig {
+                serde_json::from_value(serde_json::json!({ "plugin": [value] })).unwrap()
+            };
+            let configs = [
+                serde_json::json!({"name": "rules", "approve_operations": ["wallet_pay"]}),
+                serde_json::json!({"name": "rules", "enabled": false}),
+                serde_json::json!({"name": "rules"}),
+            ];
+            for (revision, config) in configs.into_iter().map(rules).enumerate() {
+                // Present at each commit, absent at publication, as when a
+                // successor publishes in its place.
+                let provider = || {
+                    let first = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 0;
+                    first.then(|| seen.clone())
+                };
+                let applied = apply_with_exchange_grants(
+                    Arc::clone(&state),
+                    config,
+                    revision as u64,
+                    PendingConfigApply::persist,
+                    provider,
+                    runtime.clone(),
+                );
+                assert!(
+                    !matches!(applied.0, ApplyResult::RevisionConflict { .. }),
+                    "{:?}",
+                    applied.0
+                );
+            }
         })
         .await
         .unwrap();
         assert_eq!(manager.approvers_of("wallet_pay"), ["rules"]);
+        assert!(manager.approver_is_disabled("rules"));
         manager.shutdown().await;
         let _ = std::fs::remove_dir_all(directory);
     }
@@ -287,7 +311,7 @@ mod tests {
                         release_rx.recv().unwrap();
                         persistence
                     },
-                    || Some(apply_manager),
+                    move || Some(apply_manager.clone()),
                     runtime,
                 );
                 published_tx.send(result).unwrap();

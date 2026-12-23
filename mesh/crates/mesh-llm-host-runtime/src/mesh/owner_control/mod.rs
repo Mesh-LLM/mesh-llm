@@ -149,6 +149,7 @@ where
         None,
         expected_revision,
         persist,
+        |_| {},
     )
 }
 
@@ -158,6 +159,7 @@ fn apply_owner_control_config_with_persistence_and_raw_toml<F>(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
+    committed: impl FnOnce(&crate::runtime::config_state::ApplyResult),
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
 where
     F: FnOnce(
@@ -187,6 +189,8 @@ where
             let mut state = config_state.blocking_lock();
             state.finish_apply(pending, persistence)
         });
+    // Still under the serialization lock: calls arrive in commit order.
+    committed(&result);
     let state = config_state.blocking_lock();
     let current_revision = state.revision();
     let current_hash = *state.config_hash();

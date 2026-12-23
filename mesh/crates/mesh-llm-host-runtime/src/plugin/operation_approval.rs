@@ -149,6 +149,11 @@ impl PluginManager {
         self.inner.operation_approvals.approvers(operation)
     }
 
+    #[cfg(test)]
+    pub(crate) fn approver_is_disabled(&self, approver: &str) -> bool {
+        self.inner.operation_approvals.is_disabled(approver)
+    }
+
     pub(crate) fn require_operation_approvals(&self, config: &MeshConfig) {
         self.inner.operation_approvals.require(config);
     }
@@ -190,9 +195,9 @@ impl PluginManager {
         deadline: Instant,
     ) -> Result<(String, bool), String> {
         let plugin = self.inner.plugins.get(approver).ok_or("not loaded")?;
-        tokio::time::timeout_at(deadline, plugin.ensure_running())
+        plugin
+            .ensure_running()
             .await
-            .map_err(|_| "not started in time".to_string())?
             .map_err(|error| error.to_string())?;
         let generation = plugin
             .bound_generation()
@@ -202,6 +207,9 @@ impl PluginManager {
             .admit_bound_operation(generation, OPERATION, request, deadline)
             .await
             .map_err(|response| format!("{response:?}"))?;
+        if Instant::now() >= deadline {
+            return Err("deadline passed before the request was sent".into());
+        }
         match admission.send().response(deadline).await {
             BoundOperationResponse::Responded {
                 output_json,
@@ -221,16 +229,19 @@ impl PluginManager {
         if self.inner.operation_approvals.is_disabled(approver) {
             return Err(format!("{approver} is disabled"));
         }
-        let reply = self
-            .decision_reply(approver, request, deadline)
+        let late = || format!("{approver} did not answer in time");
+        let call = self.decision_reply(approver, request, deadline);
+        let reply = tokio::time::timeout_at(deadline, call)
             .await
-            .map_err(|why| {
-                if Instant::now() >= deadline {
-                    return format!("{approver} did not answer in time");
-                }
-                tracing::warn!(%approver, %why, "Operation approver unavailable");
-                format!("{approver} is unavailable")
-            })?;
+            .map_err(|_| late())?;
+        // A reply that is ready wins the timeout however late the task runs.
+        if Instant::now() >= deadline {
+            return Err(late());
+        }
+        let reply = reply.map_err(|why| {
+            tracing::warn!(%approver, %why, "Operation approver unavailable");
+            format!("{approver} is unavailable")
+        })?;
         if reply.1 {
             return Err(format!("{approver} failed to decide"));
         }

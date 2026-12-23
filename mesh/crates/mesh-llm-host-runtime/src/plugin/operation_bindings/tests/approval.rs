@@ -14,6 +14,8 @@ enum Answer {
     Garbage,
     Raw(&'static str),
     Silent,
+    /// Allows, but only after holding the runtime past the deadline.
+    Late,
     Crash,
     /// Dies on its first request; its replacement would allow.
     CrashOnce(&'static AtomicUsize),
@@ -58,6 +60,10 @@ async fn serve_recording(
                         Answer::Garbage => reply("yes".into(), false),
                         Answer::Raw(output) => reply(output.into(), false),
                         Answer::Silent => continue,
+                        Answer::Late => {
+                            std::thread::sleep(Duration::from_millis(700));
+                            reply(r#"{"allow":true}"#.into(), false)
+                        }
                         Answer::Crash => anyhow::bail!("approver crashed"),
                         Answer::CrashOnce(asked) => {
                             if asked.fetch_add(1, Ordering::SeqCst) == 0 {
@@ -546,5 +552,17 @@ async fn an_approver_the_host_did_not_authenticate_is_not_asked() {
         "approval refused: rules is unavailable"
     );
     assert!(host.asked.lock().unwrap().is_empty());
+    host.manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_allow_that_arrives_late_is_refused() {
+    let host = Host::start(&[("rules", Answer::Late)]).await;
+    host.require(&["rules"]);
+    assert_eq!(
+        host.refusal(soon()).await,
+        "approval refused: rules did not answer in time"
+    );
+    assert!(host.paid.lock().unwrap().is_empty());
     host.manager.shutdown().await;
 }
