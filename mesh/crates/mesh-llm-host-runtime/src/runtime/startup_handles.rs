@@ -132,9 +132,6 @@ where
     /// budget. Zero when it is already on or cannot change anything here, in
     /// which case the capacity fallback does not name the setting.
     host_ram_offload_gain_bytes: u64,
-    /// Hand the first start failure back instead of waiting or giving up, so
-    /// the caller can restore the local runtime this split replaced.
-    restore_local_on_failure: bool,
 }
 
 pub(super) struct StartupLocalRuntimeOnceParams<'a, F>
@@ -229,7 +226,7 @@ pub(super) async fn startup_emit_launch_failure(
 
 pub(super) async fn startup_start_split_runtime_loop<'a, F, G>(
     params: StartupSplitRuntimeLoopParams<'a, F, G>,
-) -> anyhow::Result<Option<(StartupLaunchHandles, Instant)>>
+) -> Option<(StartupLaunchHandles, Instant)>
 where
     F: Fn() -> LocalRuntimeModelStartSpec<'a>,
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
@@ -247,7 +244,6 @@ where
         make_survey_spec,
         announce_capacity_fallback,
         host_ram_offload_gain_bytes,
-        restore_local_on_failure,
     } = params;
     let StartupLaunchFailureContext {
         target_tx,
@@ -273,28 +269,14 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
-    let mut standby_since = None;
-    let mut standby_coordinator = None;
     loop {
-        // The wait below wakes at the standby deadline: give up before
-        // another attempt (and its election delay) runs past it.
-        if let Some(err) = standby_limit_reached(
-            node,
-            model_ref,
-            restore_local_on_failure,
-            standby_since.zip(standby_coordinator),
-        )
-        .await
-        {
-            return Err(err);
-        }
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
                 let mut loaded = *loaded;
-                return Ok(Some((
+                return Some((
                     StartupLaunchHandles {
                         loaded_name: loaded.loaded_name,
                         handle: loaded.handle,
@@ -305,46 +287,18 @@ where
                         capacity_reservation: None,
                     },
                     launch_started,
-                )));
+                ));
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
-                announce_split_standby(
-                    coordinator,
-                    model_ref,
-                    target_tx,
-                    model_name,
-                    console_state,
-                )
-                .await;
-                standby_since.get_or_insert(Instant::now());
-                standby_coordinator = Some(coordinator);
-                if let Some(err) = standby_limit_reached(
-                    node,
-                    model_ref,
-                    restore_local_on_failure,
-                    standby_since.zip(standby_coordinator),
-                )
-                .await
-                {
-                    return Err(err);
-                }
-            }
-            Err(err) if restore_local_on_failure => {
-                drop(startup_load_guard);
-                // A start superseded by another coordinator can leave this
-                // node running that coordinator's stage: a full local copy
-                // beside it may not fit. Stand by while any stage of the
-                // model runs here, or while that is unknown.
-                if standby_gives_up(stage_assigned_by(node, model_ref, None).await) {
-                    return Err(err);
-                }
                 let _ = emit_event(OutputEvent::Info {
                     message: format!(
-                        "Split relaunch failed but this node runs a stage of model '{model_name}'; standing by instead of loading it locally"
+                        "Split runtime coordinator is {}; standing by for stage assignment",
+                        coordinator.fmt_short()
                     ),
-                    context: Some(format!("error={err:#}")),
+                    context: Some(format!("model={model_ref}")),
                 });
+                startup_reset_model_target(target_tx, model_name, console_state).await;
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -373,7 +327,7 @@ where
                             console_state,
                         )
                         .await;
-                        return Ok(None);
+                        return None;
                     }
                 }
             }
@@ -382,214 +336,25 @@ where
         tokio::select! {
             result = peer_rx.changed() => {
                 if result.is_err() {
-                    return Ok(None);
+                    return None;
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     result = stop_rx.changed() => {
                         if result.is_err() || *stop_rx.borrow() {
-                            return Ok(None);
+                            return None;
                         }
                     }
                 }
             }
-            _ = tokio::time::sleep(split_retry_wait(
-                restore_local_on_failure,
-                standby_since,
-                Instant::now(),
-            )) => {}
+            _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
             result = stop_rx.changed() => {
                 if result.is_err() || *stop_rx.borrow() {
-                    return Ok(None);
+                    return None;
                 }
             }
         }
     }
-}
-
-/// How long a return to the split may stand by for another coordinator's
-/// stage assignment before the model is served locally again. The local
-/// runtime stopped for the relaunch, so an open-ended wait would leave a
-/// model that was working offline.
-pub(super) const RETURN_TO_SPLIT_STANDBY_LIMIT: Duration = Duration::from_secs(60);
-
-/// How long to wait before the next split start attempt: the usual retry
-/// interval, cut short so a return to the split standing by wakes at its
-/// deadline instead of up to one interval later.
-pub(super) fn split_retry_wait(
-    restore_local_on_failure: bool,
-    standby_since: Option<Instant>,
-    now: Instant,
-) -> Duration {
-    let Some(since) = standby_since.filter(|_| restore_local_on_failure) else {
-        return SPLIT_STANDBY_RETRY_INTERVAL;
-    };
-    let remaining =
-        RETURN_TO_SPLIT_STANDBY_LIMIT.saturating_sub(now.saturating_duration_since(since));
-    if remaining.is_zero() {
-        // Past the deadline yet still standing by: a stage runs here.
-        return SPLIT_STANDBY_RETRY_INTERVAL;
-    }
-    remaining.min(SPLIT_STANDBY_RETRY_INTERVAL)
-}
-
-/// Whether a return to the split that has stood by since `since` gives up
-/// and serves the model locally again: past the limit, with no stage of
-/// `coordinator` known to run here.
-async fn return_standby_gives_up(
-    node: &mesh::Node,
-    model_ref: &str,
-    restore_local_on_failure: bool,
-    since: Instant,
-    coordinator: iroh::EndpointId,
-) -> bool {
-    return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
-        && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
-}
-
-async fn announce_split_standby(
-    coordinator: iroh::EndpointId,
-    model_ref: &str,
-    target_tx: &Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
-    model_name: &str,
-    console_state: Option<&api::MeshApi>,
-) {
-    let _ = emit_event(OutputEvent::Info {
-        message: format!(
-            "Split runtime coordinator is {}; standing by for stage assignment",
-            coordinator.fmt_short()
-        ),
-        context: Some(format!("model={model_ref}")),
-    });
-    startup_reset_model_target(target_tx, model_name, console_state).await;
-}
-
-/// The error that ends a return to the split standing by since `standby`'s
-/// instant for `standby`'s coordinator, once it gives up.
-async fn standby_limit_reached(
-    node: &mesh::Node,
-    model_ref: &str,
-    restore_local_on_failure: bool,
-    standby: Option<(Instant, iroh::EndpointId)>,
-) -> Option<anyhow::Error> {
-    let (since, coordinator) = standby?;
-    return_standby_gives_up(
-        node,
-        model_ref,
-        restore_local_on_failure,
-        since,
-        coordinator,
-    )
-    .await
-    .then(|| standby_limit_error(coordinator))
-}
-
-fn standby_limit_error(coordinator: iroh::EndpointId) -> anyhow::Error {
-    anyhow::anyhow!(
-        "split coordinator {} assigned no stage within {}s",
-        coordinator.fmt_short(),
-        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
-    )
-}
-
-/// True when a return to the split has stood by since `since` for longer than
-/// [`RETURN_TO_SPLIT_STANDBY_LIMIT`]. A first split start has no local model
-/// to restore and keeps standing by.
-pub(super) fn return_to_split_standby_expired(
-    restore_local_on_failure: bool,
-    since: Instant,
-    now: Instant,
-) -> bool {
-    restore_local_on_failure
-        && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
-}
-
-/// Whether this node runs a stage of `model_ref` that `coordinator` assigned
-/// (any coordinator when `None`), still starting or ready. A participant keeps getting `Standby` after its
-/// stage was assigned, so the return-to-split deadline must not restore a
-/// full local copy next to that stage. The stage-control loop is asked, not
-/// the status cache: a newer coordinator's claim shuts down the older stages
-/// there, so a stage from an earlier coordinator or generation does not count.
-async fn stage_assigned_by(
-    node: &mesh::Node,
-    model_ref: &str,
-    coordinator: Option<iroh::EndpointId>,
-) -> StageAssignment {
-    let statuses = match node
-        .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
-        .await
-    {
-        Ok(statuses) => statuses,
-        Err(error) => {
-            tracing::debug!(
-                model_ref,
-                error = %format!("{error:#}"),
-                "stage status unknown past the standby deadline; standing by another round"
-            );
-            return StageAssignment::Unknown;
-        }
-    };
-    let held = holds_stage_assigned_by(
-        statuses.iter().map(|status| {
-            (
-                status.model_id.as_str(),
-                status.coordinator_id,
-                status.state,
-            )
-        }),
-        model_ref,
-        coordinator,
-    );
-    if held {
-        StageAssignment::Held
-    } else {
-        StageAssignment::None
-    }
-}
-
-/// What the stage-control loop says about a stage assigned by the current
-/// coordinator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StageAssignment {
-    /// A `Starting` or `Ready` stage from that coordinator runs here.
-    Held,
-    /// The loop answered and runs no such stage.
-    None,
-    /// The loop did not answer (busy loading, or timed out): the stage may
-    /// well be there.
-    Unknown,
-}
-
-/// Whether a participant past the standby deadline gives up and serves the
-/// model locally. Only a loop that answered with no stage from the current
-/// coordinator counts; an unknown status stands by another round, so a stage
-/// whose status reply timed out never gets a local copy beside it.
-fn standby_gives_up(assignment: StageAssignment) -> bool {
-    assignment == StageAssignment::None
-}
-
-/// The decision of [`stage_assigned_by`] over `(model, assigning
-/// coordinator, state)` triples; `None` accepts any coordinator.
-fn holds_stage_assigned_by<'s>(
-    stages: impl IntoIterator<
-        Item = (
-            &'s str,
-            Option<iroh::EndpointId>,
-            crate::inference::skippy::StageRuntimeState,
-        ),
-    >,
-    model_ref: &str,
-    coordinator: Option<iroh::EndpointId>,
-) -> bool {
-    stages.into_iter().any(|(model, assigned_by, state)| {
-        model == model_ref
-            && coordinator.is_none_or(|coordinator| assigned_by == Some(coordinator))
-            && matches!(
-                state,
-                crate::inference::skippy::StageRuntimeState::Starting
-                    | crate::inference::skippy::StageRuntimeState::Ready
-            )
-    })
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -1113,7 +878,6 @@ pub(super) async fn startup_launch_runtime(
         cpu_onnx,
         runtime_plan,
         launch_kind,
-        restore_local_on_split_failure,
     } = ctx;
     let make_start_spec = || LocalRuntimeModelStartSpec {
         node,
@@ -1151,35 +915,10 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
-    let start_local_once = || {
-        startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
-            make_start_spec: make_start_spec(),
-            runtime_capacity_ledger,
-            instance_id,
-            model_name,
-            pinned_gpu,
-            device_override: device_override.as_deref(),
-            compact_meta,
-            cpu_onnx,
-            local_capacity,
-            host_ram_capacity_bytes: node.host_ram_capacity_bytes,
-            cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
-            model_bytes,
-            startup_load_gate,
-            launch_failure: StartupLaunchFailureContext {
-                target_tx,
-                console_state,
-                survey_telemetry,
-            },
-            make_survey_spec: make_launch_failure_spec,
-            model_ref,
-        })
-    };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
-            let stop_watch = stop_rx.clone();
-            let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
-                make_start_spec: &make_start_spec,
+            startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
+                make_start_spec,
                 model_ref,
                 model_name,
                 local_capacity,
@@ -1195,28 +934,34 @@ pub(super) async fn startup_launch_runtime(
                 make_survey_spec: make_launch_failure_spec,
                 announce_capacity_fallback: reason == SplitRuntimeReason::LocalCapacity,
                 host_ram_offload_gain_bytes: node.host_ram_offload_gain_bytes,
-                restore_local_on_failure: restore_local_on_split_failure,
             })
-            .await;
-            match split {
-                Ok(started) => started,
-                Err(err) => {
-                    if *stop_watch.borrow() {
-                        // Stopping: restoring a model about to be unloaded
-                        // would only delay the stop.
-                        return None;
-                    }
-                    let _ = emit_event(OutputEvent::Warning {
-                        message: format!(
-                            "Split relaunch for model '{model_name}' failed; serving it locally again"
-                        ),
-                        context: Some(format!("error={err:#}")),
-                    });
-                    start_local_once().await
-                }
-            }
+            .await
         }
-        StartupRuntimePlan::Local => start_local_once().await,
+        StartupRuntimePlan::Local => {
+            startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
+                make_start_spec: make_start_spec(),
+                runtime_capacity_ledger,
+                instance_id,
+                model_name,
+                pinned_gpu,
+                device_override: device_override.as_deref(),
+                compact_meta,
+                cpu_onnx,
+                local_capacity,
+                host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
+                model_bytes,
+                startup_load_gate,
+                launch_failure: StartupLaunchFailureContext {
+                    target_tx,
+                    console_state,
+                    survey_telemetry,
+                },
+                make_survey_spec: make_launch_failure_spec,
+                model_ref,
+            })
+            .await
+        }
     }
 }
 
@@ -1469,177 +1214,6 @@ impl StartupReadyReporter {
 pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
     let now_ms = current_time_unix_ms();
     node.set_first_joined_mesh_ts_if_absent(now_ms).await;
-}
-
-#[cfg(test)]
-mod return_to_split_standby_tests {
-    use super::{
-        RETURN_TO_SPLIT_STANDBY_LIMIT, SPLIT_STANDBY_RETRY_INTERVAL,
-        return_to_split_standby_expired, split_retry_wait,
-    };
-    use std::time::{Duration, Instant};
-
-    /// The first standby comes after an election delay, and retries are
-    /// 30 s apart: a return that stood by at 0 s and again at 38 s wakes at
-    /// the 60 s deadline, not at 68 s, so local service comes back on time.
-    #[test]
-    fn a_return_standing_by_wakes_at_its_deadline() {
-        let since = Instant::now();
-        let at = |secs| since + Duration::from_secs(secs);
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(0)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(38)),
-            Duration::from_secs(22)
-        );
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(59)),
-            Duration::from_secs(1)
-        );
-        // Past the deadline, still standing by for a stage that runs here.
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(61)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        // A first split start has nothing local to restore: no deadline.
-        assert_eq!(
-            split_retry_wait(false, Some(since), at(38)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        assert_eq!(
-            split_retry_wait(true, None, at(38)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-    }
-
-    #[test]
-    fn repeated_standby_on_a_return_restores_local_once_the_limit_passes() {
-        let since = Instant::now();
-        // The loop retries every SPLIT_STANDBY_RETRY_INTERVAL (30 s), or
-        // sooner on peer changes; each retry that stands by again checks the
-        // same start time.
-        for retry_after in [0, 2, 30, 59] {
-            assert!(!return_to_split_standby_expired(
-                true,
-                since,
-                since + Duration::from_secs(retry_after)
-            ));
-        }
-        assert!(return_to_split_standby_expired(
-            true,
-            since,
-            since + RETURN_TO_SPLIT_STANDBY_LIMIT
-        ));
-        assert!(return_to_split_standby_expired(
-            true,
-            since,
-            since + Duration::from_secs(90)
-        ));
-    }
-
-    /// The coordinator changed from A to B while this node was standing by,
-    /// and B assigned it a stage that is ready. The next standby round
-    /// crosses the deadline: the node keeps its stage instead of loading a
-    /// local copy. A stage left from A, or one that failed, does not count.
-    /// Past the deadline, the first status query times out and the second
-    /// finds the stage Ready: neither round launches a local copy.
-    #[tokio::test(start_paused = true)]
-    async fn a_timed_out_status_query_does_not_launch_a_local_copy() {
-        use crate::inference::skippy::{StageControlCommand, StageControlResponse};
-        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let coordinator = iroh::SecretKey::from_bytes(&[2; 32]).public();
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            let mut answered = 0;
-            while let Some(command) = rx.recv().await {
-                match command {
-                    StageControlCommand::Execute { resp, .. } => {
-                        answered += 1;
-                        if answered == 1 {
-                            // Busy loading: never replies, so the query times out.
-                            std::mem::forget(resp);
-                            continue;
-                        }
-                        let mut status = crate::inference::skippy::test_stage_status_snapshot();
-                        status.model_id = "model-a".into();
-                        status.coordinator_id = Some(coordinator);
-                        status.state = crate::inference::skippy::StageRuntimeState::Ready;
-                        let _ = resp.send(Ok(StageControlResponse::Status(vec![status])));
-                    }
-                    StageControlCommand::ValidateLoad { resp, .. } => {
-                        let _ = resp.send(None);
-                    }
-                }
-            }
-        });
-        *node.stage_control_tx.lock().await = Some(tx);
-
-        let first = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
-        assert_eq!(first, super::StageAssignment::Unknown);
-        assert!(!super::standby_gives_up(first));
-        let second = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
-        assert_eq!(second, super::StageAssignment::Held);
-        assert!(!super::standby_gives_up(second));
-        assert!(super::standby_gives_up(super::StageAssignment::None));
-    }
-
-    #[test]
-    fn a_stage_from_the_current_coordinator_keeps_the_participant_standing_by() {
-        use crate::inference::skippy::StageRuntimeState::{Failed, Ready, Starting};
-        let key = |seed: u8| iroh::SecretKey::from_bytes(&[seed; 32]).public();
-        let (old, current) = (key(1), key(2));
-        let model = "model-a";
-
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(current), Ready)],
-            model,
-            Some(current)
-        ));
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(old), Ready), (model, Some(current), Starting)],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [(model, Some(old), Ready)],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [
-                (model, Some(current), Failed),
-                ("model-b", Some(current), Ready)
-            ],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by([], model, Some(current)));
-        // With no coordinator named, a stage from any coordinator counts.
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(old), Ready)],
-            model,
-            None
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [(model, Some(old), Failed), ("model-b", Some(old), Ready)],
-            model,
-            None
-        ));
-    }
-
-    #[test]
-    fn a_first_split_start_keeps_standing_by() {
-        let since = Instant::now();
-        assert!(!return_to_split_standby_expired(
-            false,
-            since,
-            since + Duration::from_secs(3600)
-        ));
-    }
 }
 
 #[cfg(test)]

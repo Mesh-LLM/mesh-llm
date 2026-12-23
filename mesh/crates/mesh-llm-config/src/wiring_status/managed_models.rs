@@ -17,3 +17,4 @@ pub(super) const VARIANT: WiringEntry = wired("variant");
 pub(super) const OPTIONS: WiringEntry = wired("options");
 pub(super) const REQUEST_DEFAULTS: WiringEntry = wired("request_defaults");
 pub(super) const SOURCE: WiringEntry = wired("source");
+pub(super) const DOWNLOAD_SOURCES: WiringEntry = wired("download_sources");

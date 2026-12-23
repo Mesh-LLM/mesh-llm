@@ -130,8 +130,6 @@ pub(crate) use skippy_serving::InferenceGuardrailsStatus as SkippyOpenAiGuardrai
 pub(crate) use source_fetch::StageSourceFetch;
 #[cfg(test)]
 pub(crate) use stage::test_stage_admission;
-#[cfg(test)]
-pub(crate) use stage::test_stage_status_snapshot;
 pub(crate) use stage::{
     LayerRange, SourceModelKind, StageControlCommand, StageControlHandle, StageControlRequest,
     StageControlResponse, StageCoordinatorClaim, StageCoordinatorClaimAck, StageInventoryRequest,

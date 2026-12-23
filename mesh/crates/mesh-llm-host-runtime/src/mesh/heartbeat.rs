@@ -570,39 +570,6 @@ impl Node {
         outcome
     }
 
-    /// One heartbeat gossip round trip to `peer_id` on its current
-    /// connection, without reconnecting: a proof of life that does not go
-    /// through the peer's stage-control loop. With no connection, the
-    /// handshake under way for the peer decides, such as the redial of a
-    /// connection that just closed; it includes a gossip exchange. A peer
-    /// with neither fails.
-    pub(crate) async fn gossip_proof_of_life(&self, peer_id: EndpointId) -> GossipHealth {
-        let (conn, handshake) = {
-            let state = self.state.lock().await;
-            (
-                state.connections.get(&peer_id).cloned(),
-                state
-                    .pending_connections
-                    .get(&peer_id)
-                    .map(|pending| pending.waiter(peer_id)),
-            )
-        };
-        match (conn, handshake) {
-            (Some(conn), _) => {
-                self.gossip_existing_heartbeat_connection(peer_id, conn)
-                    .await
-            }
-            (None, Some(handshake)) => GossipHealth::from_exchange(
-                tokio::time::timeout(
-                    std::time::Duration::from_secs(10),
-                    self.await_pending_connection(handshake),
-                )
-                .await,
-            ),
-            (None, None) => GossipHealth::Failed,
-        }
-    }
-
     pub(crate) async fn reconnect_heartbeat_peer(&self, peer_id: EndpointId) -> GossipHealth {
         let Some(addr) = self.heartbeat_peer_addr(peer_id).await else {
             return GossipHealth::Failed;

@@ -74,6 +74,14 @@ pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Res
         options.plugin.is_none() && options.swarm_capture.is_none(),
         "--local-model-only does not start plugins or swarm capture"
     );
+    if let Some(download_source) = options.download_source.as_deref() {
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+        let normalized = mesh_llm_config::normalize_source_name(download_source);
+        anyhow::ensure!(
+            normalized == "auto" || normalized == mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE,
+            "--local-model-only does not start plugins; use --download-source huggingface or omit it"
+        );
+    }
     anyhow::ensure!(
         !options.auto_update,
         "--local-model-only does not perform release updates"
@@ -200,6 +208,14 @@ async fn run_local_model_only_inner(
     apply_runtime_config_options(&mut options, &config);
     let host_ram_offload = config.gpu.host_ram_offload.unwrap_or(false);
     mesh_llm_system::capacity::set_process_host_ram_offload(host_ram_offload);
+    // Respect the operator's `[downloads].sources` config (never forcing
+    // Hugging Face over an explicit plugin-only configuration). Because
+    // `--local-model-only` does not start plugins, uncached plugin-only models
+    // fail closed rather than silently contacting Hugging Face.
+    crate::models::download_policy::configure_download_policy(
+        &config,
+        options.download_source.as_deref(),
+    );
     // Task 16: same OTLP-specific runtime-event telemetry consumer as the
     // mesh-serve path in `run_auto.rs`; a disabled or failed exporter
     // degrades to a no-op instance and never affects startup. Installs its

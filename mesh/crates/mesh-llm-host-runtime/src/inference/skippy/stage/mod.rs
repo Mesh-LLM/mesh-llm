@@ -965,18 +965,6 @@ fn local_stage_load_issues_receipts(load: &StageLoadRequest) -> bool {
     }
 }
 
-/// A stopped stage status for tests to adjust.
-#[cfg(test)]
-pub(crate) fn test_stage_status_snapshot() -> StageStatusSnapshot {
-    stopped_status(&StageStopRequest {
-        topology_id: "topology-a".into(),
-        run_id: "run-a".into(),
-        stage_id: "stage-1".into(),
-        coordinator_term: 1,
-        shutdown_generation: 1,
-    })
-}
-
 fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
     StageStatusSnapshot {
         topology_id: stop.topology_id.clone(),

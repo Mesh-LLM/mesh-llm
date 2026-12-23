@@ -114,6 +114,11 @@ pub(crate) async fn cancelled() {
     }
 }
 
+/// Whether this task belongs to a node embedded by an SDK consumer.
+pub(crate) fn is_embedded() -> bool {
+    SHUTDOWN.try_with(|_| ()).is_ok()
+}
+
 /// The embedded instance was stopped before it finished starting.
 #[derive(Debug)]
 pub(crate) struct StoppedDuringStartup;

@@ -27,7 +27,6 @@ mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
-mod stage_liveness;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
@@ -369,23 +368,6 @@ fn canonical_coordinator_is_identical_with_divergent_observer_signals() {
     let expected = [make_id(2), make_id(3)].into_iter().min().unwrap();
     assert_eq!(canonical_split_coordinator(&observer_a), Some(expected));
     assert_eq!(canonical_split_coordinator(&observer_b), Some(expected));
-}
-
-/// A (local, 32 GB) serves the model locally after a fallback. B (24 GB)
-/// is back and passes the inventory check. C (48 GB) refuses downloads, so
-/// the return check's snapshot leaves it out, but it is still a member: a
-/// relaunch would elect C, and A keeps its local model instead.
-#[test]
-fn a_return_that_would_elect_another_coordinator_keeps_the_local_model() {
-    let local = SplitParticipant::new(make_id(1), 32_000_000_000, None);
-    let back = SplitParticipant::new(make_id(2), 24_000_000_000, None);
-    let refuses_downloads = SplitParticipant::new(make_id(3), 48_000_000_000, None);
-
-    assert_eq!(relaunch_elects_another(local.node_id, &[local, back]), None);
-    assert_eq!(
-        relaunch_elects_another(local.node_id, &[local, back, refuses_downloads]),
-        Some(refuses_downloads.node_id)
-    );
 }
 
 #[test]

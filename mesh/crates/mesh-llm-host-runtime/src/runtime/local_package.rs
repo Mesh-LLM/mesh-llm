@@ -732,47 +732,6 @@ pub(super) async fn collect_split_participants(
     local_vram_override: Option<u64>,
     local_source_required: bool,
 ) -> SplitParticipantSnapshot {
-    collect_split_participants_excluding(
-        node,
-        SplitParticipantRequest {
-            model_name,
-            model_ref,
-            runtime_profile,
-            package,
-            local_vram_override,
-            local_source_required,
-        },
-        &[],
-    )
-    .await
-}
-
-/// What a split participant collection asks the mesh for.
-pub(super) struct SplitParticipantRequest<'a> {
-    pub(super) model_name: &'a str,
-    pub(super) model_ref: &'a str,
-    pub(super) runtime_profile: &'a str,
-    pub(super) package: &'a skippy::SkippyPackageIdentity,
-    pub(super) local_vram_override: Option<u64>,
-    pub(super) local_source_required: bool,
-}
-
-/// Like `collect_split_participants`, but `unreachable` peers are excluded
-/// without asking for their inventory: that request waits out its full
-/// 30 s stage control timeout on a dead peer.
-pub(super) async fn collect_split_participants_excluding(
-    node: &mesh::Node,
-    request: SplitParticipantRequest<'_>,
-    unreachable: &[iroh::EndpointId],
-) -> SplitParticipantSnapshot {
-    let SplitParticipantRequest {
-        model_name,
-        model_ref,
-        runtime_profile,
-        package,
-        local_vram_override,
-        local_source_required,
-    } = request;
     let local_bandwidth = node.gpu_mem_bandwidth_gbps.lock().await.clone();
     let mut participants = vec![
         SplitParticipant::local_package(
@@ -790,13 +749,6 @@ pub(super) async fn collect_split_participants_excluding(
     let peers = node.peers().await;
     let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
     for peer in peers {
-        if unreachable.contains(&peer.id) {
-            excluded.push(SplitParticipantExclusion {
-                node_id: peer.id,
-                reason: SplitParticipantExclusionReason::StageControlUnreachable,
-            });
-            continue;
-        }
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,

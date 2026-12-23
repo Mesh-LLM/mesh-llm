@@ -31,8 +31,8 @@ use self::requirements::{
 };
 use crate::crypto::{
     DEFAULT_NODE_CERT_LIFETIME_SECS, DEFAULT_NODE_CERT_RENEW_WINDOW_SECS, OwnershipSummary,
-    SignedNodeOwnership, TrustPolicy, TrustStore, certificate_needs_renewal,
-    default_node_ownership_path, save_node_ownership, sign_node_ownership, verify_node_ownership,
+    SignedNodeOwnership, TrustPolicy, TrustStore, certificate_needs_renewal, save_node_ownership,
+    sign_node_ownership, verify_node_ownership,
 };
 use crate::protocol::*;
 
@@ -198,8 +198,6 @@ pub use peer_state::{
     OwnerRuntimeConfig, PeerAnnouncement, PeerInfo, PropagatedLatencyObservation,
 };
 pub(crate) use plugin_mesh::PluginFrameTelemetry;
-#[cfg(test)]
-pub(crate) use stage_transport::statuses_to_refresh;
 pub(crate) use stage_transport::{
     ConnectionCaptureEvent, HttpCaptureEvent, MeshBiStream, PeerLifecycleCaptureEvent,
     SelectedPathObservation, StageTopologyState,

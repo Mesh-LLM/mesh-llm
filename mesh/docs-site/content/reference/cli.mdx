@@ -576,6 +576,8 @@ mesh-llm download Qwen3-0.6B-Q4_K_M --draft
 Switches:
 
 - `--draft`: download recommended draft model too.
+- `--download-source <SOURCE>`: override configured `[downloads].sources` for this command (`auto`, `huggingface`, or an installed `model_source.v1` plugin name).
+- `--file <SELECTOR>`: select a specific file or quant when downloading a multi-file direct URI through a `model_source.v1` plugin.
 
 ### `update`
 
@@ -805,6 +807,57 @@ diagnostics are printed but do not make the command fail; error diagnostics and
 TOML load/parse failures exit nonzero.
 
 
+### `kv-cache`
+
+Inspect and manage the node-local durable prompt cache. See [KV caching](/docs/capabilities/kv-caching/).
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --model-identity <MODEL_ID> --yes
+```
+
+Switches:
+
+- `--endpoint <URL>` (repeatable): authenticated owner-control endpoint for an owned node.
+- `--port <PORT>`: local console port (default `3131`).
+- `--json`: print machine-readable output.
+- `--target <SIZE>` (`prune` only): target size with an IEC suffix, such as `16GiB`.
+- `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
+- `--yes` (`prune`, `clear`): skip the interactive confirmation prompt; required when stdin is not a terminal.
+
+`status` reports configured and effective state for a local node. With `--endpoint`,
+text output shows only the remote effective state; use `--json` to see its
+configured state. `prune` evicts least-recently-used
+inactive entries. Without `--target`, it targets 85% of the configured cache budget.
+If the local console has no cache budget (budget is `0`), pruning requires
+an explicit `--target`.
+
+`clear` removes inactive entries for the specified model, or across the
+entire cache root if `--model-identity` is omitted. Inference can then fall
+back to cold prefill.
+
+### `analytics`
+
+Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable status.
+
+`enable` and `disable` write `[analytics] enabled` in the configuration.
+
 ### `load`
 
 Use this to load a model into an already-running local mesh-llm runtime.
@@ -841,12 +894,12 @@ The command targets the local runtime. Remote same-owner control uses
 
 ### `status`
 
-Use this to inspect model status from a running local runtime.
+Use this to inspect model status from a running local runtime. Status snapshots that plugins publish (`plugins` in `/api/status`) are printed under `Plugins`, each with its state (`ready`, `stale` or `unavailable`), also when no model is served.
 
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
-- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`; a `plugins` key is added when plugins have published status.
 
 ### `kv-cache`
 
@@ -1088,7 +1141,7 @@ Subcommands:
 - `plugins enable <name>`: mark an installed plugin runnable by mesh-llm.
 - `plugins disable <name>`: keep the plugin on disk but prevent host startup from launching it.
 - `plugins delete <name>`: remove the extracted files and local metadata.
-- `plugins info <name>`: show source, version, target, path, and latest known status.
+- `plugins info <name>`: show source, version, target, path, and latest known status. When a node is running (on the `--console` port), also list the operations the plugin publishes there.
 - `plugins search [query]`: search the plugin catalog.
 - `plugins list`: list installed, auto-registered, and configured plugins. Each
   row starts with the plugin name. Installed rows carry `version=`, `state=`, and
