@@ -1,10 +1,33 @@
 //! Active subscription checks distinguish deliberate removal from missing permissions.
-use mesh_llm_config::OpenAiExchangeGrant;
+use mesh_llm_config::{
+    OPENAI_EXCHANGE_ENDPOINTS, OpenAiExchangeFailurePolicy, OpenAiExchangeGrant,
+};
 
 use super::PluginManager;
 use super::proto;
 
 impl PluginManager {
+    /// Whether a plugin can stop an exchange, by denying it or by failing
+    /// closed. One that only observes cannot.
+    pub(crate) async fn has_admission_hooks(&self) -> bool {
+        if self.exchange_grant_snapshot().values().any(|grant| {
+            grant.admission || grant.failure_policy == OpenAiExchangeFailurePolicy::Required
+        }) {
+            return true;
+        }
+        // A required declaration short of a permission fails closed whatever
+        // its grant says.
+        for endpoint in OPENAI_EXCHANGE_ENDPOINTS {
+            if self
+                .exchange_permissions_preflight(endpoint)
+                .await
+                .required_failure
+            {
+                return true;
+            }
+        }
+        false
+    }
     pub(in crate::plugin) async fn exchange_permissions_preflight(
         &self,
         endpoint: &str,
@@ -28,7 +51,7 @@ impl PluginManager {
                 .and_then(|manifest| manifest.openai_exchange_hook.as_deref());
             let Some(declaration) = declaration else {
                 result.required_failure |=
-                    grant.failure_policy == mesh_llm_config::OpenAiExchangeFailurePolicy::Required;
+                    grant.failure_policy == OpenAiExchangeFailurePolicy::Required;
                 result.incomplete = true;
                 result.evidence_unavailable = true;
                 self.inner

@@ -13,7 +13,8 @@
 //! Sessions draw on their own bounded budget and end after a quiet spell, so
 //! parked websockets cannot starve ordinary requests. Exchange-admission
 //! plugins (policy, metering) see request/response exchanges only, so a node
-//! that runs them refuses live sessions rather than bypassing them.
+//! that runs them refuses live sessions rather than bypassing them. A plugin
+//! that only observes does not see the session and does not stop it.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -246,7 +247,7 @@ async fn admit(node: &mesh::Node, ingress_type: crate::runtime::IngressType) -> 
         return Err(format!("inference paused: {reason}"));
     }
     if let Some(manager) = node.plugin_manager().await
-        && manager.has_exchange_hooks().await
+        && manager.has_admission_hooks().await
     {
         return Err(
             "live transcription is unavailable on a node with exchange admission plugins".into(),
@@ -581,6 +582,65 @@ mod quic_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both the relayed and the embedded session refuse next to a plugin that
+    /// could have stopped an exchange, and run next to one that only observes.
+    #[tokio::test]
+    async fn only_plugins_that_can_stop_an_exchange_refuse_live_sessions() {
+        use crate::plugin::selected_attempt_test_support::{PolicyDeny, denying_policy_manager};
+
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        let manager = denying_policy_manager(PolicyDeny::default()).await;
+        node.set_plugin_manager(manager.clone()).await;
+        let cases = [
+            ("observer", false, "best_effort", false),
+            ("observer", true, "best_effort", true),
+            ("observer", false, "required", true),
+            // Its declaration requires the admission this grant withholds, so
+            // every exchange fails closed.
+            ("attempt-policy", false, "best_effort", true),
+        ];
+        let mut refusals = Vec::new();
+        for (name, admission, failure_policy, _) in cases {
+            let plugin = serde_json::from_value(serde_json::json!({
+                "name": name,
+                "openai_exchange_grant": {
+                    "endpoints": ["chat_completions"],
+                    "phases": ["request_received"],
+                    "admission": admission,
+                    "failure_policy": failure_policy,
+                    "deadline_ms": 1000,
+                    "max_body_bytes": 1024,
+                    "max_queue_bytes": 1024,
+                    "max_in_flight": 1,
+                },
+            }))
+            .unwrap();
+            let config = crate::plugin::MeshConfig {
+                plugins: vec![plugin],
+                ..Default::default()
+            };
+            manager.apply_exchange_grants(&config).await;
+            let relayed = admit(&node, crate::runtime::IngressType::LocalOpenAi).await;
+            // Past the plugin check, a node without models still has no session.
+            let embedded = node
+                .native_live_transcription(
+                    crate::sdk::native::transcription::RealtimeTranscriptionConfig::new("none"),
+                )
+                .await
+                .err()
+                .unwrap()
+                .to_string();
+            refusals.push((
+                relayed.is_err(),
+                embedded.contains("exchange admission plugins"),
+            ));
+        }
+        assert_eq!(refusals, cases.map(|(.., refused)| (refused, refused)));
+        manager.shutdown().await;
+    }
 
     #[test]
     fn query_models_are_percent_decoded() {
