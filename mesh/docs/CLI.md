@@ -575,7 +575,7 @@ diagnostics and TOML load/parse failures exit nonzero.
 
 ### `benchmark tune`
 
-Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s.
+Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s. That rate is completion tokens over the whole request, prefill included.
 
 The recommendation is tolerance-aware: benchmark tune reports the raw highest-throughput trial, computes the Pareto frontier for decode tok/s versus `ctx_size`, then recommends the largest context window whose decode throughput is within the configured tolerance of the raw best.
 
@@ -618,9 +618,11 @@ Switches:
 - `--max-tokens <TOKENS>`: generated tokens per measured request, default `128`.
 - `--startup-timeout-secs <SECONDS>` / `--request-timeout-secs <SECONDS>`: per-trial startup and HTTP request limits, both default `600`.
 - `--debug-telemetry`: run each isolated trial with Skippy debug telemetry mirrored into the trial log. Use this to prove speculative decoding activity; MTP summaries appear as `stage.openai_decode` telemetry lines with `llama_stage.native_mtp.*` attributes.
-- `--prompt <TEXT>`: prompt sent during measured chat-completion requests.
+- `--prompt <TEXT>`: prompt sent during measured chat-completion requests. The readiness request puts `(warmup)` in front of it, so the measured prompt is not already in the prefix cache.
 
 Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[].timings`: `setup_ms`, `readiness_ms`, `request_ms`, `shutdown_ms`, `total_ms`, and `readiness_attempts`. The legacy `elapsed_ms` field remains the measured chat-completion request duration used for decode tok/s.
+
+`benchmarks[].trials[].prefill` says how the measured prompt was processed: `cached_tokens` were restored from the prefix cache, `uncached_tokens` were prefilled, and `uncached_ms` is the time that prefill took. Read `ttft_ms` as uncached prefill only when `cached_tokens` is `0`. In reports with `metrics_schema` `streaming_v1` the readiness request sent the same prompt, so its prefill may have come from the cache: don't compare them with `streaming_v2`.
 
 ### `config validate`
 

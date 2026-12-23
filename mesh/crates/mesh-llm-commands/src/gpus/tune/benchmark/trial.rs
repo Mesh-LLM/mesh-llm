@@ -55,6 +55,7 @@ pub(crate) fn run_trial(
             decode_tok_s: None,
             ttft_ms: None,
             decode_only_tok_s: None,
+            prefill: None,
             timings: None,
             log_path: None,
             error: Some(error.to_string()),
@@ -177,6 +178,7 @@ pub(crate) fn run_trial_inner(
             decode_tok_s: Some(decode_tok_s),
             ttft_ms: outcome.ttft_ms,
             decode_only_tok_s,
+            prefill: outcome.prefill,
             timings: Some(timings.snapshot()),
             log_path: Some(log_path.display().to_string()),
             error: None,
@@ -252,6 +254,7 @@ pub(crate) fn failed_trial_with_evidence(
         decode_tok_s: None,
         ttft_ms: None,
         decode_only_tok_s: None,
+        prefill: None,
         timings: Some(timings),
         log_path: Some(log_path.display().to_string()),
         error: Some(error.to_string()),
@@ -306,6 +309,8 @@ pub(crate) fn build_trial_child_command(
     // are measurement apparatus, not nodes. `MESH_LLM_ANALYTICS` is the
     // documented top-precedence control, which is exactly what it is for.
     command.env("MESH_LLM_ANALYTICS", "0");
+    // A later trial would restore the prompt an earlier one saved to disk.
+    command.env("MESH_LLM_KV_CACHE_DISK", "off");
     if debug_telemetry {
         command.arg("--debug").env("SKIPPY_TELEMETRY_STDERR", "1");
     }
@@ -368,6 +373,9 @@ pub(crate) fn wait_for_trial_ready(wait: TrialReadinessWait<'_>) -> anyhow::Resu
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_secs(wait.startup_timeout_secs.max(1));
     let mut last_error = String::new();
+    // As large as the measured prompt but different from its first character on,
+    // so the measured request can't restore this one's prefix (issue #2194).
+    let prompt = format!("(warmup) {}", wait.prompt);
     while std::time::Instant::now() < deadline {
         if let Some(status) = wait.child.child.try_wait()? {
             if let Some(error) = trial_startup_failure_from_log(wait.log_path) {
@@ -386,7 +394,7 @@ pub(crate) fn wait_for_trial_ready(wait: TrialReadinessWait<'_>) -> anyhow::Resu
             wait.child,
             wait.port,
             "auto",
-            wait.prompt,
+            &prompt,
             1,
             attempt_timeout,
         ) {
@@ -508,4 +516,106 @@ pub(crate) fn sanitize_path_component(value: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Read, Write};
+
+    /// Answers `requests` chat completions and returns the prompts they sent.
+    fn serve_chat_completions(listener: std::net::TcpListener, requests: usize) -> Vec<String> {
+        (0..requests)
+            .map(|_| {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let mut body_len = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let line = line.to_ascii_lowercase();
+                    if let Some(value) = line.strip_prefix("content-length:") {
+                        body_len = value.trim().parse().unwrap();
+                    }
+                }
+                let mut body = vec![0; body_len];
+                reader.read_exact(&mut body).unwrap();
+                let events = r#"data: {"choices":[],"usage":{"completion_tokens":1}}"#;
+                write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{events}",
+                    events.len()
+                )
+                .unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                body["messages"][0]["content"].as_str().unwrap().to_string()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn readiness_leaves_the_measured_prompt_out_of_the_prefix_cache() {
+        const CHILD: &str = "MESH_LLM_TEST_TUNE_TRIAL_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            // Stand in for a running `serve` until the parent kills it.
+            let _ = std::io::stdin().read_to_end(&mut Vec::new());
+            return;
+        }
+        let mut child = TrialChild {
+            child: std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "gpus::tune::benchmark::trial::tests::readiness_leaves_the_measured_prompt_out_of_the_prefix_cache",
+                ])
+                .env(CHILD, "1")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        };
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || serve_chat_completions(listener, 2));
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .tls_certs_only([])
+            .build()
+            .unwrap();
+        let timeout = std::time::Duration::from_secs(60);
+        let prompt = "Write a concise paragraph about distributed GPU inference.";
+
+        wait_for_trial_ready(TrialReadinessWait {
+            client: &client,
+            child: &mut child,
+            log_path: std::path::Path::new("no-such-log"),
+            port,
+            prompt,
+            startup_timeout_secs: 60,
+            request_timeout: timeout,
+            readiness_attempts: &mut 0,
+        })
+        .unwrap();
+        send_chat_request_with_watchdog(&client, &mut child, port, "model", prompt, 8, timeout)
+            .unwrap();
+
+        let prompts = server.join().unwrap();
+        assert_eq!(prompts[1], prompt);
+        let shared = prompts[0]
+            .chars()
+            .zip(prompts[1].chars())
+            .take_while(|(left, right)| left == right)
+            .count();
+        assert_eq!(
+            shared, 0,
+            "readiness sent {:?}, so {shared} characters of the measured prompt were already cached",
+            prompts[0]
+        );
+        assert!(
+            prompts[0].len() >= prompt.len(),
+            "readiness must still warm up a prompt of the measured size"
+        );
+    }
 }

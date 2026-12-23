@@ -279,17 +279,27 @@ fn render_metrics_schema(schema: TuneBenchmarkMetricsSchema) -> &'static str {
         TuneBenchmarkMetricsSchema::NonStreamingHistorical => {
             "non_streaming_historical (ttft/decode-only not comparable)"
         }
-        TuneBenchmarkMetricsSchema::StreamingV1 => "streaming_v1",
+        TuneBenchmarkMetricsSchema::StreamingV1 => "streaming_v1 (prompt may be cached)",
+        TuneBenchmarkMetricsSchema::StreamingV2 => {
+            "streaming_v2 (decode_tok_s = completion tokens / whole request, prefill included)"
+        }
     }
 }
 
-fn render_new_metrics(trial: &TuneBenchmarkTrial) -> String {
+pub(crate) fn render_new_metrics(trial: &TuneBenchmarkTrial) -> String {
     let mut rendered = String::new();
     if let Some(ttft_ms) = trial.ttft_ms {
         let _ = write!(&mut rendered, " ttft_ms={ttft_ms:.0}");
     }
     if let Some(rate) = trial.decode_only_tok_s {
         let _ = write!(&mut rendered, " decode_only_tok_s={rate:.2}");
+    }
+    if let Some(prefill) = &trial.prefill {
+        let _ = write!(
+            &mut rendered,
+            " cached_tokens={} uncached_tokens={} uncached_ms={:.0}",
+            prefill.cached_tokens, prefill.uncached_tokens, prefill.uncached_ms,
+        );
     }
     rendered
 }

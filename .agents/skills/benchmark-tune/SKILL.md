@@ -120,7 +120,11 @@ Useful JSON fields:
 - `benchmarks[].best`: tolerance-aware recommendation.
 - `benchmarks[].raw_best`: highest observed decode tok/s.
 - `benchmarks[].pareto_frontier`: tradeoff set for decode tok/s vs `ctx_size`.
-- `benchmarks[].trials[].decode_tok_s`: measured decode throughput.
+- `benchmarks[].trials[].decode_tok_s`: completion tokens over the whole request,
+  prefill included. `decode_only_tok_s` leaves out the time to the first token.
+- `benchmarks[].trials[].prefill`: `cached_tokens`, `uncached_tokens` and
+  `uncached_ms` of the measured prompt. Treat `ttft_ms` as uncached prefill only
+  when `cached_tokens` is `0`.
 - `benchmarks[].trials[].candidate.speculative`: speculative mode and settings
   used for that isolated trial.
 - `benchmarks[].trials[].timings`: lifecycle timing stats: `setup_ms`,
