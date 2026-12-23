@@ -6,13 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MeshPluginUiContributionMountContext } from '@/features/plugins/web-ui/host-contract'
 import type { PluginSummaryRaw, PluginWebUiStateRaw } from '@/lib/api/plugin-types'
 
-const navigateInConsole = vi.hoisted(() => vi.fn())
-
-vi.mock('@/features/plugins/web-ui/in-console-navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/plugins/web-ui/in-console-navigation')>()),
-  navigateInConsole
-}))
-
 const bundle = vi.hoisted(() => ({
   importBundle: vi.fn(),
   mount: vi.fn(),
@@ -24,6 +17,7 @@ vi.mock('@/features/plugins/web-ui/bundle-loader', async (importOriginal) => ({
   importPluginUiBundle: bundle.importBundle
 }))
 
+import { renderInConsoleRouter } from '@/features/plugins/web-ui/console-routes.test-support'
 import { PluginContributionSlot, PluginContributionsProvider } from '@/features/plugins/web-ui/PluginContributionSlot'
 
 function readyWebUi(overrides: Partial<PluginWebUiStateRaw> = {}): PluginWebUiStateRaw {
@@ -117,22 +111,33 @@ describe('PluginContributionSlot', () => {
   })
 
   it('navigates for a contribution without reloading the console', async () => {
+    let navigation: MeshPluginUiContributionMountContext['host']['navigation'] | undefined
     bundle.mount.mockImplementation(({ host }: MeshPluginUiContributionMountContext) => {
-      host.navigation.navigateTo('/logs?exchange=1')
-      host.navigation.openPluginPage('evidence')
+      navigation = host.navigation
       return { unmount: bundle.unmount }
     })
     bundle.importBundle.mockResolvedValue({
       registerMeshPluginUi: () => ({ pages: {}, contributions: { 'logs-link': bundle.mount } })
     })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(['plugins', 'web-ui-config', 'notes'], { plugin: 'notes', settings: {} })
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
 
-    renderSlot([summary(readyWebUi())])
+    const router = renderInConsoleRouter(
+      <QueryClientProvider client={queryClient}>
+        <PluginContributionsProvider summaries={[summary(readyWebUi())]}>
+          <PluginContributionSlot subject={{ slot: 'logs_request', requestId: 'req-1', exchangeId: 'exch-1' }} />
+        </PluginContributionsProvider>
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(navigation).toBeDefined())
 
-    await waitFor(() => expect(navigateInConsole).toHaveBeenCalledTimes(2))
-    expect(navigateInConsole.mock.calls.map(([, path]) => path)).toEqual([
-      '/logs?exchange=1',
-      '/plugins/notes/evidence'
-    ])
+    navigation?.navigateTo('/logs?exchange=abc#top')
+    await waitFor(() => expect(router.history.location.href).toBe('/logs?exchange=abc#top'))
+    navigation?.openPluginPage('evidence')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/plugins/notes/evidence'))
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('leaves the slot empty when the bundle fails to load', async () => {

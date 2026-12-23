@@ -1,22 +1,17 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, waitFor } from '@testing-library/react'
+import { waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MeshPluginUiConfigMountContext } from '@/features/plugins/web-ui/host-contract'
 import type { PluginSummaryRaw } from '@/lib/api/plugin-types'
 
-const navigateInConsole = vi.hoisted(() => vi.fn())
 const importBundle = vi.hoisted(() => vi.fn())
-
-vi.mock('@/features/plugins/web-ui/in-console-navigation', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/plugins/web-ui/in-console-navigation')>()),
-  navigateInConsole
-}))
 
 vi.mock('@/features/plugins/web-ui/bundle-loader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/features/plugins/web-ui/bundle-loader')>()),
   importPluginUiBundle: importBundle
 }))
 
+import { renderInConsoleRouter } from '@/features/plugins/web-ui/console-routes.test-support'
 import { PluginConfigSectionMount } from '@/features/configuration/components/PluginConfigSectionMount'
 
 const webUi: PluginSummaryRaw['web_ui'] = {
@@ -31,18 +26,17 @@ const webUi: PluginSummaryRaw['web_ui'] = {
 describe('PluginConfigSectionMount', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
-    navigateInConsole.mockReset()
     importBundle.mockReset()
   })
 
   it('navigates for a section without reloading the console', async () => {
+    let navigation: MeshPluginUiConfigMountContext['host']['navigation'] | undefined
     importBundle.mockResolvedValue({
       registerMeshPluginUi: () => ({
         pages: {},
         configSections: {
           prefs: ({ host }: MeshPluginUiConfigMountContext) => {
-            host.navigation.navigateTo('/configuration/plugins')
-            host.navigation.openPluginPage('overview')
+            navigation = host.navigation
             return { unmount: () => undefined }
           }
         }
@@ -55,7 +49,10 @@ describe('PluginConfigSectionMount', () => {
       vi.fn(async () => new Response(JSON.stringify({ plugin: 'notes', settings: {} }), { status: 200 }))
     )
 
-    render(
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+
+    const router = renderInConsoleRouter(
       <QueryClientProvider client={queryClient}>
         <PluginConfigSectionMount
           pluginName="notes"
@@ -64,11 +61,12 @@ describe('PluginConfigSectionMount', () => {
         />
       </QueryClientProvider>
     )
+    await waitFor(() => expect(navigation).toBeDefined())
 
-    await waitFor(() => expect(navigateInConsole).toHaveBeenCalledTimes(2))
-    expect(navigateInConsole.mock.calls.map(([, path]) => path)).toEqual([
-      '/configuration/plugins',
-      '/plugins/notes/overview'
-    ])
+    navigation?.navigateTo('/configuration/plugins?focus=abc#top')
+    await waitFor(() => expect(router.history.location.href).toBe('/configuration/plugins?focus=abc#top'))
+    navigation?.openPluginPage('overview')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/plugins/notes/overview'))
+    expect(assign).not.toHaveBeenCalled()
   })
 })
