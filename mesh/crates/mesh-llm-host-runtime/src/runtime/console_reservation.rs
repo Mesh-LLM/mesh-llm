@@ -28,7 +28,13 @@ pub(super) struct ConsoleReservation {
 impl ConsoleReservation {
     /// Bind `port` as the console will serve it.
     pub(super) async fn reserve(port: u16, listen_all: bool) -> Result<Self> {
-        let mut listeners = vec![bind_runtime_tcp_listener(port, listen_all, "Web console").await?];
+        let first = bind_runtime_tcp_listener(port, listen_all, "Web console").await?;
+        // Port 0 gets its number from this bind.
+        let port = first
+            .local_addr()
+            .context("console port reservation")?
+            .port();
+        let mut listeners = vec![first];
         // macOS lets another process bind the loopback port beside a wildcard
         // listener and receive its connections, so loopback is held as well.
         if cfg!(target_os = "macos") && listen_all {
@@ -55,11 +61,12 @@ async fn close_until_stopped(
     listeners: Vec<TcpListener>,
     mut stopped: oneshot::Receiver<()>,
 ) -> Vec<TcpListener> {
+    let mut turn = 0;
     loop {
         tokio::select! {
             biased;
             _ = &mut stopped => return listeners,
-            accepted = accept_any(&listeners) => {
+            accepted = accept_any(&listeners, &mut turn) => {
                 if let Err(error) = accepted {
                     tracing::debug!("console port reservation: accept failed: {error}");
                     tokio::time::sleep(ACCEPT_RETRY).await;
@@ -75,17 +82,19 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
 
-    /// A port that was free a moment ago.
-    async fn free_port() -> u16 {
-        let listener = bind_runtime_tcp_listener(0, false, "port picker")
-            .await
-            .expect("bind a free port");
-        listener.local_addr().expect("local address").port()
-    }
-
     /// Whether another process could take `port` on `address`.
     async fn can_bind(address: &str, port: u16) -> bool {
         TcpListener::bind((address, port)).await.is_ok()
+    }
+
+    /// A reservation on a port the OS picks, so no other test can take it
+    /// between choosing and binding.
+    async fn reserve_any(listen_all: bool) -> (ConsoleReservation, u16) {
+        let reservation = ConsoleReservation::reserve(0, listen_all)
+            .await
+            .expect("reserve a free port");
+        let port = reservation.port;
+        (reservation, port)
     }
 
     async fn assert_closed_at_once(port: u16) {
@@ -101,10 +110,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reserved_port_cannot_be_bound_again_and_closes_callers() {
-        let port = free_port().await;
-        let reservation = ConsoleReservation::reserve(port, false)
-            .await
-            .expect("reserve a free port");
+        let (reservation, port) = reserve_any(false).await;
 
         assert!(!can_bind("127.0.0.1", port).await);
         assert_closed_at_once(port).await;
@@ -123,10 +129,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_listen_all_reservation_holds_loopback_too() {
-        let port = free_port().await;
-        let reservation = ConsoleReservation::reserve(port, true)
-            .await
-            .expect("reserve a free port on every address");
+        let (reservation, port) = reserve_any(true).await;
 
         assert!(!can_bind("127.0.0.1", port).await);
         assert!(!can_bind("0.0.0.0", port).await);
@@ -152,10 +155,7 @@ mod tests {
 
     #[tokio::test]
     async fn handed_over_listeners_answer_on_every_held_address() {
-        let port = free_port().await;
-        let reservation = ConsoleReservation::reserve(port, true)
-            .await
-            .expect("reserve a free port on every address");
+        let (reservation, port) = reserve_any(true).await;
 
         let (held_port, listeners) = reservation.hand_over().await.expect("hand over");
         assert_eq!(held_port, port);
@@ -168,7 +168,7 @@ mod tests {
         let mut client = TcpStream::connect(("127.0.0.1", port))
             .await
             .expect("connect after the hand-over");
-        let (mut served, _) = accept_any(&listeners).await.expect("accept");
+        let (mut served, _) = accept_any(&listeners, &mut 0).await.expect("accept");
         served.write_all(b"ok").await.expect("answer");
         let mut answer = [0u8; 2];
         client.read_exact(&mut answer).await.expect("read answer");
@@ -177,10 +177,7 @@ mod tests {
 
     #[tokio::test]
     async fn dropping_a_reservation_frees_the_port() {
-        let port = free_port().await;
-        let reservation = ConsoleReservation::reserve(port, false)
-            .await
-            .expect("reserve a free port");
+        let (reservation, port) = reserve_any(false).await;
         drop(reservation);
 
         // The task closes the listener once it sees the reservation gone.
