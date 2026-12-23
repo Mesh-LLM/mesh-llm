@@ -86,6 +86,8 @@ const MODEL_ROUTE_RETRY_DELAY_MS = 500
 // and adds a safety margin. Keep the compacted retry below 3.5K prompt tokens
 // so it can fit Apple's 4K context window with that margin.
 const CONTEXT_COMPACTION_RETRY_BODY_BYTES = 14_000
+/** The node closes the connection without an answer when a request body is larger. */
+const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024
 
 /**
  * A failed chat request keeps the node's own reason as its message: the
@@ -276,10 +278,16 @@ async function* runConnect(
       attachmentUploadCache
     )
     for (let attempt = 0; ; attempt += 1) {
+      const body = JSON.stringify(requestBody)
+      if (new TextEncoder().encode(body).length > MAX_REQUEST_BODY_BYTES) {
+        throw new Error(
+          'This chat and its files are too large to send. The limit is 8 MB, and files take a third more when sent. Remove a file or start a new chat.'
+        )
+      }
       response = await fetch(`${env.managementApiUrl}/api/responses`, {
         method: 'POST',
         headers: chatRequestHeaders(target),
-        body: JSON.stringify(requestBody),
+        body,
         signal: abortSignal
       })
 

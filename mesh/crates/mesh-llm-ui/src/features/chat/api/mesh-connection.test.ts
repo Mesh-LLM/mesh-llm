@@ -931,4 +931,30 @@ describe('createMeshConnectionAdapter', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/objects')
   })
+
+  it('says that a chat is too large instead of sending what the node would cut off', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(createSSEStream([])))
+    vi.stubGlobal('fetch', fetchMock)
+    const messages = [
+      {
+        id: 'user-1',
+        role: 'user' as const,
+        parts: [
+          {
+            type: 'document' as const,
+            source: { type: 'data' as const, value: 'A'.repeat(8 * 1024 * 1024), mimeType: 'application/msword' },
+            metadata: { fileName: 'slides.doc' }
+          }
+        ],
+        createdAt: new Date('2026-05-06T00:00:00.000Z')
+      }
+    ]
+
+    const adapter = createMeshConnectionAdapter('model-a')
+    const iterator = adapter.connect(messages, undefined, undefined)[Symbol.asyncIterator]()
+
+    expect((await iterator.next()).value).toMatchObject({ type: EventType.RUN_STARTED })
+    await expect(iterator.next()).rejects.toThrow('This chat and its files are too large to send')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
