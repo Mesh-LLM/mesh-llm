@@ -360,24 +360,13 @@ fn stop_service_host(
 pub enum BackgroundServiceStop {
     /// No service host is recorded, or the recorded one no longer runs.
     NotRunning,
+    /// The service host recorded that its node uses this other runtime root,
+    /// so it was left running.
+    LeftRunning(PathBuf),
     /// The service host ended, and its node with it.
     Ended,
     /// The service host still runs; what ending it reported.
     StillRunning(Vec<String>),
-}
-
-/// What `mesh-llm stop` did about the Windows background service, given the
-/// runtime root it stops.
-#[derive(Debug, PartialEq, Eq)]
-pub enum BackgroundServiceForRoot {
-    /// No service host is recorded, or the recorded one no longer runs.
-    NotRunning,
-    /// The service host recorded that its node uses this other runtime root,
-    /// so it was left running.
-    LeftRunning(PathBuf),
-    /// Its node uses the root `stop` targets, or the host recorded no root
-    /// (one started by an earlier release): ending it was attempted.
-    Ended(BackgroundServiceStop),
 }
 
 /// For `mesh-llm stop` on Windows. The service host starts `mesh-llm serve`
@@ -392,13 +381,13 @@ pub enum BackgroundServiceForRoot {
 /// leaves the machine's node alone. The host's own record, not the saved
 /// environment, since the host keeps the environment it started with. A host
 /// whose root is not known is ended, as before the check.
-pub fn end_background_service_for_root(root: &Path) -> BackgroundServiceForRoot {
+pub fn end_background_service_for_root(root: &Path) -> BackgroundServiceStop {
     // Only Windows installs this service; `stop` calls this on every platform.
     if !cfg!(windows) {
-        return BackgroundServiceForRoot::NotRunning;
+        return BackgroundServiceStop::NotRunning;
     }
     let Some(local_data_root) = dirs::data_local_dir() else {
-        return BackgroundServiceForRoot::NotRunning;
+        return BackgroundServiceStop::NotRunning;
     };
     let log_dir = windows_service_log_dir(&local_data_root);
     let binary_name = std::env::current_exe()
@@ -408,7 +397,7 @@ pub fn end_background_service_for_root(root: &Path) -> BackgroundServiceForRoot 
                 .map(|stem| stem.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| SERVICE_NAME.to_string());
-    end_recorded_service_for_root(
+    end_recorded_service(
         &log_dir.join(WINDOWS_SERVICE_HOST_RECORD),
         &log_dir.join(WINDOWS_SERVICE_HOST_ROOT_RECORD),
         &binary_name,
@@ -421,65 +410,45 @@ pub fn end_background_service_for_root(root: &Path) -> BackgroundServiceForRoot 
     )
 }
 
-fn end_recorded_service_for_root(
+fn end_recorded_service(
     record: &Path,
     root_record: &Path,
     binary_name: &str,
     root: &Path,
     end_task: impl FnOnce(),
-) -> BackgroundServiceForRoot {
-    end_service_host_for_root(
-        || recorded_service_host(record, binary_name),
-        |host| recorded_service_root(root_record, host),
-        root,
-        |host| end_service_host(host, binary_name, end_task),
-    )
-}
-
-/// How many times the root decision is made again when the recorded host
-/// changes under it (the task was restarted meanwhile).
-const ROOT_DECISION_ATTEMPTS: usize = 3;
-
-/// Decides about one host and acts on that same host. The decision holds
-/// only while the host it was made for is still the recorded one, so the
-/// record is read again just before acting: a successor started in between
-/// (it may serve another root) gets a decision of its own. A host that keeps
-/// changing is unknown, and unknown is ended, as before the root check.
-fn end_service_host_for_root(
-    mut read_host: impl FnMut() -> Option<(u32, i64)>,
-    mut read_root: impl FnMut((u32, i64)) -> Option<PathBuf>,
-    root: &Path,
-    end_host: impl FnOnce((u32, i64)) -> BackgroundServiceStop,
-) -> BackgroundServiceForRoot {
-    for _ in 0..ROOT_DECISION_ATTEMPTS {
-        let Some(host) = read_host() else {
-            return BackgroundServiceForRoot::NotRunning;
-        };
-        // Compared before the last look at the record: resolving a path can
-        // take a while, on a network share for one.
-        let other_root = read_root(host).filter(|service_root| !same_root(service_root, root));
-        if read_host() != Some(host) {
-            continue;
-        }
-        return match other_root {
-            Some(service_root) => BackgroundServiceForRoot::LeftRunning(service_root),
-            None => BackgroundServiceForRoot::Ended(end_host(host)),
-        };
-    }
-    match read_host() {
-        Some(host) => BackgroundServiceForRoot::Ended(end_host(host)),
-        None => BackgroundServiceForRoot::NotRunning,
-    }
-}
-
-/// The recorded service host's id and start time, while that process still
-/// runs.
-fn recorded_service_host(record: &Path, binary_name: &str) -> Option<(u32, i64)> {
-    let (pid, started_at_unix) = fs::read_to_string(record)
+) -> BackgroundServiceStop {
+    let Some((pid, started_at_unix)) = fs::read_to_string(record)
         .ok()
-        .and_then(|record| parse_service_host_record(&record))?;
-    mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix)
-        .then_some((pid, started_at_unix))
+        .and_then(|record| parse_service_host_record(&record))
+    else {
+        return BackgroundServiceStop::NotRunning;
+    };
+    if !mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix) {
+        return BackgroundServiceStop::NotRunning;
+    }
+    if let Some(service_root) = recorded_service_root(root_record, (pid, started_at_unix))
+        && !same_root(&service_root, root)
+    {
+        return BackgroundServiceStop::LeftRunning(service_root);
+    }
+    end_task();
+    if ends_within_five_seconds(pid) {
+        return BackgroundServiceStop::Ended;
+    }
+    let mut outcome = UninstallOutcome {
+        dry_run: false,
+        removed: Vec::new(),
+        scheduled_removal: Vec::new(),
+        already_absent: Vec::new(),
+        warnings: Vec::new(),
+    };
+    // This host, not whichever one the record names by now.
+    stop_service_host(pid, started_at_unix, binary_name, &mut outcome);
+    if ends_within_five_seconds(pid) {
+        BackgroundServiceStop::Ended
+    } else {
+        BackgroundServiceStop::StillRunning(outcome.warnings)
+    }
 }
 
 /// The runtime root that the running host `host` recorded; `None` when it
@@ -523,46 +492,6 @@ fn same_spelling(left: &Path, right: &Path) -> bool {
             .components()
             .zip(right.components())
             .all(|(left, right)| same_case(left.as_os_str(), right.as_os_str()))
-}
-
-/// The recorded host, ended as `end_service_host` does.
-#[cfg(all(test, windows))]
-fn end_recorded_service(
-    record: &Path,
-    binary_name: &str,
-    end_task: impl FnOnce(),
-) -> BackgroundServiceStop {
-    let Some(host) = recorded_service_host(record, binary_name) else {
-        return BackgroundServiceStop::NotRunning;
-    };
-    end_service_host(host, binary_name, end_task)
-}
-
-/// Ends the task, then the host `host` itself if it outlived its task. Only
-/// that host: a successor that replaced the record meanwhile is not killed
-/// in its place.
-fn end_service_host(
-    (pid, started_at_unix): (u32, i64),
-    binary_name: &str,
-    end_task: impl FnOnce(),
-) -> BackgroundServiceStop {
-    end_task();
-    if ends_within_five_seconds(pid) {
-        return BackgroundServiceStop::Ended;
-    }
-    let mut outcome = UninstallOutcome {
-        dry_run: false,
-        removed: Vec::new(),
-        scheduled_removal: Vec::new(),
-        already_absent: Vec::new(),
-        warnings: Vec::new(),
-    };
-    stop_service_host(pid, started_at_unix, binary_name, &mut outcome);
-    if ends_within_five_seconds(pid) {
-        BackgroundServiceStop::Ended
-    } else {
-        BackgroundServiceStop::StillRunning(outcome.warnings)
-    }
 }
 
 fn ends_within_five_seconds(pid: u32) -> bool {
@@ -963,7 +892,13 @@ mod tests {
 
         // The test never touches a real task: ending it does nothing here, so
         // the host outlives it and has to be ended directly.
-        let stop = end_recorded_service(&record, "PING", || task_ended += 1);
+        let stop = end_recorded_service(
+            &record,
+            &temp.path().join("service-host.root"),
+            "PING",
+            temp.path(),
+            || task_ended += 1,
+        );
 
         assert_eq!(stop, BackgroundServiceStop::Ended);
         assert_eq!(task_ended, 1);
@@ -976,11 +911,13 @@ mod tests {
     fn stop_leaves_the_task_alone_without_a_running_recorded_host() {
         let temp = tempfile::tempdir().expect("tempdir");
         let record = temp.path().join("service-host.pid");
-        let mut task_ended = 0;
-        assert_eq!(
-            end_recorded_service(&record, "PING", || task_ended += 1),
-            BackgroundServiceStop::NotRunning
-        );
+        let root_record = temp.path().join("service-host.root");
+        let stop = || {
+            end_recorded_service(&record, &root_record, "PING", temp.path(), || {
+                panic!("no running host, so the task is left alone")
+            })
+        };
+        assert_eq!(stop(), BackgroundServiceStop::NotRunning);
 
         let (mut child, started_at_unix) = long_running_child();
         fs::write(
@@ -991,11 +928,7 @@ mod tests {
             ),
         )
         .expect("write record");
-        assert_eq!(
-            end_recorded_service(&record, "PING", || task_ended += 1),
-            BackgroundServiceStop::NotRunning
-        );
-        assert_eq!(task_ended, 0);
+        assert_eq!(stop(), BackgroundServiceStop::NotRunning);
         assert!(
             child.try_wait().expect("try_wait").is_none(),
             "a reused id must not be killed"
@@ -1055,17 +988,13 @@ mod tests {
         );
         let mut task_ended = 0;
 
-        let stop = end_recorded_service_for_root(
-            &record,
-            &root_record,
-            "PING",
-            stopped_root.path(),
-            || task_ended += 1,
-        );
+        let stop = end_recorded_service(&record, &root_record, "PING", stopped_root.path(), || {
+            task_ended += 1
+        });
 
         assert_eq!(
             stop,
-            BackgroundServiceForRoot::LeftRunning(service_root.path().to_owned())
+            BackgroundServiceStop::LeftRunning(service_root.path().to_owned())
         );
         assert_eq!(task_ended, 0);
         assert!(
@@ -1091,15 +1020,11 @@ mod tests {
         );
         let mut task_ended = 0;
 
-        let stop =
-            end_recorded_service_for_root(&record, &root_record, "PING", root.path(), || {
-                task_ended += 1
-            });
+        let stop = end_recorded_service(&record, &root_record, "PING", root.path(), || {
+            task_ended += 1
+        });
 
-        assert_eq!(
-            stop,
-            BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended)
-        );
+        assert_eq!(stop, BackgroundServiceStop::Ended);
         assert_eq!(task_ended, 1);
         let status = child.wait().expect("wait for ping");
         assert!(!status.success(), "ping was killed, not finished: {status}");
@@ -1129,84 +1054,13 @@ mod tests {
                 fs::remove_file(&root_record).expect("remove root record");
             }
 
-            let stop = end_recorded_service_for_root(
-                &record,
-                &root_record,
-                "PING",
-                stopped_root.path(),
-                || {},
-            );
+            let stop =
+                end_recorded_service(&record, &root_record, "PING", stopped_root.path(), || {});
 
-            assert_eq!(
-                stop,
-                BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended),
-                "stale record: {stale}"
-            );
+            assert_eq!(stop, BackgroundServiceStop::Ended, "stale record: {stale}");
             let status = child.wait().expect("wait for ping");
             assert!(!status.success(), "ping was killed, not finished: {status}");
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn no_running_host_is_left_alone_without_a_line() {
-        let temp = tempfile::tempdir().expect("tempdir");
-        let root = tempfile::tempdir().expect("root");
-        let mut task_ended = 0;
-
-        let stop = end_recorded_service_for_root(
-            &temp.path().join("service-host.pid"),
-            &temp.path().join("service-host.root"),
-            "PING",
-            root.path(),
-            || task_ended += 1,
-        );
-
-        assert_eq!(stop, BackgroundServiceForRoot::NotRunning);
-        assert_eq!(task_ended, 0);
-    }
-
-    /// The record read by read after read: each call returns the next host,
-    /// the last one from then on.
-    fn hosts(sequence: &[(u32, i64)]) -> impl FnMut() -> Option<(u32, i64)> + '_ {
-        let mut next = 0;
-        move || {
-            let host = sequence.get(next.min(sequence.len() - 1)).copied();
-            next += 1;
-            host
-        }
-    }
-
-    const FIRST: (u32, i64) = (100, 1_000);
-    const SUCCESSOR: (u32, i64) = (200, 2_000);
-
-    /// The task was restarted after `stop` read the first host's root: the
-    /// first host served this root, its successor serves another. The
-    /// successor is not ended on the first host's decision.
-    #[test]
-    fn a_successor_serving_another_root_is_not_ended_on_the_first_hosts_decision() {
-        let stopped = Path::new("/roots/stopped");
-        let elsewhere = PathBuf::from("/roots/elsewhere");
-        let mut ended = Vec::new();
-
-        let stop = end_service_host_for_root(
-            hosts(&[FIRST, SUCCESSOR]),
-            |host| {
-                Some(if host == FIRST {
-                    stopped.to_owned()
-                } else {
-                    elsewhere.clone()
-                })
-            },
-            stopped,
-            |host| {
-                ended.push(host);
-                BackgroundServiceStop::Ended
-            },
-        );
-
-        assert_eq!(stop, BackgroundServiceForRoot::LeftRunning(elsewhere));
-        assert!(ended.is_empty(), "ended {ended:?}");
     }
 
     #[test]
@@ -1223,77 +1077,5 @@ mod tests {
         let parent = directory.path().join("other/../not-created/runtime");
         assert_eq!(same_root(&root, &upper), cfg!(windows));
         assert_eq!(same_root(&root, &parent), cfg!(windows));
-    }
-
-    /// The other way round: the first host served another root, its
-    /// successor serves this one. The successor is ended, so it cannot
-    /// restart the node `stop` ends next.
-    #[test]
-    fn a_successor_serving_this_root_is_ended_despite_the_first_hosts_decision() {
-        let stopped = Path::new("/roots/stopped");
-        let mut ended = Vec::new();
-
-        let stop = end_service_host_for_root(
-            hosts(&[FIRST, SUCCESSOR]),
-            |host| {
-                Some(PathBuf::from(if host == FIRST {
-                    "/roots/elsewhere"
-                } else {
-                    "/roots/stopped"
-                }))
-            },
-            stopped,
-            |host| {
-                ended.push(host);
-                BackgroundServiceStop::Ended
-            },
-        );
-
-        assert_eq!(
-            stop,
-            BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended)
-        );
-        assert_eq!(ended, [SUCCESSOR]);
-    }
-
-    /// A host that changes at every read is unknown, and unknown is ended,
-    /// as `stop` did before it looked at roots; it is the last host read
-    /// that is ended.
-    #[test]
-    fn a_host_that_keeps_changing_is_ended() {
-        let sequence: Vec<(u32, i64)> = (1..=10).map(|n| (n, i64::from(n))).collect();
-        let mut ended = Vec::new();
-
-        let stop = end_service_host_for_root(
-            hosts(&sequence),
-            |_| Some(PathBuf::from("/roots/elsewhere")),
-            Path::new("/roots/stopped"),
-            |host| {
-                ended.push(host);
-                BackgroundServiceStop::Ended
-            },
-        );
-
-        assert_eq!(
-            stop,
-            BackgroundServiceForRoot::Ended(BackgroundServiceStop::Ended)
-        );
-        assert_eq!(ended, [sequence[2 * ROOT_DECISION_ATTEMPTS]]);
-    }
-
-    #[test]
-    fn a_host_that_exits_during_the_decision_is_not_running() {
-        let mut reads = 0;
-        let stop = end_service_host_for_root(
-            || {
-                reads += 1;
-                (reads == 1).then_some(FIRST)
-            },
-            |_| Some(PathBuf::from("/roots/stopped")),
-            Path::new("/roots/stopped"),
-            |_| panic!("no host left to end"),
-        );
-
-        assert_eq!(stop, BackgroundServiceForRoot::NotRunning);
     }
 }
