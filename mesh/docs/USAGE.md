@@ -436,14 +436,17 @@ restores on idle/shutdown.
 - a full-screen app in the foreground (a video too), or presentation mode;
 - another program using 15 % or more of one 3D, Compute, Cuda or Graphics
   engine of a GPU, on average since the previous poll. Video and copy engines
-  do not count. Neither do the node, the processes it started, browsers
-  (Chrome, Edge, Firefox, Brave, Opera) and animated wallpapers (Wallpaper
-  Engine, Lively).
+  do not count. Neither do the node, the processes it started, the desktop
+  compositor, browsers (Chrome, Edge, Firefox, Brave, Opera) and animated
+  wallpapers (Wallpaper Engine, Lively).
 
-A node running as a Windows service only sees the GPU signal.
+A node in session 0, such as one started over SSH or by a third-party service
+wrapper, only sees the GPU signal. The service that `mesh-llm setup` installs
+runs in your own session and sees all three.
 
 An inference server that the node did not start, such as Ollama or Lemonade
-behind the `openai-endpoint` plugin, counts as another program. A peer's request
+behind the `openai-endpoint` plugin, counts as another program. So does an
+engine that a plugin started and left running when it exited. A peer's request
 to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
 itself. It resumes once the host has been idle for `idle_after_secs` plus
 `resume_debounce_secs`, 330 seconds by default. On such a node, use
