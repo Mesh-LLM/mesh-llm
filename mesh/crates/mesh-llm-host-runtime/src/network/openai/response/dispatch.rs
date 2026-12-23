@@ -8,7 +8,7 @@ use super::json_adaptation::{
     relay_translated_responses_json,
 };
 use super::probe::{ResponseProbe, try_parse_response_headers};
-use super::raw_stream_inspector::{ChunkedFramingStatus, ChunkedFramingTracker, RawSseInspector};
+use super::raw_stream_inspector::{BodyFraming, RawSseInspector};
 use super::relay::{relay_error_response, relay_success_response_with_sse_done};
 use super::stream_translation::{
     relay_normalized_chat_completion_stream, relay_translated_responses_stream,
@@ -31,14 +31,13 @@ pub(super) fn is_event_stream_content_type(content_type: Option<&str>) -> bool {
 
 #[derive(Debug, Default)]
 pub(super) struct UnboundedBodyCopyOutcome {
-    pub(super) copied_bytes: u64,
     pub(super) usage: Option<TokenUsage>,
     /// Response digest folded from a completions SSE stream (all-`None` for
     /// any other body).
     pub(super) output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
     pub(super) saw_error: bool,
     pub(super) saw_done: bool,
-    pub(super) chunked_framing_complete: bool,
+    pub(super) body_cut: bool,
     /// The collected non-SSE body, for the caller to evaluate with
     /// [`JsonErrorEnvelopeProbe::finish`] once the client has been shut down:
     /// a close-delimited response is only complete for the client at EOF, so
@@ -96,12 +95,12 @@ impl JsonErrorEnvelopeProbe {
 
 fn feed_raw_stream_inspectors(
     bytes: &[u8],
-    chunk_tracker: &mut Option<ChunkedFramingTracker>,
+    framing: &mut BodyFraming,
     sse_inspector: &mut Option<RawSseInspector>,
     json_probe: &mut Option<JsonErrorEnvelopeProbe>,
     route_observer: OpenAiRouteObserver<'_>,
 ) {
-    let mut on_entity = |entity: &[u8]| {
+    framing.feed(bytes, |entity| {
         if let Some(inspector) = sse_inspector.as_mut() {
             inspector.feed(entity, || {
                 route_observer.inference_observation_first_output();
@@ -110,23 +109,17 @@ fn feed_raw_stream_inspectors(
         if let Some(probe) = json_probe.as_mut() {
             probe.feed(entity);
         }
-    };
-    if let Some(tracker) = chunk_tracker.as_mut() {
-        tracker.feed(bytes, on_entity);
-    } else {
-        on_entity(bytes);
-    }
+    });
 }
 
 pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     reader: &mut R,
     tcp_stream: &mut ClientStream,
     content_type: Option<&str>,
-    chunked: bool,
+    mut framing: BodyFraming,
     initial_body: &[u8],
     route_observer: OpenAiRouteObserver<'_>,
 ) -> std::result::Result<UnboundedBodyCopyOutcome, RelayIoError> {
-    let mut chunk_tracker = chunked.then(ChunkedFramingTracker::default);
     let mut sse_inspector =
         is_event_stream_content_type(content_type).then(RawSseInspector::default);
     // Only a body that can be an error envelope is copied for inspection: a
@@ -136,13 +129,12 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     if !initial_body.is_empty() {
         feed_raw_stream_inspectors(
             initial_body,
-            &mut chunk_tracker,
+            &mut framing,
             &mut sse_inspector,
             &mut json_probe,
             route_observer,
         );
     }
-    let mut copied_bytes = 0u64;
     let mut buf = [0u8; 8192];
     loop {
         let n = reader
@@ -158,26 +150,21 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
             .map_err(RelayIoError::DownstreamWrite)?;
         feed_raw_stream_inspectors(
             &buf[..n],
-            &mut chunk_tracker,
+            &mut framing,
             &mut sse_inspector,
             &mut json_probe,
             route_observer,
         );
-        copied_bytes += n as u64;
     }
-    let chunked_framing_complete = chunk_tracker
-        .as_ref()
-        .is_none_or(|tracker| tracker.finish() == ChunkedFramingStatus::Complete);
     let sse_outcome = sse_inspector
         .map(RawSseInspector::finish)
         .unwrap_or_default();
     Ok(UnboundedBodyCopyOutcome {
-        copied_bytes,
         usage: sse_outcome.usage,
         output_digests: sse_outcome.output_digests,
         saw_error: sse_outcome.saw_error,
         saw_done: sse_outcome.saw_done,
-        chunked_framing_complete,
+        body_cut: framing.is_cut(false),
         json_probe,
     })
 }
@@ -520,13 +507,12 @@ mod tests {
             &mut cursor,
             &mut client_stream,
             content_type,
-            false,
+            BodyFraming::new(false, None),
             initial_body,
             observer,
         )
         .await
         .unwrap();
-        assert_eq!(outcome.copied_bytes, remaining.len() as u64);
         let _ = client_stream.shutdown().await;
         drop(client_stream);
         obs.complete(outcome.usage.as_ref());

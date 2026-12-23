@@ -9,6 +9,7 @@ use super::probe::{
     append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
     try_parse_response_headers,
 };
+use super::raw_stream_inspector::BodyFraming;
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
 use crate::network::openai::client_stream::ClientStream;
 use anyhow::Result;
@@ -147,6 +148,47 @@ fn append_request_id_to_error_response(outgoing: &mut Vec<u8>, request_id: Reque
     );
 }
 
+fn error_body_is_cut(response: &[u8], read_failed: bool) -> bool {
+    let Ok(Some(parsed)) = try_parse_response_headers(response) else {
+        return read_failed;
+    };
+    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
+    framing.feed(&response[parsed.header_end..], |_| {});
+    framing.is_cut(read_failed)
+}
+
+/// A cut error body as a mesh peer gets it: framed as it came, so that the peer
+/// sees the cut too. The stream to the peer ends properly, so a body that only
+/// the closing connection delimits goes out as a chunked one without its end.
+fn cut_error_for_mesh_peer(mut response: Vec<u8>, header_end: usize) -> Vec<u8> {
+    let unframed = try_parse_response_headers(&response)
+        .ok()
+        .flatten()
+        .is_some_and(|parsed| !parsed.chunked && parsed.content_length.is_none());
+    if unframed {
+        let size = format!("{:x}\r\n", response.len() - header_end);
+        response.splice(header_end..header_end, size.into_bytes());
+        insert_header_before_body(&mut response, header_end, "Transfer-Encoding", "chunked");
+    }
+    response
+}
+
+/// Ends a response whose upstream stopped short: what the client got is a
+/// prefix, so it is not committed or reported as delivered.
+async fn end_truncated_response(
+    tcp_stream: &mut ClientStream,
+    status_code: u16,
+) -> RouteAttemptResult {
+    tcp_stream.record_exchange_outcome("transport_error");
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
+    let _ = tcp_stream.shutdown().await;
+    RouteAttemptResult::CommittedStreamFailure {
+        status_code,
+        cause: super::common::CommittedStreamFailureCause::Truncated,
+    }
+}
+
 /// Relay a non-2xx upstream response, echoing `x-mesh-served-by` when set.
 pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncRead + Unpin>(
     tcp_stream: &mut ClientStream,
@@ -160,16 +202,22 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
     let header_end = probe.header_end;
     let mut buffered = probe.buffered;
     let mut limited = reader.take((MAX_ERROR_RESPONSE_BYTES + 1) as u64);
-    if let Err(err) = limited.read_to_end(&mut buffered).await {
-        tracing::debug!("error response relay read ended before EOF: {err}");
-    }
-    let mut outgoing = if buffered.len().saturating_sub(header_end) > MAX_ERROR_RESPONSE_BYTES {
+    let read_failed = limited
+        .read_to_end(&mut buffered)
+        .await
+        .inspect_err(|err| tracing::debug!("error response relay read ended before EOF: {err}"))
+        .is_err();
+    let oversized = buffered.len().saturating_sub(header_end) > MAX_ERROR_RESPONSE_BYTES;
+    let cut = !oversized && error_body_is_cut(&buffered, read_failed);
+    let mut outgoing = if oversized {
         tracing::warn!(
             "upstream error body exceeded {} bytes for status {}",
             MAX_ERROR_RESPONSE_BYTES,
             status_code
         );
         oversized_error_http_response(status_code)
+    } else if cut && tcp_stream.is_mesh_peer() {
+        cut_error_for_mesh_peer(buffered, header_end)
     } else {
         remap_error_http_response(status_code, header_end, &buffered).unwrap_or(buffered)
     };
@@ -184,6 +232,9 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
         .flatten()
         .and_then(|headers| headers.content_type);
     route_observer.capture_response_body(http_body(&outgoing), media_kind.as_deref());
+    if cut {
+        return Ok(end_truncated_response(tcp_stream, status_code).await);
+    }
     let _ = tcp_stream.shutdown().await;
     // An error body is still a response body: a JSON one (typically
     // `{"error": {...}}`) digests to the same construction a success body
@@ -331,15 +382,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                     });
                 }
                 if require_sse_done && !sse_outcome.saw_done {
-                    tcp_stream.record_exchange_outcome("transport_error");
-                    tcp_stream.finish_wire_bytes(
-                        skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-                    );
-                    let _ = tcp_stream.shutdown().await;
-                    return Ok(RouteAttemptResult::CommittedStreamFailure {
-                        status_code: probe.status_code,
-                        cause: super::common::CommittedStreamFailureCause::Truncated,
-                    });
+                    return Ok(end_truncated_response(tcp_stream, probe.status_code).await);
                 }
             }
             let _ = tcp_stream.shutdown().await;
@@ -376,7 +419,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
         reader,
         tcp_stream,
         parsed.content_type.as_deref(),
-        parsed.chunked,
+        BodyFraming::new(parsed.chunked, parsed.content_length),
         initial_body,
         route_observer,
     )
@@ -389,15 +432,9 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             return Ok(result);
         }
     };
-    let total_body_bytes = (initial_body.len() as u64).saturating_add(copy_outcome.copied_bytes);
-    let short_declared_length = !parsed.chunked
-        && parsed
-            .content_length
-            .is_some_and(|declared_len| total_body_bytes < declared_len as u64);
-    let incomplete_framing = short_declared_length || !copy_outcome.chunked_framing_complete;
     if copy_outcome.saw_error {
         tcp_stream.record_exchange_outcome("backend_error");
-        if incomplete_framing {
+        if copy_outcome.body_cut {
             tcp_stream.finish_wire_bytes(
                 skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
             );
@@ -408,16 +445,8 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             cause: super::common::CommittedStreamFailureCause::BackendError,
         });
     }
-    if incomplete_framing || (require_sse_done && is_event_stream && !copy_outcome.saw_done) {
-        tcp_stream.record_exchange_outcome("transport_error");
-        tcp_stream.finish_wire_bytes(
-            skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-        );
-        let _ = tcp_stream.shutdown().await;
-        return Ok(RouteAttemptResult::CommittedStreamFailure {
-            status_code: probe.status_code,
-            cause: super::common::CommittedStreamFailureCause::Truncated,
-        });
+    if copy_outcome.body_cut || (require_sse_done && is_event_stream && !copy_outcome.saw_done) {
+        return Ok(end_truncated_response(tcp_stream, probe.status_code).await);
     }
     let _ = tcp_stream.shutdown().await;
     // After the shutdown: for a close-delimited body EOF is the client's
@@ -458,6 +487,8 @@ fn handle_unbounded_body_copy_error(
     }
 }
 
+#[cfg(test)]
+mod cut_upstream_tests;
 #[cfg(test)]
 mod header_replacement_tests;
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Client-facing chat SSE normalization. Billing watermarks remain on the peer transport.
 use super::normalized_stream_completion::finish_normalized_chat_stream;
 use super::*;
+use crate::network::openai::response::raw_stream_inspector::BodyFraming;
 use crate::network::openai::response::stream_resume;
 use serde_json::Value;
 
@@ -270,6 +271,17 @@ async fn read_resumable<R: AsyncRead + Unpin>(
     }
 }
 
+/// A broken read after the backend's error only ends the stream: the client has
+/// that error, and nothing resumes a failed stream.
+fn end_after_error(
+    read: Result<usize>,
+    upstream_error_seen: bool,
+    read_failed: &mut bool,
+) -> Result<usize> {
+    *read_failed = upstream_error_seen && read.is_err();
+    if *read_failed { Ok(0) } else { read }
+}
+
 /// Whether this attempt's stream can still be handed to another target:
 /// resume is on, no choice has finished, the caller already received
 /// content, and the request's output budget is established. The budget
@@ -426,6 +438,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
+    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
+    framing.feed(&probe.buffered[parsed.header_end..], |_| {});
+    let mut read_failed = false;
     let mut carry = String::new();
     let mut partial_char = Vec::new();
     push_utf8(
@@ -515,11 +530,13 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
 
         let mut chunk = [0u8; 8192];
-        let resumable = can_hand_off_stream(&assembly, &delivered);
-        let n = read_resumable(reader, &mut chunk, resumable).await?;
+        let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
+        let read = read_resumable(reader, &mut chunk, resumable).await;
+        let n = end_after_error(read, upstream_error_seen, &mut read_failed)?;
         if n == 0 {
             break;
         }
+        framing.feed(&chunk[..n], |_| {});
         push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
         if carry.contains('\r') {
             carry = carry.replace("\r\n", "\n");
@@ -550,7 +567,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     finish_normalized_chat_stream(
         tcp_stream,
         route_observer,
-        (done_seen, upstream_error_seen),
+        (done_seen, upstream_error_seen, framing.is_cut(read_failed)),
         response_capture,
         &assembly,
         observed_usage,
@@ -1025,6 +1042,32 @@ mod tests {
         );
         assert!(wire.contains("two tokens"));
         assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_after_an_error_frame_still_ends_the_stream() {
+        // The same stream without the error frame is held for a continuation.
+        // Nothing continues a failed one, and its client has the error already.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: {}\n\n",
+            chunk("partial"),
+            json!({"choices": [], "usage": {"completion_tokens": 1}}),
+            json!({"error": {"message": "model crashed", "type": "server_error"}})
+        );
+        let (wire, result) = relay_stream(
+            PrefixThenBroken(body.into_bytes()),
+            Some(resume_request(40)),
+        )
+        .await;
+        assert!(wire.contains("model crashed"));
+        assert!(wire.ends_with("0\r\n\r\n"), "{wire}");
+        assert_eq!(
+            result.unwrap(),
+            RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::BackendError,
+            }
+        );
     }
 
     #[tokio::test]

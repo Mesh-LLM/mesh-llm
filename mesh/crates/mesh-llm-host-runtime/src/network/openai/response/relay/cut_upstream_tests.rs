@@ -1,0 +1,289 @@
+//! An upstream that stops short leaves the client a prefix, which must not be
+//! committed as a whole response.
+
+use super::super::common::{CommittedStreamFailureCause, ResponseRetryPolicy, RouteAttemptResult};
+use super::super::dispatch::{RelayAttemptContext, relay_attempted_response};
+use super::super::probe::probe_http_response;
+use crate::logging::OpenAiRouteObserver;
+use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::request_normalize::ResponseAdapter;
+use mesh_llm_events::logging::identifiers::RequestId;
+use skippy_inference_api::responses::{ResponseContinuation, ResponsesTurn};
+use skippy_inference_api::wire_bytes::{
+    WireBytesCommitment, WireBytesIncomplete, WireBytesObserver,
+};
+use std::sync::{Arc, Mutex};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+const ERROR_BODY: &str =
+    r#"{"error":{"message":"model crashed","type":"server_error","param":null,"code":null}}"#;
+
+const TEXT_FRAME: &str = "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n";
+
+#[derive(Default)]
+struct Recorder(Mutex<Option<WireBytesCommitment>>, Mutex<Option<String>>);
+
+impl WireBytesObserver for Recorder {
+    fn execution_outcome(&self, outcome: &str) {
+        *self.1.lock().unwrap() = Some(outcome.to_owned());
+    }
+    fn try_chunk(&self, _offset: u64, _bytes: &[u8]) -> bool {
+        true
+    }
+    fn finish(&self, commitment: WireBytesCommitment) {
+        *self.0.lock().unwrap() = Some(commitment);
+    }
+}
+
+struct Relayed {
+    wire: String,
+    incomplete: Option<WireBytesIncomplete>,
+    outcome: Option<String>,
+    result: RouteAttemptResult,
+}
+
+/// Relays what `upstream` sends before it closes the connection.
+async fn relay(adapter: ResponseAdapter, upstream: impl AsyncRead + Unpin) -> Relayed {
+    let (client, mut received) = ClientStream::capture_pair(64 * 1024);
+    let mut relayed = relay_to(client, adapter, upstream).await;
+    received.read_to_string(&mut relayed.wire).await.unwrap();
+    relayed
+}
+
+async fn relay_to(
+    client: ClientStream,
+    adapter: ResponseAdapter,
+    mut upstream: impl AsyncRead + Unpin,
+) -> Relayed {
+    let recorder = Arc::new(Recorder::default());
+    let mut client = client.with_wire_bytes_observer(recorder.clone());
+    let probe = probe_http_response(&mut upstream).await.unwrap();
+    let mut request = serde_json::json!({"model": "m", "input": "hi"});
+    let turn = ResponsesTurn::prepare(&mut request, ResponseContinuation::disabled());
+    let turn = Arc::new(turn.unwrap());
+    let context = RelayAttemptContext {
+        request_id: RequestId::new(),
+        disconnect_message: "test: disconnected",
+        commit_message: "test: committed",
+        served_by: None,
+        route_observer: OpenAiRouteObserver::default(),
+        require_sse_done: false,
+        responses_turn: Some(&turn),
+    };
+    let policy = ResponseRetryPolicy::next_target_available(false);
+    let result =
+        relay_attempted_response(&mut client, &mut upstream, probe, context, policy, adapter).await;
+    drop(client);
+    let commitment = recorder.0.lock().unwrap().take().unwrap();
+    let outcome = recorder.1.lock().unwrap().take();
+    Relayed {
+        wire: String::new(),
+        incomplete: commitment.incomplete,
+        outcome,
+        result,
+    }
+}
+
+fn chunk(data: &str) -> String {
+    format!("{:x}\r\n{data}\r\n", data.len())
+}
+
+/// Fails every read, as a connection the upstream reset does.
+struct Reset;
+
+impl AsyncRead for Reset {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        _buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Err(std::io::ErrorKind::ConnectionReset.into()))
+    }
+}
+
+/// A backend that dies after its error frame, before the end its framing
+/// announced. The backend's error stays the reported cause, and the client,
+/// which has that error, still gets a stream that ends properly.
+#[tokio::test]
+async fn a_chat_stream_cut_after_its_error_frame_is_not_committed_whole() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+    let error = format!("data: {ERROR_BODY}\n\n");
+    let chunked = format!("{head}Transfer-Encoding: chunked\r\n\r\n{}", chunk(&error));
+    for (upstream, reset) in [
+        (chunked.clone(), false),
+        (chunked, true),
+        (format!("{head}Content-Length: 900\r\n\r\n{error}"), false),
+        (format!("{head}\r\n{error}"), true),
+    ] {
+        let chat = ResponseAdapter::OpenAiChatCompletionsStream;
+        let relayed = if reset {
+            relay(chat, upstream.as_bytes().chain(Reset)).await
+        } else {
+            relay(chat, upstream.as_bytes()).await
+        };
+        assert!(relayed.wire.contains("model crashed"), "{}", relayed.wire);
+        assert!(relayed.wire.ends_with("0\r\n\r\n"), "{}", relayed.wire);
+        assert_eq!(
+            relayed.incomplete,
+            Some(WireBytesIncomplete::TransportError)
+        );
+        assert_eq!(relayed.outcome.as_deref(), Some("backend_error"));
+        assert_eq!(
+            relayed.result,
+            RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::BackendError,
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_chat_stream_that_ends_after_its_error_frame_is_committed_whole() {
+    let error = format!("data: {ERROR_BODY}\n\n");
+    for end in ["", "data: [DONE]\n\n"] {
+        let body = format!("{error}{end}");
+        let upstream = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{}0\r\n\r\n",
+            chunk(&body)
+        );
+        let relayed = relay(
+            ResponseAdapter::OpenAiChatCompletionsStream,
+            upstream.as_bytes(),
+        )
+        .await;
+        assert_eq!(relayed.incomplete, None, "{end}");
+    }
+}
+
+/// A Messages client can't tell a broken stream from a finished one unless it
+/// gets an error event, before a proper end.
+#[tokio::test]
+async fn a_cut_messages_stream_still_ends_with_an_error_event() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+    let error = format!("data: {ERROR_BODY}\n\n");
+    for event in [TEXT_FRAME, &error] {
+        let chunked = format!("{head}Transfer-Encoding: chunked\r\n\r\n{}", chunk(event));
+        for (upstream, reset) in [
+            (chunked.clone(), false),
+            (chunked, true),
+            (format!("{head}Content-Length: 900\r\n\r\n{event}"), false),
+            (format!("{head}\r\n{event}"), true),
+        ] {
+            let messages = ResponseAdapter::AnthropicMessagesStream;
+            let Relayed {
+                wire, incomplete, ..
+            } = if reset {
+                relay(messages, upstream.as_bytes().chain(Reset)).await
+            } else {
+                relay(messages, upstream.as_bytes()).await
+            };
+            assert_eq!(
+                wire.matches("event: error").count(),
+                1,
+                "{upstream}: {wire}"
+            );
+            assert!(wire.ends_with("0\r\n\r\n"), "{upstream}: {wire}");
+            assert_eq!(incomplete, Some(WireBytesIncomplete::TransportError));
+        }
+    }
+}
+
+/// The client still gets the status and what arrived of the error, but the
+/// attempt neither digests that prefix nor counts as delivered.
+#[tokio::test]
+async fn a_cut_error_body_is_not_committed_whole() {
+    let head = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n";
+    let part = &ERROR_BODY[..40];
+    let length = ERROR_BODY.len();
+    for (upstream, reset) in [
+        (
+            format!("{head}Content-Length: {length}\r\n\r\n{part}"),
+            false,
+        ),
+        (
+            format!("{head}Transfer-Encoding: chunked\r\n\r\n{length:x}\r\n{part}"),
+            false,
+        ),
+        (format!("{head}\r\n{part}"), true),
+    ] {
+        for adapter in [
+            ResponseAdapter::None,
+            ResponseAdapter::OpenAiChatCompletionsJson,
+            ResponseAdapter::OpenAiChatCompletionsStream,
+            ResponseAdapter::OpenAiResponsesJson,
+        ] {
+            let relayed = if reset {
+                relay(adapter, upstream.as_bytes().chain(Reset)).await
+            } else {
+                relay(adapter, upstream.as_bytes()).await
+            };
+            assert!(relayed.wire.starts_with("HTTP/1.1 500 "), "{adapter:?}");
+            assert!(relayed.wire.contains("model crashed"), "{adapter:?}");
+            assert_eq!(
+                relayed.incomplete,
+                Some(WireBytesIncomplete::TransportError),
+                "{adapter:?}: {upstream}"
+            );
+            assert_eq!(relayed.outcome.as_deref(), Some("transport_error"));
+            assert_eq!(
+                relayed.result,
+                RouteAttemptResult::CommittedStreamFailure {
+                    status_code: 500,
+                    cause: CommittedStreamFailureCause::Truncated,
+                }
+            );
+        }
+    }
+}
+
+/// A body that only the closing connection delimits has no framing of its own
+/// that could show the next hop the cut.
+#[tokio::test]
+async fn a_cut_error_body_without_framing_is_cut_for_the_next_hop_too() {
+    let head = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n\r\n";
+    for body in ["", &ERROR_BODY[..40], ERROR_BODY] {
+        let sent = super::cut_error_for_mesh_peer(format!("{head}{body}").into_bytes(), head.len());
+        let gateway = relay(ResponseAdapter::None, sent.as_slice()).await;
+        assert!(gateway.wire.starts_with("HTTP/1.1 500 "), "{body}");
+        assert_eq!(
+            gateway.wire.contains("model crashed"),
+            !body.is_empty(),
+            "{}",
+            gateway.wire
+        );
+        assert_eq!(
+            gateway.incomplete,
+            Some(WireBytesIncomplete::TransportError),
+            "{body}"
+        );
+        assert_eq!(gateway.outcome.as_deref(), Some("transport_error"));
+    }
+}
+
+/// A server may reset the connection right after a whole error response, for
+/// one because it did not read the rest of the request.
+#[tokio::test]
+async fn a_whole_error_body_is_committed_whole_even_if_the_connection_resets() {
+    let head = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n";
+    for upstream in [
+        format!(
+            "{head}Content-Length: {}\r\n\r\n{ERROR_BODY}",
+            ERROR_BODY.len()
+        ),
+        format!(
+            "{head}Transfer-Encoding: chunked\r\n\r\n{}0\r\n\r\n",
+            chunk(ERROR_BODY)
+        ),
+    ] {
+        let relayed = relay(ResponseAdapter::None, upstream.as_bytes().chain(Reset)).await;
+        assert_eq!(relayed.incomplete, None, "{upstream}");
+        assert!(matches!(
+            relayed.result,
+            RouteAttemptResult::Delivered {
+                status_code: 500,
+                ..
+            }
+        ));
+    }
+}
