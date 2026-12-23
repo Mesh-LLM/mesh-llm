@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kill one stage of a split model in the middle of a streamed answer.
+"""Kill one stage of a split model in the middle of a streamed answer, then bring it back.
 
 Two serving nodes split one published layer package, as in the two-node split
 smoke (whose node helpers this reuses). A streamed request goes to the node that
@@ -10,11 +10,13 @@ killed. The smoke passes when:
 - the cut answer is never presented as complete: no finish reason, and a `[DONE]`
   only after an error frame that tells the caller the answer failed;
 - the coordinator keeps the model available: a request succeeds again within
-  --recover-within seconds of the kill (today through a local fallback).
+  --recover-within seconds of the kill, through a local fallback;
+- the killed node starts again and joins the coordinator, and within --return-within
+  seconds the model serves from both nodes and answers a request.
 
 The limits are wide on purpose: they hold on main today and can tighten as stage
 loss detection gets faster (Mesh-LLM/mesh-llm#3351). It prints one JSON line with
-the measurements. Both nodes run in throwaway homes with ephemeral keys and no
+the measurements. Both nodes run in throwaway homes with keys of their own and no
 owner key.
 """
 
@@ -142,6 +144,24 @@ def recover(api: int, model_id: str, kill_time: float, limit: float) -> tuple[st
     return None, time.monotonic() - kill_time, attempts
 
 
+def return_to_split(nodes: dict, coordinator: str, victim: str, args: argparse.Namespace, work: Path) -> dict:
+    """Start the killed node again and wait until the coordinator hands the model
+    back to the split and a request gets an answer from it."""
+    model_id = args.model.split("@", 1)[0]
+    _, owners, _ = SPLIT.node_view(coordinator)
+    if len(owners) > 1:
+        raise RuntimeError("the coordinator still lists the lost split after its local fallback")
+    invite = SPLIT.get_json(f"http://127.0.0.1:{SPLIT.PORTS[coordinator][1]}/api/status")["token"]
+    restart_time = time.monotonic()
+    nodes[victim] = SPLIT.start(args.binary, args.model, args, work, victim, invite)
+    name, _ = SPLIT.wait_for_split(nodes, model_id, restart_time + args.return_within)
+    seconds = time.monotonic() - restart_time
+    content, _, _ = recover(SPLIT.PORTS[name][0], model_id, time.monotonic(), args.recover_within)
+    if content is None:
+        raise RuntimeError("the split came back but answers no request")
+    return {"returned_after_restart_s": seconds, "returned_reply": content}
+
+
 def check(result: dict, args: argparse.Namespace) -> list[str]:
     """What the caller got after the cut, against what the smoke requires."""
     problems = []
@@ -174,13 +194,16 @@ def smoke(args: argparse.Namespace) -> None:
         kill_time = result.pop("kill_time")
         content, seconds, attempts = recover(api, model_id, kill_time, args.recover_within)
         result.update({"recovered": content, "recover_after_kill_s": seconds, "recover_attempts": attempts})
-        print(json.dumps(result), flush=True)
         problems = check(result, args)
+        if not problems:
+            result.update(return_to_split(nodes, coordinator, victim, args, work))
+        print(json.dumps(result), flush=True)
         if problems:
             raise RuntimeError("; ".join(problems))
         print(f"split stage-loss smoke OK in {time.monotonic() - start_time:.0f} s"
               f" (stream ended {result['end_after_kill_s']:.2f} s after the kill,"
-              f" served again after {seconds:.2f} s)")
+              f" served again after {seconds:.2f} s,"
+              f" split again {result['returned_after_restart_s']:.2f} s after the restart)")
     except Exception:
         for name in nodes:
             log = work / f"{name}.log"
@@ -205,6 +228,8 @@ def main() -> None:
                         help="seconds the caller may wait for its stream to end after the kill")
     parser.add_argument("--recover-within", type=float, default=180,
                         help="seconds after the kill until a request must succeed again")
+    parser.add_argument("--return-within", type=float, default=300,
+                        help="seconds after the restart until the model must serve from both nodes again")
     parser.add_argument("--timeout", type=float, default=900, help="seconds until both nodes must serve")
     args = parser.parse_args()
     args.binary = args.binary.resolve()
