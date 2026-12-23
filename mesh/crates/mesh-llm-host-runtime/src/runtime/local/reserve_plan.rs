@@ -34,6 +34,9 @@ pub(super) fn plan_beside_reserve(
     if margin == 0 {
         return plan;
     }
+    if let Some(same) = first_plan_again(input, capacity_bytes) {
+        return same;
+    }
     let wanted = wanted_context(input, capacity_bytes);
     let beside_margin = deeper_plan_on_fewer_lanes(input, plan, wanted);
     let enough = |plan: &RuntimeResourcePlan| !rejected(plan) && plan.context_length >= wanted;
@@ -43,7 +46,7 @@ pub(super) fn plan_beside_reserve(
     (1..=MARGIN_PARTS)
         .map(|parts| {
             let input = RuntimeResourcePlanInput {
-                vram_bytes: input.vram_bytes + margin * parts / MARGIN_PARTS,
+                vram_bytes: with_margin_parts(input, capacity_bytes, parts),
                 ..input
             };
             let plan = fewer_lanes_for_measured_fit(input, plan_runtime_resources(input));
@@ -51,6 +54,55 @@ pub(super) fn plan_beside_reserve(
         })
         .find(enough)
         .unwrap_or(beside_margin)
+}
+
+/// The plan made before any load of this model was measured, when that is what
+/// loaded and its measured buffers fit. The planner charges those buffers per
+/// lane, so what one lane measured makes four look too big, and planning again
+/// from there would change the context the next time the model is loaded.
+fn first_plan_again(
+    input: RuntimeResourcePlanInput<'_>,
+    capacity_bytes: u64,
+) -> Option<RuntimeResourcePlan> {
+    let loaded = input.measured_buffers?;
+    if input.ctx_size_override.is_some() || input.parallel_override.is_some() {
+        return None;
+    }
+    let unmeasured = RuntimeResourcePlanInput {
+        measured_buffers: None,
+        ..input
+    };
+    let first = plan_beside_reserve(
+        unmeasured,
+        plan_runtime_resources(unmeasured),
+        capacity_bytes,
+    );
+    // The load may have fallen back to one lane, or asked for its own shape.
+    if (loaded.lane_count as usize, loaded.context_length) != (first.slots, first.context_length) {
+        return None;
+    }
+    (0..=MARGIN_PARTS)
+        .map(|parts| {
+            let mut again = plan_runtime_resources(RuntimeResourcePlanInput {
+                ctx_size_override: Some(first.context_length),
+                parallel_override: Some(first.slots),
+                vram_bytes: with_margin_parts(input, capacity_bytes, parts),
+                ..input
+            });
+            if let Some(breakdown) = again.breakdown.as_mut() {
+                // The planner chose this shape, not the operator.
+                breakdown.slots_auto = true;
+                breakdown.context_auto = true;
+            }
+            again
+        })
+        .find(|again| !rejected(again))
+}
+
+/// The budget with `parts` of [`MARGIN_PARTS`] of the margin given back.
+fn with_margin_parts(input: RuntimeResourcePlanInput<'_>, capacity_bytes: u64, parts: u64) -> u64 {
+    let margin = capacity_bytes.saturating_sub(input.vram_bytes);
+    input.vram_bytes + margin * parts / MARGIN_PARTS
 }
 
 /// What a lane would hold without the margin, up to [`KEPT_CONTEXT_LENGTH`].
@@ -248,6 +300,51 @@ mod tests {
             assert_eq!((plan.slots, plan.context_length), (4, 512));
             assert!(plan.breakdown.unwrap().vram_bytes < capacity);
         }
+    }
+
+    /// Unloading a model and loading it again must not change what it serves.
+    /// The compute buffers measured here do not depend on the lane count.
+    #[test]
+    fn a_model_loaded_again_keeps_its_shape() {
+        let meta = qwen3_8b();
+        for capacity in (6_600_000_000..=14_000_000_000).step_by(100_000_000) {
+            let reduced = input(&meta, reduced_budget(capacity));
+            let first = beside_reserve(reduced, capacity);
+            for compute in [616, 652] {
+                let mut again = reduced;
+                again.measured_buffers = Some(MeasuredBufferFootprint {
+                    compute_bytes: compute * MIB,
+                    kv_bytes: first.breakdown.unwrap().planned_kv_bytes,
+                    context_length: first.context_length,
+                    lane_count: first.slots as u32,
+                });
+                let second = beside_reserve(again, capacity);
+                assert!(!rejected(&second), "{capacity} {compute}");
+                assert_eq!(
+                    (second.slots, second.context_length),
+                    (first.slots, first.context_length),
+                    "{capacity} {compute}"
+                );
+            }
+        }
+    }
+
+    /// Lanes that failed to load are not worth the margin.
+    #[test]
+    fn a_load_that_fell_back_to_one_lane_leaves_the_margin_alone() {
+        let meta = qwen3_8b();
+        let capacity = 12_000_000_000;
+        let mut again = input(&meta, reduced_budget(capacity));
+        assert_eq!(beside_reserve(again, capacity).slots, 4);
+        again.measured_buffers = Some(MeasuredBufferFootprint {
+            compute_bytes: 652 * MIB,
+            kv_bytes: 576 * MIB,
+            context_length: 4096,
+            lane_count: 1,
+        });
+        let plan = beside_reserve(again, capacity);
+        assert!(!rejected(&plan) && plan.slots < 4);
+        assert_eq!(plan.breakdown.unwrap().vram_bytes, capacity - MARGIN);
     }
 
     #[test]
