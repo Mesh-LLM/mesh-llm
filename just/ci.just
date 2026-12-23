@@ -45,6 +45,7 @@ lint *ARGS:
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh
     python3 scripts/tests/sim-cluster-test.py
+    python3 scripts/tests/just-model-cache-test.py
 
 # Dependencies against the RustSec advisory database; policy in deny.toml.
 deny:

@@ -3,7 +3,6 @@ use crate::mesh;
 use crate::plugin;
 use anyhow::{Context, Result, bail};
 use mesh_llm_events::logging::identifiers::RequestId;
-use serde::Deserialize;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
@@ -20,6 +19,8 @@ use audio_multipart::multipart_model_field;
 mod body_rewrite;
 mod buffered_headers;
 mod effective_entity;
+mod metadata;
+use metadata::{RequestMetadata, completion_tokens_from_metadata, recover_request_metadata};
 mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
@@ -472,30 +473,6 @@ impl BufferedHttpRequest {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
-struct RequestMetadata {
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    stream: Option<bool>,
-    #[serde(default)]
-    max_completion_tokens: Option<u32>,
-    #[serde(default)]
-    max_tokens: Option<u32>,
-    #[serde(default)]
-    max_output_tokens: Option<u32>,
-    #[serde(default)]
-    n_predict: Option<u32>,
-    #[serde(default)]
-    expected_identity: Option<RequestExpectedIdentity>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-struct RequestExpectedIdentity {
-    #[serde(default)]
-    model_id: Option<String>,
-}
-
 struct RequestRewriteOutcome {
     body_json: Option<serde_json::Value>,
     request_object_request_ids: Vec<String>,
@@ -676,6 +653,7 @@ where
             .as_ref()
             .or(fallback_routing_body.as_ref()),
     );
+    let metadata = metadata.or_else(|| recover_request_metadata(&body));
     let stream = responses_routing
         .as_ref()
         .map(|routing| routing.stream)
@@ -797,16 +775,6 @@ fn responses_routing_metadata(
         stream: normalized_body
             .and_then(|body| body.get("stream"))
             .and_then(serde_json::Value::as_bool),
-    })
-}
-
-fn completion_tokens_from_metadata(metadata: Option<&RequestMetadata>) -> Option<u32> {
-    metadata.and_then(|value| {
-        value
-            .max_completion_tokens
-            .or(value.max_tokens)
-            .or(value.max_output_tokens)
-            .or(value.n_predict)
     })
 }
 

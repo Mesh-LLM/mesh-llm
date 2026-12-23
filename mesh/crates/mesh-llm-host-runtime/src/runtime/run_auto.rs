@@ -1,4 +1,5 @@
 use super::config_state::ConfigState;
+use super::console_reservation::ConsoleReservation;
 use super::daemon_startup::{check_mode_conflicts, resolve_effective_mode};
 use super::embedded_readiness::EmbeddedReadinessTx;
 use super::failed_node_start::cleanup_failed_node_start;
@@ -260,7 +261,7 @@ pub(super) async fn run_runtime_cli(
     join_sources::validate_join_token_sources(&options)?;
     // Before the native runtime, the mesh node and its invite: a port held by
     // a node already running here would otherwise fail only at the late bind.
-    super::serving_ports::ensure_serving_ports_free(&options).await?;
+    let console_reservation = super::serving_ports::ensure_serving_ports_free(&options).await?;
 
     let disk_cache = configure_node_kv_disk_cache(&config, &options)?;
     for warning in &disk_cache.configured.warnings {
@@ -339,6 +340,7 @@ pub(super) async fn run_runtime_cli(
         auto_join_candidates,
         embedded_control_rx,
         embedded_readiness_tx,
+        console_reservation,
     })
     .await
 }
@@ -1464,6 +1466,7 @@ pub(super) struct RunAutoContext {
     pub(super) embedded_control_rx:
         Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
     pub(super) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
+    pub(super) console_reservation: Option<ConsoleReservation>,
 }
 
 /// Installs the mesh-serve path's runtime-event stack -- engine,
@@ -1653,6 +1656,7 @@ async fn run_auto_inner(
         auto_join_candidates,
         mut embedded_control_rx,
         embedded_readiness_tx,
+        console_reservation,
     } = ctx;
     let (resolved_plugins, swarm_capture) = prepare_run_auto_startup_state(
         &options,
@@ -1798,6 +1802,7 @@ async fn run_auto_inner(
         node: &node,
         api_port,
         console_port,
+        console_reservation,
         is_client,
         target_rx: &target_rx,
         control_tx: &control_tx,
@@ -2042,6 +2047,7 @@ mod tests {
             auto_join_candidates: Vec::new(),
             embedded_control_rx: None,
             embedded_readiness_tx: None,
+            console_reservation: None,
         })
         .await;
 

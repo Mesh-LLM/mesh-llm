@@ -190,6 +190,8 @@ export type ThreadMessage = {
   tokens?: string
   tokPerSec?: string
   ttft?: string
+  /** Why the server ended the answer early, e.g. `max_output_tokens`. */
+  incompleteReason?: string
   /** The per-request client nonce the serving frontend echoed
    *  (`x-capsule-client-nonce`); absent when the response carried none. */
   clientNonce?: string
