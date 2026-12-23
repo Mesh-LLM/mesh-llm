@@ -107,6 +107,20 @@ pub fn identity_state_dir() -> Result<std::path::PathBuf> {
     Ok(identity_state_dir_for(&home, &active_key_path))
 }
 
+/// Where the active node key's ownership certificate is saved: with the rest of
+/// that identity's state, so a second node with its own key path leaves the
+/// default identity's certificate alone.
+pub fn node_ownership_path() -> Result<std::path::PathBuf> {
+    node_ownership_path_for(&default_node_key_path()?)
+}
+
+/// The same for the node that uses this key file, whether or not it is the
+/// active one.
+pub fn node_ownership_path_for(key_path: &std::path::Path) -> Result<std::path::PathBuf> {
+    let key_path = absolute_key_path(key_path.to_owned())?;
+    Ok(identity_state_dir_for(&identity_home_dir(), &key_path).join("node-ownership.json"))
+}
+
 pub fn identity_home_dir() -> std::path::PathBuf {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(home) = std::env::var_os("MESH_LLM_TEST_HOME") {
@@ -272,12 +286,17 @@ pub fn default_node_key_path() -> Result<std::path::PathBuf> {
     {
         return Ok(identity_home_dir().join(".mesh-llm").join("key"));
     }
-    let path = mesh_llm_identity::default_node_key_path()?;
+    absolute_key_path(mesh_llm_identity::default_node_key_path()?)
+}
+
+/// An identity's state is found by its key path, so one file has to give one
+/// path however it was written.
+fn absolute_key_path(path: std::path::PathBuf) -> Result<std::path::PathBuf> {
     if path.is_absolute() {
         return Ok(path);
     }
     Ok(std::env::current_dir()
-        .context("resolve relative MESH_LLM_NODE_KEY_PATH")?
+        .context("resolve a relative node key path")?
         .join(path))
 }
 
@@ -488,6 +507,38 @@ mod clear_identity_tests {
             expected
         );
         assert!(expected.is_absolute());
+    }
+
+    #[test]
+    #[serial]
+    fn a_custom_key_keeps_its_ownership_certificate_in_its_own_state() {
+        let default_state = identity_home_dir().join(".mesh-llm");
+        let default_key = default_state.join("key");
+        let paths = [default_key, default_state.join("second.key")].map(|key| {
+            let _env = NodeKeyPathEnvGuard::set(key.to_str().expect("UTF-8 home"));
+            assert_eq!(
+                node_ownership_path().unwrap().parent().unwrap(),
+                identity_state_dir().unwrap()
+            );
+            node_ownership_path().unwrap()
+        });
+        assert_eq!(paths[0], default_state.join("node-ownership.json"));
+        assert!(paths[1].starts_with(default_state.join("identities")));
+
+        // A key named on its own gives the same place, whichever is active.
+        let _env = NodeKeyPathEnvGuard::set("second.key");
+        assert_eq!(
+            node_ownership_path_for(&default_state.join("key")).unwrap(),
+            paths[0]
+        );
+        assert_eq!(
+            node_ownership_path_for(&default_state.join("second.key")).unwrap(),
+            paths[1]
+        );
+        assert_eq!(
+            node_ownership_path_for("second.key".as_ref()).unwrap(),
+            node_ownership_path().unwrap()
+        );
     }
 
     #[cfg(unix)]

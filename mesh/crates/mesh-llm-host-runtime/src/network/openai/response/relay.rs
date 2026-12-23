@@ -1,12 +1,13 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
-    ParsedResponseHeaders, REQUEST_ID_HEADER, ResponseProbe, append_capsule_nonce_headers,
-    insert_header_before_body, read_response_chunk, try_parse_response_headers,
+    ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
+    append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
+    try_parse_response_headers,
 };
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
 use crate::network::openai::client_stream::ClientStream;
@@ -224,6 +225,20 @@ pub(in crate::network::openai::response) async fn relay_success_response<R: Asyn
     .await
 }
 
+/// Reads until `buffered` holds `end` bytes. The error tells an upstream that
+/// closed before that from one that went silent.
+async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> Result<()>
+where
+    R: AsyncRead + Unpin,
+{
+    while buffered.len() < end {
+        read_response_chunk_with_timeout(reader, buffered, RESPONSE_BODY_IDLE_TIMEOUT)
+            .await
+            .inspect_err(|err| tracing::debug!("upstream response body is incomplete: {err}"))?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::network::openai::response) async fn relay_success_response_with_sse_done<
     R: AsyncRead + Unpin,
@@ -250,8 +265,10 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 .header_end
                 .checked_add(content_length)
                 .ok_or_else(|| anyhow::anyhow!("upstream Content-Length overflow"))?;
-            while buffered.len() < body_end {
-                read_response_chunk(reader, &mut buffered).await?;
+            // Nothing has reached the client yet, so another target can still
+            // answer the request in full.
+            if let Err(err) = buffer_until(reader, &mut buffered, body_end).await {
+                return Ok(retryable_route_result_from_error(&err));
             }
             let body = &buffered[parsed.header_end..body_end];
             if let Some(result) = retryable_quality_result(body, retry_policy) {

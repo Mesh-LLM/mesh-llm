@@ -350,6 +350,39 @@ describe('createMeshConnectionAdapter', () => {
     ])
   })
 
+  it('passes the metadata of an answer that was cut by the output limit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            createSSEStream([
+              'data: {"type":"response.output_text.delta","delta":"Hello"}\n',
+              'data: {"type":"response.incomplete","response":{"id":"resp-1","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"model":"backend-model","usage":{"input_tokens":8,"output_tokens":8192},"served_by":"lemony-28"}}\n',
+              'data: [DONE]\n'
+            ]),
+            { status: 200 }
+          )
+        )
+    )
+    const metadata: ChatResponseMetadata[] = []
+    const adapter = createMeshConnectionAdapter('model-a', (nextMetadata) => metadata.push(nextMetadata))
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
+      chunks.push(chunk)
+    }
+
+    expect(chunks.at(-1)?.type).toBe(EventType.RUN_FINISHED)
+    expect(metadata).toHaveLength(1)
+    expect(metadata[0]).toMatchObject({
+      usage: { output_tokens: 8192 },
+      servedBy: 'lemony-28',
+      incompleteReason: 'max_output_tokens'
+    })
+  })
+
   it('carries the client nonce the frontend echoed', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
