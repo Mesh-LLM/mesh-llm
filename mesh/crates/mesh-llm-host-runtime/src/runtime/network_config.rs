@@ -1,18 +1,7 @@
 //! `[network]` settings that become runtime options on the mesh path.
 
-use anyhow::Result;
-
 use super::RuntimeOptions;
 use crate::plugin::MeshConfig;
-
-/// Load the config the mesh path runs from. A config named with `--config`
-/// or `MESH_LLM_CONFIG` must exist: read as the defaults, a typo in its name
-/// would start the node on the public relays instead of its
-/// `network.iroh_relays` and `network.nostr_relays`.
-pub(super) fn load_mesh_config(options: &RuntimeOptions) -> Result<MeshConfig> {
-    mesh_llm_config::ensure_explicit_config_exists(options.config.as_deref())?;
-    crate::plugin::load_config(options.config.as_deref())
-}
 
 /// Fill the relay lists from `network.iroh_relays` and `network.nostr_relays`.
 /// A relay list on the command line replaces the configured one.
@@ -66,31 +55,6 @@ mod tests {
             from_cli.nostr_relay,
             vec!["wss://cli-nostr.example".to_string()]
         );
-    }
-
-    #[test]
-    fn the_mesh_path_refuses_a_named_config_that_does_not_exist() {
-        let directory = tempfile::tempdir().unwrap();
-        let options = RuntimeOptions {
-            config: Some(directory.path().join("privte.toml")),
-            ..RuntimeOptions::default()
-        };
-        let error = format!("{:#}", load_mesh_config(&options).unwrap_err());
-        assert!(error.contains("privte.toml does not exist"), "{error}");
-
-        let config = directory.path().join("private.toml");
-        std::fs::write(
-            &config,
-            "[network]\niroh_relays = ['https://relay.private.example/']\n",
-        )
-        .unwrap();
-        let mut options = RuntimeOptions {
-            config: Some(config),
-            ..RuntimeOptions::default()
-        };
-        let loaded = load_mesh_config(&options).unwrap();
-        apply_configured_relays(&mut options, &loaded);
-        assert_eq!(options.relay, ["https://relay.private.example/"]);
     }
 
     #[test]

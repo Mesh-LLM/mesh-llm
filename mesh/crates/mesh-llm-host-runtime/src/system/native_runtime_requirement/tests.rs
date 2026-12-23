@@ -336,3 +336,14 @@ fn a_client_that_audits_receipts_needs_the_runtime() {
     // a node that never audits never needs the runtime for it
     assert!(!client_audits_receipts(&receipts(true, true, true)));
 }
+
+#[tokio::test]
+async fn a_missing_named_config_is_refused_before_the_runtime_loads() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = RuntimeOptions {
+        config: Some(directory.path().join("privte.toml")),
+        ..RuntimeOptions::default()
+    };
+    let error = format!("{:#}", initialize(&options).await.unwrap_err());
+    assert!(error.contains("privte.toml does not exist"), "{error}");
+}

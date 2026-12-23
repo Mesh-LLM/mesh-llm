@@ -226,7 +226,7 @@ pub(super) async fn run_runtime_cli(
             let state = ConfigState::in_memory((*mesh).clone());
             (*mesh, Some(Box::new(state)))
         }
-        None => (super::network_config::load_mesh_config(&options)?, None),
+        None => (plugin::load_config(options.config.as_deref())?, None),
     };
 
     super::startup_update_check::announce_newer_release(&options, checked_updates, &config).await;
