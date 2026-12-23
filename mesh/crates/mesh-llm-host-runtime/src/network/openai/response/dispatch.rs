@@ -375,7 +375,17 @@ pub(in crate::network::openai::response) async fn relay_attempted_response<R: As
     .await
     {
         Ok(result) => result,
-        Err(err) => map_relay_attempt_error(status_code, &context, response_adapter, err),
+        Err(err) => {
+            let result = map_relay_attempt_error(status_code, &context, response_adapter, err);
+            if matches!(result, RouteAttemptResult::CommittedStreamFailure { .. }) {
+                // Dropped unfinished, the stream would read as cancelled by the client.
+                tcp_stream.record_exchange_outcome("transport_error");
+                tcp_stream.finish_wire_bytes(
+                    skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
+                );
+            }
+            result
+        }
     }
 }
 

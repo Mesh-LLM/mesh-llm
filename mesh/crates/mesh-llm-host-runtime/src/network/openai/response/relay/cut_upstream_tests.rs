@@ -5,7 +5,7 @@ use super::super::common::{CommittedStreamFailureCause, ResponseRetryPolicy, Rou
 use super::super::dispatch::{RelayAttemptContext, relay_attempted_response};
 use super::super::probe::probe_http_response;
 use crate::logging::OpenAiRouteObserver;
-use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::client_stream::{CapturedResponseStream, ClientStream};
 use crate::network::openai::request_normalize::ResponseAdapter;
 use mesh_llm_events::logging::identifiers::RequestId;
 use skippy_inference_api::responses::{ResponseContinuation, ResponsesTurn};
@@ -362,5 +362,97 @@ async fn an_answer_without_choices_leaves_a_messages_request_to_another_target()
                 "{adapter:?}: {body}"
             );
         }
+    }
+}
+
+/// Whatever protocol the client speaks, a chat stream its backend cut short
+/// failed in transport. Nobody cancelled it, and it isn't whole.
+#[tokio::test]
+async fn a_cut_chat_stream_is_a_transport_failure() {
+    let mut wrong = Vec::new();
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+    let chunked = format!(
+        "{head}Transfer-Encoding: chunked\r\n\r\n{}",
+        chunk(TEXT_FRAME)
+    );
+    for adapter in [
+        ResponseAdapter::OpenAiChatCompletionsStream,
+        ResponseAdapter::AnthropicMessagesStream,
+    ] {
+        for (upstream, reset) in [
+            (chunked.clone(), false),
+            (chunked.clone(), true),
+            (format!("{chunked}0\r\n\r\n"), false),
+            (
+                format!("{head}Content-Length: 900\r\n\r\n{TEXT_FRAME}"),
+                false,
+            ),
+            (format!("{head}\r\n{TEXT_FRAME}"), true),
+        ] {
+            let relayed = if reset {
+                relay(adapter, upstream.as_bytes().chain(Reset)).await
+            } else {
+                relay(adapter, upstream.as_bytes()).await
+            };
+            let cut = (
+                Some(WireBytesIncomplete::TransportError),
+                Some("transport_error".to_owned()),
+                RouteAttemptResult::CommittedStreamFailure {
+                    status_code: 200,
+                    cause: CommittedStreamFailureCause::Truncated,
+                },
+            );
+            let recorded = (relayed.incomplete, relayed.outcome, relayed.result);
+            if recorded != cut {
+                wrong.push(format!(
+                    "{adapter:?}, reset {reset}: {recorded:?}: {upstream}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Takes the client away when the relay reads on, then reads as empty.
+struct ClientLeaves(Option<CapturedResponseStream>);
+
+impl AsyncRead for ClientLeaves {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _cx: &mut std::task::Context<'_>,
+        _buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        self.0 = None;
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn a_client_that_left_is_a_cancellation() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n";
+    let first = format!(
+        "{head}Transfer-Encoding: chunked\r\n\r\n{}",
+        chunk(TEXT_FRAME)
+    );
+    let rest = chunk(TEXT_FRAME);
+    for adapter in [
+        ResponseAdapter::None,
+        ResponseAdapter::OpenAiChatCompletionsStream,
+        ResponseAdapter::OpenAiResponsesStream,
+        ResponseAdapter::AnthropicMessagesStream,
+    ] {
+        let (client, received) = ClientStream::capture_pair(64 * 1024);
+        let upstream = first
+            .as_bytes()
+            .chain(ClientLeaves(Some(received)))
+            .chain(rest.as_bytes());
+        let relayed = relay_to(client, adapter, upstream).await;
+        assert_eq!(relayed.result, RouteAttemptResult::ClientDisconnected);
+        assert_ne!(relayed.outcome.as_deref(), Some("transport_error"));
+        assert_eq!(
+            relayed.incomplete,
+            Some(WireBytesIncomplete::Cancelled),
+            "{adapter:?}"
+        );
     }
 }

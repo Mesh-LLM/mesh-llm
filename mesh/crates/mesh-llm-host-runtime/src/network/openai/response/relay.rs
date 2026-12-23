@@ -480,14 +480,15 @@ fn handle_unbounded_body_copy_error(
     status_code: u16,
     err: super::common::RelayIoError,
 ) -> RouteAttemptResult {
-    tcp_stream.record_exchange_outcome("transport_error");
-    tcp_stream
-        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     tracing::debug!("response relay ended after headers were committed: {err}");
     let anyhow_err = anyhow::Error::new(err);
     if super::common::is_client_disconnect_error(&anyhow_err) {
+        tcp_stream.record_exchange_outcome("client_cancelled");
         return RouteAttemptResult::ClientDisconnected;
     }
+    tcp_stream.record_exchange_outcome("transport_error");
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     RouteAttemptResult::CommittedStreamFailure {
         status_code,
         cause: super::common::CommittedStreamFailureCause::Truncated,

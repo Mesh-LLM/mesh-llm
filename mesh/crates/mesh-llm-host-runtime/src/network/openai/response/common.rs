@@ -325,7 +325,7 @@ pub(in crate::network::openai) fn target_health_outcome_for_attempt(
     }
 }
 
-fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
+pub(in crate::network::openai) fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
     matches!(
         kind,
         std::io::ErrorKind::BrokenPipe

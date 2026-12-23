@@ -242,3 +242,17 @@ async fn a_cut_error_body_is_a_transport_failure_at_both_hops() {
         }
     }
 }
+
+/// After an error, only the closing chunk that the host leaves out for a peer
+/// tells the gateway about the cut.
+#[tokio::test]
+async fn a_cut_chat_stream_is_incomplete_at_both_hops() {
+    for (event, outcome) in [(TEXT, "transport_error"), (ERROR, "backend_error")] {
+        let cut = (
+            Some(WireBytesIncomplete::TransportError),
+            Some(outcome.to_owned()),
+        );
+        let recorded = local_and_peer(CHAT, cut_stream(event), OK).await;
+        assert_eq!(recorded, [cut.clone(), cut], "{event}");
+    }
+}
