@@ -19,11 +19,10 @@ use super::{
     StartupReadyReporter, bridge_skippy_native_logs, build_serving_list, cli_has_explicit_models,
     configure_skippy_native_logging, configure_startup_lifecycle_log_parser,
     emit_configuration_ui_read_only_hint, initialize_runtime_entrypoint,
-    kv_disk_config::configure_node_kv_disk_cache, maybe_discover_join_candidates,
-    maybe_select_small_auto_contribution, next_runtime_instance_id, nostr_rediscovery,
-    nostr_relays, openai_guardrail_policy_handle, owner_runtime_config, prepare_runtime_startup,
-    publish_initial_openai_guardrails_status, record_first_joined_mesh_ts,
-    record_runtime_operational_event, resolve_runtime_owner_key_path,
+    kv_disk_config::configure_node_kv_disk_cache, maybe_select_small_auto_contribution,
+    next_runtime_instance_id, nostr_rediscovery, nostr_relays, openai_guardrail_policy_handle,
+    owner_runtime_config, prepare_runtime_startup, publish_initial_openai_guardrails_status,
+    record_first_joined_mesh_ts, record_runtime_operational_event, resolve_runtime_owner_key_path,
     resolve_startup_mesh_creation_state, run_auto_join_mesh_phase,
     run_auto_runtime_loop_and_shutdown, run_local_model_only, runtime_data_producer_for_console,
     runtime_startup_requirements, save_last_mesh_id_on_change, setup_run_auto_console_state,
@@ -305,13 +304,20 @@ pub(super) async fn run_runtime_cli(
     if !native_available {
         options.max_vram = Some(0.0);
     }
-    let auto_local_fit_gb = maybe_discover_join_candidates(
+    let discovery = super::auto_join::discover_join_candidates_once_online(
         &mut options,
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
+        super::auto_join::OFFLINE_DISCOVERY_RETRY,
+        async {
+            super::shutdown_signal::wait_for_shutdown_signal().await;
+        },
     )
     .await?;
+    let std::ops::ControlFlow::Continue(auto_local_fit_gb) = discovery else {
+        return Ok(());
+    };
     maybe_select_small_auto_contribution(
         &mut options,
         effective_mode,
