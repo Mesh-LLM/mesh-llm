@@ -76,10 +76,12 @@ describe('PluginConfigSectionMount', () => {
       ['/configuration/signing', '/configuration/general'],
       // Hand-typed spellings the router still matches.
       ['/Configuration/unknown?focus=abc', '/configuration/general?focus=abc'],
-      ['/configuration/%70lugins', '/configuration/plugins']
+      ['/configuration/%70lugins', '/configuration/plugins'],
+      ['/Configuration/plugins#top', '/configuration/plugins#top']
     ]) {
-      navigation?.navigateTo('/configuration/plugins')
-      await waitFor(() => expect(router.history.location.pathname).toBe('/configuration/plugins'))
+      // Start on a tab no case below opens, so each one has to navigate.
+      navigation?.navigateTo('/configuration/network')
+      await waitFor(() => expect(router.history.location.pathname).toBe('/configuration/network'))
       navigation?.navigateTo(asked)
       await waitFor(() => expect(router.history.location.href).toBe(opened))
     }

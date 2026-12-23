@@ -25,8 +25,9 @@ function withConfigurationTab(
   const pathname = path.split(/[?#]/, 1)[0]
   const [, params, route] = router.getMatchedRoutes(pathname)
   if (route?.fullPath !== '/configuration' && route?.fullPath !== '/configuration/$configurationTab') return path
-  if (isConfigurationTabId(resolveConfigurationTabAlias(params.configurationTab), availability)) return path
-  return `/configuration/general${path.slice(pathname.length)}`
+  const enabled = isConfigurationTabId(resolveConfigurationTabAlias(params.configurationTab), availability)
+  // Spelled canonically: the unsaved-changes blocker compares the path's case.
+  return `/configuration/${enabled ? params.configurationTab : 'general'}${path.slice(pathname.length)}`
 }
 
 /** Opens a path a plugin asked for. Console pages open in place, so the shell
