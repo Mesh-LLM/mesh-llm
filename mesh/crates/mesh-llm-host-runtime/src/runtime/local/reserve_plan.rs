@@ -53,15 +53,22 @@ fn first_plan_again(
     if (loaded.lane_count as usize, loaded.context_length) != (first.slots, first.context_length) {
         return None;
     }
-    let again = plan_runtime_resources(RuntimeResourcePlanInput {
+    let mut again = plan_runtime_resources(RuntimeResourcePlanInput {
         ctx_size_override: Some(first.context_length),
         parallel_override: Some(first.slots),
         vram_bytes: capacity_bytes,
         ..input
     });
-    // An automatic plan that loaded is not refused for want of a smaller one.
-    let nothing_smaller = is_automatic(&first) && rejected(plan);
-    (!rejected(&again) || nothing_smaller).then_some(first)
+    if rejected(&again) {
+        // An automatic plan that loaded is not refused for want of a smaller one.
+        return (is_automatic(&first) && rejected(plan)).then_some(first);
+    }
+    // The same shape, priced with what its load measured.
+    if let (Some(again), Some(first)) = (again.breakdown.as_mut(), first.breakdown) {
+        again.slots_auto = first.slots_auto;
+        again.context_auto = first.context_auto;
+    }
+    Some(again)
 }
 
 /// The KV cache of an automatic `plan` as fewer lanes, each up to
@@ -110,7 +117,7 @@ mod tests {
     use super::*;
     use crate::models::gguf::{GgufCompactMeta, GgufKvCacheQuant};
     use crate::runtime::context_planning::{
-        MeasuredBufferFootprint, RuntimeResourcePlanningProfile,
+        CostAuthority, MeasuredBufferFootprint, RuntimeResourcePlanningProfile,
     };
 
     const MIB: u64 = 1024 * 1024;
@@ -263,9 +270,30 @@ mod tests {
                         shape(&first),
                         "{ctx:?} {lanes:?} {capacity}"
                     );
+                    let (first, second) = (first.breakdown.unwrap(), second.breakdown.unwrap());
+                    assert_eq!(
+                        (second.slots_auto, second.context_auto),
+                        (first.slots_auto, first.context_auto),
+                        "{ctx:?} {lanes:?} {capacity}"
+                    );
                 }
             }
         }
+    }
+
+    /// The plan log says whether a measurement priced the plan it reports.
+    #[test]
+    fn a_reload_checked_against_a_measurement_reports_it() {
+        let meta = qwen3_8b();
+        let capacity = 8_000_000_000;
+        let mut input = input(&meta, capacity, MARGIN);
+        let first = beside_reserve(input, capacity);
+        input.measured_buffers = measured(&first, 616);
+        let second = beside_reserve(input, capacity);
+        assert_eq!(shape(&second), (1, 2048));
+        let second = second.breakdown.unwrap();
+        assert_eq!(second.cost_authority, CostAuthority::Measured);
+        assert_eq!(second.compute_charge_bytes, 616 * MIB);
     }
 
     /// Lanes that failed to load are not worth the margin.
