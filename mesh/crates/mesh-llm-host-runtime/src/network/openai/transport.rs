@@ -19,6 +19,7 @@ use crate::network::openai::workload_routing;
 use crate::network::router;
 use std::time::{Duration, Instant};
 
+pub(crate) use super::context_budget::request_context_budget;
 pub use super::request_normalize::{ResponseAdapter, release_request_objects};
 pub(crate) use super::request_parse::read_http_request_with_plugin_manager_with_context;
 pub use super::request_parse::{
@@ -31,6 +32,7 @@ pub(crate) use super::response::{
     send_error_observed, send_json_with_status_and_headers_observed, send_model_not_ready_observed,
     send_plugin_denial_observed, send_route_not_found_observed,
 };
+#[cfg(test)]
 pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
 
 use super::response::{
@@ -265,26 +267,6 @@ pub(crate) async fn reject_legacy_lifecycle_request(
         )
         .await,
     )
-}
-
-/// Generation context cannot be estimated from every request body's byte size.
-/// Tokenizer requests use no target KV context, and multipart audio bodies
-/// contain encoded media rather than text tokens. The audio backend performs
-/// the authoritative media/context validation after routing. A System One read
-/// fits `state` into each question's bounded sequence (Laya truncates it to its
-/// `max_len`; DiffusionGemma refuses a prompt its context cannot hold), so the
-/// backend is the authority there too.
-pub(crate) fn request_context_budget(request: &BufferedHttpRequest) -> Option<u32> {
-    if request.is_tokenize_request()
-        || request.is_anthropic_count_tokens_request()
-        || request.is_audio_upload_request()
-        || request.is_document_ocr_request()
-        || request.is_system_one_request()
-    {
-        None
-    } else {
-        request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens)
-    }
 }
 
 enum AutoModelResolution {

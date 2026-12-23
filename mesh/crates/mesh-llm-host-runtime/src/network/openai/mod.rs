@@ -4,6 +4,7 @@ pub(crate) mod automatic;
 mod automatic_retry;
 pub(crate) mod client_stream;
 pub(crate) mod compaction_key;
+mod context_budget;
 mod exchange_admission;
 mod forwarded_request;
 pub(crate) mod ingress;
