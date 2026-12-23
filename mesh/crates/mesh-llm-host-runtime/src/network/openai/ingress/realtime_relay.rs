@@ -587,12 +587,21 @@ mod tests {
     /// could have stopped an exchange, and run next to one that only observes.
     #[tokio::test]
     async fn only_plugins_that_can_stop_an_exchange_refuse_live_sessions() {
-        use crate::plugin::selected_attempt_test_support::{PolicyDeny, denying_policy_manager};
+        use crate::plugin::selected_attempt_test_support::{
+            declared_hooks_manager, full_hook_grant,
+        };
 
         let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
             .await
             .unwrap();
-        let manager = denying_policy_manager(PolicyDeny::default()).await;
+        // Both run. The grants below withhold metadata, endpoints and phases
+        // that each declares; only `policy` declares them as required.
+        let manager = declared_hooks_manager(&[
+            ("observer", false, None),
+            ("policy", true, Some(full_hook_grant())),
+        ])
+        .await
+        .unwrap();
         node.set_plugin_manager(manager.clone()).await;
         let cases = [
             ("observer", false, "best_effort", false),
@@ -600,7 +609,7 @@ mod tests {
             ("observer", false, "required", true),
             // Its declaration requires the admission this grant withholds, so
             // every exchange fails closed.
-            ("attempt-policy", false, "best_effort", true),
+            ("policy", false, "best_effort", true),
         ];
         let mut refusals = Vec::new();
         for (name, admission, failure_policy, _) in cases {

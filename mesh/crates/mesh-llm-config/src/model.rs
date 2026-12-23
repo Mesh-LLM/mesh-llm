@@ -1,5 +1,6 @@
 mod built_in_schema;
 mod downloads;
+mod exchange_grant;
 mod multimodal;
 mod native_runtime;
 mod network;
@@ -1940,8 +1941,13 @@ pub struct PluginConfigEntry {
     /// plugin. Host-owned; off unless the operator turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive_gpu: Option<bool>,
-    /// Explicit operator lifecycle permissions. An absent grant gives no access.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit operator lifecycle permissions. An absent grant leaves an
+    /// installed plugin the access it was installed with; an empty one gives none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exchange_grant"
+    )]
     pub openai_exchange_grant: Option<crate::OpenAiExchangeGrant>,
     #[serde(default)]
     pub command: Option<String>,

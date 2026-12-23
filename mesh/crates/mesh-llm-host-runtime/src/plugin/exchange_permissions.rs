@@ -5,12 +5,16 @@ use mesh_llm_config::{
 
 use super::PluginManager;
 use super::proto;
+use std::collections::BTreeMap;
 
 impl PluginManager {
     /// Whether a plugin can stop an exchange, by denying it or by failing
     /// closed. One that only observes cannot.
     pub(crate) async fn has_admission_hooks(&self) -> bool {
-        if self.exchange_grant_snapshot().values().any(|grant| {
+        // One snapshot for both checks: an owner apply in between must not let
+        // each half pass under a different grant.
+        let grants = self.exchange_grant_snapshot();
+        if grants.values().any(|grant| {
             grant.admission || grant.failure_policy == OpenAiExchangeFailurePolicy::Required
         }) {
             return true;
@@ -19,7 +23,7 @@ impl PluginManager {
         // its grant says.
         for endpoint in OPENAI_EXCHANGE_ENDPOINTS {
             if self
-                .exchange_permissions_preflight(endpoint)
+                .preflight_grants(&grants, endpoint)
                 .await
                 .required_failure
             {
@@ -32,8 +36,16 @@ impl PluginManager {
         &self,
         endpoint: &str,
     ) -> super::PhaseResult {
+        self.preflight_grants(&self.exchange_grant_snapshot(), endpoint)
+            .await
+    }
+    async fn preflight_grants(
+        &self,
+        grants: &BTreeMap<String, OpenAiExchangeGrant>,
+        endpoint: &str,
+    ) -> super::PhaseResult {
         let mut result = super::PhaseResult::default();
-        for (name, grant) in self.exchange_grant_snapshot() {
+        for (name, grant) in grants {
             if !grant
                 .endpoints
                 .iter()
@@ -42,7 +54,7 @@ impl PluginManager {
             {
                 continue;
             }
-            let manifest = match self.inner.plugins.get(&name) {
+            let manifest = match self.inner.plugins.get(name) {
                 Some(plugin) => plugin.manifest_snapshot().await,
                 None => None,
             };
@@ -58,7 +70,7 @@ impl PluginManager {
                     .exchange_health
                     .lock()
                     .unwrap()
-                    .entry(name)
+                    .entry(name.clone())
                     .or_default()
                     .permissions_unavailable = true;
                 continue;
@@ -66,14 +78,14 @@ impl PluginManager {
             let active = declaration
                 .phases
                 .iter()
-                .any(|phase| subscribes(Some(declaration), Some(&grant), endpoint, phase));
+                .any(|phase| subscribes(Some(declaration), Some(grant), endpoint, phase));
             if !active {
                 continue;
             }
-            self.refresh_exchange_permissions_status(&name, Some(declaration));
+            self.refresh_exchange_permissions_status(name, Some(declaration));
             if mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
                 Some(declaration),
-                Some(&grant),
+                Some(grant),
             )
             .is_err()
             {
@@ -235,6 +247,42 @@ mod tests {
             manager.exchange_health_status("deferred-observer"),
             "disabled"
         );
+        manager.shutdown().await;
+    }
+
+    /// Both the withheld and the restored admission refuse a live session, so
+    /// an apply between them must not let one through.
+    #[tokio::test]
+    async fn an_apply_during_the_live_session_check_cannot_let_a_session_through() {
+        use super::super::selected_attempt_test_support::{
+            config_with_grants, declared_hooks_manager, full_hook_grant,
+        };
+        use futures_util::FutureExt;
+        let restored = full_hook_grant();
+        let withheld = OpenAiExchangeGrant {
+            endpoints: vec!["responses".into()],
+            admission: false,
+            ..full_hook_grant()
+        };
+        let observing = OpenAiExchangeGrant {
+            admission: false,
+            ..full_hook_grant()
+        };
+        let manager = declared_hooks_manager(&[
+            ("observer", false, None),
+            ("policy", true, Some(restored.clone())),
+        ])
+        .await
+        .unwrap();
+        let config = |policy| config_with_grants(&[("observer", &observing), ("policy", policy)]);
+        manager.apply_exchange_grants(&config(&withheld)).await;
+
+        let held = manager.inner.plugins["observer"].hold_manifest().await;
+        let mut check = Box::pin(manager.has_admission_hooks());
+        assert!((&mut check).now_or_never().is_none());
+        manager.apply_exchange_grants(&config(&restored)).await;
+        drop(held);
+        assert!(check.await);
         manager.shutdown().await;
     }
 
