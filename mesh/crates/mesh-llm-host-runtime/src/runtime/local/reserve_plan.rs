@@ -2,11 +2,11 @@
 //!
 //! [`context_planning_budget_bytes`] keeps the margin out of what the planner
 //! fills, and the planner answers a smaller budget with a shorter context for
-//! the same lanes: Qwen3-8B Q4_K_M in 8.5 GB of an integrated GPU's memory
-//! plans four 1024-token lanes instead of four of 4096, too short for an
-//! ordinary chat, while one lane still fits 4096. Lanes only bound how many
-//! requests run at once, so they are given up first, and the margin never
-//! refuses a model that loads without it.
+//! the same lanes: Qwen3-8B Q4_K_M in 8 GB of an integrated GPU's memory plans
+//! four 512-token lanes instead of four of 2048, too short for an ordinary
+//! chat. Lanes only bound how many requests run at once, so they are given up
+//! first. When one lane is still too short, or the load is refused, the margin
+//! gives back no more than the plan needs.
 //!
 //! [`context_planning_budget_bytes`]: crate::runtime::local_memory_plan::context_planning_budget_bytes
 
@@ -18,6 +18,9 @@ use crate::runtime::context_planning::{
 /// The context an auto-planned lane keeps when the device has room for it.
 const KEPT_CONTEXT_LENGTH: u32 = 4096;
 
+/// The margin is given back in this many equal parts, one at a time.
+const MARGIN_PARTS: u64 = 8;
+
 /// `plan`, sized by `input`, redone where the margin alone made it too small.
 /// `capacity_bytes` is the budget with the margin still in it; when the two
 /// are equal nothing was kept back and only the measured fit is checked.
@@ -27,21 +30,42 @@ pub(super) fn plan_beside_reserve(
     capacity_bytes: u64,
 ) -> RuntimeResourcePlan {
     let plan = fewer_lanes_for_measured_fit(input, plan);
-    if input.vram_bytes >= capacity_bytes {
+    let margin = capacity_bytes.saturating_sub(input.vram_bytes);
+    if margin == 0 {
         return plan;
     }
-    let whole_input = RuntimeResourcePlanInput {
+    let wanted = wanted_context(input, capacity_bytes);
+    let beside_margin = deeper_plan_on_fewer_lanes(input, plan, wanted);
+    let enough = |plan: &RuntimeResourcePlan| !rejected(plan) && plan.context_length >= wanted;
+    if enough(&beside_margin) {
+        return beside_margin;
+    }
+    (1..=MARGIN_PARTS)
+        .map(|parts| {
+            let input = RuntimeResourcePlanInput {
+                vram_bytes: input.vram_bytes + margin * parts / MARGIN_PARTS,
+                ..input
+            };
+            let plan = fewer_lanes_for_measured_fit(input, plan_runtime_resources(input));
+            deeper_plan_on_fewer_lanes(input, plan, wanted)
+        })
+        .find(enough)
+        .unwrap_or(beside_margin)
+}
+
+/// What a lane would hold without the margin, up to [`KEPT_CONTEXT_LENGTH`].
+/// A lane count the operator set keeps whatever context the margin leaves it.
+fn wanted_context(input: RuntimeResourcePlanInput<'_>, capacity_bytes: u64) -> u32 {
+    if input.parallel_override.is_some() {
+        return 0;
+    }
+    let whole = RuntimeResourcePlanInput {
         vram_bytes: capacity_bytes,
         ..input
     };
-    let whole = plan_runtime_resources(whole_input);
-    if rejected(&plan) {
-        return fewer_lanes_for_measured_fit(whole_input, whole);
-    }
-    if input.parallel_override.is_some() {
-        return plan;
-    }
-    deeper_plan_on_fewer_lanes(input, plan, whole.context_length.min(KEPT_CONTEXT_LENGTH))
+    fewer_lanes_for_measured_fit(whole, plan_runtime_resources(whole))
+        .context_length
+        .min(KEPT_CONTEXT_LENGTH)
 }
 
 /// The widest plan that reaches `wanted` tokens per lane, or the deepest one
@@ -88,7 +112,8 @@ mod tests {
     const MARGIN: u64 = 2048 * MIB;
     const QWEN3_8B: u64 = 5_027_783_488;
 
-    /// Qwen3-8B Q4_K_M: 36 layers, 8 KV heads of 128.
+    /// Qwen3-8B Q4_K_M: 36 layers, 8 KV heads of 128. The vocabulary sizes the
+    /// logits buffer, 593 MiB here.
     fn qwen3_8b() -> GgufCompactMeta {
         GgufCompactMeta {
             architecture: "qwen3".into(),
@@ -99,6 +124,7 @@ mod tests {
             layer_count: 36,
             key_length: 128,
             value_length: 128,
+            vocab_size: 151_936,
             ..Default::default()
         }
     }
@@ -118,25 +144,58 @@ mod tests {
         }
     }
 
+    /// The production budget: the margin is kept out, but not of the weights.
+    fn reduced_budget(capacity: u64) -> u64 {
+        (capacity - MARGIN).max(QWEN3_8B * 11 / 10)
+    }
+
     fn beside_reserve(input: RuntimeResourcePlanInput<'_>, capacity: u64) -> RuntimeResourcePlan {
         plan_beside_reserve(input, plan_runtime_resources(input), capacity)
     }
 
+    /// Lanes and tokens per lane: without the margin, with it kept whole, and
+    /// planned beside it.
     #[test]
     fn the_reserve_costs_lanes_before_context() {
         let meta = qwen3_8b();
-        for capacity in [7_500_000_000, 8_000_000_000, 8_500_000_000, 9_000_000_000] {
-            let reduced = input(&meta, capacity - MARGIN);
-            let before = plan_runtime_resources(reduced);
+        let shape = |plan: &RuntimeResourcePlan| (plan.slots, plan.context_length);
+        for (capacity, without, with, beside) in [
+            (7_000_000_000, (4, 1024), (4, 512), (1, 1024)),
+            (7_500_000_000, (4, 2048), (4, 512), (1, 2048)),
+            (8_000_000_000, (4, 2048), (4, 512), (1, 2048)),
+            (8_500_000_000, (4, 2048), (4, 512), (1, 2048)),
+            (9_000_000_000, (4, 4096), (4, 1024), (1, 4096)),
+            (10_000_000_000, (4, 4096), (4, 2048), (2, 4096)),
+            (12_000_000_000, (4, 8192), (4, 4096), (4, 4096)),
+        ] {
+            let reduced = input(&meta, reduced_budget(capacity));
             let whole = plan_runtime_resources(input(&meta, capacity));
             let kept = beside_reserve(reduced, capacity);
+            assert_eq!(shape(&whole), without, "{capacity}");
+            assert_eq!(shape(&plan_runtime_resources(reduced)), with, "{capacity}");
+            assert_eq!(shape(&kept), beside, "{capacity}");
 
-            assert!(before.context_length < whole.context_length, "{capacity}");
-            assert!(kept.context_length > before.context_length, "{capacity}");
-            assert!(kept.slots < before.slots, "{capacity}");
-            assert!(kept.breakdown.unwrap().slots_auto);
-            // The margin itself is still kept back.
-            assert_eq!(kept.breakdown.unwrap().vram_bytes, capacity - MARGIN);
+            let (whole, kept) = (whole.breakdown.unwrap(), kept.breakdown.unwrap());
+            assert!(kept.slots_auto && !kept.fit.is_rejected(), "{capacity}");
+            assert!(kept.planned_kv_bytes < whole.planned_kv_bytes, "{capacity}");
+        }
+    }
+
+    /// Under about 8 GB no lane count gets past 512 tokens beside the margin.
+    #[test]
+    fn the_margin_gives_back_only_what_one_lane_needs() {
+        let meta = qwen3_8b();
+        let budget = |capacity| {
+            let kept = beside_reserve(input(&meta, reduced_budget(capacity)), capacity);
+            kept.breakdown.unwrap().vram_bytes
+        };
+        for capacity in [7_000_000_000, 7_500_000_000, 8_000_000_000] {
+            let given_back = budget(capacity) - reduced_budget(capacity);
+            assert!(given_back > 0, "{capacity}");
+            assert!(given_back <= (capacity - reduced_budget(capacity)) / 2);
+        }
+        for capacity in [8_500_000_000, 10_000_000_000] {
+            assert_eq!(budget(capacity), capacity - MARGIN);
         }
     }
 
@@ -144,7 +203,7 @@ mod tests {
     fn a_plan_with_enough_context_keeps_its_lanes() {
         let meta = qwen3_8b();
         let capacity = 16_000_000_000;
-        let reduced = input(&meta, capacity - MARGIN);
+        let reduced = input(&meta, reduced_budget(capacity));
         let plan = plan_runtime_resources(reduced);
         assert!(plan.context_length >= KEPT_CONTEXT_LENGTH);
         assert_eq!(beside_reserve(reduced, capacity), plan);
@@ -159,7 +218,7 @@ mod tests {
             plan_runtime_resources(device)
         );
 
-        let mut asked = input(&meta, 8_500_000_000 - MARGIN);
+        let mut asked = input(&meta, reduced_budget(8_500_000_000));
         asked.parallel_override = Some(4);
         assert_eq!(
             beside_reserve(asked, 8_500_000_000),
@@ -172,7 +231,28 @@ mod tests {
     #[test]
     fn a_model_that_loaded_beside_the_reserve_loads_again() {
         let meta = qwen3_8b();
-        let capacity = 7_000_000_000;
+        for capacity in [7_000_000_000, 8_000_000_000] {
+            let mut again = input(&meta, reduced_budget(capacity));
+            again.parallel_override = Some(4);
+            again.measured_buffers = Some(MeasuredBufferFootprint {
+                compute_bytes: 652 * MIB,
+                kv_bytes: 288 * MIB,
+                context_length: 512,
+                lane_count: 4,
+            });
+
+            assert!(rejected(&plan_runtime_resources(again)));
+            let plan = beside_reserve(again, capacity);
+            assert!(!rejected(&plan));
+            // The shape that loaded, not a deeper one paid by the margin.
+            assert_eq!((plan.slots, plan.context_length), (4, 512));
+            assert!(plan.breakdown.unwrap().vram_bytes < capacity);
+        }
+    }
+
+    #[test]
+    fn a_model_too_big_for_the_whole_memory_stays_refused() {
+        let meta = qwen3_8b();
         let mut again = input(&meta, QWEN3_8B + 442 * MIB);
         again.parallel_override = Some(4);
         again.measured_buffers = Some(MeasuredBufferFootprint {
@@ -181,13 +261,6 @@ mod tests {
             context_length: 512,
             lane_count: 4,
         });
-
-        assert!(rejected(&plan_runtime_resources(again)));
-        let plan = beside_reserve(again, capacity);
-        assert!(!rejected(&plan));
-        assert_eq!(plan.slots, 4);
-
-        // Without room for it in the whole memory, the refusal stands.
         assert!(rejected(&beside_reserve(again, QWEN3_8B + 600 * MIB)));
     }
 }
