@@ -1,4 +1,5 @@
 mod dflash;
+mod dflash_block;
 mod dflash_catalog;
 mod dflash_index;
 mod request_defaults;

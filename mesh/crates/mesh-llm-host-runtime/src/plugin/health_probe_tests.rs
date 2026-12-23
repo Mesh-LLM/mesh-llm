@@ -53,7 +53,7 @@ fn probe_http_endpoint_reaches_loopback_without_ca_bundle_or_proxy() {
     let output = std::process::Command::new(std::env::current_exe().expect("current test exe"))
         .args([
             "--exact",
-            "plugin::health::probe_client_tests::probe_http_endpoint_without_ca_bundle_child",
+            "plugin::health::endpoint_probe::probe_client_tests::probe_http_endpoint_without_ca_bundle_child",
             "--nocapture",
         ])
         .env(NO_CA_OR_PROXY_CHILD, "1")

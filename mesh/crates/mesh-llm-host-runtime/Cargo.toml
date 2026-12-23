@@ -35,6 +35,10 @@ dynamic-native-runtime = [
 claude-code-integration = []
 # Extends the real-client smoke through a credentialed Anthropic Claude model.
 claude-live-model-integration = ["claude-code-integration"]
+# Compile-gated synthetic inference backend and virtual hardware personas for
+# fast local multi-node, UI, routing, and fault-injection verification without
+# a native Skippy runtime or model weights. Never enabled in release builds.
+synthetic-runtime = ["mesh-llm-system/synthetic-runtime"]
 
 [lints]
 workspace = true

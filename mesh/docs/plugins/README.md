@@ -20,6 +20,7 @@ Plugin-specific documentation:
 - [Request transforms](request-transform.md) - draft `request_transform.v1`: rewrite an inference request at its ingress node, after normalization and before routing
 - [Virtual models](virtual-models.md) - request-orchestrating models backed by a plugin and host-routed inference
 - [Managed provider models](managed-models.md) - model configuration, host-owned asset acquisition and provider residency policies
+- [Model sources](model-source.md) - draft `model_source.v1`: acquire model files from alternate transports (private registries, S3/NAS, CDN, BitTorrent, IPFS) under host-owned source ordering, verification, and cache policy
 - [Document OCR](document-ocr.md) - provider contract and mesh routing for `/mesh/v1/documents/ocr`, plus the sibling transcription, image/text similarity and depth task contracts
 - [Web UI exemplar](exemplars/web-ui/README.md) - source-owned maintainer sample for v1 plugin web UI projection, read directly by tests to catch drift
 - [Example plugin](https://github.com/Mesh-LLM/example-plugin) - minimal external plugin template (Rust binary, `plugin.toml`, CI and cross-platform release workflows for Linux/macOS/Windows on x86-64 and ARM64); start here when authoring a new plugin
@@ -75,6 +76,18 @@ details through environment variables:
 | `MESH_LLM_PLUGIN_ENDPOINT`  | Local IPC endpoint the plugin connects to   |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe`    |
 | `MESH_LLM_PLUGIN_NAME`      | Configured plugin name                      |
+| `MESH_LLM_CONSOLE_URL`      | This node's console base URL, when known    |
+
+`MESH_LLM_CONSOLE_URL` is `http://127.0.0.1:<console port>` (the `--console`
+port, also with `--listen-all`) for a plugin the running node launches, not
+for a plugin run as a standalone command, so a plugin that reads the node's own
+`/api/*`, such as `GET /api/plugin-keys` (`plugin_keys.v1`), reads this node and
+not another one on the machine. It is set whenever the node is started with a
+non-zero console port, headless included. With console port `0` the address is
+not known when plugins start and the variable is not set. The console listener
+binds after plugins start, so a plugin retries until it answers. Startup waits for every plugin's `initialize` before the console binds, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the
+node inherited from its own environment never reaches the plugin: it is
+replaced, or removed when the node sets none.
 
 A plugin can declare an upstream URL under `[plugin.settings]`. The host
 validates declared settings and passes them to the plugin in the initialization

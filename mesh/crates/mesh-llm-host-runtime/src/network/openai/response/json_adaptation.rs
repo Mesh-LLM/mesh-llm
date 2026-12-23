@@ -4,9 +4,9 @@ use super::common::{
     retryable_quality_result,
 };
 use super::probe::{
-    ParsedResponseHeaders, ResponseBodyReadLimits, ResponseProbe, append_capsule_nonce_headers,
-    append_mesh_request_id_header, append_mesh_served_by_header, read_transformed_response_body,
-    try_parse_response_headers,
+    ParsedResponseHeaders, RESPONSE_BODY_IDLE_TIMEOUT, ResponseBodyReadLimits, ResponseProbe,
+    append_capsule_nonce_headers, append_mesh_request_id_header, append_mesh_served_by_header,
+    read_transformed_response_body, try_parse_response_headers,
 };
 use super::relay::relay_error_response;
 use crate::logging::OpenAiRouteObserver;
@@ -15,14 +15,12 @@ use crate::network::openai::response_adapter;
 use anyhow::{Context, Result, anyhow};
 use mesh_llm_events::logging::identifiers::RequestId;
 use skippy_inference_api::chat::identifiers::normalize_chat_completion_json_body;
-use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 const MAX_TRANSFORMED_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
-const TRANSFORMED_RESPONSE_BODY_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const TRANSFORMED_RESPONSE_READ_LIMITS: ResponseBodyReadLimits = ResponseBodyReadLimits {
     max_body_bytes: MAX_TRANSFORMED_RESPONSE_BODY_BYTES,
-    idle_timeout: TRANSFORMED_RESPONSE_BODY_IDLE_TIMEOUT,
+    idle_timeout: RESPONSE_BODY_IDLE_TIMEOUT,
 };
 
 /// Read the whole upstream body for a relay that rebuilds the response,
@@ -312,6 +310,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use tokio::net::TcpListener;
 
     #[test]

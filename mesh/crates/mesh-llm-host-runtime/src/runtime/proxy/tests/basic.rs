@@ -1460,7 +1460,11 @@ async fn anthropic_ingress_normalizes_before_dispatch_and_adapts_response() {
         );
         assert_eq!(forwarded["user"], "session-marker");
         assert_eq!(forwarded["mesh_hooks"], true);
-        assert_eq!(forwarded["max_completion_tokens"], 32);
+        // The translated body carries the chat-completions form every other chat
+        // request is dispatched in, so a peer that normalizes it again leaves it
+        // unchanged and both hosts seal one request digest.
+        assert_eq!(forwarded["max_tokens"], 32);
+        assert!(forwarded.get("max_completion_tokens").is_none());
         assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
         let translated: serde_json::Value =
             serde_json::from_str(response.split_once("\r\n\r\n").unwrap().1).unwrap();

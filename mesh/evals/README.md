@@ -371,7 +371,7 @@ host; the config deliberately does not hide that environmental difference.
 
 For the pinned Mesh-versus-raw-llama.cpp scheduler matrix across CUDA, Metal,
 dense/MoE/recurrent/hybrid models, llama-benchy, and Thoughtworks agent traces, see
-[`skippy/docs/COMPETITIVE_BENCHMARK.md`](../../skippy/docs/COMPETITIVE_BENCHMARK.md).
+[`skippy/docs/COMPETITIVE_BENCHMARK.md`](https://github.com/Mesh-LLM/skippy/blob/main/docs/COMPETITIVE_BENCHMARK.md).
 
 A/B comparison of pi agent performance through mesh-llm's multi-model router vs a frontier cloud model.
 
