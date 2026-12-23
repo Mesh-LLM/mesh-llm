@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use crate::backend;
 use crate::release_target::ReleaseTarget;
 
+mod attempt_limit;
 mod platform_probe;
 mod release_fetch;
 
@@ -264,8 +265,12 @@ fn refuse_packaged_update(hint: Option<&str>) -> Result<()> {
 /// before the host is replaced; an `Err` keeps the running host and leaves
 /// startup to continue on it. The caller reports why through its own output,
 /// because it knows what it printed.
+///
+/// `failed_start` is why this start is about to give up. Such a start may check
+/// only once an hour, and shows that reason before it updates.
 pub async fn maybe_auto_update(
     options: AutoUpdateOptions,
+    failed_start: Option<&anyhow::Error>,
     plugin_gate: impl AsyncFnOnce(&str) -> Result<()>,
 ) -> Result<bool> {
     if !auto_update_wanted(options, update_hint()) {
@@ -274,6 +279,20 @@ pub async fn maybe_auto_update(
     let Some(target) = discover_update_target(options.llama_flavor) else {
         return Ok(false);
     };
+    if failed_start.is_some()
+        && let Err(reason) = attempt_limit::take(
+            &crate::native_runtime_install::mesh_cache_dir(),
+            std::time::SystemTime::now(),
+        )
+    {
+        let _ = emit_event(OutputEvent::AutoUpdate {
+            message: format!(
+                "⚠️  Auto-update skipped: {reason:#}. Run 'mesh-llm update' to check now."
+            ),
+            version: None,
+        });
+        return Ok(true);
+    }
     let Some(release) = latest_release_info().await else {
         return Ok(true);
     };
@@ -282,6 +301,7 @@ pub async fn maybe_auto_update(
         target,
         PostInstallAction::RestartCurrentProcess,
         options.current_version,
+        failed_start,
         plugin_gate,
         async |target, release, asset_name, action| {
             install_latest_bundle(
@@ -506,6 +526,7 @@ async fn apply_release_if_newer(
     target: UpdateTarget,
     action: PostInstallAction,
     current_version: &str,
+    failed_start: Option<&anyhow::Error>,
     plugin_gate: impl AsyncFnOnce(&str) -> Result<()>,
     install: impl AsyncFnOnce(
         &UpdateTarget,
@@ -549,6 +570,12 @@ async fn apply_release_if_newer(
         return Ok(true);
     }
 
+    if let Some(error) = failed_start {
+        let _ = emit_event(OutputEvent::AutoUpdate {
+            message: format!("⚠️  This start failed: {error:#}"),
+            version: None,
+        });
+    }
     let _ = emit_event(OutputEvent::AutoUpdate {
         message: format!(
             "⬇️ Updating mesh-llm v{current_version} -> v{} ({})...",
@@ -558,11 +585,16 @@ async fn apply_release_if_newer(
         version: Some(release.version.clone()),
     });
     match install(&target, &release, &asset_name, action).await {
-        Ok(InstallOutcome::RestartNow) => {
+        Ok(outcome @ (InstallOutcome::RestartNow | InstallOutcome::HandoffAndExit)) => {
             let _ = emit_event(OutputEvent::AutoUpdate {
                 message: format!("✅ Updated to v{}; restarting", release.version),
                 version: Some(release.version.clone()),
             });
+            // Messages still queued would end with this process.
+            let _ = mesh_llm_events::flush_output().await;
+            if matches!(outcome, InstallOutcome::HandoffAndExit) {
+                std::process::exit(0);
+            }
             // Carry the outgoing version across the `exec`. The restarted
             // process reports the upgrade; this one cannot, because `exec`
             // replaces it before anything it queued can be flushed.
@@ -573,13 +605,6 @@ async fn apply_release_if_newer(
                 message: format!("✅ Updated to v{}", release.version),
                 version: Some(release.version.clone()),
             });
-        }
-        Ok(InstallOutcome::HandoffAndExit) => {
-            let _ = emit_event(OutputEvent::AutoUpdate {
-                message: format!("✅ Updated to v{}; restarting", release.version),
-                version: Some(release.version.clone()),
-            });
-            std::process::exit(0);
         }
         Err(err) => {
             let _ = emit_event(OutputEvent::AutoUpdate {
@@ -935,7 +960,59 @@ mod tests {
         Some((target, release))
     }
 
+    /// Keeps the update messages and where they were flushed.
+    #[derive(Default)]
+    struct RecordingSink(std::sync::Mutex<Vec<String>>);
+
+    impl mesh_llm_events::OutputSink for RecordingSink {
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            if let OutputEvent::AutoUpdate { message, .. } = event {
+                self.0.lock().unwrap().push(message);
+            }
+            Ok(())
+        }
+
+        fn flush(&self) -> mesh_llm_events::OutputSinkFuture<'_, ()> {
+            self.0.lock().unwrap().push("flushed".to_string());
+            Box::pin(async { Ok(()) })
+        }
+    }
+
     #[test]
+    #[serial]
+    fn a_failed_start_shows_why_and_writes_it_before_the_restart() {
+        let dir = temp_dir("auto-update-failed-start");
+        let Some((mut target, release)) = auto_update_fixture(&dir) else {
+            return;
+        };
+        // No system takes this path, so the restart fails and the test goes on.
+        target.exe = PathBuf::from("mesh-llm\0");
+        let sink = std::sync::Arc::new(RecordingSink::default());
+        mesh_llm_events::set_output_sink(sink.clone());
+        let restarted = ready_now(apply_release_if_newer(
+            release,
+            target,
+            PostInstallAction::RestartCurrentProcess,
+            "0.1.0",
+            Some(&anyhow::anyhow!("no such library").context("runtime does not load")),
+            async |_| Ok(()),
+            async |_, _, _, _| Ok(InstallOutcome::RestartNow),
+        ));
+        mesh_llm_events::clear_output_sink();
+        assert!(restarted.is_err());
+        let shown = sink.0.lock().unwrap();
+        let [failure, updating, restarting, flushed] = &shown[..] else {
+            panic!("{shown:?}");
+        };
+        assert!(failure.ends_with("runtime does not load: no such library"));
+        assert!(updating.contains("Updating mesh-llm v0.1.0 -> v99.0.0"));
+        assert!(restarting.contains("Updated to v99.0.0; restarting"));
+        assert_eq!(flushed, "flushed");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    #[serial]
     fn auto_update_runs_the_plugin_gate_before_installing() {
         let dir = temp_dir("auto-update-gate-order");
         let Some((target, release)) = auto_update_fixture(&dir) else {
@@ -947,6 +1024,7 @@ mod tests {
             target,
             PostInstallAction::ExitAfterInstall,
             "0.1.0",
+            None,
             async |version| {
                 log.borrow_mut().push(format!("gate {version}"));
                 Ok(())
@@ -963,6 +1041,7 @@ mod tests {
     }
 
     #[test]
+    #[serial]
     fn auto_update_keeps_the_running_host_when_the_plugin_gate_refuses() {
         let dir = temp_dir("auto-update-gate-refuses");
         let Some((target, release)) = auto_update_fixture(&dir) else {
@@ -974,6 +1053,7 @@ mod tests {
             target,
             PostInstallAction::ExitAfterInstall,
             "0.1.0",
+            None,
             async |_| bail!("plugin lexe is incompatible"),
             async |_, _, _, _| {
                 installed.set(true);

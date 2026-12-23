@@ -23,7 +23,7 @@ use std::sync::{
     Arc, OnceLock, RwLock,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::time::{self, Instant, MissedTickBehavior};
+use tokio::time::{self, Duration, Instant, MissedTickBehavior};
 
 /// A free function rather than an inline match arm: `json_fields` sits one line
 /// under clippy's `too_many_lines` bound, so any arm with a body pushes it over.
@@ -1113,6 +1113,8 @@ pub(super) enum OutputCommand {
 
 pub(crate) static GLOBAL_OUTPUT_MANAGER: OnceLock<OutputManager> = OnceLock::new();
 
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl OutputManager {
     pub fn init_global(
         mode: LogFormat,
@@ -1326,6 +1328,9 @@ impl OutputManager {
             .unwrap_or(false)
     }
 
+    /// Waits until everything emitted so far is written, for up to
+    /// `FLUSH_TIMEOUT`: callers flush right before they end the process, which
+    /// a stuck worker must not hold up.
     pub async fn flush(&self) -> io::Result<()> {
         let (response_tx, response_rx) = tokio::sync::oneshot::channel();
         self.command_tx()?
@@ -1336,7 +1341,8 @@ impl OutputManager {
                     "output manager worker unavailable",
                 )
             })?;
-        response_rx.await.map_err(|_| {
+        let response = time::timeout(FLUSH_TIMEOUT, response_rx).await?;
+        response.map_err(|_| {
             io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "output manager worker unavailable",

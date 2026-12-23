@@ -500,10 +500,10 @@ The upgrade checks every installed plugin against the target host version and
 automatically repairs known-incompatible managed plugins from verified catalog
 pins; compatible plugins keep their versions, and an attended upgrade lists
 available updates with `mesh-llm plugins update <NAME>`.
-- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
+- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding. A node whose native runtime does not load also checks before it gives up, at most once an hour.
 
 Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
-Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on).
+Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on). Neither turns off `--auto-update`, which is an explicit request, on a normal start or on one whose native runtime does not load.
 
 
 ### `release-attestation inspect`

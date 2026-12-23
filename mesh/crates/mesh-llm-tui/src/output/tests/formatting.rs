@@ -423,6 +423,16 @@ pub(super) async fn output_manager_reset_replaces_runtime_owned_state() {
     assert!(manager.flush().await.is_ok());
 }
 
+#[tokio::test(start_paused = true)]
+async fn flush_gives_up_on_a_stuck_worker() {
+    let manager = OutputManager::new(LogFormat::Json, ConsoleSessionMode::None);
+    // Nothing reads this queue.
+    let (tx, _queue) = tokio::sync::mpsc::unbounded_channel();
+    manager.state.write().unwrap().tx = tx;
+    let flushed = tokio::time::timeout(Duration::from_secs(60), manager.flush()).await;
+    assert!(flushed.expect("the flush never ended").is_err());
+}
+
 #[test]
 pub(super) fn json_formatter_writes_machine_output_to_stdout_only() {
     let mut stdout = Vec::new();
