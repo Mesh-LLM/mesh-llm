@@ -109,15 +109,17 @@ fn is_same_file(a: &Path, b: &Path) -> bool {
 
 /// The `local-gguf/` names of `file`: as spelled, and as a load names it, without links.
 fn local_gguf_names(file: &Path) -> Vec<String> {
-    /// The spelling, size and time of a file.
-    type Version = (OsString, u64, SystemTime);
+    /// The spelling, target, size and time of a file.
+    type Version = (OsString, PathBuf, u64, SystemTime);
     /// The last file and its names. Each name takes a walk through the whole Hugging Face
     /// cache, and one load asks for them several times.
     static LAST: Mutex<Option<(Version, Vec<String>)>> = Mutex::new(None);
 
-    let key = file
-        .metadata()
-        .and_then(|metadata| Ok((file.into(), metadata.len(), metadata.modified()?)));
+    let resolved = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+    let key = file.metadata().and_then(|metadata| {
+        let modified = metadata.modified()?;
+        Ok((file.into(), resolved.clone(), metadata.len(), modified))
+    });
     let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
     if let (Some((known, names)), Ok(key)) = (&*last, &key)
         && known == key
@@ -126,9 +128,7 @@ fn local_gguf_names(file: &Path) -> Vec<String> {
     }
     let mut names = vec![model_ref_for_path(file)];
     // A name depends on the exact spelling, while equal paths can be spelled differently.
-    if let Ok(resolved) = file.canonicalize()
-        && resolved.as_os_str() != file.as_os_str()
-    {
+    if resolved.as_os_str() != file.as_os_str() {
         names.push(model_ref_for_path(&resolved));
     }
     *last = key.ok().map(|key| (key, names.clone()));
@@ -409,6 +409,28 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_moves_to_another_file_leaves_the_row_of_the_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let link = dir.path().join("current.gguf");
+        let [first, second] = ["first.gguf", "second.gguf"].map(|name| dir.path().join(name));
+        std::fs::write(&first, b"gguf").unwrap();
+        std::fs::write(&second, b"GGUF").unwrap();
+        let written = first.metadata().unwrap().modified().unwrap();
+        let file = std::fs::File::options().write(true).open(&second).unwrap();
+        file.set_modified(written).unwrap();
+        // A load names the file, not the link to it.
+        let row = model_ref_for_path(&first.canonicalize().unwrap());
+        let reference = link.display().to_string();
+
+        std::os::unix::fs::symlink(&first, &link).unwrap();
+        assert_eq!(selected(&[&row], &reference).as_ref(), Some(&row));
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink(&second, &link).unwrap();
+        assert_eq!(selected(&[&row], &reference), None);
+    }
+
     /// The `local-gguf/` name of `path`, which leads nowhere, as after a restart.
     fn unlearned_name(path: &Path) -> String {
         let name = model_ref_for_path(path);
@@ -498,6 +520,34 @@ mod tests {
         .await;
 
         assert_eq!(sources, ["mirror"]);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn rows_that_differ_in_letter_case_keep_their_own_sources() {
+        let rows = [
+            ("org/models/model.gguf", "lower"),
+            ("org/models/Model.gguf", "upper"),
+        ];
+        let _policy = set_download_policy_for_test(
+            vec!["node-default".into()],
+            rows.map(|(model, source)| (model.into(), vec![source.into()]))
+                .into(),
+            None,
+            None,
+        );
+        for (model, source) in rows {
+            let row = ModelConfigEntry {
+                model: model.into(),
+                download_sources: Some(vec![source.into()]),
+                ..Default::default()
+            };
+            let sources = with_download_sources_of(Some(&row), async {
+                effective_sources_for_target(Some(model), Some("org/models"))
+            })
+            .await;
+            assert_eq!(sources, [source], "{model}");
+        }
     }
 
     #[test]

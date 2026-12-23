@@ -182,6 +182,7 @@ struct ResolvedRuntimeModelSource {
     model_path: PathBuf,
     runtime_model_name: String,
     local_source_required: bool,
+    prepared: Option<super::configured_load::ConfiguredLoadPlan>,
 }
 
 /// State owned by the post-launch registration phase.
@@ -303,10 +304,34 @@ async fn resolve_runtime_model_source(
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
     skippy::register_local_source_policy(&runtime_model_name, profile, local_source_required);
+    let prepared = match model_overrides {
+        Some(model) => Some(
+            audit_runtime_model_load_result(
+                super::configured_load::prepare_hardware(
+                    ctx,
+                    model,
+                    &model_path,
+                    &runtime_model_name,
+                )
+                .await,
+                runtime_model_audit_context(Some(&runtime_model_name), instance_id),
+                load_started,
+            )
+            .inspect_err(|_| {
+                super::unload::unregister_local_source_policy_if_unused(
+                    ctx,
+                    &runtime_model_name,
+                    profile,
+                );
+            })?,
+        ),
+        None => None,
+    };
     Ok(ResolvedRuntimeModelSource {
         model_path,
         runtime_model_name,
         local_source_required,
+        prepared,
     })
 }
 
@@ -678,11 +703,13 @@ pub(crate) async fn run_auto_load_runtime_model(
         model_path,
         runtime_model_name,
         local_source_required,
-    } = match prepared.as_ref() {
+        prepared,
+    } = match prepared {
         Some(prepared) => ResolvedRuntimeModelSource {
             model_path: prepared.plan.resolved_path.clone(),
             runtime_model_name: prepared.plan.declared_ref.clone(),
             local_source_required: prepared.plan.local_source_required,
+            prepared: Some(prepared),
         },
         None => {
             resolve_runtime_model_source(
@@ -853,6 +880,9 @@ pub(crate) async fn run_auto_load_runtime_model(
     )
     .await)
 }
+
+#[cfg(test)]
+mod hardware_tests;
 
 #[cfg(test)]
 mod tests {
