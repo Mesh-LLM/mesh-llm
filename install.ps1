@@ -408,6 +408,20 @@ function Assert-SafeRelativePath {
     return $Path
 }
 
+# The DLLs mesh-llm.exe loads at start that Windows does not have, from the list
+# in the release archive. api-ms-win-* names are not files.
+function Get-MissingDll {
+    param([string]$MeshBinary)
+
+    $list = Join-Path (Split-Path -Parent $MeshBinary) "host-imports.json"
+    if (-not (Test-Path $list -PathType Leaf)) {
+        return
+    }
+    (Get-Content $list -Raw | ConvertFrom-Json).imports | Where-Object {
+        $_ -notlike "api-ms-win-*" -and -not (Test-Path (Join-Path ([Environment]::SystemDirectory) $_))
+    }
+}
+
 # Fail before anything is replaced when the new mesh-llm.exe cannot run on this
 # PC. Windows ends a program that misses a DLL without printing a word, so every
 # later step would report something else.
@@ -426,12 +440,29 @@ function Assert-MeshBinaryStarts {
         return
     }
     $exitCode = "0x{0:X}" -f $LASTEXITCODE
-    # STATUS_DLL_NOT_FOUND
-    if ($exitCode -ne "0xC0000135") {
-        throw "Nothing was installed: this mesh-llm.exe does not run on this PC (exit code $exitCode)."
-    }
     $arch = if ((Get-WindowsTarget) -like "aarch64-*") { "arm64" } else { "x64" }
-    throw "Nothing was installed: mesh-llm.exe cannot start because Windows does not find a DLL it needs (exit code $exitCode). MeshLLM needs the Microsoft Visual C++ Redistributable. Install it from https://aka.ms/vc14/vc_redist.$arch.exe, then run this installer again."
+    $visualCpp = "the Microsoft Visual C++ Redistributable from https://aka.ms/vc14/vc_redist.$arch.exe"
+    switch ($exitCode) {
+        # STATUS_DLL_NOT_FOUND
+        "0xC0000135" {
+            $missing = @(Get-MissingDll -MeshBinary $MeshBinary)
+            $reason = "Windows does not find " + $(if ($missing) { $missing -join ", " } else { "a DLL it needs" })
+            $advice = if ($missing -and -not ($missing -match '^(vcruntime|msvcp)140')) {
+                "This version of Windows may be too old for MeshLLM."
+            } else {
+                "Install $visualCpp, then run this installer again."
+            }
+        }
+        # STATUS_ENTRYPOINT_NOT_FOUND
+        "0xC0000139" {
+            $reason = "a DLL on this PC is too old"
+            $advice = "Install the latest Windows updates and $visualCpp, then run this installer again."
+        }
+        default {
+            throw "Nothing was installed: this mesh-llm.exe does not run on this PC (exit code $exitCode)."
+        }
+    }
+    throw "Nothing was installed: mesh-llm.exe cannot start because $reason (exit code $exitCode). $advice"
 }
 
 function Assert-ProductBundle {

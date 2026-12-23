@@ -103,7 +103,8 @@ function Get-ImageName {
 }
 
 # Run the whole installer on a release archive with $Exe as mesh-llm.exe, without
-# the network. What it printed goes to $script:output, its error is returned.
+# the network. $Imports are the DLLs that host-imports.json lists, if any. What
+# it printed goes to $script:output, its error is returned.
 function Invoke-WebRequest {
     param([string]$Uri, [string]$OutFile, [int]$TimeoutSec)
     if ($Uri -like "*.sha256") {
@@ -113,7 +114,7 @@ function Invoke-WebRequest {
     }
 }
 function Invoke-Installer {
-    param([string]$Name, [byte[]]$Exe)
+    param([string]$Name, [byte[]]$Exe, [string[]]$Imports)
     [void](New-Case $Name)
     $bundle = Join-Path $temp "$Name/mesh-bundle"
     $runtime = Join-Path $bundle "native-runtimes/runtime"
@@ -121,6 +122,9 @@ function Invoke-Installer {
     [System.IO.File]::WriteAllBytes((Join-Path $bundle "mesh-llm.exe"), $Exe)
     foreach ($file in @("manifest.json", "backend.dll", "lib.dll")) {
         Set-Content -Path (Join-Path $runtime $file) -Value "new"
+    }
+    if ($Imports) {
+        @{ imports = $Imports } | ConvertTo-Json | Set-Content -Path (Join-Path $bundle "host-imports.json")
     }
     $getHash = { param($Path) (Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
     @{
@@ -449,10 +453,31 @@ try {
     Assert-That ($script:output -like "*Installed mesh-llm-*") "${case}: it says so, got '$script:output'"
     Assert-That ((Get-Item (Join-Path $InstallDir "mesh-llm.exe")).Length -eq $curl.Length) "${case}: the new one is in place"
 
-    $case = "executable that misses a DLL"
-    $message = Invoke-Installer "no-dll" $noDll
-    Assert-That ($message -like "*0xC0000135*https://aka.ms/vc14/vc_redist.*.exe*") "${case}: the error says what to do, got '$message'"
+    $windowsDlls = @("KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll")
+    $redist = "https://aka.ms/vc14/vc_redist.*.exe"
+
+    $case = "executable that misses a DLL of the Visual C++ runtime"
+    $message = Invoke-Installer "no-visual-cpp" $noDll ($windowsDlls + "MSVCP140_missing.dll")
+    Assert-That ($message -like "*does not find MSVCP140_missing.dll (exit code 0xC0000135)*$redist*") "${case}: the error says what to do, got '$message'"
     Assert-That ($script:output -notlike "*Installed*") "${case}: it does not say it is installed, got '$script:output'"
+    Assert-Version "old" $case
+
+    $case = "executable that misses another DLL"
+    $message = Invoke-Installer "no-dll" $noDll ($windowsDlls + "missing.dll")
+    Assert-That ($message -like "*does not find missing.dll (exit code 0xC0000135)*") "${case}: the error names it, got '$message'"
+    Assert-That ($message -notlike "*Visual C++*") "${case}: the error does not blame the Visual C++ runtime, got '$message'"
+    Assert-Version "old" $case
+
+    $case = "executable that misses an unknown DLL"
+    $message = Invoke-Installer "no-list" $noDll
+    Assert-That ($message -like "*does not find a DLL it needs (exit code 0xC0000135)*$redist*") "${case}: the error says what to do, got '$message'"
+    Assert-Version "old" $case
+
+    # The same with the name of a function: the DLL is there, but too old.
+    $case = "executable that needs a newer DLL"
+    $oldDll = $latin1.GetBytes(($latin1.GetString($curl) -replace "CertOpenStore", "CertOpenStorX"))
+    $message = Invoke-Installer "old-dll" $oldDll $windowsDlls
+    Assert-That ($message -like "*too old (exit code 0xC0000139)*$redist*") "${case}: the error says what to do, got '$message'"
     Assert-Version "old" $case
 
     $case = "start check"
