@@ -73,7 +73,10 @@ describe('PluginConfigSectionMount', () => {
     for (const [asked, opened] of [
       ['/configuration', '/configuration/general'],
       ['/configuration/unknown?focus=abc#top', '/configuration/general?focus=abc#top'],
-      ['/configuration/signing', '/configuration/general']
+      ['/configuration/signing', '/configuration/general'],
+      // Hand-typed spellings the router still matches.
+      ['/Configuration/unknown?focus=abc', '/configuration/general?focus=abc'],
+      ['/configuration/%70lugins', '/configuration/plugins']
     ]) {
       navigation?.navigateTo('/configuration/plugins')
       await waitFor(() => expect(router.history.location.pathname).toBe('/configuration/plugins'))

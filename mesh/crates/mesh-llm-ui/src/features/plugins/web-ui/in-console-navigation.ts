@@ -15,12 +15,17 @@ function isConsoleRoute(router: AnyRouter, path: string): boolean {
 }
 
 /** The configuration page redirects a path that names no enabled tab, which remounts
- *  it and drops an unsaved draft, so such a path is given a real tab up front. */
-function withConfigurationTab(path: string, availability: ConfigurationTabAvailability | undefined): string {
+ *  it and drops an unsaved draft, so such a path is given a real tab up front. The
+ *  router decides what is a configuration path: it ignores case and decodes the tab. */
+function withConfigurationTab(
+  router: AnyRouter,
+  path: string,
+  availability: ConfigurationTabAvailability | undefined
+): string {
   const pathname = path.split(/[?#]/, 1)[0]
-  const [root, section, tab, ...rest] = pathname.split('/')
-  if (root !== '' || section !== 'configuration' || rest.join('') !== '') return path
-  if (isConfigurationTabId(resolveConfigurationTabAlias(tab), availability)) return path
+  const [, params, route] = router.getMatchedRoutes(pathname)
+  if (route?.fullPath !== '/configuration' && route?.fullPath !== '/configuration/$configurationTab') return path
+  if (isConfigurationTabId(resolveConfigurationTabAlias(params.configurationTab), availability)) return path
   return `/configuration/general${path.slice(pathname.length)}`
 }
 
@@ -32,7 +37,7 @@ export function navigateInConsole(
   configurationTabs?: ConfigurationTabAvailability
 ): void {
   if (router && isConsoleRoute(router, path)) {
-    void router.navigate({ href: hrefWithBasePath(withConfigurationTab(path, configurationTabs)) })
+    void router.navigate({ href: hrefWithBasePath(withConfigurationTab(router, path, configurationTabs)) })
     return
   }
   window.location.assign(path)
