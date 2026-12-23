@@ -55,3 +55,5 @@ try {
     Remove-Item Env:TEST_CODES, Env:TEST_SHELL -ErrorAction SilentlyContinue
 }
 Write-Host "build-skippy-windows-test: ok"
+# The last fake build failed on purpose. Do not hand its exit code to the caller.
+exit 0
