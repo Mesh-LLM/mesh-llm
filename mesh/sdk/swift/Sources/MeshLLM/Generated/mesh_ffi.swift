@@ -567,6 +567,22 @@ fileprivate struct FfiConverterFloat: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -874,6 +890,8 @@ public protocol MeshNodeHandleProtocol: AnyObject, Sendable {
      */
     func runtimeCapacity(model: String) throws  -> RuntimeCapacityNative?
 
+    func runtimeMetrics(model: String) throws  -> [RuntimeMetricsNative]
+
     func runTaskNative(model: String, request: TaskRequestNative, routing: TaskRoutingNative, cancellation: TaskCancellationNative) async throws  -> TaskResponseNative
 
 }
@@ -1100,6 +1118,16 @@ open func runtimeCapacity(model: String)throws  -> RuntimeCapacityNative?  {
 })
 }
 
+open func runtimeMetrics(model: String)throws  -> [RuntimeMetricsNative]  {
+    return try  FfiConverterSequenceTypeRuntimeMetricsNative.lift(try rustCallWithError(FfiConverterTypeFfiError_lift) {
+        uniffiCallStatus in
+    uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_metrics(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(model),uniffiCallStatus
+    )
+})
+}
+
 open func runTaskNative(model: String, request: TaskRequestNative, routing: TaskRoutingNative, cancellation: TaskCancellationNative)async throws  -> TaskResponseNative  {
     return
         try  await uniffiRustCallAsync(
@@ -1286,6 +1314,76 @@ public func FfiConverterTypeTaskCancellationNative_lower(_ value: TaskCancellati
 }
 
 
+
+
+public struct CacheTierNative: Equatable, Hashable {
+    public var usedBytes: UInt64?
+    public var budgetBytes: UInt64
+    public var hits: UInt64
+    public var misses: UInt64
+    public var bytesRead: UInt64?
+    public var bytesWritten: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(usedBytes: UInt64?, budgetBytes: UInt64, hits: UInt64, misses: UInt64, bytesRead: UInt64?, bytesWritten: UInt64?) {
+        self.usedBytes = usedBytes
+        self.budgetBytes = budgetBytes
+        self.hits = hits
+        self.misses = misses
+        self.bytesRead = bytesRead
+        self.bytesWritten = bytesWritten
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CacheTierNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCacheTierNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CacheTierNative {
+        return
+            try CacheTierNative(
+                usedBytes: FfiConverterOptionUInt64.read(from: &buf),
+                budgetBytes: FfiConverterUInt64.read(from: &buf),
+                hits: FfiConverterUInt64.read(from: &buf),
+                misses: FfiConverterUInt64.read(from: &buf),
+                bytesRead: FfiConverterOptionUInt64.read(from: &buf),
+                bytesWritten: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: CacheTierNative, into buf: inout [UInt8]) {
+        FfiConverterOptionUInt64.write(value.usedBytes, into: &buf)
+        FfiConverterUInt64.write(value.budgetBytes, into: &buf)
+        FfiConverterUInt64.write(value.hits, into: &buf)
+        FfiConverterUInt64.write(value.misses, into: &buf)
+        FfiConverterOptionUInt64.write(value.bytesRead, into: &buf)
+        FfiConverterOptionUInt64.write(value.bytesWritten, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCacheTierNative_lift(_ buf: RustBuffer) throws -> CacheTierNative {
+    return try FfiConverterTypeCacheTierNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCacheTierNative_lower(_ value: CacheTierNative) -> RustBuffer {
+    return FfiConverterTypeCacheTierNative.lower(value)
+}
 
 
 public struct DepthPreviewNative: Equatable, Hashable {
@@ -2101,6 +2199,146 @@ public func FfiConverterTypeRuntimeCapacityNative_lift(_ buf: RustBuffer) throws
 #endif
 public func FfiConverterTypeRuntimeCapacityNative_lower(_ value: RuntimeCapacityNative) -> RustBuffer {
     return FfiConverterTypeRuntimeCapacityNative.lower(value)
+}
+
+
+public struct RuntimeMetricsNative: Equatable, Hashable {
+    public var instanceId: String
+    public var capturedAtUnixMs: UInt64
+    public var sharedKvPool: SharedKvPoolNative?
+    public var l2: CacheTierNative?
+    public var l3: CacheTierNative?
+    public var activeRequests: UInt64?
+    public var waitingRequests: UInt64?
+    public var decodeTokensPerSecond: Double?
+    public var decodeCapturedAtUnixMs: UInt64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(instanceId: String, capturedAtUnixMs: UInt64, sharedKvPool: SharedKvPoolNative?, l2: CacheTierNative?, l3: CacheTierNative?, activeRequests: UInt64?, waitingRequests: UInt64?, decodeTokensPerSecond: Double?, decodeCapturedAtUnixMs: UInt64?) {
+        self.instanceId = instanceId
+        self.capturedAtUnixMs = capturedAtUnixMs
+        self.sharedKvPool = sharedKvPool
+        self.l2 = l2
+        self.l3 = l3
+        self.activeRequests = activeRequests
+        self.waitingRequests = waitingRequests
+        self.decodeTokensPerSecond = decodeTokensPerSecond
+        self.decodeCapturedAtUnixMs = decodeCapturedAtUnixMs
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension RuntimeMetricsNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRuntimeMetricsNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RuntimeMetricsNative {
+        return
+            try RuntimeMetricsNative(
+                instanceId: FfiConverterString.read(from: &buf),
+                capturedAtUnixMs: FfiConverterUInt64.read(from: &buf),
+                sharedKvPool: FfiConverterOptionTypeSharedKvPoolNative.read(from: &buf),
+                l2: FfiConverterOptionTypeCacheTierNative.read(from: &buf),
+                l3: FfiConverterOptionTypeCacheTierNative.read(from: &buf),
+                activeRequests: FfiConverterOptionUInt64.read(from: &buf),
+                waitingRequests: FfiConverterOptionUInt64.read(from: &buf),
+                decodeTokensPerSecond: FfiConverterOptionDouble.read(from: &buf),
+                decodeCapturedAtUnixMs: FfiConverterOptionUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RuntimeMetricsNative, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.instanceId, into: &buf)
+        FfiConverterUInt64.write(value.capturedAtUnixMs, into: &buf)
+        FfiConverterOptionTypeSharedKvPoolNative.write(value.sharedKvPool, into: &buf)
+        FfiConverterOptionTypeCacheTierNative.write(value.l2, into: &buf)
+        FfiConverterOptionTypeCacheTierNative.write(value.l3, into: &buf)
+        FfiConverterOptionUInt64.write(value.activeRequests, into: &buf)
+        FfiConverterOptionUInt64.write(value.waitingRequests, into: &buf)
+        FfiConverterOptionDouble.write(value.decodeTokensPerSecond, into: &buf)
+        FfiConverterOptionUInt64.write(value.decodeCapturedAtUnixMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRuntimeMetricsNative_lift(_ buf: RustBuffer) throws -> RuntimeMetricsNative {
+    return try FfiConverterTypeRuntimeMetricsNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRuntimeMetricsNative_lower(_ value: RuntimeMetricsNative) -> RustBuffer {
+    return FfiConverterTypeRuntimeMetricsNative.lower(value)
+}
+
+
+public struct SharedKvPoolNative: Equatable, Hashable {
+    public var usedCells: UInt64
+    public var totalCells: UInt64
+    public var capturedAtUnixMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(usedCells: UInt64, totalCells: UInt64, capturedAtUnixMs: UInt64) {
+        self.usedCells = usedCells
+        self.totalCells = totalCells
+        self.capturedAtUnixMs = capturedAtUnixMs
+    }
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SharedKvPoolNative: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSharedKvPoolNative: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SharedKvPoolNative {
+        return
+            try SharedKvPoolNative(
+                usedCells: FfiConverterUInt64.read(from: &buf),
+                totalCells: FfiConverterUInt64.read(from: &buf),
+                capturedAtUnixMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SharedKvPoolNative, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.usedCells, into: &buf)
+        FfiConverterUInt64.write(value.totalCells, into: &buf)
+        FfiConverterUInt64.write(value.capturedAtUnixMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedKvPoolNative_lift(_ buf: RustBuffer) throws -> SharedKvPoolNative {
+    return try FfiConverterTypeSharedKvPoolNative.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSharedKvPoolNative_lower(_ value: SharedKvPoolNative) -> RustBuffer {
+    return FfiConverterTypeSharedKvPoolNative.lower(value)
 }
 
 
@@ -3563,6 +3801,30 @@ fileprivate struct FfiConverterOptionFloat: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
+    typealias SwiftType = Double?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDouble.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -3579,6 +3841,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeCacheTierNative: FfiConverterRustBuffer {
+    typealias SwiftType = CacheTierNative?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCacheTierNative.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCacheTierNative.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3627,6 +3913,30 @@ fileprivate struct FfiConverterOptionTypeRuntimeCapacityNative: FfiConverterRust
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeRuntimeCapacityNative.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeSharedKvPoolNative: FfiConverterRustBuffer {
+    typealias SwiftType = SharedKvPoolNative?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeSharedKvPoolNative.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeSharedKvPoolNative.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3875,6 +4185,31 @@ fileprivate struct FfiConverterSequenceTypeRankedDocumentNative: FfiConverterRus
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeRankedDocumentNative.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeRuntimeMetricsNative: FfiConverterRustBuffer {
+    typealias SwiftType = [RuntimeMetricsNative]
+
+    public static func write(_ value: [RuntimeMetricsNative], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeRuntimeMetricsNative.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [RuntimeMetricsNative] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [RuntimeMetricsNative]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeRuntimeMetricsNative.read(from: &buf))
         }
         return seq
     }
@@ -4166,6 +4501,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity() != 26263) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_metrics() != 7942) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_meshllm_ffi_checksum_method_meshnodehandle_run_task_native() != 54817) {

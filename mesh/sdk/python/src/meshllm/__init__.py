@@ -3,6 +3,7 @@ from __future__ import annotations
 from .client import Inference, LiveTranscription, Models, Node
 from .tasks import TaskError, TaskErrorKind, TaskRequest, TaskRouting, TaskUpload
 from .types import (
+    CacheTier,
     LaneCapacity,
     LiveTranscriptionEvent,
     LiveTranscriptionOptions,
@@ -18,10 +19,13 @@ from .types import (
     OpenAIStreamChunk,
     OpenAIStreamEvent,
     OpenAIStreamStarted,
+    RuntimeMetrics,
+    SharedKvPool,
     Status,
 )
 
 __all__ = [
+    "CacheTier",
     "Inference",
     "LaneCapacity",
     "LiveTranscription",
@@ -41,6 +45,8 @@ __all__ = [
     "OpenAIStreamChunk",
     "OpenAIStreamEvent",
     "OpenAIStreamStarted",
+    "RuntimeMetrics",
+    "SharedKvPool",
     "Status",
     "TaskError",
     "TaskErrorKind",

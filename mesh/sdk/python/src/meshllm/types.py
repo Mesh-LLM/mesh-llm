@@ -116,6 +116,42 @@ class LaneCapacity:
 
 
 @dataclass(frozen=True, slots=True)
+class SharedKvPool:
+    """Cell occupancy and capacity of one shared native attention pool."""
+
+    used_cells: int
+    total_cells: int
+    captured_at_unix_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class CacheTier:
+    """Usage and cumulative activity for one cache tier."""
+
+    used_bytes: int | None
+    budget_bytes: int
+    hits: int
+    misses: int
+    bytes_read: int | None
+    bytes_written: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeMetrics:
+    """Latest gauges from one local serving instance."""
+
+    instance_id: str
+    captured_at_unix_ms: int
+    shared_kv_pool: SharedKvPool | None
+    active_requests: int | None
+    waiting_requests: int | None
+    decode_tokens_per_second: float | None
+    decode_captured_at_unix_ms: int | None = None
+    l2: CacheTier | None = None
+    l3: CacheTier | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Status:
     running: bool
     mode: str

@@ -212,6 +212,16 @@ impl Node {
             mesh_config.request_tiers = state.config().request_tiers.clone();
             mesh_config.network = state.config().network.clone();
             mesh_config.receipts = state.config().receipts.clone();
+            mesh_config.downloads = state.config().downloads.clone();
+            for model in &mut mesh_config.models {
+                if let Some(existing) =
+                    state.config().models.iter().find(|entry| {
+                        entry.model == model.model && entry.provider == model.provider
+                    })
+                {
+                    model.download_sources = existing.download_sources.clone();
+                }
+            }
             for plugin in &mut mesh_config.plugins {
                 if let Some(existing) = state
                     .config()
@@ -220,6 +230,9 @@ impl Node {
                     .find(|entry| entry.name == plugin.name)
                 {
                     plugin.exclusive_gpu = existing.exclusive_gpu;
+                    // a snapshot without `config_toml` cannot carry the
+                    // evidence grant, and must not revoke it
+                    plugin.allow_receipt_evidence = existing.allow_receipt_evidence;
                 }
             }
         }
@@ -888,7 +901,7 @@ impl Node {
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
             preflight_pushed_config_for_current_node(&mesh_config)?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
-                config_state,
+                Arc::clone(&config_state),
                 mesh_config,
                 raw_toml.as_deref(),
                 expected_revision,
@@ -896,10 +909,16 @@ impl Node {
                 || runtime.block_on(node.plugin_manager()),
                 runtime.clone(),
             );
-            // The written `[private]` list and tier overrides are live before the
-            // reply says so.
-            node.private_nodes.reload_now();
-            node.request_tier_owners.reload_now();
+            // Read the effective settings before reporting the apply outcome.
+            let state = config_state.blocking_lock();
+            if state.is_in_memory() {
+                node.private_nodes.apply_in_memory(state.config());
+                node.request_tier_owners.apply_in_memory(state.config());
+            } else {
+                drop(state);
+                node.private_nodes.reload_now();
+                node.request_tier_owners.reload_now();
+            }
             Ok(applied)
         })
         .await

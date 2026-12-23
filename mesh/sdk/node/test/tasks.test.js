@@ -12,7 +12,7 @@ function cancellation() {
 
 const bytes = new Uint8Array([0, 1, 2, 0]).subarray(1, 3)
 const upload = { bytes, filename: 'input.bin', contentType: 'application/octet-stream' }
-const wireUpload = { bytes: 'AQI=', filename: 'input.bin', content_type: 'application/octet-stream' }
+const wireUpload = { bytes: '', filename: 'input.bin', content_type: 'application/octet-stream' }
 const schema = { type: 'object', properties: { choice: { type: 'boolean' } } }
 
 const cases = [
@@ -78,11 +78,17 @@ test('each task projects its options and response through the native binding', a
   for (const [request, wireRequest, wireResponse, response] of cases) {
     const token = cancellation()
     const handle = {
-      async runTaskJson(model, body, routing, activeCancellation) {
+      async runTaskJson(model, body, routing, activeCancellation, uploadBytes) {
         assert.equal(model, 'owner/model@revision#profile')
         assert.deepEqual(JSON.parse(body), wireRequest)
         assert.equal(routing, 'local_only')
         assert.equal(activeCancellation, token)
+        if (request.audio || request.document || request.image) {
+          assert.deepEqual(uploadBytes, Buffer.from([1, 2]))
+          assert.equal(uploadBytes.buffer, bytes.buffer)
+        } else {
+          assert.equal(uploadBytes, undefined)
+        }
         return JSON.stringify({ Ok: wireResponse })
       }
     }

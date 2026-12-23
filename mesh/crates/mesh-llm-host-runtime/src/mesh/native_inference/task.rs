@@ -382,10 +382,10 @@ impl Node {
         let provider: EndpointId = target.provider_node_id.parse().map_err(|error| {
             TaskError::model_unavailable(format!("invalid native task provider ID: {error}"))
         })?;
-        let call = NativeTaskCall { target, request };
+        let frame = checked_task_request_frame(NativeTaskCall { target, request })?;
         tokio::time::timeout(NATIVE_CHAT_TIMEOUT, async {
             let (mut send, mut recv) = self
-                .open_native_task(provider, &call)
+                .open_native_task(provider, frame)
                 .await
                 .map_err(TaskError::from_anyhow)?;
             let frame = read_native_task_frame(&mut recv)
@@ -408,7 +408,7 @@ impl Node {
     async fn open_native_task(
         &self,
         provider: EndpointId,
-        call: &NativeTaskCall,
+        frame: crate::proto::node::NativeTaskFrame,
     ) -> anyhow::Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
         anyhow::ensure!(
             self.routable_peers()
@@ -421,11 +421,6 @@ impl Node {
         let (mut send, recv) = conn.open_bi().await?;
         self.ensure_provider_evidence_for_dispatch(provider).await?;
         send.write_all(&[STREAM_NATIVE_TASK]).await?;
-        let frame = crate::proto::node::NativeTaskFrame {
-            generation: 1,
-            payload_json: serde_json::to_vec(call)?,
-            error: None,
-        };
         write_native_task_frame(&mut send, frame).await?;
         send.finish()?;
         Ok((send, recv))
@@ -852,6 +847,28 @@ fn task_error(error: skippy_inference_api::InferenceError) -> TaskError {
 /// A backend failure names the model the caller asked for.
 fn task_error_for(model: &str, error: skippy_inference_api::InferenceError) -> TaskError {
     task_error(error).for_model(model)
+}
+
+fn checked_task_request_frame(
+    call: NativeTaskCall,
+) -> Result<crate::proto::node::NativeTaskFrame, TaskError> {
+    use mesh_llm_protocol::protocol::MAX_CONTROL_FRAME_BYTES;
+
+    let frame = crate::proto::node::NativeTaskFrame {
+        generation: 1,
+        payload_json: serde_json::to_vec(&call).map_err(|error| {
+            TaskError::invalid_request(format!("encode native task request: {error}"))
+        })?,
+        error: None,
+    };
+    let size = frame.encoded_len();
+    if size > MAX_CONTROL_FRAME_BYTES {
+        return Err(TaskError::invalid_request(format!(
+            "remote native task needs {size} encoded bytes, exceeding the {MAX_CONTROL_FRAME_BYTES}-byte mesh limit"
+        ))
+        .for_model(&call.target.serving_id));
+    }
+    Ok(frame)
 }
 
 fn decode_task_frame(bytes: &[u8]) -> Result<crate::proto::node::NativeTaskFrame> {

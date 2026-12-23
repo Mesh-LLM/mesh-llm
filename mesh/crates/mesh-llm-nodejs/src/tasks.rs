@@ -35,8 +35,9 @@ impl Node {
         request_json: String,
         routing: String,
         cancellation: &TaskCancellation,
+        upload: Option<Buffer>,
     ) -> Result<String> {
-        let outcome = run_task(self, model, request_json, routing, cancellation).await;
+        let outcome = run_task(self, model, request_json, routing, cancellation, upload).await;
         serde_json::to_string(&outcome).map_err(to_napi_error)
     }
 }
@@ -47,9 +48,13 @@ async fn run_task(
     request_json: String,
     routing: String,
     cancellation: &TaskCancellation,
+    upload: Option<Buffer>,
 ) -> std::result::Result<TaskResponse, TaskError> {
-    let request: TaskRequest = serde_json::from_str(&request_json)
-        .map_err(|error| TaskError::invalid_request(error.to_string()).for_model(&model))?;
+    let mut cancelled = cancellation.cancelled.subscribe();
+    if *cancelled.borrow_and_update() {
+        return Err(TaskError::cancelled());
+    }
+    let request = decode_request(&model, &request_json, upload)?;
     let routing = match routing.as_str() {
         "local_first" => TaskRouting::LocalFirst,
         "local_only" => TaskRouting::LocalOnly,
@@ -61,7 +66,6 @@ async fn run_task(
         }
     };
 
-    let mut cancelled = cancellation.cancelled.subscribe();
     let node = tokio::select! {
         biased;
         _ = cancelled.wait_for(|value| *value) => return Err(TaskError::cancelled()),
@@ -75,4 +79,30 @@ async fn run_task(
         });
     drop(node);
     operation.await
+}
+
+fn decode_request(
+    model: &str,
+    request_json: &str,
+    upload: Option<Buffer>,
+) -> std::result::Result<TaskRequest, TaskError> {
+    let mut request: TaskRequest = serde_json::from_str(request_json)
+        .map_err(|error| TaskError::invalid_request(error.to_string()).for_model(model))?;
+    if let Some(upload) = upload {
+        let target = match &mut request {
+            TaskRequest::Transcribe { audio, .. } => audio,
+            TaskRequest::Ocr { document, .. } => document,
+            TaskRequest::ImageSimilarity { image, .. }
+            | TaskRequest::Depth { image, .. }
+            | TaskRequest::Classify { image, .. } => image,
+            _ => {
+                return Err(
+                    TaskError::invalid_request("this task does not accept an upload")
+                        .for_model(model),
+                );
+            }
+        };
+        target.bytes = upload.to_vec();
+    }
+    Ok(request)
 }

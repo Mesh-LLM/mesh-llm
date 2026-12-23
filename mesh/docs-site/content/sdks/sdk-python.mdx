@@ -48,6 +48,45 @@ Join tokens locate a mesh; they do not make membership private. Configure
 [admission control](/docs/meshes/private-meshes/#restrict-membership) separately
 when participation must be restricted.
 
+## Configure a node in memory
+
+Pass a mapping to `Node.from_config()`. Put standard Mesh settings such as
+models, workers, and plugins under `mesh`. Omit the mapping for combined-mode
+defaults. The native modes are `client`, `serve_only`, and `serve` (combined).
+
+```python
+from meshllm import Node
+
+async with Node.from_config({
+    "mode": "client",
+    "mesh": {
+        "gpu": {"parallel": 2},
+        "plugin": [{"name": "telemetry", "enabled": False}],
+    },
+}) as node:
+    models = await node.inference.list_models()
+```
+
+Configuration and owner-control revisions stay in memory. Use
+`storage.state_dir` to choose a directory for application state.
+
+## Read live runtime metrics
+
+```python
+for sample in await node.runtime_metrics("exact-serving-id"):
+    print(sample.shared_kv_pool, sample.active_requests,
+          sample.waiting_requests, sample.decode_tokens_per_second,
+          sample.decode_captured_at_unix_ms, sample.l2, sample.l3)
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `None`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Discover every advertised workload
 
 `node.models` queries the node's primary mesh inventory in process, including

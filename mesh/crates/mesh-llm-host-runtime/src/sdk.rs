@@ -14,13 +14,11 @@ use skippy_inference_api::{
     InferenceBackend, MessageContent, generation::GenerationMessage, generation::GenerationRequest,
 };
 use std::collections::{BTreeMap, HashMap};
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 #[cfg(test)]
 use std::time::Instant;
-use tempfile::NamedTempFile;
 use tokio::sync::Mutex;
 
 pub mod capacity;
@@ -33,7 +31,9 @@ mod embedded_models;
 mod embedded_openai;
 pub(crate) mod embedded_shutdown;
 mod embedded_startup;
+mod embedded_startup_config;
 pub mod native;
+pub mod runtime_metrics;
 pub mod task;
 mod task_binding;
 
@@ -130,15 +130,10 @@ impl EmbeddedServeHandle {
 pub async fn start_embedded_node(
     mut config: EmbeddedMeshNodeConfig,
 ) -> Result<EmbeddedServeHandle> {
-    let isolated_config = prepare_isolated_config(&mut config)?;
-    let config_snapshot =
-        embedded_logging::snapshot_validated_config(config.storage.config_path.as_deref())?;
-    config.storage.config_path = Some(embedded_logging::snapshot_path(&config_snapshot));
-    embedded_startup::prepare_embedded_native_runtime(
-        &config.mode,
-        config.storage.config_path.as_deref(),
-    )?;
-    drop(isolated_config);
+    let startup_config = embedded_startup_config::PreparedConfig::new(&mut config)?;
+    embedded_startup::prepare_embedded_native_runtime(&config.mode, || {
+        startup_config.native_runtime_config()
+    })?;
     let (control_tx, control_rx) = tokio::sync::mpsc::unbounded_channel();
     let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
     // Readiness is reported only by the worker itself, after it has bound its
@@ -148,6 +143,13 @@ pub async fn start_embedded_node(
     let worker_readiness_tx = readiness_tx.clone();
     let mut runtime_options = embedded_runtime_options(&config, Some(control_rx));
     runtime_options.embedded_readiness_tx = Some(readiness_tx);
+    let config_snapshot = match startup_config {
+        embedded_startup_config::PreparedConfig::Snapshot(snapshot) => Some(snapshot),
+        embedded_startup_config::PreparedConfig::InMemory(config) => {
+            runtime_options.memory_config = Some(config);
+            None
+        }
+    };
     let api_base_url = format!("http://127.0.0.1:{}/v1", config.http.api_port);
     let console_url = format!("http://127.0.0.1:{}", config.http.console_port);
     let startup_timeout = config.startup_timeout;
@@ -193,19 +195,6 @@ pub async fn start_embedded_node(
 
 pub async fn start_embedded_serve(config: EmbeddedServeConfig) -> Result<EmbeddedServeHandle> {
     start_embedded_node(config.into()).await
-}
-
-fn prepare_isolated_config(config: &mut EmbeddedMeshNodeConfig) -> Result<Option<NamedTempFile>> {
-    if config.storage.config_path.is_some() || !config.storage.isolated_config {
-        return Ok(None);
-    }
-    let mut file = NamedTempFile::new().context("create isolated embedded mesh config")?;
-    file.write_all(
-        b"[[plugin]]\nname = \"telemetry\"\nenabled = false\n\n[[plugin]]\nname = \"blobstore\"\nenabled = false\n",
-    )
-        .context("write isolated embedded mesh config")?;
-    config.storage.config_path = Some(file.path().to_path_buf());
-    Ok(Some(file))
 }
 
 fn embedded_runtime_options(
@@ -268,6 +257,7 @@ fn embedded_runtime_options(
                 .clone(),
         },
         config_path: config.storage.config_path.clone(),
+        memory_config: None,
         log_format: config.log_format.into(),
         headless: !config.http.console_ui,
         control_rx,

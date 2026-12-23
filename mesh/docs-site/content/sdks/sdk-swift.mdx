@@ -69,6 +69,24 @@ stopped nodes throw. The timestamp is the oldest observation in Unix millisecond
 callers choose a freshness policy for long inference. The total pool is not a
 per-request context limit.
 
+## Read live runtime metrics
+
+```swift
+for sample in try await node.runtimeMetrics("exact-serving-id") {
+    print(sample.sharedKvPool as Any, sample.activeRequests as Any,
+          sample.waitingRequests as Any, sample.decodeTokensPerSecond as Any,
+          sample.decodeCapturedAtUnixMs as Any, sample.l2 as Any, sample.l3 as Any)
+}
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `nil`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Discover advertised models
 
 `node.models` queries the embedded mesh directly for all advertised workloads,
@@ -230,10 +248,19 @@ let node = try Node.fromConfig([
         "join_tokens": .array([.string(inviteToken)]),
         "enumerate_host": .bool(false)
     ]),
+    "mesh": .object([
+        "gpu": .object(["parallel": .number(2)]),
+        "plugin": .array([.object(["name": .string("telemetry"), "enabled": .bool(false)])])
+    ]),
     "startup_timeout": .object(["secs": .number(30), "nanos": .number(0)])
 ])
 try await node.start()
+try await node.stop()
 ```
+
+Use `mesh` for models, workers, plugins, and other Mesh settings. Configuration
+and owner-control revisions stay in memory. Set `storage.state_dir` for
+application state.
 
 The object preserves snake_case keys and native enum strings. Native defaults
 apply to omitted fields and unknown keys are rejected. Full-config `mode`
@@ -298,7 +325,7 @@ let tasks: [(String, TaskRequestNative)] = [
 ]
 
 for (model, request) in tasks {
-    let result = try await node.runTask(model: model, request: request, routing: .localOnly)
+    let result = try await node.runTask(model: model, request: request, routing: .localFirst)
     switch result {
     case let .embed(embeddings, _): print(embeddings.first ?? [])
     case let .rerank(results): print(results.first?.index as Any)
@@ -313,7 +340,7 @@ for (model, request) in tasks {
 }
 ```
 
-Local ONNX media tasks need a native build with the `onnx-task-runtime`
+The packaged SDK can send the example task to a compatible peer. For local-only execution, use `.localOnly` with a native build that enables the `onnx-task-runtime`
 feature and a compatible ONNX Runtime for the target platform. Cancelling
 the awaiting Swift task signals the native request. Catch `TaskErrorNative`
 for the kind, model when available, and supported operations.

@@ -234,6 +234,28 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "consumer fell behind"):
             await sink.next()
 
+    def test_from_config_forwards_defaults_and_nested_plugin_settings(self) -> None:
+        handle = FakeHandle()
+        calls: list[dict[str, object]] = []
+
+        def create_config(encoded: str) -> FakeHandle:
+            calls.append(json.loads(encoded))
+            return handle
+
+        config = {
+            "mode": "client",
+            "mesh": {
+                "models": [{"model": "org/model:quant", "throughput": {"parallel": 2}}],
+                "plugin": [{"name": "example", "settings": {"nested": {"enabled": True}}}],
+            },
+            "storage": {"state_dir": "/app/mesh"},
+        }
+        binding = SimpleNamespace(create_node_config_json=create_config)
+        with patch("meshllm.client.native", return_value=binding):
+            self.assertIs(Node.from_config()._handle, handle)
+            self.assertIs(Node.from_config(config)._handle, handle)
+        self.assertEqual(calls, [{}, config])
+
     async def test_create_embedded_roles(self) -> None:
         calls: list[tuple[object, ...]] = []
         handle = FakeHandle()
@@ -384,6 +406,32 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
             await node.runtime_capacity(serving_id)
         self.assertIs(caught.exception, failure)
         self.assertEqual(requested, [serving_id] * 4)
+
+    async def test_runtime_metrics_keeps_absent_gauges_distinct_from_idle(self) -> None:
+        class MetricsHandle(FakeHandle):
+            def runtime_metrics(self, model: str) -> list[SimpleNamespace]:
+                if model != "exact-serving-id":
+                    return []
+                return [SimpleNamespace(
+                    instance_id="instance", captured_at_unix_ms=123,
+                    shared_kv_pool=None, active_requests=None, waiting_requests=0,
+                    decode_tokens_per_second=0.0,
+                    decode_captured_at_unix_ms=7, l2=None,
+                    l3=SimpleNamespace(used_bytes=0, budget_bytes=4096, hits=0,
+                                       misses=1, bytes_read=None, bytes_written=23),
+                )]
+
+        node = Node(MetricsHandle())
+        sample, = await node.runtime_metrics("exact-serving-id")
+        self.assertIsNone(sample.shared_kv_pool)
+        self.assertIsNone(sample.l2)
+        self.assertEqual(sample.l3.used_bytes, 0)
+        self.assertEqual(sample.l3.bytes_written, 23)
+        self.assertIsNone(sample.active_requests)
+        self.assertEqual(sample.waiting_requests, 0)
+        self.assertEqual(sample.decode_tokens_per_second, 0.0)
+        self.assertEqual(sample.decode_captured_at_unix_ms, 7)
+        self.assertEqual(await node.runtime_metrics("unknown"), [])
 
     async def test_startup_failure_does_not_stop_a_node_that_never_started(self) -> None:
         class FailedStartHandle(FakeHandle):
@@ -579,6 +627,21 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(handle.cancelled, ["fast-stream"])
 
 
+class TaskInputTests(unittest.TestCase):
+    def test_task_constructors_reject_a_single_string_instead_of_splitting_it(self) -> None:
+        from meshllm import TaskError, TaskErrorKind, TaskRequest, TaskUpload
+
+        requests = (
+            lambda: TaskRequest.embed("abc"),
+            lambda: TaskRequest.rerank("query", "abc"),
+            lambda: TaskRequest.image_similarity(TaskUpload(b"image"), "abc"),
+        )
+        for request in requests:
+            with self.assertRaises(TaskError) as caught:
+                request()
+            self.assertEqual(caught.exception.kind, TaskErrorKind.INVALID_REQUEST)
+
+
 class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
     async def test_options_audio_and_events_use_the_native_session(self) -> None:
         calls = []
@@ -685,6 +748,33 @@ class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertTrue(closed.is_set())
+
+    async def test_live_reader_leaves_the_single_default_worker_free_to_commit(self) -> None:
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        entered = asyncio.Event()
+        committed = threading.Event()
+
+        def next_event() -> str:
+            loop.call_soon_threadsafe(entered.set)
+            if not committed.wait(timeout=5):
+                raise TimeoutError("audio never committed")
+            return '{"type":"delta","item_id":"turn","text":"hello"}'
+
+        from meshllm import LiveTranscription
+
+        session = LiveTranscription(SimpleNamespace(
+            next_event_json=next_event, commit=committed.set, close_audio=committed.set,
+        ))
+        reader = asyncio.create_task(session.next_event())
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.wait_for(session.commit(), 2)
+            event = await asyncio.wait_for(reader, 2)
+            self.assertEqual(event.text, "hello")
+        finally:
+            await session.close()
+            await asyncio.gather(reader, return_exceptions=True)
 
     async def test_cancelled_reader_closes_with_the_default_executor_busy(self) -> None:
         loop = asyncio.get_running_loop()

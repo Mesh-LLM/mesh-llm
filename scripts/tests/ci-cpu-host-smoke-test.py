@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Exercise the portable smoke runner with a local stand-in host."""
 
+from __future__ import annotations
+
 import importlib.util
 import os
 from pathlib import Path
@@ -24,6 +26,11 @@ args = sys.argv[1:]
 if args[:2] == ["runtime", "install"]:
     if os.getenv("FAKE_ADJACENT"):
         sys.exit("the adjacent runtime smoke must start with an empty cache")
+    if os.getenv("FAKE_BUNDLE_DIR"):
+        if args[args.index("--bundle-dir") + 1] != os.environ["FAKE_BUNDLE_DIR"]:
+            sys.exit("wrong bundled runtime directory")
+        if not (Path(os.environ["FAKE_BUNDLE_DIR"]) / "manifest.json").is_file():
+            sys.exit("bundled runtime manifest missing")
     cache = Path(args[args.index("--cache-dir") + 1])
     runtime = cache / "0.80.3" / "fixture-cpu"
     runtime.mkdir(parents=True)
@@ -60,13 +67,26 @@ http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
 """
 
 
-def run(host: Path, model: Path, backend: str = "cpu", adjacent: bool = False) -> subprocess.CompletedProcess:
+def run(
+    host: Path,
+    model: Path,
+    backend: str = "cpu",
+    adjacent: bool = False,
+    runtime_dir: Path | None = None,
+) -> subprocess.CompletedProcess:
     command = [sys.executable, str(SMOKE), str(host), str(model)]
     if adjacent:
         command.append("--adjacent-runtime")
+    if runtime_dir is not None:
+        command += ["--runtime-dir", str(runtime_dir)]
     return subprocess.run(
         command,
-        env={**os.environ, "FAKE_BACKEND": backend, "FAKE_ADJACENT": "1" if adjacent else ""},
+        env={
+            **os.environ,
+            "FAKE_BACKEND": backend,
+            "FAKE_ADJACENT": "1" if adjacent else "",
+            "FAKE_BUNDLE_DIR": str(runtime_dir.resolve()) if runtime_dir is not None else "",
+        },
         capture_output=True,
         text=True,
         timeout=20,
@@ -138,6 +158,12 @@ def main() -> None:
         adjacent = run(host, model, adjacent=True)
         if adjacent.returncode or "CPU host smoke OK" not in adjacent.stdout:
             raise AssertionError(f"adjacent runtime fixture failed: {adjacent.stdout}\n{adjacent.stderr}")
+        bundle = work / "bundle"
+        bundle.mkdir()
+        (bundle / "manifest.json").write_text("{}", encoding="utf-8")
+        bundled = run(host, model, runtime_dir=bundle)
+        if bundled.returncode or "CPU host smoke OK" not in bundled.stdout:
+            raise AssertionError(f"bundled runtime fixture failed: {bundled.stdout}\n{bundled.stderr}")
     print("portable CPU host smoke: ok")
 
 

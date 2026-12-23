@@ -21,8 +21,14 @@ async function runTask(handle, createCancellation, model, request, { routing = '
   }
 
   let body
+  let uploadBytes
   try {
-    body = JSON.stringify(encodeRequest(request), requireFiniteNumber)
+    body = JSON.stringify(encodeRequest(request, upload => {
+      const { bytes, filename, contentType } = upload
+      if (!isUint8Array(bytes)) throw new TypeError('task upload bytes must be a Uint8Array')
+      uploadBytes = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      return { bytes: '', filename, content_type: contentType }
+    }), requireFiniteNumber)
   } catch (error) {
     throw new TaskError({ kind: 'invalid_request', message: error.message, model })
   }
@@ -33,7 +39,7 @@ async function runTask(handle, createCancellation, model, request, { routing = '
     // Serialization may run user getters. Recheck synchronously in case one
     // aborted the signal before the listener was in place.
     if (signal?.aborted) cancellation.cancel()
-    const outcome = JSON.parse(await handle.runTaskJson(model, body, routing, cancellation))
+    const outcome = JSON.parse(await handle.runTaskJson(model, body, routing, cancellation, uploadBytes))
     if ('Err' in outcome) throw new TaskError(outcome.Err)
     return decodeResponse(outcome.Ok)
   } finally {
@@ -48,12 +54,7 @@ function requireFiniteNumber(field, value) {
   return value
 }
 
-function encodeUpload({ bytes, filename, contentType }) {
-  if (!isUint8Array(bytes)) throw new TypeError('task upload bytes must be a Uint8Array')
-  return { bytes: Buffer.from(bytes).toString('base64'), filename, content_type: contentType }
-}
-
-function encodeRequest(request) {
+function encodeRequest(request, encodeUpload) {
   switch (request.task) {
     case 'rerank': {
       const { topN, ...fields } = request

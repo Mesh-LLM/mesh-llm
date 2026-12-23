@@ -739,6 +739,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn persistence_defensively_sanitizes_untrusted_lifecycle_strings() {
         let (store, _root) = open_store();
         let sink = LogStoreSink::new(Arc::clone(&store));

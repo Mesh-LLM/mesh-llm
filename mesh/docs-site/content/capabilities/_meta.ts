@@ -5,4 +5,5 @@ export default {
   "decisions-api": "Decisions API",
   "system-one-api": "System One API",
   "kv-caching": "KV caching",
+  "inference-receipts": "Inference receipts",
 };

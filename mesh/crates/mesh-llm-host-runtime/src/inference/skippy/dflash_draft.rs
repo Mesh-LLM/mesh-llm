@@ -326,7 +326,13 @@ fn split_draft_cached_or_fetch(
     let draft_for_fetch = draft.clone();
     let layers = target_layers.to_vec();
     draft_cached_or_fetch(cache_path, &draft_fetch_key(draft), async move {
-        let path = fetch_dflash_draft(&draft_for_fetch).await?;
+        // Split DFlash draft metadata arrives from a remote peer's stage plan;
+        // execute inside a peer-originated scope so `model_source.v1` plugins
+        // are unconditionally excluded.
+        let path = crate::models::download_policy::with_peer_originated_download(
+            fetch_dflash_draft(&draft_for_fetch),
+        )
+        .await?;
         tokio::task::spawn_blocking(move || {
             verify_dflash_draft(&draft_for_fetch, path, |path| {
                 check_split_dflash_draft(path, &layers)

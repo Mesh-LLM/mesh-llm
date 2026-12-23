@@ -53,6 +53,15 @@ class TaskUpload:
         )
 
 
+def _text_items(value: Sequence[str], field: str) -> list[str]:
+    if isinstance(value, (str, bytes)):
+        raise TaskError(TaskErrorKind.INVALID_REQUEST, None, (), f"{field} must be a sequence of strings")
+    items = list(value)
+    if any(not isinstance(item, str) for item in items):
+        raise TaskError(TaskErrorKind.INVALID_REQUEST, None, (), f"{field} must be a sequence of strings")
+    return items
+
+
 class TaskRequest:
     """Create a typed request with one of its workload-specific constructors."""
 
@@ -69,11 +78,11 @@ class TaskRequest:
 
     @classmethod
     def embed(cls, input: Sequence[str]) -> TaskRequest:
-        return cls("EMBED", input=list(input))
+        return cls("EMBED", input=_text_items(input, "input"))
 
     @classmethod
     def rerank(cls, query: str, documents: Sequence[str], *, top_n: int | None = None) -> TaskRequest:
-        return cls("RERANK", query=query, documents=list(documents), top_n=top_n)
+        return cls("RERANK", query=query, documents=_text_items(documents, "documents"), top_n=top_n)
 
     @classmethod
     def synthesize(
@@ -99,7 +108,7 @@ class TaskRequest:
 
     @classmethod
     def image_similarity(cls, image: TaskUpload, labels: Sequence[str], *, top_k: int | None = None) -> TaskRequest:
-        return cls("IMAGE_SIMILARITY", image=image, labels=list(labels), top_k=top_k)
+        return cls("IMAGE_SIMILARITY", image=image, labels=_text_items(labels, "labels"), top_k=top_k)
 
     @classmethod
     def depth(cls, image: TaskUpload, *, output_resolution: str | None = None, preview: bool = False) -> TaskRequest:
@@ -130,3 +139,5 @@ async def _run_task(handle: Any, model: str, request: TaskRequest, routing: Task
         raise TaskError(
             TaskErrorKind[error.kind.name], error.model, error.operations, error.detail,
         ) from error
+    except (OverflowError, TypeError, ValueError) as error:
+        raise TaskError(TaskErrorKind.INVALID_REQUEST, model, (), str(error)) from error

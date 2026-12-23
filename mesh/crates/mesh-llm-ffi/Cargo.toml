@@ -10,7 +10,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 default = []
-embedded-runtime = []
 onnx-task-runtime = ["mesh-llm-sdk/onnx-task-runtime"]
 
 [dependencies]

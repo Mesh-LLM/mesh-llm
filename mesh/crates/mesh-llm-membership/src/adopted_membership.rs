@@ -122,11 +122,7 @@ pub fn persist_adopted_mesh_membership(
     if std::fs::read(path).is_ok_and(|existing| existing == bytes) {
         return Ok(());
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    }
-    mesh_llm_identity::keystore::write_keystore_bytes_atomically(path, &bytes)?;
-    Ok(())
+    crate::identity_persistence::write_state_file(path, &bytes)
 }
 
 pub fn enrich_requirement_mesh_state(

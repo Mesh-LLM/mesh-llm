@@ -91,6 +91,7 @@ impl crate::network::metrics::RoutingTelemetrySink for PromptShapeSink {
 /// Construct a reachable peer advertising the supplied model for routing tests.
 pub(super) fn test_peer_serving_model(peer_id: iroh::EndpointId, model: &str) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,
@@ -186,6 +187,7 @@ fn text_auto_request() -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -199,12 +201,15 @@ fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
             {"role": "user", "content": "Explain this trace."}
         ]
     });
+    json_post_request(model, "/v1/chat/completions", body)
+}
+fn json_post_request(model: &str, path: &str, body: serde_json::Value) -> BufferedHttpRequest {
     let body_bytes = serde_json::to_vec(&body).expect("request body should serialize");
     BufferedHttpRequest {
         raw: Vec::new(),
         method: "POST".to_string(),
-        path: "/v1/chat/completions".to_string(),
-        client_path: "/v1/chat/completions".to_string(),
+        path: path.to_string(),
+        client_path: path.to_string(),
         request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
         body_json: None,
         body_json_attempted: false,
@@ -219,6 +224,7 @@ fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -244,6 +250,7 @@ fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -491,7 +498,7 @@ async fn remote_tokenizer_plan_routes_identity_model_without_context_rejection()
         .await
         .map_err(|_| anyhow::anyhow!("tokenizer request plan should resolve"))?;
 
-    assert_eq!(request_context_budget(&request), None);
+    assert_eq!(request_context_budget(&mut request), None);
     assert_eq!(plan.effective_model.as_deref(), Some(model));
     assert_eq!(plan.target_hosts, vec![peer_id]);
     assert_eq!(request.raw, raw_before_plan);
@@ -526,12 +533,12 @@ async fn remote_audio_upload_ignores_encoded_bytes_as_context_tokens() -> Result
         let mistaken_text_budget =
             request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
         assert!(mistaken_text_budget.is_some_and(|tokens| tokens > 8_192));
-        assert_eq!(request_context_budget(&request), None);
+        assert_eq!(request_context_budget(&mut request), None);
 
         let ranked = order_remote_hosts_by_context(
             &node,
             model,
-            request_context_budget(&request),
+            request_context_budget(&mut request),
             std::slice::from_ref(&peer_id),
         )
         .await;
@@ -546,14 +553,93 @@ async fn remote_audio_upload_ignores_encoded_bytes_as_context_tokens() -> Result
     text_request.path = "/v1/chat/completions".to_owned();
     text_request.client_path = text_request.path.clone();
     text_request.body_len_bytes = 1_048_576;
-    assert!(request_context_budget(&text_request).is_some());
+    assert!(request_context_budget(&mut text_request).is_some());
 
     let mut count_request = large_tokenize_request(model);
     count_request.path = "/v1/chat/completions".to_owned();
     count_request.client_path = "/v1/messages/count_tokens?beta=true".to_owned();
     count_request.body_len_bytes = 1_048_576;
     assert!(count_request.is_anthropic_count_tokens_request());
-    assert_eq!(request_context_budget(&count_request), None);
+    assert_eq!(request_context_budget(&mut count_request), None);
+    Ok(())
+}
+
+#[tokio::test]
+async fn embedding_and_rerank_batches_use_per_item_context_budget() -> Result<()> {
+    let model = "acme/embed-model:Q4_K_M";
+    let peer_id = iroh::EndpointId::from(iroh::SecretKey::generate().public());
+    let node = test_node_with_remote_models(&[(model, peer_id)]).await;
+    let mut peer = test_peer_serving_model(peer_id, model);
+    peer.served_model_runtime = vec![mesh::ModelRuntimeDescriptor {
+        model_name: model.to_owned(),
+        identity_hash: None,
+        context_length: Some(8_192),
+        ready: true,
+    }];
+    node.insert_test_peer(peer).await;
+
+    let batch = vec!["x".repeat(2_000); 32];
+    for (path, body) in [
+        (
+            "/v1/embeddings",
+            serde_json::json!({"model": model, "input": batch.clone()}),
+        ),
+        (
+            "/v1/rerank",
+            serde_json::json!({"model": model, "query": "find this", "documents": batch.clone()}),
+        ),
+    ] {
+        let mut request = json_post_request(model, path, body);
+        let body_budget = request_budget_tokens_from_parts(request.body_len_bytes, None)
+            .expect("a non-empty body has a budget");
+        assert!(
+            body_budget > 8_192,
+            "{path}: the batch body is one long prompt"
+        );
+        let budget = request_context_budget(&mut request).expect("a batch request has a budget");
+        assert!(
+            budget < 8_192,
+            "{path}: per-item budget {budget} exceeds 8192"
+        );
+        assert_eq!(
+            order_remote_hosts_by_context(
+                &node,
+                model,
+                Some(budget),
+                std::slice::from_ref(&peer_id),
+            )
+            .await,
+            vec![peer_id],
+            "{path}: a host with enough context for each item stays eligible"
+        );
+    }
+
+    let long = vec!["x".repeat(40_000)];
+    for (path, body) in [
+        (
+            "/v1/embeddings",
+            serde_json::json!({"model": model, "input": long.clone()}),
+        ),
+        (
+            "/v1/rerank",
+            serde_json::json!({"model": model, "query": "find", "documents": long.clone()}),
+        ),
+    ] {
+        let mut request = json_post_request(model, path, body);
+        let budget = request_context_budget(&mut request).expect("a long input has a budget");
+        assert!(budget > 8_192, "{path}: a long input still exceeds 8192");
+        assert!(
+            order_remote_hosts_by_context(
+                &node,
+                model,
+                Some(budget),
+                std::slice::from_ref(&peer_id),
+            )
+            .await
+            .is_empty(),
+            "{path}: a host with too little context is rejected"
+        );
+    }
     Ok(())
 }
 
@@ -769,6 +855,7 @@ fn test_capture_path_for_request_uses_client_path() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -940,12 +1027,12 @@ async fn system_one_read_is_not_sized_by_its_body() -> Result<()> {
             request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
         assert!(mistaken_text_budget.is_some_and(|tokens| tokens > 1_024));
         assert!(request.is_system_one_request());
-        assert_eq!(request_context_budget(&request), None);
+        assert_eq!(request_context_budget(&mut request), None);
         assert_eq!(
             order_remote_hosts_by_context(
                 &node,
                 model,
-                request_context_budget(&request),
+                request_context_budget(&mut request),
                 std::slice::from_ref(&peer_id),
             )
             .await,

@@ -12,8 +12,7 @@ name = "mesh_llm_nodejs"
 crate-type = ["cdylib"]
 
 [features]
-default = ["embedded-runtime"]
-embedded-runtime = []
+default = []
 onnx-task-runtime = ["mesh-llm-sdk/onnx-task-runtime"]
 
 [dependencies]

@@ -163,13 +163,13 @@ fn swarm_capture_env_client_registers_runtime_owner() {
     assert!(swarm_capture_observer_requested(&options));
 }
 
-struct EnvVarGuard {
+pub(in crate::runtime) struct EnvVarGuard {
     key: &'static str,
     previous: Option<std::ffi::OsString>,
 }
 
 impl EnvVarGuard {
-    fn set(key: &'static str, value: &str) -> Self {
+    pub(in crate::runtime) fn set(key: &'static str, value: &str) -> Self {
         let guard = Self {
             key,
             previous: std::env::var_os(key),
@@ -178,6 +178,13 @@ impl EnvVarGuard {
         // building runtime options and restore it via Drop before the next test.
         unsafe { std::env::set_var(key, value) };
         guard
+    }
+
+    pub(in crate::runtime) fn remove(key: &'static str) -> Self {
+        let previous = std::env::var_os(key);
+        // SAFETY: as for `set`.
+        unsafe { std::env::remove_var(key) };
+        Self { key, previous }
     }
 }
 
@@ -197,6 +204,7 @@ async fn discover_name_names_the_mesh_when_a_join_token_picks_it() {
         false,
         &mut candidates,
         false,
+        &mut None,
     )
     .await
     .unwrap();
@@ -221,6 +229,7 @@ async fn explicit_mesh_name_wins_over_discover_name_with_a_join_token() {
         false,
         &mut Vec::new(),
         false,
+        &mut None,
     )
     .await
     .unwrap();
@@ -232,6 +241,7 @@ async fn explicit_mesh_name_wins_over_discover_name_with_a_join_token() {
         false,
         &mut Vec::new(),
         false,
+        &mut None,
     )
     .await
     .unwrap();
@@ -524,9 +534,10 @@ async fn a_shutdown_during_the_join_delay_saves_no_mesh_id() {
         "MESH_LLM_TEST_HOME",
         home.path().to_str().expect("tempdir path should be UTF-8"),
     );
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+    let mut node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
+    node.state_owner = mesh::state_owner::StateOwner::NodeKey;
     node.set_mesh_id("eeeeeeeeeeeeeeee".into()).await;
     let saver = tokio::spawn(super::super::auto_join::save_last_mesh_id_after_join(
         node.clone(),
@@ -556,6 +567,7 @@ async fn the_saved_rejoin_preference_follows_a_later_mesh_id_convergence() {
         .await
         .expect("test node should start");
     node.public_mesh = true;
+    node.state_owner = mesh::state_owner::StateOwner::NodeKey;
 
     // As at startup: the node takes an ID and saves it, then keeps
     // following changes. Subscribing after HIGH leaves no notification

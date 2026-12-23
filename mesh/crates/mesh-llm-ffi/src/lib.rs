@@ -25,6 +25,7 @@ mod node_config;
 mod request_types;
 mod runtime_blocking;
 mod runtime_capacity;
+mod runtime_metrics;
 mod tasks;
 
 pub use errors::FfiError;

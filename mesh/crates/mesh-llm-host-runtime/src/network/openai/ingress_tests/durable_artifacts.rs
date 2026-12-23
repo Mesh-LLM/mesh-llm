@@ -4,8 +4,8 @@ use mesh_llm_events::logging::identifiers::RequestId;
 use crate::plugin::openai_exchange::{OpenAiExchangePhase, test_support::RecordingChannel};
 
 use super::{
-    RawProxyTerminalFacts, affinity, election, handle_api_proxy_connection, mesh, proxy,
-    publish_raw_proxy_terminal,
+    RawProxyTerminalFacts, affinity, election, handle_api_proxy_connection, mesh,
+    plugin_endpoint_terminal_facts, proxy, publish_raw_proxy_terminal,
 };
 
 #[tokio::test]
@@ -278,6 +278,8 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
                 served_locally: true,
                 request_digest: None,
                 requested_by_node_id: Some("abcd"),
+                served_by_plugin: None,
+                parent_exchange_id: None,
             },
         )
         .await;
@@ -398,6 +400,8 @@ async fn publish_raw_proxy_terminal_names_the_tunnel_requester_on_a_host_served_
             served_locally: true,
             request_digest: None,
             requested_by_node_id: Some(&requester),
+            served_by_plugin: None,
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -446,18 +450,24 @@ async fn publish_raw_proxy_terminal_omits_requested_by_on_the_wire_for_a_local_r
     assert!(wire.get("requested_by_node_id").is_none());
 }
 
-/// The plugin-served path attaches no provenance block, so a requester id
-/// handed to it never surfaces there either.
+/// A plugin-endpoint success names the serving plugin and the asking node at
+/// the top of the event (the QUIC-authenticated remote id), carries the
+/// backend's reported usage, and still attaches no provenance block.
 #[tokio::test]
-async fn publish_raw_proxy_terminal_on_the_plugin_served_path_never_carries_a_requester() {
+async fn plugin_endpoint_success_names_the_plugin_and_the_asker_and_keeps_usage() {
     let node = node_with_hardware_and_descriptor("test-model").await;
     let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
     let outcome = proxy::RouteDispatchOutcome::RespondedWithUsage {
         status_code: 200,
-        usage: TokenUsage::default(),
+        usage: TokenUsage {
+            prompt_tokens: Some(10),
+            cached_prompt_tokens: None,
+            completion_tokens: Some(5),
+            total_tokens: Some(15),
+        },
         output_digests: Default::default(),
     };
-    let requester = "b".repeat(64);
 
     publish_raw_proxy_terminal(
         &node,
@@ -469,11 +479,226 @@ async fn publish_raw_proxy_terminal_on_the_plugin_served_path_never_carries_a_re
             served_locally: false,
             request_digest: None,
             requested_by_node_id: Some(&requester),
+            served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
         },
     )
     .await;
 
-    assert!(channel.events()[0].serving_provenance.is_none());
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["served_by_plugin"], serde_json::json!("ollama"));
+    assert_eq!(wire["requested_by_node_id"], serde_json::json!(requester));
+    assert_eq!(wire["usage"]["total_tokens"], serde_json::json!(15));
+    assert!(wire.get("serving_provenance").is_none());
+    assert!(wire.get("failure_class").is_none());
+}
+
+/// When the backend reported no usage nothing is attached: the key is absent,
+/// never a zero.
+#[tokio::test]
+async fn plugin_endpoint_success_without_usage_attaches_no_usage() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
+    let outcome = proxy::RouteDispatchOutcome::Responded(200);
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &outcome,
+        RawProxyTerminalFacts {
+            served_locally: false,
+            request_digest: None,
+            requested_by_node_id: Some(&requester),
+            served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["served_by_plugin"], serde_json::json!("ollama"));
+    assert_eq!(wire["requested_by_node_id"], serde_json::json!(requester));
+    assert!(wire.get("usage").is_none());
+    assert!(wire.get("serving_provenance").is_none());
+}
+
+/// A plugin-served request that did not come over the mesh keeps
+/// `served_by_plugin` and omits only the requester, never `null`.
+#[tokio::test]
+async fn plugin_endpoint_success_for_a_local_request_omits_only_the_requester() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &proxy::RouteDispatchOutcome::Responded(200),
+        RawProxyTerminalFacts {
+            served_locally: false,
+            served_by_plugin: Some("ollama"),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["served_by_plugin"], serde_json::json!("ollama"));
+    assert!(wire.get("requested_by_node_id").is_none());
+}
+
+/// The failure path is unchanged: the asker and the failure class are still
+/// named, and no serving plugin is claimed for an exchange that failed.
+#[tokio::test]
+async fn plugin_endpoint_failure_still_names_the_asker_and_the_failure_class() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &proxy::RouteDispatchOutcome::Responded(502),
+        RawProxyTerminalFacts {
+            served_locally: false,
+            request_digest: None,
+            requested_by_node_id: Some(&requester),
+            served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["failure_class"], serde_json::json!("upstream_error"));
+    assert_eq!(wire["requested_by_node_id"], serde_json::json!(requester));
+    assert!(wire.get("served_by_plugin").is_none());
+    assert!(wire.get("serving_provenance").is_none());
+}
+
+/// A status that is not a final 2xx (here a recorded informational 103) has no
+/// failure class, yet it must not claim the plugin served the exchange.
+#[tokio::test]
+async fn plugin_endpoint_non_final_status_names_no_serving_plugin() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &proxy::RouteDispatchOutcome::Responded(103),
+        RawProxyTerminalFacts {
+            served_locally: false,
+            served_by_plugin: Some("ollama"),
+            ..Default::default()
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert!(wire.get("failure_class").is_none());
+    assert!(wire.get("served_by_plugin").is_none());
+}
+
+/// A plugin endpoint that answers HTTP 200 with an OpenAI error envelope did
+/// not serve the exchange: the terminal event is an upstream error that still
+/// names the asker, claims no serving plugin and carries no provenance.
+#[tokio::test]
+async fn plugin_endpoint_error_body_under_http_200_is_an_upstream_error() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
+    let error_body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+    let outcome = proxy::delivered_outcome(
+        200,
+        None,
+        crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_body(error_body),
+    );
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &outcome,
+        RawProxyTerminalFacts {
+            served_locally: false,
+            request_digest: None,
+            requested_by_node_id: Some(&requester),
+            served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert_eq!(wire["status"], serde_json::json!(200));
+    assert_eq!(wire["failure_class"], serde_json::json!("upstream_error"));
+    assert_eq!(wire["requested_by_node_id"], serde_json::json!(requester));
+    assert!(wire.get("served_by_plugin").is_none());
+    assert!(wire.get("serving_provenance").is_none());
+}
+
+/// The plugin-endpoint call site hands the publisher the endpoint's plugin
+/// name and the authenticated asker, and never claims local serving.
+#[test]
+fn plugin_endpoint_terminal_facts_name_the_endpoints_plugin_and_the_asker() {
+    let endpoint = crate::plugin::InferenceEndpointRoute {
+        plugin_name: "ollama".into(),
+        endpoint_id: "ep".into(),
+        protocol: None,
+        address: "http://127.0.0.1:1".into(),
+        models: vec!["m".into()],
+        observe_local_inference: false,
+    };
+    let facts =
+        plugin_endpoint_terminal_facts(&endpoint, Some("abcd"), Some("digest"), Some("outer"));
+    assert!(!facts.served_locally);
+    assert_eq!(facts.served_by_plugin, Some("ollama"));
+    assert_eq!(facts.requested_by_node_id, Some("abcd"));
+    assert_eq!(facts.request_digest, Some("digest"));
+    assert_eq!(facts.parent_exchange_id, Some("outer"));
+}
+
+/// A host-served success states the asker only inside its provenance block:
+/// no top-level `requested_by_node_id` and no `served_by_plugin`.
+#[tokio::test]
+async fn host_served_success_has_no_top_level_requester_and_no_serving_plugin() {
+    let node = node_with_hardware_and_descriptor("test-model").await;
+    let channel = RecordingChannel::default();
+    let requester = "b".repeat(64);
+
+    publish_raw_proxy_terminal(
+        &node,
+        &channel,
+        "exchange-1",
+        "test-model",
+        &proxy::RouteDispatchOutcome::Responded(200),
+        RawProxyTerminalFacts {
+            served_locally: true,
+            request_digest: None,
+            requested_by_node_id: Some(&requester),
+            served_by_plugin: None,
+            parent_exchange_id: None,
+        },
+    )
+    .await;
+
+    let wire = serde_json::to_value(&channel.events()[0]).expect("serialize envelope");
+    assert!(wire.get("requested_by_node_id").is_none());
+    assert!(wire.get("served_by_plugin").is_none());
+    assert_eq!(
+        wire["serving_provenance"]["requested_by_node_id"],
+        serde_json::json!(requester)
+    );
 }
 
 /// A degraded 503 served nothing, so there is no hardware or model identity

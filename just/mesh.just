@@ -27,20 +27,20 @@ mesh_bin := env("MESH_LLM_BIN", "target/release/mesh-llm")
 
 # Prints an invite token for other nodes to join.
 mesh-worker gguf=model:
-    "{{ mesh_bin }}" --model {{ gguf }}
+    "{{ mesh_bin }}" --model "{{ gguf }}"
 
 # Join an existing mesh and serve through the embedded runtime.
 mesh-join join="" port="9337" gguf=model split="":
     #!/usr/bin/env bash
     set -euo pipefail
-    ARGS="--model {{ gguf }} --port {{ port }}"
+    ARGS=(--model "{{ gguf }}" --port "{{ port }}")
     if [ -n "{{ join }}" ]; then
-        ARGS="$ARGS --join {{ join }}"
+        ARGS+=(--join "{{ join }}")
     fi
     if [ -n "{{ split }}" ]; then
-        ARGS="$ARGS --tensor-split {{ split }}"
+        ARGS+=(--tensor-split "{{ split }}")
     fi
-    exec "{{ mesh_bin }}" $ARGS
+    exec "{{ mesh_bin }}" "${ARGS[@]}"
 
 # Create a portable product tarball containing the neutral host and default runtime.
 bundle output="/tmp/mesh-llm-bundle.tar.gz": release-build

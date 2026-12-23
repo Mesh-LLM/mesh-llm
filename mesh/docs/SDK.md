@@ -85,6 +85,26 @@ before their model has complete capacity.
 | Swift | `try await node.runtimeCapacity(model)` | `UInt64` |
 | Kotlin | `node.runtimeCapacity(model)` | `ULong` |
 
+### Local runtime metrics
+
+Query a running embedded node with the exact serving ID. The result holds one
+observation per local instance with available data and can be empty. Poll the
+SDK for updates, including while a model is idle. Use the KV pool and decode
+timestamps to check each measurement's freshness independently.
+
+| SDK | Read |
+| --- | --- |
+| Rust | `node.runtime_metrics(model)?` |
+| Node.js | `await node.runtimeMetrics(model)` |
+| Python | `await node.runtime_metrics(model)` |
+| Swift | `try await node.runtimeMetrics(model)` |
+| Kotlin | `node.runtimeMetrics(model)` |
+
+The observations expose admitted and waiting requests and aggregate generated
+text tokens per second. An unavailable gauge is absent. A measured idle rate
+is zero. KV occupancy includes retained resident cells and is independent of
+prompt reuse. This API reads local state in process.
+
 ### Shared operations
 
 | Capability | Contract across Rust, Node.js, Python, Swift and Kotlin |
@@ -136,6 +156,33 @@ builds can use a compatible peer. Local ONNX execution on those targets also
 needs a runtime built and packaged for the target.
 The language guides show typed requests, results, and cancellation.
 
+## In-memory node configuration
+
+Rust applications can construct `MeshNodeConfig::new()` and edit the complete
+typed Mesh configuration. Platform applications can build a native object and
+pass it to `Node.fromConfig` in Swift, Kotlin, and Node.js, or
+`Node.from_config` in Python. The constructors use the same native schema.
+
+| Key | Settings |
+| --- | --- |
+| `mode` | `client`, `serve_only`, or `serve` (combined) |
+| `http` | API and console ports, console UI |
+| `serving` | Explicit model selection and VRAM limit |
+| `network` | Join tokens, discovery, bind addresses, relays, and publication |
+| `admission` | Owner key, trust, and mesh requirements |
+| `storage` | State directory and optional file-backed config path |
+| `log_format`, `startup_timeout` | Log format and a duration with `secs` and `nanos` |
+| `mesh` | All Mesh settings, including `models` and the `plugin` array |
+
+An empty object uses the Rust startup defaults, including combined mode.
+`mesh` accepts the same keys as standard Mesh configuration. A plugin entry can
+set its name, enablement, command, arguments, startup behavior, and nested
+`settings`. Installed plugin schemas validate those settings at startup.
+`storage.state_dir` selects a directory for durable application state.
+Configuration and revisions stay in memory by default. Use
+`storage.config_path` to select file-backed behavior. A node accepts one
+configuration source.
+
 ## Native Runtime Artifacts
 
 The accepted packaging direction is documented in
@@ -183,7 +230,9 @@ CUDA and ROCm compatibility is encoded as structured backend metadata, not as
 free-form flavor matching. CUDA runtimes declare a toolkit major and optional
 SM architectures; ROCm runtimes can declare GFX targets.
 
-Build and package one flavor:
+The packaging scripts live in [Skippy](https://github.com/Mesh-LLM/skippy), not in this Mesh checkout.
+Run [`scripts/skippy-pin.sh`](../../scripts/skippy-pin.sh) from the Mesh checkout and check out the
+commit it prints in Skippy. Build and package one flavor from that pinned checkout:
 
 ```bash
 scripts/package-native-runtime.sh \
@@ -193,10 +242,13 @@ scripts/package-native-runtime.sh \
   --out dist/native-runtimes
 ```
 
-Set `MESH_LLM_CUDA_TOOLKIT_MAJOR=13` to emit a CUDA 13 lane. Use
-`--backend cuda-blackwell` for the CUDA 13 `sm120` lane.
+For the CUDA 13 `sm120` lane, select a CUDA 13 `nvcc` (set `CUDACXX` to its path
+if needed) and use `--backend cuda-blackwell`. The backend selects the architecture,
+not the toolkit version. Mesh's
+[`scripts/build-skippy-runtime.sh`](../../scripts/build-skippy-runtime.sh) also
+invokes Skippy's packaging script from a pinned Skippy checkout.
 
-Verify produced artifacts:
+Verify produced artifacts from the same Skippy checkout:
 
 ```bash
 scripts/verify-native-runtime-package.sh dist/native-runtimes/*.tar.gz

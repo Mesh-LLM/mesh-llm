@@ -81,7 +81,7 @@ class Node {
   }
 
   /** Pass the complete Rust embedded-node configuration to the native core. */
-  static fromConfig(config) {
+  static fromConfig(config = {}) {
     return new Node(native.Node.createConfig(JSON.stringify(config)))
   }
 
@@ -100,6 +100,10 @@ class Node {
   /** Fresh local observation; null means unavailable or incomplete. */
   async runtimeCapacity(model) {
     return await this._handle.runtimeCapacity(model) ?? null
+  }
+
+  async runtimeMetrics(model) {
+    return await this._handle.runtimeMetrics(model)
   }
 
   joinToken(token) {

@@ -54,6 +54,16 @@ describe('MessageRow', () => {
     expect(stats).toHaveTextContent('TTFT 1116ms')
   })
 
+  it('says when an answer was cut by the output limit', () => {
+    const { rerender } = render(
+      <MessageRow messageRole="assistant" body="A long answer" timestamp="12:09" incompleteReason="max_output_tokens" />
+    )
+    expect(screen.getByText('(cut off at the output limit)')).toBeVisible()
+
+    rerender(<MessageRow messageRole="assistant" body="A long answer" timestamp="12:09" />)
+    expect(screen.queryByText('(cut off at the output limit)')).not.toBeInTheDocument()
+  })
+
   it('keeps model-only user metadata in Details instead of the header', async () => {
     const user = userEvent.setup()
     render(

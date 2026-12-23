@@ -10,12 +10,11 @@ const cargoArgs = [
   '--locked',
   '-p',
   'mesh-llm-nodejs',
-  '--no-default-features',
-  '--features',
-  process.env.MESH_NODE_ONNX_TASK_RUNTIME === '1'
-    ? 'embedded-runtime,onnx-task-runtime'
-    : 'embedded-runtime'
+  '--no-default-features'
 ]
+if (process.env.MESH_NODE_ONNX_TASK_RUNTIME === '1') {
+  cargoArgs.push('--features', 'onnx-task-runtime')
+}
 if (profile === 'release') cargoArgs.push('--release')
 if (profile === 'release' && process.platform === 'darwin') {
   // Avoid llvm-objcopy corrupting the LINKEDIT string pool in large Mach-O

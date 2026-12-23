@@ -54,6 +54,19 @@ class BindingAdmissionTests(unittest.TestCase):
             module.create_node(mode, [], [], False, None, 0, 0)
         self.assertEqual(caught.exception[0], "unknown node mode: " + mode)
 
+    def test_actual_in_memory_configuration_and_field_errors(self) -> None:
+        default_node = Node.from_config()
+        self.assertEqual(default_node._handle.status().mode, "combined")
+        node = Node.from_config({
+            "mode": "client",
+            "mesh": {"plugin": [{"name": "telemetry", "enabled": False}]},
+        })
+        self.assertEqual(node._handle.status().mode, "client")
+        self.assertFalse(node._handle.status().running)
+        module = _binding.native()
+        with self.assertRaisesRegex(module.FfiError.BuildFailed, r"http\.api_port"):
+            Node.from_config({"http": {"api_port": "invalid"}})
+
     def test_actual_runtime_capacity_refuses_stopped_node(self) -> None:
         _binding._set_native_for_testing(None)
         module = _binding.native()
@@ -80,6 +93,17 @@ class BindingAdmissionTests(unittest.TestCase):
             with self.assertRaises(TaskError) as caught:
                 await node.run_task("ocr-model", request, routing=TaskRouting.LOCAL_ONLY)
             self.assertEqual(caught.exception.kind, TaskErrorKind.MODEL_UNAVAILABLE)
+            self.assertEqual(caught.exception.model, "ocr-model")
+
+        asyncio.run(run())
+
+    def test_actual_native_upload_out_of_range_count_is_a_task_error(self) -> None:
+        async def run() -> None:
+            node = Node.create(mode="combined", api_port=0, console_port=0)
+            request = TaskRequest.ocr(TaskUpload(b"fixture", "scan.pdf"), max_pages=-1)
+            with self.assertRaises(TaskError) as caught:
+                await node.run_task("ocr-model", request)
+            self.assertEqual(caught.exception.kind, TaskErrorKind.INVALID_REQUEST)
             self.assertEqual(caught.exception.model, "ocr-model")
 
         asyncio.run(run())

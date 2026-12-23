@@ -1,4 +1,5 @@
 use super::operational_logging::{DiscoveryOperationalEvent, record_discovery_operational_event};
+use super::startup_identity::{handle_public_identity_transition, state_owner};
 use super::{
     RunAutoJoinOutcome, StartupModelPlan, join_sources, lan_rediscovery, nostr_rediscovery,
     record_first_joined_mesh_ts, run_auto_start_new_mesh, should_start_lan_rediscovery,
@@ -10,13 +11,83 @@ use crate::models;
 use crate::network::{discovery as mesh_discovery, nostr};
 use anyhow::{Context, Result};
 use mesh_llm_events::{ConsoleSessionMode, OutputEvent, emit_event};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
+/// Pause between two startup discovery rounds that no Nostr relay answered.
+pub(super) const OFFLINE_DISCOVERY_RETRY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// No Nostr relay answered a discovery round: this node is most likely offline.
+#[derive(Debug)]
+pub(super) struct NoRelayAnswered;
+
+impl std::fmt::Display for NoRelayAnswered {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Nostr auto-discovery is unavailable: no relay answered")
+    }
+}
+
+impl std::error::Error for NoRelayAnswered {}
+
+/// Run [`maybe_discover_join_candidates`] again every `retry` while no Nostr
+/// relay answers.
+///
+/// A machine can start this node before its network is up, and an outage must
+/// not start a new mesh. Exiting is no answer either: the Windows service
+/// stops restarting a node that fails six times in a row. Breaks once
+/// `stopped` resolves, even in the middle of a round: a silent relay can hold
+/// one for seconds. An embedded node still gets the error at once, as its
+/// application decides when to try again.
+pub(super) async fn discover_join_candidates_once_online(
+    options: &mut RuntimeOptions,
+    has_startup_models: bool,
+    auto_join_candidates: &mut Vec<(String, Option<String>)>,
+    host_ram_offload: bool,
+    retry: std::time::Duration,
+    stopped: impl Future<Output = ()>,
+) -> Result<ControlFlow<(), Option<f64>>> {
+    let embedded = crate::sdk::embedded_shutdown::is_embedded();
+    let discovery = async {
+        let mut local_fit_gb = None;
+        loop {
+            let result = maybe_discover_join_candidates(
+                options,
+                has_startup_models,
+                auto_join_candidates,
+                host_ram_offload,
+                &mut local_fit_gb,
+            )
+            .await;
+            let offline = matches!(&result, Err(error) if error.is::<NoRelayAnswered>());
+            if !offline || embedded {
+                return result;
+            }
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Waiting for the network: no Nostr relay answered, trying again in {} s",
+                    retry.as_secs()
+                ),
+                context: None,
+            });
+            tokio::time::sleep(retry).await;
+            // A start in the other mode may have saved its identity meanwhile.
+            handle_public_identity_transition(options)?;
+        }
+    };
+    tokio::select! {
+        result = discovery => result.map(ControlFlow::Continue),
+        () = stopped, if !embedded => Ok(ControlFlow::Break(())),
+    }
+}
+
+/// `local_fit_gb` keeps the measured capacity for the next round: the hardware
+/// survey runs external tools and blocks this task meanwhile.
 pub(super) async fn maybe_discover_join_candidates(
     options: &mut RuntimeOptions,
     has_startup_models: bool,
     auto_join_candidates: &mut Vec<(String, Option<String>)>,
     host_ram_offload: bool,
+    local_fit_gb: &mut Option<f64>,
 ) -> Result<Option<f64>> {
     // Ask the resolver rather than `options.join`: a token that lives only in
     // a file is still a configured token, and discovery must not run over it.
@@ -39,7 +110,9 @@ pub(super) async fn maybe_discover_join_candidates(
     // Plan the model a new mesh starts with on what this node can hold without
     // spilling into RAM, the same budget as the local fit and the capacity
     // the node advertises, unless the owner opted into host-RAM offload.
-    let my_vram_gb = mesh::detect_local_fit_bytes(options.max_vram, host_ram_offload) as f64 / 1e9;
+    let my_vram_gb = *local_fit_gb.get_or_insert_with(|| {
+        mesh::detect_local_fit_bytes(options.max_vram, host_ram_offload) as f64 / 1e9
+    });
     let target_name = options.mesh_name.clone();
 
     match options.mesh_discovery_mode {
@@ -163,8 +236,9 @@ pub(super) async fn discover_nostr_join_candidates(
         Err(_) if options.client => (Vec::new(), nostr::RelayHealth::default()),
         Err(error) => return Err(error),
     };
-    log_nostr_auto_candidates(&meshes, target_name.as_ref());
-    let decision = smart_auto_blocking(meshes, my_vram_gb, target_name).await?;
+    let last_mesh_id = state_owner(options).load_last_mesh_id();
+    log_nostr_auto_candidates(&meshes, target_name.as_ref(), last_mesh_id.as_deref());
+    let decision = smart_auto_blocking(meshes, my_vram_gb, target_name, last_mesh_id).await?;
     if !options.client
         && matches!(decision, nostr::AutoDecision::StartNew { .. })
         && !health.any_query_completed()
@@ -192,10 +266,7 @@ pub(super) async fn discover_nostr_meshes(
     nostr::discover_with_health(relays, &filter, None)
         .await
         .and_then(|(meshes, health)| {
-            anyhow::ensure!(
-                health.any_relay_answered(),
-                "Nostr auto-discovery is unavailable: no relay answered"
-            );
+            anyhow::ensure!(health.any_relay_answered(), NoRelayAnswered);
             Ok((meshes, health))
         })
         .inspect_err(record_nostr_discovery_failure)
@@ -212,12 +283,12 @@ fn record_nostr_discovery_failure(error: &anyhow::Error) {
 pub(super) fn log_nostr_auto_candidates(
     meshes: &[nostr::DiscoveredMesh],
     target_name: Option<&String>,
+    last_mesh_id: Option<&str>,
 ) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let last_mesh_id = mesh::load_last_mesh_id();
     let listed: Vec<&nostr::DiscoveredMesh> = if target_name.is_some() {
         meshes.iter().collect()
     } else {
@@ -227,7 +298,7 @@ pub(super) fn log_nostr_auto_candidates(
             .collect()
     };
     for mesh in &listed {
-        let score = nostr::score_mesh(mesh, now, last_mesh_id.as_deref());
+        let score = nostr::score_mesh(mesh, now, last_mesh_id);
         let _ = emit_event(OutputEvent::MeshFound {
             mesh: mesh
                 .listing
@@ -285,9 +356,15 @@ pub(super) async fn smart_auto_blocking(
     meshes: Vec<nostr::DiscoveredMesh>,
     my_vram_gb: f64,
     target_name: Option<String>,
+    last_mesh_id: Option<String>,
 ) -> Result<nostr::AutoDecision> {
     tokio::task::spawn_blocking(move || {
-        nostr::smart_auto(&meshes, my_vram_gb, target_name.as_deref())
+        nostr::smart_auto(
+            &meshes,
+            my_vram_gb,
+            target_name.as_deref(),
+            last_mesh_id.as_deref(),
+        )
     })
     .await
     .context("join smart auto task")
@@ -539,8 +616,14 @@ pub(super) fn resolve_rejoin_tokens(
     literals: &[String],
     join_files: &[PathBuf],
     config_override: Option<&Path>,
+    use_default_join_token_file: bool,
 ) -> (Vec<String>, Option<String>) {
-    let resolved = join_sources::resolve_invite_tokens(literals, join_files, config_override);
+    let resolved = join_sources::resolve_invite_tokens(
+        literals,
+        join_files,
+        config_override,
+        use_default_join_token_file,
+    );
     // Report every broken source, not just the first: with two, an operator
     // should not have to fix one to discover the other.
     let failure = (!resolved.errors.is_empty()).then(|| resolved.errors.join("; "));
@@ -564,10 +647,8 @@ pub(super) async fn save_last_mesh_id_on_change(
 
 async fn follow_mesh_id_changes(node: mesh::Node, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
-        if let Some(id) = node.mesh_id().await
-            && let Err(error) = mesh::save_last_mesh_id(&id)
-        {
-            tracing::warn!(error = %error, "failed to save last mesh ID");
+        if let Some(id) = node.mesh_id().await {
+            node.state_owner.save_last_mesh_id(&id);
         }
     }
 }
@@ -588,9 +669,7 @@ pub(super) async fn save_last_mesh_id_after_join(
             changes.mark_unchanged();
             if let Some(id) = node.mesh_id().await {
                 record_first_joined_mesh_ts(&node).await;
-                if let Err(error) = mesh::save_last_mesh_id(&id) {
-                    tracing::warn!(error = %error, "failed to save last mesh ID");
-                }
+                node.state_owner.save_last_mesh_id(&id);
                 tracing::info!("Mesh ID: {id}");
             }
             follow_mesh_id_changes(node, changes).await;
@@ -622,6 +701,7 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
     let rejoin_tokens: Vec<String> = options.join.clone();
     let rejoin_join_files: Vec<PathBuf> = options.join_files.clone();
     let rejoin_config: Option<PathBuf> = options.config.clone();
+    let use_default_join_token_file = options.use_default_join_token_file;
     tokio::spawn(async move {
         // A node is expected to stay joined, so report each change into a
         // failing rejoin once. An expired invite token or an unreadable token
@@ -634,8 +714,12 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
             tokio::time::sleep(std::time::Duration::from_secs(60)).await;
             // Re-resolve file-backed tokens on every tick so a rotated invite
             // token is picked up without a service restart or a unit edit.
-            let (tokens, file_failure) =
-                resolve_rejoin_tokens(&rejoin_tokens, &rejoin_join_files, rejoin_config.as_deref());
+            let (tokens, file_failure) = resolve_rejoin_tokens(
+                &rejoin_tokens,
+                &rejoin_join_files,
+                rejoin_config.as_deref(),
+                use_default_join_token_file,
+            );
             let mut join_failure: Option<String> = None;
             for t in &tokens {
                 // A token that names this node's own identity can never join
@@ -770,7 +854,7 @@ mod tests {
         let join_files = vec![token_path.clone()];
 
         std::fs::write(&token_path, "first-token\n").expect("token file should write");
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None);
+        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None, true);
         assert_eq!(tokens, ["first-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
@@ -778,14 +862,14 @@ mod tests {
         // property that lets a private-mesh service rotate an expiring invite
         // token without a restart or a unit-file edit.
         std::fs::write(&token_path, "rotated-token\n").expect("token file should rewrite");
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None);
+        let (tokens, failure) = resolve_rejoin_tokens(&[], &join_files, None, true);
         assert_eq!(tokens, ["rotated-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
         // Argv tokens stay in play even when the file-backed source breaks.
         std::fs::remove_file(&token_path).expect("token file should remove");
         let (tokens, failure) =
-            resolve_rejoin_tokens(&["argv-token".to_string()], &join_files, None);
+            resolve_rejoin_tokens(&["argv-token".to_string()], &join_files, None, true);
         assert_eq!(tokens, ["argv-token"]);
         assert!(
             failure
@@ -825,12 +909,14 @@ mod tests {
             "startup must not fold the file-backed token into the literal set"
         );
 
-        let (tokens, failure) = resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None, true);
         assert_eq!(tokens, ["argv-token", "first-token"]);
         assert!(failure.is_none(), "{failure:?}");
 
         std::fs::write(&token_path, "rotated-token\n").expect("token file should rewrite");
-        let (tokens, failure) = resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&rejoin_literals, &rejoin_join_files, None, true);
         assert_eq!(tokens, ["argv-token", "rotated-token"]);
         assert!(
             !tokens.iter().any(|token| token == "first-token"),
@@ -847,7 +933,8 @@ mod tests {
         let first = temp.path().join("first.token");
         let second = temp.path().join("second.token");
 
-        let (tokens, failure) = resolve_rejoin_tokens(&[], &[first.clone(), second.clone()], None);
+        let (tokens, failure) =
+            resolve_rejoin_tokens(&[], &[first.clone(), second.clone()], None, true);
 
         assert!(tokens.is_empty(), "{tokens:?}");
         let failure = failure.expect("both sources are unusable");

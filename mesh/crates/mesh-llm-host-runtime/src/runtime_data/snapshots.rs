@@ -32,6 +32,7 @@ pub(crate) struct PluginEndpointKey {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RuntimeStatusSnapshot {
     pub active_runtime_instances: BTreeMap<String, String>,
+    pub runtime_metrics_by_instance: BTreeMap<String, crate::sdk::runtime_metrics::RuntimeMetrics>,
     pub primary_model: Option<String>,
     pub primary_backend: Option<String>,
     pub is_host: bool,
