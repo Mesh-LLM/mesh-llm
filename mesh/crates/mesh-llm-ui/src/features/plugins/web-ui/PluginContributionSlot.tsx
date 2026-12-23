@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useConfigurationTabAvailability } from '@/features/configuration/components/use-configuration-tab-availability'
 import {
   buildPluginWebUiContributionItems,
   resolvePluginWebUiAssetUrl,
@@ -66,6 +67,8 @@ function PluginContributionMount({
   // No router outside the app shell; navigation then loads in the browser.
   const router = useRouter({ warn: false })
   const routerRef = useRef(router)
+  const configurationTabs = useConfigurationTabAvailability()
+  const configurationTabsRef = useRef(configurationTabs)
   const mutateConfigRef = useRef(configMutation.mutateAsync)
   const visibleConfigRef = useRef(visibleConfigQuery.data)
   const subjectRef = useRef(subject)
@@ -81,6 +84,7 @@ function PluginContributionMount({
     mutateConfigRef.current = configMutation.mutateAsync
     visibleConfigRef.current = visibleConfigQuery.data
     subjectRef.current = subject
+    configurationTabsRef.current = configurationTabs
   })
 
   useEffect(() => {
@@ -107,7 +111,7 @@ function PluginContributionMount({
         page: contributionPage(contribution),
         webUi: current.webUi,
         visibleConfig,
-        navigateTo: (path) => navigateInConsole(routerRef.current, path),
+        navigateTo: (path) => navigateInConsole(routerRef.current, path, configurationTabsRef.current),
         openPluginPage: (pageId) => navigateInConsole(routerRef.current, pluginPagePath(pluginName, pageId)),
         requestConfigMutation: (request) => mutateConfigRef.current(request)
       })

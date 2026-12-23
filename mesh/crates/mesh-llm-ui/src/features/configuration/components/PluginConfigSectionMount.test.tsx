@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { APP_STORAGE_KEYS } from '@/features/app-tabs/data'
 import type { MeshPluginUiConfigMountContext } from '@/features/plugins/web-ui/host-contract'
 import type { PluginSummaryRaw } from '@/lib/api/plugin-types'
+import { FeatureFlagProvider } from '@/lib/feature-flags'
 
 const importBundle = vi.hoisted(() => vi.fn())
 
@@ -53,18 +55,48 @@ describe('PluginConfigSectionMount', () => {
     vi.stubGlobal('location', { ...window.location, assign })
 
     const router = renderInConsoleRouter(
-      <QueryClientProvider client={queryClient}>
-        <PluginConfigSectionMount
-          pluginName="notes"
-          section={{ id: 'prefs', title: 'Preferences', bundle_id: 'main', entry_script: 'prefs.js' }}
-          webUi={webUi}
-        />
-      </QueryClientProvider>
+      <FeatureFlagProvider>
+        <QueryClientProvider client={queryClient}>
+          <PluginConfigSectionMount
+            pluginName="notes"
+            section={{ id: 'prefs', title: 'Preferences', bundle_id: 'main', entry_script: 'prefs.js' }}
+            webUi={webUi}
+          />
+        </QueryClientProvider>
+      </FeatureFlagProvider>
     )
     await waitFor(() => expect(navigation).toBeDefined())
 
     navigation?.navigateTo('/configuration/plugins?focus=abc#top')
     await waitFor(() => expect(router.history.location.href).toBe('/configuration/plugins?focus=abc#top'))
+    // These redirect in the configuration page, which would remount it and drop an unsaved draft.
+    for (const [asked, opened] of [
+      ['/configuration', '/configuration/general'],
+      ['/configuration/unknown?focus=abc#top', '/configuration/general?focus=abc#top'],
+      ['/configuration/signing', '/configuration/general']
+    ]) {
+      navigation?.navigateTo('/configuration/plugins')
+      await waitFor(() => expect(router.history.location.pathname).toBe('/configuration/plugins'))
+      navigation?.navigateTo(asked)
+      await waitFor(() => expect(router.history.location.href).toBe(opened))
+    }
+    // A tab switched off after the mount, here from another browser tab, is no longer a tab.
+    window.localStorage.setItem(
+      APP_STORAGE_KEYS.featureFlagOverrides,
+      JSON.stringify({ configuration: { integrations: false } })
+    )
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: APP_STORAGE_KEYS.featureFlagOverrides,
+          storageArea: window.localStorage,
+          newValue: window.localStorage.getItem(APP_STORAGE_KEYS.featureFlagOverrides)
+        })
+      )
+    })
+    navigation?.navigateTo('/configuration/plugins')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/configuration/general'))
+    window.localStorage.removeItem(APP_STORAGE_KEYS.featureFlagOverrides)
     navigation?.openPluginPage('overview')
     await waitFor(() => expect(router.history.location.pathname).toBe('/plugins/notes/overview'))
     expect(assign).not.toHaveBeenCalled()

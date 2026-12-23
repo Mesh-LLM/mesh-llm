@@ -1,5 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { useConfigurationTabAvailability } from '@/features/configuration/components/use-configuration-tab-availability'
 import { StatusBanner } from '@/components/ui/StatusBanner'
 import {
   resolvePluginWebUiAssetUrl,
@@ -74,9 +75,15 @@ export function PluginConfigSectionMount({ pluginName, section, webUi }: PluginC
   // No router outside the app shell; navigation then loads in the browser.
   const router = useRouter({ warn: false })
   const routerRef = useRef(router)
+  const configurationTabs = useConfigurationTabAvailability()
+  const configurationTabsRef = useRef(configurationTabs)
   const mutateConfigRef = useRef(configMutation.mutateAsync)
   const visibleConfigRef = useRef(visibleConfigQuery.data)
   const visibleConfigReady = Boolean(visibleConfigQuery.data)
+
+  useEffect(() => {
+    configurationTabsRef.current = configurationTabs
+  })
 
   useEffect(() => {
     mutateConfigRef.current = configMutation.mutateAsync
@@ -116,7 +123,7 @@ export function PluginConfigSectionMount({ pluginName, section, webUi }: PluginC
         page,
         webUi,
         visibleConfig,
-        navigateTo: (path) => navigateInConsole(routerRef.current, path),
+        navigateTo: (path) => navigateInConsole(routerRef.current, path, configurationTabsRef.current),
         openPluginPage: (pageId) => navigateInConsole(routerRef.current, pluginPagePath(pluginName, pageId)),
         requestConfigMutation: async (request) => {
           setMutationStatus({ kind: 'pending' })
