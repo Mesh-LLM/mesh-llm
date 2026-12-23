@@ -23,8 +23,8 @@ describe('buildResponsesInput', () => {
     uploadAttachmentMock.mockReset()
   })
 
-  it('uploads audio and generic file parts with the shared request id and client id', async () => {
-    uploadAttachmentMock.mockResolvedValueOnce('audio-token').mockResolvedValueOnce('file-token')
+  it('uploads audio parts with the shared request id and client id', async () => {
+    uploadAttachmentMock.mockResolvedValueOnce('audio-token')
 
     const request = await buildResponsesInput(
       [
@@ -34,7 +34,36 @@ describe('buildResponsesInput', () => {
             type: 'audio',
             source: { type: 'data', value: 'YXVkaW8=', mimeType: 'audio/mpeg' },
             metadata: { fileName: 'note.mp3' }
-          },
+          }
+        ])
+      ],
+      'model-a',
+      'client-123',
+      'request-456'
+    )
+
+    expect(uploadAttachmentMock).toHaveBeenCalledExactlyOnceWith({
+      requestId: 'request-456',
+      bytesBase64: 'YXVkaW8=',
+      mimeType: 'audio/mpeg',
+      fileName: 'note.mp3'
+    })
+    expect(request.input).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Inspect these attachments' },
+          { type: 'input_audio', audio_url: 'mesh://blob/client-123/audio-token' }
+        ]
+      }
+    ])
+  })
+
+  // With a `url` the node takes the block for the older nested form and drops the file without an error.
+  it('sends documents in the flat form the node converts or refuses', async () => {
+    const request = await buildResponsesInput(
+      [
+        createMessage([
           {
             type: 'document',
             source: { type: 'data', value: 'ZmlsZQ==', mimeType: 'application/octet-stream' },
@@ -47,29 +76,16 @@ describe('buildResponsesInput', () => {
       'request-456'
     )
 
-    expect(uploadAttachmentMock).toHaveBeenNthCalledWith(1, {
-      requestId: 'request-456',
-      bytesBase64: 'YXVkaW8=',
-      mimeType: 'audio/mpeg',
-      fileName: 'note.mp3'
-    })
-    expect(uploadAttachmentMock).toHaveBeenNthCalledWith(2, {
-      requestId: 'request-456',
-      bytesBase64: 'ZmlsZQ==',
-      mimeType: 'application/octet-stream',
-      fileName: 'notes.bin'
-    })
+    expect(uploadAttachmentMock).not.toHaveBeenCalled()
     expect(request.input).toEqual([
       {
         role: 'user',
         content: [
-          { type: 'input_text', text: 'Inspect these attachments' },
-          { type: 'input_audio', audio_url: 'mesh://blob/client-123/audio-token' },
           {
             type: 'input_file',
-            url: 'mesh://blob/client-123/file-token',
+            file_data: 'data:application/octet-stream;base64,ZmlsZQ==',
             mime_type: 'application/octet-stream',
-            file_name: 'notes.bin'
+            filename: 'notes.bin'
           }
         ]
       }
@@ -128,9 +144,9 @@ describe('buildResponsesInput', () => {
           { type: 'input_audio', audio_url: 'mesh://blob/client-123/audio-token' },
           {
             type: 'input_file',
-            url: 'mesh://blob/client-123/file-token',
+            file_url: 'mesh://blob/client-123/file-token',
             mime_type: 'text/plain',
-            file_name: 'notes.txt'
+            filename: 'notes.txt'
           }
         ]
       }
