@@ -581,6 +581,7 @@ mod tests {
         assert!(output_digests.tool_calls.is_none());
         assert!(output_digests.reasoning.is_none());
         assert!(String::from_utf8_lossy(&output).contains("hello"));
+        assert!(!String::from_utf8_lossy(&output).contains("upstream_stream_incomplete"));
         let captured = capture.0.lock().unwrap();
         assert_eq!(captured.len(), 1);
         let CapturedArtifact::Body(body, media_kind) = &captured[0] else {
@@ -701,6 +702,20 @@ mod tests {
             }
         );
         assert!(!body.contains("data: [DONE]"));
+        let errors: Vec<serde_json::Value> = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str::<serde_json::Value>(data).ok())
+            .filter(|event| event.get("error").is_some())
+            .collect();
+        assert_eq!(
+            errors.len(),
+            1,
+            "partial answer must end with an error: {body}"
+        );
+        assert_eq!(errors[0]["error"]["code"], "upstream_stream_incomplete");
+        assert_eq!(errors[0]["error"]["type"], "server_error");
+        assert_eq!(body.matches("partial").count(), 1);
     }
 
     /// Drive the Responses-API translated stream over raw upstream SSE bytes.
@@ -957,6 +972,7 @@ data: [DONE]\n\n",
 
         // The error frame is relayed to the client untouched...
         assert!(body.contains("exceeded its deadline"));
+        assert!(!body.contains("upstream_stream_incomplete"));
         assert!(body.contains("data: [DONE]"));
 
         // ...but the attempt is a failed inference, not a success.
@@ -1014,6 +1030,7 @@ data: [DONE]\n\n",
 
         // The error frame still reaches the client...
         assert!(body.contains("exceeded its deadline"));
+        assert!(!body.contains("upstream_stream_incomplete"));
         // ...and the embedded error is terminal: a backend failure, not
         // misreported as an incomplete-stream truncation.
         assert_eq!(
