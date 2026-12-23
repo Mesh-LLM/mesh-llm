@@ -6,6 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MeshPluginUiContributionMountContext } from '@/features/plugins/web-ui/host-contract'
 import type { PluginSummaryRaw, PluginWebUiStateRaw } from '@/lib/api/plugin-types'
 
+const navigateInConsole = vi.hoisted(() => vi.fn())
+
+vi.mock('@/features/plugins/web-ui/in-console-navigation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/plugins/web-ui/in-console-navigation')>()),
+  navigateInConsole
+}))
+
 const bundle = vi.hoisted(() => ({
   importBundle: vi.fn(),
   mount: vi.fn(),
@@ -107,6 +114,25 @@ describe('PluginContributionSlot', () => {
     expect((bundle.mount.mock.calls[1][0] as MeshPluginUiContributionMountContext).subject).toMatchObject({
       requestId: 'req-2'
     })
+  })
+
+  it('navigates for a contribution without reloading the console', async () => {
+    bundle.mount.mockImplementation(({ host }: MeshPluginUiContributionMountContext) => {
+      host.navigation.navigateTo('/logs?exchange=1')
+      host.navigation.openPluginPage('evidence')
+      return { unmount: bundle.unmount }
+    })
+    bundle.importBundle.mockResolvedValue({
+      registerMeshPluginUi: () => ({ pages: {}, contributions: { 'logs-link': bundle.mount } })
+    })
+
+    renderSlot([summary(readyWebUi())])
+
+    await waitFor(() => expect(navigateInConsole).toHaveBeenCalledTimes(2))
+    expect(navigateInConsole.mock.calls.map(([, path]) => path)).toEqual([
+      '/logs?exchange=1',
+      '/plugins/notes/evidence'
+    ])
   })
 
   it('leaves the slot empty when the bundle fails to load', async () => {
