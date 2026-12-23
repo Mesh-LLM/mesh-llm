@@ -6,6 +6,7 @@
 //! before the output surface exists, so the warnings are kept here and shown
 //! once the node starts, like the external-provider fallback above.
 
+use crate::system::native_runtime::LoadedNativeRuntime;
 use crate::system::native_runtime_install;
 use mesh_llm_events::{OutputEvent, emit_event};
 use skippy_native_runtime::{
@@ -16,20 +17,17 @@ use std::sync::Mutex;
 
 static WARNINGS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Records a warning when the runtime `loaded_id` of release `loaded_release`
-/// leaves a detected GPU unused. Uses the host profile the startup load already
-/// detected (cached per process); any failure only means no warning, never a
-/// failed startup.
+/// Records a warning when the `loaded` runtime leaves a detected GPU unused.
+/// Uses the host profile the startup load already detected (cached per
+/// process); any failure only means no warning, never a failed startup.
 pub(super) fn record(
     selection: &RuntimeSelection,
     mesh_version: &str,
-    loaded_release: &str,
-    loaded_id: &str,
+    loaded: &LoadedNativeRuntime,
 ) {
     record_with(
         selection,
-        loaded_release,
-        loaded_id,
+        loaded,
         native_runtime_install::host_runtime_profile,
         || local_runtimes(mesh_version),
     );
@@ -37,8 +35,7 @@ pub(super) fn record(
 
 fn record_with(
     selection: &RuntimeSelection,
-    loaded_release: &str,
-    loaded_id: &str,
+    loaded: &LoadedNativeRuntime,
     profile: impl FnOnce() -> HostRuntimeProfile,
     runtimes: impl FnOnce() -> anyhow::Result<Vec<InstalledNativeRuntime>>,
 ) {
@@ -54,7 +51,7 @@ fn record_with(
             return;
         }
     };
-    let warnings = release_warnings(runtimes, &profile(), selection, loaded_release, loaded_id);
+    let warnings = release_warnings(runtimes, &profile(), selection, loaded);
     *WARNINGS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = warnings;
@@ -91,15 +88,28 @@ fn release_warnings(
     runtimes: Vec<InstalledNativeRuntime>,
     profile: &HostRuntimeProfile,
     selection: &RuntimeSelection,
-    release: &str,
-    loaded_id: &str,
+    loaded: &LoadedNativeRuntime,
 ) -> Vec<String> {
     let artifacts = runtimes
         .into_iter()
-        .filter(|runtime| runtime.release_version == release)
+        .filter(|runtime| runtime.release_version == loaded.release_version)
         .map(|runtime| runtime.manifest.runtime)
         .collect::<Vec<_>>();
-    warnings(&artifacts, profile, selection, release, loaded_id)
+    let mut warnings = warnings(
+        &artifacts,
+        profile,
+        selection,
+        &loaded.release_version,
+        &loaded.native_runtime_id,
+    );
+    if let Some(error) = &loaded.catalog_error {
+        for warning in &mut warnings {
+            warning.push_str(&format!(
+                " This start could not read the runtime catalog: {error}"
+            ));
+        }
+    }
+    warnings
 }
 
 fn warnings(
@@ -190,6 +200,15 @@ mod tests {
             flavor: runtime.backend.kind.to_string(),
             path: format!("/cache/{release}/{id}").into(),
             manifest: NativeRuntimeManifest { runtime },
+        }
+    }
+
+    fn loaded(release: &str, id: &str, catalog_error: Option<&str>) -> LoadedNativeRuntime {
+        LoadedNativeRuntime {
+            native_runtime_id: id.to_string(),
+            release_version: release.to_string(),
+            libraries: Vec::new(),
+            catalog_error: catalog_error.map(ToString::to_string),
         }
     }
 
@@ -300,8 +319,7 @@ mod tests {
             runtimes,
             &cuda12_host(),
             &RuntimeSelection::Recommended,
-            "0.78.1",
-            "cpu",
+            &loaded("0.78.1", "cpu", None),
         );
 
         assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -318,11 +336,28 @@ mod tests {
     }
 
     #[test]
+    fn an_unread_catalog_is_named_as_the_reason_for_the_unused_gpu() {
+        let warnings = release_warnings(
+            vec![installed("0.80.0", "cpu", NativeRuntimeBackend::cpu())],
+            &cuda12_host(),
+            &RuntimeSelection::Recommended,
+            &loaded("0.80.0", "cpu", Some("404 Not Found")),
+        );
+
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(
+            warnings[0].contains("no cuda runtime is installed")
+                && warnings[0].contains("could not read the runtime catalog: 404 Not Found"),
+            "{}",
+            warnings[0]
+        );
+    }
+
+    #[test]
     fn an_explicit_selection_detects_nothing() {
         record_with(
             &RuntimeSelection::Id("cpu".to_string()),
-            "0.76.1",
-            "cpu",
+            &loaded("0.76.1", "cpu", None),
             || panic!("GPU detection ran for an explicit selection"),
             || panic!("runtime discovery ran for an explicit selection"),
         );
