@@ -408,6 +408,32 @@ function Assert-SafeRelativePath {
     return $Path
 }
 
+# Fail before anything is replaced when the new mesh-llm.exe cannot run on this
+# PC. Windows ends a program that misses a DLL without printing a word, so every
+# later step would report something else.
+function Assert-MeshBinaryStarts {
+    param([string]$MeshBinary)
+
+    # As in `mesh-llm update`: a check before the install must not be reported as
+    # a run of the new version.
+    $env:MESH_LLM_INTERNAL_HELPER = "1"
+    try {
+        & $MeshBinary --version | Out-Null
+    } finally {
+        $env:MESH_LLM_INTERNAL_HELPER = $null
+    }
+    if ($LASTEXITCODE -eq 0) {
+        return
+    }
+    $exitCode = "0x{0:X}" -f $LASTEXITCODE
+    # STATUS_DLL_NOT_FOUND
+    if ($exitCode -ne "0xC0000135") {
+        throw "Nothing was installed: this mesh-llm.exe does not run on this PC (exit code $exitCode)."
+    }
+    $arch = if ((Get-WindowsTarget) -like "aarch64-*") { "arm64" } else { "x64" }
+    throw "Nothing was installed: mesh-llm.exe cannot start because Windows does not find a DLL it needs (exit code $exitCode). MeshLLM needs the Microsoft Visual C++ Redistributable. Install it from https://aka.ms/vc14/vc_redist.$arch.exe, then run this installer again."
+}
+
 function Assert-ProductBundle {
     param([string]$BundleDir)
 
@@ -420,6 +446,7 @@ function Assert-ProductBundle {
         if (-not (Test-Path $legacyHost -PathType Leaf)) {
             throw "legacy release archive did not contain mesh-llm.exe"
         }
+        Assert-MeshBinaryStarts -MeshBinary $legacyHost
         $versionOutput = (& $legacyHost --version 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^mesh-llm\s+(?<version>\d+\.\d+\.\d+)') {
             throw "cannot verify legacy release version before install: $versionOutput"
@@ -491,6 +518,7 @@ function Assert-ProductBundle {
     if ($actualRuntimeSha256 -ne $runtimeSha256) {
         throw "runtime.sha256 mismatch: expected $runtimeSha256, got $actualRuntimeSha256"
     }
+    Assert-MeshBinaryStarts -MeshBinary $hostSource
 
     return [PSCustomObject]@{
         IsLegacy = $false

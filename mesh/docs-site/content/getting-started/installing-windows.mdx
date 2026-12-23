@@ -23,6 +23,12 @@ Check the install:
 mesh-llm --version
 ```
 
+Mesh needs the Microsoft Visual C++ Redistributable. If the installer says that
+Windows does not find a DLL, install the
+[x64](https://aka.ms/vc14/vc_redist.x64.exe) or
+[ARM64](https://aka.ms/vc14/vc_redist.arm64.exe) version, then run the installer
+again.
+
 ## What the installer does
 
 The installer downloads the `mesh-llm` executable and adds `%LOCALAPPDATA%\mesh-llm\bin` to your user `PATH` when needed. In an interactive PowerShell session it then runs `mesh-llm.exe setup` itself, which installs the recommended runtime and asks whether to install the background service (default Yes). Otherwise, or with `-NoSetup`, it prints the setup command to run next.
