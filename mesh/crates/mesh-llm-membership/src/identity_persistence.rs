@@ -76,15 +76,16 @@ pub fn save_last_mesh_id(mesh_id: &str) -> Result<()> {
 /// reading the default identity's `last-mesh`; the callers only use this as
 /// a scoring hint, so there is nothing to propagate beyond the warning.
 pub fn load_last_mesh_id() -> Option<String> {
-    let state_dir = match identity_state_dir() {
-        Ok(dir) => dir,
-        Err(error) => {
+    load_last_mesh_id_at(identity_state_dir().map(|dir| dir.join("last-mesh")))
+}
+
+pub(crate) fn load_last_mesh_id_at(path: Result<std::path::PathBuf>) -> Option<String> {
+    let path = path
+        .inspect_err(|error| {
             tracing::warn!("cannot resolve identity state dir for last-mesh: {error:#}");
-            return None;
-        }
-    };
-    let path = state_dir.join("last-mesh");
-    std::fs::read_to_string(&path)
+        })
+        .ok()?;
+    std::fs::read_to_string(path)
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
@@ -190,7 +191,7 @@ const ROTATING: &[u8] = b"rotating";
 
 /// Start in public or private mode. State from the other mode is deleted first,
 /// and so is state whose deletion was cut short, whichever mode that was for.
-fn enter_mode(
+pub(crate) fn enter_mode(
     marker: &std::path::Path,
     state_files: &[std::path::PathBuf],
     public: bool,

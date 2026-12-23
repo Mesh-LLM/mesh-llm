@@ -81,9 +81,9 @@ impl Node {
     }
 
     fn load_membership(&self) -> Result<Option<AdoptedMeshMembership>> {
-        match self.membership_file()? {
-            Some(path) => load_adopted_mesh_membership(&path),
-            None => Ok(None),
+        match &self.adopted_membership_file {
+            Some(path) => load_adopted_mesh_membership(path),
+            None => self.state_owner.load_adopted_membership(),
         }
     }
 

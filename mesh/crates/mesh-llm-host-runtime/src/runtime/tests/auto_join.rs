@@ -163,13 +163,13 @@ fn swarm_capture_env_client_registers_runtime_owner() {
     assert!(swarm_capture_observer_requested(&options));
 }
 
-pub(super) struct EnvVarGuard {
+pub(in crate::runtime) struct EnvVarGuard {
     key: &'static str,
     previous: Option<std::ffi::OsString>,
 }
 
 impl EnvVarGuard {
-    pub(super) fn set(key: &'static str, value: &str) -> Self {
+    pub(in crate::runtime) fn set(key: &'static str, value: &str) -> Self {
         let guard = Self {
             key,
             previous: std::env::var_os(key),
@@ -180,7 +180,7 @@ impl EnvVarGuard {
         guard
     }
 
-    pub(super) fn remove(key: &'static str) -> Self {
+    pub(in crate::runtime) fn remove(key: &'static str) -> Self {
         let previous = std::env::var_os(key);
         // SAFETY: as for `set`.
         unsafe { std::env::remove_var(key) };

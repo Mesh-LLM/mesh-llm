@@ -184,8 +184,9 @@ policy is excluded from the mesh identity hash.
 
 Propagated via gossip (`PeerAnnouncement.mesh_id`) and routing table (`RoutingTable.mesh_id`).
 Published in Nostr listings (`MeshListing.mesh_id`).
-Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring,
-except by a node run with `MESH_LLM_EPHEMERAL_KEY`.
+Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring.
+A client on a throwaway key saves it to `~/.mesh-llm/client-last-mesh` instead, and
+a node run with `MESH_LLM_EPHEMERAL_KEY` saves none.
 
 Mesh metadata and admission facts are different things:
 

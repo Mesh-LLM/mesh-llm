@@ -4,6 +4,7 @@ use super::auto_join::EnvVarGuard;
 use super::*;
 use crate::mesh::state_owner::StateOwner;
 use crate::runtime::startup_identity::handle_public_identity_transition;
+use mesh_llm_membership::client_state::enter_client_mode;
 
 /// Everything the saved identity owns, except its ownership certificate.
 const SAVED_FILES: [&str; 7] = [
@@ -175,12 +176,17 @@ fn a_state_file_is_replaced_in_one_step_and_private() {
 
     let saved = SavedIdentity::with(&[]);
     let old_file = saved.home.path().join("old");
-    let saves: [(&str, &str, Save); 3] = [
+    let saves: [(&str, &str, Save); 5] = [
         ("last-mesh", "", || mesh::save_last_mesh_id("new")),
         ("mesh-id", "", || {
             mesh::generate_mesh_id(None, None).map(drop)
         }),
         ("was-public", "rotating", mesh::mark_was_public),
+        ("client-last-mesh", "", || {
+            StateOwner::Client.save_last_mesh_id("new");
+            Ok(())
+        }),
+        ("client-was-public", "rotating", || enter_client_mode(true)),
     ];
     for (name, old, save) in saves {
         let file = saved.dir.join(name);
@@ -318,6 +324,80 @@ async fn a_throwaway_node_neither_uses_nor_saves_a_genesis_policy() {
     throwaway.close_endpoint().await;
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn a_client_leaves_the_saved_rejoin_preference_alone() {
+    let saved = SavedIdentity::with(&["last-mesh"]);
+    let node = saved.start_node(mesh::NodeRole::Client).await;
+    node.set_mesh_id("client-mesh".into()).await;
+
+    let saver = super::super::auto_join::save_last_mesh_id_after_join(
+        node.clone(),
+        node.subscribe_mesh_id_changes(),
+        Duration::ZERO,
+    );
+    // It saves at once, then follows changes until the node stops.
+    let _ = tokio::time::timeout(Duration::from_secs(1), saver).await;
+
+    saved.assert_untouched("a client");
+    assert_eq!(
+        StateOwner::Client.load_last_mesh_id().as_deref(),
+        Some("client-mesh")
+    );
+    node.close_endpoint().await;
+}
+
+/// The first public start after an upgrade finds no marker of the client's own.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_client_can_go_public_unmarked_only_with_no_mesh_to_forget() {
+    let saved = SavedIdentity::with(&["was-public"]);
+    let go_public = || {
+        let _folder = NoNewFiles::in_folder(&saved.dir)?;
+        Some(handle_public_identity_transition(&start_options(
+            true, true,
+        )))
+    };
+    let Some(first) = go_public() else {
+        return;
+    };
+    first.expect("nothing to forget");
+
+    let last_mesh = saved.dir.join("client-last-mesh");
+    std::fs::write(&last_mesh, "private").unwrap();
+    go_public().unwrap().expect_err("a private mesh is left");
+
+    std::fs::write(saved.dir.join("client-was-public"), "1").unwrap();
+    go_public().unwrap().expect("a restart in the same mode");
+    assert!(last_mesh.exists());
+}
+
+/// What a client remembers follows the same rule as the saved identity: it
+/// survives restarts on one side and is gone after crossing to the other.
+#[test]
+#[serial_test::serial]
+fn a_client_forgets_its_mesh_when_it_crosses_between_public_and_private() {
+    let saved = SavedIdentity::with(&SAVED_FILES);
+    let client_files =
+        ["client-last-mesh", "client-adopted-membership.json"].map(|name| saved.dir.join(name));
+
+    for public in [true, false] {
+        for file in &client_files {
+            std::fs::write(file, "from the other side").expect("plant client state");
+        }
+        handle_public_identity_transition(&start_options(true, public)).expect("crossing");
+        for file in &client_files {
+            assert!(!file.exists(), "{} survived", file.display());
+            std::fs::write(file, "from this side").expect("client state");
+        }
+        handle_public_identity_transition(&start_options(true, public)).expect("restart");
+        for file in &client_files {
+            assert!(file.exists(), "a restart cleared {}", file.display());
+        }
+    }
+}
+
 #[test]
 #[serial_test::serial]
 fn the_key_a_run_starts_with_decides_whose_state_it_uses() {
@@ -339,6 +419,10 @@ fn the_key_a_run_starts_with_decides_whose_state_it_uses() {
     assert_eq!(
         adopted(StateOwner::NodeKey),
         file("mesh-adopted-membership.json")
+    );
+    assert_eq!(
+        adopted(StateOwner::Client),
+        file("client-adopted-membership.json")
     );
     assert_eq!(adopted(StateOwner::Nobody), None);
 }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::mesh::state_owner::StateOwner;
 use mesh_llm_membership::adopted_membership::{
-    RequirementAwareMeshState, persist_adopted_mesh_membership,
+    RequirementAwareMeshState, load_adopted_mesh_membership, persist_adopted_mesh_membership,
 };
 
 pub(crate) fn assert_expired_bootstrap_token_requires_matching_adopted_membership() {
@@ -384,6 +384,60 @@ fn save_membership(
     };
     persist_adopted_mesh_membership(path, &state, vec![invited_host(token)]).unwrap();
     std::fs::read(path).unwrap()
+}
+
+/// Clients kept their membership in the saved identity's file before they had
+/// one of their own.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_client_without_a_membership_file_gets_back_in_with_the_saved_one() {
+    let home = tempfile::tempdir().unwrap();
+    let _home = HomeGuard::set(home.path());
+    let owner = requirement_policy_owner();
+    let token = expired_invite(&requirement_policy_without_release_attestation(), &owner);
+    let other_owner = crate::crypto::OwnerKeypair::generate();
+    let mut other_policy = token.genesis_policy.clone();
+    other_policy.origin_owner_id = other_owner.owner_id();
+    let other_token = expired_invite(&other_policy, &other_owner);
+    let saved_file = mesh_llm_membership::adopted_mesh_membership_path().unwrap();
+    let saved = save_membership(&saved_file, &token, &owner);
+    let mut client = make_test_node(super::super::super::NodeRole::Client)
+        .await
+        .unwrap();
+    client.state_owner = StateOwner::Client;
+
+    // The file alone opens nothing: the user has to supply a matching invite.
+    assert!(!client.restore_adopted_mesh_membership(&[]).await);
+    assert_eq!(
+        client.validate_bootstrap_token(&other_token).await,
+        Err(crate::MeshRequirementRejectReason::MeshPolicyMismatch)
+    );
+    let encoded = super::super::super::encode_signed_bootstrap_token(&token);
+    {
+        let attempt = client.join(&encoded);
+        tokio::pin!(attempt);
+        let result = futures_util::poll!(attempt);
+        assert_eq!(
+            client.mesh_id().await.as_ref(),
+            Some(&token.mesh_id),
+            "{result:?}"
+        );
+    }
+
+    // It then keeps a membership of its own, which is the one that counts.
+    client.refresh_adopted_mesh_membership().await;
+    let own_file = StateOwner::Client
+        .adopted_membership_path()
+        .unwrap()
+        .unwrap();
+    let own = load_adopted_mesh_membership(&own_file).unwrap().unwrap();
+    assert_eq!(own.peer_addrs, vec![invited_host(&token)]);
+    save_membership(&own_file, &other_token, &other_owner);
+    assert_eq!(
+        client.validate_bootstrap_token(&token).await,
+        Err(crate::MeshRequirementRejectReason::MeshPolicyMismatch)
+    );
+    assert_eq!(std::fs::read(&saved_file).unwrap(), saved);
 }
 
 /// The invite a node joined with expires while it runs, and it tries that

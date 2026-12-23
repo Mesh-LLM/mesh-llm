@@ -3,6 +3,7 @@ use crate::mesh::{self, NodeRole, state_owner::StateOwner};
 use crate::network::discovery as mesh_discovery;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_membership::client_state::enter_client_mode;
 
 pub(super) fn emit_private_mesh_name_warning(options: &RuntimeOptions) {
     let Some(mesh_name) = options
@@ -37,6 +38,9 @@ pub(super) fn state_owner(options: &RuntimeOptions) -> StateOwner {
 pub(super) fn handle_public_identity_transition(options: &RuntimeOptions) -> Result<()> {
     let is_public = options.mesh_discovery_mode == mesh_discovery::MeshDiscoveryMode::Nostr
         && (options.auto || options.publish || options.discover.is_some());
+    if state_owner(options) == StateOwner::Client {
+        enter_client_mode(is_public)?;
+    }
     if is_public {
         mesh::mark_was_public()?;
         return Ok(());
