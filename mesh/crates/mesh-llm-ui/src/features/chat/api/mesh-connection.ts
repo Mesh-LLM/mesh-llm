@@ -370,7 +370,7 @@ async function* runConnect(
       continue
     }
 
-    if (event.type === 'response.completed') {
+    if (event.type === 'response.completed' || event.type === 'response.incomplete') {
       const completedAt = nowMs()
       const fallbackTimings = {
         decode_time_ms: firstDeltaAt == null ? undefined : Math.max(0, completedAt - firstDeltaAt),
@@ -388,6 +388,7 @@ async function* runConnect(
           total_time_ms: event.response.timings?.total_time_ms ?? fallbackTimings.total_time_ms
         },
         servedBy: event.response.served_by,
+        incompleteReason: event.response.incomplete_details?.reason,
         ...clientNonce
       })
     }

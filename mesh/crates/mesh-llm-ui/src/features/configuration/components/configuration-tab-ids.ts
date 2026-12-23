@@ -23,7 +23,7 @@ export const CONFIGURATION_TAB_IDS = [
   'audit'
 ] as const satisfies readonly ConfigurationTabId[]
 
-type ConfigurationTabAvailability = {
+export type ConfigurationTabAvailability = {
   pluginsEnabled?: boolean
   signingAttestationEnabled?: boolean
   wakePolicyEnabled?: boolean
@@ -50,4 +50,11 @@ export function isConfigurationTabId(
   availability?: ConfigurationTabAvailability
 ): value is ConfigurationTabId {
   return value !== undefined && getEnabledConfigurationTabIds(availability).some((tabId) => tabId === value)
+}
+
+/** The tab a `/configuration/$configurationTab` segment stands for, including former tab names. */
+export function resolveConfigurationTabAlias(value: string | undefined) {
+  if (value === 'defaults') return 'general'
+  if (value === 'integrations') return 'plugins'
+  return value
 }

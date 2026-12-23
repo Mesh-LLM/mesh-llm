@@ -199,6 +199,10 @@ message PeerAnnouncement {
   // false`). Additive; older nodes ignore it. Absent means the node accepts
   // peer model downloads, which is the legacy behavior.
   optional bool refuses_peer_model_downloads = 55;
+  // This node's measured direct round trip to each peer it talks to, keyed by
+  // the peer's endpoint id in hex (self entry only). Lets a split planner see
+  // node-to-node latency, not just its own. Additive; older nodes ignore it.
+  map<string, uint32> peer_rtt_ms = 56;
 }
 
 // A public key a plugin on this node signs with, bound to this node by the

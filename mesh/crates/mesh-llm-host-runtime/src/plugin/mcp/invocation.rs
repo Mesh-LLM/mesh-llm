@@ -44,10 +44,20 @@ pub(crate) fn forwarded_id() -> Option<u64> {
     FORWARDED_INVOCATION.try_with(|id| *id).ok()
 }
 
+/// A fresh invocation id, unique in this process across every kind of call.
+pub(crate) fn next_id() -> u64 {
+    NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Run `future` so that the plugin calls it makes carry invocation `id`.
+pub(crate) async fn forward<T>(id: u64, future: impl std::future::Future<Output = T>) -> T {
+    FORWARDED_INVOCATION.scope(id, future).await
+}
+
 impl Invocation {
     pub(super) async fn scope<T>(&self, future: impl std::future::Future<Output = T>) -> T {
         match self.id {
-            Some(id) => FORWARDED_INVOCATION.scope(id, future).await,
+            Some(id) => forward(id, future).await,
             None => future.await,
         }
     }
@@ -90,7 +100,7 @@ impl Invocations {
         } else {
             Some(plugin.serial.clone().lock_owned().await)
         };
-        let id = correlated.then(|| NEXT_INVOCATION.fetch_add(1, Ordering::Relaxed));
+        let id = correlated.then(next_id);
         let invocation = Arc::new(Invocation {
             peer,
             id,

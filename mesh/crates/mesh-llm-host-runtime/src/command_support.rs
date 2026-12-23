@@ -40,10 +40,11 @@ pub mod models {
     pub use crate::models::{
         DeleteResult, DownloadTransferStats, InstalledModelArtifact, ModelCapabilities,
         ModelCleanupPlan, ModelCleanupResult, ModelDetails, ResolvedModel, ShowVariantsProgress,
-        delete, download_model_ref_with_progress_details,
-        download_model_ref_with_progress_details_direct, execute_model_cleanup, find_model_path,
-        find_remote_catalog_model_exact, huggingface_hub_cache_dir, huggingface_identity_for_path,
-        installed_model_capabilities, installed_model_display_name,
+        delete, download_acquire, download_direct_uri_with_file,
+        download_direct_uri_with_file_details, download_model_ref_with_progress_details,
+        download_model_ref_with_progress_details_direct, download_policy, execute_model_cleanup,
+        find_model_path, find_remote_catalog_model_exact, huggingface_hub_cache_dir,
+        huggingface_identity_for_path, installed_model_capabilities, installed_model_display_name,
         installed_model_huggingface_ref, layered_package_layer_count_for_path,
         layered_package_total_bytes_for_path, load_model_usage_record_for_path,
         model_usage_cache_dir, plan_model_cleanup, prepare_download_directories,
@@ -62,7 +63,7 @@ pub mod plugin {
         ExternalPluginSpec, GpuAssignment, GpuConfig, MeshConfig, PluginHostMode, PluginManager,
         ResolvedPlugins, ToolCallResult, bundled_cli_plugin_spec, load_config,
     };
-    pub use crate::runtime::load_resolved_plugins;
+    pub use crate::runtime::{load_resolved_plugins, load_resolved_plugins_for_names};
 }
 
 pub mod config {

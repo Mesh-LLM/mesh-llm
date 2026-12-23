@@ -204,6 +204,27 @@
       }
     },
     {
+      "canonical_path": "defaults.model_fit.prefix_cache.model_disk_budget_bytes",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.model_disk_low_water_percent",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.record_format",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
       "canonical_path": "defaults.model_fit.prefix_cache.shared_record_limit",
       "support": "supported",
       "source": {
@@ -212,6 +233,34 @@
     },
     {
       "canonical_path": "defaults.model_fit.prefix_cache.shared_stride_tokens",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.shutdown_flush",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.shutdown_flush_budget_bytes",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.shutdown_flush_timeout_ms",
+      "support": "supported",
+      "source": {
+        "kind": "built_in"
+      }
+    },
+    {
+      "canonical_path": "defaults.model_fit.prefix_cache.turn_persistence",
       "support": "supported",
       "source": {
         "kind": "built_in"

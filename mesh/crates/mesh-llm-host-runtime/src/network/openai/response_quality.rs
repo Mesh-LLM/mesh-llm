@@ -22,12 +22,12 @@ pub(crate) fn failure_from_json_body(
     caller_completion_cap: Option<u32>,
 ) -> Option<ResponseQualityFailure> {
     let json = serde_json::from_slice::<serde_json::Value>(body).ok()?;
-    if response_has_length_finish_reason(&json)
-        && !length_stop_reached_caller_cap(&json, caller_completion_cap)
-    {
+    let caller_limit_reached = response_has_length_finish_reason(&json)
+        && length_stop_reached_caller_cap(&json, caller_completion_cap);
+    if response_has_length_finish_reason(&json) && !caller_limit_reached {
         return Some(ResponseQualityFailure::LengthFinishReason);
     }
-    if response_has_empty_assistant_output(&json) {
+    if response_has_empty_assistant_output(&json) && !caller_limit_reached {
         return Some(ResponseQualityFailure::EmptyAssistantOutput);
     }
     if output_text_is_repetitive(&response_output_text(&json)) {
@@ -345,6 +345,62 @@ mod tests {
         assert_eq!(failure_from_json_body(chat, Some(1)), None);
         let responses = br#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[{"type":"output_text","text":"partial"}]}],"usage":{"input_tokens":25,"output_tokens":16,"total_tokens":41}}"#;
         assert_eq!(failure_from_json_body(responses, Some(16)), None);
+    }
+
+    #[test]
+    fn empty_output_at_the_callers_length_limit_is_not_retried() {
+        for message in [
+            serde_json::json!({"role":"assistant","content":"","reasoning_content":"thinking"}),
+            serde_json::json!({"role":"assistant","content":""}),
+        ] {
+            let body = serde_json::to_vec(&serde_json::json!({
+                "choices":[{"message":message,"finish_reason":"length"}],
+                "usage":{"completion_tokens":16}
+            }))
+            .unwrap();
+            assert_eq!(failure_from_json_body(&body, Some(16)), None);
+            assert_eq!(
+                failure_from_json_body(&body, None),
+                Some(ResponseQualityFailure::LengthFinishReason)
+            );
+            assert_eq!(
+                failure_from_json_body(&body, Some(32)),
+                Some(ResponseQualityFailure::LengthFinishReason)
+            );
+        }
+        let stopped = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}],"usage":{"completion_tokens":16}}"#;
+        assert_eq!(
+            failure_from_json_body(stopped, Some(16)),
+            Some(ResponseQualityFailure::EmptyAssistantOutput)
+        );
+        // No message item: this controls the existing length-stop exemption.
+        let responses = br#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[],"usage":{"output_tokens":16}}"#;
+        assert_eq!(failure_from_json_body(responses, Some(16)), None);
+        assert_eq!(
+            failure_from_json_body(responses, None),
+            Some(ResponseQualityFailure::LengthFinishReason)
+        );
+        assert_eq!(
+            failure_from_json_body(responses, Some(32)),
+            Some(ResponseQualityFailure::LengthFinishReason)
+        );
+    }
+
+    #[test]
+    fn empty_responses_message_at_the_callers_cap_is_not_retried() {
+        let incomplete = br#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[]}],"usage":{"output_tokens":16}}"#;
+        assert_eq!(failure_from_json_body(incomplete, Some(16)), None);
+        for cap in [None, Some(32)] {
+            assert_eq!(
+                failure_from_json_body(incomplete, cap),
+                Some(ResponseQualityFailure::LengthFinishReason)
+            );
+        }
+        let stopped = br#"{"status":"completed","output":[{"type":"message","content":[]}],"usage":{"output_tokens":16}}"#;
+        assert_eq!(
+            failure_from_json_body(stopped, Some(16)),
+            Some(ResponseQualityFailure::EmptyAssistantOutput)
+        );
     }
 
     #[test]

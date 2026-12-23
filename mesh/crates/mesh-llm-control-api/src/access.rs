@@ -17,6 +17,11 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
     if path == "/api/logs" || path.starts_with("/api/logs/") {
         return true;
     }
+    // Synthetic runtime fault/state controls exist only in dev/verification
+    // builds, and stay strictly loopback-only when present.
+    if path == "/api/sim" || path.starts_with("/api/sim/") {
+        return true;
+    }
     // The operator's local routing blocks: reading them shows which peers
     // this node avoids, and writing them changes routing.
     if path == "/api/peer-blocks" || path.starts_with("/api/peer-blocks/") {
@@ -83,6 +88,7 @@ pub fn requires_json_content_type(method: &str, path: &str) -> bool {
         ("POST", "/api/runtime/control/kv-cache")
             | ("POST", "/api/runtime/kv-cache/prune")
             | ("DELETE", "/api/runtime/kv-cache")
+            | ("POST", "/api/sim/fault")
     )
 }
 

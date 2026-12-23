@@ -130,6 +130,10 @@ Each entry includes optional shared KV pool occupancy, active and waiting
 requests, and measured decode tokens/s. The KV pool and decode rate each carry
 their own capture timestamp. Poll again for fresh observations.
 
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 Integer gauges and timestamps use `bigint` in Node.js, `UInt64` in Swift,
 `ULong` in Kotlin, and `int` in Python. Decode throughput is floating-point.
 

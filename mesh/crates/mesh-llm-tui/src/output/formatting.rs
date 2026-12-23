@@ -249,7 +249,7 @@ impl OutputEventPresentation for OutputEvent {
     fn model_loaded_summary(model: &str, bytes: Option<u64>) -> String {
         let mut line = format!("📦 Model loaded: {model}");
         if let Some(bytes) = bytes {
-            line.push_str(&format!(" ({})", format_model_size(bytes)));
+            line.push_str(&format!(" ({})", format_display_bytes(bytes)));
         }
         line
     }
@@ -611,18 +611,6 @@ pub(super) fn append_models_on_disk(line: &mut String, models_on_disk: Option<&[
     };
     if !models_on_disk.is_empty() {
         line.push_str(&format!(" models={}", models_on_disk.join(", ")));
-    }
-}
-
-pub(super) fn format_model_size(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 {
-        format!("{:.1}GB", bytes as f64 / 1e9)
-    } else if bytes >= 1_000_000 {
-        format!("{:.0}MB", bytes as f64 / 1e6)
-    } else if bytes >= 1_000 {
-        format!("{:.0}KB", bytes as f64 / 1e3)
-    } else {
-        format!("{bytes}B")
     }
 }
 

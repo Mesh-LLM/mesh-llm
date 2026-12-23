@@ -44,15 +44,20 @@ test('capacity reads forward exact IDs, changes, unavailable state and native er
 
 test('metrics preserve a measured zero and the absence of unobserved gauges', async () => {
   const Node = loadNode()
+  const diskCache = { usedBytes: 0n, budgetBytes: 4096n, hits: 0n, misses: 1n,
+    bytesRead: 0n, bytesWritten: 23n }
   const node = new Node({ async runtimeMetrics(model) {
     if (model !== 'exact-serving-id') return []
     return [{ instanceId: 'instance', capturedAtUnixMs: 123n,
-      decodeTokensPerSecond: 0, decodeCapturedAtUnixMs: 7n, waitingRequests: 0n }]
+      decodeTokensPerSecond: 0, decodeCapturedAtUnixMs: 7n, waitingRequests: 0n,
+      l3: diskCache }]
   } })
   const [sample] = await node.runtimeMetrics('exact-serving-id')
   assert.equal(sample.decodeTokensPerSecond, 0)
   assert.equal(sample.decodeCapturedAtUnixMs, 7n)
   assert.equal(sample.waitingRequests, 0n)
   assert.equal(sample.sharedKvPool, undefined)
+  assert.equal(sample.l2, undefined)
+  assert.deepEqual(sample.l3, diskCache)
   assert.deepEqual(await node.runtimeMetrics('unknown'), [])
 })

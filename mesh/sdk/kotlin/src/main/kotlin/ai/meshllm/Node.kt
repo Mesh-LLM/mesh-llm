@@ -142,6 +142,8 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
                 value.waitingRequests,
                 value.decodeTokensPerSecond,
                 value.decodeCapturedAtUnixMs,
+                value.l2?.let(::CacheTier),
+                value.l3?.let(::CacheTier),
             )
         }
     }

@@ -23,7 +23,7 @@ fn isolated_home(test: &str) -> bool {
     }
     let home = std::env::var_os("HOME").unwrap();
     assert_eq!(
-        default_node_ownership_path().unwrap(),
+        owner_attestation_path(None).unwrap(),
         Path::new(&home).join(".mesh-llm/node-ownership.json"),
         "never write to the real user's default certificate"
     );
@@ -84,10 +84,11 @@ async fn ordinary_node() -> Node {
         node.id(),
         Some("ordinary-host".into()),
         None,
+        false,
     )
     .unwrap();
     node.owner_keypair = config.keypair;
-    node.owner_attestation_path = super::super::startup::saved_owner_attestation_path(None);
+    node.owner_attestation_path = super::super::startup::saved_owner_attestation_path(None, false);
     *node.owner_attestation.lock().await = runtime.owner_attestation;
     node
 }
@@ -136,7 +137,7 @@ async fn scoped_renewal_preserves_other_memberships_and_the_ordinary_certificate
     }
     let directory = tempfile::tempdir().unwrap();
     let ordinary = ordinary_node().await;
-    let default_path = default_node_ownership_path().unwrap();
+    let default_path = owner_attestation_path(None).unwrap();
     let default_before = std::fs::read(&default_path).unwrap();
     let alpha_dir = directory.path().join("alpha");
     let beta_dir = directory.path().join("beta");
@@ -177,7 +178,7 @@ async fn sdk_membership_renewal_preserves_scoped_and_default_certificates() {
     }
     let directory = tempfile::tempdir().unwrap();
     let ordinary = ordinary_node().await;
-    let default_path = default_node_ownership_path().unwrap();
+    let default_path = owner_attestation_path(None).unwrap();
     let default_before = std::fs::read(&default_path).unwrap();
     let scoped = scoped_node(directory.path(), "scoped", 0x61).await;
     let scoped_path = directory.path().join("node-ownership.json");
@@ -238,7 +239,7 @@ async fn failed_scoped_persistence_keeps_renewed_identity_without_global_fallbac
     }
     let directory = tempfile::tempdir().unwrap();
     let ordinary = ordinary_node().await;
-    let default_path = default_node_ownership_path().unwrap();
+    let default_path = owner_attestation_path(None).unwrap();
     let default_before = std::fs::read(&default_path).unwrap();
     let scoped_dir = directory.path().join("alpha");
     let scoped = scoped_node(&scoped_dir, "alpha", 0x61).await;
