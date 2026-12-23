@@ -233,7 +233,13 @@ impl SkillPlan {
             )];
         }
 
-        let skill_file = Path::new("SKILL.md");
+        // The name as the folder lists it: a file system that ignores case also
+        // finds `skill.md` as `SKILL.md`.
+        let listed_name = fs::read_dir(source)?
+            .filter_map(|entry| Some(entry.ok()?.file_name()))
+            .filter(|name| name.eq_ignore_ascii_case("SKILL.md"))
+            .max_by_key(|name| name == "SKILL.md");
+        let skill_file = Path::new(listed_name.as_deref().unwrap_or("SKILL.md".as_ref()));
         let has_skill_file = plan
             .copies
             .iter()
@@ -655,6 +661,7 @@ mod tests {
         install_skills(&[skill("demo-skill", source_dir.to_path_buf())], &options).unwrap()
     }
 
+    #[cfg(unix)]
     fn assert_skipped(report: &SkillInstallReport, reason: &str) {
         assert_eq!(report.actions, []);
         assert_eq!(report.skipped.len(), 1);
@@ -671,6 +678,7 @@ mod tests {
     }
 
     /// The skill is installed, but without links for `reason`.
+    #[cfg(unix)]
     fn assert_incomplete(report: &SkillInstallReport, reason: &str) {
         assert_eq!(report.skipped, []);
         assert_eq!(report.actions.len(), 1);
@@ -770,6 +778,21 @@ mod tests {
 
         let report = install(&temp, &source_dir, false);
         assert_eq!(report.actions[0].status, SkillInstallStatus::Unchanged);
+    }
+
+    /// macOS and Windows find this file as `SKILL.md`.
+    #[test]
+    fn a_skill_file_in_lowercase_is_installed() {
+        let temp = TempDir::new().unwrap();
+        let source_dir = temp.path().join("source");
+        fs::create_dir(&source_dir).unwrap();
+        fs::write(source_dir.join("skill.md"), "demo").unwrap();
+
+        let report = install(&temp, &source_dir, false);
+
+        assert_eq!(report.skipped, []);
+        let installed = temp.path().join("home/.agents/skills/demo-skill/skill.md");
+        assert_eq!(fs::read_to_string(installed).unwrap(), "demo");
     }
 
     #[test]
