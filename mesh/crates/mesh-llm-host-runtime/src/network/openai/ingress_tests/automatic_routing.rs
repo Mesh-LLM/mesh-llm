@@ -130,6 +130,7 @@ fn request_with_body(model: Option<&str>, body: &serde_json::Value) -> proxy::Bu
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -686,6 +687,7 @@ async fn model_less_request_resolves_to_a_single_model() {
 /// A peer advertising one model, with the capabilities in `descriptor`.
 fn peer_serving(peer_id: iroh::EndpointId, model: &str, vision: bool) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

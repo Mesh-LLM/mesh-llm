@@ -121,6 +121,8 @@ impl RelayPolicy {
     }
 }
 
+/// The address to bind mesh QUIC to, or `None` to keep iroh's default wildcard
+/// sockets, so peers can reach the node directly on every platform.
 pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
     if let Some(ip) = bind.ip {
         return Some(SocketAddr::new(
@@ -129,22 +131,7 @@ pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
         ));
     }
 
-    if let Some(port) = bind.port {
-        return Some(SocketAddr::from(([0, 0, 0, 0], port)));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        Some(std::net::SocketAddr::from((
-            [127, 0, 0, 1],
-            EPHEMERAL_QUIC_PORT,
-        )))
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        None
-    }
+    bind.port.map(|port| SocketAddr::from(([0, 0, 0, 0], port)))
 }
 
 pub(crate) fn default_control_bind_addr() -> std::net::SocketAddr {

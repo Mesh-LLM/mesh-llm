@@ -9,4 +9,5 @@ export default {
   "skippy-api": "Skippy native API",
   testing: "Testing playbook",
   analytics: "Anonymous analytics",
+  packaging: "Packaging",
 };

@@ -102,8 +102,9 @@ function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
-    Move-Item -Force $dest $backupPath
+    # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
+    Move-Item -Force $dest $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
@@ -116,8 +117,22 @@ function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
     foreach ($name in $BackedUpNames) {{
         $backupPath = Join-Path $backupDir $name
         $dest = Join-Path $installDir $name
-        Ensure-Parent $dest
-        Move-Item -Force -LiteralPath $backupPath -Destination $dest
+        if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $backupPath)) {{
+            # It was held, and never left.
+            continue
+        }}
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) {{
+            Ensure-Parent $dest
+            Move-Item -Force -LiteralPath $backupPath -Destination $dest
+            continue
+        }}
+        # The backup stopped half way: put back the files it took.
+        $root = (Get-Item -LiteralPath $backupPath -Force).FullName
+        foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {{
+            $target = Join-Path $dest $file.FullName.Substring($root.Length + 1)
+            Ensure-Parent $target
+            Move-Item -Force -LiteralPath $file.FullName -Destination $target
+        }}
     }}
 }}
 
@@ -153,12 +168,13 @@ try {{
         $source = Join-Path $stagingDir $name
         $dest = Join-Path $installDir $name
         Ensure-Parent $dest
+        # Noted first, so that the rollback removes a directory moved half way.
+        $installed.Add($name) | Out-Null
         try {{
             Move-Item -Force -LiteralPath $source -Destination $dest
         }} catch {{
             throw "Failed to move staged update entry '$name'. $($_.Exception.Message)"
         }}
-        $installed.Add($name) | Out-Null
     }}
 
     if ($restartAfterUpdate) {{
@@ -171,11 +187,24 @@ try {{
     exit 0
 }} catch {{
     $updateError = $_
+    $restored = $false
     try {{
         Restore-Backups $backedUp.ToArray() $installed.ToArray()
         $preserveWorkspace = $false
+        $restored = $true
     }} catch {{
         [Console]::Error.WriteLine("Windows update rollback failed. Recovery files are in '$workspace'. $($_.Exception.Message)")
+    }}
+    if ($restored -and $restartAfterUpdate) {{
+        # The node exited for this update, so nothing else brings it back. The
+        # variable keeps the previous version from trying the same update again.
+        [Console]::Error.WriteLine("Windows update failed; starting the previous version again. $($updateError.Exception.Message)")
+        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        # The node may run until the machine stops, and the marker would then
+        # keep this workspace for good. Nothing in it is needed any more.
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
+        & $exePath @args
+        exit $LASTEXITCODE
     }}
     throw $updateError
 }} finally {{

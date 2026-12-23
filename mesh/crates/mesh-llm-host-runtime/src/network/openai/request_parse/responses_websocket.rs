@@ -81,6 +81,7 @@ pub(in crate::network::openai) async fn buffer_prepared_responses_turn(
         correlation_id: handshake.correlation_id.clone(),
         exchange_observation_id: None,
         exchange_seq: super::next_exchange_seq(),
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: Default::default(),

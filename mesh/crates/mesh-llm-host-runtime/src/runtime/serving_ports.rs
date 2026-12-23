@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::RuntimeOptions;
+use super::console_reservation::ConsoleReservation;
 #[cfg(not(target_os = "macos"))]
 use super::serving_surface::bind_runtime_tcp_listener;
 
@@ -20,11 +21,14 @@ const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 /// A mesh-llm status is a few kilobytes; whatever answers with more is not one.
 const STATUS_BODY_LIMIT: usize = 256 * 1024;
 
-/// Check each serving port once. A port in use ends startup with
-/// [`port_in_use_message`]; any other bind error is left to the real bind
-/// later, which reports it as before. Port 0 asks the OS for a free port and
-/// is skipped.
-pub(super) async fn ensure_serving_ports_free(options: &RuntimeOptions) -> Result<()> {
+/// Check each serving port once and keep the console port. A port in use ends
+/// startup with [`port_in_use_message`]. Any other bind error on the API port
+/// is left to the real bind later, which reports it as before; on the console
+/// port it ends startup here, since plugins are told that address before the
+/// console serves. Port 0 asks the OS for a free port and is skipped.
+pub(super) async fn ensure_serving_ports_free(
+    options: &RuntimeOptions,
+) -> Result<Option<ConsoleReservation>> {
     check_serving_ports(options, runs_mesh_llm).await
 }
 
@@ -39,7 +43,7 @@ fn runs_mesh_llm(pid: u32) -> bool {
 async fn check_serving_ports(
     options: &RuntimeOptions,
     runs_mesh_llm: fn(u32) -> bool,
-) -> Result<()> {
+) -> Result<Option<ConsoleReservation>> {
     // Each probe releases its port, so two listeners on one port would pass
     // here and only collide once the node has started.
     if options.port != 0 && options.port == options.console {
@@ -49,27 +53,64 @@ async fn check_serving_ports(
             options.port
         );
     }
-    for (port, label, flag) in [
-        (options.port, "OpenAI-compatible API", "--port"),
-        (options.console, "web console", "--console"),
-    ] {
-        if port == 0 {
-            continue;
-        }
-        if port_is_taken(port, options.listen_all, label).await {
-            let holder =
-                find_mesh_node_holding(port, flag == "--console", options.console, runs_mesh_llm)
-                    .await;
-            // Typed as the bind error it stands in for, so failure
-            // reporting reads it as a port in use; it displays the message.
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AddrInUse,
-                port_in_use_message(port, label, flag, holder.as_ref()),
-            )
-            .into());
-        }
+    if options.port != 0
+        && port_is_taken(options.port, options.listen_all, "OpenAI-compatible API").await
+    {
+        return Err(taken(
+            options,
+            options.port,
+            "OpenAI-compatible API",
+            "--port",
+            runs_mesh_llm,
+        )
+        .await);
     }
-    Ok(())
+    if options.console == 0 {
+        return Ok(None);
+    }
+    if port_is_taken(options.console, options.listen_all, "web console").await {
+        return Err(taken(
+            options,
+            options.console,
+            "web console",
+            "--console",
+            runs_mesh_llm,
+        )
+        .await);
+    }
+    match ConsoleReservation::reserve(options.console, options.listen_all).await {
+        Ok(reservation) => Ok(Some(reservation)),
+        // Taken between the check and the bind.
+        Err(error) if is_addr_in_use(&error) => Err(taken(
+            options,
+            options.console,
+            "web console",
+            "--console",
+            runs_mesh_llm,
+        )
+        .await),
+        Err(error) => Err(error),
+    }
+}
+
+/// The error that ends startup when `port` is held, naming the holder when it
+/// is a mesh-llm node.
+async fn taken(
+    options: &RuntimeOptions,
+    port: u16,
+    label: &str,
+    flag: &str,
+    runs_mesh_llm: fn(u32) -> bool,
+) -> anyhow::Error {
+    let holder =
+        find_mesh_node_holding(port, flag == "--console", options.console, runs_mesh_llm).await;
+    // Typed as the bind error it stands in for, so failure reporting reads it
+    // as a port in use; it displays the message.
+    std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        port_in_use_message(port, label, flag, holder.as_ref()),
+    )
+    .into()
 }
 
 /// Bind the port once and release it. On Windows a port held exclusively on
@@ -107,7 +148,6 @@ fn accepts_local_connections(port: u16) -> bool {
     .is_ok()
 }
 
-#[cfg(not(target_os = "macos"))]
 fn is_addr_in_use(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause

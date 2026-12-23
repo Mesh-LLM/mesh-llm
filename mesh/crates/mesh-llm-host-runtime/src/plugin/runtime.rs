@@ -282,6 +282,9 @@ impl ExternalPlugin {
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
         child.env("MESH_LLM_PLUGIN_NAME", &self.spec.name);
+        // The node's own inherited console URL may name another node's console;
+        // only the spec (the generated value or the operator's) may supply it.
+        child.env_remove(super::config::CONSOLE_URL_ENV);
         for (key, value) in &self.spec.env {
             child.env(key, value);
         }
@@ -401,6 +404,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_INFERENCE_OBSERVATION.to_string(),
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
+                        mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
                 }),

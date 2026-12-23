@@ -2,11 +2,11 @@ use crate::inference::skippy;
 use anyhow::{Context, Result};
 pub(crate) use skippy_coordinator::topology::PlacementObjective;
 use skippy_coordinator::topology::{
-    LockedTopologyStage, ThroughputEstimate, TopologyNode, TopologyPlan, TopologyPlanningInput,
-    TopologyStagePlan, context_scaled_kv_bytes, default_runtime_headroom_bytes,
-    diagnostic_candidate_bytes_per_layer, estimate_plan_throughput, minimum_valid_context,
-    plan_locked_topology, plan_topology, plan_topology_with_stage0, rebalance_topology,
-    repriced_stage_weight_bytes, required_stage_bytes,
+    LockedTopologyStage, PairwiseRtt, ThroughputEstimate, TopologyNode, TopologyPlan,
+    TopologyPlanningInput, TopologyStagePlan, context_scaled_kv_bytes,
+    default_runtime_headroom_bytes, diagnostic_candidate_bytes_per_layer, estimate_plan_throughput,
+    minimum_valid_context, plan_locked_topology, plan_topology, plan_topology_with_stage0,
+    rebalance_topology, repriced_stage_weight_bytes, required_stage_bytes,
 };
 use std::collections::HashMap;
 
@@ -36,6 +36,7 @@ pub(super) struct SplitTopologyPlanInput {
     pub(super) auto_balance: bool,
     /// What the re-cut optimises for. Only read when `auto_balance` is set.
     pub(super) placement_objective: PlacementObjective,
+    pub(super) pairwise_rtt: Option<PairwiseRtt>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -178,6 +179,9 @@ pub(super) struct SplitTopologyResourceInputs {
     /// draft's context, which grows with the planned context like the
     /// target's.
     pub(super) final_stage_kv_bytes_per_token: u64,
+    /// Node-pair round trips; stages follow the cheapest ring when it covers
+    /// every planned node.
+    pub(super) pairwise_rtt: Option<PairwiseRtt>,
 }
 
 /// Per-stage capacity-model inputs resolved for a finished plan: the context
@@ -304,6 +308,7 @@ fn topology_planning_input(input: SplitTopologyPlanInput) -> TopologyPlanningInp
         target_decode_tpot_ms: input.target_decode_tpot_ms,
         auto_balance: input.auto_balance,
         placement_objective: input.placement_objective,
+        pairwise_rtt: input.pairwise_rtt,
         final_layer_kv_bytes_per_token: input.final_layer_kv_bytes_per_token,
     }
 }
@@ -726,6 +731,7 @@ fn runtime_slice_plan_input(
             .collect(),
         auto_balance: resources.placement.recuts(),
         placement_objective: resources.placement.objective(),
+        pairwise_rtt: resources.pairwise_rtt,
     }
 }
 
@@ -1766,6 +1772,7 @@ mod tests {
             &participants,
             &[],
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 65_536,
                 kv_bytes_per_token: 16 * 1024,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
@@ -1786,6 +1793,74 @@ mod tests {
     }
 
     #[test]
+    fn resource_planner_orders_stages_along_the_cheapest_measured_ring() {
+        // Four nodes that all must serve. 2 and 3 sit 5 ms apart and 40+ ms
+        // from the rest, so capacity/id order (1,2,3,4) is not the point: the
+        // ring must keep 2 and 3 next to each other and put 1 next to 4.
+        let participants = (1..=4)
+            .map(|seed| participant(seed, 42_000_000_000))
+            .collect::<Vec<_>>();
+        let id = |seed: u8| participants[usize::from(seed - 1)].node_id.to_string();
+        let mut rtt = PairwiseRtt::new();
+        for (a, b, ms) in [
+            (1, 2, 43),
+            (1, 3, 43),
+            (1, 4, 35),
+            (2, 3, 5),
+            (2, 4, 60),
+            (3, 4, 32),
+        ] {
+            rtt.insert(&id(a), &id(b), ms);
+        }
+        let plan = plan_runtime_slice_topology_with_resources(
+            "topology-test",
+            "model-a",
+            &package(40, 130_000_000_000),
+            &participants,
+            &[],
+            SplitTopologyResourceInputs {
+                pairwise_rtt: Some(rtt.clone()),
+                native_context_length: 8_192,
+                kv_bytes_per_token: 1024,
+                recurrent_bytes_per_sequence_by_layer: Vec::new(),
+                ctx_size_override: Some(8_192),
+                parallel_override: Some(1),
+                placement: Default::default(),
+                final_stage_reserve_bytes: 0,
+                final_stage_kv_bytes_per_token: 0,
+            },
+        )
+        .expect("four-stage topology");
+        let order = plan
+            .stages
+            .iter()
+            .map(|stage| stage.node_id.to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(order.len(), 4);
+        let refs = order.iter().map(String::as_str).collect::<Vec<_>>();
+        // Best ring 1-2-3-4-1 = 43 + 5 + 32 + 35 = 115.
+        assert_eq!(rtt.ring_rtt_ms(&refs), Some(115), "{order:?}");
+    }
+
+    #[test]
+    fn pairwise_rtt_joins_local_and_gossiped_measurements() {
+        let gossiped =
+            std::collections::BTreeMap::from([("c".to_string(), 7), ("b".to_string(), 1)]);
+        let empty = std::collections::BTreeMap::new();
+        let rtt = super::super::local_package::pairwise_rtt_from(
+            "a",
+            [
+                ("b".to_string(), Some(30), &gossiped),
+                ("d".to_string(), None, &empty),
+            ],
+        );
+        assert_eq!(rtt.get("a", "b"), Some(30));
+        assert_eq!(rtt.get("c", "b"), Some(7));
+        assert!(!rtt.covers(&["b", "d"]), "self entries add nothing");
+        assert_eq!(rtt.get("a", "d"), None, "unmeasured peers stay unknown");
+    }
+
+    #[test]
     fn resource_planner_uses_exact_package_layer_weights() {
         const GIB: u64 = 1024 * 1024 * 1024;
         let participants = vec![participant(1, 12 * GIB), participant(2, 11 * GIB)];
@@ -1799,6 +1874,7 @@ mod tests {
             &participants,
             &[],
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
@@ -1851,6 +1927,7 @@ mod tests {
             &[participant(1, 1 << 30), participant(2, 1 << 30)],
             &[],
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
@@ -1920,6 +1997,7 @@ mod tests {
             &participants,
             &[],
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
@@ -1966,6 +2044,7 @@ mod tests {
             &participants,
             &[],
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 262_144,
                 kv_bytes_per_token: 64 * 1024,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
@@ -2022,6 +2101,7 @@ mod tests {
             &participants,
             &excluded,
             SplitTopologyResourceInputs {
+                pairwise_rtt: None,
                 native_context_length: 131_072,
                 kv_bytes_per_token: 1024,
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),

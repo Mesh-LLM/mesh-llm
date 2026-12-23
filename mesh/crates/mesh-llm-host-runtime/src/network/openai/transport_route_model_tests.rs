@@ -565,6 +565,7 @@ async fn a_retry_to_a_different_target_does_not_inherit_the_previous_peers_stale
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -750,6 +751,7 @@ async fn route_across_mock_backends(
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -958,4 +960,77 @@ fn two_choice_keeps_penalized_and_deprioritized_hosts_as_spillover() {
         .unwrap();
         assert_eq!(route.selection.target, near);
     }
+}
+
+#[tokio::test]
+async fn only_a_truncated_committed_stream_with_delivered_content_is_resumed() {
+    use crate::network::openai::response::stream_resume;
+    use crate::network::openai::response::{CommittedStreamFailureCause, RouteAttemptResult};
+    let raw = b"POST /v1/chat/completions HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"model\":\"m\",\"stream\":true,\"max_tokens\":40,\"messages\":[{\"role\":\"user\",\"content\":\"count\"}]}";
+    let truncated = RouteAttemptResult::CommittedStreamFailure {
+        status_code: 200,
+        cause: CommittedStreamFailureCause::Truncated,
+    };
+    let backend_error = RouteAttemptResult::CommittedStreamFailure {
+        status_code: 200,
+        cause: CommittedStreamFailureCause::BackendError,
+    };
+    stream_resume::with_stream_resume(async {
+        // Nothing recorded by the relay: the stream was not held open.
+        assert!(super::resume_after_attempt(&truncated, raw).is_none());
+        let delivered = || stream_resume::DeliveredStream {
+            content: "1\n2\n".into(),
+            completion_tokens: 4,
+            ..Default::default()
+        };
+        // An explicit error frame may be deterministic: never resumed.
+        stream_resume::record_delivered(delivered());
+        assert!(super::resume_after_attempt(&backend_error, raw).is_none());
+        stream_resume::record_delivered(delivered());
+        assert!(super::resume_after_attempt(&truncated, raw).is_some());
+        assert!(stream_resume::resumed());
+        assert!(stream_resume::continuation().is_some());
+    })
+    .await;
+}
+
+/// A held stream that is closed because the continuation was rejected or no
+/// target was left never reached `[DONE]`: its wire transcript must read as
+/// incomplete, not as a clean HTTP end.
+#[tokio::test]
+async fn closing_a_held_stream_leaves_an_incomplete_transcript() {
+    use skippy_inference_api::wire_bytes::{
+        WireBytesCommitment, WireBytesIncomplete, WireBytesObserver,
+    };
+    use std::sync::{Arc, Mutex};
+    use tokio::io::AsyncWriteExt;
+
+    #[derive(Default)]
+    struct Terminals(Mutex<Vec<WireBytesCommitment>>);
+    impl WireBytesObserver for Terminals {
+        fn try_chunk(&self, _offset: u64, _bytes: &[u8]) -> bool {
+            true
+        }
+        fn finish(&self, commitment: WireBytesCommitment) {
+            self.0.lock().unwrap().push(commitment);
+        }
+    }
+
+    let observer = Arc::new(Terminals::default());
+    let mut stream = ClientStream::null().with_wire_bytes_observer(observer.clone());
+    stream
+        .write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nf\r\ndata: partial\n\n\r\n",
+        )
+        .await
+        .unwrap();
+    close_held_stream(&mut stream).await;
+
+    let terminals = observer.0.lock().unwrap();
+    assert_eq!(terminals.len(), 1);
+    assert_eq!(
+        terminals[0].incomplete,
+        Some(WireBytesIncomplete::TransportError),
+        "a held stream closed without [DONE] read as a complete response"
+    );
 }

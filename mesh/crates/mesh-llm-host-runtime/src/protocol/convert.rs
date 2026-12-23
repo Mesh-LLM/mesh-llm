@@ -14,6 +14,9 @@ mod served_descriptors;
 const STAGE_GENERATION_V17: &str = "stage-generation-17";
 
 /// Build the stage advertisement from this node's supported capabilities.
+/// Bound on gossiped peer RTT entries, so a hostile peer cannot grow the map.
+const MAX_PEER_RTT_ENTRIES: usize = 256;
+
 fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshSubprotocol {
     let mut features = vec![
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
@@ -1030,6 +1033,12 @@ pub(crate) fn local_ann_to_proto_ann(
         inference_admission_state: ann.inference_admission_state.map(|state| state as i32),
         // Sent only when set, so the bytes of a default node do not change.
         refuses_peer_model_downloads: ann.refuses_peer_model_downloads.then_some(true),
+        peer_rtt_ms: ann
+            .peer_rtt_ms
+            .iter()
+            .take(MAX_PEER_RTT_ENTRIES)
+            .map(|(id, rtt)| (id.clone(), *rtt))
+            .collect(),
         cache_affinity: ann
             .cache_affinity
             .as_ref()
@@ -1312,6 +1321,12 @@ pub(crate) fn proto_ann_to_local(
         ),
         // Absent on older peers, which accept peer model downloads.
         refuses_peer_model_downloads: pa.refuses_peer_model_downloads.unwrap_or(false),
+        peer_rtt_ms: pa
+            .peer_rtt_ms
+            .iter()
+            .take(MAX_PEER_RTT_ENTRIES)
+            .map(|(id, rtt)| (id.clone(), *rtt))
+            .collect(),
         advertised_model_throughput: pa
             .advertised_model_throughput
             .iter()
@@ -1543,6 +1558,7 @@ fn legacy_proto_config_to_mesh(
         plugins,
         logging: Default::default(),
         receipts: Default::default(),
+        downloads: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot

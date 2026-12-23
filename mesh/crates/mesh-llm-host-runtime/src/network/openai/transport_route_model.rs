@@ -6,6 +6,7 @@ use trust::{finish_unserved_route_model_request, trust_policy_refuses};
 
 use super::super::exchange_admission::SelectedRouteAdmission;
 use super::*;
+use crate::network::openai::response::stream_resume;
 use crate::network::openai::routing_rank::{RankedCandidates, rank_targets_by_context};
 use crate::network::reservations::RoutingReservation;
 use crate::network::router::PlacementWeight;
@@ -78,6 +79,7 @@ pub async fn route_model_request(
     request: &BufferedHttpRequest,
     context: RouteModelRequestContext<'_>,
 ) -> RouteDispatchOutcome {
+    let model_resumable = model_resumable(&node, model).await;
     let args = RouteModelRequestArgs {
         node,
         tcp_stream,
@@ -93,7 +95,24 @@ pub async fn route_model_request(
         peer_served_model_sink: context.peer_served_model_sink,
         served_by_node_id: context.served_by_node_id,
     };
-    route_model_request_inner(args).await
+    // Boxed: the resume scope wraps the whole route loop, and that future on
+    // the caller's stack overflows a 1 MiB Windows test thread.
+    stream_resume::with_stream_resume(Box::pin(async move {
+        stream_resume::set_model_resumable(model_resumable);
+        route_model_request_inner(args).await
+    }))
+    .await
+}
+
+/// End a caller's stream that was held open for a resume that did not happen.
+/// The stream never reached `[DONE]`, so the wire transcript is marked
+/// incomplete before the terminating chunk, as a truncated relay does.
+async fn close_held_stream(tcp_stream: &mut ClientStream) {
+    use tokio::io::AsyncWriteExt;
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
+    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
+    let _ = tcp_stream.shutdown().await;
 }
 
 struct RouteModelRequestArgs<'a> {
@@ -126,6 +145,8 @@ struct RouteModelState {
 
 enum RouteModelDisposition {
     Continue,
+    /// Continue the caller's committed stream with this request on the next target.
+    Resume(Vec<u8>),
     Return(RouteDispatchOutcome),
 }
 
@@ -436,11 +457,17 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
     // resolves the capsule client nonce once, before target selection), so every
     // attempt here — including a timeout retry to a different target — forwards
     // the identical nonce instead of letting each target's frontend mint its own.
-    let forwarding_raw = request.raw.as_slice();
+    // After a committed stream broke, the request rewritten to continue it.
+    let mut resumed_request: Option<BufferedHttpRequest> = None;
     for (idx, target) in ordered.into_iter().enumerate() {
         if trust_policy_refuses(&node, request, model, &target, &mut state).await {
             continue;
         }
+        // Admission and dispatch read the same request: the continuation's
+        // rewritten body once a committed stream broke, the original before.
+        let forwarding_request = resumed_request.as_ref().unwrap_or(request);
+        let forwarding_raw = forwarding_request.raw.as_slice();
+        stream_resume::set_allowed(idx + 1 < total_targets, request.raw.as_slice());
         // A prior attempt in this same loop may have probed a response,
         // recorded ITS peer's served-model headers into the sink, and then still
         // been classified retryable (e.g. context overflow) -- drain that
@@ -453,7 +480,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         let mut retry_policy = ResponseRetryPolicy::next_target_available(
             idx + 1 < total_targets || automatic_retry.is_some(),
         )
-        .with_caller_completion_cap(request.completion_tokens);
+        .with_caller_completion_cap(forwarding_request.completion_tokens);
         // An answer the last host produced is terminal even for an automatic
         // directive: the model spill covers uncommitted exhaustion (busy,
         // unavailable, 402, context overflow), not a delivered response the
@@ -466,7 +493,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             match super::super::exchange_admission::admit_selected_candidate(
                 &node,
                 &mut tcp_stream,
-                request,
+                forwarding_request,
                 Some(model),
                 "mesh",
                 super::super::exchange_admission::SelectedRouteTarget::Mesh(&target),
@@ -480,11 +507,23 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 } => receipt_audit_attempt_id,
                 // A plugin said no to this peer, not to the request: try the next.
                 SelectedRouteAdmission::NextCandidate => continue,
-                SelectedRouteAdmission::Rejected(outcome) => return outcome,
+                SelectedRouteAdmission::Rejected(outcome) => {
+                    return end_rejected_route(
+                        &node,
+                        model,
+                        &mut tcp_stream,
+                        &state,
+                        route_observer,
+                        outcome,
+                    )
+                    .await;
+                }
             };
         // Only a contacted candidate is an attempt: a skipped one must not
         // turn an all-timeouts route into a 503 or inflate attempt metrics.
         state.attempts += 1;
+        // Read before the attempt: a continuation that commits clears it.
+        let continuing = stream_resume::continuation().is_some();
         let attempt_result = route_attempt_for_target(
             &node,
             &mut tcp_stream,
@@ -501,14 +540,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
                 served_by: served_by_header,
                 peer_served_model_sink,
                 trust: request.trust,
-                receipt_audit: receipt_audit_attempt_id
-                    .zip(request.exchange_observation_id.as_deref())
-                    .map(|(attempt_id, observation_id)| {
-                        super::super::response::ReceiptAuditAttempt {
-                            observation_id,
-                            attempt_id,
-                        }
-                    }),
+                receipt_audit: receipt_audit_attempt(receipt_audit_attempt_id, request),
             },
         )
         .await;
@@ -532,22 +564,36 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
             target = ?target,
             attempt = state.attempts,
             total_targets = total_targets,
-            outcome = route_attempt_result_label(&attempt_result),
+            outcome = stream_resume::attempt_label(
+                continuing,
+                &attempt_result
+            ),
             attempt_ms = attempt_started.elapsed().as_millis(),
             total_route_ms = route_started.elapsed().as_millis(),
             "openai route_model_request attempt"
         );
-        match handle_route_model_attempt_result(
-            &node,
-            model,
-            &target,
-            &selection,
-            affinity,
+        match route_model_attempt_disposition(
+            AttemptDispositionContext {
+                node: &node,
+                model,
+                target: &target,
+                selection: &selection,
+                affinity,
+                state: &mut state,
+                raw: request.raw.as_slice(),
+            },
             attempt_result,
-            &mut state,
         ) {
             RouteModelDisposition::Continue => continue,
+            RouteModelDisposition::Resume(raw) => {
+                resumed_request = Some(request.forwarded_as(raw));
+                continue;
+            }
             RouteModelDisposition::Return(result) => {
+                // A held stream that no continuation committed to (the
+                // target would not confirm it continued) ends incomplete,
+                // as when no target is left.
+                close_uncontinued_stream(&mut tcp_stream, route_observer).await;
                 record_served_by_node_id(served_by_node_id, &result, &target);
                 return finalize_route_model_result(
                     &node,
@@ -563,6 +609,7 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
     }
 
     if state.timeout_attempts == 0
+        && stream_resume::continuation().is_none()
         && let Some(handoff) = automatic_retry
     {
         handoff.retain(tcp_stream);
@@ -578,6 +625,107 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         route_observer,
     )
     .await
+}
+
+/// Whether a broken stream of `model` may be continued on another target,
+/// judged from every served descriptor the node knows for it (its own and
+/// its peers'): one that reports reasoning wins, so a mesh serving the model
+/// with mixed templates is not armed. Read only when resume is on.
+async fn model_resumable(node: &mesh::Node, model: &str) -> bool {
+    if !stream_resume::enabled() {
+        return false;
+    }
+    #[cfg(test)]
+    if let Ok(resumable) = stream_resume::MODEL_RESUMABLE_FOR_TEST.try_with(|value| *value) {
+        return resumable;
+    }
+    let reasoning = node
+        .all_served_model_descriptors()
+        .await
+        .into_iter()
+        .filter(|descriptor| descriptor.identity.model_name == model)
+        .map(|descriptor| descriptor.capabilities.reasoning)
+        .reduce(|seen, level| {
+            if seen == crate::models::CapabilityLevel::None {
+                level
+            } else {
+                seen
+            }
+        });
+    stream_resume::model_supports_resume(model, reasoning)
+}
+
+/// After a committed stream broke with another target left, the request that
+/// continues it there; `None` to handle the attempt as before.
+fn resume_after_attempt(attempt_result: &RouteAttemptResult, raw: &[u8]) -> Option<Vec<u8>> {
+    if !matches!(
+        attempt_result,
+        RouteAttemptResult::CommittedStreamFailure {
+            cause: crate::network::openai::response::CommittedStreamFailureCause::Truncated,
+            ..
+        }
+    ) {
+        return None;
+    }
+    let delivered = stream_resume::take_delivered()?;
+    let resumed = stream_resume::resumed_request(raw, &delivered)?;
+    stream_resume::begin_continuation(stream_resume::StreamContinuation {
+        id: delivered.id,
+        created: delivered.created,
+        model: delivered.model,
+        prior_completion_tokens: delivered.completion_tokens,
+        delivered_content: delivered.content,
+    });
+    Some(resumed)
+}
+
+/// Pair the admission's receipt-audit attempt id with the request's exchange
+/// observation id, when both are present.
+fn receipt_audit_attempt(
+    attempt_id: Option<uuid::Uuid>,
+    request: &BufferedHttpRequest,
+) -> Option<super::super::response::ReceiptAuditAttempt<'_>> {
+    attempt_id
+        .zip(request.exchange_observation_id.as_deref())
+        .map(
+            |(attempt_id, observation_id)| super::super::response::ReceiptAuditAttempt {
+                observation_id,
+                attempt_id,
+            },
+        )
+}
+
+/// An admission refusal ends the route with `outcome`. During a continuation
+/// the caller already has its 200 head and the refusal wrote nothing into
+/// the stream, so end that stream here, as an exhausted resume does.
+async fn end_rejected_route(
+    node: &mesh::Node,
+    model: &str,
+    tcp_stream: &mut ClientStream,
+    state: &RouteModelState,
+    route_observer: OpenAiRouteObserver<'_>,
+    outcome: RouteDispatchOutcome,
+) -> RouteDispatchOutcome {
+    if close_uncontinued_stream(tcp_stream, route_observer).await {
+        record_route_model_unavailable(node, model, state.attempts);
+    }
+    outcome
+}
+
+/// End the caller's stream if it is still held for a continuation that no
+/// target committed to; `true` when there was one.
+async fn close_uncontinued_stream(
+    tcp_stream: &mut ClientStream,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> bool {
+    if stream_resume::continuation().is_none() {
+        return false;
+    }
+    // The held stream ends without completing: record that on the parent
+    // lifecycle, whose stream_error the hand-off deliberately skipped.
+    route_observer.stream_error("upstream_stream_incomplete");
+    close_held_stream(tcp_stream).await;
+    true
 }
 
 struct ReservedModelRoute {
@@ -723,6 +871,44 @@ async fn send_route_model_none_target(
     response_outcome(503, result)
 }
 
+/// What the route loop knows about the attempt that just ended.
+struct AttemptDispositionContext<'a> {
+    node: &'a mesh::Node,
+    model: &'a str,
+    target: &'a election::InferenceTarget,
+    selection: &'a TargetSelection,
+    affinity: &'a AffinityRouter,
+    state: &'a mut RouteModelState,
+    /// The original request, which a resume rewrites.
+    raw: &'a [u8],
+}
+
+/// How the route loop goes on after an attempt: resume a broken committed
+/// stream on the next target when it can, else handle the result as before.
+fn route_model_attempt_disposition(
+    context: AttemptDispositionContext<'_>,
+    attempt_result: RouteAttemptResult,
+) -> RouteModelDisposition {
+    if let Some(resumed) = resume_after_attempt(&attempt_result, context.raw) {
+        tracing::info!(
+            model = context.model,
+            target = ?context.target,
+            attempt = context.state.attempts,
+            "openai route_model_request resuming a committed stream on the next target"
+        );
+        return RouteModelDisposition::Resume(resumed);
+    }
+    handle_route_model_attempt_result(
+        context.node,
+        context.model,
+        context.target,
+        context.selection,
+        context.affinity,
+        attempt_result,
+        context.state,
+    )
+}
+
 fn handle_route_model_attempt_result(
     node: &mesh::Node,
     model: &str,
@@ -808,7 +994,10 @@ fn handle_delivered_route_model_attempt(
     output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
 ) -> RouteModelDisposition {
     update_local_cache_evidence(&context, status_code, usage.as_ref(), cache_cost);
+    // A continuation's prompt is the original one plus the delivered text as
+    // prefill, so its prompt tokens do not match the original body's bytes.
     if (200..300).contains(&status_code)
+        && !stream_resume::resumed()
         && let Some((bytes, tokens)) = context
             .state
             .prompt_bytes
@@ -821,7 +1010,11 @@ fn handle_delivered_route_model_attempt(
     context.node.record_routed_request(
         Some(context.model),
         context.state.attempts,
-        request_outcome_for_status(status_code, request_service_for_target(context.target)),
+        stream_resume::request_outcome(
+            stream_resume::resumed(),
+            status_code,
+            request_service_for_target(context.target),
+        ),
     );
     tracing::info!(
         model = context.model,
@@ -830,7 +1023,15 @@ fn handle_delivered_route_model_attempt(
         route_ms = context.state.route_started.elapsed().as_millis(),
         "openai route_model_request delivered"
     );
-    RouteModelDisposition::Return(delivered_outcome(status_code, usage, output_digests))
+    // The cache evidence and prompt size above are this attempt's own; the
+    // exchange's terminal outcome reports what the caller received in all,
+    // the tokens delivered before a resume included.
+    let exchange_usage = usage.map(stream_resume::stitched_usage);
+    RouteModelDisposition::Return(delivered_outcome(
+        status_code,
+        exchange_usage,
+        output_digests,
+    ))
 }
 
 fn update_local_cache_evidence(

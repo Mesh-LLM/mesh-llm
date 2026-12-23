@@ -364,3 +364,67 @@ async fn shared_raw_relay_reports_backend_error_on_http_200_sse_error_frame() {
         }
     );
 }
+
+#[tokio::test]
+async fn a_bounded_response_cut_short_is_retryable_and_writes_nothing() {
+    let sent = std::io::Cursor::new(b"{\"object\":\"list\",".to_vec());
+    assert_bounded_response_fails_with(sent, RouteAttemptResult::RetryableUnavailable).await;
+}
+
+/// A silence is a timeout, not an unavailable target: a request whose attempts
+/// all time out gets a 504 instead of a 503.
+#[tokio::test(start_paused = true)]
+async fn a_bounded_response_that_goes_silent_times_out_and_writes_nothing() {
+    let (mut upstream, sent) = tokio::io::duplex(64);
+    upstream.write_all(b"{\"object\":\"list\",").await.unwrap();
+    assert_bounded_response_fails_with(sent, RouteAttemptResult::RetryableTimeout).await;
+    // It was still open: only the silence ended the read.
+    drop(upstream);
+}
+
+/// The upstream announces 100 bytes and `sent` holds fewer.
+async fn assert_bounded_response_fails_with<R>(mut sent: R, expected: RouteAttemptResult)
+where
+    R: tokio::io::AsyncRead + Unpin + Send + 'static,
+{
+    let header = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n";
+    let parsed = ParsedResponseHeaders {
+        header_end: header.len(),
+        status_code: 200,
+        content_length: Some(100),
+        content_type: Some("application/json".to_owned()),
+        chunked: false,
+        client_nonce: None,
+        nonce_origin: None,
+        served_model: Default::default(),
+    };
+    let probe = ResponseProbe {
+        buffered: header.as_bytes().to_vec(),
+        header_end: header.len(),
+        status_code: 200,
+        retryable_context_overflow: false,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let (client, _) = listener.accept().await.unwrap();
+        let mut client: ClientStream = client.into();
+        relay_success_response(
+            &mut client,
+            &mut sent,
+            probe,
+            parsed,
+            ResponseRetryPolicy::next_target_available(true),
+            None,
+            OpenAiRouteObserver::default(),
+            RequestId::new(),
+        )
+        .await
+        .unwrap()
+    });
+    let mut socket = ClientStream::connect(address).await.unwrap();
+    let mut response = Vec::new();
+    let _ = socket.read_to_end(&mut response).await;
+    assert_eq!(task.await.unwrap(), expected);
+    assert!(response.is_empty());
+}
