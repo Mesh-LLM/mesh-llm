@@ -337,12 +337,30 @@ impl Node {
     /// established in one direction (multi-homed initiator), the other side
     /// dials back on the direction that works.
     pub async fn dial_peer_addr(&self, addr: EndpointAddr) -> Result<()> {
-        // Permit the dial by clearing the short tombstone only. The departure
-        // record is cleared by successful direct admission, not by the
-        // attempt, so a failed dial cannot reopen the ghost-resurrection
-        // window (issue #1756 review).
-        self.state.lock().await.dead_peers.remove(&addr.id);
+        self.clear_tombstones_before_dial(addr.id).await;
         self.connect_to_peer(addr).await
+    }
+
+    /// Permit an explicit dial to `id` by clearing the short tombstone only.
+    /// The departure record is cleared by successful direct admission, not by
+    /// the attempt, so a failed dial cannot reopen the ghost-resurrection
+    /// window (issue #1756 review).
+    ///
+    /// Without any live connection, the redials that recorded the other peers
+    /// as dead most likely failed because this node was offline. Clear those
+    /// tombstones too: otherwise the first peer to answer again lists the rest
+    /// of the mesh, and this node ignores it until `DEAD_PEER_TTL` runs out.
+    async fn clear_tombstones_before_dial(&self, id: EndpointId) {
+        let mut state = self.state.lock().await;
+        let online = state
+            .connections
+            .values()
+            .any(|conn| conn.close_reason().is_none());
+        if online {
+            state.dead_peers.remove(&id);
+        } else {
+            state.dead_peers.clear();
+        }
     }
 
     /// The set of peer endpoint IDs we currently hold a connection to.
@@ -519,10 +537,8 @@ impl Node {
 
     pub async fn join(&self, invite_token: &str) -> Result<()> {
         let addr = self.prepare_join_target(invite_token).await?;
-        // Clear dead status — explicit join should always attempt connection.
-        // As with dial_peer_addr, the departure record is only cleared by
-        // successful direct admission.
-        self.state.lock().await.dead_peers.remove(&addr.id);
+        // Explicit join should always attempt connection.
+        self.clear_tombstones_before_dial(addr.id).await;
         self.remember_join_target(addr.clone()).await;
         self.connect_to_peer(addr).await
     }
@@ -626,7 +642,7 @@ impl Node {
         // 15s were not enough.  Three at 30s with 5s/10s gaps give ~105s
         // total budget which covers all but the worst relay conditions.
         let backoffs = [5, 10];
-        self.state.lock().await.dead_peers.remove(&addr.id);
+        self.clear_tombstones_before_dial(addr.id).await;
         self.remember_join_target(addr.clone()).await;
         let mut last_err = match self.connect_to_peer(addr.clone()).await {
             Ok(()) => return Ok(()),
@@ -638,7 +654,7 @@ impl Node {
                 attempt + 1
             );
             tokio::time::sleep(std::time::Duration::from_secs(*delay_secs)).await;
-            self.state.lock().await.dead_peers.remove(&addr.id);
+            self.clear_tombstones_before_dial(addr.id).await;
             match self.connect_to_peer(addr.clone()).await {
                 Ok(()) => return Ok(()),
                 Err(e) => last_err = e,

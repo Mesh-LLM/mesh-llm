@@ -640,6 +640,79 @@ async fn a_peer_removed_after_a_failed_redial_is_recorded_as_dead() -> Result<()
     Ok(())
 }
 
+/// Record `peer` on `node` as one its redial could not reach again.
+async fn lose_peer(node: &Node, peer: EndpointId) {
+    node.state
+        .lock()
+        .await
+        .peers
+        .insert(peer, make_test_peer(peer, Some(20), 8));
+    node.remove_peer(peer, super::super::MeshPeerRemovalReason::ReconnectFailed)
+        .await;
+}
+
+/// When this node goes offline, every redial fails on both ends, so each side
+/// records the other as dead (#3260). The first peer to answer again must
+/// bring back the rest of the mesh, not only itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn rejoining_after_going_offline_finds_the_whole_mesh_again() -> Result<()> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    let bootstrap = make_test_node(super::super::NodeRole::Worker).await?;
+    let other = make_test_node(super::super::NodeRole::Worker).await?;
+    node.start_accepting();
+    bootstrap.start_accepting();
+    other.start_accepting();
+    let token = encode_endpoint_addr_token(&bootstrap.endpoint_addr_for_advertisement());
+    other.join(&token).await?;
+    wait_for_peer(&bootstrap, other.id()).await;
+    lose_peer(&node, bootstrap.id()).await;
+    lose_peer(&node, other.id()).await;
+    lose_peer(&other, node.id()).await;
+
+    node.join(&token).await?;
+
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            {
+                let state = node.state.lock().await;
+                if state.connections.contains_key(&other.id())
+                    && state
+                        .peers
+                        .get(&other.id())
+                        .is_some_and(|peer| peer.is_admitted())
+                {
+                    break;
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("the bootstrap peer must lead back to the other peer before DEAD_PEER_TTL");
+    Ok(())
+}
+
+/// While a connection is live, a peer that failed its redial is really gone:
+/// dialing someone else leaves it recorded as dead.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dialing_while_online_keeps_other_peers_dead() -> Result<()> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    let bootstrap = make_test_node(super::super::NodeRole::Worker).await?;
+    node.start_accepting();
+    bootstrap.start_accepting();
+    let token = encode_endpoint_addr_token(&bootstrap.endpoint_addr_for_advertisement());
+    node.join(&token).await?;
+    let gone = EndpointId::from(SecretKey::generate().public());
+    lose_peer(&node, gone).await;
+
+    node.join(&token).await?;
+
+    let state = node.state.lock().await;
+    assert!(state.connections.contains_key(&bootstrap.id()));
+    assert!(state.dead_peers.contains_key(&gone));
+    Ok(())
+}
+
 /// #3095 follow-up: a redial can fail while the peer reconnects on its own.
 /// The connection the peer opened keeps it in routing; any other removal
 /// reason still removes it.
