@@ -1,6 +1,5 @@
 //! Asks the plugins an operator named before a bound operation is dispatched.
 use super::PluginManager;
-use super::operations::TransportReplay;
 use mesh_llm_config::MeshConfig;
 use mesh_llm_plugin::operation_approval::{
     OPERATION, OperationApprovalDecision, OperationApprovalRequest, REFUSAL_PREFIX,
@@ -145,6 +144,11 @@ pub(super) fn refused(reason: &str) -> BoundOperationResponse {
 }
 
 impl PluginManager {
+    #[cfg(test)]
+    pub(crate) fn approvers_of(&self, operation: &str) -> Vec<String> {
+        self.inner.operation_approvals.approvers(operation)
+    }
+
     pub(crate) fn require_operation_approvals(&self, config: &MeshConfig) {
         self.inner.operation_approvals.require(config);
     }
@@ -176,6 +180,38 @@ impl PluginManager {
         Ok(approvers)
     }
 
+    /// One attempt on the running process, admitted as a bound provider is:
+    /// only the process the host launched, and never a replay. Returns the
+    /// reply and whether it is an error.
+    async fn decision_reply(
+        &self,
+        approver: &str,
+        request: &str,
+        deadline: Instant,
+    ) -> Result<(String, bool), String> {
+        let plugin = self.inner.plugins.get(approver).ok_or("not loaded")?;
+        tokio::time::timeout_at(deadline, plugin.ensure_running())
+            .await
+            .map_err(|_| "not started in time".to_string())?
+            .map_err(|error| error.to_string())?;
+        let generation = plugin
+            .bound_generation()
+            .await
+            .ok_or("not an authenticated plugin process")?;
+        let admission = plugin
+            .admit_bound_operation(generation, OPERATION, request, deadline)
+            .await
+            .map_err(|response| format!("{response:?}"))?;
+        match admission.send().response(deadline).await {
+            BoundOperationResponse::Responded {
+                output_json,
+                is_error,
+                ..
+            } => Ok((output_json, is_error)),
+            response => Err(format!("{response:?}")),
+        }
+    }
+
     async fn ask_approver(
         &self,
         approver: &str,
@@ -185,26 +221,20 @@ impl PluginManager {
         if self.inner.operation_approvals.is_disabled(approver) {
             return Err(format!("{approver} is disabled"));
         }
-        // One attempt: a restarted process must not be asked again for a
-        // request that its predecessor died holding.
-        let call = self.invoke_operation_with_replay(
-            approver,
-            OPERATION,
-            request,
-            None,
-            TransportReplay::Never,
-        );
-        let reply = tokio::time::timeout_at(deadline, call)
+        let reply = self
+            .decision_reply(approver, request, deadline)
             .await
-            .map_err(|_| format!("{approver} did not answer in time"))?
-            .map_err(|error| {
-                tracing::warn!(%approver, %error, "Operation approver unavailable");
+            .map_err(|why| {
+                if Instant::now() >= deadline {
+                    return format!("{approver} did not answer in time");
+                }
+                tracing::warn!(%approver, %why, "Operation approver unavailable");
                 format!("{approver} is unavailable")
             })?;
-        if reply.is_error {
+        if reply.1 {
             return Err(format!("{approver} failed to decide"));
         }
-        let decision = decision_from(&reply.content_json)
+        let decision = decision_from(&reply.0)
             .ok_or_else(|| format!("{approver} sent an unreadable decision"))?;
         if decision.allow {
             return Ok(());

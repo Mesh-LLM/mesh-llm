@@ -533,3 +533,18 @@ async fn a_binding_nothing_can_dispatch_leaves_its_name_idle() {
     assert!(!sendable.contains("refund") && !sendable.contains("sweep"));
     host.manager.shutdown().await;
 }
+
+#[tokio::test]
+async fn an_approver_the_host_did_not_authenticate_is_not_asked() {
+    let host = Host::start(&[("rules", Answer::Allow)]).await;
+    host.require(&["rules"]);
+    host.manager.inner.plugins["rules"]
+        .drop_authentication_for_test()
+        .await;
+    assert_eq!(
+        host.refusal(BoundCallContext::starting_now()).await,
+        "approval refused: rules is unavailable"
+    );
+    assert!(host.asked.lock().unwrap().is_empty());
+    host.manager.shutdown().await;
+}

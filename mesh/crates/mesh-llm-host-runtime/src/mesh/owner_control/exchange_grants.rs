@@ -38,6 +38,7 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
     manager_provider: impl FnOnce() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
+    let committed = config.clone();
     let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
@@ -51,13 +52,26 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
             | ApplyResult::AppliedWithRestartRequired { .. }
             | ApplyResult::PersistedWithRevisionTrackingError { .. }
     ) {
-        with_serialized_config(config_state, |config| {
-            if let Some(manager) = manager_provider() {
-                runtime.block_on(manager.apply_exchange_grants(&config));
-            }
-        });
+        publish_applied(config_state, &committed, manager_provider, runtime);
     }
     result
+}
+
+/// Publishes the latest persisted grants after `committed` was applied. Its
+/// approval requirements are recorded too: a later apply may already have
+/// dropped one, and a requirement holds until restart.
+fn publish_applied(
+    config_state: Arc<Mutex<ConfigState>>,
+    committed: &MeshConfig,
+    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    runtime: tokio::runtime::Handle,
+) {
+    with_serialized_config(config_state, |config| {
+        if let Some(manager) = manager_provider() {
+            manager.require_operation_approvals(committed);
+            runtime.block_on(manager.apply_exchange_grants(&config));
+        }
+    });
 }
 
 impl super::Node {
@@ -173,6 +187,26 @@ mod tests {
         .unwrap();
         manager.apply_exchange_grants(&config).await;
         (directory, state, manager)
+    }
+
+    #[tokio::test]
+    async fn a_requirement_survives_a_successor_that_published_first() {
+        // The stored config is the successor, which requires nothing.
+        let (directory, state, manager) = granted_fixture().await;
+        let committed: MeshConfig = serde_json::from_value(serde_json::json!({
+            "plugin": [{"name": "rules", "approve_operations": ["wallet_pay"]}],
+        }))
+        .unwrap();
+        let runtime = tokio::runtime::Handle::current();
+        let published = manager.clone();
+        tokio::task::spawn_blocking(move || {
+            publish_applied(state, &committed, || Some(published), runtime);
+        })
+        .await
+        .unwrap();
+        assert_eq!(manager.approvers_of("wallet_pay"), ["rules"]);
+        manager.shutdown().await;
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[tokio::test]
