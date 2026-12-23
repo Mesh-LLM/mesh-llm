@@ -11,6 +11,7 @@ pub mod inference_observation;
 mod internal_rpc;
 mod io;
 mod manifest;
+pub mod model_source;
 pub mod models;
 pub mod openai_exchange;
 pub mod operation_binding;
@@ -116,6 +117,8 @@ pub mod host_capabilities {
     pub const OPENAI_EXCHANGE: &str = crate::openai_exchange::OPENAI_EXCHANGE_CAPABILITY;
     /// The host accepts `PeerBlockRequest`.
     pub const PEER_BLOCKS: &str = "peer_blocks.v1";
+    /// The host accepts `ReceiptEvidenceRequest`.
+    pub const RECEIPT_EVIDENCE: &str = "receipt_evidence.v1";
     /// The host accepts `PluginKeyRequest` and announces the key it binds.
     pub const PLUGIN_KEYS: &str = "plugin_keys.v1";
     /// The host accepts `PublishPluginStatusRequest` and shows the snapshot in
@@ -131,6 +134,9 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host invokes `model_source.v1` plugins for model acquisition,
+    /// search availability annotation, and receipt audits (see [`crate::model_source`]).
+    pub const MODEL_SOURCE: &str = crate::model_source::MODEL_SOURCE_CAPABILITY;
 
     /// Why a plugin with `manifest` cannot run on this host: a capability its
     /// manifest requires that the host does not list.
@@ -177,6 +183,19 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        let requires_model_source = manifest
+            .model_source
+            .as_ref()
+            .map(|declaration| declaration.required)
+            .unwrap_or_else(|| {
+                manifest
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability == MODEL_SOURCE)
+            });
+        if requires_model_source && !host_supports(MODEL_SOURCE) {
+            return Some("host does not support required model_source.v1 model sources");
         }
         None
     }

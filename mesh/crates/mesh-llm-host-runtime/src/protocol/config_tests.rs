@@ -51,6 +51,7 @@ fn config_sync_full_config_roundtrip() {
             web_ui_primary_tab: Some(true),
             allow_peer_blocks: Some(true),
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm".to_string()),
@@ -68,11 +69,16 @@ fn config_sync_full_config_roundtrip() {
             audit_one_in: Some(3),
             audit_threads: Some(4),
         },
+        downloads: mesh_llm_config::DownloadsConfig {
+            sources: Some(vec!["huggingface".to_string(), "corp-s3".to_string()]),
+            allow_full_audit_downloads: Some(true),
+        },
         extra: Default::default(),
     };
     let snapshot = mesh_config_to_proto(&config);
     let restored = proto_config_to_mesh(&snapshot);
     assert_eq!(restored.receipts, config.receipts);
+    assert_eq!(restored.downloads, config.downloads);
     assert_eq!(restored.updates.check, Some(false));
     assert_eq!(restored.version, config.version);
     assert_eq!(restored.models.len(), 1);

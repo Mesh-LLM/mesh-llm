@@ -1,12 +1,13 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
-    ParsedResponseHeaders, REQUEST_ID_HEADER, ResponseProbe, append_capsule_nonce_headers,
-    insert_header_before_body, read_response_chunk, try_parse_response_headers,
+    ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
+    append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
+    try_parse_response_headers,
 };
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
 use crate::network::openai::client_stream::ClientStream;
@@ -224,6 +225,20 @@ pub(in crate::network::openai::response) async fn relay_success_response<R: Asyn
     .await
 }
 
+/// Reads until `buffered` holds `end` bytes. The error tells an upstream that
+/// closed before that from one that went silent.
+async fn buffer_until<R>(reader: &mut R, buffered: &mut Vec<u8>, end: usize) -> Result<()>
+where
+    R: AsyncRead + Unpin,
+{
+    while buffered.len() < end {
+        read_response_chunk_with_timeout(reader, buffered, RESPONSE_BODY_IDLE_TIMEOUT)
+            .await
+            .inspect_err(|err| tracing::debug!("upstream response body is incomplete: {err}"))?;
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(in crate::network::openai::response) async fn relay_success_response_with_sse_done<
     R: AsyncRead + Unpin,
@@ -250,8 +265,10 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 .header_end
                 .checked_add(content_length)
                 .ok_or_else(|| anyhow::anyhow!("upstream Content-Length overflow"))?;
-            while buffered.len() < body_end {
-                read_response_chunk(reader, &mut buffered).await?;
+            // Nothing has reached the client yet, so another target can still
+            // answer the request in full.
+            if let Err(err) = buffer_until(reader, &mut buffered, body_end).await {
+                return Ok(retryable_route_result_from_error(&err));
             }
             let body = &buffered[parsed.header_end..body_end];
             if let Some(result) = retryable_quality_result(body, retry_policy) {
@@ -263,7 +280,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             // direct-proxy success path a host-served backend can also take.
             // `from_response_body` yields an all-`None` bundle for a non-JSON
             // body, so a non-chat response adds nothing.
-            let output_digests =
+            let mut output_digests =
                 crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_body(body);
             let body_len = body.len();
             let mut outgoing_end = body_end;
@@ -302,6 +319,9 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                 });
                 let sse_outcome = inspector.finish();
                 usage = sse_outcome.usage.or(usage);
+                if sse_outcome.output_digests.response.is_some() {
+                    output_digests = sse_outcome.output_digests;
+                }
                 if sse_outcome.saw_error {
                     tcp_stream.record_exchange_outcome("backend_error");
                     let _ = tcp_stream.shutdown().await;
@@ -400,12 +420,22 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
         });
     }
     let _ = tcp_stream.shutdown().await;
+    // After the shutdown: for a close-delimited body EOF is the client's
+    // completion signal, so the JSON parse must not delay it.
+    let error_body = copy_outcome
+        .json_probe
+        .is_some_and(super::dispatch::JsonErrorEnvelopeProbe::finish);
     Ok(RouteAttemptResult::Delivered {
         status_code: probe.status_code,
         usage: copy_outcome.usage,
         cache_cost: None,
-        // Body was too large to bound/buffer for metrics; not digested.
-        output_digests: Default::default(),
+        // An SSE completions stream is digested as it was relayed; any other
+        // body was not buffered, so only whether it was an error envelope
+        // under 2xx is known (bounded inspection).
+        output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests {
+            error_body,
+            ..copy_outcome.output_digests
+        },
     })
 }
 
@@ -644,6 +674,214 @@ mod tests {
         assert!(client_response.ends_with(body));
     }
 
+    /// A backend can answer HTTP 200 with an OpenAI error envelope. The client
+    /// still gets exactly those bytes and that status, and the delivered result
+    /// marks the body as an error so the terminal event is not a success.
+    #[tokio::test]
+    async fn relay_success_marks_an_error_body_under_http_200_and_forwards_it_unchanged() {
+        let body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let captured = Arc::new(Captures::default());
+        let captures: Arc<dyn OpenAiArtifactCapture> = captured.clone();
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            let observer = OpenAiRouteObserver::capture_test_observer(RequestId::new(), &captures);
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked: false,
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length: Some(body.len()),
+                    content_type: Some("application/json".to_owned()),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                observer,
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        upstream_writer.write_all(body).await.unwrap();
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        let result = task.await.unwrap();
+
+        assert!(client_response.starts_with(b"HTTP/1.1 200"));
+        assert!(client_response.ends_with(body));
+        let RouteAttemptResult::Delivered {
+            status_code,
+            output_digests,
+            ..
+        } = result
+        else {
+            panic!("expected a delivered result");
+        };
+        assert_eq!(status_code, 200);
+        assert!(output_digests.error_body);
+    }
+
+    /// Relays one unbuffered (no `Content-Length`) 2xx response whose entity
+    /// is `body`, chunked as two chunks or close-delimited, and returns the
+    /// delivery result with the bytes the client received.
+    async fn relay_unbuffered_json_success(
+        body: &[u8],
+        content_type: &str,
+        chunked: bool,
+    ) -> (RouteAttemptResult, Vec<u8>) {
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let framing = if chunked {
+            "Transfer-Encoding: chunked\r\n"
+        } else {
+            ""
+        };
+        let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\n{framing}\r\n");
+        let content_type_owned = content_type.to_owned();
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked,
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length: None,
+                    content_type: Some(content_type_owned),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        if chunked {
+            let split = body.len() / 2;
+            for part in [&body[..split], &body[split..]] {
+                upstream_writer
+                    .write_all(format!("{:x}\r\n", part.len()).as_bytes())
+                    .await
+                    .unwrap();
+                upstream_writer.write_all(part).await.unwrap();
+                upstream_writer.write_all(b"\r\n").await.unwrap();
+            }
+            upstream_writer.write_all(b"0\r\n\r\n").await.unwrap();
+        } else {
+            upstream_writer.write_all(body).await.unwrap();
+        }
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        (task.await.unwrap(), client_response)
+    }
+
+    fn delivered_error_body(result: RouteAttemptResult) -> bool {
+        let RouteAttemptResult::Delivered {
+            status_code,
+            output_digests,
+            ..
+        } = result
+        else {
+            panic!("expected a delivered result");
+        };
+        assert_eq!(status_code, 200);
+        output_digests.error_body
+    }
+
+    #[tokio::test]
+    async fn unbuffered_chunked_2xx_error_envelope_is_marked() {
+        for body in [
+            &br#"{"error":"failed"}"#[..],
+            &br#"{"error":{"message":"model crashed","type":"server_error"}}"#[..],
+        ] {
+            let (result, _) = relay_unbuffered_json_success(body, "application/json", true).await;
+            assert!(
+                delivered_error_body(result),
+                "body {:?} must be marked",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn close_delimited_2xx_error_envelope_is_marked_and_delivered_unchanged() {
+        let body = br#"{"error":{"message":"model crashed","type":"server_error"}}"#;
+        let (result, client_response) =
+            relay_unbuffered_json_success(body, "application/json", false).await;
+
+        assert!(
+            client_response.ends_with(body),
+            "the body reaches the client intact"
+        );
+        assert!(delivered_error_body(result));
+
+        let (result, client_response) =
+            relay_unbuffered_json_success(br#"{"id":"chatcmpl-ok"}"#, "application/json", false)
+                .await;
+        assert!(client_response.ends_with(br#"{"id":"chatcmpl-ok"}"#));
+        assert!(!delivered_error_body(result));
+    }
+
+    #[tokio::test]
+    async fn a_binary_unbuffered_2xx_body_is_relayed_without_inspection() {
+        let body = br#"{"error":"looks like an envelope but is audio bytes"}"#;
+        let (result, client_response) =
+            relay_unbuffered_json_success(body, "audio/mpeg", true).await;
+        assert!(!client_response.is_empty());
+        assert!(!delivered_error_body(result));
+    }
+
+    #[tokio::test]
+    async fn unbuffered_chunked_2xx_without_an_error_envelope_is_not_marked() {
+        for body in [
+            &br#"{"error":null,"id":"chatcmpl-ok"}"#[..],
+            &br#"{"id":"chatcmpl-ok","choices":[{"message":{"content":"the error is fixed"}}]}"#[..],
+            &b"not json at all"[..],
+        ] {
+            let (result, _) = relay_unbuffered_json_success(body, "application/json", true).await;
+            assert!(
+                !delivered_error_body(result),
+                "body {:?} must not be marked",
+                String::from_utf8_lossy(body)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn relay_success_echoes_served_by_header_only_when_set() {
         let body = br#"{"id":"chatcmpl-safe"}"#;
@@ -854,6 +1092,141 @@ mod tests {
         );
         assert!(output_digests.tool_calls.is_none());
         assert!(output_digests.reasoning.is_none());
+    }
+
+    /// The three framings a completions SSE stream can arrive in.
+    #[derive(Clone, Copy)]
+    enum SseFraming {
+        Chunked,
+        CloseDelimited,
+        ContentLength,
+    }
+
+    /// Relays one completions SSE body through `relay_success_response` and
+    /// returns the delivery result.
+    async fn relay_completions_sse(frames: &[u8], framing: SseFraming) -> RouteAttemptResult {
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let framing_header = match framing {
+            SseFraming::Chunked => "Transfer-Encoding: chunked\r\n".to_owned(),
+            SseFraming::CloseDelimited => String::new(),
+            SseFraming::ContentLength => format!("Content-Length: {}\r\n", frames.len()),
+        };
+        let header =
+            format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n{framing_header}\r\n");
+        let content_length = matches!(framing, SseFraming::ContentLength).then_some(frames.len());
+        let task = tokio::spawn(async move {
+            let (client, _) = listener.accept().await.unwrap();
+            let mut client: ClientStream = client.into();
+            relay_success_response(
+                &mut client,
+                &mut upstream_reader,
+                ResponseProbe {
+                    buffered: header.clone().into_bytes(),
+                    header_end: header.len(),
+                    status_code: 200,
+                    retryable_context_overflow: false,
+                },
+                ParsedResponseHeaders {
+                    chunked: matches!(framing, SseFraming::Chunked),
+                    header_end: header.len(),
+                    status_code: 200,
+                    content_length,
+                    content_type: Some("text/event-stream".to_owned()),
+                    client_nonce: None,
+                    nonce_origin: None,
+                    served_model: Default::default(),
+                },
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                RequestId::new(),
+            )
+            .await
+            .unwrap()
+        });
+        if matches!(framing, SseFraming::Chunked) {
+            let split = frames.len() / 2;
+            for part in [&frames[..split], &frames[split..]] {
+                upstream_writer
+                    .write_all(format!("{:x}\r\n", part.len()).as_bytes())
+                    .await
+                    .unwrap();
+                upstream_writer.write_all(part).await.unwrap();
+                upstream_writer.write_all(b"\r\n").await.unwrap();
+            }
+            upstream_writer.write_all(b"0\r\n\r\n").await.unwrap();
+        } else {
+            upstream_writer.write_all(frames).await.unwrap();
+        }
+        drop(upstream_writer);
+        let mut socket = ClientStream::connect(address).await.unwrap();
+        let mut client_response = Vec::new();
+        socket.read_to_end(&mut client_response).await.unwrap();
+        task.await.unwrap()
+    }
+
+    /// A streamed `/v1/completions` response carries a response digest in every
+    /// framing, over the joined `choices[0].text`, so both hosts of one
+    /// exchange seal the same value.
+    #[tokio::test]
+    async fn streamed_completions_carry_a_response_digest_in_every_framing() {
+        let frames = b"data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"text\":\"hel\"}]}\n\n\
+                       data: {\"id\":\"cmpl-1\",\"choices\":[{\"index\":0,\"text\":\"lo\",\"finish_reason\":\"stop\"}]}\n\n\
+                       data: [DONE]\n\n";
+        let expected = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_value(
+            &serde_json::json!({"choices":[{"index":0,"text":"hello"}]}),
+        );
+        assert!(expected.response.is_some());
+        for framing in [
+            SseFraming::Chunked,
+            SseFraming::CloseDelimited,
+            SseFraming::ContentLength,
+        ] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert_eq!(output_digests.response, expected.response);
+            assert!(output_digests.tool_calls.is_none());
+        }
+    }
+
+    /// A completions stream that ends without `[DONE]` was cut short: it is
+    /// delivered under the relay's policy, but its partial text is not digested.
+    #[tokio::test]
+    async fn a_completions_stream_without_done_carries_no_digest() {
+        let frames = b"data: {\"choices\":[{\"index\":0,\"text\":\"hel\"}]}\n\n";
+        for framing in [
+            SseFraming::Chunked,
+            SseFraming::CloseDelimited,
+            SseFraming::ContentLength,
+        ] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert!(output_digests.response.is_none());
+        }
+    }
+
+    /// A completions stream that carried no generated text has nothing to
+    /// digest: the terminal event omits the digest rather than inventing one.
+    #[tokio::test]
+    async fn a_textless_completions_stream_carries_no_digest() {
+        let frames =
+            b"data: {\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":0}}\n\ndata: [DONE]\n\n";
+        for framing in [SseFraming::Chunked, SseFraming::ContentLength] {
+            let RouteAttemptResult::Delivered { output_digests, .. } =
+                relay_completions_sse(frames, framing).await
+            else {
+                panic!("expected a delivered result");
+            };
+            assert!(output_digests.response.is_none());
+        }
     }
 
     #[tokio::test]

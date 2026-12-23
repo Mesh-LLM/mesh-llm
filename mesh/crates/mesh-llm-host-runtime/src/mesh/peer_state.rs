@@ -43,7 +43,7 @@ pub(crate) fn load_or_refresh_owner_attestation(
     // Always sign a fresh attestation on startup when the owner key is available.
     // This ensures that key rotation is always reflected immediately and no stale
     // certificate can persist across restarts.
-    let path = default_node_ownership_path()?;
+    let path = mesh_llm_membership::node_ownership_path()?;
     let ownership = sign_node_ownership(
         owner_keypair,
         endpoint_id.as_bytes(),

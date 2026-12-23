@@ -43,6 +43,24 @@ for new callbacks. Legacy plugins retain per-plugin serialization. The new proto
 fields are optional, and the protocol version and existing field numbers stay
 unchanged.
 
+## Model sources
+
+A plugin declares `model_source()` in its manifest and registers a handler with
+`SimplePlugin::with_model_source` to acquire model files from alternate
+transports — private corporate registries, S3/GCS/R2, local NAS, CDNs,
+BitTorrent, or IPFS — while the host keeps every policy boundary: source
+ordering (`[downloads].sources` and per-model `download_sources`), SHA-256
+verification, atomic cache commits, offline enforcement, and peer stage-fetch
+isolation. The handler serves the eight `model_source.v1` operations
+(`availability`, `resolve`, `search`, `describe`, `fetch`, `cancel`,
+`read_range`, `notify_cached`) as typed `ModelSourceRequest`/`ModelSourceResponse`
+values; the service is host-private (`SERVICE_KIND_MODEL_SOURCE`) and never
+projected as MCP or plugin HTTP. The declaration defaults to `required(true)`,
+so the plugin fails to initialize on a host that does not list the
+`model_source.v1` host capability; set `required(false)` to degrade instead.
+See [`mesh/docs/plugins/model-source.md`](../../docs/plugins/model-source.md)
+for the full contract and trust model.
+
 ## Peer evidence verification
 
 A plugin declares `peer_evidence::peer_evidence_verifier(namespace, handler)` alongside its operation handler. Contract version 1 uses `PeerEvidenceVerificationRequest` and `PeerEvidenceVerificationResult` over the existing operation transport. Hosts reject unsupported versions, empty or oversized namespaces/handlers and undeclared handlers, and run at most one verifier. A host treats a provider that published no evidence as ineligible without calling the verifier. Plugins that require this contract must check the `peer_evidence.v1` host capability during initialization.

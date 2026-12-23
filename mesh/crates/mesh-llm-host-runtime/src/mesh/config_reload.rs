@@ -112,6 +112,10 @@ impl<T: Default + PartialEq + Send + Sync + 'static> ReloadedSetting<T> {
         }
     }
 
+    pub(crate) fn apply_in_memory(&self, config: &mesh_llm_config::MeshConfig) {
+        self.replace((self.spec.read)(config));
+    }
+
     pub(crate) fn current(&self) -> Arc<T> {
         self.value
             .read()

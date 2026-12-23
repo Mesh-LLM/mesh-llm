@@ -346,6 +346,7 @@ pub fn announcement_from_peer(peer: &PeerInfo) -> PeerAnnouncement {
         private_routing_supported: peer.private_routing_supported,
         persistent_lane_marker_supported: peer.persistent_lane_marker_supported,
         refuses_peer_model_downloads: peer.refuses_peer_model_downloads,
+        peer_rtt_ms: peer.peer_rtt_ms.clone(),
         advertised_model_throughput: peer.advertised_model_throughput.clone(),
         cache_affinity: peer.cache_affinity.clone(),
         latency_ms: latency.latency_ms,
@@ -435,6 +436,7 @@ pub fn update_existing_direct_peer(
     existing.private_routing_supported = ann.private_routing_supported;
     existing.persistent_lane_marker_supported = ann.persistent_lane_marker_supported;
     existing.refuses_peer_model_downloads = ann.refuses_peer_model_downloads;
+    existing.peer_rtt_ms = ann.peer_rtt_ms.clone();
     existing.advertised_model_throughput = ann.advertised_model_throughput.clone();
     crate::merge_advertisement(
         &mut existing.cache_affinity,

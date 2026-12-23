@@ -69,6 +69,7 @@ type MessageRowProps = {
   showRouteMetadata?: boolean
   tokPerSec?: string
   ttft?: string
+  incompleteReason?: string
   onStopStreaming?: () => void
   onRemoveQueued?: () => void
   attachments?: MessageAttachmentAction[]
@@ -236,6 +237,7 @@ export function MessageRow({
   showRouteMetadata = true,
   tokPerSec,
   ttft,
+  incompleteReason,
   onStopStreaming,
   onRemoveQueued,
   attachments = [],
@@ -344,6 +346,9 @@ export function MessageRow({
         </div>
       ) : null}
       {isStopped ? <span className="text-[length:var(--density-type-caption)] text-fg-muted">(stopped)</span> : null}
+      {isResponse && incompleteReason === 'max_output_tokens' ? (
+        <span className="text-[length:var(--density-type-caption)] text-fg-muted">(cut off at the output limit)</span>
+      ) : null}
       {!isError && (model || routeMetadata || canInspect || (isResponse && (tokens || tokPerSec || ttft || footer))) ? (
         <MessageDetails>
           {model ? <div className="font-mono">Model: {model}</div> : null}

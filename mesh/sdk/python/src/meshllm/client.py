@@ -5,10 +5,11 @@ import json
 from collections import deque
 from collections.abc import AsyncIterator, Mapping
 from threading import Lock
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from ._binding import native
 from .types import (
+    CacheTier,
     LaneCapacity,
     MeshModel,
     MeshModelPage,
@@ -20,12 +21,31 @@ from .types import (
     OpenAIStreamChunk,
     OpenAIStreamEvent,
     OpenAIStreamStarted,
+    RuntimeMetrics,
+    SharedKvPool,
     Status,
 )
+
+if TYPE_CHECKING:
+    from ._generated.mesh_ffi import CacheTierNative
+
 
 _MAX_STREAM_EVENTS = 256
 _NO_EVENT = object()
 _TaskResult = TypeVar("_TaskResult")
+
+
+def _cache_tier(value: CacheTierNative | None) -> CacheTier | None:
+    if value is None:
+        return None
+    return CacheTier(
+        used_bytes=value.used_bytes,
+        budget_bytes=value.budget_bytes,
+        hits=value.hits,
+        misses=value.misses,
+        bytes_read=value.bytes_read,
+        bytes_written=value.bytes_written,
+    )
 
 
 async def _await_owned_task(task: asyncio.Task[_TaskResult]) -> _TaskResult:
@@ -370,6 +390,20 @@ class Node:
         self.models = Models(handle)
 
     @classmethod
+    def from_config(cls, config: Mapping[str, Any] | None = None) -> Node:
+        """Construct a node with native startup options and in-memory Mesh settings.
+
+        Pass models, plugins and other Mesh settings in the mesh mapping.
+        Set storage.state_dir to select the base directory for application state.
+        """
+        encoded = json.dumps(
+            {} if config is None else dict(config),
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+        return cls(native().create_node_config_json(encoded))
+
+    @classmethod
     def create(
         cls,
         *,
@@ -433,6 +467,26 @@ class Node:
             context_pool_tokens=value.context_pool_tokens,
             captured_at_unix_ms=value.captured_at_unix_ms,
         )
+
+    async def runtime_metrics(self, model: str) -> list[RuntimeMetrics]:
+        """Latest local observations for every instance of an exact serving ID."""
+        values = await asyncio.to_thread(self._handle.runtime_metrics, model)
+        observations = []
+        for value in values:
+            pool = value.shared_kv_pool
+            observations.append(RuntimeMetrics(
+                instance_id=value.instance_id,
+                captured_at_unix_ms=value.captured_at_unix_ms,
+                shared_kv_pool=SharedKvPool(pool.used_cells, pool.total_cells, pool.captured_at_unix_ms)
+                if pool is not None else None,
+                active_requests=value.active_requests,
+                waiting_requests=value.waiting_requests,
+                decode_tokens_per_second=value.decode_tokens_per_second,
+                decode_captured_at_unix_ms=value.decode_captured_at_unix_ms,
+                l2=_cache_tier(value.l2),
+                l3=_cache_tier(value.l3),
+            ))
+        return observations
 
     async def __aenter__(self) -> Node:
         await self.start()

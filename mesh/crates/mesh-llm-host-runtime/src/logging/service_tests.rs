@@ -1374,6 +1374,7 @@ async fn error_audit_uses_canonical_system_delivery_before_and_after_spawn() {
 }
 
 #[tokio::test]
+#[serial_test::serial]
 async fn noncanonical_lifecycle_payload_is_sanitized_before_operational_audit_persistence() {
     let sink = Arc::new(TestSink::new());
     let svc = LoggingService::new(

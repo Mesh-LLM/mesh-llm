@@ -8,7 +8,7 @@ use super::probe::{
     append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
-use super::stream_translation::write_captured_sse_event;
+use super::stream_translation::{StreamedChatAssembly, write_captured_sse_event};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
 use anyhow::{Result, anyhow};
@@ -66,6 +66,9 @@ async fn write_chat_protocol_event(
 struct ChatProtocolRelayState {
     normalization: ChatStreamNormalizationState,
     messages: Option<skippy_inference_api::anthropic::MessagesWireStream>,
+    /// Folds the same normalized chat frames the serving host assembled, so a
+    /// translated Messages stream seals the response digest on this half too.
+    assembly: StreamedChatAssembly,
     observed_usage: Option<TokenUsage>,
     observed_cache_cost: Option<CacheCostObservation>,
     done_seen: bool,
@@ -78,6 +81,7 @@ impl ChatProtocolRelayState {
         Self {
             normalization: ChatStreamNormalizationState::default(),
             messages: anthropic.then(skippy_inference_api::anthropic::MessagesWireStream::new),
+            assembly: StreamedChatAssembly::default(),
             observed_usage: None,
             observed_cache_cost: None,
             done_seen: false,
@@ -117,6 +121,7 @@ impl ChatProtocolRelayState {
             .observed_cache_cost
             .or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
         let normalized = self.normalization.normalize_data(data);
+        self.assembly.ingest_chunk(&normalized);
         write_chat_protocol_event(
             tcp_stream,
             response_capture,
@@ -301,7 +306,7 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );
     }
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
+    let terminator = tcp_stream.write_all(b"0\r\n\r\n").await;
     let _ = tcp_stream.shutdown().await;
     if state.upstream_error_seen {
         // An embedded upstream error frame is terminal even when the upstream
@@ -317,13 +322,17 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
         route_observer.stream_error("upstream_stream_incomplete");
         return Err(anyhow!("upstream chat stream ended before [DONE]"));
     }
+    // A chunked body whose closing frame was not written is not a delivered
+    // response, so it carries no response evidence.
+    terminator
+        .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))?;
     route_observer.complete_stream_response_capture(response_capture);
     route_observer.stream_completed(state.observed_usage);
     Ok(RouteAttemptResult::Delivered {
         status_code: 200,
         usage: state.observed_usage,
         cache_cost: state.observed_cache_cost,
-        output_digests: Default::default(),
+        output_digests: state.assembly.output_digests(),
     })
 }
 
@@ -357,6 +366,65 @@ mod tests {
     use mesh_llm_events::logging::identifiers::RequestId;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    /// The Messages half that translates a chat stream seals the response
+    /// digest over the same assembled chat response the serving host folded.
+    #[tokio::test]
+    async fn translated_messages_stream_carries_the_assembled_response_digest() {
+        use super::super::common::RouteAttemptResult;
+        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let server_task = tokio::spawn(async move {
+            let (client_socket, _) = listener.accept().await.unwrap();
+            let mut client_socket: ClientStream = client_socket.into();
+            let probe = ResponseProbe {
+                buffered: header.to_vec(),
+                header_end: header.len(),
+                status_code: 200,
+                retryable_context_overflow: false,
+            };
+            relay_chat_protocol_stream(
+                &mut client_socket,
+                &mut upstream_reader,
+                probe,
+                ResponseRetryPolicy::next_target_available(false),
+                None,
+                OpenAiRouteObserver::default(),
+                true,
+                RequestId::new(),
+            )
+            .await
+        });
+        let chunk = |delta: &str, finish: &str| {
+            format!(
+                "data: {{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{{\"index\":0,\"delta\":{delta},\"finish_reason\":{finish}}}]}}\n\n"
+            )
+        };
+        for frame in [
+            chunk("{\"role\":\"assistant\",\"content\":\"hel\"}", "null"),
+            chunk("{\"content\":\"lo\"}", "\"stop\""),
+            "data: [DONE]\n\n".to_owned(),
+        ] {
+            upstream_writer.write_all(frame.as_bytes()).await.unwrap();
+        }
+        upstream_writer.shutdown().await.unwrap();
+        let mut client = ClientStream::connect(addr).await.unwrap();
+        let mut output = Vec::new();
+        client.read_to_end(&mut output).await.unwrap();
+
+        let result = server_task.await.expect("server task").unwrap();
+        let RouteAttemptResult::Delivered { output_digests, .. } = result else {
+            panic!("expected a delivered result");
+        };
+        let expected = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_value(
+            &serde_json::json!({"choices":[{"index":0,"message":{"role":"assistant","content":"hello"}}]}),
+        );
+        assert!(expected.response.is_some());
+        assert_eq!(output_digests.response, expected.response);
+    }
 
     // issue #2352, papercut 4: the Anthropic-Messages SSE head must echo the
     // canonical request id. The head is written before body processing, so a
