@@ -1,6 +1,7 @@
 'use strict'
 
 const path = require('node:path')
+const fs = require('node:fs')
 const nativeRuntime = require('./native-runtime')
 const { Inference, OpenAIRequestError } = require('./inference')
 const { LiveTranscription, startLiveTranscription } = require('./live-transcription')
@@ -15,10 +16,16 @@ function loadNativeAddon() {
   const platformArch = `${process.platform}-${process.arch}`
   const candidates = [
     path.join(__dirname, 'native', platformArch, 'mesh_llm_nodejs.node'),
-    path.join(__dirname, 'native', 'mesh_llm_nodejs.node'),
-    path.join(__dirname, '..', '..', '..', 'target', 'release', nativeAddonName()),
-    path.join(__dirname, '..', '..', '..', 'target', 'debug', nativeAddonName())
+    path.join(__dirname, 'native', 'mesh_llm_nodejs.node')
   ]
+
+  const repoRoot = path.resolve(__dirname, '..', '..', '..')
+  if (fs.existsSync(path.join(repoRoot, 'mesh', 'crates', 'mesh-llm-nodejs', 'Cargo.toml'))) {
+    candidates.push(
+      path.join(repoRoot, 'target', 'release', nativeAddonName()),
+      path.join(repoRoot, 'target', 'debug', nativeAddonName())
+    )
+  }
 
   const errors = []
   for (const candidate of candidates) {

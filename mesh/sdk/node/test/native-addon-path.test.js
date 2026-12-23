@@ -11,8 +11,8 @@ const directory = path.resolve(__dirname, '..')
 function load(available, options = {}) {
   const attempted = []
   const module = { exports: {} }
-  vm.runInNewContext(fs.readFileSync(path.join(directory, 'index.js'), 'utf8'), {
-    module, exports: module.exports, __dirname: directory,
+  const evaluate = () => vm.runInNewContext(fs.readFileSync(path.join(directory, 'index.js'), 'utf8'), {
+    module, exports: module.exports, __dirname: options.directory || directory,
     require: id => id.startsWith('.') ? require(path.resolve(directory, id)) : require(id),
     process: {
       env: options.env || {}, platform: options.platform || 'linux', arch: 'x64',
@@ -27,12 +27,18 @@ function load(available, options = {}) {
       }
     }
   })
-  assert.equal(module.exports.currentMeshVersion(), 'fixture')
+  if (options.missing) {
+    assert.throws(evaluate, /native addon was not found/)
+  } else {
+    evaluate()
+    assert.equal(module.exports.currentMeshVersion(), 'fixture')
+  }
   return attempted
 }
 
 test('development addons are found under the workspace target directory', () => {
   const root = path.resolve(directory, '../../..')
+  assert.ok(fs.existsSync(path.join(root, 'Cargo.lock')))
   for (const [platform, filename] of [
     ['linux', 'libmesh_llm_nodejs.so'],
     ['darwin', 'libmesh_llm_nodejs.dylib'],
@@ -53,4 +59,16 @@ test('bundled and explicit addons retain precedence over development builds', ()
   assert.deepEqual(load(flat), [bundled, flat])
   const explicit = path.resolve(directory, 'fixture.node')
   assert.deepEqual(load(explicit, { env: { MESHLLM_NODE_NATIVE_PATH: explicit } }), [explicit])
+})
+
+// No addon is loaded: dlopen is a VM stub that records candidate paths.
+test('npm-layout installs never probe the application target directory', t => {
+  const app = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'mesh-sdk-consumer-'))
+  t.after(() => fs.rmSync(app, { recursive: true, force: true }))
+  const installed = path.join(app, 'node_modules', '@mesh-llm', 'sdk')
+  const attempted = load(undefined, { directory: installed, missing: true })
+  assert.deepEqual(attempted, [
+    path.join(installed, 'native', 'linux-x64', 'mesh_llm_nodejs.node'),
+    path.join(installed, 'native', 'mesh_llm_nodejs.node')
+  ])
 })
