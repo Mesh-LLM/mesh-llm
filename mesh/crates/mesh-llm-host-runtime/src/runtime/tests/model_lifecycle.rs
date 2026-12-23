@@ -107,6 +107,26 @@ async fn model_target_reconciliation_replacement_unloads_before_loading() {
 }
 
 #[test]
+fn explicitly_unloading_a_served_alias_suppresses_its_configured_model() {
+    let mut state = ModelTargetReconciliationState::default();
+    let candidate = RuntimeUnloadCandidate {
+        owner: RuntimeUnloadOwner::Runtime,
+        config_model_id: Some("sim://small-1b".to_string()),
+        instance_id: "runtime-1".to_string(),
+        model_name: "sim-small-1b".to_string(),
+        profile: "previous-context".to_string(),
+    };
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+}
+
+#[test]
 fn pending_load_rejects_explicit_sizing_and_stacks_default_sizing() {
     let mut state = ModelTargetReconciliationState::default();
     let model_ref = "org/model@main:model.gguf";
@@ -273,12 +293,14 @@ fn resolved_unload_of_profiled_load_prevents_reconciliation_reload() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-default".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-low".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: "low-ctx".to_string(),
@@ -374,12 +396,14 @@ fn runtime_unload_target_requires_instance_id_for_duplicate_models() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-1".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Managed,
+                config_model_id: None,
                 instance_id: "runtime-2".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
@@ -398,12 +422,14 @@ fn runtime_unload_target_resolves_exact_instance_before_model_name() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-1".to_string(),
                 model_name: "runtime-2".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Managed,
+                config_model_id: None,
                 instance_id: "runtime-2".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),

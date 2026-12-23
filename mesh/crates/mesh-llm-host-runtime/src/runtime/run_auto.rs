@@ -69,6 +69,7 @@ pub(super) enum RuntimeUnloadOwner {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct RuntimeUnloadCandidate {
     pub(super) owner: RuntimeUnloadOwner,
+    pub(super) config_model_id: Option<String>,
     pub(super) instance_id: String,
     pub(super) model_name: String,
     pub(super) profile: String,

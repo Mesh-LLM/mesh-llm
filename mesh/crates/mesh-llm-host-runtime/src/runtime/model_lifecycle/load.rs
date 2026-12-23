@@ -233,6 +233,19 @@ pub(crate) fn normalize_runtime_model_request_for_config(
     Ok((spec, profile))
 }
 
+fn configured_residency_model_id(
+    selected_model_id: Option<String>,
+    model_overrides: Option<&plugin::ModelConfigEntry>,
+) -> Option<String> {
+    selected_model_id.or_else(|| {
+        model_overrides
+            .filter(|model| {
+                model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
+            })
+            .map(|model| model.model.clone())
+    })
+}
+
 fn local_required_runtime_model_name(
     configured_model_id: Option<&str>,
     model_path: &Path,
@@ -492,6 +505,7 @@ async fn finish_runtime_model_load(
         instance_id.clone(),
         RuntimeModelHandleEntry {
             model_name: loaded_name.clone(),
+            config_model_id: config_model_id.clone(),
             profile: profile.clone(),
             handle,
             capacity_reservation,
@@ -932,7 +946,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         RuntimeModelLaunchSuccess {
             native_residency,
             requested_model: spec,
-            config_model_id,
+            config_model_id: configured_residency_model_id(config_model_id, model_overrides),
             profile,
             instance_id,
             model_path,
