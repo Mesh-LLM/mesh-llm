@@ -201,31 +201,7 @@ fn unparsed_chat_request(model: &str) -> BufferedHttpRequest {
             {"role": "user", "content": "Explain this trace."}
         ]
     });
-    let body_bytes = serde_json::to_vec(&body).expect("request body should serialize");
-    BufferedHttpRequest {
-        raw: Vec::new(),
-        method: "POST".to_string(),
-        path: "/v1/chat/completions".to_string(),
-        client_path: "/v1/chat/completions".to_string(),
-        request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
-        body_json: None,
-        body_json_attempted: false,
-        body_len_bytes: body_bytes.len(),
-        body_bytes: Some(body_bytes),
-        completion_tokens: None,
-        model_name: Some(model.to_string()),
-        stream: None,
-        request_object_request_ids: Vec::new(),
-        response_adapter: ResponseAdapter::None,
-        responses_turn: None,
-        correlation_id: None,
-        exchange_observation_id: None,
-        exchange_seq: 0,
-        parent_exchange_id: None,
-        automatic_repick: 0,
-        automatic_route: false,
-        trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
-    }
+    json_post_request(model, "/v1/chat/completions", body)
 }
 fn json_post_request(model: &str, path: &str, body: serde_json::Value) -> BufferedHttpRequest {
     let body_bytes = serde_json::to_vec(&body).expect("request body should serialize");

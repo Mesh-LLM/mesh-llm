@@ -47,6 +47,7 @@ fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
     }
 }
 
+// shortcut: text-only item shapes; handle token-ID arrays or object documents if the backend accepts them.
 fn embedding_bytes(body: &Value) -> Option<usize> {
     match body.get("input")? {
         Value::String(text) => positive_bytes(text.len()),
@@ -72,4 +73,79 @@ fn longest_string_bytes(items: &[Value]) -> Option<usize> {
 
 fn positive_bytes(bytes: usize) -> Option<usize> {
     (bytes > 0).then_some(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::network::openai::request_parse::read_http_request;
+    use serde_json::json;
+    use tokio::io::AsyncWriteExt;
+
+    async fn read_request(path: &str, body: &str) -> BufferedHttpRequest {
+        let raw = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let (mut client, mut server) = tokio::io::duplex(raw.len());
+        client.write_all(raw.as_bytes()).await.unwrap();
+        read_http_request(&mut server).await.unwrap()
+    }
+
+    fn text_budget(bytes: usize) -> Option<u32> {
+        request_budget_tokens_from_parts(bytes, None)
+    }
+
+    #[tokio::test]
+    async fn embeddings_context_budget_uses_longest_input() {
+        let longest = "y".repeat(2_000);
+        let batch = json!({"model": "test", "input": ["short", longest.clone()]}).to_string();
+        let mut request = read_request("/v1/embeddings?trace=1", &batch).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(longest.len())
+        );
+
+        let single = json!({"model": "test", "input": longest}).to_string();
+        let mut request = read_request("/v1/embeddings", &single).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(longest.len())
+        );
+    }
+
+    #[tokio::test]
+    async fn rerank_context_budget_uses_query_plus_longest_document() {
+        let query = "q".repeat(20);
+        let longest = "d".repeat(2_000);
+        let body =
+            json!({"model": "test", "query": query.clone(), "documents": ["short", longest.clone()]})
+                .to_string();
+        let mut request = read_request("/v1/rerank?trace=1", &body).await;
+        assert_eq!(
+            request_context_budget(&mut request),
+            text_budget(query.len() + longest.len())
+        );
+    }
+
+    #[tokio::test]
+    async fn unrecognized_batch_shapes_keep_body_budget() {
+        let mut bodies = vec![
+            ("/v1/embeddings", json!({"input": []}).to_string()),
+            ("/v1/embeddings", json!({"input": ["text", 7]}).to_string()),
+            (
+                "/v1/rerank",
+                json!({"query": "q", "documents": []}).to_string(),
+            ),
+        ];
+        bodies.push(("/v1/embeddings", "{not json".to_string()));
+        for (path, body) in bodies {
+            let mut request = read_request(path, &body).await;
+            assert_eq!(
+                request_context_budget(&mut request),
+                request_budget_tokens_from_parts(body.len(), None),
+                "{path}: {body}"
+            );
+        }
+    }
 }
