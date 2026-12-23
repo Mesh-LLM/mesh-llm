@@ -139,10 +139,6 @@ fn mesh_dir() -> Result<PathBuf, CryptoError> {
     Ok(home.join(".mesh-llm"))
 }
 
-pub fn default_node_ownership_path() -> Result<PathBuf, CryptoError> {
-    Ok(mesh_dir()?.join("node-ownership.json"))
-}
-
 pub fn default_trust_store_path() -> Result<PathBuf, CryptoError> {
     Ok(mesh_dir()?.join("trusted-owners.json"))
 }
