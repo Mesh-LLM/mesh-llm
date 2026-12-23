@@ -6,8 +6,8 @@ use super::common::{
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
     ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
-    append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
-    try_parse_response_headers,
+    append_capsule_nonce_headers, insert_header_before_body, peer_response_header_value,
+    read_response_chunk_with_timeout, remove_existing_header, try_parse_response_headers,
 };
 use super::raw_stream_inspector::BodyFraming;
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
@@ -60,10 +60,16 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     BodyFraming::new(chunked, None).feed(&full_response[header_end..], |entity| {
         body.extend_from_slice(entity);
     });
-    // An error already in OpenAI's shape needs no mapping, but the callers read
-    // what they relay as the body, so its chunk sizes have to go.
-    let mapped_body = skippy_inference_api::map_upstream_error_body(status_code, &body)
-        .or_else(|| chunked.then_some(body))?;
+    let Some(mapped_body) = skippy_inference_api::map_upstream_error_body(status_code, &body)
+    else {
+        // An error already in OpenAI's shape needs no mapping, but the callers read
+        // what they relay as the body, so its chunk sizes have to go.
+        return if chunked {
+            with_content_length(&full_response[..header_end], &body)
+        } else {
+            None
+        };
+    };
     // The upstream frontend echoes the capsule nonce on its error responses too;
     // rebuilding the header from scratch would drop it, so re-append whatever the
     // upstream sent. This keeps the nonce contract intact even when a llama.cpp
@@ -81,6 +87,10 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
             parsed.nonce_origin.as_deref(),
         );
         parsed.served_model.append_to(&mut header);
+    }
+    // A gateway cools the target down for this long, and a client waits for it.
+    if let Some(value) = peer_response_header_value(full_response, header_end, "retry-after") {
+        header.push_str(&format!("Retry-After: {value}\r\n"));
     }
     header.push_str("\r\n");
     let mut response = header.into_bytes();
@@ -178,6 +188,25 @@ fn cut_error_for_mesh_peer(mut response: Vec<u8>, header_end: usize) -> Vec<u8> 
         insert_header_before_body(&mut response, header_end, "Transfer-Encoding", "chunked");
     }
     response
+}
+
+/// A chunked response with its body as `body`, already without the chunk sizes.
+/// Every other header stays: a refusal's terms travel there. `None` for a head
+/// with bare LF line ends, which the header edits here can't handle.
+fn with_content_length(head: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    if !head.ends_with(b"\r\n\r\n") {
+        return None;
+    }
+    let mut response = head.to_vec();
+    for name in ["Transfer-Encoding", "Trailer"] {
+        let header_end = response.len();
+        remove_existing_header(&mut response, header_end, name);
+    }
+    let header_end = response.len();
+    let length = body.len().to_string();
+    insert_header_before_body(&mut response, header_end, "Content-Length", &length);
+    response.extend_from_slice(body);
+    Some(response)
 }
 
 /// Ends a response whose upstream stopped short: what the client got is a

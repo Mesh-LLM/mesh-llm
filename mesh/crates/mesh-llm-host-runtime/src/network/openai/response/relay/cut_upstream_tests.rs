@@ -1,7 +1,9 @@
 //! An upstream that stops short leaves the client a prefix, which must not be
 //! committed as a whole response.
 
-use super::super::common::{CommittedStreamFailureCause, ResponseRetryPolicy, RouteAttemptResult};
+use super::super::common::{
+    CommittedStreamFailureCause, ResponseRetryPolicy, RouteAttemptResult, retry_before_relay,
+};
 use super::super::dispatch::{RelayAttemptContext, relay_attempted_response};
 use super::super::probe::probe_http_response;
 use crate::logging::OpenAiRouteObserver;
@@ -311,6 +313,43 @@ async fn a_chunked_error_body_reaches_the_client_without_its_framing() {
     }
 }
 
+/// Taking the chunk sizes out of an error keeps what its head says: how long a
+/// gateway leaves the busy target alone, and the terms of a refusal.
+#[tokio::test]
+async fn a_chunked_error_keeps_its_headers_but_not_its_framing() {
+    for body in [ERROR_BODY, "busy"] {
+        let upstream = format!(
+            "HTTP/1.1 429 Too Many Requests\r\nTransfer-Encoding: chunked\r\nTrailer: x-sum\r\nretry-after: 17\r\nx-terms: pay\r\n\r\n{}0\r\nx-sum: 1\r\n\r\n",
+            chunk(body)
+        );
+        let relayed = relay(ResponseAdapter::None, upstream.as_bytes()).await;
+        let (head, sent) = relayed.wire.split_once("\r\n\r\n").unwrap();
+        let head = head.to_ascii_lowercase();
+        assert!(
+            head.contains(&format!("\r\ncontent-length: {}", sent.len())),
+            "{head}"
+        );
+        assert!(!head.contains("transfer-encoding"), "{head}");
+        assert!(!head.contains("trailer"), "{head}");
+        // An error reworded for the client gets a new head, with the delay only.
+        assert!(
+            body != ERROR_BODY || head.contains("\r\nx-terms: pay"),
+            "{head}"
+        );
+        let gateway = probe_http_response(&mut relayed.wire.as_bytes()).await;
+        assert_eq!(
+            retry_before_relay(
+                &gateway.unwrap(),
+                ResponseRetryPolicy::next_target_available(true)
+            ),
+            Some(RouteAttemptResult::RetryableShedding {
+                retry_after: std::time::Duration::from_secs(17)
+            }),
+            "{head}"
+        );
+    }
+}
+
 /// A Messages answer that isn't a stream is only written once the backend's is
 /// whole. A cut one must be left to another target, not end the request with an
 /// empty reply.
@@ -343,9 +382,14 @@ async fn a_cut_body_leaves_a_messages_request_to_another_target() {
 }
 
 /// Nor can a whole answer that isn't a chat completion become a Messages one.
+/// Its host would only generate the same again, so it isn't asked twice.
 #[tokio::test]
 async fn an_answer_without_choices_leaves_a_messages_request_to_another_target() {
-    for body in [r#"{"object":"chat.completion"}"#, r#"{"choices":[]}"#] {
+    for body in [
+        r#"{"object":"chat.completion"}"#,
+        r#"{"choices":[]}"#,
+        "<html>",
+    ] {
         let upstream = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
@@ -358,7 +402,7 @@ async fn an_answer_without_choices_leaves_a_messages_request_to_another_target()
             assert_eq!(relayed.wire, "", "{adapter:?}: {body}");
             assert_eq!(
                 relayed.result,
-                RouteAttemptResult::RetryableUnavailable,
+                RouteAttemptResult::RetryableUpstreamUnavailable,
                 "{adapter:?}: {body}"
             );
         }
@@ -436,6 +480,25 @@ async fn a_reported_error_is_not_a_transport_failure() {
             "{adapter:?}"
         );
     }
+}
+
+/// A backend that says `[DONE]` cut nothing. An answer it gave no finish reason
+/// is its own error, and the client is told so.
+#[tokio::test]
+async fn a_responses_stream_done_without_a_finish_reason_is_a_backend_error() {
+    let events = format!("{TEXT_FRAME}data: [DONE]\n\n");
+    let upstream = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{}0\r\n\r\n",
+        chunk(&events)
+    );
+    let relayed = relay(ResponseAdapter::OpenAiResponsesStream, upstream.as_bytes()).await;
+    assert!(
+        relayed.wire.contains("event: response.failed"),
+        "{}",
+        relayed.wire
+    );
+    assert_eq!(relayed.incomplete, None);
+    assert_eq!(relayed.outcome.as_deref(), Some("backend_error"));
 }
 
 /// Takes the client away when the relay reads on, then reads as empty.

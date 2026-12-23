@@ -135,9 +135,10 @@ pub(in crate::network::openai) enum RouteAttemptResult {
     },
     RetryableTimeout,
     RetryableUnavailable,
-    /// The peer answered 502–504 itself. Treated like `RetryableUnavailable`,
-    /// except that the same host is not retried on a fresh tunnel: the host
-    /// is up and said its backend is not, so the request moves on.
+    /// The peer answered 502–504 itself, or with a whole 200 that can't become
+    /// the client's protocol. Treated like `RetryableUnavailable`, except that
+    /// the same host is not retried on a fresh tunnel: the host is up and its
+    /// backend is no use, so the request moves on.
     RetryableUpstreamUnavailable,
     RetryableShedding {
         retry_after: std::time::Duration,

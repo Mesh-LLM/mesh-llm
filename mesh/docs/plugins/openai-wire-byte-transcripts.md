@@ -52,7 +52,7 @@ the protocol names, but only where every supported backend sends one:
 | --- | --- | --- |
 | `/v1/chat/completions`, `/v1/completions`, streamed | `data: [DONE]` | a `data:` frame with `error`, with or without `[DONE]` after it |
 | `/v1/messages`, streamed (relayed from a chat stream) | `data: [DONE]`, which the client gets as `message_stop` | the same frame, which the client gets as `event: error` |
-| `/v1/responses`, streamed (relayed from a chat stream) | a finish reason, then `data: [DONE]` or the end of the framing; the client gets `response.completed` or `response.incomplete` | the same frame, which the client gets as `response.failed` |
+| `/v1/responses`, streamed (relayed from a chat stream) | a finish reason, then `data: [DONE]` or the end of the framing; the client gets `response.completed` or `response.incomplete` | the same frame, or `data: [DONE]` without a finish reason; the client gets `response.failed` |
 | any other stream (speech, transcription, NDJSON) | the end of the HTTP framing; `[DONE]` isn't expected | for SSE, an `error` frame or `event: error` |
 | any body that isn't a stream | the end of the HTTP framing | its HTTP status |
 
@@ -67,13 +67,17 @@ What `exchange_finished` then reports:
 | the client left | `client_cancelled` | `cancelled` |
 
 A `/v1/responses` stream is read no further than the backend's error, so a cut
-after it isn't seen and the outcome is `backend_error`.
+after it isn't seen and the outcome is `backend_error`. Nor is a cut seen in an
+error body over 256 KiB that the host replaces with its own
+`upstream_error_too_large` error: that replacement is whole, and plugins here and
+on the next node get it reported as a whole answer with its HTTP status.
 
 If nothing of a cut answer has reached the client yet, the host can ask another
 target instead. The client's framing alone doesn't say that the answer is whole:
 the host can still end a cut stream properly, and it gives a cut error body the
 length of what arrived. Another mesh node gets a chat stream or error body that
-broke off without its proper end, so that its plugins learn of the cut too.
+broke off without its proper end, so that its plugins learn of the cut too,
+except for a replaced error body.
 
 ## Ordered observer delivery
 
