@@ -212,6 +212,16 @@ impl Node {
             mesh_config.request_tiers = state.config().request_tiers.clone();
             mesh_config.network = state.config().network.clone();
             mesh_config.receipts = state.config().receipts.clone();
+            mesh_config.downloads = state.config().downloads.clone();
+            for model in &mut mesh_config.models {
+                if let Some(existing) =
+                    state.config().models.iter().find(|entry| {
+                        entry.model == model.model && entry.provider == model.provider
+                    })
+                {
+                    model.download_sources = existing.download_sources.clone();
+                }
+            }
             for plugin in &mut mesh_config.plugins {
                 if let Some(existing) = state
                     .config()

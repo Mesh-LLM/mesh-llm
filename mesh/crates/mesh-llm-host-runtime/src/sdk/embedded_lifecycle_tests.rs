@@ -126,6 +126,10 @@ async fn in_memory_configuration_scenario() {
         .await
         .expect("file-backed node serves requests");
     legacy.stop().await.expect("stop the file-backed node");
+    assert!(
+        temp.join("home/.mesh-llm/node-ownership.json").exists(),
+        "the certificate belongs in the test home, not the real one"
+    );
     assert_eq!(std::fs::read_to_string(legacy_path).unwrap(), legacy_toml);
 }
 
@@ -508,6 +512,7 @@ fn isolated_with_hub<F: std::future::Future<Output = ()>>(
         .env("HOME", &home)
         .env("MESH_LLM_TEST_HOME", &home)
         .env("MESH_LLM_NODE_KEY_PATH", home.join(".mesh-llm").join("key"))
+        .env_remove("MESH_LLM_EPHEMERAL_KEY")
         .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log))
         .spawn()
@@ -536,6 +541,33 @@ async fn download_scenario() {
 }
 
 async fn cancel_download() -> EmbeddedMeshNodeConfig {
+    use mesh_llm_events::{LogFormat, ModelProgressStatus, OutputEvent, OutputSink};
+
+    struct ProgressSink(Arc<Notify>);
+    impl OutputSink for ProgressSink {
+        fn mode(&self) -> LogFormat {
+            LogFormat::Json
+        }
+
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            if matches!(
+                event,
+                OutputEvent::ModelDownloadProgress {
+                    file: Some(file),
+                    downloaded_bytes: Some(_),
+                    total_bytes: Some(1_048_576),
+                    status: ModelProgressStatus::Downloading,
+                    ..
+                } if file == "model.gguf"
+            ) {
+                self.0.notify_one();
+            }
+            Ok(())
+        }
+    }
+
+    let progress = Arc::new(Notify::new());
+    mesh_llm_events::set_output_sink(Arc::new(ProgressSink(progress.clone())));
     let server = StalledHub::start().await;
     let mut config = isolated_config();
     config.mode = EmbeddedMeshNodeMode::Serve;
@@ -546,6 +578,9 @@ async fn cancel_download() -> EmbeddedMeshNodeConfig {
     tokio::time::timeout(Duration::from_secs(30), server.downloading.notified())
         .await
         .expect("fixture must observe an active model transfer before cancellation");
+    tokio::time::timeout(Duration::from_secs(10), progress.notified())
+        .await
+        .expect("the embedded output sink receives file progress during the transfer");
     handle
         .status()
         .await

@@ -802,7 +802,11 @@ async fn effective_model_load_config_keeps_process_restart_settings_from_startup
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
-    let startup = startup_config();
+    let mut startup = startup_config();
+    startup.models[0].hardware = Some(plugin::HardwareConfig {
+        device: Some("metal:0".to_owned()),
+        ..Default::default()
+    });
 
     let mut committed = applied_models_config(4096);
     committed.gpu = plugin::GpuConfig {
@@ -823,6 +827,13 @@ async fn effective_model_load_config_keeps_process_restart_settings_from_startup
     // happened.
     assert_eq!(effective.gpu.assignment, plugin::GpuAssignment::Pinned);
     assert_eq!(effective.gpu.parallel, Some(2));
+    assert_eq!(
+        applied_model(&effective)
+            .hardware
+            .as_ref()
+            .and_then(|hardware| hardware.device.as_deref()),
+        Some("metal:0")
+    );
     assert!(!effective.receipts.enabled);
     assert_eq!(
         applied_model(&effective).lifecycle.load,

@@ -131,6 +131,23 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
         }
     }
 
+    /** Latest observations for local instances of an exact serving ID with available metrics. */
+    suspend fun runtimeMetrics(model: String): List<RuntimeMetrics> = withContext(Dispatchers.IO) {
+        handle.runtimeMetrics(model).map { value ->
+            RuntimeMetrics(
+                value.instanceId,
+                value.capturedAtUnixMs,
+                value.sharedKvPool?.let { SharedKvPool(it.usedCells, it.totalCells, it.capturedAtUnixMs) },
+                value.activeRequests,
+                value.waitingRequests,
+                value.decodeTokensPerSecond,
+                value.decodeCapturedAtUnixMs,
+                value.l2?.let(::CacheTier),
+                value.l3?.let(::CacheTier),
+            )
+        }
+    }
+
     suspend fun status(): NodeStatus = withContext(Dispatchers.IO) {
         val value = handle.status()
         NodeStatus(

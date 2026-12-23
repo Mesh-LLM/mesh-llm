@@ -283,6 +283,22 @@ impl ModelTargetReconciliationState {
             })
     }
 
+    /// Configured on-demand models have a unique logical name. A manual unload
+    /// still applies when a configuration edit changes that model's profile.
+    pub(crate) fn blocks_configured_native_load(&self, identities: &[&str]) -> bool {
+        self.intent_history
+            .iter()
+            .filter(|intent| {
+                intent.source.precedence() >= IntentSource::OwnerLoad.precedence()
+                    && !self.retired_intents.contains(&intent.intent_id)
+                    && identities.iter().any(|identity| {
+                        model_identity_matches(&intent.canonical_model_ref, identity)
+                    })
+            })
+            .max_by_key(|intent| (intent.source.precedence(), intent.updated_at_secs))
+            .is_some_and(|intent| intent.desired_state != DesiredModelState::Present)
+    }
+
     pub(crate) fn is_effective_intent(
         &self,
         intent_id: &str,
@@ -731,6 +747,32 @@ mod desired_intent_tests {
         assert!(!state.is_desired(original, ""));
         assert!(state.is_desired(canonical, ""));
         assert!(state.is_effective_intent(&startup, canonical, ""));
+    }
+
+    #[test]
+    fn configured_native_load_respects_an_unload_across_profiles() {
+        let mut state = ModelTargetReconciliationState::default();
+        state.record_desired_intent(
+            MODEL,
+            "previous-profile",
+            Some("instance".to_owned()),
+            DesiredModelState::Absent,
+            IntentSource::ApiUnload,
+            10,
+        );
+        assert!(state.effective_intent(MODEL, "reloaded-profile").is_none());
+        assert!(state.blocks_configured_native_load(&[MODEL]));
+        assert!(!state.blocks_configured_native_load(&["other/model"]));
+
+        state.record_desired_intent(
+            MODEL,
+            "reloaded-profile",
+            None,
+            DesiredModelState::Present,
+            IntentSource::ApiLoad,
+            20,
+        );
+        assert!(!state.blocks_configured_native_load(&[MODEL]));
     }
 
     #[test]

@@ -366,7 +366,7 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
 
     shutdown_step(
         "unpublish_nostr_listing",
-        unpublish_run_auto_nostr_listing(options),
+        unpublish_run_auto_nostr_listing(options, node),
     )
     .await;
     if let Some(handle) = discovery_publisher {
@@ -587,6 +587,17 @@ pub(super) async fn run_auto_handle_model_intent(
                     return;
                 }
             };
+            if source == IntentSource::NativeLifecycle
+                && let Some(model) = config_model_id.as_deref()
+                && native_load_is_suppressed(ctx, &config, model, &spec)
+            {
+                if let Some(tx) = completion {
+                    let _ = tx.send(Err(anyhow::anyhow!(
+                        "model load intent is suppressed by a higher-priority desired state"
+                    )));
+                }
+                return;
+            }
             if ctx
                 .model_target_reconciliation_state
                 .is_load_pending(&spec, &profile)
@@ -655,6 +666,36 @@ pub(super) async fn run_auto_handle_model_intent(
             run_auto_handle_unload_intent(ctx, intent).await;
         }
     }
+}
+
+fn native_load_is_suppressed(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> bool {
+    let alias = |config: &crate::plugin::MeshConfig| {
+        config
+            .models
+            .iter()
+            .find(|entry| entry.provider.is_none() && entry.model == model)
+            .and_then(|entry| {
+                super::startup_models::configured_server_alias(entry, config.defaults.as_ref())
+            })
+    };
+    let startup_alias = alias(ctx.config);
+    let applied_alias = alias(config);
+    let identities: Vec<_> = [
+        Some(model),
+        Some(spec),
+        startup_alias.as_deref(),
+        applied_alias.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    ctx.model_target_reconciliation_state
+        .blocks_configured_native_load(&identities)
 }
 
 async fn run_auto_handle_unload_intent(

@@ -125,6 +125,9 @@ fn parse_chunk_size(line: &[u8]) -> Option<u64> {
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct RawSseOutcome {
+    /// The response digest over the `choices[0].text` the stream carried, when
+    /// it was a completions stream; all-`None` otherwise.
+    pub(super) output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
     pub(super) usage: Option<TokenUsage>,
     pub(super) saw_output_frame: bool,
     pub(super) saw_done: bool,
@@ -147,23 +150,42 @@ pub(super) struct RawSseInspector {
     event_overflowed: bool,
     event_is_error: bool,
     has_data_line: bool,
+    last_byte_was_cr: bool,
+    /// The stream's first line was seen; only that line may start with a
+    /// UTF-8 BOM, which SSE drops.
+    first_line_done: bool,
     saw_output_frame: bool,
     saw_done: bool,
     saw_error: bool,
     usage: Option<TokenUsage>,
+    completion: super::completions_stream_digest::StreamedCompletionAssembly,
 }
 
 impl RawSseInspector {
     pub(super) fn feed(&mut self, bytes: &[u8], mut on_first_output: impl FnMut()) {
         for &byte in bytes {
-            if byte == b'\n' {
+            // SSE line boundaries are CR, LF or CRLF, the same as for the
+            // client the bytes are relayed to.
+            let after_cr = std::mem::replace(&mut self.last_byte_was_cr, byte == b'\r');
+            if byte == b'\n' && after_cr {
+                continue;
+            }
+            if byte == b'\n' || byte == b'\r' {
                 self.flush_line(&mut on_first_output);
             } else if !self.line_overflowed {
                 if self.line.len() < MAX_SSE_LINE_BYTES {
                     self.line.push(byte);
                 } else {
                     self.line_overflowed = true;
-                    self.line_overflowed_is_data = self.line.starts_with(b"data:");
+                    // An initial BOM belongs to the first line, not to its field.
+                    let field = if self.first_line_done {
+                        &self.line[..]
+                    } else {
+                        self.line
+                            .strip_prefix(b"\xEF\xBB\xBF")
+                            .unwrap_or(&self.line)
+                    };
+                    self.line_overflowed_is_data = field.starts_with(b"data:");
                     self.line.clear();
                 }
             }
@@ -177,6 +199,13 @@ impl RawSseInspector {
     /// cut off right after `data: [DONE]` never counts as cleanly terminated.
     pub(super) fn finish(self) -> RawSseOutcome {
         RawSseOutcome {
+            // Only a stream that ended with `[DONE]` is whole: a clean EOF
+            // after some text is a truncation, whatever the delivery policy.
+            output_digests: if self.saw_done {
+                self.completion.output_digests()
+            } else {
+                Default::default()
+            },
             usage: self.usage,
             saw_output_frame: self.saw_output_frame,
             saw_done: self.saw_done,
@@ -185,6 +214,11 @@ impl RawSseInspector {
     }
 
     fn flush_line(&mut self, on_first_output: &mut impl FnMut()) {
+        if !std::mem::replace(&mut self.first_line_done, true)
+            && self.line.starts_with(b"\xEF\xBB\xBF")
+        {
+            self.line.drain(..3);
+        }
         if self.line_overflowed {
             let is_data = self.line_overflowed_is_data;
             self.line_overflowed = false;
@@ -209,8 +243,10 @@ impl RawSseInspector {
         }
         if let Some(rest) = trimmed.strip_prefix(b"event:") {
             self.event_is_error = trim_ascii_whitespace(rest).eq_ignore_ascii_case(b"error");
-        } else if let Some(rest) = trimmed.strip_prefix(b"data:") {
-            let payload = strip_leading_ascii_whitespace(rest);
+        } else if trimmed == b"data" || trimmed.starts_with(b"data:") {
+            // A bare `data` field is a data line with an empty value.
+            let payload =
+                strip_leading_ascii_whitespace(trimmed.strip_prefix(b"data:").unwrap_or(b""));
             if !self.event_overflowed {
                 let extra = payload.len() + usize::from(self.has_data_line);
                 if self.event_data.len() + extra <= MAX_SSE_EVENT_BYTES {
@@ -241,12 +277,21 @@ impl RawSseInspector {
 
         if event_is_error {
             self.saw_error = true;
+            self.completion.invalidate();
             return;
         }
         if event_overflowed {
+            // A data event too large to inspect was relayed but not folded.
+            self.completion.invalidate();
             return;
         }
         let payload = trim_ascii_whitespace(&payload);
+        if self.saw_done {
+            // Any data event after `[DONE]`, even an empty one, means it was
+            // not the end of the stream, so the text before it is not the
+            // whole response.
+            self.completion.invalidate();
+        }
         if payload.is_empty() {
             return;
         }
@@ -255,12 +300,15 @@ impl RawSseInspector {
             return;
         }
         let Ok(json) = serde_json::from_slice::<Value>(payload) else {
+            self.completion.invalidate();
             return;
         };
         if sse_data_json_is_openai_error(&json) {
             self.saw_error = true;
+            self.completion.invalidate();
             return;
         }
+        self.completion.ingest(&json);
         if !self.saw_output_frame && has_generated_output(&json) {
             self.saw_output_frame = true;
             on_first_output();
@@ -400,6 +448,178 @@ mod tests {
         let usage = outcome.usage.expect("usage extracted");
         assert_eq!(usage.prompt_tokens, Some(5));
         assert_eq!(usage.completion_tokens, Some(3));
+    }
+
+    fn completion_frame(text: &str) -> String {
+        format!("data: {{\"choices\":[{{\"index\":0,\"text\":{text:?}}}]}}\n\n")
+    }
+
+    #[test]
+    fn completion_digest_needs_the_whole_stream_to_have_ended_with_done() {
+        let mut whole = RawSseInspector::default();
+        whole.feed(
+            format!(
+                "{}{}data: [DONE]\n\n",
+                completion_frame("hel"),
+                completion_frame("lo")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(whole.finish().output_digests.response.is_some());
+
+        let mut truncated = RawSseInspector::default();
+        truncated.feed(completion_frame("hel").as_bytes(), || {});
+        assert!(
+            truncated.finish().output_digests.response.is_none(),
+            "a clean EOF without [DONE] is a truncation, not a whole response"
+        );
+    }
+
+    /// The one shape that digests is: decodable text frames, then `[DONE]` as
+    /// the last event. Every other shape is a stream the fold cannot prove
+    /// whole, whatever cut or damaged it.
+    #[test]
+    fn only_a_stream_ending_in_done_digests() {
+        let a = completion_frame("a");
+        let b = completion_frame("b");
+        let done = "data: [DONE]\n\n";
+        let cases: [(&str, String, bool); 14] = [
+            ("text then done", format!("{a}{b}{done}"), true),
+            ("no done", format!("{a}{b}"), false),
+            ("done only", done.to_owned(), false),
+            ("text after done", format!("{a}{done}{b}"), false),
+            ("text then done twice", format!("{a}{done}{done}"), false),
+            ("unterminated done", format!("{a}data: [DONE]"), false),
+            (
+                "undecodable frame",
+                format!("{a}data: {{oops\n\n{b}{done}"),
+                false,
+            ),
+            (
+                "error event",
+                format!("{a}event: error\ndata: x\n\n{done}"),
+                false,
+            ),
+            (
+                "bom then text then done",
+                format!("\u{feff}{a}{b}{done}"),
+                true,
+            ),
+            (
+                "bare data field after done",
+                format!("{a}{done}data\n\n"),
+                false,
+            ),
+            (
+                "cr-only comment then text then done",
+                format!(": note\r\r{a}{done}"),
+                true,
+            ),
+            (
+                "cr-only line endings",
+                "data: {\"choices\":[{\"index\":0,\"text\":\"x\"}]}\r\rdata: [DONE]\r\r".to_owned(),
+                true,
+            ),
+            (
+                "crlf line endings",
+                "data: {\"choices\":[{\"index\":0,\"text\":\"x\"}]}\r\n\r\ndata: [DONE]\r\n\r\n"
+                    .to_owned(),
+                true,
+            ),
+            (
+                "empty data after done",
+                format!("{a}{done}data:\n\n"),
+                false,
+            ),
+        ];
+        for (name, input, expect_digest) in cases {
+            let mut inspector = RawSseInspector::default();
+            inspector.feed(input.as_bytes(), || {});
+            assert_eq!(
+                inspector.finish().output_digests.response.is_some(),
+                expect_digest,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_initial_bom_is_dropped_before_the_first_event_is_classified() {
+        let bom = "\u{feff}";
+        let expected = crate::plugin::openai_exchange::ExchangeOutputDigests::from_response_value(
+            &serde_json::json!({"choices":[{"index":0,"text":"ab"}]}),
+        );
+
+        // Not oversized: the BOM-prefixed first event is folded, so the digest
+        // covers "ab", the same value as without the BOM.
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{bom}{}{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert_eq!(inspector.finish().output_digests, expected);
+
+        // Oversized: the BOM-prefixed first event is skipped as a data event
+        // and voids the digest instead of leaving one over the later text.
+        let oversized = completion_frame(&"x".repeat(MAX_SSE_LINE_BYTES + 1));
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!("{bom}{oversized}{}data: [DONE]\n\n", completion_frame("b")).as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
+    }
+
+    #[test]
+    fn data_after_done_voids_the_completion_digest() {
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}data: [DONE]\n\n{}",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
+    }
+
+    #[test]
+    fn an_oversized_or_undecodable_event_voids_the_completion_digest() {
+        let oversized = completion_frame(&"x".repeat(MAX_SSE_EVENT_BYTES + 1));
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}{oversized}{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(
+            inspector.finish().output_digests.response.is_none(),
+            "valid frames around a skipped event must not digest as a whole"
+        );
+
+        let mut inspector = RawSseInspector::default();
+        inspector.feed(
+            format!(
+                "{}data: {{not json\n\n{}data: [DONE]\n\n",
+                completion_frame("a"),
+                completion_frame("b")
+            )
+            .as_bytes(),
+            || {},
+        );
+        assert!(inspector.finish().output_digests.response.is_none());
     }
 
     #[test]

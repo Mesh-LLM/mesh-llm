@@ -3,64 +3,66 @@ use crate::inference::skippy;
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 
-/// The configuration a cold model load reads.
-///
-/// `apply-config` replaces the node's applied configuration and persists the
-/// file, but a load used to read the process-startup snapshot, so a setting
-/// whose schema restart scope is `model reload` only took effect after a
-/// process restart. A load now reads the applied configuration and re-applies
-/// the process-level CLI overrides, which never live in the config file, so a
-/// load after `apply-config` sees the applied settings and the flags the
-/// process was started with.
-///
-/// A load activates the settings the schema scopes to `model reload` only. A
-/// setting the schema scopes to `process restart` keeps the value the process
-/// started with, so a committed change to one still waits for a restart rather
-/// than taking effect on the next load: `[gpu] assignment` and `parallel`, the
-/// node-wide fallback a load sizes against, `[receipts] enabled`, which the
-/// runtime that starts issues receipts under, each `[[models]]` entry's
-/// `lifecycle`, which decides whether a load runs the configured preflight,
-/// and `runtime.kv_cache.disk`'s `mode`, `directory` and `codec`, which a load
-/// reads through the Skippy adapter and whose change `apply-config` already
-/// reports as needing a restart.
+/// A cold load takes model settings from the applied file and process settings
+/// from startup. Keep a device selector with the assignment that validated it.
 pub(crate) async fn effective_model_load_config(
     node: &mesh::Node,
     options: &RuntimeOptions,
     startup: &plugin::MeshConfig,
 ) -> plugin::MeshConfig {
-    let mut config = node.applied_config().await;
-    keep_process_restart_settings(&mut config, startup);
+    let applied = node.applied_config().await;
+    let assignment_changed = startup.gpu.assignment != applied.gpu.assignment;
+    let mut config = plugin::MeshConfig {
+        source_directory: applied.source_directory,
+        defaults: applied.defaults,
+        models: applied.models,
+        request_tiers: applied.request_tiers,
+        ..startup.clone()
+    };
+    config.runtime.kv_cache.disk.budget_mib = applied.runtime.kv_cache.disk.budget_mib;
+    config.runtime.kv_cache.disk.minimum_free_mib = applied.runtime.kv_cache.disk.minimum_free_mib;
+    if assignment_changed {
+        let startup_hardware = startup
+            .defaults
+            .as_ref()
+            .and_then(|defaults| defaults.hardware.as_ref());
+        if let Some(defaults) = &mut config.defaults {
+            keep_startup_device(&mut defaults.hardware, startup_hardware);
+        } else if startup_hardware.is_some_and(|hardware| hardware.device.is_some()) {
+            let defaults = config.defaults.get_or_insert_with(Default::default);
+            keep_startup_device(&mut defaults.hardware, startup_hardware);
+        }
+    }
+    for model in &mut config.models {
+        let startup_entry = startup.models.iter().find(|entry| {
+            entry.provider == model.provider
+                && entry.model == model.model
+                && entry.variant == model.variant
+        });
+        if let Some(entry) = startup_entry {
+            model.lifecycle = entry.lifecycle.clone();
+        }
+        if assignment_changed {
+            model.gpu_id = startup_entry.and_then(|entry| entry.gpu_id.clone());
+            model.gpu_id_from_legacy_shim =
+                startup_entry.is_some_and(|entry| entry.gpu_id_from_legacy_shim);
+            keep_startup_device(
+                &mut model.hardware,
+                startup_entry.and_then(|entry| entry.hardware.as_ref()),
+            );
+        }
+    }
     let _ = super::super::run_auto::apply_cli_config_overrides(&mut config, options);
     config
 }
 
-/// Restore, from the process-startup snapshot, the settings the schema scopes
-/// to `process restart` that a load would otherwise read from the applied
-/// configuration. Every other setting keeps its applied value.
-fn keep_process_restart_settings(config: &mut plugin::MeshConfig, startup: &plugin::MeshConfig) {
-    config.gpu = startup.gpu.clone();
-    config.receipts.enabled = startup.receipts.enabled;
-    // `runtime.kv_cache.disk` splits across restart scopes: `mode`, `directory`
-    // and `codec` are `process restart` scoped, while `budget_mib` and
-    // `minimum_free_mib` apply dynamically. A load builds its stage's prefix
-    // cache from the codec the Skippy adapter resolves, so a codec staged by
-    // `apply-config` must not reach the next load ahead of the restart the
-    // schema promises it: the process-wide disk manager was configured once at
-    // startup and keeps the startup codec. `mode` and `directory` belong to the
-    // same scoped group and are restored with it.
-    let disk = &mut config.runtime.kv_cache.disk;
-    let startup_disk = &startup.runtime.kv_cache.disk;
-    disk.mode = startup_disk.mode;
-    disk.directory = startup_disk.directory.clone();
-    disk.codec = startup_disk.codec;
-    for model in &mut config.models {
-        if let Some(startup_entry) = startup
-            .models
-            .iter()
-            .find(|entry| entry.provider == model.provider && entry.model == model.model)
-        {
-            model.lifecycle = startup_entry.lifecycle.clone();
-        }
+fn keep_startup_device(
+    hardware: &mut Option<mesh_llm_config::HardwareConfig>,
+    startup: Option<&mesh_llm_config::HardwareConfig>,
+) {
+    let device = startup.and_then(|hardware| hardware.device.clone());
+    if hardware.is_some() || device.is_some() {
+        hardware.get_or_insert_with(Default::default).device = device;
     }
 }
 
@@ -342,6 +344,9 @@ async fn resolve_runtime_model_source(
         local_required_runtime_model_name(configured_model_id, &model_path)
     } else if models::is_onnx_ref(spec) {
         spec.to_owned()
+    } else if let Some(synthetic_name) = crate::runtime::local_synthetic::display_name(&model_path)
+    {
+        synthetic_name
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
@@ -713,6 +718,17 @@ fn prepared_load_sizing<'a>(
     }
 }
 
+fn ensure_runtime_load_source_allowed(spec: &str, public_mesh: bool) -> Result<()> {
+    if crate::runtime::local_synthetic::is_synthetic_path(Path::new(spec)) {
+        anyhow::ensure!(
+            !public_mesh,
+            "synthetic models cannot be loaded on a public or publishing mesh node"
+        );
+        return Ok(());
+    }
+    crate::system::native_runtime_requirement::ensure_native_runtime_available()
+}
+
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -723,13 +739,13 @@ pub(crate) async fn run_auto_load_runtime_model(
     native_residency: bool,
     requested: api::RuntimeLoadSizing,
 ) -> Result<api::RuntimeLoadResponse> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let (spec, profile) = normalize_runtime_model_request_for_config(
         config,
         config_model_id.as_deref(),
         spec,
         profile,
     )?;
+    ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
     // Reservation acquired before any load work begins, per plan task 9. A

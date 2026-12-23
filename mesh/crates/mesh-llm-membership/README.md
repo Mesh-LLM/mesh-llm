@@ -42,7 +42,8 @@ small utility crates — never a `skippy-*` crate and never
 under `host-io`).
 
 `identity_persistence` is feature-gated behind `host-io` (it touches the node
-key/keystore/ownership file I/O that the embedded client must not pull). The
+key/keystore/ownership file I/O that the embedded client must not pull), and so is
+`client_state`, the few files a client on a throwaway key keeps between runs. The
 pure modules (`types`, `address`, `lan_bootstrap`, `cache_affinity_gossip`,
 `model_identity`, `weights_digest`) are available without `host-io`, so the
 client depends on the default feature set and stays embedded-client-pure.

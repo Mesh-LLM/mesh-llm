@@ -25,6 +25,12 @@ Every archive is also published under a versioned name
 
 `release.yml` validates the requested version in its first job, `release_readiness`.
 
+- **A published Skippy release.** The host downloads GPU runtimes from the
+  Skippy release named by its pinned package version. Before a release, pin a
+  commit that a Skippy release tag points at. The job stops a stable release
+  when the pinned commit is not the tagged one or that release has no valid
+  `native-runtimes.json`. Prereleases and canaries only get a warning.
+  Run `scripts/identify-packaging-skippy-release.sh` to check the current pin.
 - **Docker images and npm.** The December 10, 2026 rehearsal sent an authenticated
   repository dispatch from MeshLLM `main` to `mesh-packaging` using the published
   `v0.81.0-rc.2` assets and the Skippy `v0.80.11` catalog. The receiver passed

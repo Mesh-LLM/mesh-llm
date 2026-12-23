@@ -1,5 +1,6 @@
 #[cfg(feature = "dynamic-native-runtime")]
 mod dynamic {
+    mod fetch_fallback;
     use crate::runtime_events::runtime_event_engine;
     use crate::system::native_runtime_events::{native_family_fact, submit_native_family_fact};
     use crate::system::native_runtime_install::{
@@ -24,6 +25,9 @@ mod dynamic {
         /// The release the runtime was loaded from; ids repeat across releases.
         pub(crate) release_version: String,
         pub(crate) libraries: Vec<PathBuf>,
+        /// Why the runtime catalog could not be read, when a bundled runtime
+        /// was used without it.
+        pub(crate) catalog_error: Option<String>,
     }
 
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,6 +45,7 @@ mod dynamic {
         pub(crate) selected_library_path: PathBuf,
         pub(crate) libraries: Vec<PathBuf>,
         pub(crate) source: NativeRuntimePlanSource,
+        pub(crate) catalog_error: Option<String>,
     }
 
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -197,6 +202,7 @@ mod dynamic {
             native_runtime_id: plan.native_runtime_id,
             release_version: plan.cache_mesh_version,
             libraries: plan.libraries,
+            catalog_error: plan.catalog_error,
         }))
     }
 
@@ -376,6 +382,7 @@ mod dynamic {
             native_runtime_id: plan.native_runtime_id,
             release_version: plan.cache_mesh_version,
             libraries: plan.libraries,
+            catalog_error: plan.catalog_error,
         }))
     }
 
@@ -473,25 +480,22 @@ mod dynamic {
                     );
                 }
                 let load_plan = outcome.runtime.load_plan()?;
-                Ok(Some(startup_load_plan_from_installed(
-                    outcome.runtime.release_version.clone(),
-                    load_plan,
-                    NativeRuntimePlanSource::PostInstall,
-                )?))
+                Ok(Some(NativeRuntimeStartupLoadPlan {
+                    catalog_error: outcome.sources.remote_error,
+                    ..startup_load_plan_from_installed(
+                        outcome.runtime.release_version,
+                        load_plan,
+                        NativeRuntimePlanSource::PostInstall,
+                    )?
+                }))
             }
-            Err(err) => {
-                tracing::warn!(
-                    error = %err,
-                    cache_root = %cache.root().display(),
-                    mesh_version = %options.release_version,
-                    manifest_path = ?options.manifest_path,
-                    manifest_url = ?options.manifest_url,
-                    bundle_dirs = ?options.bundle_dirs,
-                    allow_download = options.allow_download,
-                    "Failed to install a compatible MeshLLM native runtime during startup; stopping before Skippy FFI load"
-                );
-                Err(err.context(startup_missing_native_runtime_guidance(&options)))
-            }
+            Err(err) => fetch_fallback::resolve_after_install_error(
+                err,
+                &cache,
+                &profile,
+                &options,
+                &startup_selection,
+            ),
         }
     }
 
@@ -503,7 +507,7 @@ mod dynamic {
         let downloads = if options.allow_download {
             ""
         } else {
-            " (runtime downloads at startup are off: `runtime.native_runtime.download` or `MESH_LLM_NO_RUNTIME_DOWNLOAD`)"
+            " (runtime downloads at startup are off: `runtime.native_runtime.download`, `MESH_LLM_NO_RUNTIME_DOWNLOAD` or this build's default)"
         };
         format!(
             "no compatible MeshLLM native runtime is installed or installable for Skippy runtime {} / ABI {abi}{downloads}; run `mesh-llm runtime install` or inspect available runtimes with `mesh-llm runtime list --available`",
@@ -726,6 +730,7 @@ mod dynamic {
             selected_library_path,
             libraries: load_plan.libraries,
             source,
+            catalog_error: None,
         })
     }
 
@@ -1826,7 +1831,10 @@ mod dynamic {
                                         .runtime,
                                     evaluated: Vec::new(),
                                 },
-                                sources: Default::default(),
+                                sources: crate::system::native_runtime_install::NativeRuntimeCatalogSources {
+                                    remote_error: Some("404 Not Found".to_string()),
+                                    ..Default::default()
+                                },
                             })
                         }
                     }
@@ -1857,6 +1865,7 @@ mod dynamic {
             );
             assert_eq!(recorded_options[0].cache_dir.as_deref(), Some(cache.root()));
             assert_eq!(runtime.native_runtime_id, runtime_id);
+            assert_eq!(runtime.catalog_error.as_deref(), Some("404 Not Found"));
             assert_eq!(
                 runtime.libraries,
                 vec![
@@ -2152,7 +2161,7 @@ mod dynamic {
             );
         }
 
-        fn vulkan_capable_profile() -> HostRuntimeProfile {
+        pub(super) fn vulkan_capable_profile() -> HostRuntimeProfile {
             let mut profile = HostRuntimeProfile::current_without_gpu_probe();
             profile
                 .available_flavors
@@ -2170,7 +2179,7 @@ mod dynamic {
             profile
         }
 
-        fn write_runtime_with_backend(
+        pub(super) fn write_runtime_with_backend(
             dir: &Path,
             version: Option<&str>,
             id: &str,
@@ -2239,6 +2248,9 @@ mod dynamic {
 
     #[cfg(test)]
     mod download_tests;
+
+    #[cfg(test)]
+    mod fetch_fallback_tests;
 
     #[cfg(test)]
     mod native_runtime_event_sink_tests {

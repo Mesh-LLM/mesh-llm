@@ -301,6 +301,7 @@ async fn transitive_peer_update_refreshes_last_mentioned() {
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -892,6 +893,7 @@ fn stale_serving_announcement(
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: Some(1_789_065_385_138),
