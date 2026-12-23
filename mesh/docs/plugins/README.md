@@ -1941,6 +1941,8 @@ entry or an installed plugin's manifest lists, so set up the paying plugin's
 binding before the rule. Otherwise the node does not start, or refuses the
 config change, with an error that shows the name and the allowed ones: correct
 the name or remove the entry, for example after uninstalling the paying plugin.
+If the installed plugins can't be read, the node starts anyway and shows the
+name as checking nothing.
 A listed name that no enabled binding sends checks nothing right now; the node
 says so in its log, at start and after a config change, and in the approver's
 plugin status.
