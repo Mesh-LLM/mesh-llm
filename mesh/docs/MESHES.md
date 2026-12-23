@@ -528,7 +528,8 @@ the membership it had before it crossed this boundary. A supplied fresh invite c
 still join its intended mesh normally. If a start is stopped while it deletes these
 files, the next start finishes that first, in whichever mode it runs. If a start can't
 delete them and none is gone yet, it refuses to run, and the previous mode still starts
-with the old identity.
+with the old identity. A node that waits for its network applies this again before each
+try, because another start can change the mode meanwhile.
 
 This applies to nodes that run on their saved key. A node on a throwaway key
 (`MESH_LLM_EPHEMERAL_KEY`, or `mesh-llm client` without `MESH_LLM_NODE_KEY_PATH`)

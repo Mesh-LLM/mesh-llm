@@ -174,6 +174,53 @@ async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
     assert!(options.model.is_empty());
 }
 
+/// A private node can start on the same key while a public one waits for its
+/// network. The public one must not go on with that node's identity.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_node_that_waited_for_a_relay_starts_with_a_public_identity() {
+    let _tokens = NoJoinTokenEnv::new();
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    for private_start_meanwhile in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let _env = [
+            EnvVarGuard::set("MESH_LLM_TEST_HOME", home.path().to_str().unwrap()),
+            EnvVarGuard::remove("MESH_LLM_NODE_KEY_PATH"),
+            EnvVarGuard::remove("MESH_LLM_EPHEMERAL_KEY"),
+        ];
+        let state = home.path().join(".mesh-llm");
+        let (url, server) = relay_after_outage(2, vec![listing("mesh-llm")], true).await;
+        let mut options = options(url, false);
+        handle_public_identity_transition(&options).unwrap();
+        std::fs::write(state.join("key"), "public").unwrap();
+
+        let meanwhile = async {
+            if private_start_meanwhile {
+                handle_public_identity_transition(&RuntimeOptions::default()).unwrap();
+                std::fs::write(state.join("key"), "private").unwrap();
+            }
+            std::future::pending().await
+        };
+        let discovery = discover_join_candidates_once_online(
+            &mut options,
+            true,
+            &mut Vec::new(),
+            false,
+            Duration::ZERO,
+            meanwhile,
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+
+        assert!(discovery.is_continue());
+        let read = |name| std::fs::read_to_string(state.join(name)).ok();
+        assert_eq!(read("was-public").as_deref(), Some("1"));
+        let kept = (!private_start_meanwhile).then_some("public");
+        assert_eq!(read("key").as_deref(), kept);
+    }
+}
+
 #[tokio::test]
 #[serial_test::serial]
 async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node() {

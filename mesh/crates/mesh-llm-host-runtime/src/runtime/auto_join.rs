@@ -1,5 +1,5 @@
 use super::operational_logging::{DiscoveryOperationalEvent, record_discovery_operational_event};
-use super::startup_identity::state_owner;
+use super::startup_identity::{handle_public_identity_transition, state_owner};
 use super::{
     RunAutoJoinOutcome, StartupModelPlan, join_sources, lan_rediscovery, nostr_rediscovery,
     record_first_joined_mesh_ts, run_auto_start_new_mesh, should_start_lan_rediscovery,
@@ -70,6 +70,8 @@ pub(super) async fn discover_join_candidates_once_online(
                 context: None,
             });
             tokio::time::sleep(retry).await;
+            // A start in the other mode may have saved its identity meanwhile.
+            handle_public_identity_transition(options)?;
         }
     };
     tokio::select! {
