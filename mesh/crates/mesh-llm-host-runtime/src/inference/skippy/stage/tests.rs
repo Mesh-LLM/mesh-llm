@@ -339,6 +339,7 @@ async fn a_newer_claim_of_another_coordinator_stops_the_running_stage() {
 /// A replacement whose package or GGUF cannot be read leaves the older stage
 /// running.
 #[tokio::test]
+#[serial_test::serial(runtime_event_engine_state)]
 async fn a_load_without_its_files_leaves_the_older_stage_running() {
     for (package_ref, missing) in [
         (NEVER_CACHED_PACKAGE, "refuses peer model downloads"),
@@ -401,6 +402,7 @@ async fn a_load_replaces_the_older_stages_only_while_its_coordinator_waits() {
 /// The coordinator stops its older generation with that generation's own term,
 /// after the newer claim.
 #[tokio::test]
+#[serial_test::serial(runtime_event_engine_state)]
 async fn the_coordinator_can_stop_its_older_stage_after_a_newer_claim() {
     let mut state = StageControlState::default();
     let serving = generation_load(11);
