@@ -37,6 +37,7 @@ mod lane_fallback;
 mod model_loaded_analytics;
 mod native_runtime_events;
 pub(super) mod receipts;
+mod reserve_plan;
 
 pub(super) use model_loaded_analytics::{
     LoadedModel, ModelLoadSource, report_loaded_model_analytics, report_model_loaded_analytics,
@@ -1162,7 +1163,7 @@ async fn start_local_native_model(
     let plan = if default_dflash_planned {
         plan
     } else {
-        lane_fallback::fewer_lanes_for_measured_fit(plan_input, plan)
+        reserve_plan::plan_beside_reserve(plan_input, plan, my_vram)
     };
     if default_dflash_draft.is_some() && !default_dflash_planned {
         tracing::warn!(
