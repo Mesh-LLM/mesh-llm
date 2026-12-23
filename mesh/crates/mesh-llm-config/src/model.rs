@@ -1915,7 +1915,7 @@ pub struct PluginConfigEntry {
     /// Bound operations (such as `wallet_pay`) the host sends to this plugin's
     /// `approve_operation` and does not dispatch unless it allows them. A
     /// plugin that is disabled, missing or does not answer refuses. Host-owned;
-    /// adding a name applies at once, removing one at restart. A name that no
+    /// an owner-control apply adds a name at once, anything else waits for a restart. A name that no
     /// binding or installed manifest lists is refused with the config.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approve_operations: Vec<String>,

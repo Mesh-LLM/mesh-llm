@@ -16,6 +16,8 @@ enum Answer {
     Silent,
     /// Allows, but only after holding the runtime past the deadline.
     Late,
+    /// Runs, but its manifest lists no approval operation.
+    Unlisted,
     Crash,
     /// Dies on its first request; its replacement would allow.
     CrashOnce(&'static AtomicUsize),
@@ -39,7 +41,16 @@ async fn serve_recording(
                     plugin_protocol_version: super::super::super::PROTOCOL_VERSION,
                     plugin_version: "fixture".into(),
                     server_info_json: serde_json::to_string(&rmcp::model::ServerConfig::default())?,
-                    manifest: Some(proto::PluginManifest::default()),
+                    manifest: Some(proto::PluginManifest {
+                        operations: match answer {
+                            Answer::Unlisted => Vec::new(),
+                            _ => vec![proto::OperationManifest {
+                                name: OPERATION.into(),
+                                ..Default::default()
+                            }],
+                        },
+                        ..Default::default()
+                    }),
                     ..Default::default()
                 })
             }
@@ -60,6 +71,7 @@ async fn serve_recording(
                         Answer::Garbage => reply("yes".into(), false),
                         Answer::Raw(output) => reply(output.into(), false),
                         Answer::Silent => continue,
+                        Answer::Unlisted => reply(r#"{"allow":true}"#.into(), false),
                         Answer::Late => {
                             std::thread::sleep(Duration::from_millis(700));
                             reply(r#"{"allow":true}"#.into(), false)
@@ -564,5 +576,17 @@ async fn an_allow_that_arrives_late_is_refused() {
         "approval refused: rules did not answer in time"
     );
     assert!(host.paid.lock().unwrap().is_empty());
+    host.manager.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_plugin_without_the_approval_operation_is_named_in_the_refusal() {
+    let host = Host::start(&[("rules", Answer::Unlisted)]).await;
+    host.require(&["rules"]);
+    assert_eq!(
+        host.refusal(BoundCallContext::starting_now()).await,
+        "approval refused: rules does not serve approve_operation"
+    );
+    assert!(host.asked.lock().unwrap().is_empty());
     host.manager.shutdown().await;
 }

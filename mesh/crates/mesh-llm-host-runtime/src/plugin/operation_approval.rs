@@ -229,6 +229,12 @@ impl PluginManager {
         if self.inner.operation_approvals.is_disabled(approver) {
             return Err(format!("{approver} is disabled"));
         }
+        if let Some(plugin) = self.inner.plugins.get(approver)
+            && let Some(manifest) = plugin.manifest_snapshot().await
+            && !manifest.operations.iter().any(|op| op.name == OPERATION)
+        {
+            return Err(format!("{approver} does not serve {OPERATION}"));
+        }
         let late = || format!("{approver} did not answer in time");
         let call = self.decision_reply(approver, request, deadline);
         let reply = tokio::time::timeout_at(deadline, call)

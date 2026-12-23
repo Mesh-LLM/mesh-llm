@@ -1929,9 +1929,11 @@ within 10 seconds, or an approver that is crashed, failed to start, disabled or
 not installed. The caller gets `not_dispatched` with a reason that starts
 `approval refused: `, and the provider receives nothing. An approver is asked
 once: a crash while it decides is a refusal. With no
-`approve_operations` entry nothing changes. A name added to the config applies
-at once, and disabling an approver refuses at once; removing a name, or
-enabling the approver again, applies when the node restarts.
+`approve_operations` entry nothing changes. A name added by an owner-control
+config apply applies at once, and disabling an approver that way refuses at
+once; removing a name, or enabling the approver again, applies when the node
+restarts. Editing `config.toml` by hand changes nothing on a running node, so
+payments stay unchecked until it restarts.
 
 List every operation that can pay: naming only `wallet_pay` leaves on-chain
 payments unchecked. A name must be one that a configured `operation_bindings`
