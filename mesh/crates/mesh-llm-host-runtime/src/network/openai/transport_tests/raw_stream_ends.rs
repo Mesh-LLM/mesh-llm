@@ -20,6 +20,7 @@ const TEXT: &str = "data: {\"object\":\"text_completion\",\"choices\":[{\"index\
 const ERROR: &str =
     "data: {\"error\":{\"message\":\"model crashed\",\"type\":\"server_error\"}}\n\n";
 const DONE: &str = "data: [DONE]\n\n";
+const REPLY: &str = "data: {\"id\":\"c\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hi\"},\"finish_reason\":\"stop\"}]}\n\n";
 const CHAT: &str = "/v1/chat/completions";
 const MESSAGES: &str = "/v1/messages";
 const RESPONSES: &str = "/v1/responses";
@@ -254,5 +255,52 @@ async fn a_cut_chat_stream_is_incomplete_at_both_hops() {
         );
         let recorded = local_and_peer(CHAT, cut_stream(event), OK).await;
         assert_eq!(recorded, [cut.clone(), cut], "{event}");
+    }
+}
+
+/// Both are relayed from a chat stream. Whether one without `[DONE]` is whole
+/// depends on the endpoint that the client used, which only its gateway knows.
+#[tokio::test]
+async fn a_translated_stream_ends_alike_at_both_hops() {
+    let record = |incomplete, outcome: &str| (incomplete, Some(outcome.to_owned()));
+    let cut = Some(WireBytesIncomplete::TransportError);
+    for (path, answer, client_gets, expected) in [
+        (
+            MESSAGES,
+            stream(REPLY),
+            "event: error",
+            record(cut, "transport_error"),
+        ),
+        (
+            MESSAGES,
+            cut_stream(REPLY),
+            "event: error",
+            record(cut, "transport_error"),
+        ),
+        (
+            MESSAGES,
+            cut_stream(ERROR),
+            "event: error",
+            record(cut, "backend_error"),
+        ),
+        (
+            RESPONSES,
+            stream(REPLY),
+            "event: response.completed",
+            (None, None),
+        ),
+        (
+            RESPONSES,
+            cut_stream(REPLY),
+            "event: response.failed",
+            record(cut, "transport_error"),
+        ),
+    ] {
+        let recorded = local_and_peer(path, answer, client_gets).await;
+        assert_eq!(
+            recorded,
+            [expected.clone(), expected],
+            "{path}: {client_gets}"
+        );
     }
 }

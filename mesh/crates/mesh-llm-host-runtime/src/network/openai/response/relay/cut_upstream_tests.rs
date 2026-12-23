@@ -377,6 +377,7 @@ async fn a_cut_chat_stream_is_a_transport_failure() {
     );
     for adapter in [
         ResponseAdapter::OpenAiChatCompletionsStream,
+        ResponseAdapter::OpenAiResponsesStream,
         ResponseAdapter::AnthropicMessagesStream,
     ] {
         for (upstream, reset) in [
@@ -411,6 +412,30 @@ async fn a_cut_chat_stream_is_a_transport_failure() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// An error the backend reports before it ends its stream properly stays a
+/// backend error, with a whole answer.
+#[tokio::test]
+async fn a_reported_error_is_not_a_transport_failure() {
+    let events = format!("{TEXT_FRAME}data: {ERROR_BODY}\n\n");
+    let upstream = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n{}0\r\n\r\n",
+        chunk(&events)
+    );
+    for adapter in [
+        ResponseAdapter::OpenAiChatCompletionsStream,
+        ResponseAdapter::OpenAiResponsesStream,
+        ResponseAdapter::AnthropicMessagesStream,
+    ] {
+        let relayed = relay(adapter, upstream.as_bytes()).await;
+        assert_eq!(relayed.incomplete, None, "{adapter:?}");
+        assert_eq!(
+            relayed.outcome.as_deref(),
+            Some("backend_error"),
+            "{adapter:?}"
+        );
+    }
 }
 
 /// Takes the client away when the relay reads on, then reads as empty.
