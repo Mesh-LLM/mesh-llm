@@ -1,6 +1,7 @@
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
 use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::context_budget::preferred_context_budget;
 use crate::network::openai::transport as proxy;
 use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult, proto};
 use mesh_llm_events::logging::events::TokenUsage;
@@ -503,8 +504,12 @@ pub(crate) async fn try_handle_virtual_model(
         .into_iter()
         .map(|route| route.model_id)
         .collect::<std::collections::BTreeSet<_>>();
-    let candidates =
+    let mut candidates =
         virtual_model_candidates(node, candidate_models, &virtual_ids, required_tokens).await;
+    drop_instances_too_small_for_media(
+        &mut candidates,
+        preferred_context_budget(Some(&request_body), required_tokens),
+    );
     let (input_json, requests_stream) =
         match exchange_admission::prepare_invocation(request_body, candidates, response_adapter) {
             Ok(value) => value,
@@ -897,6 +902,25 @@ pub(super) async fn virtual_model_candidates(
     candidates
 }
 
+/// A nested call is pinned to its candidate and has no fallback host. Drops an
+/// instance that might not hold the inline media when another instance of the
+/// same model can.
+fn drop_instances_too_small_for_media(
+    candidates: &mut Vec<VirtualModelCandidate>,
+    preferred_tokens: Option<u32>,
+) {
+    let has_room = |candidate: &VirtualModelCandidate| {
+        context_can_satisfy(preferred_tokens, candidate.context_length)
+    };
+    let roomy_models = candidates
+        .iter()
+        .filter(|candidate| has_room(candidate))
+        .map(|candidate| candidate.model_id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    candidates
+        .retain(|candidate| has_room(candidate) || !roomy_models.contains(&candidate.model_id));
+}
+
 fn context_can_satisfy(required_tokens: Option<u32>, context_length: Option<u32>) -> bool {
     !matches!(
         (required_tokens, context_length),
@@ -988,6 +1012,43 @@ mod tests {
         assert!(context_can_satisfy(Some(16_384), Some(32_768)));
         assert!(context_can_satisfy(Some(16_384), None));
         assert!(context_can_satisfy(None, Some(4_096)));
+    }
+
+    #[test]
+    fn a_small_instance_gives_way_only_to_a_larger_one_of_the_same_model() {
+        let candidate = |model: &str, context_length| VirtualModelCandidate {
+            model_id: model.into(),
+            target_node_id: None,
+            parameter_count_b: None,
+            context_length,
+            deprioritized: false,
+            supports_tools: false,
+            supports_vision: false,
+            supports_audio: false,
+        };
+        let all = [
+            candidate("replicated", Some(8_192)),
+            candidate("replicated", Some(131_072)),
+            candidate("small-only", Some(8_192)),
+            candidate("unknown", None),
+        ];
+        let kept = |preferred_tokens| {
+            let mut candidates = all.to_vec();
+            drop_instances_too_small_for_media(&mut candidates, preferred_tokens);
+            candidates
+                .into_iter()
+                .map(|candidate| (candidate.model_id, candidate.context_length))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(None).len(), all.len(), "no inline media");
+        assert_eq!(
+            kept(Some(9_000)),
+            [
+                ("replicated".to_string(), Some(131_072)),
+                ("small-only".to_string(), Some(8_192)),
+                ("unknown".to_string(), None),
+            ]
+        );
     }
 
     /// A local model is assigned when its load starts and hosted once it can

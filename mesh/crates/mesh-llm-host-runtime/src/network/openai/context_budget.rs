@@ -42,6 +42,19 @@ pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Optio
     }
 }
 
+/// Budget that also leaves room for the inline media at the high end of what
+/// projectors spend; `None` without inline media. Skippy commits a streamed
+/// reply before it reads the media, so a host that turns out too small breaks
+/// the stream. Use this to prefer a host, never to refuse a request.
+pub(crate) fn preferred_context_budget(
+    body: Option<&Value>,
+    required_tokens: Option<u32>,
+) -> Option<u32> {
+    let allowance = media::allowance_tokens(body?);
+    let allowance = u32::try_from(allowance).unwrap_or(u32::MAX);
+    (allowance > 0).then_some(required_tokens?.saturating_add(allowance))
+}
+
 enum BatchBudget {
     Bytes(usize),
     Tokens(usize),

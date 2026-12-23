@@ -186,3 +186,24 @@ async fn malformed_media_falls_back_to_the_body_size() {
         assert_eq!(budget(CHAT, &body).await, text_budget(body.len()), "{body}");
     }
 }
+
+#[test]
+fn only_inline_images_and_audio_get_an_allowance() {
+    let payload = "A".repeat(100_000);
+    let image = image_part(&format!("data:image/png;base64,{payload}"));
+    let clip = |bytes| json!({"type": "input_audio", "input_audio": {"data": "A".repeat(bytes)}});
+    for (content, allowance) in [
+        (json!([image, image]), 2 * 4_096),
+        // One minute at 1,333 bytes and 25 tokens per second.
+        (json!([clip(80_000)]), 1_509),
+        (json!([clip(80_000), image]), 1_509 + 4_096),
+        (json!([clip(8_000_000)]), 90_000),
+        (json!([image_part("https://example.com/cat.png")]), 0),
+        (json!([{"type": "input_file", "file_data": payload}]), 0),
+        (json!([{"type": "text", "text": payload}]), 0),
+        (json!(payload), 0),
+    ] {
+        let body = json!({"messages": [{"role": "user", "content": content}]});
+        assert_eq!(allowance_tokens(&body), allowance);
+    }
+}

@@ -9,13 +9,21 @@ mod tests;
 /// Most bytes one inline image adds to the estimate: 256 tokens, at the four
 /// bytes per token used for text.
 ///
-/// The real cost depends on the projector, which routing does not know. In the
-/// llama.cpp revision Skippy pins, Gemma 3 spends 256 tokens on an image, and
-/// the default caps of other projectors go from 256 (LFM2-VL) to 4,096
-/// (Qwen-VL) and more. The low end is the safe one: when the real image does
-/// not fit, the backend fails that attempt and routing tries the next host,
-/// while an estimate that is too high refuses a request that fits.
+/// The real cost depends on the projector, which routing does not know. This
+/// estimate can refuse a request, so it takes the low end: Gemma 3 spends 256
+/// tokens on an image. [`allowance_tokens`] takes the high end.
 const MAX_COUNTED_IMAGE_BYTES: usize = 256 * 4;
+
+/// Default cap of the Qwen-VL, GLM-4V and Kimi K2.5 projectors in the llama.cpp
+/// revision Skippy pins. A few go higher, such as HunyuanVL (16,384).
+const IMAGE_ALLOWANCE_TOKENS: usize = 4_096;
+
+/// 25 tokens per second is the highest fixed audio rate in that revision, and
+/// one second is at least 1,333 base64 bytes (MP3 at 8 kbit/s).
+const AUDIO_BYTES_PER_TOKEN: usize = 53;
+
+/// One hour at that rate: Skippy refuses a longer clip.
+const MAX_AUDIO_ALLOWANCE_TOKENS: usize = 90_000;
 
 /// Content part fields that hold a media payload.
 const MEDIA_CONTAINERS: [&str; 8] = [
@@ -39,7 +47,7 @@ pub(super) fn counted_body_bytes(request: &mut BufferedHttpRequest) -> usize {
     let Some(body) = request.body_json.as_ref() else {
         return wire_bytes;
     };
-    let uncounted = uncounted_media_bytes(body);
+    let uncounted: usize = content_parts(body).map(uncounted_part_bytes).sum();
     if uncounted == 0 {
         return wire_bytes;
     }
@@ -53,14 +61,28 @@ pub(super) fn counted_body_bytes(request: &mut BufferedHttpRequest) -> usize {
 /// Only typed content parts are media. Text or tool arguments that contain a
 /// data URL do reach the model as text. `/v1/responses` and `/v1/messages`
 /// bodies are already rewritten to chat messages here.
-fn uncounted_media_bytes(body: &Value) -> usize {
+fn content_parts(body: &Value) -> impl Iterator<Item = &Value> {
     body.get("messages")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .filter_map(|message| message.get("content")?.as_array())
         .flatten()
-        .map(uncounted_part_bytes)
+}
+
+/// Tokens the inline media of `body` may take at the high end. Only good to
+/// prefer a host: many images cost far less.
+pub(super) fn allowance_tokens(body: &Value) -> usize {
+    content_parts(body)
+        .map(|part| match part.get("type").and_then(Value::as_str) {
+            Some("image_url" | "input_image" | "image") if part_payload_bytes(part) > 0 => {
+                IMAGE_ALLOWANCE_TOKENS
+            }
+            Some("input_audio" | "audio" | "audio_url") => {
+                (part_payload_bytes(part) / AUDIO_BYTES_PER_TOKEN).min(MAX_AUDIO_ALLOWANCE_TOKENS)
+            }
+            _ => 0,
+        })
         .sum()
 }
 
@@ -71,13 +93,16 @@ fn uncounted_part_bytes(part: &Value) -> usize {
         Some("input_audio" | "audio" | "audio_url" | "input_file" | "file") => 0,
         _ => return 0,
     };
-    let payload: usize = MEDIA_CONTAINERS
+    part_payload_bytes(part).saturating_sub(counted)
+}
+
+fn part_payload_bytes(part: &Value) -> usize {
+    MEDIA_CONTAINERS
         .iter()
         .filter_map(|key| part.get(*key))
         .chain(std::iter::once(part))
         .map(inline_payload_bytes)
-        .sum();
-    payload.saturating_sub(counted)
+        .sum()
 }
 
 /// Inline payload held by a media container, or flat in the part itself.

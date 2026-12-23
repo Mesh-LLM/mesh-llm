@@ -6,6 +6,7 @@ use trust::{finish_unserved_route_model_request, trust_policy_refuses};
 
 use super::super::exchange_admission::SelectedRouteAdmission;
 use super::*;
+use crate::network::openai::auto_route::split_off_media_fallback;
 use crate::network::openai::response::stream_resume;
 use crate::network::openai::routing_rank::{RankedCandidates, rank_targets_by_context};
 use crate::network::reservations::RoutingReservation;
@@ -263,6 +264,8 @@ fn clear_peer_served_model(sink: Option<&PeerServedModelSink>) {
 struct PreparedModelCandidates {
     ranked: RankedCandidates<election::InferenceTarget>,
     ordered_candidates: Vec<election::InferenceTarget>,
+    /// Hosts that might be too small for the inline media, tried last.
+    media_fallback: Vec<election::InferenceTarget>,
 }
 
 enum ModelRouteRejection {
@@ -329,8 +332,8 @@ async fn prepare_model_candidates(
         record_route_model_unavailable(node, model, 0);
         return Err(ModelRouteRejection::TrustPolicy(rejection));
     }
-    let ranked = rank_targets_by_context(node, model, required_tokens, &candidates).await;
-    let ordered_candidates =
+    let mut ranked = rank_targets_by_context(node, model, required_tokens, &candidates).await;
+    let mut ordered_candidates =
         route_health_candidates(affinity, model, &ranked.ordered, policy.strict_health);
     if ordered_candidates.is_empty() {
         record_route_model_unavailable(node, model, 0);
@@ -339,9 +342,22 @@ async fn prepare_model_candidates(
             reason: no_context_eligible_target_reason(model, required_tokens),
         });
     }
+    let media_fallback = split_off_media_fallback(
+        node,
+        model,
+        request.body_json.as_ref(),
+        required_tokens,
+        &mut ordered_candidates,
+    )
+    .await;
+    if !media_fallback.is_empty() {
+        // The selection draws from `ranked`, in any order.
+        ranked = rank_targets_by_context(node, model, required_tokens, &ordered_candidates).await;
+    }
     Ok(PreparedModelCandidates {
         ranked,
         ordered_candidates,
+        media_fallback,
     })
 }
 
@@ -378,6 +394,7 @@ async fn plan_model_route(
     let PreparedModelCandidates {
         ranked,
         ordered_candidates,
+        media_fallback,
     } = prepare_model_candidates(node, targets, model, request, affinity, policy).await?;
     route_observer.route_selected(Some(model));
 
@@ -385,7 +402,7 @@ async fn plan_model_route(
     let cache_target =
         cache_target_for_request(node, affinity, model, affinity_body, &ordered_candidates).await;
     let deprioritized = node.deprioritized_peer_ids().await;
-    select_and_reserve_model_route_with_health(
+    let mut route = select_and_reserve_model_route_with_health(
         targets,
         &ranked,
         model,
@@ -395,7 +412,9 @@ async fn plan_model_route(
         policy.strict_health,
         &deprioritized,
     )
-    .ok_or(ModelRouteRejection::NoTarget)
+    .ok_or(ModelRouteRejection::NoTarget)?;
+    route.ordered.extend(media_fallback);
+    Ok(route)
 }
 
 async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDispatchOutcome {

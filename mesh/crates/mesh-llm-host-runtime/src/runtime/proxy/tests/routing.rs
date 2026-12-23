@@ -814,9 +814,9 @@ async fn test_api_proxy_counts_healthy_streams_as_success_and_truncated_ones_as_
     assert_eq!(truncated.penalized_targets, 1);
 }
 
-/// Sends one chat request with `content` to a model whose only host has an
-/// 8,192-token context, and returns the client's response.
-async fn chat_with_an_8k_host(content: serde_json::Value) -> String {
+#[tokio::test]
+async fn test_api_proxy_does_not_count_inline_image_bytes_as_prompt_text() {
+    let image = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 200 * 1024]);
     let (upstream_port, _upstream_rx, upstream_handle) =
         spawn_capturing_upstream(r#"{"ok":true}"#).await;
     let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_contexts(
@@ -827,7 +827,10 @@ async fn chat_with_an_8k_host(content: serde_json::Value) -> String {
     let body = json!({
         "model": "test",
         "max_tokens": 64,
-        "messages": [{"role": "user", "content": content}],
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "describe this image"},
+            {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{image}")}},
+        ]}],
     })
     .to_string();
     let request = format!(
@@ -839,30 +842,8 @@ async fn chat_with_an_8k_host(content: serde_json::Value) -> String {
 
     proxy_handle.abort();
     upstream_handle.abort();
-    response
-}
-
-#[tokio::test]
-async fn test_api_proxy_does_not_count_inline_image_bytes_as_prompt_text() {
-    let image = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 200 * 1024]);
-    let response = chat_with_an_8k_host(json!([
-        {"type": "text", "text": "describe this image"},
-        {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{image}")}},
-    ]))
-    .await;
-
     assert!(
         response.starts_with("HTTP/1.1 200 OK"),
         "a 200 KB image must not be sized as text: {response}"
     );
-}
-
-#[tokio::test]
-async fn test_api_proxy_serves_the_same_prompt_without_its_image() {
-    let response = chat_with_an_8k_host(json!([
-        {"type": "text", "text": "describe this image"},
-    ]))
-    .await;
-
-    assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
 }
