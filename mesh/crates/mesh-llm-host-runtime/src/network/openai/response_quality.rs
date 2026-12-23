@@ -373,6 +373,7 @@ mod tests {
             failure_from_json_body(stopped, Some(16)),
             Some(ResponseQualityFailure::EmptyAssistantOutput)
         );
+        // No message item: this controls the existing length-stop exemption.
         let responses = br#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[],"usage":{"output_tokens":16}}"#;
         assert_eq!(failure_from_json_body(responses, Some(16)), None);
         assert_eq!(
@@ -382,6 +383,23 @@ mod tests {
         assert_eq!(
             failure_from_json_body(responses, Some(32)),
             Some(ResponseQualityFailure::LengthFinishReason)
+        );
+    }
+
+    #[test]
+    fn empty_responses_message_at_the_callers_cap_is_not_retried() {
+        let incomplete = br#"{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[]}],"usage":{"output_tokens":16}}"#;
+        assert_eq!(failure_from_json_body(incomplete, Some(16)), None);
+        for cap in [None, Some(32)] {
+            assert_eq!(
+                failure_from_json_body(incomplete, cap),
+                Some(ResponseQualityFailure::LengthFinishReason)
+            );
+        }
+        let stopped = br#"{"status":"completed","output":[{"type":"message","content":[]}],"usage":{"output_tokens":16}}"#;
+        assert_eq!(
+            failure_from_json_body(stopped, Some(16)),
+            Some(ResponseQualityFailure::EmptyAssistantOutput)
         );
     }
 
