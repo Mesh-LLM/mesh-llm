@@ -38,11 +38,18 @@ pub(crate) fn generate_random_mesh_id_at(path: &std::path::Path) -> Result<Strin
         Err(error) => return Err(error).with_context(|| format!("read {}", path.display())),
     }
     let id = random_mesh_id();
+    write_state_file(path, id.as_bytes())?;
+    Ok(id)
+}
+
+/// Replace a state file in one step, readable by its owner only. A run that is
+/// killed meanwhile leaves the old content or the new, never a part of it.
+pub(crate) fn write_state_file(path: &std::path::Path, content: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
     }
-    std::fs::write(path, &id).with_context(|| format!("write {}", path.display()))?;
-    Ok(id)
+    mesh_llm_identity::keystore::write_keystore_bytes_atomically(path, content)
+        .with_context(|| format!("write {}", path.display()))
 }
 
 pub(crate) fn mesh_id_path() -> Result<std::path::PathBuf> {
@@ -59,12 +66,7 @@ pub fn adopted_mesh_membership_path() -> Result<std::path::PathBuf> {
 
 /// Save the mesh ID of the last mesh we successfully joined.
 pub fn save_last_mesh_id(mesh_id: &str) -> Result<()> {
-    let path = identity_state_dir()?.join("last-mesh");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    }
-    std::fs::write(&path, mesh_id).with_context(|| format!("write {}", path.display()))?;
-    Ok(())
+    write_state_file(&identity_state_dir()?.join("last-mesh"), mesh_id.as_bytes())
 }
 
 /// Load the mesh ID of the last mesh we successfully joined.
@@ -181,12 +183,49 @@ fn was_public_path_for(
     identity_state_dir_for(home, active_key_path).join("was-public")
 }
 
-pub(crate) fn clear_public_identity_file(path: &std::path::Path) -> Result<()> {
-    if !path.exists() {
+/// What the marker holds while the state next to it is being deleted. Any other
+/// content means public, and no marker means private.
+const ROTATING: &[u8] = b"rotating";
+
+/// Start in public or private mode. State from the other mode is deleted first,
+/// and so is state whose deletion was cut short, whichever mode that was for.
+fn enter_mode(
+    marker: &std::path::Path,
+    state_files: &[std::path::PathBuf],
+    public: bool,
+) -> Result<()> {
+    let state_is_from_this_mode = match std::fs::read(marker) {
+        Ok(content) => public && content != ROTATING,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => !public,
+        Err(error) => return Err(error).with_context(|| format!("inspect {}", marker.display())),
+    };
+    if state_is_from_this_mode {
         return Ok(());
     }
-    std::fs::remove_file(path).with_context(|| format!("remove {}", path.display()))?;
-    tracing::info!("Cleared {}", path.display());
+    clear_state(marker, state_files)?;
+    if public {
+        write_state_file(marker, b"1")?;
+    }
+    Ok(())
+}
+
+/// The marker says that a deletion is under way before the first file goes, and
+/// goes last. So no start can mix what is left with new state.
+fn clear_state(marker: &std::path::Path, state_files: &[std::path::PathBuf]) -> Result<()> {
+    write_state_file(marker, ROTATING)?;
+    for file in state_files {
+        remove_state_file(file)?;
+    }
+    remove_state_file(marker)
+}
+
+/// Several nodes can start at once, so a file another one removed is fine.
+fn remove_state_file(path: &std::path::Path) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => tracing::info!("Cleared {}", path.display()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).with_context(|| format!("remove {}", path.display())),
+    }
     Ok(())
 }
 
@@ -199,23 +238,15 @@ pub fn mark_was_public() -> Result<()> {
 }
 
 fn mark_was_public_at(home: &std::path::Path, active_key_path: &std::path::Path) -> Result<()> {
-    let path = was_public_path_for(home, active_key_path);
-    if !path
-        .try_exists()
-        .with_context(|| format!("inspect {}", path.display()))?
-    {
-        // An unmarked identity is private (including identities from older versions).
-        // Rotate before marking, so a failed cleanup is retried on the next start.
-        clear_public_identity_at(home, active_key_path)?;
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).with_context(|| format!("create {}", parent.display()))?;
-    }
-    std::fs::write(&path, "1").with_context(|| format!("write {}", path.display()))?;
-    Ok(())
+    enter_mode(
+        &was_public_path_for(home, active_key_path),
+        &identity_files(home, active_key_path),
+        true,
+    )
 }
 
-/// Returns true if the previous run was public (marker file exists).
+/// Returns true if the previous run was public, or if a rotation was cut short
+/// (marker file exists). Either way a private start has to clear the identity.
 pub fn was_previously_public() -> Result<bool> {
     Ok(was_public_path()?.exists())
 }
@@ -239,29 +270,29 @@ fn clear_public_identity_at(
     home: &std::path::Path,
     active_key_path: &std::path::Path,
 ) -> Result<()> {
-    // The active key may live outside ~/.mesh-llm when a second process uses
-    // MESH_LLM_NODE_KEY_PATH. Rotate that key too; otherwise a public-to-private
-    // transition claims to rotate identity and immediately reloads the old key.
-    clear_public_identity_file(active_key_path)?;
+    clear_state(
+        &was_public_path_for(home, active_key_path),
+        &identity_files(home, active_key_path),
+    )
+}
+
+/// The files that make up one identity, in the order a rotation deletes them.
+fn identity_files(
+    home: &std::path::Path,
+    active_key_path: &std::path::Path,
+) -> [std::path::PathBuf; 6] {
     let state_dir = identity_state_dir_for(home, active_key_path);
-    if active_key_path == home.join(".mesh-llm").join("key") {
-        clear_public_identity_file(&state_dir.join("key"))?;
-    }
-    for name in &[
-        "nostr.nsec",
-        "mesh-id",
-        "last-mesh",
-        "mesh-adopted-membership.json",
-        "mesh-genesis-policy.json",
-    ] {
-        clear_public_identity_file(&state_dir.join(name))?;
-    }
-    let marker = state_dir.join("was-public");
-    match std::fs::remove_file(&marker) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error).with_context(|| format!("remove {}", marker.display())),
-    }
+    [
+        // The active key may live outside ~/.mesh-llm when a second process uses
+        // MESH_LLM_NODE_KEY_PATH. Rotate that key too; otherwise a public-to-private
+        // transition claims to rotate identity and immediately reloads the old key.
+        active_key_path.to_path_buf(),
+        state_dir.join("nostr.nsec"),
+        state_dir.join("mesh-id"),
+        state_dir.join("last-mesh"),
+        state_dir.join("mesh-adopted-membership.json"),
+        state_dir.join("mesh-genesis-policy.json"),
+    ]
 }
 
 /// Load secret key from ~/.mesh-llm/key, or create a new one and save it.

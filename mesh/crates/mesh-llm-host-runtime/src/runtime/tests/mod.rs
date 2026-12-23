@@ -90,5 +90,6 @@ mod logging;
 mod model_lifecycle;
 mod publication;
 mod serving_surface;
+mod startup_identity;
 mod startup_models;
 mod tracing_writer;

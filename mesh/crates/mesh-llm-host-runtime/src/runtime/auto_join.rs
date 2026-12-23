@@ -620,6 +620,13 @@ pub(super) fn resolve_rejoin_tokens(
     (resolved.tokens, failure)
 }
 
+/// The rejoin preference is only a hint, so a failed save stops nothing.
+pub(super) fn save_rejoin_preference(mesh_id: &str) {
+    if let Err(error) = mesh::save_last_mesh_id(mesh_id) {
+        tracing::warn!(error = %error, "failed to save last mesh ID");
+    }
+}
+
 /// Save the node's mesh ID as the rejoin preference each time `changes` says
 /// the node stored a new one. A node of a public mesh can move to a lower mesh
 /// ID long after its first save, and its next start should still prefer the
@@ -637,10 +644,8 @@ pub(super) async fn save_last_mesh_id_on_change(
 
 async fn follow_mesh_id_changes(node: mesh::Node, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
-        if let Some(id) = node.mesh_id().await
-            && let Err(error) = mesh::save_last_mesh_id(&id)
-        {
-            tracing::warn!(error = %error, "failed to save last mesh ID");
+        if let Some(id) = node.mesh_id().await {
+            save_rejoin_preference(&id);
         }
     }
 }
@@ -661,9 +666,7 @@ pub(super) async fn save_last_mesh_id_after_join(
             changes.mark_unchanged();
             if let Some(id) = node.mesh_id().await {
                 record_first_joined_mesh_ts(&node).await;
-                if let Err(error) = mesh::save_last_mesh_id(&id) {
-                    tracing::warn!(error = %error, "failed to save last mesh ID");
-                }
+                save_rejoin_preference(&id);
                 tracing::info!("Mesh ID: {id}");
             }
             follow_mesh_id_changes(node, changes).await;

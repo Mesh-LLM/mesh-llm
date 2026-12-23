@@ -525,4 +525,5 @@ genesis policy, and adopted membership are cleared. Other node-key namespaces,
 owner-account credentials, and trust-store settings are preserved. Restarts
 within the same discovery mode retain identity; an expired invite cannot restore prior
 membership after crossing this boundary. A supplied fresh invite can still join
-its intended mesh normally.
+its intended mesh normally. If a start is stopped while it deletes these files, the
+next start finishes that first, in whichever mode it runs.
