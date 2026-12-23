@@ -273,7 +273,8 @@ Strict local-source behavior has these operator-visible invariants:
   inode remain unchanged; otherwise they rehash.
   The persistent cache at `~/.mesh-llm/cache/hashes` (or
   `MESH_LLM_HASH_CACHE_DIR`) remains limited to legacy path-local identities in
-  `fallback` mode. The registered path is only a node-local locator.
+  `fallback` mode, and to the name an already hashed local GGUF is listed
+  under. The registered path is only a node-local locator.
 - Strict inventory and load never consult the model catalog or Hugging Face
   and never use peer artifact transfer. A missing file, incomplete shard set,
   or SHA-256 mismatch excludes that node or fails startup instead of fetching

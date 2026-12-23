@@ -1,6 +1,7 @@
 //! Mesh policy for the shared advisory source-digest cache.
-use skippy_api::hash_cache::SidecarDigestCache;
-use std::path::PathBuf;
+use skippy_api::hash_cache::{SidecarDigestCache, file_ctime_nanos, file_mtime_nanos};
+use std::fs::Metadata;
+use std::path::{Path, PathBuf};
 const CACHE_DIR_ENV: &str = "MESH_LLM_HASH_CACHE_DIR";
 /// Resolve the default cache location.
 ///
@@ -9,10 +10,36 @@ const CACHE_DIR_ENV: &str = "MESH_LLM_HASH_CACHE_DIR";
 /// 2. `~/.mesh-llm/cache/hashes`
 /// 3. `None` (caching disabled, digests are always recomputed)
 pub fn open_default() -> Option<SidecarDigestCache> {
-    if let Some(dir) = std::env::var_os(CACHE_DIR_ENV) {
+    if let Some(dir) = std::env::var_os(CACHE_DIR_ENV).filter(|dir| !dir.is_empty()) {
         return Some(SidecarDigestCache::open_in(PathBuf::from(dir)));
     }
     Some(SidecarDigestCache::open_in(default_dir()?))
+}
+
+/// The digest recorded for `path`, if the file is unchanged since it was hashed.
+pub(crate) fn recorded_digest(path: &Path) -> Option<String> {
+    let path = path.canonicalize().ok()?;
+    let metadata = path.metadata().ok()?;
+    open_default()?.lookup(
+        &path,
+        metadata.len(),
+        file_mtime_nanos(&metadata)?,
+        file_ctime_nanos(&metadata),
+    )
+}
+
+/// Record the digest of `path`. `metadata` must be from before the file was hashed,
+/// so that a file changed meanwhile misses.
+pub(crate) fn record_digest(path: &Path, metadata: &Metadata, sha256: &str) {
+    if let (Some(cache), Some(mtime)) = (open_default(), file_mtime_nanos(metadata)) {
+        cache.store(
+            path,
+            metadata.len(),
+            mtime,
+            file_ctime_nanos(metadata),
+            sha256,
+        );
+    }
 }
 
 /// The default location, `~/.mesh-llm/cache/hashes`.

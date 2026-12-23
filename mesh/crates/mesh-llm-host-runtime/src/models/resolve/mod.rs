@@ -349,6 +349,8 @@ async fn resolve_model_spec_inner(
             source_chain::download_direct_uri_via_plugin(&raw, None, Some(raw.as_ref())).await?;
         return Ok(committed.primary_path);
     }
+    let named_by_content = mesh_llm_skippy_adapter::local_gguf::path_for_content_ref(&raw);
+    let input = named_by_content.as_deref().unwrap_or(input);
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
         StartupModelSource::Existing(path) => {

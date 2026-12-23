@@ -4,15 +4,56 @@ use std::sync::{Mutex, OnceLock};
 
 pub use skippy_model_hf::store::installed::{InstalledModelArtifact, scan_installed_artifacts_in};
 pub use skippy_model_hf::store::local::{
-    HuggingFaceModelIdentity, direct_hf_cache_root_gguf_paths, find_model_path,
-    huggingface_hub_cache, huggingface_hub_cache_dir, huggingface_identity_for_path,
-    huggingface_repo_folder_name, layered_package_layer_count_for_path,
-    layered_package_total_bytes_for_path, model_ref_for_path, replace_model_ref_path,
-    scan_hf_cache_fast, scan_hf_cache_info, scan_installed_models, scan_installed_models_in,
-    scan_local_models,
+    HuggingFaceModelIdentity, direct_hf_cache_root_gguf_paths, huggingface_hub_cache,
+    huggingface_hub_cache_dir, huggingface_identity_for_path, huggingface_repo_folder_name,
+    layered_package_layer_count_for_path, layered_package_total_bytes_for_path, model_ref_for_path,
+    replace_model_ref_path, scan_hf_cache_fast, scan_hf_cache_info, scan_installed_models,
+    scan_installed_models_in,
 };
 
+use mesh_llm_skippy_adapter::local_gguf::content_ref_for_path;
+pub use mesh_llm_skippy_adapter::local_gguf::find_model_path;
 pub use mesh_llm_skippy_adapter::mesh_cache_dir as mesh_llm_cache_dir;
+
+/// Scan model directories for GGUF files and return the name each is listed under.
+pub fn scan_local_models() -> Vec<String> {
+    let mut names: Vec<_> = skippy_model_hf::store::local::scan_local_models()
+        .into_iter()
+        .map(listed_model_ref)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The name a listing shows for a scanned model.
+///
+/// A local GGUF is listed under its content name once a load has hashed it, which
+/// is the name it is served under. It keeps the scanned, path-derived name until
+/// then, or while a config entry or a runtime load offers it under that name.
+/// Sharded sets and Hugging Face models always keep theirs.
+pub(crate) fn listed_model_ref(scanned: String) -> String {
+    if !scanned.starts_with("local-gguf/") || is_served_model_ref(&scanned) {
+        return scanned;
+    }
+    let path = find_model_path(&scanned);
+    let sharded = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| skippy_model_ref::split_gguf_shard_info(name).is_some());
+    if sharded {
+        return scanned;
+    }
+    content_ref_for_path(&path).unwrap_or(scanned)
+}
+
+/// The name to serve `path` under when it was requested as `requested`. A content
+/// name is kept, so that requests can use the name the caller asked for.
+pub fn model_ref_for_request(requested: &str, path: &Path) -> String {
+    content_ref_for_path(path)
+        .filter(|content| content == requested)
+        .unwrap_or_else(|| model_ref_for_path(path))
+}
 
 /// A repository component must remain inside its generated Hugging Face
 /// cache directory on every host.
