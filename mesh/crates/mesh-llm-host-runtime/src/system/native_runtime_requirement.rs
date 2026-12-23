@@ -90,12 +90,7 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     libraries = ?runtime.libraries,
                     "Loaded MeshLLM native runtime"
                 );
-                unused_gpu::record(
-                    &runtime_selection,
-                    &mesh_version,
-                    &runtime.release_version,
-                    &runtime.native_runtime_id,
-                );
+                unused_gpu::record(&runtime_selection, &mesh_version, &runtime);
             }
             Ok(None) => {}
             Err(error) if allow_external && is_unavailable_runtime_error(&error, true)? => {

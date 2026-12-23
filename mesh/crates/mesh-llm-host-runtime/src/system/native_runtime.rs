@@ -24,6 +24,9 @@ mod dynamic {
         /// The release the runtime was loaded from; ids repeat across releases.
         pub(crate) release_version: String,
         pub(crate) libraries: Vec<PathBuf>,
+        /// Why the runtime catalog could not be read, when a bundled runtime
+        /// was used without it.
+        pub(crate) catalog_error: Option<String>,
     }
 
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -41,6 +44,7 @@ mod dynamic {
         pub(crate) selected_library_path: PathBuf,
         pub(crate) libraries: Vec<PathBuf>,
         pub(crate) source: NativeRuntimePlanSource,
+        pub(crate) catalog_error: Option<String>,
     }
 
     #[derive(Clone, Debug, Eq, PartialEq)]
@@ -197,6 +201,7 @@ mod dynamic {
             native_runtime_id: plan.native_runtime_id,
             release_version: plan.cache_mesh_version,
             libraries: plan.libraries,
+            catalog_error: plan.catalog_error,
         }))
     }
 
@@ -376,6 +381,7 @@ mod dynamic {
             native_runtime_id: plan.native_runtime_id,
             release_version: plan.cache_mesh_version,
             libraries: plan.libraries,
+            catalog_error: plan.catalog_error,
         }))
     }
 
@@ -473,11 +479,14 @@ mod dynamic {
                     );
                 }
                 let load_plan = outcome.runtime.load_plan()?;
-                Ok(Some(startup_load_plan_from_installed(
-                    outcome.runtime.release_version.clone(),
-                    load_plan,
-                    NativeRuntimePlanSource::PostInstall,
-                )?))
+                Ok(Some(NativeRuntimeStartupLoadPlan {
+                    catalog_error: outcome.sources.remote_error,
+                    ..startup_load_plan_from_installed(
+                        outcome.runtime.release_version,
+                        load_plan,
+                        NativeRuntimePlanSource::PostInstall,
+                    )?
+                }))
             }
             Err(err) => {
                 tracing::warn!(
@@ -726,6 +735,7 @@ mod dynamic {
             selected_library_path,
             libraries: load_plan.libraries,
             source,
+            catalog_error: None,
         })
     }
 
@@ -1826,7 +1836,10 @@ mod dynamic {
                                         .runtime,
                                     evaluated: Vec::new(),
                                 },
-                                sources: Default::default(),
+                                sources: crate::system::native_runtime_install::NativeRuntimeCatalogSources {
+                                    remote_error: Some("404 Not Found".to_string()),
+                                    ..Default::default()
+                                },
                             })
                         }
                     }
@@ -1857,6 +1870,7 @@ mod dynamic {
             );
             assert_eq!(recorded_options[0].cache_dir.as_deref(), Some(cache.root()));
             assert_eq!(runtime.native_runtime_id, runtime_id);
+            assert_eq!(runtime.catalog_error.as_deref(), Some("404 Not Found"));
             assert_eq!(
                 runtime.libraries,
                 vec![
