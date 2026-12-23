@@ -141,6 +141,17 @@ async function compactResponsesInput(
   return undefined
 }
 
+/** The node releases uploads once it has the request; until then only this or their 15-minute expiry does. */
+async function releaseUploads(requestId: string, uploads: AttachmentUploadCache) {
+  if (uploads.size === 0) return
+  await Promise.allSettled(uploads.values())
+  await fetch(`${env.managementApiUrl}/api/objects/abort`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_id: requestId })
+  }).catch(() => undefined)
+}
+
 async function waitForModelRouteRetry(abortSignal?: AbortSignal): Promise<boolean> {
   if (abortSignal?.aborted) return false
 
@@ -267,8 +278,9 @@ async function* runConnect(
   yield { type: EventType.RUN_STARTED, threadId: requestId, runId: requestId }
 
   let response: Response
+  let posted = false
+  const attachmentUploadCache: AttachmentUploadCache = new Map()
   try {
-    const attachmentUploadCache: AttachmentUploadCache = new Map()
     let requestBody = await buildResponsesInput(
       messages,
       model,
@@ -284,6 +296,7 @@ async function* runConnect(
           'This chat and its files are too large to send. The limit is 8 MB, and files take a third more when sent. Remove a file or start a new chat.'
         )
       }
+      posted = !abortSignal?.aborted
       response = await fetch(`${env.managementApiUrl}/api/responses`, {
         method: 'POST',
         headers: chatRequestHeaders(target),
@@ -323,6 +336,7 @@ async function* runConnect(
       throw chatRequestError(response, errorBody)
     }
   } catch (err) {
+    if (!posted) void releaseUploads(requestId, attachmentUploadCache)
     if (err instanceof Error && err.name === 'AbortError') return
     throw err
   }

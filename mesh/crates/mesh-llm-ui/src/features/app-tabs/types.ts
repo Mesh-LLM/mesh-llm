@@ -179,6 +179,8 @@ export type OutboundTransparencyMessage = {
   route: string[]
 }
 export type TransparencyMessage = InboundTransparencyMessage | OutboundTransparencyMessage
+/** A document attached to a message; `value` is its content in base64. */
+export type ThreadDocument = { value: string; mimeType: string; fileName?: string }
 export type ThreadMessage = {
   id: string
   messageRole: MessageRole
@@ -192,6 +194,7 @@ export type ThreadMessage = {
   ttft?: string
   /** Why the server ended the answer early, e.g. `max_output_tokens`. */
   incompleteReason?: string
+  documents?: ThreadDocument[]
   /** The per-request client nonce the serving frontend echoed
    *  (`x-capsule-client-nonce`); absent when the response carried none. */
   clientNonce?: string

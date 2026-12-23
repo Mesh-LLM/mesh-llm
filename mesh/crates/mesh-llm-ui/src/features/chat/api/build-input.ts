@@ -9,7 +9,7 @@ type PartMetadata = {
   fileName?: string
 }
 
-function getPartMetadataFileName(metadata: unknown): string | undefined {
+export function getPartMetadataFileName(metadata: unknown): string | undefined {
   return typeof metadata === 'object' && metadata !== null && 'fileName' in metadata
     ? (metadata as PartMetadata).fileName
     : undefined

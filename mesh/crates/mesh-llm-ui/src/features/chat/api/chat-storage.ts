@@ -20,6 +20,9 @@ type StoredChatStateEnvelope = {
 
 type StoredChatStateRecord = ChatState | StoredChatStateEnvelope
 
+/** Contents of attached documents by message id, in the order of the message's `documents`. */
+type StoredDocuments = Record<string, string[]>
+
 type ResolvedStoredChatState = {
   savedAt: number
   isRecovery: boolean
@@ -29,7 +32,7 @@ type ResolvedStoredChatState = {
 interface ChatDB extends DBSchema {
   state: {
     key: string
-    value: StoredChatStateRecord
+    value: StoredChatStateRecord | StoredDocuments
   }
 }
 
@@ -40,6 +43,10 @@ const STORE_NAME = 'state'
 const STATE_KEYS: Record<ChatStorageScope, string> = {
   harness: 'chat-state:harness',
   live: 'chat-state:live'
+}
+const DOCUMENT_KEYS: Record<ChatStorageScope, string> = {
+  harness: 'chat-documents:harness',
+  live: 'chat-documents:live'
 }
 const LOCAL_STORAGE_KEYS: Record<ChatStorageScope, string> = {
   harness: 'mesh-llm.chat-state.harness',
@@ -54,6 +61,8 @@ const V1_STATE_KEY = 'chat-state'
 export const MAX_CHAT_CONVERSATIONS = 80
 export const MAX_CHAT_THREAD_MESSAGES = 120
 export const MAX_CHAT_MESSAGE_BODY_CHARS = 20_000
+/** About four requests of the largest size the node accepts. */
+const MAX_STORED_DOCUMENT_CHARS = 32 * 1024 * 1024
 const TRUNCATED_MESSAGE_SUFFIX = '\n\n[Message truncated in local history to keep the browser responsive.]'
 const LOCAL_STORAGE_RECOVERY_CONVERSATION_LIMIT = 80
 const LOCAL_STORAGE_RECOVERY_THREAD_MESSAGES = 40
@@ -64,6 +73,8 @@ const saveQueues: Record<ChatStorageScope, Promise<void>> = {
   live: Promise.resolve()
 }
 let lastSavedAt = 0
+/** Message ids of the documents in the store, to write the files only when they change. */
+const storedDocumentIds: Partial<Record<ChatStorageScope, string>> = {}
 
 function trimConversations(conversations: ChatConversation[]): ChatConversation[] {
   return conversations.length > MAX_CHAT_CONVERSATIONS ? conversations.slice(0, MAX_CHAT_CONVERSATIONS) : conversations
@@ -138,6 +149,54 @@ function prepareChatStateForStorage(state: ChatState): ChatState {
     threads: pruneThreads(state.threads, retainedConversationIds),
     activeConversationId: normalizeActiveConversationId(state.activeConversationId, conversations)
   }
+}
+
+function mapThreadMessages(state: ChatState, map: (message: ThreadMessage) => ThreadMessage): ChatState {
+  return {
+    ...state,
+    threads: Object.fromEntries(Object.entries(state.threads).map(([id, messages]) => [id, messages.map(map)]))
+  }
+}
+
+/** The newest chats come first, so theirs are kept when all files together are too large. */
+function collectDocumentContents(state: ChatState): StoredDocuments {
+  const contents: StoredDocuments = {}
+  let room = MAX_STORED_DOCUMENT_CHARS
+  for (const message of state.conversations.flatMap(({ id }) => state.threads[id] ?? [])) {
+    const values = message.documents?.map(({ value }) => value)
+    if (!values) continue
+    const size = values.reduce((total, value) => total + value.length, 0)
+    if (size > room) continue
+    room -= size
+    contents[message.id] = values
+  }
+  return contents
+}
+
+function documentIds(contents: Record<string, unknown>): string {
+  return Object.keys(contents).sort().join()
+}
+
+function withoutDocumentContents(message: ThreadMessage): ThreadMessage {
+  if (!message.documents) return message
+  return { ...message, documents: message.documents.map((document) => ({ ...document, value: '' })) }
+}
+
+function withDocumentContents(message: ThreadMessage, contents: Record<string, unknown>): ThreadMessage {
+  if (!message.documents) return message
+
+  const values = contents[message.id]
+  if (Array.isArray(values)) {
+    return {
+      ...message,
+      documents: message.documents.map((document, index) => ({ ...document, value: values[index] }))
+    }
+  }
+
+  const missing = message.documents.map(
+    ({ fileName }) => `[${fileName ?? 'An attached file'} is no longer stored in this browser]`
+  )
+  return { ...message, documents: undefined, body: [message.body, ...missing].filter(Boolean).join('\n\n') }
 }
 
 function nextSavedAt(): number {
@@ -474,6 +533,8 @@ async function openChatDBOnce(): Promise<IDBPDatabase<ChatDB>> {
 
 export async function loadChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
   const localState = loadLocalChatState(scope)
+  let state = localState?.state
+  let contents: Record<string, unknown> = {}
 
   try {
     const db = await openChatDB()
@@ -490,16 +551,47 @@ export async function loadChatState(scope: ChatStorageScope): Promise<ChatState 
       })
     }
 
-    return selectedState?.state
-  } catch {
-    return localState?.state
+    state = selectedState?.state
+    const storedDocuments = await db.get(STORE_NAME, DOCUMENT_KEYS[scope])
+    if (isRecord(storedDocuments)) {
+      contents = storedDocuments
+      storedDocumentIds[scope] ??= documentIds(contents)
+    }
+  } catch (error) {
+    void error
+  }
+
+  return state && mapThreadMessages(state, (message) => withDocumentContents(message, contents))
+}
+
+async function putChatState(
+  db: IDBPDatabase<ChatDB>,
+  scope: ChatStorageScope,
+  envelope: StoredChatStateEnvelope
+): Promise<void> {
+  try {
+    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
+  } catch (error) {
+    void error
+    // The store may be full, and the chats matter more than the files attached to them.
+    await db.delete(STORE_NAME, DOCUMENT_KEYS[scope])
+    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
   }
 }
 
 async function writeChatState(scope: ChatStorageScope, envelope: StoredChatStateEnvelope): Promise<void> {
   try {
     const db = await openChatDB()
-    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
+    await putChatState(db, scope, envelope)
+  } catch (_) {
+    void _
+  }
+}
+
+async function writeDocuments(scope: ChatStorageScope, contents: StoredDocuments): Promise<void> {
+  try {
+    const db = await openChatDB()
+    await db.put(STORE_NAME, contents, DOCUMENT_KEYS[scope])
   } catch (_) {
     void _
   }
@@ -510,7 +602,7 @@ async function writeChatStateIfNewer(scope: ChatStorageScope, envelope: StoredCh
     const db = await openChatDB()
     const currentState = resolveStoredChatState(await db.get(STORE_NAME, STATE_KEYS[scope]))
     if (currentState && currentState.savedAt > envelope.savedAt) return
-    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
+    await putChatState(db, scope, envelope)
   } catch (_) {
     void _
   }
@@ -531,9 +623,17 @@ function queueChatStateWrite(
 
 export function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
   const persistedState = prepareChatStateForStorage(state)
-  const envelope = createStoredChatStateEnvelope(persistedState)
+  const envelope = createStoredChatStateEnvelope(mapThreadMessages(persistedState, withoutDocumentContents))
   saveLocalChatState(scope, envelope)
-  return queueChatStateWrite(scope, envelope)
+  const write = queueChatStateWrite(scope, envelope)
+
+  // Files have a record of their own: they don't fit in localStorage, and every save rewrites the chats.
+  const contents = collectDocumentContents(persistedState)
+  const ids = documentIds(contents)
+  if (ids === (storedDocumentIds[scope] ?? '')) return write
+  storedDocumentIds[scope] = ids
+  saveQueues[scope] = write.then(() => writeDocuments(scope, contents))
+  return saveQueues[scope]
 }
 
 export async function clearChatState(scope: ChatStorageScope): Promise<void> {
@@ -541,6 +641,8 @@ export async function clearChatState(scope: ChatStorageScope): Promise<void> {
   try {
     const db = await openChatDB()
     await db.delete(STORE_NAME, STATE_KEYS[scope])
+    await db.delete(STORE_NAME, DOCUMENT_KEYS[scope])
+    storedDocumentIds[scope] = ''
   } catch (_) {
     void _
   }

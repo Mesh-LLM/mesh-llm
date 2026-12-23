@@ -22,7 +22,10 @@ type StoredChatStateRecord = ChatState | StoredChatStateEnvelope
 
 const mockStore = new Map<string, StoredChatStateRecord>()
 const putDelays: Promise<void>[] = []
+const putKeys: string[] = []
+let storeLimit = Infinity
 const LIVE_STATE_KEY = 'chat-state:live'
+const LIVE_DOCUMENTS_KEY = 'chat-documents:live'
 const LIVE_LOCAL_STORAGE_KEY = 'mesh-llm.chat-state.live'
 
 vi.mock('idb', () => ({
@@ -30,6 +33,9 @@ vi.mock('idb', () => ({
     get: vi.fn(async (_storeName: string, key: string) => mockStore.get(key)),
     put: vi.fn(async (_storeName: string, value: StoredChatStateRecord, key: string) => {
       await putDelays.shift()
+      const stored = JSON.stringify([...new Map(mockStore).set(key, value).values()])
+      if (stored.length > storeLimit) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+      putKeys.push(key)
       mockStore.set(key, value)
     }),
     delete: vi.fn(async (_storeName: string, key: string) => {
@@ -50,6 +56,20 @@ function buildState(id: string, title: string): ChatState {
   }
 }
 
+function buildDocumentState(id: string, value: string): ChatState {
+  const state = buildState(id, 'Chat with a file')
+  state.threads[id] = [
+    {
+      id: `${id}-message`,
+      messageRole: 'user',
+      timestamp: 'Now',
+      body: 'Summarize this',
+      documents: [{ value, mimeType: 'application/msword', fileName: 'report.doc' }]
+    }
+  ]
+  return state
+}
+
 function buildStoredEnvelope(state: ChatState, savedAt: number, recovery = false): StoredChatStateEnvelope {
   return {
     schemaVersion: 1,
@@ -63,6 +83,8 @@ describe('chat-storage', () => {
   beforeEach(() => {
     mockStore.clear()
     putDelays.length = 0
+    putKeys.length = 0
+    storeLimit = Infinity
     localStorage.clear()
   })
 
@@ -330,6 +352,63 @@ describe('chat-storage', () => {
 
     await expect(loadChatState('harness')).resolves.toBeUndefined()
     await expect(loadChatState('live')).resolves.toEqual(liveState)
+  })
+
+  it('restores attached documents, keeps them out of the chat records and removes them with their chat', async () => {
+    const state = buildDocumentState('round-trip', 'FILECONTENT')
+
+    await saveChatState('live', state)
+    await saveChatState('live', state)
+
+    await expect(loadChatState('live')).resolves.toEqual(state)
+    expect(JSON.stringify(mockStore.get(LIVE_STATE_KEY))).not.toContain('FILECONTENT')
+    expect(localStorage.getItem(LIVE_LOCAL_STORAGE_KEY)).not.toContain('FILECONTENT')
+    expect(putKeys.filter((key) => key === LIVE_DOCUMENTS_KEY)).toHaveLength(1)
+
+    await saveChatState('live', buildState('other', 'Without a file'))
+    expect(JSON.stringify([...mockStore.values()])).not.toContain('FILECONTENT')
+  })
+
+  it('saves the chat and says which file is missing when the browser has no room for the file', async () => {
+    storeLimit = 1_000
+    await saveChatState('live', buildDocumentState('no-room', 'A'.repeat(2_000)))
+
+    expect(mockStore.has(LIVE_STATE_KEY)).toBe(true)
+    const [message] = (await loadChatState('live'))?.threads['no-room'] ?? []
+    expect(message?.body).toBe('Summarize this\n\n[report.doc is no longer stored in this browser]')
+    expect(message?.documents).toBeUndefined()
+  })
+
+  it('gives up stored files when a growing chat needs their room', async () => {
+    storeLimit = 3_000
+    const state = buildDocumentState('growing', 'A'.repeat(2_000))
+    await saveChatState('live', state)
+    expect(mockStore.has(LIVE_DOCUMENTS_KEY)).toBe(true)
+
+    state.threads['growing']!.push({
+      id: 'answer',
+      messageRole: 'assistant',
+      timestamp: 'Now',
+      body: 'B'.repeat(1_500)
+    })
+    await saveChatState('live', state)
+
+    expect(JSON.stringify(mockStore.get(LIVE_STATE_KEY))).toContain('B'.repeat(1_500))
+  })
+
+  it('keeps the files of the newest chats when all of them together are too large', async () => {
+    const file = 'A'.repeat(20 * 1024 * 1024)
+    const newest = buildDocumentState('newest', file)
+    const older = buildDocumentState('older', file)
+    await saveChatState('live', {
+      ...newest,
+      conversations: [...newest.conversations, ...older.conversations],
+      threads: { ...newest.threads, ...older.threads }
+    })
+
+    const threads = (await loadChatState('live'))?.threads
+    expect(threads?.['newest']?.[0]?.documents?.[0]?.value === file).toBe(true)
+    expect(threads?.['older']?.[0]?.body).toContain('[report.doc is no longer stored in this browser]')
   })
 
   it('serializes saves within a scope so older slow writes cannot overwrite newer state', async () => {
