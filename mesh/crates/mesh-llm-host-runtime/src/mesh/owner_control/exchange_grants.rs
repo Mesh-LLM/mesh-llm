@@ -207,7 +207,9 @@ mod tests {
                 // Present at each commit, absent at publication, as when a
                 // successor publishes in its place.
                 let provider = || {
-                    let first = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) % 2 == 0;
+                    let first = calls
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                        .is_multiple_of(2);
                     first.then(|| seen.clone())
                 };
                 let applied = apply_with_exchange_grants(
