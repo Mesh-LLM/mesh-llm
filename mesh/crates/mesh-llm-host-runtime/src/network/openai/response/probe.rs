@@ -157,6 +157,11 @@ pub(in crate::network::openai::response) fn insert_header_before_body(
     inserted as isize - removed as isize
 }
 
+/// How long an upstream may stay silent in the middle of a body that is read
+/// whole before anything goes to the client.
+pub(in crate::network::openai::response) const RESPONSE_BODY_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(30);
+
 #[derive(Clone, Copy)]
 pub(in crate::network::openai::response) struct ResponseBodyReadLimits {
     pub(in crate::network::openai::response) max_body_bytes: usize,
@@ -312,8 +317,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
 }
 
 /// Read the next chunk of HTTP response data without any timeout.
-/// Used by relay paths whose own body limits provide the lifetime bound.
-pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRead + Unpin>(
+async fn read_response_chunk<R: AsyncRead + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
 ) -> Result<usize> {
@@ -329,7 +333,9 @@ pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRe
     Ok(read_result)
 }
 
-async fn read_response_chunk_with_timeout<R: AsyncRead + Unpin>(
+pub(in crate::network::openai::response) async fn read_response_chunk_with_timeout<
+    R: AsyncRead + Unpin,
+>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     timeout: Duration,

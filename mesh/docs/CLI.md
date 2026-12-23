@@ -620,6 +620,79 @@ Switches:
 
 Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[].timings`: `setup_ms`, `readiness_ms`, `request_ms`, `shutdown_ms`, `total_ms`, and `readiness_attempts`. The legacy `elapsed_ms` field remains the measured chat-completion request duration used for decode tok/s.
 
+### `config validate`
+
+Validate a mesh-llm configuration file without starting a node. A model path
+that is unavailable on this machine is reported as a warning because the
+configuration may be applied to another node.
+
+Usage:
+
+```bash
+mesh-llm config validate
+mesh-llm config validate --config-path ./mesh.toml --json
+mesh-llm config validate --memberships-config ./memberships.toml
+```
+
+Switches:
+
+- `--config-path <PATH>`: config TOML file; otherwise use the global `--config`
+  path, `MESH_LLM_CONFIG`, or `~/.mesh-llm/config.toml`.
+- `--memberships-config <PATH>`: validate a local memberships manifest instead
+  of the ordinary configuration; conflicts with `--config-path`.
+- `--json`: print a machine-readable validation report.
+
+### `kv-cache`
+
+Inspect and manage the node-local durable prompt cache. See [KV caching](https://meshllm.cloud/docs/capabilities/kv-caching/).
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --model-identity <MODEL_ID> --yes
+```
+
+Switches:
+
+- `--endpoint <URL>` (repeatable): authenticated owner-control endpoint for an owned node.
+- `--port <PORT>`: local console port (default `3131`).
+- `--json`: print machine-readable output.
+- `--target <SIZE>` (`prune` only): target size with an IEC suffix, such as `16GiB`.
+- `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
+- `--yes` (`prune`, `clear`): skip the interactive confirmation prompt; required when stdin is not a terminal.
+
+`status` reports configured and effective state for a local node. With `--endpoint`,
+text output shows only the remote effective state; use `--json` to see its
+configured state. `prune` evicts least-recently-used
+inactive entries. Without `--target`, it targets 85% of the configured cache budget.
+If the local console has no cache budget (budget is `0`), pruning requires
+an explicit `--target`.
+
+`clear` removes inactive entries for the specified model, or across the
+entire cache root if `--model-identity` is omitted. Inference can then fall
+back to cold prefill.
+
+### `analytics`
+
+Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](https://meshllm.cloud/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable status.
+
+`enable` and `disable` write `[analytics] enabled` in the configuration.
+
 ### `load`
 
 Use this to load a model into an already-running local mesh-llm runtime.
@@ -648,12 +721,12 @@ Switches:
 
 ### `status`
 
-Use this to inspect model status from a running local runtime.
+Use this to inspect model status from a running local runtime. Status snapshots that plugins publish (`plugins` in `/api/status`) are printed under `Plugins`, each with its state (`ready`, `stale` or `unavailable`), also when no model is served.
 
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
-- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`; a `plugins` key is added when plugins have published status.
 
 ### `kv-cache`
 
@@ -985,7 +1058,8 @@ Subcommands:
 - `plugins delete <NAME>`: remove the installed archive contents and local
   metadata.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
-  status for an installed or configured plugin.
+  status for an installed or configured plugin. When a node is running (on the
+  global `--console` port), also list the operations the plugin publishes there.
 - `plugins sets list`: list the catalog's named plugin sets. Read-only; needs
   no running node.
 - `plugins sets show <NAME>`: show one set's membership, descriptions,
