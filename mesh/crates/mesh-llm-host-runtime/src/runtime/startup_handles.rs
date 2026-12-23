@@ -38,7 +38,12 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod return_to_split;
 mod startup_loop;
+use return_to_split::{
+    PendingSplitReturn, split_retry_wait, stage_assigned_by, standby_gives_up,
+    standby_limit_reached,
+};
 pub(super) use startup_loop::*;
 
 pub(super) type BootstrapProxyStopTx = tokio::sync::mpsc::Sender<
@@ -407,46 +412,6 @@ where
     }
 }
 
-/// How long a return to the split may stand by for another coordinator's
-/// stage assignment before the model is served locally again. The local
-/// runtime stopped for the relaunch, so an open-ended wait would leave a
-/// model that was working offline.
-pub(super) const RETURN_TO_SPLIT_STANDBY_LIMIT: Duration = Duration::from_secs(60);
-
-/// How long to wait before the next split start attempt: the usual retry
-/// interval, cut short so a return to the split standing by wakes at its
-/// deadline instead of up to one interval later.
-pub(super) fn split_retry_wait(
-    restore_local_on_failure: bool,
-    standby_since: Option<Instant>,
-    now: Instant,
-) -> Duration {
-    let Some(since) = standby_since.filter(|_| restore_local_on_failure) else {
-        return SPLIT_STANDBY_RETRY_INTERVAL;
-    };
-    let remaining =
-        RETURN_TO_SPLIT_STANDBY_LIMIT.saturating_sub(now.saturating_duration_since(since));
-    if remaining.is_zero() {
-        // Past the deadline yet still standing by: a stage runs here.
-        return SPLIT_STANDBY_RETRY_INTERVAL;
-    }
-    remaining.min(SPLIT_STANDBY_RETRY_INTERVAL)
-}
-
-/// Whether a return to the split that has stood by since `since` gives up
-/// and serves the model locally again: past the limit, with no stage of
-/// `coordinator` known to run here.
-async fn return_standby_gives_up(
-    node: &mesh::Node,
-    model_ref: &str,
-    restore_local_on_failure: bool,
-    since: Instant,
-    coordinator: iroh::EndpointId,
-) -> bool {
-    return_to_split_standby_expired(restore_local_on_failure, since, Instant::now())
-        && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
-}
-
 async fn announce_split_standby(
     coordinator: iroh::EndpointId,
     model_ref: &str,
@@ -462,141 +427,6 @@ async fn announce_split_standby(
         context: Some(format!("model={model_ref}")),
     });
     startup_reset_model_target(target_tx, model_name, console_state).await;
-}
-
-/// The error that ends a return to the split standing by since `standby`'s
-/// instant for `standby`'s coordinator, once it gives up.
-async fn standby_limit_reached(
-    node: &mesh::Node,
-    model_ref: &str,
-    restore_local_on_failure: bool,
-    standby: Option<(Instant, iroh::EndpointId)>,
-) -> Option<anyhow::Error> {
-    let (since, coordinator) = standby?;
-    return_standby_gives_up(
-        node,
-        model_ref,
-        restore_local_on_failure,
-        since,
-        coordinator,
-    )
-    .await
-    .then(|| standby_limit_error(coordinator))
-}
-
-fn standby_limit_error(coordinator: iroh::EndpointId) -> anyhow::Error {
-    anyhow::anyhow!(
-        "split coordinator {} assigned no stage within {}s",
-        coordinator.fmt_short(),
-        RETURN_TO_SPLIT_STANDBY_LIMIT.as_secs()
-    )
-}
-
-/// True when a return to the split has stood by since `since` for longer than
-/// [`RETURN_TO_SPLIT_STANDBY_LIMIT`]. A first split start has no local model
-/// to restore and keeps standing by.
-pub(super) fn return_to_split_standby_expired(
-    restore_local_on_failure: bool,
-    since: Instant,
-    now: Instant,
-) -> bool {
-    restore_local_on_failure
-        && now.saturating_duration_since(since) >= RETURN_TO_SPLIT_STANDBY_LIMIT
-}
-
-/// How long to wait for this node's own stage statuses. A free stage-control
-/// loop answers at once; one loading a stage of any model answers only when the
-/// load ends, and a stop must not wait for that.
-const LOCAL_STAGE_STATUS_WAIT: Duration = Duration::from_secs(5);
-
-/// Whether this node runs a stage of `model_ref` that `coordinator` assigned
-/// (any coordinator when `None`), still starting or ready. A participant keeps getting `Standby` after its
-/// stage was assigned, so the return-to-split deadline must not restore a
-/// full local copy next to that stage. The stage-control loop is asked, not
-/// the status cache: a newer coordinator's claim shuts down the older stages
-/// there, so a stage from an earlier coordinator or generation does not count.
-async fn stage_assigned_by(
-    node: &mesh::Node,
-    model_ref: &str,
-    coordinator: Option<iroh::EndpointId>,
-) -> StageAssignment {
-    let query =
-        node.query_local_stage_status(crate::inference::skippy::StageStatusFilter::default());
-    let statuses = match tokio::time::timeout(LOCAL_STAGE_STATUS_WAIT, query)
-        .await
-        .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in {LOCAL_STAGE_STATUS_WAIT:?}")))
-    {
-        Ok(statuses) => statuses,
-        Err(error) => {
-            tracing::debug!(
-                model_ref,
-                error = %format!("{error:#}"),
-                "stage status unknown past the standby deadline; standing by another round"
-            );
-            return StageAssignment::Unknown;
-        }
-    };
-    let held = holds_stage_assigned_by(
-        statuses.iter().map(|status| {
-            (
-                status.model_id.as_str(),
-                status.coordinator_id,
-                status.state,
-            )
-        }),
-        model_ref,
-        coordinator,
-    );
-    if held {
-        StageAssignment::Held
-    } else {
-        StageAssignment::None
-    }
-}
-
-/// What the stage-control loop says about a stage assigned by the current
-/// coordinator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StageAssignment {
-    /// A `Starting` or `Ready` stage from that coordinator runs here.
-    Held,
-    /// The loop answered and runs no such stage.
-    None,
-    /// The loop did not answer (busy loading, or timed out): the stage may
-    /// well be there.
-    Unknown,
-}
-
-/// Whether a participant past the standby deadline gives up and serves the
-/// model locally. Only a loop that answered with no stage from the current
-/// coordinator counts; an unknown status stands by another round, so a stage
-/// whose status reply timed out never gets a local copy beside it.
-fn standby_gives_up(assignment: StageAssignment) -> bool {
-    assignment == StageAssignment::None
-}
-
-/// The decision of [`stage_assigned_by`] over `(model, assigning
-/// coordinator, state)` triples; `None` accepts any coordinator.
-fn holds_stage_assigned_by<'s>(
-    stages: impl IntoIterator<
-        Item = (
-            &'s str,
-            Option<iroh::EndpointId>,
-            crate::inference::skippy::StageRuntimeState,
-        ),
-    >,
-    model_ref: &str,
-    coordinator: Option<iroh::EndpointId>,
-) -> bool {
-    stages.into_iter().any(|(model, assigned_by, state)| {
-        model == model_ref
-            && coordinator.is_none_or(|coordinator| assigned_by == Some(coordinator))
-            && matches!(
-                state,
-                crate::inference::skippy::StageRuntimeState::Starting
-                    | crate::inference::skippy::StageRuntimeState::Ready
-            )
-    })
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -1106,6 +936,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry,
         placement,
         resource_planning_profile,
         openai_guardrail_policy,
@@ -1143,6 +974,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry: return_retry.clone(),
         placement,
         planning_profile: resource_planning_profile,
         openai_guardrail_policy: openai_guardrail_policy.clone(),
@@ -1476,196 +1308,6 @@ impl StartupReadyReporter {
 pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
     let now_ms = current_time_unix_ms();
     node.set_first_joined_mesh_ts_if_absent(now_ms).await;
-}
-
-#[cfg(test)]
-mod return_to_split_standby_tests {
-    use super::{
-        RETURN_TO_SPLIT_STANDBY_LIMIT, SPLIT_STANDBY_RETRY_INTERVAL,
-        return_to_split_standby_expired, split_retry_wait,
-    };
-    use std::time::{Duration, Instant};
-
-    /// The first standby comes after an election delay, and retries are
-    /// 30 s apart: a return that stood by at 0 s and again at 38 s wakes at
-    /// the 60 s deadline, not at 68 s, so local service comes back on time.
-    #[test]
-    fn a_return_standing_by_wakes_at_its_deadline() {
-        let since = Instant::now();
-        let at = |secs| since + Duration::from_secs(secs);
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(0)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(38)),
-            Duration::from_secs(22)
-        );
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(59)),
-            Duration::from_secs(1)
-        );
-        // Past the deadline, still standing by for a stage that runs here.
-        assert_eq!(
-            split_retry_wait(true, Some(since), at(61)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        // A first split start has nothing local to restore: no deadline.
-        assert_eq!(
-            split_retry_wait(false, Some(since), at(38)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-        assert_eq!(
-            split_retry_wait(true, None, at(38)),
-            SPLIT_STANDBY_RETRY_INTERVAL
-        );
-    }
-
-    #[test]
-    fn repeated_standby_on_a_return_restores_local_once_the_limit_passes() {
-        let since = Instant::now();
-        // The loop retries every SPLIT_STANDBY_RETRY_INTERVAL (30 s), or
-        // sooner on peer changes; each retry that stands by again checks the
-        // same start time.
-        for retry_after in [0, 2, 30, 59] {
-            assert!(!return_to_split_standby_expired(
-                true,
-                since,
-                since + Duration::from_secs(retry_after)
-            ));
-        }
-        assert!(return_to_split_standby_expired(
-            true,
-            since,
-            since + RETURN_TO_SPLIT_STANDBY_LIMIT
-        ));
-        assert!(return_to_split_standby_expired(
-            true,
-            since,
-            since + Duration::from_secs(90)
-        ));
-    }
-
-    /// The coordinator changed from A to B while this node was standing by,
-    /// and B assigned it a stage that is ready. The next standby round
-    /// crosses the deadline: the node keeps its stage instead of loading a
-    /// local copy. A stage left from A, or one that failed, does not count.
-    /// Past the deadline, the first status query times out and the second
-    /// finds the stage Ready: neither round launches a local copy.
-    #[tokio::test(start_paused = true)]
-    async fn a_timed_out_status_query_does_not_launch_a_local_copy() {
-        use crate::inference::skippy::{StageControlCommand, StageControlResponse};
-        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let coordinator = iroh::SecretKey::from_bytes(&[2; 32]).public();
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        tokio::spawn(async move {
-            let mut answered = 0;
-            while let Some(command) = rx.recv().await {
-                match command {
-                    StageControlCommand::Execute { resp, .. } => {
-                        answered += 1;
-                        if answered == 1 {
-                            // Busy loading: never replies, so the query times out.
-                            std::mem::forget(resp);
-                            continue;
-                        }
-                        let mut status = crate::inference::skippy::test_stage_status_snapshot();
-                        status.model_id = "model-a".into();
-                        status.coordinator_id = Some(coordinator);
-                        status.state = crate::inference::skippy::StageRuntimeState::Ready;
-                        let _ = resp.send(Ok(StageControlResponse::Status(vec![status])));
-                    }
-                    StageControlCommand::ValidateLoad { resp, .. } => {
-                        let _ = resp.send(None);
-                    }
-                }
-            }
-        });
-        *node.stage_control_tx.lock().await = Some(tx);
-
-        let first = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
-        assert_eq!(first, super::StageAssignment::Unknown);
-        assert!(!super::standby_gives_up(first));
-        let second = super::stage_assigned_by(&node, "model-a", Some(coordinator)).await;
-        assert_eq!(second, super::StageAssignment::Held);
-        assert!(!super::standby_gives_up(second));
-        assert!(super::standby_gives_up(super::StageAssignment::None));
-    }
-
-    /// A load of any model holds the stage gate until it ends: the status is
-    /// unknown for this round instead of holding the launch, and a stop, for
-    /// as long as that load.
-    #[tokio::test(start_paused = true)]
-    async fn a_load_holding_the_stage_gate_leaves_the_status_unknown() {
-        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let _load = node.stage_control_tx.lock().await;
-
-        let assigned = tokio::time::timeout(
-            SPLIT_STANDBY_RETRY_INTERVAL,
-            super::stage_assigned_by(&node, "model-a", None),
-        )
-        .await
-        .expect("the status must not wait for the load");
-        assert_eq!(assigned, super::StageAssignment::Unknown);
-    }
-
-    #[test]
-    fn a_stage_from_the_current_coordinator_keeps_the_participant_standing_by() {
-        use crate::inference::skippy::StageRuntimeState::{Failed, Ready, Starting};
-        let key = |seed: u8| iroh::SecretKey::from_bytes(&[seed; 32]).public();
-        let (old, current) = (key(1), key(2));
-        let model = "model-a";
-
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(current), Ready)],
-            model,
-            Some(current)
-        ));
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(old), Ready), (model, Some(current), Starting)],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [(model, Some(old), Ready)],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [
-                (model, Some(current), Failed),
-                ("model-b", Some(current), Ready)
-            ],
-            model,
-            Some(current)
-        ));
-        assert!(!super::holds_stage_assigned_by([], model, Some(current)));
-        // With no coordinator named, a stage from any coordinator counts.
-        assert!(super::holds_stage_assigned_by(
-            [(model, Some(old), Ready)],
-            model,
-            None
-        ));
-        assert!(!super::holds_stage_assigned_by(
-            [(model, Some(old), Failed), ("model-b", Some(old), Ready)],
-            model,
-            None
-        ));
-    }
-
-    #[test]
-    fn a_first_split_start_keeps_standing_by() {
-        let since = Instant::now();
-        assert!(!return_to_split_standby_expired(
-            false,
-            since,
-            since + Duration::from_secs(3600)
-        ));
-    }
 }
 
 #[cfg(test)]

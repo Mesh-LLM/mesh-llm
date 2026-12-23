@@ -141,6 +141,7 @@ pub(in crate::runtime) struct StartupLaunchRuntimeContext<'a> {
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
     pub(super) split_topology_lock: Option<&'a Path>,
+    pub(super) return_retry: &'a local::ReturnRetryGate,
     pub(super) placement: crate::runtime::split_planning::SplitPlacementPolicy,
     pub(super) resource_planning_profile: RuntimeResourcePlanningProfile,
     pub(super) openai_guardrail_policy: OpenAiGuardrailPolicyHandle,
@@ -291,6 +292,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
             parallel_override: ctx.parallel_override,
             local_source_required: ctx.local_source_required,
             split_topology_lock: None,
+            return_retry: Default::default(),
             placement: Default::default(),
             planning_profile: ctx.resource_planning_profile,
             openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),
@@ -633,6 +635,8 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
     let mut stop_rx = params.stop_rx.clone();
     let mut first_attempt = true;
     let mut pending_return: Option<PendingSplitReturn> = None;
+    // Outlives the coordinators, which every split start replaces.
+    let return_retry = local::ReturnRetryGate::default();
     loop {
         let restore_local_on_split_failure = pending_return.is_some();
         reset_startup_lifecycle(&params.lifecycle).await;
@@ -644,6 +648,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             &params,
             &mut stop_rx,
             &prepared,
+            &return_retry,
             restore_local_on_split_failure,
         )
         .await
@@ -828,6 +833,7 @@ async fn launch_startup_local_model_task(
     params: &StartupLocalModelTask,
     stop_rx: &mut tokio::sync::watch::Receiver<bool>,
     prepared: &StartupPreparedLaunch,
+    return_retry: &local::ReturnRetryGate,
     restore_local_on_split_failure: bool,
 ) -> Option<(StartupLaunchHandles, Instant)> {
     startup_launch_runtime(StartupLaunchRuntimeContext {
@@ -856,6 +862,7 @@ async fn launch_startup_local_model_task(
         parallel_override: params.parallel_override,
         local_source_required: params.local_source_required,
         split_topology_lock: params.split_topology_lock.as_deref(),
+        return_retry,
         placement: params.placement,
         resource_planning_profile: params.resource_planning_profile,
         openai_guardrail_policy: params.openai_guardrail_policy.clone(),
@@ -1038,80 +1045,6 @@ enum StartupNextLaunch {
     SplitOrLocal(PendingSplitReturn),
 }
 
-/// The local fallback's coordinator, kept alive across a return to the
-/// split. It asked for the relaunch and waits on `ack`; once the launch phase
-/// knows the outcome, [`PendingSplitReturn::settle`] either retires it (the
-/// split started with its own coordinator) or hands it back to the restored
-/// local runtime, which would otherwise have nothing watching for peers.
-pub(in crate::runtime) struct PendingSplitReturn {
-    pub(in crate::runtime) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
-    pub(in crate::runtime) coordinator_task: Option<tokio::task::JoinHandle<()>>,
-    pub(in crate::runtime) split_event_rx:
-        Option<tokio::sync::mpsc::Receiver<SplitCoordinatorEvent>>,
-}
-
-/// What a settled return leaves for the next event-loop pass.
-pub(in crate::runtime) struct SettledSplitReturn {
-    pub(in crate::runtime) coordinator_task: Option<tokio::task::JoinHandle<()>>,
-    pub(in crate::runtime) split_event_rx:
-        Option<tokio::sync::mpsc::Receiver<SplitCoordinatorEvent>>,
-}
-
-impl PendingSplitReturn {
-    /// `split_started` is true when the relaunch brought up a split runtime,
-    /// which comes with a coordinator of its own; the old one is retired.
-    /// Otherwise the model is local again and the old coordinator, told the
-    /// relaunch was declined, keeps watching and is returned for re-arming.
-    pub(in crate::runtime) fn settle(self, split_started: bool) -> Option<SettledSplitReturn> {
-        if split_started {
-            if let Some(task) = self.coordinator_task {
-                task.abort();
-            }
-            let _ = self.ack.send(SplitCoordinatorAck::Accepted);
-            return None;
-        }
-        let _ = self.ack.send(SplitCoordinatorAck::Declined);
-        Some(SettledSplitReturn {
-            coordinator_task: self.coordinator_task,
-            split_event_rx: self.split_event_rx,
-        })
-    }
-
-    /// Neither the split nor the local model started, for instance because
-    /// another model took the memory in between. The model was serving before
-    /// the return, so the launch is tried again after a delay instead of
-    /// leaving it offline. `None` when a stop ends the wait.
-    async fn wait_to_retry(
-        self,
-        model_name: &str,
-        stop_rx: &mut tokio::sync::watch::Receiver<bool>,
-    ) -> Option<Self> {
-        if !*stop_rx.borrow() {
-            let _ = emit_event(OutputEvent::Warning {
-                message: format!(
-                    "Model '{model_name}' is offline: neither the split nor the local copy started; trying again in {}s",
-                    SPLIT_STANDBY_RETRY_INTERVAL.as_secs()
-                ),
-                context: None,
-            });
-            tokio::select! {
-                _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => return Some(self),
-                _ = stop_rx.changed() => {}
-            }
-        }
-        self.abandon();
-        None
-    }
-
-    /// The launch phase ended without serving: nothing is left to watch for.
-    pub(in crate::runtime) fn abandon(self) {
-        if let Some(task) = self.coordinator_task {
-            task.abort();
-        }
-        let _ = self.ack.send(SplitCoordinatorAck::Failed);
-    }
-}
-
 /// Handles the outcome of one event-loop pass.
 async fn startup_resolve_loop_outcome(
     outcome: StartupLoopOutcome,
@@ -1267,147 +1200,5 @@ pub(in crate::runtime) async fn startup_run_local_model_event_loop(
                 return StartupLoopOutcome::Shutdown;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod pending_split_return_tests {
-    use super::*;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    /// Stands in for a fallen-back coordinator: asks to return to the split
-    /// and, while the relaunch is declined, keeps watching and asks again.
-    /// Counts its requests.
-    fn fake_fallback_coordinator(
-        event_tx: tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
-        requests: Arc<AtomicU32>,
-    ) -> tokio::task::JoinHandle<()> {
-        tokio::spawn(async move {
-            loop {
-                requests.fetch_add(1, Ordering::SeqCst);
-                let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
-                let event = SplitCoordinatorEvent::ReturnToSplit(
-                    crate::runtime::local_split::SplitCoordinatorReturnEvent {
-                        reason: "membership_changed",
-                        ack: ack_tx,
-                    },
-                );
-                if event_tx.send(event).await.is_err() {
-                    return;
-                }
-                if !matches!(ack_rx.await, Ok(SplitCoordinatorAck::Declined)) {
-                    return;
-                }
-            }
-        })
-    }
-
-    async fn next_return_ack(
-        rx: &mut tokio::sync::mpsc::Receiver<SplitCoordinatorEvent>,
-    ) -> tokio::sync::oneshot::Sender<SplitCoordinatorAck> {
-        match rx.recv().await {
-            Some(SplitCoordinatorEvent::ReturnToSplit(event)) => event.ack,
-            _ => panic!("expected a return-to-split request"),
-        }
-    }
-
-    #[tokio::test]
-    async fn a_failed_relaunch_rearms_the_coordinator_for_a_second_recovery() {
-        let requests = Arc::new(AtomicU32::new(0));
-        let (event_tx, event_rx) = tokio::sync::mpsc::channel(4);
-        let task = fake_fallback_coordinator(event_tx, requests.clone());
-
-        // First return: the split does not start, the model is local again.
-        let mut event_rx = event_rx;
-        let ack = next_return_ack(&mut event_rx).await;
-        let rearmed = PendingSplitReturn {
-            ack,
-            coordinator_task: Some(task),
-            split_event_rx: Some(event_rx),
-        }
-        .settle(false)
-        .expect("a restored local runtime takes the coordinator back");
-        let task = rearmed.coordinator_task.expect("coordinator kept");
-        let mut event_rx = rearmed.split_event_rx.expect("its events are rewired");
-
-        // Peers are healthy later: the same coordinator asks again through
-        // the rewired channel, and this time the split starts.
-        let ack = next_return_ack(&mut event_rx).await;
-        assert!(!task.is_finished(), "the coordinator kept watching");
-        assert_eq!(requests.load(Ordering::SeqCst), 2);
-        let settled = PendingSplitReturn {
-            ack,
-            coordinator_task: Some(task),
-            split_event_rx: Some(event_rx),
-        }
-        .settle(true);
-        assert!(settled.is_none(), "the old coordinator is retired");
-    }
-
-    /// The relaunch failed and so did the local reload: the return is kept for
-    /// another try, with its coordinator still waiting for the outcome.
-    #[tokio::test(start_paused = true)]
-    async fn a_return_that_restored_nothing_is_tried_again_after_a_delay() {
-        let requests = Arc::new(AtomicU32::new(0));
-        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(4);
-        let task = fake_fallback_coordinator(event_tx, requests.clone());
-        let pending = PendingSplitReturn {
-            ack: next_return_ack(&mut event_rx).await,
-            coordinator_task: Some(task),
-            split_event_rx: Some(event_rx),
-        };
-        let (_stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
-
-        let failed_at = tokio::time::Instant::now();
-        let pending = pending
-            .wait_to_retry("model-a", &mut stop_rx)
-            .await
-            .expect("the launch is tried again");
-        assert!(failed_at.elapsed() >= SPLIT_STANDBY_RETRY_INTERVAL);
-
-        // This try restores the local model: the coordinator watches again.
-        let mut rearmed = pending.settle(false).expect("coordinator handed back");
-        let mut event_rx = rearmed.split_event_rx.take().expect("its events");
-        let _ack = next_return_ack(&mut event_rx).await;
-        assert_eq!(requests.load(Ordering::SeqCst), 2);
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_stop_ends_the_wait_to_retry_a_return() {
-        let requests = Arc::new(AtomicU32::new(0));
-        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(4);
-        let task = fake_fallback_coordinator(event_tx, requests);
-        let pending = PendingSplitReturn {
-            ack: next_return_ack(&mut event_rx).await,
-            coordinator_task: Some(task),
-            split_event_rx: Some(event_rx),
-        };
-        let (stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
-        let failed_at = tokio::time::Instant::now();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-            let _ = stop_tx.send(true);
-        });
-
-        let retried = pending.wait_to_retry("model-a", &mut stop_rx).await;
-        assert!(retried.is_none());
-        assert!(failed_at.elapsed() < SPLIT_STANDBY_RETRY_INTERVAL);
-    }
-
-    #[tokio::test]
-    async fn an_abandoned_return_stops_the_coordinator() {
-        let requests = Arc::new(AtomicU32::new(0));
-        let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(4);
-        let task = fake_fallback_coordinator(event_tx, requests.clone());
-        let ack = next_return_ack(&mut event_rx).await;
-        PendingSplitReturn {
-            ack,
-            coordinator_task: Some(task),
-            split_event_rx: Some(event_rx),
-        }
-        .abandon();
-        tokio::task::yield_now().await;
-        assert_eq!(requests.load(Ordering::SeqCst), 1, "no second request");
     }
 }

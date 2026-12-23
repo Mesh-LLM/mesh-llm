@@ -1,60 +1,65 @@
-//! Backoff for a split relaunch the runtime loop declined.
+//! How long the split's peers must hold before the next return to it.
 //!
-//! A peer can pass planning and still fail its stage load every time. Each
-//! relaunch attempt stops the local runtime first, so retrying the same plan
-//! on every health tick would interrupt local service again and again. A
-//! declined plan is retried only after a delay that doubles on each decline;
-//! a plan on a different set of nodes, a membership change that may fix the
-//! failure, is tried at once.
+//! A return stops the local model, so a laptop that comes and goes, or a stage
+//! that dies on every request, would take the model down on every pass. The
+//! first return is immediate. The next one waits until the split has been
+//! possible without a gap for [`FIRST_STAY`], then twice as long each time,
+//! until a split holds for [`STEADY_SPLIT`].
+//!
+//! Every split start brings its own coordinator, so the model task owns this
+//! state and each coordinator shares it.
 
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+use tokio::time::Instant;
 
-const FIRST_DELAY: Duration = Duration::from_secs(30);
-const MAX_DELAY: Duration = Duration::from_secs(300);
+const FIRST_STAY: Duration = Duration::from_secs(5 * 60);
+const MAX_STAY: Duration = STEADY_SPLIT;
+const STEADY_SPLIT: Duration = Duration::from_secs(60 * 60);
 
-#[derive(Debug)]
-pub(super) struct ReturnRetryGate<K> {
-    declined: Option<DeclinedPlan<K>>,
+/// Clones share the same state.
+#[derive(Clone, Debug, Default)]
+pub(in crate::runtime) struct ReturnRetryGate {
+    state: Arc<Mutex<ReturnState>>,
 }
 
-// Not derived: a derive would require `K: Default`, which node ids are not.
-impl<K> Default for ReturnRetryGate<K> {
-    fn default() -> Self {
-        Self { declined: None }
+#[derive(Debug, Default)]
+struct ReturnState {
+    /// How long the split must be possible before the next return.
+    stay: Duration,
+    /// Since when it has been possible at every check.
+    possible_since: Option<Instant>,
+}
+
+impl ReturnRetryGate {
+    /// Whether a return may go ahead now, given whether the split is `possible`.
+    pub(super) fn allows(&self, possible: bool) -> bool {
+        let now = Instant::now();
+        let mut state = self.state();
+        state.possible_since = possible.then(|| state.possible_since.unwrap_or(now));
+        state
+            .possible_since
+            .is_some_and(|since| now - since >= state.stay)
     }
-}
 
-#[derive(Debug)]
-struct DeclinedPlan<K> {
-    stage_nodes: Vec<K>,
-    retry_at: Instant,
-    delay: Duration,
-}
+    /// Records a return that was tried, whether or not the split started.
+    /// Returns how long the next one waits.
+    pub(super) fn record_return(&self) -> Duration {
+        let mut state = self.state();
+        state.stay = (state.stay * 2).clamp(FIRST_STAY, MAX_STAY);
+        state.possible_since = None;
+        state.stay
+    }
 
-impl<K: PartialEq> ReturnRetryGate<K> {
-    /// Whether a relaunch onto `stage_nodes` may be requested at `now`.
-    pub(super) fn allows(&self, stage_nodes: &[K], now: Instant) -> bool {
-        match &self.declined {
-            Some(declined) if declined.stage_nodes.as_slice() == stage_nodes => {
-                now >= declined.retry_at
-            }
-            _ => true,
+    /// Records the loss of a split that had held for `held`.
+    pub(super) fn record_loss(&self, held: Duration) {
+        if held >= STEADY_SPLIT {
+            *self.state() = ReturnState::default();
         }
     }
 
-    /// Records that the relaunch onto `stage_nodes` was declined at `now`.
-    pub(super) fn record_decline(&mut self, stage_nodes: Vec<K>, now: Instant) {
-        let delay = match &self.declined {
-            Some(declined) if declined.stage_nodes == stage_nodes => {
-                (declined.delay * 2).min(MAX_DELAY)
-            }
-            _ => FIRST_DELAY,
-        };
-        self.declined = Some(DeclinedPlan {
-            stage_nodes,
-            retry_at: now + delay,
-            delay,
-        });
+    fn state(&self) -> MutexGuard<'_, ReturnState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -62,41 +67,58 @@ impl<K: PartialEq> ReturnRetryGate<K> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_declined_plan_waits_before_it_is_tried_again() {
-        let start = Instant::now();
-        let mut gate = ReturnRetryGate::default();
-        assert!(gate.allows(&[1u8, 2], start));
+    const SECOND: Duration = Duration::from_secs(1);
+    const MINUTE: Duration = Duration::from_secs(60);
 
-        gate.record_decline(vec![1, 2], start);
-        assert!(!gate.allows(&[1, 2], start + Duration::from_secs(29)));
-        assert!(gate.allows(&[1, 2], start + FIRST_DELAY));
-    }
-
-    #[test]
-    fn repeated_declines_back_off_up_to_the_cap() {
-        let start = Instant::now();
-        let mut gate = ReturnRetryGate::default();
-        gate.record_decline(vec![1u8, 2], start);
-        gate.record_decline(vec![1, 2], start);
-        assert!(!gate.allows(&[1, 2], start + Duration::from_secs(59)));
-        assert!(gate.allows(&[1, 2], start + Duration::from_secs(60)));
-
-        for _ in 0..10 {
-            gate.record_decline(vec![1, 2], start);
+    #[tokio::test(start_paused = true)]
+    async fn each_return_waits_twice_as_long_until_a_split_holds() {
+        let gate = ReturnRetryGate::default();
+        assert!(gate.allows(true), "the first return is immediate");
+        for minutes in [5u32, 10, 20, 40, 60, 60] {
+            let stay = minutes * MINUTE;
+            assert_eq!(gate.record_return(), stay);
+            gate.record_loss(STEADY_SPLIT - SECOND);
+            assert!(!gate.allows(true));
+            tokio::time::advance(stay - SECOND).await;
+            assert!(!gate.allows(true));
+            tokio::time::advance(SECOND).await;
+            assert!(gate.allows(true));
         }
-        assert!(gate.allows(&[1, 2], start + MAX_DELAY));
+        gate.record_return();
+        gate.record_loss(STEADY_SPLIT);
+        assert!(gate.allows(true));
+        assert_eq!(gate.record_return(), FIRST_STAY);
     }
 
-    #[test]
-    fn a_plan_on_other_nodes_is_tried_at_once() {
-        let start = Instant::now();
-        let mut gate = ReturnRetryGate::default();
-        gate.record_decline(vec![1u8, 2], start);
-        assert!(gate.allows(&[1, 3], start));
+    /// Plays a peer that is there for `up`, then away for `down`, over a day,
+    /// and counts the returns: each one stops the local model.
+    async fn returns_in_a_day(up: Duration, down: Duration) -> u32 {
+        let gate = ReturnRetryGate::default();
+        let started = Instant::now();
+        let mut split_since = Some(started);
+        let mut returns = 0;
+        while started.elapsed() < 24 * 60 * MINUTE {
+            let there = started.elapsed().as_secs() % (up + down).as_secs() < up.as_secs();
+            match split_since {
+                Some(since) if !there => {
+                    gate.record_loss(since.elapsed());
+                    split_since = None;
+                }
+                None if gate.allows(there) => {
+                    gate.record_return();
+                    returns += 1;
+                    split_since = Some(Instant::now());
+                }
+                _ => {}
+            }
+            tokio::time::advance(5 * SECOND).await;
+        }
+        returns
+    }
 
-        // A decline of the new plan starts its own backoff from the first delay.
-        gate.record_decline(vec![1, 3], start);
-        assert!(gate.allows(&[1, 3], start + FIRST_DELAY));
+    #[tokio::test(start_paused = true)]
+    async fn a_peer_that_comes_and_goes_stops_interrupting_the_local_model() {
+        assert_eq!(returns_in_a_day(MINUTE, MINUTE).await, 1);
+        assert_eq!(returns_in_a_day(12 * MINUTE, MINUTE).await, 3);
     }
 }

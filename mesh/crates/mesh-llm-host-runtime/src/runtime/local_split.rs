@@ -56,6 +56,7 @@ use coordinator::{
 };
 pub(super) use drain::{DrainAnswer, answer_drain};
 use recovery::split_stages_meet_minimum;
+pub(super) use return_retry::ReturnRetryGate;
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {
     super::local::current_time_unix_ms()
@@ -368,7 +369,8 @@ pub(super) async fn start_runtime_split_model(
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
         fallen_back: false,
-        return_retry: return_retry::ReturnRetryGate::default(),
+        return_retry: spec.return_retry.clone(),
+        split_started_at: tokio::time::Instant::now(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),

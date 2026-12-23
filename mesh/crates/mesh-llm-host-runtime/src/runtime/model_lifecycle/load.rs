@@ -754,7 +754,6 @@ pub(crate) async fn run_auto_load_runtime_model(
     load_op.capacity_changed(&runtime_model_name);
     add_serving_assignment(ctx.node, ctx.primary_model_name, &runtime_model_name).await;
     let launch_started = Instant::now();
-    let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
     let (loaded_name, handle, death_rx) = match start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
@@ -771,7 +770,7 @@ pub(crate) async fn run_auto_load_runtime_model(
             ctx_size_override,
             pinned_gpu,
             device_override: device_override.clone(),
-            capacity_budget_bytes: Some(capacity_budget_bytes),
+            capacity_budget_bytes: Some(capacity_reservation.capacity_budget_bytes()),
             cache_type_k_override: model_overrides.and_then(|m| m.cache_type_k.as_deref()),
             cache_type_v_override: model_overrides.and_then(|m| m.cache_type_v.as_deref()),
             n_batch_override: model_overrides.and_then(|m| m.batch),
@@ -782,6 +781,7 @@ pub(crate) async fn run_auto_load_runtime_model(
             parallel_override,
             local_source_required,
             split_topology_lock: None,
+            return_retry: Default::default(),
             placement: Default::default(),
             planning_profile: runtime_resource_planning_profile(ctx.options),
             openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),

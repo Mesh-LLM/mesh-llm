@@ -1,7 +1,6 @@
 use super::activation_codec::SplitActivationCodec;
 use super::drain::{
-    RETURN_TO_SPLIT_DRAIN_TIMEOUT, ReturnAttempt, ReturnRecheck, drain_for_cutover,
-    return_after_drain,
+    RETURN_TO_SPLIT_DRAIN_TIMEOUT, drain_for_cutover, drain_for_return, request_return_to_split,
 };
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
@@ -181,8 +180,10 @@ pub(super) struct SplitTopologyCoordinator {
     /// The coordinator then only watches for enough eligible peers to plan a
     /// split again, and asks the runtime loop to relaunch it.
     pub(super) fallen_back: bool,
-    /// Holds back a relaunch onto a plan the runtime loop just declined.
-    pub(super) return_retry: super::return_retry::ReturnRetryGate<iroh::EndpointId>,
+    /// When the next return may be tried, shared with the coordinators of the
+    /// splits before and after this one.
+    pub(super) return_retry: super::ReturnRetryGate,
+    pub(super) split_started_at: tokio::time::Instant,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -201,6 +202,25 @@ pub(super) fn relaunch_elects_another(
     membership: &[SplitParticipant],
 ) -> Option<iroh::EndpointId> {
     super::canonical_split_coordinator(membership).filter(|elected| *elected != local)
+}
+
+/// Whether every stage of `planned` that is not on `local` stays within layers
+/// its node ran in `ran`. A peer lists the layers it would still have to
+/// download as available, and a relaunch would wait for that download with no
+/// model serving. The local node holds every layer: it serves the whole model.
+pub(super) fn split_peers_keep_their_layers(
+    ran: &[RuntimeSliceStagePlan],
+    planned: &[RuntimeSliceStagePlan],
+    local: iroh::EndpointId,
+) -> bool {
+    planned.iter().all(|stage| {
+        stage.node_id == local
+            || ran.iter().any(|before| {
+                before.node_id == stage.node_id
+                    && before.layer_start <= stage.layer_start
+                    && stage.layer_end <= before.layer_end
+            })
+    })
 }
 
 /// The nodes a relaunch elects among. When every node must hold the model, the
@@ -775,11 +795,12 @@ impl SplitTopologyCoordinator {
             .await
     }
 
-    async fn publish_local_fallback(
+    pub(super) async fn publish_local_fallback(
         &mut self,
         reason: &'static str,
         unavailable_stage_nodes: Vec<iroh::EndpointId>,
     ) -> bool {
+        let held = self.split_started_at.elapsed();
         match self
             .request_local_fallback(reason, unavailable_stage_nodes)
             .await
@@ -797,6 +818,7 @@ impl SplitTopologyCoordinator {
             // brings the split back once enough peers return.
             Ok(true) => {
                 self.fallen_back = true;
+                self.return_retry.record_loss(held);
                 true
             }
             // The local load failed and the runtime loop ended with it.
@@ -804,48 +826,51 @@ impl SplitTopologyCoordinator {
         }
     }
 
-    /// After a local fallback, relaunch the split as soon as the eligible peers
-    /// can carry a full plan again. The relaunch starts a new coordinator, so
-    /// this one ends once the runtime loop accepts the request.
+    /// After a local fallback, relaunch the split as soon as the peers that ran
+    /// it can carry it again.
     async fn evaluate_return_to_split(&mut self, reason: &'static str) -> bool {
-        let Some(stage_nodes) = self.viable_return(reason).await else {
+        if !self.viable_return(reason).await {
             return true;
-        };
-        let event_tx = self.event_tx.clone();
-        let model_ref = self.model_ref.clone();
-        let attempt = return_after_drain(
-            &event_tx,
-            &model_ref,
+        }
+        self.return_to_split(reason, self.viable_return(reason))
+            .await
+    }
+
+    /// Drains the local model and asks for the relaunch if `recheck` still finds
+    /// the return viable. Returns whether to keep watching for peers.
+    pub(super) async fn return_to_split(
+        &self,
+        reason: &'static str,
+        recheck: impl std::future::Future<Output = bool>,
+    ) -> bool {
+        let go_ahead = drain_for_return(
+            &self.event_tx,
+            &self.model_ref,
             reason,
             RETURN_TO_SPLIT_DRAIN_TIMEOUT,
-            stage_nodes,
-            &mut CoordinatorReturnRecheck {
-                coordinator: self,
-                reason,
-            },
+            recheck,
         )
         .await;
-        let (stage_nodes, requested) = match attempt {
-            ReturnAttempt::NotViable => return true,
-            ReturnAttempt::Unconfirmed(stage_nodes) => {
-                // The local model serves on; back off as after a decline.
-                self.return_retry
-                    .record_decline(stage_nodes, Instant::now());
-                return true;
-            }
-            ReturnAttempt::Requested(stage_nodes, requested) => (stage_nodes, requested),
-        };
-        if matches!(requested, Ok(false)) {
-            self.return_retry
-                .record_decline(stage_nodes, Instant::now());
+        // Before the request: a split that starts brings its own coordinator,
+        // and the runtime loop ends this task without another step.
+        let next_stay = self.return_retry.record_return();
+        tracing::info!(
+            model_ref = self.model_ref,
+            reason,
+            go_ahead,
+            next_stay_secs = next_stay.as_secs(),
+            "returning to the split; its peers must hold this long before another return"
+        );
+        if !go_ahead {
+            return true;
         }
+        let requested = request_return_to_split(&self.event_tx, reason).await;
         self.keep_watching_after_return_request(reason, requested)
     }
 
-    /// The stage nodes of a return to the split that can go ahead now: a plan
-    /// with this node as stage 0 exists, it is not backing off after a
-    /// decline, and a relaunch would elect this node. `None` otherwise.
-    async fn viable_return(&mut self, reason: &'static str) -> Option<Vec<iroh::EndpointId>> {
+    /// Whether a return to the split can go ahead now: see
+    /// [`Self::return_plan_ready`], and a relaunch would elect this node.
+    async fn viable_return(&self, reason: &'static str) -> bool {
         let local_capacity_override = split_replan_local_capacity_override(
             self.capacity_budget_bytes,
             self.pinned_gpu
@@ -862,44 +887,42 @@ impl SplitTopologyCoordinator {
             self.local_source_required,
         )
         .await;
+        self.return_plan_ready(reason, &snapshot)
+            && !self
+                .relaunch_would_elect_another(reason, &snapshot.excluded)
+                .await
+    }
+
+    /// Whether `snapshot` carries the split again, each peer with layers it
+    /// already ran, and has for as long as [`ReturnRetryGate`] asks.
+    ///
+    /// [`ReturnRetryGate`]: super::ReturnRetryGate
+    pub(super) fn return_plan_ready(
+        &self,
+        reason: &'static str,
+        snapshot: &SplitParticipantSnapshot,
+    ) -> bool {
         // A relaunch plans with this node as stage 0, as the first split
         // start does; planning the return the same way keeps a plan that
         // would put stage 0 elsewhere from blocking the return for good.
-        let candidate = self.replan_candidate(reason, &snapshot, &[], Some(self.node.id()))?;
-        let stage_nodes = split_stage_node_signature(&candidate.generation.stages);
-        if self
-            .return_held_back(reason, &stage_nodes, &snapshot.excluded)
-            .await
-        {
-            return None;
-        }
-        tracing::info!(
-            model_ref = self.model_ref,
-            reason,
-            participants = ?split_participant_labels(&snapshot.participants),
-            "split peers are back after a local fallback; split relaunch is viable"
-        );
-        Some(stage_nodes)
-    }
-
-    /// Whether this return waits: the plan was just declined and is backing
-    /// off, or a relaunch would elect another coordinator. The latter is no
-    /// decline, as nothing was tried: the plan goes ahead once that node leaves.
-    async fn return_held_back(
-        &self,
-        reason: &'static str,
-        stage_nodes: &[iroh::EndpointId],
-        excluded: &[SplitParticipantExclusion],
-    ) -> bool {
-        if !self.return_retry.allows(stage_nodes, Instant::now()) {
+        let possible = self
+            .replan_candidate(reason, snapshot, &[], Some(self.node.id()))
+            .is_some_and(|candidate| {
+                split_peers_keep_their_layers(
+                    &self.active.stages,
+                    &candidate.generation.stages,
+                    self.node.id(),
+                )
+            });
+        let ready = self.return_retry.allows(possible);
+        if possible && !ready {
             tracing::debug!(
                 model_ref = self.model_ref,
                 reason,
-                "split relaunch onto the plan that was just declined is backing off"
+                "split peers are back; the return waits until they have held long enough"
             );
-            return true;
         }
-        self.relaunch_would_elect_another(reason, excluded).await
+        ready
     }
 
     /// Whether a relaunch would elect another node coordinator; see
@@ -1215,20 +1238,6 @@ impl SplitTopologyCoordinator {
             }
             Err(_) => anyhow::bail!("runtime loop dropped split topology withdrawal ack"),
         }
-    }
-}
-
-/// The coordinator's return check, run again after a drain wait.
-struct CoordinatorReturnRecheck<'a> {
-    coordinator: &'a mut SplitTopologyCoordinator,
-    reason: &'static str,
-}
-
-impl ReturnRecheck<Vec<iroh::EndpointId>> for CoordinatorReturnRecheck<'_> {
-    fn recheck(
-        &mut self,
-    ) -> impl std::future::Future<Output = Option<Vec<iroh::EndpointId>>> + Send + '_ {
-        self.coordinator.viable_return(self.reason)
     }
 }
 

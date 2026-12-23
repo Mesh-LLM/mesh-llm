@@ -27,6 +27,7 @@ mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
+mod return_to_split;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
@@ -368,50 +369,6 @@ fn canonical_coordinator_is_identical_with_divergent_observer_signals() {
     let expected = [make_id(2), make_id(3)].into_iter().min().unwrap();
     assert_eq!(canonical_split_coordinator(&observer_a), Some(expected));
     assert_eq!(canonical_split_coordinator(&observer_b), Some(expected));
-}
-
-/// A (local, 32 GB) serves the model locally after a fallback. B (24 GB)
-/// is back and passes the inventory check. C (48 GB) refuses downloads, so
-/// the return check's snapshot leaves it out, but it is still a member: a
-/// relaunch would elect C, and A keeps its local model instead.
-#[test]
-fn a_return_that_would_elect_another_coordinator_keeps_the_local_model() {
-    let local = SplitParticipant::new(make_id(1), 32_000_000_000, None);
-    let back = SplitParticipant::new(make_id(2), 24_000_000_000, None);
-    let refuses_downloads = SplitParticipant::new(make_id(3), 48_000_000_000, None);
-
-    assert_eq!(relaunch_elects_another(local.node_id, &[local, back]), None);
-    assert_eq!(
-        relaunch_elects_another(local.node_id, &[local, back, refuses_downloads]),
-        Some(refuses_downloads.node_id)
-    );
-}
-
-/// Same nodes with the model required on every disk. C's copy differs: the
-/// relaunch verifies copies before it elects, so C does not hold A back. A C
-/// that was only unreachable still does.
-#[test]
-fn a_larger_node_with_another_copy_of_the_model_does_not_hold_the_return() {
-    let local = SplitParticipant::new(make_id(1), 32_000_000_000, None);
-    let back = SplitParticipant::new(make_id(2), 24_000_000_000, None);
-    let larger = SplitParticipant::new(make_id(3), 48_000_000_000, None);
-    let elects_another = |reason, local_source_required| {
-        let excluded = [SplitParticipantExclusion {
-            node_id: larger.node_id,
-            reason,
-        }];
-        let electorate =
-            relaunch_electorate(vec![local, back, larger], &excluded, local_source_required);
-        relaunch_elects_another(local.node_id, &electorate)
-    };
-
-    let mismatch = SplitParticipantExclusionReason::PackageManifestMismatch;
-    let unverified = SplitParticipantExclusionReason::UnverifiedLocalSource;
-    let unreachable = SplitParticipantExclusionReason::StageControlUnreachable;
-    assert_eq!(elects_another(mismatch, true), None);
-    assert_eq!(elects_another(unverified, true), None);
-    assert_eq!(elects_another(unreachable, true), Some(larger.node_id));
-    assert_eq!(elects_another(mismatch, false), Some(larger.node_id));
 }
 
 #[test]

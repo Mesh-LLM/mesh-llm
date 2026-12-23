@@ -31,9 +31,8 @@ pub(super) enum DrainOutcome {
     Drained { lifecycle: DrainAckLifecycle },
     /// The loop answered that it cannot drain, or has ended.
     NotDraining,
-    /// No answer within the deadline: the loop's state is unknown, and the
-    /// time spent waiting may have changed what the caller decided on. A
-    /// late answer finds nobody waiting and the loop reopens admissions.
+    /// No answer within the deadline: the loop's state is unknown. A late
+    /// answer finds nobody waiting and the loop reopens admissions.
     NoAnswer,
 }
 
@@ -135,138 +134,50 @@ pub(super) async fn drain_for_cutover(
     }
 }
 
-/// Checks again whether a return to the split still holds, as the
-/// coordinator does before its first drain.
-pub(super) trait ReturnRecheck<T> {
-    fn recheck(&mut self) -> impl std::future::Future<Output = Option<T>> + Send + '_;
-}
-
-/// How a return to the split ended.
-pub(super) enum ReturnAttempt<T> {
-    /// The recheck failed: no `ReturnToSplit` was sent and the local model
-    /// serves.
-    NotViable,
-    /// No drain was acknowledged, so the model may still be taking
-    /// requests, or the recheck after one took too long: no `ReturnToSplit`
-    /// was sent, the local model serves, and the caller backs off on these
-    /// stage nodes.
-    Unconfirmed(T),
-    /// `ReturnToSplit` was sent for these stage nodes.
-    Requested(T, Result<bool>),
-}
-
-/// Drains the local fallback, checks the return again with `recheck` (peers
-/// may have changed during the wait), and asks the loop to relaunch the
-/// split.
+/// Drains the local fallback before a return to the split and checks with
+/// `recheck` that it still holds, as peers may have changed during the wait.
+/// Returns whether the relaunch may go out; if not, the local model serves on.
 ///
-/// The relaunch only follows a drain the loop acknowledged, so nothing it
-/// admitted after the drain is shut down. A loop that does not answer in
-/// time is unknown, not a refusal: its late answer reopens admissions, so a
-/// return that still holds drains again, and if that drain is not
-/// acknowledged either the local model stays. A loop that refuses to drain
-/// is not admitting requests (its instance is not serving), so the return
-/// goes ahead with the nodes already checked, as before draining existed.
-pub(super) async fn return_after_drain<T, R: ReturnRecheck<T>>(
+/// Only an acknowledged drain lets it go out, so nothing the loop admitted
+/// after the drain is shut down. A loop that refuses to drain is not admitting
+/// requests (its instance is not serving), so the return goes ahead too.
+pub(super) async fn drain_for_return(
     event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
     model_ref: &str,
     reason: &'static str,
     timeout: Duration,
-    stage_nodes: T,
-    recheck: &mut R,
-) -> ReturnAttempt<T> {
-    let mut stage_nodes = stage_nodes;
-    let mut unanswered = false;
-    loop {
-        match drain_and_wait(event_tx, model_ref, reason, timeout).await {
-            DrainOutcome::Drained { lifecycle } => {
-                let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck.recheck()).await;
-                let timed_out = rechecked.is_err();
-                let Some(nodes) = settle_after_drain(&lifecycle, rechecked.ok().flatten()).await
-                else {
-                    if timed_out {
-                        log_slow_recheck(model_ref, reason);
-                        return ReturnAttempt::Unconfirmed(stage_nodes);
-                    }
-                    log_return_fell_through(model_ref, reason);
-                    return ReturnAttempt::NotViable;
-                };
-                return request_return(event_tx, reason, nodes).await;
+    recheck: impl std::future::Future<Output = bool>,
+) -> bool {
+    match drain_and_wait(event_tx, model_ref, reason, timeout).await {
+        DrainOutcome::Drained { lifecycle } => {
+            let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck).await;
+            if matches!(rechecked, Ok(true)) {
+                return true;
             }
-            DrainOutcome::NotDraining => {
-                log_undrained_return(model_ref, reason);
-                return request_return(event_tx, reason, stage_nodes).await;
-            }
-            DrainOutcome::NoAnswer if unanswered => {
-                log_unacknowledged_return(model_ref, reason);
-                return ReturnAttempt::Unconfirmed(stage_nodes);
-            }
-            DrainOutcome::NoAnswer => {
-                let Some(nodes) = recheck.recheck().await else {
-                    log_return_fell_through(model_ref, reason);
-                    return ReturnAttempt::NotViable;
-                };
-                stage_nodes = nodes;
-                unanswered = true;
-            }
+            let _ = lifecycle.lock().await.reopen_after_drain();
+            tracing::info!(
+                model_ref,
+                reason,
+                timed_out = rechecked.is_err(),
+                "split return no longer viable after the drain wait; the local model serves again"
+            );
+            false
         }
+        DrainOutcome::NotDraining => {
+            tracing::warn!(
+                model_ref,
+                reason,
+                "local fallback could not drain before the split relaunch; it is not admitting requests"
+            );
+            true
+        }
+        DrainOutcome::NoAnswer => false,
     }
-}
-
-async fn request_return<T>(
-    event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
-    reason: &'static str,
-    stage_nodes: T,
-) -> ReturnAttempt<T> {
-    let requested = request_return_to_split(event_tx, reason).await;
-    ReturnAttempt::Requested(stage_nodes, requested)
-}
-
-fn log_undrained_return(model_ref: &str, reason: &'static str) {
-    tracing::warn!(
-        model_ref,
-        reason,
-        "local fallback could not drain before the split relaunch; it is not admitting requests"
-    );
-}
-
-fn log_unacknowledged_return(model_ref: &str, reason: &'static str) {
-    tracing::warn!(
-        model_ref,
-        reason,
-        "local fallback did not acknowledge a drain twice; keeping the local model"
-    );
-}
-
-fn log_slow_recheck(model_ref: &str, reason: &'static str) {
-    tracing::warn!(
-        model_ref,
-        reason,
-        "split peers took too long to confirm the return after the drain; the local model serves again"
-    );
-}
-
-fn log_return_fell_through(model_ref: &str, reason: &'static str) {
-    tracing::info!(
-        model_ref,
-        reason,
-        "split return no longer viable after the drain wait; the local model serves again"
-    );
-}
-
-/// After a drain, keeps the return going when `recheck` still finds it
-/// viable. When it does not, the drained local model takes requests again
-/// with its in-flight count kept, the way a failed planned cutover resumes
-/// its generation, and `None` is returned.
-async fn settle_after_drain<T>(lifecycle: &DrainAckLifecycle, recheck: Option<T>) -> Option<T> {
-    if recheck.is_none() {
-        let _ = lifecycle.lock().await.reopen_after_drain();
-    }
-    recheck
 }
 
 /// Returns whether the split started; `false` means the runtime loop
 /// tried, failed, and serves the model locally again.
-async fn request_return_to_split(
+pub(super) async fn request_return_to_split(
     event_tx: &tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
     reason: &'static str,
 ) -> Result<bool> {
