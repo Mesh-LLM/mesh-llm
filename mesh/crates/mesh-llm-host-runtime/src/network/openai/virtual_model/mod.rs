@@ -975,10 +975,13 @@ mod tests {
             "worker-a"
         ));
         assert!(!virtual_response_header_allowed("content-length", "0"));
-        assert!(!virtual_response_header_allowed(
+        for name in [
             "X-Capsule-Client-Nonce",
-            "11111111-1111-4111-8111-111111111111"
-        ));
+            "X-Capsule-Nonce-Origin",
+            "X-Request-Id",
+        ] {
+            assert!(!virtual_response_header_allowed(name, "forged"), "{name}");
+        }
         assert!(!virtual_response_header_allowed(
             "Transfer-Encoding",
             "chunked"

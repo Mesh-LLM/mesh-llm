@@ -152,13 +152,17 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     if let Some(result) = retryable_quality_result(body, retry_policy) {
         return Ok(result);
     }
+    // This node words the error itself when the backend sent none it can relay.
+    let mut own_error = false;
     let translated_body = if anthropic {
         let value = match serde_json::from_slice::<serde_json::Value>(body) {
             Ok(value) if (200..300).contains(&status_code) || value.get("error").is_some() => value,
             Ok(_) => {
+                own_error = true;
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without an error envelope")}})
             }
             Err(_) if !(200..300).contains(&status_code) => {
+                own_error = true;
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without a JSON error body")}})
             }
             Err(error) => return Err(error.into()),
@@ -200,14 +204,18 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
         "HTTP/1.1 {status_code} {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         translated_body.len()
     );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
+    if own_error {
+        header.push_str(tcp_stream.response_headers());
+    } else {
+        append_capsule_nonce_headers(
+            &mut header,
+            parsed.client_nonce.as_deref(),
+            parsed.nonce_origin.as_deref(),
+        );
+        append_mesh_request_id_header(&mut header, request_id);
+    }
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
     tcp_stream
         .write_all(header.as_bytes())

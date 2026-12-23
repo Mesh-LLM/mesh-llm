@@ -2,6 +2,7 @@
 //! and request id, the way a relayed response does.
 use super::{affinity, election, handle_api_proxy_connection, mesh};
 use crate::plugin::selected_attempt_test_support::{PolicyDeny, denying_policy_manager};
+use crate::runtime::proxy::tests as proxy_tests;
 use serde_json::json;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -68,6 +69,12 @@ fn values<'a>(head: &'a str, name: &str) -> Vec<&'a str> {
         .collect()
 }
 
+fn repeats_the_request(head: &str) -> bool {
+    values(head, NONCE_HEADER) == [NONCE]
+        && values(head, ORIGIN_HEADER).is_empty()
+        && values(head, "x-request-id") == [REQUEST_ID]
+}
+
 async fn node_with(manager: crate::plugin::PluginManager) -> mesh::Node {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
@@ -76,30 +83,40 @@ async fn node_with(manager: crate::plugin::PluginManager) -> mesh::Node {
     node
 }
 
-/// A node with the virtual model `virtual`.
+/// A node with the virtual model `virtual`, whose plugin sets the headers that
+/// only the host may set, and one of its own.
 async fn virtual_model_node() -> mesh::Node {
     let answer = json!({
         "id": "chatcmpl-virtual", "object": "chat.completion", "model": "virtual",
         "choices": [{"index": 0, "finish_reason": "stop",
             "message": {"role": "assistant", "content": "hi"}}],
     });
+    let headers = [
+        (NONCE_HEADER, "33333333-3333-4333-8333-333333333333"),
+        (ORIGIN_HEADER, "frontend"),
+        ("x-request-id", "44444444-4444-4444-8444-444444444444"),
+        ("x-plugin-route", "worker-a"),
+    ]
+    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+    .to_vec();
+    let plugin = proxy_tests::standalone_virtual_model_plugin("virtual", answer, headers);
     node_with(
-        crate::runtime::proxy::tests::start_standalone_virtual_model_plugin_manager(
-            "virtual", answer,
+        proxy_tests::start_in_process_plugin_manager(
+            plugin,
+            mesh_llm_plugin::MeshVisibility::Private,
         )
         .await,
     )
     .await
 }
 
-/// A backend whose error is too large to relay, so this node words its own.
-async fn oversized_error_backend() -> u16 {
+/// A backend that answers every request with the error `body`.
+async fn error_backend(body: String) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let _ = stream.read(&mut [0; 8192]).await;
-            let body = "x".repeat(300 * 1024);
             let answer = format!(
                 "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
@@ -128,12 +145,14 @@ async fn every_locally_built_response_repeats_the_clients_nonce_and_request_id()
         .await,
     )
     .await;
-    let backend = oversized_error_backend().await;
+    // Too large to relay, so this node words its own.
+    let backend = error_backend("x".repeat(300 * 1024)).await;
     // The forged origin must not survive: this node did not mint the nonce.
     let sent = format!(
         "{NONCE_HEADER}: {NONCE}\r\n{ORIGIN_HEADER}: frontend\r\nx-request-id: {REQUEST_ID}\r\n"
     );
     let upgrade = format!("{sent}{UPGRADE}");
+    let unusable = format!("{sent}Content-Length: nope\r\n");
     let mut wrong = Vec::new();
     for (case, node, line, headers, body, status) in [
         (
@@ -150,6 +169,14 @@ async fn every_locally_built_response_repeats_the_clients_nonce_and_request_id()
             "POST /v1/tokenize",
             &sent,
             "{".into(),
+            "400",
+        ),
+        (
+            "unusable header",
+            &node,
+            CHAT,
+            &unusable,
+            String::new(),
             "400",
         ),
         (
@@ -203,11 +230,29 @@ async fn every_locally_built_response_repeats_the_clients_nonce_and_request_id()
     ] {
         let head = answer_head(node, backend, line, headers, &body).await;
         if head.split(' ').nth(1) != Some(status)
-            || values(&head, NONCE_HEADER) != [NONCE]
-            || !values(&head, ORIGIN_HEADER).is_empty()
-            || values(&head, "x-request-id") != [REQUEST_ID]
+            || !repeats_the_request(&head)
+            || case.starts_with("virtual") != (values(&head, "x-plugin-route") == ["worker-a"])
         {
             wrong.push(format!("{case}: {head}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A backend error that has nothing to translate for a Messages client.
+#[tokio::test]
+async fn an_error_worded_for_a_messages_client_repeats_them_too() {
+    let node = virtual_model_node().await;
+    let sent = format!("{NONCE_HEADER}: {NONCE}\r\nx-request-id: {REQUEST_ID}\r\n");
+    let messages = json!({"model": "m", "max_tokens": 5,
+        "messages": [{"role": "user", "content": "hi"}]});
+    let mut wrong = Vec::new();
+    for error in ["not JSON", "{}"] {
+        let backend = error_backend(error.to_owned()).await;
+        let line = "POST /v1/messages";
+        let head = answer_head(&node, backend, line, &sent, &messages.to_string()).await;
+        if !head.starts_with("HTTP/1.1 400 ") || !repeats_the_request(&head) {
+            wrong.push(format!("{error}: {head}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
