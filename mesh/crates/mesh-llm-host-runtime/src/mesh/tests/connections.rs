@@ -182,17 +182,7 @@ fn quic_bind_addr_uses_explicit_ip_with_ephemeral_port() {
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-fn quic_bind_addr_falls_back_to_localhost_ephemeral_on_windows() {
-    assert_eq!(
-        quic_bind_addr(QuicBindSelection::default()),
-        Some(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "windows"))]
-fn quic_bind_addr_keeps_endpoint_default_on_non_windows() {
+fn quic_bind_addr_keeps_endpoint_default_on_all_platforms() {
     assert_eq!(quic_bind_addr(QuicBindSelection::default()), None);
 }
 
