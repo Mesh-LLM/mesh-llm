@@ -159,10 +159,24 @@ mod tests {
 
         let (held_port, listeners) = reservation.hand_over().await.expect("hand over");
         assert_eq!(held_port, port);
-        assert_eq!(
-            listeners.len(),
-            if cfg!(target_os = "macos") { 2 } else { 1 }
-        );
+        // Every address, then loopback beside it on macOS. A test machine may
+        // have no other address to connect through, so the binds are checked.
+        let on_every_address: Vec<bool> = listeners
+            .iter()
+            .map(|listener| {
+                listener
+                    .local_addr()
+                    .expect("held address")
+                    .ip()
+                    .is_unspecified()
+            })
+            .collect();
+        let expected: &[bool] = if cfg!(target_os = "macos") {
+            &[true, false]
+        } else {
+            &[true]
+        };
+        assert_eq!(on_every_address, expected);
         assert!(!can_bind("127.0.0.1", port).await);
 
         let mut client = TcpStream::connect(("127.0.0.1", port))
