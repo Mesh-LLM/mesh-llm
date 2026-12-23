@@ -28,7 +28,7 @@ mod split_coverage {
 
     mod cases {
         use super::super::{
-            identity_test_claim, make_test_endpoint_id, make_test_peer, open_owner_control_stream,
+            make_test_endpoint_id, make_test_peer, open_owner_control_stream,
             read_owner_control_envelope, start_owner_control_test_server, test_owner_keypair,
         };
         use super::*;

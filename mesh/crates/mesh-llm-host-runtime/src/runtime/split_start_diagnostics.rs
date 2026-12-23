@@ -11,7 +11,7 @@
 //! text. A start clears its own warnings, and the start failures that ended
 //! instances of the same model left behind.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -19,17 +19,18 @@ use mesh_llm_runtime_event_contracts::{DiagnosticEventKind, ReasonCode, UnknownR
 
 use super::local_split::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
 use super::tracing_writer::submit_warning;
+use crate::inference::skippy::StageRuntimeState;
 
 /// The split start stopped on this node with an error it will not retry.
 const SPLIT_START_FAILED_REASON: &str = "split_start_failed";
 
-/// This node has waited on the same coordinator past [`SPLIT_STANDBY_STALL_AFTER`].
+/// The split this node waits on made no progress for [`SPLIT_STANDBY_STALL_AFTER`].
 const SPLIT_STANDBY_STALLED_REASON: &str = "split_standby_stalled";
 
-/// How long a participant waits on one coordinator before it reports the
-/// split as stalled: 40 minutes. A participant shows no stage until its own
-/// load is accepted and its package is fetched, and the coordinator loads
-/// stages one at a time, so a shorter wait fires on large splits that are
+/// How long a participant waits on one coordinator without progress before it
+/// reports the split as stalled: 40 minutes. A participant shows no stage until
+/// its own load is accepted and its package is fetched, and the coordinator
+/// loads stages one at a time, so a shorter wait fires on large splits that are
 /// still forming.
 pub(super) const SPLIT_STANDBY_STALL_AFTER: Duration =
     MIN_STAGE_SOURCE_LOAD_TIMEOUT.saturating_add(STAGE_SOURCE_LOAD_ALLOWANCE);
@@ -60,8 +61,8 @@ fn bounded_failed_summary(model_ref: &str, error: &str) -> String {
 
 fn stalled_summary(model_ref: &str, coordinator: &str, waited: Duration) -> String {
     format!(
-        "Split for {model_ref} has waited {} min on coordinator {coordinator} with no \
-         stage assignment. Check that node's active warnings and log.",
+        "Split for {model_ref} made no progress on this node for {} min and coordinator \
+         {coordinator} is not serving it. Check that node's active warnings and log.",
         waited.as_secs() / 60
     )
 }
@@ -87,90 +88,8 @@ fn ended_failures() -> &'static Mutex<HashMap<String, Vec<String>>> {
     ENDED.get_or_init(Default::default)
 }
 
-/// Stall clears that the full queue dropped after their tracker was gone,
-/// and the retry task that sends them again until accepted.
-#[derive(Debug, Default)]
-struct PendingStallClears {
-    instances: HashSet<String>,
-    /// The running retry task, if any. Set only once a task is spawned, so a
-    /// clear kept where no runtime could take a task does not stop the next
-    /// one from starting it.
-    retry_task: Option<u64>,
-    next_task: u64,
-}
-
-fn pending_stall_clears() -> &'static Mutex<PendingStallClears> {
-    static PENDING: OnceLock<Mutex<PendingStallClears>> = OnceLock::new();
-    PENDING.get_or_init(Default::default)
-}
-
-fn lock_pending_stall_clears() -> std::sync::MutexGuard<'static, PendingStallClears> {
-    pending_stall_clears()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// How often a pending stall clear is sent again.
-const PENDING_CLEAR_RETRY: Duration = Duration::from_secs(1);
-
-/// Frees the retry slot when its task ends, including when the runtime drops
-/// the task before it finishes, so a later clear starts a new task.
-struct RetryTaskSlot(u64);
-
-impl Drop for RetryTaskSlot {
-    fn drop(&mut self) {
-        let mut pending = lock_pending_stall_clears();
-        if pending.retry_task == Some(self.0) {
-            pending.retry_task = None;
-        }
-    }
-}
-
-/// Keep a stall clear the engine dropped when its tracker went away, and
-/// start the retry task if none is running.
-fn keep_stall_clear(instance_id: &str) {
-    let mut pending = lock_pending_stall_clears();
-    pending.instances.insert(instance_id.to_string());
-    if pending.retry_task.is_some() {
-        return;
-    }
-    // Without a runtime the clear stays kept, and the next kept clear
-    // starts the task for both.
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-        return;
-    };
-    let task = pending.next_task;
-    pending.next_task = pending.next_task.wrapping_add(1);
-    pending.retry_task = Some(task);
-    drop(pending);
-    let slot = RetryTaskSlot(task);
-    runtime.spawn(async move {
-        let _slot = slot;
-        loop {
-            tokio::time::sleep(PENDING_CLEAR_RETRY).await;
-            if !retry_pending_stall_clears(task) {
-                break;
-            }
-        }
-    });
-}
-
-/// Send the pending stall clears again from retry task `task`. Returns
-/// whether some are still pending. When none are, the task gives up its slot
-/// under the same lock, so a clear kept right after starts a new task.
-fn retry_pending_stall_clears(task: u64) -> bool {
-    let mut pending = lock_pending_stall_clears();
-    pending
-        .instances
-        .retain(|instance| !clear_split_standby_stalled(instance));
-    if !pending.instances.is_empty() {
-        return true;
-    }
-    if pending.retry_task == Some(task) {
-        pending.retry_task = None;
-    }
-    false
-}
+/// How often a stall clear dropped with its tracker is sent again.
+const DROPPED_CLEAR_RETRY: Duration = Duration::from_secs(1);
 
 /// Report a split start that stopped with an error the loop will not retry.
 /// The start loop of `instance_id` ends with this report. `other_names` are
@@ -204,7 +123,7 @@ pub(super) fn report_split_start_failed(
     );
 }
 
-/// Report a participant that has waited on one coordinator for `waited`.
+/// Report a participant whose split made no progress for `waited`.
 fn report_split_standby_stalled(
     instance_id: &str,
     model_ref: &str,
@@ -275,28 +194,34 @@ fn clear_split_standby_stalled(instance_id: &str) -> bool {
     )
 }
 
-/// Whether this node already runs, or is loading, a stage of `model_ref`.
-///
-/// Only the coordinator ever leaves the start loop with `Started`: a
-/// participant keeps getting `Standby` every round even after the coordinator
-/// assigned it a stage, because stages reach it through stage control. Its
-/// own stage statuses are the only sign that the split is not stalled.
-async fn has_local_stage(node: &crate::mesh::Node, model_ref: &str) -> bool {
-    let local = node.id();
-    node.stage_runtime_statuses().await.iter().any(|status| {
-        status.node_id == Some(local)
-            && status.model_id == model_ref
-            && matches!(
-                status.state,
-                crate::inference::skippy::StageRuntimeState::Starting
-                    | crate::inference::skippy::StageRuntimeState::Ready
-            )
-    })
+/// What a participant waits on: the elected coordinator, and the stages of the
+/// model this node holds, by run and stage id. The wait starts over when either
+/// changes. A stage that stays the same is not a sign of progress, since a
+/// `Ready` from a previous coordinator outlives the split it was part of.
+#[derive(Debug, PartialEq, Eq)]
+struct StandbyWait {
+    coordinator: String,
+    stages: HashMap<(String, String), StageRuntimeState>,
 }
 
-/// Whether the elected coordinator already serves the model. A split needs
-/// fewer stages than it has candidates, so an unassigned candidate keeps
-/// standing by while the split it waits on is healthy.
+/// The stages of `model_ref` on this node. They reach a participant through
+/// stage control, so its start loop never sees them.
+async fn local_stages(
+    node: &crate::mesh::Node,
+    model_ref: &str,
+) -> HashMap<(String, String), StageRuntimeState> {
+    let local = node.id();
+    node.stage_runtime_statuses()
+        .await
+        .into_iter()
+        .filter(|status| status.node_id == Some(local) && status.model_id == model_ref)
+        .map(|status| ((status.run_id, status.stage_id), status.state))
+        .collect()
+}
+
+/// Whether the elected coordinator already serves the model. Only the
+/// coordinator ever leaves the start loop with `Started`: every other candidate,
+/// with a stage or without one, keeps standing by while the split is healthy.
 async fn coordinator_hosts_model(
     node: &crate::mesh::Node,
     coordinator: iroh::EndpointId,
@@ -323,32 +248,21 @@ fn submit(
     submit_warning(kind, ReasonCode::Unknown(reason), instance_id, message)
 }
 
-/// What the start loop should do with the stall warning after one standby round.
-#[derive(Debug, PartialEq, Eq)]
-enum StandbyStall {
-    /// Nothing to report or clear.
-    Quiet,
-    /// The wait on this coordinator just reached [`SPLIT_STANDBY_STALL_AFTER`].
-    Raise(Duration),
-    /// A raised warning no longer holds: the split is making progress, or
-    /// another coordinator was elected and gets its own full wait.
-    Clear,
-}
-
-/// Tracks how long one runtime instance has stood by for one coordinator
-/// while the split made no progress, so the stall warning is raised once and
-/// cleared when it stops being true. Dropping the tracker, which happens on
-/// every exit of the start loop (start, failure, stop, unload), clears it.
+/// Tracks how long the split of one runtime instance has made no progress, so
+/// the stall warning is raised once and cleared when it stops being true.
+/// Dropping the tracker, which happens on every exit of the start loop (start,
+/// failure, stop, unload), clears it.
 #[derive(Debug)]
 pub(super) struct StandbyStallTracker {
     instance_id: String,
     model_ref: String,
     model_name: String,
-    current: Option<(String, Instant)>,
-    /// The coordinator named by the stall warning this tracker has raised.
-    /// Changed only once the engine accepts the raise or the clear, so a
-    /// change the full queue dropped is tried again on the next round.
-    reported_for: Option<String>,
+    /// What this node waits on, and since when.
+    current: Option<(StandbyWait, Instant)>,
+    /// Whether the stall warning is raised. Changed only once the engine
+    /// accepts the raise or the clear, so a change the full queue dropped is
+    /// tried again on the next round.
+    raised: bool,
 }
 
 impl StandbyStallTracker {
@@ -358,102 +272,82 @@ impl StandbyStallTracker {
             model_ref: model_ref.to_string(),
             model_name: model_name.to_string(),
             current: None,
-            reported_for: None,
+            raised: false,
         }
     }
 
-    /// Handle one standby round of the start loop: raise the stall warning
-    /// when this node has waited too long on `coordinator` while the split
-    /// made no progress, clear it when that stops being true.
+    /// Handle one standby round of the start loop.
     pub(super) async fn record_round(
         &mut self,
         node: &crate::mesh::Node,
         coordinator: iroh::EndpointId,
     ) {
-        let progressing = has_local_stage(node, &self.model_ref).await
-            || coordinator_hosts_model(node, coordinator, &self.model_ref, &self.model_name).await;
-        let coordinator = coordinator.fmt_short().to_string();
-        self.apply_round(&coordinator, progressing, Instant::now());
+        let wait = self.wait_on(node, coordinator).await;
+        self.apply_round(wait, Instant::now());
     }
 
-    /// Observe one round and send the warning change it calls for. A change
-    /// the engine drops is rolled back, so the next round sends it again.
-    fn apply_round(&mut self, coordinator: &str, progressing: bool, now: Instant) {
-        let before = self.reported_for.clone();
-        let accepted = match self.observe(coordinator, progressing, now) {
-            StandbyStall::Raise(waited) => report_split_standby_stalled(
-                &self.instance_id,
-                &self.model_ref,
-                coordinator,
-                waited,
-            ),
-            StandbyStall::Clear => clear_split_standby_stalled(&self.instance_id),
-            StandbyStall::Quiet => true,
-        };
-        if !accepted {
-            self.reported_for = before;
-        }
-    }
-
-    /// The start loop has no coordinator to wait on any more: the wait starts
-    /// over with the next one, and a raised warning no longer holds.
+    /// The start loop has no coordinator to wait on any more.
     pub(super) fn lose_coordinator(&mut self) {
-        self.current = None;
-        let before = self.reported_for.clone();
-        if self.take_reported() == StandbyStall::Clear
-            && !clear_split_standby_stalled(&self.instance_id)
-        {
-            self.reported_for = before;
-        }
+        self.apply_round(None, Instant::now());
     }
 
-    /// Record one standby round for `coordinator` at `now`. `progressing`
-    /// says whether this node has a stage of the model or the coordinator
-    /// already serves it.
-    fn observe(&mut self, coordinator: &str, progressing: bool, now: Instant) -> StandbyStall {
-        if progressing {
-            self.current = None;
-            return self.take_reported();
+    /// What this node waits on, or `None` once `coordinator` serves the model.
+    async fn wait_on(
+        &self,
+        node: &crate::mesh::Node,
+        coordinator: iroh::EndpointId,
+    ) -> Option<StandbyWait> {
+        if coordinator_hosts_model(node, coordinator, &self.model_ref, &self.model_name).await {
+            return None;
         }
-        let changed = !matches!(&self.current, Some((current, _)) if current == coordinator);
-        if changed {
-            self.current = Some((coordinator.to_string(), now));
-        }
-        // A warning that names another coordinator no longer holds: clear it
-        // first, and the new coordinator gets its own full wait.
-        if self
-            .reported_for
-            .as_deref()
-            .is_some_and(|reported| reported != coordinator)
-        {
-            return self.take_reported();
-        }
-        let Some((_, since)) = self.current.as_ref() else {
-            return StandbyStall::Quiet;
-        };
-        let waited = now.saturating_duration_since(*since);
-        if self.reported_for.is_some() || waited < SPLIT_STANDBY_STALL_AFTER {
-            return StandbyStall::Quiet;
-        }
-        self.reported_for = Some(coordinator.to_string());
-        StandbyStall::Raise(waited)
+        Some(StandbyWait {
+            coordinator: coordinator.fmt_short().to_string(),
+            stages: local_stages(node, &self.model_ref).await,
+        })
     }
 
-    fn take_reported(&mut self) -> StandbyStall {
-        if self.reported_for.take().is_some() {
-            StandbyStall::Clear
-        } else {
-            StandbyStall::Quiet
+    /// Record one round at `now`, and raise or clear the warning to match.
+    fn apply_round(&mut self, wait: Option<StandbyWait>, now: Instant) {
+        if self.current.as_ref().map(|(current, _)| current) != wait.as_ref() {
+            self.current = wait.map(|wait| (wait, now));
+        }
+        let stalled = self.current.as_ref().and_then(|(wait, since)| {
+            let waited = now.saturating_duration_since(*since);
+            (waited >= SPLIT_STANDBY_STALL_AFTER).then_some((&wait.coordinator, waited))
+        });
+        match stalled {
+            Some((coordinator, waited)) if !self.raised => {
+                self.raised = report_split_standby_stalled(
+                    &self.instance_id,
+                    &self.model_ref,
+                    coordinator,
+                    waited,
+                );
+            }
+            None if self.raised => self.raised = !clear_split_standby_stalled(&self.instance_id),
+            _ => {}
         }
     }
 }
 
 impl Drop for StandbyStallTracker {
-    /// No later round will retry a clear dropped here, so a dropped clear is
-    /// kept outside the tracker until the engine accepts it.
+    /// No later round retries a clear the full queue drops here, so a task
+    /// sends it again until the engine accepts it. The task ends with the
+    /// runtime, and so do the engine and its warnings.
     fn drop(&mut self) {
-        if self.reported_for.is_some() && !clear_split_standby_stalled(&self.instance_id) {
-            keep_stall_clear(&self.instance_id);
+        if !self.raised || clear_split_standby_stalled(&self.instance_id) {
+            return;
+        }
+        let instance_id = std::mem::take(&mut self.instance_id);
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn(async move {
+                loop {
+                    tokio::time::sleep(DROPPED_CLEAR_RETRY).await;
+                    if clear_split_standby_stalled(&instance_id) {
+                        break;
+                    }
+                }
+            });
         }
     }
 }
@@ -492,13 +386,27 @@ mod tests {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
-        let mut pending = lock_pending_stall_clears();
-        pending.instances.clear();
-        pending.retry_task = None;
-        drop(pending);
         let engine = RuntimeEventEngine::new();
         install_runtime_event_engine(engine.clone());
         engine
+    }
+
+    /// A round waiting on `coordinator` with no stage on this node.
+    fn waiting_on(coordinator: &str) -> Option<StandbyWait> {
+        Some(StandbyWait {
+            coordinator: coordinator.to_string(),
+            stages: HashMap::new(),
+        })
+    }
+
+    /// A tracker of `instance_id` with its stall warning raised.
+    fn stalled_tracker(instance_id: &str) -> StandbyStallTracker {
+        let start = Instant::now();
+        let mut tracker = StandbyStallTracker::new(instance_id, MODEL, "GLM");
+        tracker.apply_round(waiting_on("coord-a"), start);
+        tracker.apply_round(waiting_on("coord-a"), start + SPLIT_STANDBY_STALL_AFTER);
+        assert!(tracker.raised);
+        tracker
     }
 
     #[test]
@@ -649,21 +557,14 @@ mod tests {
         let engine = installed_engine();
 
         report_split_start_failed("runtime-1", MODEL, &[], "stage planner cannot load");
-        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
-        report_split_standby_stalled("runtime-1", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
-        tracker.reported_for = Some("abcdef".to_string());
-        drop(tracker);
+        drop(stalled_tracker("runtime-1"));
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_START_FAILED_REASON]
         );
 
         // Losing the coordinator clears the stall too.
-        let mut tracker = StandbyStallTracker::new("runtime-3", MODEL, "GLM");
-        report_split_standby_stalled("runtime-3", MODEL, "abcdef", SPLIT_STANDBY_STALL_AFTER);
-        tracker.reported_for = Some("abcdef".to_string());
-        tracker.lose_coordinator();
-        assert!(tracker.current.is_none());
+        stalled_tracker("runtime-3").lose_coordinator();
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_START_FAILED_REASON]
@@ -672,48 +573,85 @@ mod tests {
         clear_runtime_event_engine();
     }
 
-    // Ends with a raised stall, so dropping the tracker clears `runtime-1` in
-    // the shared event engine.
     #[test]
     #[serial_test::serial(runtime_event_engine_state)]
-    fn the_stall_is_reported_once_per_coordinator() {
+    fn the_stall_is_reported_once_the_wait_on_one_coordinator_is_over() {
+        let engine = installed_engine();
+        let second = Duration::from_secs(1);
         let start = Instant::now();
+        let stalled = start + SPLIT_STANDBY_STALL_AFTER;
         let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
-
+        tracker.apply_round(waiting_on("coord-a"), start);
+        tracker.apply_round(waiting_on("coord-a"), stalled - second);
+        assert!(active_warnings(&engine).is_empty());
+        tracker.apply_round(waiting_on("coord-a"), stalled);
         assert_eq!(
-            tracker.observe("coord-a", false, start),
-            StandbyStall::Quiet
-        );
-        let just_before = start + SPLIT_STANDBY_STALL_AFTER - Duration::from_secs(1);
-        assert_eq!(
-            tracker.observe("coord-a", false, just_before),
-            StandbyStall::Quiet
-        );
-        let at = start + SPLIT_STANDBY_STALL_AFTER;
-        assert_eq!(
-            tracker.observe("coord-a", false, at),
-            StandbyStall::Raise(SPLIT_STANDBY_STALL_AFTER)
-        );
-        assert_eq!(
-            tracker.observe("coord-a", false, at + Duration::from_secs(30)),
-            StandbyStall::Quiet
+            reasons(&active_warnings(&engine)),
+            [SPLIT_STANDBY_STALLED_REASON]
         );
 
         // A newly elected coordinator clears the old warning and gets its own
         // full wait.
-        let switched = at + Duration::from_secs(60);
+        tracker.apply_round(waiting_on("coord-b"), stalled + second);
+        tracker.apply_round(waiting_on("coord-b"), stalled + SPLIT_STANDBY_STALL_AFTER);
+        assert!(active_warnings(&engine).is_empty());
+        let stalled = stalled + second + SPLIT_STANDBY_STALL_AFTER;
+        tracker.apply_round(waiting_on("coord-b"), stalled);
+        let warnings = active_warnings(&engine);
+        assert_eq!(reasons(&warnings), [SPLIT_STANDBY_STALLED_REASON]);
+        let summary = warnings[0]["summary"].as_str().unwrap_or_default();
+        assert!(summary.contains("coord-b"), "{summary}");
+
+        // The coordinator serves the model.
+        tracker.apply_round(None, stalled + second);
+        assert!(active_warnings(&engine).is_empty());
+        clear_runtime_event_engine();
+    }
+
+    /// The previous coordinator went away and this node still holds its
+    /// `Ready` stage. The replacement fails before it claims, so nothing here
+    /// changes any more: that must read as a stall, while a stage loaded for
+    /// a new run is progress.
+    #[tokio::test]
+    #[serial_test::serial(runtime_event_engine_state)]
+    async fn a_stage_of_the_previous_coordinator_does_not_hide_a_stall() {
+        use super::super::local_split::test_support::{
+            stage_load_request, test_stage_status_from_load,
+        };
+        use crate::mesh::{Node, NodeRole};
+        use skippy_protocol::LoadMode;
+
+        let engine = installed_engine();
+        let worker = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+        let replacement = iroh::SecretKey::from_bytes(&[0x42; 32]).public();
+        let stage = |run_id: &str, state| {
+            let mut load = stage_load_request(LoadMode::RuntimeSlice);
+            load.model_id = MODEL.to_string();
+            load.run_id = run_id.to_string();
+            let status = test_stage_status_from_load(&load, state);
+            worker.record_stage_status(Some(worker.id()), status)
+        };
+        stage("run-a", StageRuntimeState::Ready).await;
+
+        let start = Instant::now();
+        let stalled = start + SPLIT_STANDBY_STALL_AFTER;
+        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
+        for now in [start, stalled] {
+            let wait = tracker.wait_on(&worker, replacement).await;
+            tracker.apply_round(wait, now);
+        }
         assert_eq!(
-            tracker.observe("coord-b", false, switched),
-            StandbyStall::Clear
+            reasons(&active_warnings(&engine)),
+            [SPLIT_STANDBY_STALLED_REASON]
         );
-        assert_eq!(
-            tracker.observe("coord-b", false, switched + Duration::from_secs(30)),
-            StandbyStall::Quiet
-        );
-        assert_eq!(
-            tracker.observe("coord-b", false, switched + SPLIT_STANDBY_STALL_AFTER),
-            StandbyStall::Raise(SPLIT_STANDBY_STALL_AFTER)
-        );
+
+        for state in [StageRuntimeState::Starting, StageRuntimeState::Ready] {
+            stage("run-b", state).await;
+            let wait = tracker.wait_on(&worker, replacement).await;
+            tracker.apply_round(wait, stalled + SPLIT_STANDBY_STALL_AFTER);
+            assert!(active_warnings(&engine).is_empty(), "{state:?}");
+        }
+        clear_runtime_event_engine();
     }
 
     /// A full diagnostic queue drops a raise or a clear. The tracker keeps
@@ -726,31 +664,23 @@ mod tests {
         let start = Instant::now();
         let stalled = start + SPLIT_STANDBY_STALL_AFTER;
         let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
-        tracker.apply_round("coord-a", false, start);
+        tracker.apply_round(waiting_on("coord-a"), start);
 
         engine.set_progress_diagnostic_class_bypass(true);
-        tracker.apply_round("coord-a", false, stalled);
-        assert!(
-            tracker.reported_for.is_none(),
-            "the dropped raise is pending"
-        );
+        tracker.apply_round(waiting_on("coord-a"), stalled);
+        assert!(!tracker.raised, "the dropped raise is pending");
         engine.set_progress_diagnostic_class_bypass(false);
-        tracker.apply_round("coord-a", false, stalled + Duration::from_secs(30));
+        tracker.apply_round(waiting_on("coord-a"), stalled);
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_STANDBY_STALLED_REASON]
         );
 
-        let moved = stalled + Duration::from_secs(60);
         engine.set_progress_diagnostic_class_bypass(true);
-        tracker.apply_round("coord-a", true, moved);
-        assert_eq!(tracker.reported_for.as_deref(), Some("coord-a"));
+        tracker.apply_round(None, stalled);
+        assert!(tracker.raised, "the dropped clear is pending");
         engine.set_progress_diagnostic_class_bypass(false);
-        assert_eq!(
-            reasons(&active_warnings(&engine)),
-            [SPLIT_STANDBY_STALLED_REASON]
-        );
-        tracker.apply_round("coord-a", true, moved + Duration::from_secs(30));
+        tracker.apply_round(None, stalled);
         assert!(active_warnings(&engine).is_empty());
 
         report_split_start_failed("runtime-2", MODEL, &[], "stage planner cannot load");
@@ -764,28 +694,20 @@ mod tests {
         clear_ended_split_start_failures(MODEL);
         assert!(active_warnings(&engine).is_empty());
 
-        drop(tracker);
         clear_runtime_event_engine();
     }
 
-    /// A tracker dropped while the queue is full leaves its clear pending;
-    /// it goes through once ingress recovers, with no further round.
+    /// A tracker dropped while the queue is full sends its clear again until it
+    /// goes through, with no further round.
     #[tokio::test(start_paused = true)]
     #[serial_test::serial(runtime_event_engine_state)]
     async fn a_stall_clear_dropped_with_its_tracker_goes_through_later() {
         let engine = installed_engine();
-        let start = Instant::now();
-        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
-        tracker.apply_round("coord-a", false, start);
-        tracker.apply_round("coord-a", false, start + SPLIT_STANDBY_STALL_AFTER);
-        assert_eq!(
-            reasons(&active_warnings(&engine)),
-            [SPLIT_STANDBY_STALLED_REASON]
-        );
+        let tracker = stalled_tracker("runtime-1");
 
         engine.set_progress_diagnostic_class_bypass(true);
         drop(tracker);
-        tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
+        tokio::time::sleep(DROPPED_CLEAR_RETRY * 3).await;
         assert_eq!(
             reasons(&active_warnings(&engine)),
             [SPLIT_STANDBY_STALLED_REASON],
@@ -793,100 +715,9 @@ mod tests {
         );
 
         engine.set_progress_diagnostic_class_bypass(false);
-        tokio::time::sleep(PENDING_CLEAR_RETRY * 2).await;
+        tokio::time::sleep(DROPPED_CLEAR_RETRY * 2).await;
         assert!(active_warnings(&engine).is_empty());
-        assert!(lock_pending_stall_clears().instances.is_empty());
         clear_runtime_event_engine();
-    }
-
-    /// A tracker whose stall warning is raised for `coord-a`.
-    fn stalled_tracker(instance_id: &str) -> StandbyStallTracker {
-        let start = Instant::now();
-        let mut tracker = StandbyStallTracker::new(instance_id, MODEL, "GLM");
-        tracker.apply_round("coord-a", false, start);
-        tracker.apply_round("coord-a", false, start + SPLIT_STANDBY_STALL_AFTER);
-        assert_eq!(tracker.reported_for.as_deref(), Some("coord-a"));
-        tracker
-    }
-
-    fn paused_runtime() -> tokio::runtime::Runtime {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()
-            .expect("test runtime")
-    }
-
-    /// A stall clear kept where no runtime could take the retry task is not
-    /// stranded: the next kept clear starts the task, which sends both.
-    #[test]
-    #[serial_test::serial(runtime_event_engine_state)]
-    fn a_stall_clear_kept_without_a_runtime_goes_through_with_the_next_one() {
-        let engine = installed_engine();
-        let first = stalled_tracker("runtime-1");
-        let second = stalled_tracker("runtime-2");
-
-        engine.set_progress_diagnostic_class_bypass(true);
-        drop(first);
-        paused_runtime().block_on(async {
-            drop(second);
-            engine.set_progress_diagnostic_class_bypass(false);
-            tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
-        });
-        assert!(active_warnings(&engine).is_empty());
-        assert!(lock_pending_stall_clears().instances.is_empty());
-        clear_runtime_event_engine();
-    }
-
-    /// A runtime that shuts down drops its retry task; a clear kept later
-    /// starts a new one instead of waiting on the dead task.
-    #[test]
-    #[serial_test::serial(runtime_event_engine_state)]
-    fn a_stall_clear_outlives_a_runtime_that_dropped_its_retry_task() {
-        let engine = installed_engine();
-        let first = stalled_tracker("runtime-1");
-        let second = stalled_tracker("runtime-2");
-
-        engine.set_progress_diagnostic_class_bypass(true);
-        let old = paused_runtime();
-        old.block_on(async { drop(first) });
-        drop(old);
-        paused_runtime().block_on(async {
-            drop(second);
-            engine.set_progress_diagnostic_class_bypass(false);
-            tokio::time::sleep(PENDING_CLEAR_RETRY * 3).await;
-        });
-        assert!(active_warnings(&engine).is_empty());
-        assert!(lock_pending_stall_clears().instances.is_empty());
-        clear_runtime_event_engine();
-    }
-
-    #[test]
-    fn a_progressing_split_is_not_stalled() {
-        let start = Instant::now();
-        let mut tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
-
-        // A participant with a stage, or an unassigned candidate whose
-        // coordinator hosts the model, keeps getting Standby.
-        for round in 0..20 {
-            let now = start + Duration::from_secs(30 * round);
-            assert_eq!(tracker.observe("coord-a", true, now), StandbyStall::Quiet);
-        }
-
-        // A participant that stalled clears the warning once the split moves.
-        let later = start + Duration::from_secs(3_600);
-        tracker.observe("coord-a", false, later);
-        let stalled = later + SPLIT_STANDBY_STALL_AFTER;
-        assert_eq!(
-            tracker.observe("coord-a", false, stalled),
-            StandbyStall::Raise(SPLIT_STANDBY_STALL_AFTER)
-        );
-        let moved = stalled + Duration::from_secs(30);
-        assert_eq!(tracker.observe("coord-a", true, moved), StandbyStall::Clear);
-        assert_eq!(
-            tracker.observe("coord-a", true, moved + Duration::from_secs(30)),
-            StandbyStall::Quiet
-        );
     }
 
     #[tokio::test]
@@ -912,7 +743,8 @@ mod tests {
         }
 
         // The candidate has no stage of its own, yet the split is healthy.
-        assert!(!has_local_stage(&candidate, MODEL).await);
+        let tracker = StandbyStallTracker::new("runtime-1", MODEL, "GLM");
+        assert_eq!(tracker.wait_on(&candidate, coordinator.id()).await, None);
         assert!(
             !coordinator_hosts_model(&candidate, coordinator.id(), "other-layers", "Other").await
         );

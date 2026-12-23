@@ -36,7 +36,7 @@ pub(super) fn package(layer_count: u32) -> skippy::SkippyPackageIdentity {
     }
 }
 
-pub(super) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadRequest {
+pub(in crate::runtime) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadRequest {
     skippy::StageLoadRequest {
         topology_id: "topology-a".to_string(),
         run_id: "run-a".to_string(),
@@ -1260,7 +1260,7 @@ fn runtime_verified_served_model_descriptor_builds_fallback_identity() {
     assert!(descriptor.capabilities_known);
 }
 
-pub(super) fn test_stage_status_from_load(
+pub(in crate::runtime) fn test_stage_status_from_load(
     load: &skippy::StageLoadRequest,
     state: skippy::StageRuntimeState,
 ) -> skippy::StageStatusSnapshot {

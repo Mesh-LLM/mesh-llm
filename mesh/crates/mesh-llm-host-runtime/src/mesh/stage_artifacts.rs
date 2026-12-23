@@ -137,46 +137,8 @@ impl Node {
                         .await;
                 }
             }
-            crate::inference::skippy::StageControlResponse::ClaimAccepted(ack) if ack.accepted => {
-                self.retire_fenced_local_statuses(&ack.claim).await;
-            }
             _ => {}
         }
-    }
-
-    /// After an accepted claim, drop the cached statuses of the stages it
-    /// fenced, so a stage the new coordinator never loads cannot keep
-    /// reading as live. Keeps everything when the loop cannot be asked.
-    async fn retire_fenced_local_statuses(
-        &self,
-        claim: &crate::inference::skippy::StageCoordinatorClaim,
-    ) {
-        // The cache being pruned cannot vouch for itself, so only the stages
-        // the stage-control loop still runs are kept. That drops stage 0 too,
-        // which runs in the host runtime: a superseded coordinator withdraws it
-        // on its next check, and an unloaded one left an old `Ready` behind.
-        // If the loop does not answer, keep the cache as it is.
-        let Ok(running) = self
-            .query_local_stage_status(crate::inference::skippy::StageStatusFilter::default())
-            .await
-        else {
-            return;
-        };
-        let running = running
-            .iter()
-            .map(|status| {
-                crate::mesh::stage_proto::stage_runtime_status_key(
-                    &status.topology_id,
-                    &status.run_id,
-                    &status.stage_id,
-                )
-            })
-            .collect();
-        self.stage_topologies.lock().await.retire_local_statuses(
-            self.endpoint.id(),
-            claim,
-            &running,
-        );
     }
 
     async fn execute_stage_control_request_with_sender(
@@ -269,23 +231,11 @@ impl Node {
             .await?;
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
-        // Recording an accepted claim asks the stage-control loop again, behind
-        // any load already waiting for it. That can take minutes and the
-        // claimant gives up after 30 s, so a claim is answered first.
-        let reply_first = matches!(
-            response,
-            crate::inference::skippy::StageControlResponse::ClaimAccepted(_)
-        );
-        if !reply_first {
-            self.record_stage_control_response(&response).await;
-        }
-        let proto_response = stage_control_response_to_proto(response.clone());
-        let replied = write_len_prefixed(&mut send, &proto_response.encode_to_vec()).await;
+        self.record_stage_control_response(&response).await;
+        let proto_response = stage_control_response_to_proto(response);
+        write_len_prefixed(&mut send, &proto_response.encode_to_vec()).await?;
         let _ = send.finish();
-        if reply_first {
-            self.record_stage_control_response(&response).await;
-        }
-        replied
+        Ok(())
     }
 
     pub(super) async fn authorize_resolve_and_execute_stage_control(
