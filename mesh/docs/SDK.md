@@ -1,10 +1,17 @@
 # Mesh LLM SDK Usage Guide
 
-Python, Rust, Swift, Kotlin, and Node.js now expose one embedded node. Select
+Python, Rust, Swift, Kotlin, and Node.js all offer an embedded node. Select
 client-only, serve-only, or combined mode when constructing it. Client mode joins
 a mesh and consumes inference without loading a serving runtime. Serve-only
 mode loads and advertises local models but rejects SDK inference requests.
 Combined mode does both.
+
+Node.js also has a [client-only package](sdk/node.md), `@mesh-llm/sdk-client`.
+It keeps the `Node` API for joining by invitation and calling remote models
+while leaving the embedded host out of the native addon. Node.js is the
+first packaging target. The path to the other four SDKs is to expose the
+shared Rust client in each language and verify it against the same real
+mesh peers. Until then, use their embedded client mode.
 
 | SDK | Guide |
 |---|---|
