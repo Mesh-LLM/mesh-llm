@@ -1,5 +1,7 @@
 //! Route one request to replicas of one eligible model. Catalog ordering stays public and stable.
-use super::{Directory, catalog, path_operation, send_request, supports_path};
+use super::super::openai_wire::http_post_request;
+use super::{Directory, catalog, path_operation, supports_path};
+use crate::protocol::STREAM_TUNNEL_HTTP;
 use anyhow::{Context, Result, anyhow};
 use iroh::{
     EndpointId,
@@ -116,14 +118,27 @@ impl<'a> Request<'a> {
         Vec::new()
     }
 
-    pub async fn send(&mut self, replica: Replica) -> Result<RecvStream> {
-        self.body["model"] = Value::String(replica.target);
-        send_request(
-            &replica.connection,
-            self.path,
-            serde_json::to_string(&self.body)?,
-        )
-        .await
+    pub async fn send_next(
+        &mut self,
+        replicas: &mut std::vec::IntoIter<Replica>,
+    ) -> Result<Option<RecvStream>> {
+        while let Some(replica) = replicas.next() {
+            // A failed open cannot have submitted anything. Once writing starts,
+            // a transport error is ambiguous and must never trigger a replay.
+            let (mut send, recv) = match replica.connection.open_bi().await {
+                Ok(streams) => streams,
+                Err(_) if replicas.len() > 0 => continue,
+                Err(error) => return Err(error.into()),
+            };
+            self.body["model"] = Value::String(replica.target);
+            let body = serde_json::to_string(&self.body)?;
+            let request = http_post_request(self.path, "mesh.local", "mesh-llm-nodejs", body);
+            send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
+            send.write_all(request.as_bytes()).await?;
+            send.finish()?;
+            return Ok(Some(recv));
+        }
+        Ok(None)
     }
 }
 

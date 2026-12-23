@@ -7,16 +7,12 @@ mod dispatch;
 mod gossip;
 
 use super::builder::{MAX_MESH_RESPONSE_BYTES, OpenAiResponse, openai_stream};
-use super::openai_wire::{http_post_request, parse_openai_response};
+use super::openai_wire::parse_openai_response;
 use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
-use crate::protocol::STREAM_TUNNEL_HTTP;
 use admission::{Invite, Scope};
 use anyhow::{Result, anyhow};
 use gossip::{Observation, observe};
-use iroh::{
-    Endpoint, EndpointAddr, EndpointId,
-    endpoint::{Connection, RecvStream},
-};
+use iroh::{Endpoint, EndpointAddr, EndpointId};
 use mesh_llm_types::models::discovery::query::{lookup, query_models, resolve_model, validate_id};
 pub use mesh_llm_types::models::discovery::{MeshModel, MeshModelPage, MeshModelQuery};
 #[cfg(test)]
@@ -180,8 +176,7 @@ impl ClientSession {
     pub async fn request(&self, path: &str, body: &str) -> Result<OpenAiResponse> {
         let mut request = dispatch::Request::new(path, body, false)?;
         let mut replicas = self.replicas(&request).await?.into_iter();
-        while let Some(replica) = replicas.next() {
-            let mut recv = request.send(replica).await?;
+        while let Some(mut recv) = request.send_next(&mut replicas).await? {
             let bytes = recv.read_to_end(MAX_MESH_RESPONSE_BYTES).await?;
             let response = parse_openai_response(&bytes).map_err(|error| anyhow!(error))?;
             if replicas.len() == 0 || !dispatch::refused(response.status_code, &response.body) {
@@ -201,8 +196,7 @@ impl ClientSession {
     ) -> Result<()> {
         let mut request = dispatch::Request::new(path, body, true)?;
         let mut replicas = self.replicas(&request).await?.into_iter();
-        while let Some(replica) = replicas.next() {
-            let mut recv = request.send(replica).await?;
+        while let Some(mut recv) = request.send_next(&mut replicas).await? {
             let event = match openai_stream::read_events(&mut recv, id, listener, || false).await {
                 Ok(()) => OpenAiStreamEvent::Completed {
                     request_id: id.into(),
@@ -270,15 +264,6 @@ fn path_operation(path: &str) -> Option<&'static str> {
         "/v1/systemone" | "/v1/decisions" => "system_one",
         _ => return None,
     })
-}
-
-async fn send_request(connection: &Connection, path: &str, body: String) -> Result<RecvStream> {
-    let (mut send, recv) = connection.open_bi().await?;
-    send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
-    let request = http_post_request(path, "mesh.local", "mesh-llm-nodejs", body);
-    send.write_all(request.as_bytes()).await?;
-    send.finish()?;
-    Ok(recv)
 }
 
 fn model_unavailable() -> OpenAiResponse {

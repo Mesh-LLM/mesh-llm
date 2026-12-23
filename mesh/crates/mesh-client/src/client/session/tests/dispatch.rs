@@ -47,6 +47,37 @@ async fn pair() -> (Endpoint, Endpoint) {
 }
 
 #[tokio::test]
+async fn closed_after_selection_opens_the_next_replica_before_writing() {
+    let (first, backup) = pair().await;
+    let _first = serve(&first, gossip_frame(&first, &[], &["chat"]));
+    let mut frame = gossip_frame(&backup, &[], &["chat"]);
+    frame.peers[0].inference_admission_state =
+        Some(InferenceAdmissionState::AcceptingDeprioritized.into());
+    let mut requests = serve(&backup, frame);
+    let client = join(vec![first.addr(), backup.addr()]).await;
+    client.models().await.unwrap();
+    let mut selected = Vec::new();
+    for stream in [false, true] {
+        let request = super::super::dispatch::Request::new(CHAT, AUTO, stream).unwrap();
+        let replicas = client.replicas(&request).await.unwrap().into_iter();
+        assert_eq!(replicas.len(), 2);
+        selected.push((request, replicas));
+    }
+    client.directory.lock().await.peers[&first.id()]
+        .link
+        .connection
+        .close(0u32.into(), b"gone");
+    for (mut request, mut replicas) in selected {
+        let mut recv = request.send_next(&mut replicas).await.unwrap().unwrap();
+        assert_eq!(replicas.len(), 0);
+        reply(receive(&mut requests, "chat").await, 200, "{}").await;
+        let bytes = recv.read_to_end(8192).await.unwrap();
+        assert_eq!(parse_openai_response(&bytes).unwrap().status_code, 200);
+    }
+    client.close().await;
+}
+
+#[tokio::test]
 async fn discovery_continues_past_unrelated_hosts_on_a_model_miss() {
     let mut others = Vec::new();
     for _ in 0..discovery::MAX_HINTS {

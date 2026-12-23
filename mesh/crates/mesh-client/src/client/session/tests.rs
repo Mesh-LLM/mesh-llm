@@ -1,6 +1,7 @@
 use super::*;
-use crate::protocol::ALPN_V1;
+use crate::protocol::{ALPN_V1, STREAM_TUNNEL_HTTP};
 use anyhow::ensure;
+use iroh::endpoint::RecvStream;
 use mesh_llm_protocol::{
     proto::node::{GossipFrame, NodeRole, PeerAnnouncement},
     protocol::{NODE_PROTOCOL_GENERATION, STREAM_GOSSIP, read_len_prefixed, write_len_prefixed},
