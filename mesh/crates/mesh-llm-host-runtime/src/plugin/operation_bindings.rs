@@ -212,14 +212,18 @@ impl PluginManager {
             if context.expired() {
                 return denied("binding deadline expired");
             }
-            if setup {
-                current.handle = None;
-            }
-            // Lock order: bindings, then requirements.
+            // Lock order: bindings, then requirements. A setup drops the old
+            // handle only if it is really sent.
+            let send = || {
+                if setup {
+                    current.handle = None;
+                }
+                admission.send()
+            };
             match self
                 .inner
                 .operation_approvals
-                .send_if_unchanged(&operation, &approved_by, || admission.send())
+                .send_if_unchanged(&operation, &approved_by, send)
             {
                 Some(dispatched) => dispatched,
                 None => return refused("approval requirements changed"),

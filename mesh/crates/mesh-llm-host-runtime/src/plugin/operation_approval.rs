@@ -92,6 +92,13 @@ impl ApprovalRegistry {
     }
 
     #[cfg(test)]
+    pub(super) fn require_operation(&self, approver: &str, operation: &str) {
+        let mut required = self.0.lock().unwrap();
+        let operations = required.operations.entry(approver.into()).or_default();
+        operations.insert(operation.into());
+    }
+
+    #[cfg(test)]
     pub(super) fn is_locked(&self) -> bool {
         self.0.try_lock().is_err()
     }
@@ -111,11 +118,11 @@ impl ApprovalRegistry {
     }
 }
 
-/// A JSON object only: serde would also read a struct from an array.
+/// A JSON object only: serde would also read a struct from an array. Parsed
+/// from the text, so a repeated `allow` is an error rather than the last one.
 fn decision_from(content: &str) -> Option<OperationApprovalDecision> {
-    let value: serde_json::Value = serde_json::from_str(content).ok()?;
-    value.is_object().then_some(())?;
-    serde_json::from_value(value).ok()
+    content.trim_start().starts_with('{').then_some(())?;
+    serde_json::from_str(content).ok()
 }
 
 pub(super) fn refused(reason: &str) -> BoundOperationResponse {

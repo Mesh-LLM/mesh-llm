@@ -263,6 +263,14 @@ async fn anything_but_allow_never_reaches_the_provider() {
             "rules sent an unreadable decision",
         ),
         (Answer::Raw("{}"), "rules sent an unreadable decision"),
+        (
+            Answer::Raw(r#"{"allow":false,"allow":true}"#),
+            "rules sent an unreadable decision",
+        ),
+        (
+            Answer::Raw(r#"{"allow":true,"allow":false}"#),
+            "rules sent an unreadable decision",
+        ),
         (Answer::Silent, "rules did not answer in time"),
         // A crash closes the connection: unavailable, not allowed.
         (Answer::Crash, "rules is unavailable"),
@@ -442,4 +450,39 @@ fn a_requirement_cannot_be_added_between_the_last_check_and_the_send() {
     let held = approvals.send_if_unchanged("pay", &[], || approvals.is_locked());
     assert_eq!(held, Some(true));
     assert!(!approvals.is_locked());
+}
+
+#[tokio::test]
+async fn a_setup_refused_before_the_send_keeps_the_previous_handle() {
+    let host = Host::start(&[("rules", Answer::Allow)]).await;
+    host.manager
+        .inner
+        .operation_approvals
+        .require_operation("rules", "open");
+    let pending = host.manager.inner.plugins["wallet"]
+        .bound_test_pending()
+        .await;
+    let blocked = pending.lock().await;
+    let setup = host.send(None, "", "", BoundCallContext::starting_now());
+    let change = async {
+        tokio::time::timeout(Duration::from_secs(20), async {
+            while host.asked.lock().unwrap().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the approver is asked");
+        host.manager
+            .inner
+            .operation_approvals
+            .require_operation("later", "open");
+        drop(blocked);
+    };
+    let (response, ()) = tokio::join!(setup, change);
+    assert!(matches!(response, Response::NotDispatched { .. }));
+    assert!(matches!(
+        host.pay(BoundCallContext::starting_now()).await,
+        Response::Responded { .. }
+    ));
+    host.manager.shutdown().await;
 }
