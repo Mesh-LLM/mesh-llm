@@ -47,15 +47,38 @@ fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
     }
 }
 
-// shortcut: text-only item shapes; handle token-ID arrays or object documents if the backend accepts them.
+/// Bytes for an embeddings `input`: strings use their UTF-8 length, while token
+/// arrays use four bytes per token so the shared byte estimator yields tokens.
 fn embedding_bytes(body: &Value) -> Option<usize> {
     match body.get("input")? {
         Value::String(text) => positive_bytes(text.len()),
-        Value::Array(items) => positive_bytes(longest_string_bytes(items)?),
+        Value::Array(items) => embedding_array_bytes(items),
         _ => None,
     }
 }
 
+fn embedding_array_bytes(items: &[Value]) -> Option<usize> {
+    if items.is_empty() {
+        return None;
+    }
+    if items.iter().all(Value::is_string) {
+        return positive_bytes(longest_string_bytes(items)?);
+    }
+    if items.iter().all(|item| item.as_u64().is_some()) {
+        return positive_bytes(items.len().saturating_mul(4));
+    }
+    let mut longest_tokens = 0usize;
+    for item in items {
+        let tokens = item.as_array()?;
+        if !tokens.iter().all(|token| token.as_u64().is_some()) {
+            return None;
+        }
+        longest_tokens = longest_tokens.max(tokens.len());
+    }
+    positive_bytes(longest_tokens.saturating_mul(4))
+}
+
+// shortcut: only string rerank documents are counted; handle object documents if the backend accepts them.
 fn rerank_bytes(body: &Value) -> Option<usize> {
     let query = body.get("query")?.as_str()?;
     let documents = body.get("documents")?.as_array()?;
@@ -115,6 +138,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn embeddings_token_arrays_use_longest_sequence() {
+        let single = json!({"model": "test", "input": [1, 2, 3, 4, 5]}).to_string();
+        let mut request = read_request("/v1/embeddings", &single).await;
+        assert_eq!(request_context_budget(&mut request), text_budget(5 * 4));
+
+        let batch = json!({"model": "test", "input": [[1, 2], [3, 4, 5, 6]]}).to_string();
+        let mut request = read_request("/v1/embeddings", &batch).await;
+        assert_eq!(request_context_budget(&mut request), text_budget(4 * 4));
+    }
+
+    #[tokio::test]
     async fn rerank_context_budget_uses_query_plus_longest_document() {
         let query = "q".repeat(20);
         let longest = "d".repeat(2_000);
@@ -144,6 +178,10 @@ mod tests {
         let mut bodies = vec![
             ("/v1/embeddings", json!({"input": []}).to_string()),
             ("/v1/embeddings", json!({"input": ["text", 7]}).to_string()),
+            (
+                "/v1/embeddings",
+                json!({"input": [[1, 2], ["text"]]}).to_string(),
+            ),
             (
                 "/v1/rerank",
                 json!({"query": "q", "documents": ["text", 7]}).to_string(),
