@@ -17,7 +17,7 @@ fn serve(ep: &Endpoint, frame: GossipFrame) -> Requests {
 
 async fn receive(requests: &mut Requests, model: &str) -> SendStream {
     let (send, mut recv) = requests.recv().await.unwrap();
-    let bytes = recv.read_to_end(8192).await.unwrap();
+    let bytes = recv.read_to_end(64 * 1024).await.unwrap();
     let (_, body) = std::str::from_utf8(&bytes)
         .unwrap()
         .split_once("\r\n\r\n")
@@ -44,6 +44,132 @@ async fn pair() -> (Endpoint, Endpoint) {
     let mut peers = [endpoint().await, endpoint().await];
     peers.sort_by_key(Endpoint::id);
     peers.into()
+}
+
+fn generation_peer(ep: &Endpoint, model: &str, tools: bool, context: Option<u32>) -> GossipFrame {
+    let mut frame = gossip_frame(ep, &[], &[model]);
+    let ann = &mut frame.peers[0];
+    ann.served_model_descriptors
+        .push(node::ServedModelDescriptor {
+            identity: Some(node::ServedModelIdentity {
+                model_name: model.into(),
+                ..Default::default()
+            }),
+            capabilities: Some(node::ModelCapabilities {
+                tool_use: if tools {
+                    node::CapabilityLevel::Supported.into()
+                } else {
+                    node::CapabilityLevel::None.into()
+                },
+                ..Default::default()
+            }),
+            metadata: Some(node::ServedModelMetadata {
+                workload_class: Some(node::ModelWorkloadClass::CausalGeneration.into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+    ann.served_model_runtime.push(node::ModelRuntimeDescriptor {
+        model_name: model.into(),
+        ready: true,
+        context_length: context,
+        ..Default::default()
+    });
+    frame
+}
+
+async fn expect_route(client: &ClientSession, body: Value, requests: &mut Requests, model: &str) {
+    let body = body.to_string();
+    let (response, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(client.request(CHAT, &body), async {
+            reply(receive(requests, model).await, 200, "{}").await;
+        })
+    })
+    .await
+    .expect("request did not reach the expected peer");
+    assert_eq!(response.unwrap().status_code, 200);
+}
+
+#[tokio::test]
+async fn automatic_prefers_tool_support_across_models_and_replicas() {
+    for other in ["z-coder", "a-small"] {
+        let (small, coder) = pair().await;
+        let mut plain = serve(
+            &small,
+            generation_peer(&small, "a-small", false, Some(4096)),
+        );
+        let mut frame = generation_peer(&coder, other, true, Some(32768));
+        frame.peers[0].inference_admission_state =
+            Some(InferenceAdmissionState::AcceptingDeprioritized.into());
+        let mut capable = serve(&coder, frame);
+        let client = join(vec![small.addr(), coder.addr()]).await;
+        let mut body =
+            json!({"model":"mesh","tools":[{"type":"function","function":{"name":"lookup"}}]});
+        expect_route(&client, body.clone(), &mut capable, other).await;
+        let followup =
+            json!({"messages":[{"role":"user","content":[{"type":"tool_result","content":"ok"}]}]});
+        expect_route(&client, followup, &mut capable, other).await;
+        assert!(plain.try_recv().is_err());
+        if other != "a-small" {
+            body["model"] = json!("a-small");
+            expect_route(&client, body, &mut plain, "a-small").await;
+        }
+        client.close().await;
+    }
+}
+
+#[tokio::test]
+async fn automatic_checks_context_per_provider_and_keeps_legacy_fallback() {
+    for other in ["z-large", "a-small"] {
+        let (small, large) = pair().await;
+        let mut short = serve(&small, generation_peer(&small, "a-small", true, Some(4096)));
+        let mut frame = generation_peer(&large, other, false, Some(32768));
+        frame.peers[0].inference_admission_state =
+            Some(InferenceAdmissionState::AcceptingDeprioritized.into());
+        let mut long = serve(&large, frame);
+        let client = join(vec![small.addr(), large.addr()]).await;
+        let body =
+            json!({"model":"auto","messages":[{"role":"user","content":"abc ".repeat(5000)}]});
+        expect_route(&client, body.clone(), &mut long, other).await;
+        let mut with_tools = body;
+        with_tools["tools"] = json!([{"type":"function"}]);
+        expect_route(&client, with_tools, &mut long, other).await;
+        assert!(short.try_recv().is_err());
+        client.close().await;
+    }
+    let legacy = endpoint().await;
+    let mut requests = serve(&legacy, gossip_frame(&legacy, &[], &["legacy"]));
+    let client = join(vec![legacy.addr()]).await;
+    expect_route(
+        &client,
+        json!({"tools":[{"type":"function"}]}),
+        &mut requests,
+        "legacy",
+    )
+    .await;
+    client.close().await;
+}
+
+#[tokio::test]
+async fn automatic_does_not_send_an_oversized_prompt_or_reject_a_large_output_ceiling() {
+    let small = endpoint().await;
+    let mut requests = serve(&small, generation_peer(&small, "small", false, Some(4096)));
+    let client = join(vec![small.addr()]).await;
+    let mut body =
+        json!({"model":"auto","messages":[{"role":"user","content":"abc ".repeat(5000)}]});
+    let reply = timeout(
+        Duration::from_secs(5),
+        client.request(CHAT, &body.to_string()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(reply.status_code, 503);
+    assert!(requests.try_recv().is_err());
+    body["messages"][0]["content"] = json!("hi");
+    body["max_tokens"] = json!(65536);
+    expect_route(&client, body, &mut requests, "small").await;
+    client.close().await;
 }
 
 #[tokio::test]

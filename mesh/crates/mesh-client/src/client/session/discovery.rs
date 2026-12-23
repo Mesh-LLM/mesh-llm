@@ -32,7 +32,10 @@ impl ClientSession {
     pub(super) async fn replicas(&self, request: &Request<'_>) -> Result<Vec<Replica>> {
         ensure!(!self.endpoint.is_closed(), "node is not running");
         let directory = self.directory.lock().await;
-        let replicas = request.replicas(self.endpoint.id(), &directory);
+        // A newly joined seed may have no tool support. Give discovery a
+        // chance to find a capable peer before accepting a fallback.
+        let allow_fallback = directory.refreshed.is_some() && directory.untried.is_empty();
+        let replicas = request.replicas(self.endpoint.id(), &directory, allow_fallback);
         if directory.fresh() && (!replicas.is_empty() || directory.untried.is_empty()) {
             return Ok(replicas);
         }
@@ -52,10 +55,10 @@ impl ClientSession {
             return Ok(replicas);
         }
         drop(directory);
-        self.refresh_until(|d| !request.replicas(self.endpoint.id(), d).is_empty())
+        self.refresh_until(|d| !request.replicas(self.endpoint.id(), d, false).is_empty())
             .await?;
         let directory = self.directory.lock().await;
-        Ok(request.replicas(self.endpoint.id(), &directory))
+        Ok(request.replicas(self.endpoint.id(), &directory, true))
     }
 
     // Serialize writers (including joins), never readers, across network I/O.

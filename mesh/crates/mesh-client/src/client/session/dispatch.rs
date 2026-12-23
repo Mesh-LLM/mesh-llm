@@ -8,10 +8,11 @@ use iroh::{
     endpoint::{Connection, RecvStream},
 };
 use mesh_llm_protocol::proto::node::InferenceAdmissionState;
-use mesh_llm_routing::affinity::replica_order_key;
+use mesh_llm_routing::{affinity::replica_order_key, context::request_budget_tokens};
 use mesh_llm_types::{
+    models::CapabilityLevel,
     models::discovery::{MeshModelProvider, catalog::AUTOMATIC_MODEL, query::resolve_model},
-    router::{MediaRequirements, media_requirements, model_satisfies_media_requirements},
+    router::{MediaRequirements, classify, media_requirements, model_satisfies_media_requirements},
 };
 use serde_json::Value;
 
@@ -19,6 +20,15 @@ pub(super) struct Request<'a> {
     path: &'a str,
     body: Value,
     media: MediaRequirements,
+    needs_tools: bool,
+    required_tokens: Option<u32>,
+}
+
+fn supports_tools(provider: &MeshModelProvider) -> bool {
+    provider
+        .capabilities
+        .as_ref()
+        .is_some_and(|caps| caps.tool_use != CapabilityLevel::None)
 }
 
 pub(super) struct Replica {
@@ -28,14 +38,32 @@ pub(super) struct Replica {
 
 impl<'a> Request<'a> {
     pub fn new(path: &'a str, body: &str, stream: bool) -> Result<Self> {
+        let body_len = body.len();
         let body = super::super::openai_wire::prepare_openai_body(path, body, stream)
             .map_err(|error| anyhow!(error))?;
-        if let Some(model) = body.get("model") {
-            model.as_str().context("model must be a string")?;
-        }
+        let model = match body.get("model") {
+            Some(value) => value.as_str().context("model must be a string")?,
+            None => AUTOMATIC_MODEL,
+        };
+        // Token counting uses the chat capability but does not allocate a generation context.
+        let auto_generation = matches!(model, "auto" | "mesh")
+            && matches!(
+                path_operation(path),
+                Some("chat" | "completions" | "responses")
+            )
+            && !matches!(
+                path.split('?').next(),
+                Some("/v1/tokenize" | "/v1/messages/count_tokens")
+            );
         Ok(Self {
             path,
             media: media_requirements(&body),
+            needs_tools: auto_generation && classify(&body).needs_tools,
+            required_tokens: if auto_generation {
+                request_budget_tokens(body_len, &body)
+            } else {
+                None
+            },
             body,
         })
     }
@@ -44,6 +72,13 @@ impl<'a> Request<'a> {
         provider.available
             && !provider.local
             && supports_path(provider, self.path)
+            && self.required_tokens.is_none_or(|needed| {
+                provider
+                    .runtime
+                    .as_ref()
+                    .and_then(|runtime| runtime.context_length)
+                    .is_none_or(|context| context >= needed)
+            })
             && (!self.media.requires_runtime_modality()
                 || provider
                     .capabilities
@@ -51,7 +86,12 @@ impl<'a> Request<'a> {
                     .is_some_and(|caps| model_satisfies_media_requirements(caps, &self.media)))
     }
 
-    pub fn replicas(&self, origin: EndpointId, directory: &Directory) -> Vec<Replica> {
+    pub fn replicas(
+        &self,
+        origin: EndpointId,
+        directory: &Directory,
+        allow_fallback: bool,
+    ) -> Vec<Replica> {
         let name = self
             .body
             .get("model")
@@ -66,6 +106,16 @@ impl<'a> Request<'a> {
         }
         let models = catalog::snapshot(&origin.to_string(), directory.peers.values());
         let requested = resolve_model(&models, name);
+        // Tool support is a preference across all eligible replicas, including
+        // different model IDs. Older peers may not advertise it at all.
+        let prefer_tools = self.needs_tools
+            && (!allow_fallback
+                || models
+                    .iter()
+                    .flat_map(|m| &m.providers)
+                    .any(|p| self.eligible(p) && supports_tools(p)));
+        let eligible =
+            |p: &MeshModelProvider| self.eligible(p) && (!prefer_tools || supports_tools(p));
         let pairs =
             mesh_llm_types::mesh::model_names::quant_replicas(models.iter().map(|m| m.id.as_str()));
         // For automatic selection visit a mixed group once, even if the
@@ -84,7 +134,7 @@ impl<'a> Request<'a> {
             let mut peers: Vec<_> = std::iter::once(model)
                 .chain(replica)
                 .flat_map(|m| m.providers.iter().map(move |p| (m.id.as_str(), p)))
-                .filter(|(_, provider)| self.eligible(provider))
+                .filter(|(_, provider)| eligible(provider))
                 .filter_map(|(id, p)| {
                     directory
                         .peers
@@ -109,9 +159,7 @@ impl<'a> Request<'a> {
                 .into_iter()
                 .map(|(id, peer)| Replica {
                     connection: peer.link.connection.clone(),
-                    target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, |p| {
-                        self.eligible(p)
-                    }),
+                    target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, eligible),
                 })
                 .collect();
         }
