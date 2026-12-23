@@ -1,7 +1,9 @@
 //! Nostr key persistence and rotation.
 
+use crate::mesh::state_owner::StateOwner;
 use anyhow::Result;
 use nostr_sdk::prelude::*;
+use sha2::{Digest, Sha256};
 use std::io::Write;
 
 // ---------------------------------------------------------------------------
@@ -14,8 +16,20 @@ fn nostr_key_path() -> Result<std::path::PathBuf> {
 }
 
 /// Load or generate a Nostr keypair for publishing.
-pub fn load_or_create_keys() -> Result<Keys> {
+fn load_or_create_keys() -> Result<Keys> {
     load_or_create_keys_at(&nostr_key_path()?)
+}
+
+/// The keypair `node` publishes with. On a throwaway node key it is derived
+/// from that key: the same on every call, saved nowhere, and gone with the node.
+pub(crate) fn node_keys(node: &crate::mesh::Node) -> Result<Keys> {
+    if node.state_owner == StateOwner::NodeKey {
+        return load_or_create_keys();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(b"mesh-llm throwaway nostr key:");
+    hasher.update(node.endpoint_secret_key.to_bytes());
+    Ok(Keys::new(SecretKey::from_slice(&hasher.finalize())?))
 }
 
 fn load_or_create_keys_at(path: &std::path::Path) -> Result<Keys> {

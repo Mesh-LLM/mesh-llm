@@ -1,5 +1,5 @@
 use super::RuntimeOptions;
-use crate::mesh;
+use crate::mesh::{self, NodeRole, state_owner::StateOwner};
 use crate::network::discovery as mesh_discovery;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
@@ -20,6 +20,18 @@ pub(super) fn emit_private_mesh_name_warning(options: &RuntimeOptions) {
         ),
         context: None,
     });
+}
+
+pub(super) fn startup_role(options: &RuntimeOptions) -> NodeRole {
+    if options.client {
+        NodeRole::Client
+    } else {
+        NodeRole::Worker
+    }
+}
+
+pub(super) fn state_owner(options: &RuntimeOptions) -> StateOwner {
+    StateOwner::for_role(&startup_role(options))
 }
 
 pub(super) fn handle_public_identity_transition(options: &RuntimeOptions) -> Result<()> {

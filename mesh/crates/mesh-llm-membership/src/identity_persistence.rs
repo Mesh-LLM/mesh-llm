@@ -18,7 +18,8 @@ pub fn generate_mesh_id(name: Option<&str>, nostr_pubkey: Option<&str>) -> Resul
     }
 }
 
-fn random_mesh_id() -> String {
+/// A mesh ID for one run, saved nowhere.
+pub fn random_mesh_id() -> String {
     format!(
         "{:016x}{:016x}",
         rand::random::<u64>(),

@@ -1,4 +1,8 @@
 use super::*;
+use crate::mesh::state_owner::StateOwner;
+use mesh_llm_membership::adopted_membership::{
+    RequirementAwareMeshState, persist_adopted_mesh_membership,
+};
 
 pub(crate) fn assert_expired_bootstrap_token_requires_matching_adopted_membership() {
     let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
@@ -343,4 +347,123 @@ fn accepted_peer_is_persisted_before_promotion() {
         let peers: Vec<EndpointAddr> = serde_json::from_value(saved["peer_addrs"].clone()).unwrap();
         assert_eq!(peers, vec![ann.addr]);
     });
+}
+
+/// An expired invite to the mesh of `policy`, naming a host that does not exist.
+fn expired_invite(
+    policy: &crate::MeshGenesisPolicy,
+    owner: &crate::crypto::OwnerKeypair,
+) -> crate::SignedBootstrapToken {
+    let host = EndpointAddr::new(SecretKey::generate().public());
+    crate::SignedBootstrapToken::sign(
+        vec![serde_json::to_vec(&host).unwrap()],
+        &crate::SignedMeshGenesisPolicy::sign(policy.clone(), owner).unwrap(),
+        Some(current_time_unix_ms().saturating_sub(1)),
+        owner,
+    )
+    .unwrap()
+}
+
+fn invited_host(token: &crate::SignedBootstrapToken) -> EndpointAddr {
+    serde_json::from_slice(&token.serialized_addrs[0]).unwrap()
+}
+
+/// Saves what a node keeps after it was admitted with `token`.
+fn save_membership(
+    path: &std::path::Path,
+    token: &crate::SignedBootstrapToken,
+    owner: &crate::crypto::OwnerKeypair,
+) -> Vec<u8> {
+    let policy = token.genesis_policy.clone();
+    let state = RequirementAwareMeshState {
+        mesh_id: token.mesh_id.clone(),
+        policy_hash: token.policy_hash.clone(),
+        signed_policy: Some(crate::SignedMeshGenesisPolicy::sign(policy.clone(), owner).unwrap()),
+        policy,
+        bootstrap_token: None,
+    };
+    persist_adopted_mesh_membership(path, &state, vec![invited_host(token)]).unwrap();
+    std::fs::read(path).unwrap()
+}
+
+/// The invite a node joined with expires while it runs, and it tries that
+/// invite again every minute.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_node_that_saves_no_membership_rejoins_only_the_mesh_it_runs_in() {
+    let home = tempfile::tempdir().unwrap();
+    let _home = HomeGuard::set(home.path());
+    let owner = requirement_policy_owner();
+    let policy = requirement_policy_without_release_attestation();
+    let token = expired_invite(&policy, &owner);
+    let saved_file = mesh_llm_membership::adopted_mesh_membership_path().unwrap();
+    let saved = save_membership(&saved_file, &token, &owner);
+    let mut node = make_test_node(super::super::super::NodeRole::Worker)
+        .await
+        .unwrap();
+    node.state_owner = StateOwner::Nobody;
+    assert_eq!(
+        node.validate_bootstrap_token(&token).await,
+        Err(crate::MeshRequirementRejectReason::BootstrapTokenExpired),
+        "the saved membership is not this node's"
+    );
+
+    // As after a join with an invite that was still fresh.
+    node.install_requirement_aware_mesh_state(
+        token.mesh_id.clone(),
+        token.policy_hash.clone(),
+        policy.clone(),
+        None,
+        Some(token.clone()),
+    )
+    .await
+    .unwrap();
+    let encoded = super::super::super::encode_signed_bootstrap_token(&token);
+    {
+        let attempt = node.join(&encoded);
+        tokio::pin!(attempt);
+        let result = futures_util::poll!(attempt);
+        assert_eq!(
+            node.join_targets.lock().await.as_slice(),
+            [invited_host(&token)],
+            "{result:?}"
+        );
+    }
+
+    let other_owner = crate::crypto::OwnerKeypair::generate();
+    let mut other_mesh = policy.clone();
+    other_mesh.origin_owner_id = other_owner.owner_id();
+    let mut other_policy = policy.clone();
+    other_policy.requirements.require_signed_gossip = true;
+    let mut other_signer = token.clone();
+    other_signer.origin_sign_public_key = other_owner.verifying_key().as_bytes().to_vec();
+    other_signer.signature = other_owner
+        .sign_bytes(&other_signer.canonical_bytes().unwrap())
+        .to_vec();
+    for (refused, reason) in [
+        (
+            expired_invite(&other_mesh, &other_owner),
+            crate::MeshRequirementRejectReason::BootstrapTokenExpired,
+        ),
+        (
+            expired_invite(&other_policy, &owner),
+            crate::MeshRequirementRejectReason::BootstrapTokenExpired,
+        ),
+        (
+            other_signer,
+            crate::MeshRequirementRejectReason::BootstrapTokenInvalid,
+        ),
+    ] {
+        assert_eq!(
+            node.validate_bootstrap_token(&refused).await,
+            Err(reason.clone())
+        );
+        let encoded = super::super::super::encode_signed_bootstrap_token(&refused);
+        node.join(&encoded).await.expect_err(reason.code());
+    }
+    assert_eq!(
+        node.join_targets.lock().await.as_slice(),
+        [invited_host(&token)]
+    );
+    assert_eq!(std::fs::read(&saved_file).unwrap(), saved);
 }

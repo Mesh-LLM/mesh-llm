@@ -5,7 +5,9 @@ use super::embedded_readiness::EmbeddedReadinessTx;
 use super::failed_node_start::cleanup_failed_node_start;
 use super::join_sources;
 use super::plugin_host_role;
-use super::startup_identity::{emit_private_mesh_name_warning, handle_public_identity_transition};
+use super::startup_identity::{
+    emit_private_mesh_name_warning, handle_public_identity_transition, startup_role,
+};
 use super::status::mesh_guardrail_mode_to_openai;
 use super::{
     AutoRuntimeNodeSetup, DashboardContextUsage, ManagedModelController,
@@ -33,7 +35,7 @@ use super::{
 };
 use crate::api;
 use crate::inference::{election, skippy};
-use crate::mesh::{self, NodeRole};
+use crate::mesh;
 use crate::models;
 use crate::network::{
     affinity, discovery as mesh_discovery,
@@ -729,11 +731,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
     plugin::PluginManager,
     crate::models::download_policy::ActivePluginManagerGuard,
 )> {
-    let role = if options.client {
-        NodeRole::Client
-    } else {
-        NodeRole::Worker
-    };
+    let role = startup_role(options);
     let owner_config = owner_runtime_config(options, config)?;
     if !options.headless && owner_config.keypair.is_none() {
         emit_configuration_ui_read_only_hint();
@@ -1053,9 +1051,7 @@ pub(super) async fn run_auto_start_new_mesh(
     let nostr_pubkey = if options.publish
         && options.mesh_discovery_mode == mesh_discovery::MeshDiscoveryMode::Nostr
     {
-        nostr::load_or_create_keys()
-            .ok()
-            .map(|k| k.public_key().to_hex())
+        nostr::node_keys(node).ok().map(|k| k.public_key().to_hex())
     } else {
         None
     };
@@ -1069,7 +1065,7 @@ pub(super) async fn run_auto_start_new_mesh(
         )
         .await?;
     record_first_joined_mesh_ts(node).await;
-    super::auto_join::save_rejoin_preference(&mesh_id);
+    node.state_owner.save_last_mesh_id(&mesh_id);
     tokio::spawn(save_last_mesh_id_on_change(node.clone(), mesh_id_changes));
     tracing::info!("Mesh ID: {mesh_id}");
     let _ = emit_event(OutputEvent::InviteToken {

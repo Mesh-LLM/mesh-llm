@@ -2,6 +2,7 @@
 
 use super::auto_join::EnvVarGuard;
 use super::*;
+use crate::mesh::state_owner::StateOwner;
 use crate::runtime::startup_identity::handle_public_identity_transition;
 
 /// Everything the saved identity owns, except its ownership certificate.
@@ -17,6 +18,7 @@ const SAVED_FILES: [&str; 7] = [
 
 /// A temporary home with the given files of a saved identity in it.
 struct SavedIdentity {
+    before: Vec<Option<Vec<u8>>>,
     dir: PathBuf,
     _env: [EnvVarGuard; 3],
     home: tempfile::TempDir,
@@ -35,10 +37,29 @@ impl SavedIdentity {
         for name in files {
             std::fs::write(dir.join(name), format!("saved {name}")).expect("plant saved state");
         }
-        Self {
+        let mut saved = Self {
+            before: Vec::new(),
             dir,
             _env: env,
             home,
+        };
+        saved.before = saved.read();
+        saved
+    }
+
+    fn read(&self) -> Vec<Option<Vec<u8>>> {
+        SAVED_FILES
+            .map(|name| std::fs::read(self.dir.join(name)).ok())
+            .into()
+    }
+
+    fn assert_untouched(&self, start: &str) {
+        for ((name, before), after) in SAVED_FILES.iter().zip(&self.before).zip(self.read()) {
+            assert_eq!(
+                before.as_deref().map(String::from_utf8_lossy),
+                after.as_deref().map(String::from_utf8_lossy),
+                "{start} changed the saved {name}"
+            );
         }
     }
 
@@ -104,6 +125,10 @@ impl Drop for NoNewFiles<'_> {
     fn drop(&mut self) {
         self.set_mode(0o700);
     }
+}
+
+fn ephemeral_key() -> EnvVarGuard {
+    EnvVarGuard::set("MESH_LLM_EPHEMERAL_KEY", "1")
 }
 
 fn start_options(client: bool, public: bool) -> RuntimeOptions {
@@ -197,4 +222,123 @@ async fn a_saved_node_restarts_when_its_state_folder_takes_no_new_files() {
         };
         assert_eq!(start().await, first);
     }
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_throwaway_node_starts_an_unnamed_mesh_under_its_own_id() {
+    let saved = SavedIdentity::with(&["mesh-id"]);
+    let _key = ephemeral_key();
+    let node = saved.start_node(mesh::NodeRole::Worker).await;
+
+    super::super::run_auto_start_new_mesh(&RuntimeOptions::default(), &node)
+        .await
+        .expect("start mesh");
+
+    assert_ne!(node.mesh_id().await.as_deref(), Some("saved mesh-id"));
+    saved.assert_untouched("an ephemeral node");
+    node.close_endpoint().await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_throwaway_node_saves_no_mesh_id_of_its_own() {
+    let saved = SavedIdentity::with(&[]);
+    let _key = ephemeral_key();
+    let node = saved.start_node(mesh::NodeRole::Worker).await;
+
+    super::super::run_auto_start_new_mesh(&RuntimeOptions::default(), &node)
+        .await
+        .expect("start mesh");
+
+    saved.assert_untouched("an ephemeral node");
+    node.close_endpoint().await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_throwaway_node_does_not_publish_with_the_saved_nostr_key() {
+    let mut saved = SavedIdentity::with(&[]);
+    let saved_node = saved.start_node(mesh::NodeRole::Worker).await;
+    let saved_key = nostr::node_keys(&saved_node).expect("saved Nostr key");
+    saved_node.close_endpoint().await;
+    saved.before = saved.read();
+    let _key = ephemeral_key();
+    let node = saved.start_node(mesh::NodeRole::Worker).await;
+    let options = RuntimeOptions {
+        publish: true,
+        mesh_name: Some("team".into()),
+        ..RuntimeOptions::default()
+    };
+
+    super::super::run_auto_start_new_mesh(&options, &node)
+        .await
+        .expect("start mesh");
+
+    // A named mesh's ID is derived from the key that publishes it.
+    let under_saved_key =
+        mesh::generate_mesh_id(Some("team"), Some(&saved_key.public_key().to_hex())).unwrap();
+    assert_ne!(node.mesh_id().await, Some(under_saved_key));
+    // Publishing, its watchdog and the shutdown each ask for the key again.
+    let own_key = nostr::node_keys(&node).unwrap().public_key().to_hex();
+    assert_eq!(
+        node.mesh_id().await,
+        Some(mesh::generate_mesh_id(Some("team"), Some(&own_key)).unwrap())
+    );
+    saved.assert_untouched("a publishing ephemeral node");
+    node.close_endpoint().await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_throwaway_node_neither_uses_nor_saves_a_genesis_policy() {
+    let owner = crate::crypto::OwnerKeypair::generate();
+    let strict = |mut node: mesh::Node| {
+        node.owner_keypair = Some(owner.clone());
+        node.local_mesh_requirements.require_signed_gossip = true;
+        node
+    };
+    let mut saved = SavedIdentity::with(&[]);
+    let persistent = strict(saved.start_node(mesh::NodeRole::Worker).await);
+    let saved_mesh = persistent
+        .initialize_mesh_identity_as_originator(None, None)
+        .await
+        .expect("the saved identity's strict mesh");
+    persistent.close_endpoint().await;
+    saved.before = saved.read();
+
+    let _key = ephemeral_key();
+    let throwaway = strict(saved.start_node(mesh::NodeRole::Worker).await);
+    let own_mesh = throwaway
+        .initialize_mesh_identity_as_originator(None, None)
+        .await
+        .expect("the throwaway node's strict mesh");
+    assert_ne!(own_mesh, saved_mesh);
+    saved.assert_untouched("a strict ephemeral node");
+    throwaway.close_endpoint().await;
+}
+
+#[test]
+#[serial_test::serial]
+fn the_key_a_run_starts_with_decides_whose_state_it_uses() {
+    let saved = SavedIdentity::with(&[]);
+    let owner = |role| StateOwner::for_role(&role);
+    let adopted = |owner: StateOwner| owner.adopted_membership_path().unwrap();
+
+    assert_eq!(owner(mesh::NodeRole::Worker), StateOwner::NodeKey);
+    assert_eq!(owner(mesh::NodeRole::Client), StateOwner::Client);
+    {
+        let _path = EnvVarGuard::set("MESH_LLM_NODE_KEY_PATH", "/var/lib/buyer/node.key");
+        assert_eq!(owner(mesh::NodeRole::Client), StateOwner::NodeKey);
+        let _key = ephemeral_key();
+        assert_eq!(owner(mesh::NodeRole::Client), StateOwner::Nobody);
+        assert_eq!(owner(mesh::NodeRole::Worker), StateOwner::Nobody);
+    }
+
+    let file = |name| Some(saved.dir.join(name));
+    assert_eq!(
+        adopted(StateOwner::NodeKey),
+        file("mesh-adopted-membership.json")
+    );
+    assert_eq!(adopted(StateOwner::Nobody), None);
 }

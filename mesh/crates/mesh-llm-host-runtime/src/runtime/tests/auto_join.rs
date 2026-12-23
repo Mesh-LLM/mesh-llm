@@ -534,9 +534,10 @@ async fn a_shutdown_during_the_join_delay_saves_no_mesh_id() {
         "MESH_LLM_TEST_HOME",
         home.path().to_str().expect("tempdir path should be UTF-8"),
     );
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+    let mut node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node should start");
+    node.state_owner = mesh::state_owner::StateOwner::NodeKey;
     node.set_mesh_id("eeeeeeeeeeeeeeee".into()).await;
     let saver = tokio::spawn(super::super::auto_join::save_last_mesh_id_after_join(
         node.clone(),
@@ -566,6 +567,7 @@ async fn the_saved_rejoin_preference_follows_a_later_mesh_id_convergence() {
         .await
         .expect("test node should start");
     node.public_mesh = true;
+    node.state_owner = mesh::state_owner::StateOwner::NodeKey;
 
     // As at startup: the node takes an ID and saves it, then keeps
     // following changes. Subscribing after HIGH leaves no notification

@@ -1,6 +1,16 @@
 //! Originator startup must not bypass a persisted strict genesis policy.
 
 use super::*;
+use crate::mesh::state_owner::StateOwner;
+
+/// A node on the saved key, which keeps its genesis policy and mesh ID.
+async fn saved_identity_node() -> Node {
+    let mut node = make_test_node(super::super::super::NodeRole::Worker)
+        .await
+        .expect("test node");
+    node.state_owner = StateOwner::NodeKey;
+    node
+}
 
 #[test]
 #[serial_test::serial]
@@ -9,9 +19,7 @@ fn membership_creation_preserves_the_primary_nodes_strict_genesis() {
     let _home = HomeGuard::set(temp.path());
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     runtime.block_on(async {
-        let mut origin = make_test_node(super::super::super::NodeRole::Worker)
-            .await
-            .expect("origin");
+        let mut origin = saved_identity_node().await;
         origin.owner_keypair = Some(requirement_policy_owner());
         origin.local_mesh_requirements.require_signed_gossip = true;
         let mesh_id = origin
@@ -61,9 +69,7 @@ fn strict_genesis_restart_preserves_policy_and_rejects_downgrade() {
     let _home = HomeGuard::set(temp.path());
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     runtime.block_on(async {
-        let mut origin = make_test_node(super::super::super::NodeRole::Worker)
-            .await
-            .expect("origin");
+        let mut origin = saved_identity_node().await;
         origin.owner_keypair = Some(requirement_policy_owner());
         origin.local_mesh_requirements.require_signed_gossip = true;
         let mesh_id = origin
@@ -74,9 +80,7 @@ fn strict_genesis_restart_preserves_policy_and_rejects_downgrade() {
         let persisted = std::fs::read(&path).expect("persisted policy");
         origin.close_endpoint().await;
 
-        let mut restarted = make_test_node(super::super::super::NodeRole::Worker)
-            .await
-            .expect("restart");
+        let mut restarted = saved_identity_node().await;
         restarted.owner_keypair = Some(requirement_policy_owner());
         // Reproduces the normal startup path when the creation flag/config
         // disappears. Calling only load_or_create_signed_genesis_policy would
@@ -110,9 +114,7 @@ fn unrestricted_originator_without_genesis_keeps_legacy_identity() {
     let _home = HomeGuard::set(temp.path());
     let runtime = tokio::runtime::Runtime::new().expect("runtime");
     runtime.block_on(async {
-        let node = make_test_node(super::super::super::NodeRole::Worker)
-            .await
-            .expect("origin");
+        let node = saved_identity_node().await;
         let first = node
             .initialize_mesh_identity_as_originator(None, None)
             .await

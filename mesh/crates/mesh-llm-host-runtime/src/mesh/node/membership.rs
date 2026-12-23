@@ -343,6 +343,7 @@ impl Node {
             requirement_mesh_state: Arc::new(Mutex::new(None)),
             adopted_membership_file: None,
             identity_state_dir: None,
+            state_owner: self.state_owner,
             receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),

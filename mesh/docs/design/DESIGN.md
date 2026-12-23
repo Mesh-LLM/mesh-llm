@@ -171,13 +171,21 @@ Every mesh has a stable `mesh_id`:
 - **Legacy unnamed unrestricted mesh**: random UUID, persisted to
   `~/.mesh-llm/mesh-id`
 
+A node on a throwaway key (`MESH_LLM_EPHEMERAL_KEY`, or a client without
+`MESH_LLM_NODE_KEY_PATH`) neither reads nor saves the genesis policy, the mesh
+ID or the Nostr key, so an unnamed, published or requirement-aware mesh that it
+starts gets a new ID on every run. An unrestricted mesh with `--mesh-name` and no
+`--publish` is the exception: its ID is a hash of the name alone, the same for every
+node that uses that name.
+
 For requirement-aware meshes, the immutable inputs are node-version bounds,
 protocol-generation bounds, and release-attestation policy. Local owner-trust
 policy is excluded from the mesh identity hash.
 
 Propagated via gossip (`PeerAnnouncement.mesh_id`) and routing table (`RoutingTable.mesh_id`).
 Published in Nostr listings (`MeshListing.mesh_id`).
-Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring.
+Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring,
+except by a node run with `MESH_LLM_EPHEMERAL_KEY`.
 
 Mesh metadata and admission facts are different things:
 

@@ -26,6 +26,7 @@ pub(crate) use routing_telemetry::InferenceAttemptReport;
 pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
+pub(super) use startup::uses_ephemeral_key;
 pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
 pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
@@ -128,9 +129,12 @@ pub struct Node {
     /// This is the single source of truth for "what does the mesh want?"
     pub(crate) model_demand: Arc<std::sync::Mutex<HashMap<String, ModelDemand>>>,
     pub(crate) requirement_mesh_state: Arc<Mutex<Option<RequirementAwareMeshState>>>,
-    /// Tests opt into membership persistence with an explicit temporary file.
+    /// The membership file of a scoped identity, or a temporary one in a test.
+    /// Without it, `state_owner` decides.
     pub(crate) adopted_membership_file: Option<std::path::PathBuf>,
     pub(crate) identity_state_dir: Option<std::path::PathBuf>,
+    /// Whose saved state this node uses where it has no `identity_state_dir`.
+    pub(crate) state_owner: super::state_owner::StateOwner,
     /// The directory under which this node keeps `receipt-evidence/`, resolved
     /// once at construction. `None` keeps no evidence: isolated and membership
     /// nodes, and a node whose state directory cannot be resolved.
@@ -799,6 +803,8 @@ impl Node {
             #[cfg(test)]
             adopted_membership_file: None,
             identity_state_dir: None,
+            // A test node leaves the home folder alone unless the test says otherwise.
+            state_owner: super::state_owner::StateOwner::Nobody,
             receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),

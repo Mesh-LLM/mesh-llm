@@ -4,6 +4,7 @@ use super::startup::*;
 use super::*;
 use crate::mesh::private_nodes::PrivateNodes;
 use crate::mesh::request_tier::RequestTierOwners;
+use crate::mesh::state_owner::StateOwner;
 
 pub(crate) struct ScopedNodeIdentity {
     pub key: SecretKey,
@@ -145,6 +146,7 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             plugin_message_history: Default::default(),
             direct_rescue_endpoints: super::direct_rescue::DirectRescueEndpoints::default(),
+            state_owner: StateOwner::for_role(&role),
             role: Arc::new(Mutex::new(role)),
             host_role_claims: Arc::new(Mutex::new(HostRoleClaims::default())),
             models: Arc::new(Mutex::new(Vec::new())),
