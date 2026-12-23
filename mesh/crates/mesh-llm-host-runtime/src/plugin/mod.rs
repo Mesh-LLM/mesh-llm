@@ -697,7 +697,7 @@ impl PluginManager {
         let mut summaries = self.inner.runtime_data.plugins_snapshot().plugins;
         if !summaries.is_empty() {
             self.project_exchange_status(&mut summaries).await;
-            self.project_approval_status(&mut summaries);
+            self.project_approval_status(&mut summaries).await;
             summaries.sort_by(|a, b| a.name.cmp(&b.name));
             return summaries;
         }
@@ -708,7 +708,7 @@ impl PluginManager {
         }
         summaries.extend(self.inner.inactive.values().cloned());
         self.project_exchange_status(&mut summaries).await;
-        self.project_approval_status(&mut summaries);
+        self.project_approval_status(&mut summaries).await;
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
         summaries
     }

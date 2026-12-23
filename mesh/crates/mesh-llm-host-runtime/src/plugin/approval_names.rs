@@ -66,36 +66,33 @@ fn idle_message(operation: &str) -> String {
 }
 
 impl PluginManager {
-    /// Logs the required approvals no loaded binding can trigger, and keeps
-    /// them for the plugin status. Runs after grants are applied.
-    pub(super) fn note_idle_approvals(&self, config: &MeshConfig) {
-        let sendable = self
-            .inner
-            .operation_bindings
-            .sendable_operations(|provider| self.inner.plugins.contains_key(provider));
-        let mut idle = Vec::new();
-        for entry in &config.plugins {
-            for name in &entry.approve_operations {
-                if !sendable.contains(name) {
-                    let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
-                        message: idle_message(name),
-                        context: Some("plugins".to_string()),
-                    });
-                    idle.push((entry.name.clone(), name.clone()));
-                }
-            }
+    /// The required approvals that no call could trigger now.
+    async fn idle_approvals(&self) -> Vec<(String, String)> {
+        let mut idle = self.inner.operation_approvals.required();
+        if !idle.is_empty() {
+            let sendable = self.sendable_operations().await;
+            idle.retain(|(_, name)| !sendable.contains(name));
         }
-        self.inner.operation_approvals.set_idle(idle);
+        idle
     }
 
-    pub(super) fn project_approval_status(&self, summaries: &mut [PluginSummary]) {
-        let idle = self.inner.operation_approvals.idle();
+    /// Logs them. Runs after grants are applied.
+    pub(super) async fn note_idle_approvals(&self) {
+        for (_, name) in self.idle_approvals().await {
+            let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
+                message: idle_message(&name),
+                context: Some("plugins".to_string()),
+            });
+        }
+    }
+
+    pub(super) async fn project_approval_status(&self, summaries: &mut [PluginSummary]) {
+        let idle = self.idle_approvals().await;
         for summary in summaries {
             let names = idle
                 .iter()
                 .filter(|(approver, _)| *approver == summary.name);
-            let warnings: Vec<_> = names.map(|(_, name)| idle_message(name)).collect();
-            for warning in warnings {
+            for warning in names.map(|(_, name)| idle_message(name)) {
                 match &mut summary.error {
                     None => summary.error = Some(warning),
                     Some(error) if !error.contains(&warning) => {
@@ -152,17 +149,18 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_install_does_not_refuse_a_configured_name() {
+    #[serial_test::serial]
+    fn a_broken_install_refuses_no_name() {
         let store = tempfile::tempdir().unwrap();
         let broken = store.path().join("broken");
         std::fs::create_dir_all(&broken).unwrap();
-        std::fs::write(broken.join("plugin.json"), "not json").unwrap();
-        mesh_llm_config::with_env_override_for_test(
-            "MESH_LLM_PLUGIN_DIR",
-            store.path().to_str().unwrap(),
-            || {
-                check_approval_names(&config("wallet_pay", true)).unwrap();
-            },
-        );
+        std::fs::write(broken.join("plugin-install.json"), "not json").unwrap();
+        assert!(PluginStore::new(store.path().to_path_buf()).list().is_err());
+        let path = store.path().to_str().unwrap();
+        mesh_llm_config::with_env_override_for_test("MESH_LLM_PLUGIN_DIR", path, || {
+            check_approval_names(&config("wallet_pay", true)).unwrap();
+            // Unknown, but the store that might list it cannot be read.
+            check_approval_names(&config("wallet_pya", true)).unwrap();
+        });
     }
 }

@@ -1,6 +1,8 @@
 //! Operator-fixed, exclusive local provider connections. No domain policy.
 use super::operation_approval::refused;
-use super::{BoundCallContext, PluginManager, config::ExternalPluginSpec};
+use super::{
+    BoundCallContext, PluginCapabilityProvider, PluginManager, config::ExternalPluginSpec,
+};
 use mesh_llm_config::{MeshConfig, PluginOperationBinding};
 use mesh_llm_plugin::operation_binding::{
     BoundOperationRequest, BoundOperationResponse as Response,
@@ -37,25 +39,6 @@ impl Binding {
 pub(super) struct BindingRegistry(Mutex<BTreeMap<(String, String), Binding>>);
 
 impl BindingRegistry {
-    /// Every operation some granted binding can dispatch. A named provider
-    /// must be `loaded`; a capability grant resolves at call time.
-    pub(super) fn sendable_operations(
-        &self,
-        loaded: impl Fn(&str) -> bool,
-    ) -> std::collections::BTreeSet<String> {
-        self.0
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|binding| binding.provider().is_none_or(&loaded))
-            .flat_map(|binding| {
-                let grant = &binding.grant;
-                std::iter::once(&grant.setup_operation).chain(&grant.operations)
-            })
-            .cloned()
-            .collect()
-    }
-
     pub(super) fn from_specs(specs: &[ExternalPluginSpec]) -> anyhow::Result<Self> {
         let mut bindings = BTreeMap::new();
         let mut providers = std::collections::BTreeSet::new();
@@ -122,6 +105,38 @@ impl PluginManager {
                             && entry.enabled == Some(false)
                     })
             });
+    }
+
+    /// Every operation a call could be dispatched under now, by dispatch's own
+    /// rules: a loaded caller, and one provider it can have.
+    pub(super) async fn sendable_operations(&self) -> std::collections::BTreeSet<String> {
+        let providers = self.capability_providers().await.unwrap_or_default();
+        let loaded = |name: &str| self.inner.plugins.contains_key(name);
+        let registry = self.inner.operation_bindings.0.lock().unwrap();
+        let taken = |provider: &str| {
+            registry
+                .values()
+                .any(|binding| binding.provider() == Some(provider))
+        };
+        registry
+            .iter()
+            .filter(|((caller, _), binding)| {
+                let provided = match (binding.provider(), &binding.grant.capability) {
+                    (Some(provider), _) => loaded(provider),
+                    (None, Some(capability)) => {
+                        let found = capability_candidates(&providers, capability, caller);
+                        matches!(found.as_slice(), [only] if !taken(only))
+                    }
+                    (None, None) => false,
+                };
+                loaded(caller) && provided
+            })
+            .flat_map(|(_, binding)| {
+                let grant = &binding.grant;
+                std::iter::once(&grant.setup_operation).chain(&grant.operations)
+            })
+            .cloned()
+            .collect()
     }
 
     pub(crate) async fn bound_operation(
@@ -291,17 +306,11 @@ impl PluginManager {
         let Some(capability) = binding.grant.capability.as_deref() else {
             return Err(denied("binding names no provider"));
         };
-        let mut candidates: Vec<String> = self
+        let providers = self
             .capability_providers()
             .await
-            .map_err(|error| denied(&format!("capability lookup failed: {error}")))?
-            .into_iter()
-            .filter(|provider| provider.capability == capability && provider.available)
-            .map(|provider| provider.plugin_name)
-            .filter(|name| name != &key.0)
-            .collect();
-        candidates.sort();
-        candidates.dedup();
+            .map_err(|error| denied(&format!("capability lookup failed: {error}")))?;
+        let candidates = capability_candidates(&providers, capability, &key.0);
         match candidates.as_slice() {
             [only] => {
                 let mut registry = self.inner.operation_bindings.0.lock().unwrap();
@@ -325,6 +334,23 @@ impl PluginManager {
             }
         }
     }
+}
+
+/// The running plugins, other than the caller, that serve `capability`.
+fn capability_candidates(
+    providers: &[PluginCapabilityProvider],
+    capability: &str,
+    caller: &str,
+) -> Vec<String> {
+    let mut candidates: Vec<String> = providers
+        .iter()
+        .filter(|provider| provider.capability == capability && provider.available)
+        .map(|provider| provider.plugin_name.clone())
+        .filter(|name| name != caller)
+        .collect();
+    candidates.sort();
+    candidates.dedup();
+    candidates
 }
 
 /// A capability grant that resolves to no provider, or to more than one, is

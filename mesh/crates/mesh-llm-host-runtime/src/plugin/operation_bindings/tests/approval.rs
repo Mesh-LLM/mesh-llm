@@ -513,3 +513,23 @@ async fn an_idle_requirement_stays_shown_until_its_binding_is_loaded() {
     }
     host.manager.shutdown().await;
 }
+
+#[tokio::test]
+async fn a_binding_nothing_can_dispatch_leaves_its_name_idle() {
+    let host = Host::start(&[("rules", Answer::Allow)]).await;
+    let add = |caller: &str, provider: &str, capability: Option<&str>, operation: &str| {
+        let mut registry = host.manager.inner.operation_bindings.0.lock().unwrap();
+        let mut binding = registry[&("payer".into(), "wallet".into())].clone();
+        binding.grant.provider = provider.into();
+        binding.grant.capability = capability.map(Into::into);
+        binding.grant.operations = vec![operation.into()];
+        registry.insert((caller.into(), operation.into()), binding);
+    };
+    // A payer that failed to start, and a capability no plugin serves.
+    add("ghost", "wallet", None, "refund");
+    add("payer", "", Some("wallet.v1"), "sweep");
+    let sendable = host.manager.sendable_operations().await;
+    assert!(sendable.contains("pay"));
+    assert!(!sendable.contains("refund") && !sendable.contains("sweep"));
+    host.manager.shutdown().await;
+}
