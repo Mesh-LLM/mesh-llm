@@ -135,6 +135,8 @@ describe('PluginContributionSlot', () => {
 
     navigation?.navigateTo('/logs?exchange=abc#top')
     await waitFor(() => expect(router.history.location.href).toBe('/logs?exchange=abc#top'))
+    navigation?.navigateTo('/logs/req-1')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/logs/req-1'))
     navigation?.openPluginPage('evidence')
     await waitFor(() => expect(router.history.location.pathname).toBe('/plugins/notes/evidence'))
     expect(assign).not.toHaveBeenCalled()
