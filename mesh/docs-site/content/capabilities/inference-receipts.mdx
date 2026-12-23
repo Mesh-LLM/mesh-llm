@@ -143,9 +143,8 @@ advertises the `receipts` flag for a model only when all of these hold:
   layer package defaults to a quantized cache, Mesh logs a warning telling you
   to set `model_fit.cache_type_k = "f16"` and `model_fit.cache_type_v = "f16"`
   in its `[[models]]` entry.
-- The runtime issues receipts on every turn. Hybrid models with recurrent state
-  (such as Qwen3.5) do not issue receipts on turns that continue a cached
-  prefix, so Mesh does not advertise them with receipts.
+- The runtime issues receipts on every turn, including cached-prefix
+  continuations for hybrid, looped, and recurrent models.
 - The model serves chat completions. Embedding, reranking, and other non-chat
   workloads are never advertised with receipts.
 - Every loaded local instance backing the model ID issues receipts.
@@ -416,8 +415,7 @@ the Skippy CLI:
     or host-memory MoE experts; quantized KV cache default (fix with
     `model_fit.cache_type_k = "f16"` and `cache_type_v = "f16"`); unsupported
     weight type; `Q4_K`/`Q5_K` output head on CUDA or ROCm, or `Q4_0`/`Q4_1` on
-    Metal; `--gguf <path>` local file;
-    hybrid recurrent model; or a multi-node split.
+    Metal; `--gguf <path>` local file; or a multi-node split.
 - Honest serving node receives strikes:
   - Remove non-neutral sampling defaults and default stop strings from the
     serving node's configuration.
@@ -453,10 +451,10 @@ the Skippy CLI:
   BLAS accelerators or GPU op offload) and full-offload CUDA, ROCm, and Metal
   are supported; ROCm and Metal come after 0.81.0. Vulkan, SYCL, macOS CPU
   Accelerate, partial GPU offload, mixed GPU families, host-memory MoE experts,
-  quantized KV caches (`q8_0`, `q4_0`), hybrid recurrent models, `Q4_K`/`Q5_K`
-  output heads on CUDA/ROCm, `Q4_0`/`Q4_1` output heads on Metal, and
-  unprofiled weight types (`f16`/`bf16` on CUDA/ROCm, `Q2_K` on ROCm,
-  `Q4_1`/`Q5_1` except on Metal) are not auditable.
+  quantized KV caches (`q8_0`, `q4_0`), `Q4_K`/`Q5_K` output heads on
+  CUDA/ROCm, `Q4_0`/`Q4_1` output heads on Metal, and unprofiled weight types
+  (`f16`/`bf16` on CUDA/ROCm, `Q2_K` on ROCm, `Q4_1`/`Q5_1` except on Metal)
+  are not auditable.
 - Single-node serving and Hugging Face identity: multi-node splits with remote
   stages and local `--gguf` files cannot satisfy the `receipts` tier.
 - Runtime parity: serving and auditing nodes must match on Skippy runtime

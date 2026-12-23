@@ -27,15 +27,6 @@ impl SkippyModelHandle {
             .receipts_backend()
             .is_some_and(|backend| receipts_backend_is_audited(&backend))
     }
-
-    /// Whether the runtime's receipts come from a stage with recurrent
-    /// state (a hybrid model, such as Qwen3.5). Such a stage gives a turn
-    /// that continues a cached prefix no receipt, which a peer that
-    /// advertises receipts owes for every turn
-    /// (`network/receipt_audit/intake.rs`).
-    pub(crate) fn receipts_keep_recurrent_state(&self) -> bool {
-        self.loaded.runtime.receipts_keep_recurrent_state()
-    }
 }
 
 /// Whether receipts that name `backend` can be audited: the verifier has
