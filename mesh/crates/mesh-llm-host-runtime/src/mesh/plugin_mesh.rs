@@ -361,12 +361,13 @@ impl Node {
                 plugin_id,
                 generation,
                 request,
+                context,
                 response_tx,
             } => {
                 if let Some(manager) = self.plugin_manager().await {
                     tokio::spawn(async move {
                         let result = manager
-                            .bound_operation(&plugin_id, generation, request)
+                            .bound_operation(&plugin_id, generation, request, context)
                             .await;
                         let _ = response_tx.send(result);
                     });

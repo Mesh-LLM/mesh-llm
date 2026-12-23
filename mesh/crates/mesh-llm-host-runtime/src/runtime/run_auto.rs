@@ -2014,6 +2014,7 @@ mod tests {
         let config = MeshConfig {
             plugins: vec![PluginConfigEntry {
                 operation_bindings: Vec::new(),
+                approve_operations: Vec::new(),
                 name: BLOBSTORE_PLUGIN_ID.to_owned(),
                 enabled: Some(true),
                 web_ui_enabled: None,

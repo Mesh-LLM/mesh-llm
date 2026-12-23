@@ -37,7 +37,9 @@ pub(crate) fn installed_plugin_peer_blocks(plugin_id: &str) -> bool {
 pub(crate) mod mcp;
 pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
+mod operation_approval;
 mod operation_bindings;
+pub use operation_approval::BoundCallContext;
 pub(crate) mod operations;
 pub(crate) mod private_invocations;
 mod request_transform;
@@ -168,6 +170,7 @@ pub struct PluginManager {
 pub(in crate::plugin) struct PluginManagerInner {
     peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
+    operation_approvals: operation_approval::ApprovalRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
     pub(in crate::plugin) exchange_grants: exchange_grants::ExchangeGrantRegistry,
@@ -283,6 +286,7 @@ impl PluginManager {
             inner: Arc::new(PluginManagerInner {
                 peer_evidence,
                 operation_bindings,
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 exchange_grants,
@@ -523,6 +527,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -561,6 +566,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),

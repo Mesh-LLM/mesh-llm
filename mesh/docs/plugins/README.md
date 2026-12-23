@@ -1902,3 +1902,50 @@ new grants require a process restart. A consumer plugin bound to a capability
 provider is the composition this describes; it is not a production-readiness
 claim. Exclusive provider ownership is the v1 binding behaviour; shared or
 read-only providers are not part of this contract.
+
+### Approving bound operations
+
+An operator can require a plugin's approval before a bound operation is
+dispatched, for example before a wallet pays an invoice:
+
+```toml
+[[plugin]]
+name = "spending-rules"
+approve_operations = ["wallet_pay", "wallet_pay_onchain"]
+```
+
+Before it dispatches a listed operation, whichever plugin asked for it, the
+host calls the operation `approve_operation` on every plugin that lists it:
+
+```json
+{ "caller": "pay-lightning", "operation": "wallet_pay",
+  "input_json": "<the input, as the provider would receive it>",
+  "request_id": null, "exchange_id": null }
+```
+
+Each must reply `{"allow": true}`. Anything else refuses the call:
+`{"allow": false, "reason": "…"}`, an error, an unreadable reply, no reply
+within 10 seconds, or an approver that is crashed, failed to start, disabled or
+not installed. The caller gets `not_dispatched` with a reason that starts
+`approval refused: `, and the provider receives nothing. With no
+`approve_operations` entry nothing changes. A name added to the config applies
+at once; removing one applies when the node restarts. Operation names are not
+checked against any manifest, so a misspelled one matches nothing.
+
+The host checks bound operations only. It does not check the operator's own
+calls to a plugin's tools, or a plugin that pays with a wallet of its own.
+
+A caller names the request an operation belongs to with
+`plugin/bound_operation_v2`, available when the host lists
+`operation_approval.v1`:
+
+```json
+{ "request": { "binding": "wallet", "handle": "…", "operation": "wallet_pay",
+               "input_json": "…" },
+  "request_id": "…", "exchange_id": "…" }
+```
+
+Both ids are optional and are what the caller says; the host passes them to the
+approvers and not to the provider. An approving plugin also declares the
+manifest capability `operation_approval.v1`, so that a host which would not ask
+it disables it instead of running it unasked.

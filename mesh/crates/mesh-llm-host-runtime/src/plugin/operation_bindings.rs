@@ -1,5 +1,6 @@
 //! Operator-fixed, exclusive local provider connections. No domain policy.
-use super::{PluginManager, config::ExternalPluginSpec};
+use super::operation_approval::refused;
+use super::{BoundCallContext, PluginManager, config::ExternalPluginSpec};
 use mesh_llm_config::{MeshConfig, PluginOperationBinding};
 use mesh_llm_plugin::operation_binding::{
     BoundOperationRequest, BoundOperationResponse as Response,
@@ -109,7 +110,11 @@ impl PluginManager {
         caller: &str,
         caller_generation: u64,
         request: BoundOperationRequest,
+        context: BoundCallContext,
     ) -> Response {
+        if context.expired() {
+            return denied("binding deadline expired");
+        }
         let key = (caller.to_owned(), request.binding.clone());
         let Some(binding) = self
             .inner
@@ -181,7 +186,14 @@ impl PluginManager {
         if input.len() > 65_536 {
             return denied("operation input exceeds bound");
         }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        let approved_by = match self
+            .approve_bound_operation(caller, &operation, &input, &context)
+            .await
+        {
+            Ok(approvers) => approvers,
+            Err(reason) => return refused(&reason),
+        };
+        let deadline = context.deadline;
         let admission = match provider
             .admit_bound_operation(generation, &operation, &input, deadline)
             .await
@@ -197,6 +209,14 @@ impl PluginManager {
             else {
                 return denied("binding revoked");
             };
+            // Read under the same locks as the send: a requirement added
+            // while approvers or the provider were awaited is not skipped.
+            if self.inner.operation_approvals.approvers(&operation) != approved_by {
+                return refused("approval requirements changed");
+            }
+            if context.expired() {
+                return denied("binding deadline expired");
+            }
             if setup {
                 current.handle = None;
             }

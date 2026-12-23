@@ -121,6 +121,7 @@ impl super::PluginManager {
     /// even when unrelated settings require a runtime restart.
     pub(crate) async fn apply_exchange_grants(&self, config: &MeshConfig) {
         self.revoke_changed_operation_bindings(config);
+        self.require_operation_approvals(config);
         let revoked = {
             let mut states = self.inner.exchange_grants.0.lock().unwrap();
             let mut changed = Vec::new();
@@ -251,6 +252,7 @@ mod tests {
             let mut config = MeshConfig::default();
             config.plugins.push(crate::plugin::PluginConfigEntry {
                 operation_bindings: Vec::new(),
+                approve_operations: Vec::new(),
                 models: None,
                 name: "pay".into(),
                 enabled,

@@ -196,7 +196,8 @@ where
 impl Node {
     /// Put back what an applied snapshot does not carry: redacted telemetry
     /// headers, and the `[private]`, `[request_tiers]`, `[network]`, `[receipts]`,
-    /// and plugin `exclusive_gpu` settings a legacy snapshot has no field for.
+    /// and plugin `exclusive_gpu`, `allow_receipt_evidence` and `approve_operations`
+    /// settings a legacy snapshot has no field for.
     pub(super) async fn restore_unsent_settings(
         &self,
         mesh_config: &mut crate::plugin::MeshConfig,
@@ -233,6 +234,8 @@ impl Node {
                     // a snapshot without `config_toml` cannot carry the
                     // evidence grant, and must not revoke it
                     plugin.allow_receipt_evidence = existing.allow_receipt_evidence;
+                    // nor can it drop a required approval
+                    plugin.approve_operations = existing.approve_operations.clone();
                 }
             }
         }

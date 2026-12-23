@@ -1912,6 +1912,12 @@ pub struct PluginConfigEntry {
     /// Explicit local-service permissions. Installing a plugin grants nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operation_bindings: Vec<crate::PluginOperationBinding>,
+    /// Bound operations (such as `wallet_pay`) the host sends to this plugin's
+    /// `approve_operation` and does not dispatch unless it allows them. A
+    /// plugin that is disabled, missing or does not answer refuses. Host-owned;
+    /// adding a name applies at once, removing one at restart.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approve_operations: Vec<String>,
     pub name: String,
     #[serde(default)]
     pub enabled: Option<bool>,
