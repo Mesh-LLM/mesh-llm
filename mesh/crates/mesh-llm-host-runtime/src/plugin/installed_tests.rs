@@ -194,6 +194,34 @@ fn settings_only_entry_runs_the_enabled_store_copy() {
 
 #[test]
 #[serial_test::serial]
+fn an_empty_configured_grant_drops_the_installed_one() {
+    let store = tempfile::TempDir::new().unwrap();
+    let mut metadata = installed_capsules(store.path(), true);
+    metadata.manifest.as_mut().unwrap().openai_exchange_hook = Some(
+        mesh_llm_plugin_manager::store::InstalledOpenAiExchangeAccess {
+            endpoints: vec!["chat_completions".into()],
+            phases: vec!["exchange_finished".into()],
+            ..Default::default()
+        },
+    );
+    PluginStore::new(store.path()).save(&metadata).unwrap();
+
+    for (configured, granted) in [
+        (None, true),
+        (Some(mesh_llm_config::OpenAiExchangeGrant::default()), false),
+    ] {
+        let mut entry = capsules_entry(None);
+        entry.openai_exchange_grant = configured;
+        let resolved = with_plugin_dir(store.path(), || configured_external_plugin_spec(&entry));
+        let Ok(ConfiguredExternalPlugin::Active(spec)) = resolved else {
+            panic!("the plugin itself must still start");
+        };
+        assert_eq!(spec.openai_exchange_grant.is_some(), granted);
+    }
+}
+
+#[test]
+#[serial_test::serial]
 fn configured_store_copies_cannot_bypass_host_compatibility() {
     let root = tempfile::TempDir::new().unwrap();
     for protocol_mismatch in [false, true] {

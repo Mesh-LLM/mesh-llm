@@ -38,8 +38,10 @@ grant itself access; access comes from one of two operator decisions:
   landing instead of being widened quietly.
 - **Configuration grant.** A `[plugin.openai_exchange_grant]` table on the
   plugin's `[[plugin]]` entry replaces the installed request: it can narrow
-  it, widen it, or (an empty grant) remove it. Only this entry can grant access
-  to a plugin that is configured without being installed from a package.
+  it, widen it, or remove it. An empty table, the header with no settings
+  below it, removes it: the plugin runs without lifecycle access. Only this
+  entry can grant access to a plugin that is configured without being installed
+  from a package.
 
 Revocation is either `plugins disable`/`plugins delete`, or a configuration
 grant narrower than the installed request. A plugin that is installed but has

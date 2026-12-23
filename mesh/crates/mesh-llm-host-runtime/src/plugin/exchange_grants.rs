@@ -149,9 +149,10 @@ impl super::PluginManager {
                 let entry = config.plugins.iter().find(|entry| entry.name == name);
                 let effective = match entry {
                     Some(entry) if entry.enabled == Some(false) => None,
-                    Some(entry) if entry.openai_exchange_grant.is_some() => {
-                        entry.openai_exchange_grant.clone()
-                    }
+                    Some(entry) if entry.openai_exchange_grant.is_some() => entry
+                        .openai_exchange_grant
+                        .clone()
+                        .filter(|grant| !grant.is_empty()),
                     // No stanza, or one that does not name a grant: the
                     // installed package's grant (if any) stands.
                     Some(_) | None => state.installed.clone(),
@@ -287,6 +288,11 @@ mod tests {
             .apply_exchange_grants(&entry(Some(named.clone()), None))
             .await;
         assert_eq!(manager.effective_exchange_grant("pay"), Some(named));
+
+        manager
+            .apply_exchange_grants(&entry(Some(OpenAiExchangeGrant::default()), None))
+            .await;
+        assert_eq!(manager.effective_exchange_grant("pay"), None);
 
         manager
             .apply_exchange_grants(&entry(None, Some(false)))

@@ -105,7 +105,9 @@ pub(crate) fn validate_plugin_entries(entries: &[PluginConfigEntry]) -> Diagnost
             }
         }
         validate_plugin_models(entry, index)?;
-        if let Some(grant) = &entry.openai_exchange_grant {
+        if let Some(grant) = &entry.openai_exchange_grant
+            && !grant.is_empty()
+        {
             grant.validate().map_err(|message| {
                 validation_diagnostic(
                     &format!("plugin[{index}].openai_exchange_grant"),

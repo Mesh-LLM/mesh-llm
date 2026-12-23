@@ -125,11 +125,15 @@ pub(crate) fn configured_external_plugin_spec(
     } else {
         entry.operation_bindings.clone()
     };
-    let openai_exchange_grant = entry.openai_exchange_grant.clone().or_else(|| {
-        installed_metadata
-            .as_ref()
-            .and_then(installed_exchange_grant)
-    });
+    let openai_exchange_grant = entry
+        .openai_exchange_grant
+        .clone()
+        .or_else(|| {
+            installed_metadata
+                .as_ref()
+                .and_then(installed_exchange_grant)
+        })
+        .filter(|grant| !grant.is_empty());
     Ok(ConfiguredExternalPlugin::Active(ExternalPluginSpec {
         operation_bindings,
         openai_exchange_grant: openai_exchange_grant.map(Box::new),

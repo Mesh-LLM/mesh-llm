@@ -25,3 +25,19 @@ max_in_flight = 2
     assert!(error.contains("openai_exchange_grant"), "{error}");
     assert!(error.contains("sensitive"), "{error}");
 }
+
+#[test]
+fn an_empty_operator_grant_is_kept_and_an_incomplete_one_is_refused() {
+    let text = "version = 1\n[[plugin]]\nname = \"observer\"\n[plugin.openai_exchange_grant]\n";
+    let config = crate::parse_config_toml(text).unwrap();
+    let encoded = crate::config_to_toml(&config).unwrap();
+    let decoded = crate::parse_config_toml(&encoded).unwrap();
+    assert_eq!(
+        decoded.plugins[0].openai_exchange_grant,
+        Some(crate::OpenAiExchangeGrant::default())
+    );
+    for incomplete in ["endpoints = [\"responses\"]", "admission = true"] {
+        let error = crate::parse_config_toml(&format!("{text}{incomplete}\n")).unwrap_err();
+        assert!(error.to_string().contains("require endpoints and phases"));
+    }
+}
