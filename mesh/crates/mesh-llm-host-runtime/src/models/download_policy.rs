@@ -86,6 +86,10 @@ struct ActiveDownloadState {
     per_repo_sources: BTreeMap<String, Option<Vec<String>>>,
     cli_source_override: Option<String>,
     plugin_manager: Option<(PluginManager, tokio::runtime::Handle)>,
+    /// Set while a [`TestDownloadPolicyGuard`] is alive, so a config applied by
+    /// a test running in parallel doesn't replace that guard's policy.
+    #[cfg(test)]
+    held_by_test: bool,
 }
 
 static DOWNLOAD_STATE: LazyLock<RwLock<ActiveDownloadState>> =
@@ -198,6 +202,10 @@ pub(crate) fn refresh_download_policy_from_config(config: &MeshConfig) {
     let mut state = DOWNLOAD_STATE
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(test)]
+    if state.held_by_test {
+        return;
+    }
     state.downloads = config.downloads.clone();
     state.per_model_sources = per_model_sources;
     state.per_repo_sources = per_repo_sources;
@@ -522,6 +530,7 @@ pub(crate) fn set_download_policy_with_options_for_test(
             per_repo_sources,
             cli_source_override,
             plugin_manager: plugin_entry,
+            held_by_test: true,
         },
     );
     TestDownloadPolicyGuard { previous }
@@ -530,6 +539,16 @@ pub(crate) fn set_download_policy_with_options_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
+
+    #[test]
+    #[serial]
+    fn applying_a_config_keeps_the_policy_a_test_holds() {
+        let _policy =
+            set_download_policy_for_test(vec!["corp-s3".into()], BTreeMap::new(), None, None);
+        refresh_download_policy_from_config(&MeshConfig::default());
+        assert_eq!(effective_sources_for_model(None), ["corp-s3"]);
+    }
 
     #[test]
     fn parse_direct_uri_scheme_recognizes_plugin_uris_and_excludes_hf_and_paths() {
