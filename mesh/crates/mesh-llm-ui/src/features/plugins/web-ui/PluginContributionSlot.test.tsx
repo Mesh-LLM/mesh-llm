@@ -17,6 +17,7 @@ vi.mock('@/features/plugins/web-ui/bundle-loader', async (importOriginal) => ({
   importPluginUiBundle: bundle.importBundle
 }))
 
+import { renderInConsoleRouter } from '@/features/plugins/web-ui/console-routes.test-support'
 import { PluginContributionSlot, PluginContributionsProvider } from '@/features/plugins/web-ui/PluginContributionSlot'
 
 function readyWebUi(overrides: Partial<PluginWebUiStateRaw> = {}): PluginWebUiStateRaw {
@@ -107,6 +108,38 @@ describe('PluginContributionSlot', () => {
     expect((bundle.mount.mock.calls[1][0] as MeshPluginUiContributionMountContext).subject).toMatchObject({
       requestId: 'req-2'
     })
+  })
+
+  it('navigates for a contribution without reloading the console', async () => {
+    let navigation: MeshPluginUiContributionMountContext['host']['navigation'] | undefined
+    bundle.mount.mockImplementation(({ host }: MeshPluginUiContributionMountContext) => {
+      navigation = host.navigation
+      return { unmount: bundle.unmount }
+    })
+    bundle.importBundle.mockResolvedValue({
+      registerMeshPluginUi: () => ({ pages: {}, contributions: { 'logs-link': bundle.mount } })
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    queryClient.setQueryData(['plugins', 'web-ui-config', 'notes'], { plugin: 'notes', settings: {} })
+    const assign = vi.fn()
+    vi.stubGlobal('location', { ...window.location, assign })
+
+    const router = renderInConsoleRouter(
+      <QueryClientProvider client={queryClient}>
+        <PluginContributionsProvider summaries={[summary(readyWebUi())]}>
+          <PluginContributionSlot subject={{ slot: 'logs_request', requestId: 'req-1', exchangeId: 'exch-1' }} />
+        </PluginContributionsProvider>
+      </QueryClientProvider>
+    )
+    await waitFor(() => expect(navigation).toBeDefined())
+
+    navigation?.navigateTo('/logs?exchange=abc#top')
+    await waitFor(() => expect(router.history.location.href).toBe('/logs?exchange=abc#top'))
+    navigation?.navigateTo('/logs/req-1')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/logs/req-1'))
+    navigation?.openPluginPage('evidence')
+    await waitFor(() => expect(router.history.location.pathname).toBe('/plugins/notes/evidence'))
+    expect(assign).not.toHaveBeenCalled()
   })
 
   it('leaves the slot empty when the bundle fails to load', async () => {
