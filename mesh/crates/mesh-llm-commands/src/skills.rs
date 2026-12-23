@@ -86,6 +86,7 @@ fn print_agent_install_summary(agent: SkillAgent, report: &SkillInstallReport) {
         .count();
     if changed > 0 {
         let mut err = mesh_llm_events::console_err();
+        print_incomplete_skills(&mut err, report);
         let _ = writeln!(
             err,
             "✅ Installed {changed} mesh plugin skill(s) for {}",
@@ -110,6 +111,7 @@ fn print_install_report(report: &SkillInstallReport, dry_run: bool) -> Result<()
     };
     writeln!(err, "{heading}")?;
     print_skipped_skills(&mut err, report);
+    print_incomplete_skills(&mut err, report);
 
     if report.available_skills == 0 {
         writeln!(err, "🔎 No plugin skills found in installed plugins.")?;
@@ -206,6 +208,17 @@ fn print_skipped_skills(err: &mut impl Write, report: &SkillInstallReport) {
             err,
             "⚠️  Skipped {}/{}: {}",
             skipped.provider_name, skipped.skill_name, skipped.reason
+        );
+    }
+}
+
+/// Name each skill that is copied without some of its links, and why.
+fn print_incomplete_skills(err: &mut impl Write, report: &SkillInstallReport) {
+    for skill in &report.incomplete {
+        let _ = writeln!(
+            err,
+            "⚠️  Left links out of {}/{}: {}",
+            skill.provider_name, skill.skill_name, skill.reason
         );
     }
 }
