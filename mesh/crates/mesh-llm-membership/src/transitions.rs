@@ -217,6 +217,24 @@ impl MembershipState {
         })
     }
 
+    /// Forget every failed redial, unless a connection is live. Call this when
+    /// a connection comes up, before tracking it.
+    ///
+    /// The first connection back means this node was most likely offline
+    /// itself, so its redials failed for that reason. That first peer lists the
+    /// rest of the mesh, which this node would otherwise ignore until
+    /// `DEAD_PEER_TTL` runs out. `departed_peers` stays, so gossip does not
+    /// bring back a peer whose departure was confirmed.
+    pub fn forget_dead_peers_if_offline(&mut self) {
+        let online = self
+            .connections
+            .values()
+            .any(|conn| conn.close_reason().is_none());
+        if !online {
+            self.dead_peers.clear();
+        }
+    }
+
     pub fn stale_peers(&self, cutoff: Instant) -> Vec<EndpointId> {
         self.peers
             .iter()
