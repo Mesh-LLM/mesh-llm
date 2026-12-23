@@ -1,8 +1,8 @@
 //! A plugin's message on a local or undeclared channel never reaches the mesh.
 //!
-//! A real peer connection records every plugin channel frame the node sends.
-//! Each test publishes the message under test, then one on a mesh channel: the
-//! mesh one arriving shows the wire is watched, and nothing else may arrive.
+//! Each test publishes the message under test and then one on a mesh channel,
+//! to a node with a real peer connection: the node must take only the second
+//! for the mesh, and the peer must receive it.
 
 use super::*;
 use crate::mesh::NodeRole as LocalRole;
@@ -52,20 +52,34 @@ async fn node_with_watched_peer() -> Result<(Node, iroh::endpoint::Connection, E
     let peer = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(SecretKey::generate())
         .alpns(vec![ALPN_V1.to_vec()])
+        .clear_ip_transports()
         .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))?
         .bind()
         .await?;
-    let peer_addr = EndpointAddr::new(peer.id()).with_ip_addr(peer.bound_sockets()[0]);
-    let (outgoing, incoming) = tokio::join!(node.endpoint.connect(peer_addr, ALPN_V1), async {
-        peer.accept().await.expect("incoming connection").await
-    });
+    let loopback = peer
+        .bound_sockets()
+        .into_iter()
+        .find(std::net::SocketAddr::is_ipv4)
+        .context("the peer must listen on IPv4 loopback")?;
+    let peer_addr = EndpointAddr::new(peer.id()).with_ip_addr(loopback);
+    let (outgoing, incoming) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::try_join!(
+            async { anyhow::Ok(node.endpoint.connect(peer_addr, ALPN_V1).await?) },
+            async {
+                let incoming = peer.accept().await.context("the peer stopped accepting")?;
+                anyhow::Ok(incoming.await?)
+            },
+        )
+    })
+    .await
+    .context("the node and its peer must connect")??;
     let mut info = make_test_peer_info(peer.id());
     info.plugin_origin_signature_supported = true;
     let mut state = node.state.lock().await;
-    state.connections.insert(peer.id(), outgoing?);
+    state.connections.insert(peer.id(), outgoing);
     state.peers.insert(peer.id(), info);
     drop(state);
-    Ok((node, incoming?, peer))
+    Ok((node, incoming, peer))
 }
 
 async fn publish(node: &Node, channel: &str) -> Result<()> {
@@ -95,39 +109,38 @@ async fn next_frame_channel(connection: &iroh::endpoint::Connection) -> Result<S
     Ok(frame.message.context("frame without a message")?.channel)
 }
 
-/// Publishes `channel`, then a mesh message, and returns every channel the peer
-/// received.
-async fn channels_the_peer_receives(channel: &str) -> Result<Vec<String>> {
+/// Publishes `channel`, checks that the node did not take it for the mesh,
+/// then publishes a mesh message and returns what the peer receives first.
+///
+/// The node records a message's id before it sends it, so an empty history
+/// after `publish` returns means nothing was sent, however slow the machine.
+/// The mesh message shows the history and the wire do see a sent one.
+async fn first_channel_the_peer_receives(channel: &str) -> Result<String> {
     let (node, connection, _peer) = node_with_watched_peer().await?;
     publish(&node, channel).await?;
-    publish(&node, MESH).await?;
+    assert!(
+        node.plugin_message_history.lock().await.is_empty(),
+        "a message on `{channel}` was sent to the mesh"
+    );
 
-    let mut received = Vec::new();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while !received.iter().any(|seen| seen == MESH) {
-            received.push(next_frame_channel(&connection).await?);
-        }
-        anyhow::Ok(())
-    })
-    .await
-    .context("the mesh message must reach the peer")??;
-    // Frames are sent by their own tasks, so one sent earlier may land later.
-    while let Ok(next) =
-        tokio::time::timeout(Duration::from_secs(1), next_frame_channel(&connection)).await
-    {
-        received.push(next?);
-    }
-    Ok(received)
+    publish(&node, MESH).await?;
+    assert!(!node.plugin_message_history.lock().await.is_empty());
+    tokio::time::timeout(Duration::from_secs(30), next_frame_channel(&connection))
+        .await
+        .context("the mesh message must reach the peer")?
 }
 
 #[tokio::test]
 async fn a_local_channel_message_never_reaches_the_mesh() -> Result<()> {
-    assert_eq!(channels_the_peer_receives(LOCAL).await?, [MESH]);
+    assert_eq!(first_channel_the_peer_receives(LOCAL).await?, MESH);
     Ok(())
 }
 
 #[tokio::test]
 async fn an_undeclared_channel_message_never_reaches_the_mesh() -> Result<()> {
-    assert_eq!(channels_the_peer_receives("not.declared.v1").await?, [MESH]);
+    assert_eq!(
+        first_channel_the_peer_receives("not.declared.v1").await?,
+        MESH
+    );
     Ok(())
 }
