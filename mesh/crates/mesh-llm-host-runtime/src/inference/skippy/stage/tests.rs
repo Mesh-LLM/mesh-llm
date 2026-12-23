@@ -253,9 +253,20 @@ fn generation_load(term: u64) -> StageLoadRequest {
     load
 }
 
+/// Run `load` without a native runtime or a model: its server only listens on a
+/// loopback port.
 fn run_stage(state: &mut StageControlState, load: StageLoadRequest) {
     let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
-    state.stages.insert(key, test_running_stage(load));
+    let stage = RunningStage {
+        load,
+        server: skippy_serving::embedded::start_inference_router(
+            std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
+            axum::Router::new(),
+        ),
+        compute_meter: Default::default(),
+        package: None,
+    };
+    state.stages.insert(key, stage);
 }
 
 async fn accept_claim(
@@ -325,47 +336,62 @@ async fn a_newer_claim_of_another_coordinator_stops_the_running_stage() {
     );
 }
 
-/// The running stage stops once the files of its replacement are resolved, not
-/// before. A stage of the same generation or of another model is not replaced.
+/// A replacement whose package or GGUF cannot be read leaves the older stage
+/// running.
 #[tokio::test]
-async fn a_load_stops_the_older_stages_only_once_its_files_resolve() {
+async fn a_load_without_its_files_leaves_the_older_stage_running() {
+    for (package_ref, missing) in [
+        (NEVER_CACHED_PACKAGE, "refuses peer model downloads"),
+        ("gguf:///models/never-there.gguf", "never-there.gguf"),
+    ] {
+        let mut state = StageControlState::default();
+        let [mut older, mut replacement] = [11, 12].map(generation_load);
+        older.package_ref = package_ref.to_string();
+        replacement.package_ref = package_ref.to_string();
+        replacement.model_path = Some("/models/never-there.gguf".to_string());
+        run_stage(&mut state, older);
+
+        let (reply, _waiting) = oneshot::channel();
+        let error = state
+            .start_stage(replacement, StageSourceFetch::LocalOnly, &reply)
+            .await
+            .expect_err("a stage without its files must not start");
+
+        assert!(format!("{error:#}").contains(missing), "{error:#}");
+        assert_eq!(running_topologies(&state), ["topology-11"], "{package_ref}");
+        state.shutdown().await.unwrap();
+    }
+}
+
+/// A load whose files arrive after its coordinator gave up stops nothing. While
+/// the coordinator waits, it stops the older stages of the model, but neither a
+/// stage of its own generation nor another model.
+#[tokio::test]
+async fn a_load_replaces_the_older_stages_only_while_its_coordinator_waits() {
     let mut state = StageControlState::default();
-    let mut older = generation_load(11);
-    older.package_ref = NEVER_CACHED_PACKAGE.to_string();
     let mut same_generation = generation_load(13);
-    same_generation.package_ref = older.package_ref.clone();
     same_generation.stage_id = "stage-1".to_string();
     let mut other_model = generation_load(10);
     other_model.model_id = "model-b".to_string();
-    let mut replacement = generation_load(13);
-    replacement.package_ref = older.package_ref.clone();
-    for load in [older, same_generation, other_model] {
+    for load in [generation_load(11), same_generation, other_model] {
         run_stage(&mut state, load);
     }
+    let replacement = generation_load(13);
 
-    let error = state
-        .resolve_package_then_stop_replaced_stages(
-            &mut replacement.clone(),
-            StageSourceFetch::LocalOnly,
-        )
+    let (reply, gave_up) = oneshot::channel();
+    drop(gave_up);
+    state
+        .stop_replaced_stages(&replacement, &reply)
         .await
-        .expect_err("an uncached package must not resolve");
-    assert!(
-        format!("{error:#}").contains("refuses peer model downloads"),
-        "{error:#}"
-    );
+        .expect_err("nobody waits for this load");
     assert_eq!(
         running_topologies(&state),
         ["topology-10", "topology-11", "topology-13"]
     );
 
-    // A direct GGUF needs no package, so the same load now resolves.
-    for stage in state.stages.values_mut() {
-        stage.load.package_ref = "gguf:///models/model.gguf".to_string();
-    }
-    replacement.package_ref = "gguf:///models/model.gguf".to_string();
+    let (reply, _waiting) = oneshot::channel();
     state
-        .resolve_package_then_stop_replaced_stages(&mut replacement, StageSourceFetch::LocalOnly)
+        .stop_replaced_stages(&replacement, &reply)
         .await
         .unwrap();
     assert_eq!(running_topologies(&state), ["topology-10", "topology-13"]);
@@ -802,8 +828,9 @@ async fn unavailable_native_runtime_rejects_remote_and_local_stage_loads() {
         StageControlRequest::Load(load_request()),
         StageControlRequest::LoadLocal(load_request()),
     ] {
+        let (reply, _waiting) = oneshot::channel();
         let response = state
-            .handle(request, coordinator_id(), StageSourceFetch::Allowed)
+            .handle(request, coordinator_id(), StageSourceFetch::Allowed, &reply)
             .await
             .unwrap();
         let StageControlResponse::Ready(response) = response else {

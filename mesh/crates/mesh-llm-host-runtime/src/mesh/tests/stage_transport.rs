@@ -942,97 +942,102 @@ async fn non_coordinator_stop_of_absent_stage_preserves_transport_bridge() -> Re
     Ok(())
 }
 
-/// Cache an older ready stage of the model on a worker, fail a load there, and
-/// return the state the worker then reports for that older stage.
-/// `still_running` tells whether the stage-control loop still lists it.
-async fn older_stage_state_after_a_failed_load(
-    still_running: bool,
-) -> Result<crate::inference::skippy::StageRuntimeState> {
+/// A coordinator gives up on a load that outlives its request and goes back to
+/// the stage the worker already ran. The worker must drop the load, and must not
+/// answer from its cache that a stage its stage-control loop no longer lists is
+/// ready.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial]
+async fn a_worker_follows_a_coordinator_that_gives_up_on_a_load() -> Result<()> {
     use crate::inference::skippy::{
         StageControlCommand, StageControlRequest, StageControlResponse, StageRuntimeState,
         StageStatusFilter,
     };
+    use base64::Engine as _;
 
-    let node = make_test_node(super::NodeRole::Worker).await?;
-    let model = tempfile::NamedTempFile::new()?;
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+    let coordinator = make_test_node(super::NodeRole::Host { http_port: 9337 }).await?;
+    let worker = make_test_node(super::NodeRole::Worker).await?;
+    for node in [&coordinator, &worker] {
+        node.set_mesh_id("abandoned-load-mesh".to_string()).await;
+        node.start_accepting();
+    }
+    let invite = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(serde_json::to_vec(&coordinator.endpoint.addr())?);
+    worker.join(&invite).await?;
+    wait_for_peer(&worker, coordinator.id()).await;
+    wait_for_peer(&coordinator, worker.id()).await;
+
     let mut load = identity_test_load_request();
-    load.model_path = Some(model.path().to_string_lossy().into_owned());
+    load.coordinator_id = Some(coordinator.id());
+    load.topology_stages[0].node_id = coordinator.id();
+    load.topology_stages[1].node_id = worker.id();
     load.downstream = None;
-    let mut older = stage_status_from_load(&load, StageRuntimeState::Ready);
-    older.topology_id = "older-topology".to_string();
+    // Not a runtime slice, so the worker looks for no local model file.
+    load.load_mode = skippy_protocol::LoadMode::LayerPackage;
+    let mut older = load.clone();
     older.run_id = "older-run".to_string();
-    // A split this node coordinates itself: the loop never lists its stage 0.
-    let mut own_stage0 = older.clone();
-    own_stage0.run_id = "own-run".to_string();
-    own_stage0.stage_id = "stage-0".to_string();
-    own_stage0.stage_index = 0;
-    for status in [&older, &own_stage0] {
-        node.record_stage_status(Some(node.id()), status.clone())
-            .await;
+    worker.record_stage_load_topology(&older).await;
+    for (stage_id, stage_index) in [("stage-0", 0), ("stage-1", 1)] {
+        let mut ready = stage_status_from_load(&older, StageRuntimeState::Ready);
+        ready.stage_id = stage_id.to_string();
+        ready.stage_index = stage_index;
+        worker.record_stage_status(Some(worker.id()), ready).await;
     }
 
-    let running = still_running.then_some(older).into_iter().collect::<Vec<_>>();
+    // This stage-control loop runs no stage and never finishes a load.
     let (control_tx, mut control_rx) = tokio::sync::mpsc::unbounded_channel();
-    node.set_stage_control_sender(control_tx).await;
+    worker.set_stage_control_sender(control_tx).await;
+    let (load_tx, load_rx) = tokio::sync::oneshot::channel();
     tokio::spawn(async move {
+        let mut load_tx = Some(load_tx);
         while let Some(command) = control_rx.recv().await {
             match command {
                 StageControlCommand::ValidateLoad { resp, .. } => {
                     let _ = resp.send(None);
                 }
                 StageControlCommand::Execute {
-                    request: StageControlRequest::Status(_),
+                    request: StageControlRequest::Load(_),
                     resp,
                     ..
                 } => {
-                    let _ = resp.send(Ok(StageControlResponse::Status(running.clone())));
+                    let _ = load_tx.take().expect("one load").send(resp);
                 }
                 StageControlCommand::Execute { resp, .. } => {
-                    let _ = resp.send(Err(anyhow::anyhow!("injected stage load failure")));
+                    let _ = resp.send(Ok(StageControlResponse::Status(Vec::new())));
                 }
             }
         }
     });
-    let response = node
-        .authorize_resolve_and_execute_stage_control(
-            make_test_endpoint_id(0x70),
-            "load",
-            StageControlRequest::Load(load),
-        )
-        .await?;
-    let StageControlResponse::Ready(ready) = response else {
-        anyhow::bail!("unexpected answer to a load");
+
+    // Dropping the request is what its timeout does.
+    let mut reply = tokio::select! {
+        answer = coordinator.send_stage_control(worker.id(), StageControlRequest::Load(load)) => {
+            anyhow::bail!("the load must stay unanswered: {answer:?}")
+        }
+        reply = tokio::time::timeout(PATIENCE, load_rx) => reply??,
     };
-    assert_eq!(ready.error.as_deref(), Some("injected stage load failure"));
+    tokio::time::timeout(PATIENCE, reply.closed())
+        .await
+        .context("the worker still waits for a load its coordinator gave up on")?;
 
-    let mut states = Vec::new();
-    for run_id in ["own-run", "older-run"] {
-        let filter = StageStatusFilter {
-            run_id: Some(run_id.to_string()),
-            ..Default::default()
-        };
-        let reported = node.locally_executing_stage_statuses(&filter).await;
-        assert_eq!(reported.len(), 1, "{run_id}");
-        states.push(reported[0].state);
-    }
-    assert_eq!(states[0], StageRuntimeState::Ready, "own stage 0");
-    Ok(states[1])
-}
-
-#[tokio::test]
-async fn a_failed_load_reports_the_older_stage_it_stopped_as_stopped() -> Result<()> {
+    let filter = StageStatusFilter {
+        topology_id: Some(older.topology_id),
+        run_id: Some(older.run_id),
+        stage_id: None,
+    };
+    let response = coordinator
+        .send_stage_control(worker.id(), StageControlRequest::Status(filter))
+        .await?;
+    let StageControlResponse::Status(mut statuses) = response else {
+        anyhow::bail!("unexpected answer to a status query");
+    };
+    statuses.sort_by_key(|status| status.stage_index);
+    let states = statuses.iter().map(|status| status.state);
+    // Stage 0 runs in the host runtime, so the loop never lists it.
     assert_eq!(
-        older_stage_state_after_a_failed_load(false).await?,
-        crate::inference::skippy::StageRuntimeState::Stopped
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_failed_load_keeps_reporting_an_older_stage_that_still_runs() -> Result<()> {
-    assert_eq!(
-        older_stage_state_after_a_failed_load(true).await?,
-        crate::inference::skippy::StageRuntimeState::Ready
+        states.collect::<Vec<_>>(),
+        [StageRuntimeState::Ready, StageRuntimeState::Stopped]
     );
     Ok(())
 }

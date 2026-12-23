@@ -226,9 +226,26 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Status(filter) => Some(filter.clone()),
             _ => None,
         };
-        let mut response = self
-            .authorize_resolve_and_execute_stage_control(remote, request_kind, request)
-            .await?;
+        let is_load = matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        );
+        let mut response = tokio::select! {
+            response = self.authorize_resolve_and_execute_stage_control(
+                remote,
+                request_kind,
+                request.clone(),
+            ) => response?,
+            // A coordinator that gives up on a load drops this stream and goes
+            // back to the stages it has. No longer waiting for the load tells
+            // the stage-control loop to leave those running.
+            _ = send.stopped(), if is_load => Self::stage_control_load_failure_response(
+                remote,
+                request,
+                anyhow::anyhow!("the coordinator gave up on this load"),
+            )?,
+        };
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
         self.record_stage_control_response(&response).await;
@@ -282,14 +299,6 @@ impl Node {
                 Self::stage_control_load_failure_response(remote, request.clone(), error)?
             }
         };
-        if let crate::inference::skippy::StageControlRequest::Load(load)
-        | crate::inference::skippy::StageControlRequest::LoadLocal(load) = &request
-        {
-            // Under the guard, so no status query is answered in between and no
-            // other load can delay this one's answer.
-            self.record_replaced_stages_stopped(control_tx_guard.clone(), load)
-                .await;
-        }
         drop(control_tx_guard);
         // The stage-to-stage transport bridge is aborted only after the
         // stage-control loop removed a running stage for this requester, so a
@@ -306,47 +315,6 @@ impl Node {
         Ok(response)
     }
 
-    /// A load stops the stages it replaces before it starts its own, so they are
-    /// gone even when it then fails. Record that in the status cache, which
-    /// also answers status queries: the coordinator must not keep hearing that
-    /// a stage runs when the stage-control loop has stopped it.
-    async fn record_replaced_stages_stopped(
-        &self,
-        control_tx: Option<
-            tokio::sync::mpsc::UnboundedSender<crate::inference::skippy::StageControlCommand>,
-        >,
-        load: &crate::inference::skippy::StageLoadRequest,
-    ) {
-        let Ok(crate::inference::skippy::StageControlResponse::Status(running)) =
-            Self::execute_stage_control_request_with_sender(
-                control_tx,
-                self.endpoint.id(),
-                crate::inference::skippy::StageControlRequest::Status(Default::default()),
-                self.peer_stage_source_fetch,
-            )
-            .await
-        else {
-            return;
-        };
-        let mut state = self.stage_topologies.lock().await;
-        for mut status in state.active_statuses() {
-            // Stage 0 runs in the host runtime, so the loop never lists it.
-            let replaced = status.node_id == Some(self.endpoint.id())
-                && status.stage_index != 0
-                && status.model_id == load.model_id
-                && status.run_id != load.run_id
-                && !running.iter().any(|stage| {
-                    stage.topology_id == status.topology_id
-                        && stage.run_id == status.run_id
-                        && stage.stage_id == status.stage_id
-                });
-            if replaced {
-                status.state = crate::inference::skippy::StageRuntimeState::Stopped;
-                state.record_status(status);
-            }
-        }
-    }
-
     async fn append_locally_executing_statuses(
         &self,
         filter: Option<crate::inference::skippy::StageStatusFilter>,
@@ -361,13 +329,20 @@ impl Node {
         // first stage executes inside the host runtime and publishes its
         // actual load result through Node's runtime status state instead.
         // Include only stages owned by this node so a peer never receives a
-        // relayed snapshot as authoritative status.
-        for local_status in self.locally_executing_stage_statuses(&filter).await {
+        // relayed snapshot as authoritative status. The loop has just answered
+        // for every other stage, so one it left out no longer runs, whatever
+        // this cache still says. Recording the answer corrects the cache.
+        for mut local_status in self.locally_executing_stage_statuses(&filter).await {
             if !statuses.iter().any(|status| {
                 status.topology_id == local_status.topology_id
                     && status.run_id == local_status.run_id
                     && status.stage_id == local_status.stage_id
             }) {
+                if local_status.stage_index != 0
+                    && local_status.state == crate::inference::skippy::StageRuntimeState::Ready
+                {
+                    local_status.state = crate::inference::skippy::StageRuntimeState::Stopped;
+                }
                 statuses.push(local_status);
             }
         }
