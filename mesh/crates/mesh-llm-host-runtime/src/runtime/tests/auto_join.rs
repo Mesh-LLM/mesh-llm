@@ -197,6 +197,7 @@ async fn discover_name_names_the_mesh_when_a_join_token_picks_it() {
         false,
         &mut candidates,
         false,
+        &mut None,
     )
     .await
     .unwrap();
@@ -221,6 +222,7 @@ async fn explicit_mesh_name_wins_over_discover_name_with_a_join_token() {
         false,
         &mut Vec::new(),
         false,
+        &mut None,
     )
     .await
     .unwrap();
@@ -232,6 +234,7 @@ async fn explicit_mesh_name_wins_over_discover_name_with_a_join_token() {
         false,
         &mut Vec::new(),
         false,
+        &mut None,
     )
     .await
     .unwrap();
