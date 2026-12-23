@@ -23,12 +23,26 @@ pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Optio
     {
         return None;
     }
-    let body_bytes = batch_item_bytes(request).unwrap_or(request.body_len_bytes);
-    request_budget_tokens_from_parts(body_bytes, request.completion_tokens)
+    match batch_budget(request) {
+        Some(BatchBudget::Tokens(tokens)) => {
+            // Token arrays already state the exact token count; let the backend
+            // decide whether they fit instead of adding the text estimator's margin.
+            Some(u32::try_from(tokens).unwrap_or(u32::MAX))
+        }
+        Some(BatchBudget::Bytes(bytes)) => {
+            request_budget_tokens_from_parts(bytes, request.completion_tokens)
+        }
+        None => request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens),
+    }
 }
 
-/// Largest item bytes for batch routes, or None when the body uses another shape.
-fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
+enum BatchBudget {
+    Bytes(usize),
+    Tokens(usize),
+}
+
+/// Largest item budget for batch routes, or None when the body uses another shape.
+fn batch_budget(request: &mut BufferedHttpRequest) -> Option<BatchBudget> {
     if request.method != "POST" {
         return None;
     }
@@ -40,32 +54,36 @@ fn batch_item_bytes(request: &mut BufferedHttpRequest) -> Option<usize> {
     }
     request.ensure_body_json();
     let body = request.body_json.as_ref()?;
-    if embeddings {
-        embedding_bytes(body)
+    let budget = if embeddings {
+        embedding_budget(body)
     } else {
-        rerank_bytes(body)
-    }
+        rerank_budget(body)
+    };
+    budget.filter(|budget| match budget {
+        BatchBudget::Bytes(bytes) => *bytes > 0,
+        BatchBudget::Tokens(tokens) => *tokens > 0,
+    })
 }
 
 /// Bytes for an embeddings `input`: strings use their UTF-8 length, while token
-/// arrays use four bytes per token so the shared byte estimator yields tokens.
-fn embedding_bytes(body: &Value) -> Option<usize> {
+/// arrays carry exact token counts.
+fn embedding_budget(body: &Value) -> Option<BatchBudget> {
     match body.get("input")? {
-        Value::String(text) => positive_bytes(text.len()),
-        Value::Array(items) => embedding_array_bytes(items),
+        Value::String(text) => Some(BatchBudget::Bytes(text.len())),
+        Value::Array(items) => embedding_array_budget(items),
         _ => None,
     }
 }
 
-fn embedding_array_bytes(items: &[Value]) -> Option<usize> {
+fn embedding_array_budget(items: &[Value]) -> Option<BatchBudget> {
     if items.is_empty() {
         return None;
     }
     if items.iter().all(Value::is_string) {
-        return positive_bytes(longest_string_bytes(items)?);
+        return Some(BatchBudget::Bytes(longest_string_bytes(items)?));
     }
     if items.iter().all(|item| item.as_u64().is_some()) {
-        return positive_bytes(items.len().saturating_mul(4));
+        return Some(BatchBudget::Tokens(items.len()));
     }
     let mut longest_tokens = 0usize;
     for item in items {
@@ -75,22 +93,18 @@ fn embedding_array_bytes(items: &[Value]) -> Option<usize> {
         }
         longest_tokens = longest_tokens.max(tokens.len());
     }
-    positive_bytes(longest_tokens.saturating_mul(4))
+    Some(BatchBudget::Tokens(longest_tokens))
 }
 
-fn rerank_bytes(body: &Value) -> Option<usize> {
+fn rerank_budget(body: &Value) -> Option<BatchBudget> {
     let query = body.get("query")?.as_str()?;
     let documents = body.get("documents")?.as_array()?;
     let document = longest_document_bytes(documents)?;
-    positive_bytes(query.len().saturating_add(document))
+    Some(BatchBudget::Bytes(query.len().saturating_add(document)))
 }
 
 fn longest_string_bytes(items: &[Value]) -> Option<usize> {
-    let mut longest = 0usize;
-    for item in items {
-        longest = longest.max(item.as_str()?.len());
-    }
-    Some(longest)
+    items.iter().filter_map(Value::as_str).map(str::len).max()
 }
 
 fn longest_document_bytes(documents: &[Value]) -> Option<usize> {
@@ -102,10 +116,6 @@ fn longest_document_bytes(documents: &[Value]) -> Option<usize> {
         longest = longest.max(text.len());
     }
     Some(longest)
-}
-
-fn positive_bytes(bytes: usize) -> Option<usize> {
-    (bytes > 0).then_some(bytes)
 }
 
 #[cfg(test)]
@@ -151,11 +161,15 @@ mod tests {
     async fn embeddings_token_arrays_use_longest_sequence() {
         let single = json!({"model": "test", "input": [1, 2, 3, 4, 5]}).to_string();
         let mut request = read_request("/v1/embeddings", &single).await;
-        assert_eq!(request_context_budget(&mut request), text_budget(5 * 4));
+        assert_eq!(request_context_budget(&mut request), Some(5));
 
         let batch = json!({"model": "test", "input": [[1, 2], [3, 4, 5, 6]]}).to_string();
         let mut request = read_request("/v1/embeddings", &batch).await;
-        assert_eq!(request_context_budget(&mut request), text_budget(4 * 4));
+        assert_eq!(request_context_budget(&mut request), Some(4));
+
+        let near_limit = json!({"model": "test", "input": vec![1; 8_000]}).to_string();
+        let mut request = read_request("/v1/embeddings", &near_limit).await;
+        assert_eq!(request_context_budget(&mut request), Some(8_000));
     }
 
     #[tokio::test]
