@@ -487,16 +487,11 @@ async fn request_log_holds_the_exchange_id_the_caller_was_sent() {
         crate::logging::RequestSummaryMetadata::with_exchange_id_only("frontend-id"),
     );
     let store = state.store().expect("metadata store");
-    let found = tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        loop {
-            if let Some(found) = store.query_request_by_exchange_id(sent).expect("query") {
-                break found;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .expect("the sent id finds the request");
+    state.pump_persistence_for_test().await;
+    let found = store
+        .query_request_by_exchange_id(sent)
+        .expect("query")
+        .expect("the sent id finds the request");
     assert_eq!(found.request.request_id, request_id);
     server.abort();
 }
