@@ -105,6 +105,9 @@ impl ManifestProcess {
 }
 
 fn spawn_manifest_command(command: &str, deadline: Instant) -> Option<ManifestProcess> {
+    // The host starts the plugin the same way: a bare name can be a batch file.
+    #[cfg(windows)]
+    let command = &mesh_llm_system::program::launchable_program(command, None);
     loop {
         let mut cmd = Command::new(command);
         cmd.arg("--print-package-manifest")
