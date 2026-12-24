@@ -1159,6 +1159,29 @@ fn launcher_exit_code_maps_child_outcomes_to_script_exit_codes() {
     assert_eq!(launcher_exit_code(&Ok(ExitStatus::from_raw(9))), Some(137));
 }
 
+#[cfg(windows)]
+#[test]
+#[serial_test::serial]
+fn an_agent_installed_by_npm_starts_from_its_batch_file() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("mesh-test-npm-agent.cmd"),
+        "@exit /b 7\r\n",
+    )
+    .unwrap();
+    let path = format!(
+        "{};{}",
+        folder.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+        super::agent_command("mesh-test-npm-agent")
+            .args(["--model", "mesh/auto"])
+            .status()
+    });
+    assert_eq!(launcher_exit_code(&status), Some(7));
+}
+
 #[test]
 fn launcher_exit_code_reports_a_spawn_failure_as_one() {
     let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "agent not found");

@@ -28,6 +28,12 @@ fn local_mcp_url(console_port: u16) -> String {
     format!("http://127.0.0.1:{console_port}/mcp")
 }
 
+/// The command for an agent found by name, also when it is a batch file, as
+/// every agent installed by npm is on Windows.
+fn agent_command(name: &str) -> Command {
+    Command::new(mesh_llm_system::program::launchable_program(name, None))
+}
+
 fn configure_interactive_stdio(command: &mut Command) {
     #[cfg(unix)]
     if let Ok(tty) = std::fs::OpenOptions::new()
@@ -697,7 +703,7 @@ pub async fn run_goose(
     } else {
         writeln!(err, "🪿 Launching goose session...")?;
         let _ = err.flush();
-        let mut command = Command::new("goose");
+        let mut command = agent_command("goose");
         command
             .arg("session")
             .env("GOOSE_PROVIDER", "mesh")
@@ -707,6 +713,9 @@ pub async fn run_goose(
         match &status {
             Ok(s) if s.success() => {}
             Ok(s) => writeln!(err, "goose exited with {s}")?,
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                writeln!(err, "goose could not start: {error}")?;
+            }
             Err(_) => {
                 writeln!(
                     err,
@@ -781,7 +790,7 @@ pub async fn run_claude(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching Claude Code with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("claude");
+    let mut command = agent_command("claude");
     configure_claude_launch_command(
         &mut command,
         [
@@ -797,6 +806,9 @@ pub async fn run_claude(
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "claude exited with {s}")?,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            writeln!(err, "claude could not start: {error}")?;
+        }
         Err(_) => {
             writeln!(
                 err,
@@ -1044,13 +1056,16 @@ fn run_pi_with_mesh(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching pi with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("pi");
+    let mut command = agent_command("pi");
     command.args(["--model", &model_arg]);
     configure_interactive_stdio(&mut command);
     let status = command.status();
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "pi exited with {s}")?,
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            writeln!(err, "pi could not start: {error}")?;
+        }
         Err(_) => {
             for line in pi_missing_binary_guidance(&model_arg) {
                 writeln!(err, "{line}")?;
@@ -1105,12 +1120,15 @@ pub async fn run_opencode(
                 )?;
                 let _ = err.flush();
                 install_skills_for_agent(SkillAgent::Opencode);
-                let mut command = Command::new("opencode");
+                let mut command = agent_command("opencode");
                 configure_opencode_launch_command(&mut command, &spec);
                 let status = command.status();
                 match &status {
                     Ok(s) if s.success() => {}
                     Ok(s) => writeln!(err, "opencode exited with {s}")?,
+                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                        writeln!(err, "opencode could not start: {error}")?;
+                    }
                     Err(_) => {
                         for line in opencode_missing_binary_guidance(&chosen, &target.input, &spec)
                         {

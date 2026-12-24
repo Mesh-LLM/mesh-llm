@@ -480,6 +480,33 @@ fn child_env_includes_valid_package_web_ui_asset_root() {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn a_plugin_command_named_without_a_folder_can_be_a_batch_file() {
+    let temp_dir = TempDir::new().expect("temp dir should be created");
+    let script = temp_dir.path().join("mesh-test-npm-plugin.cmd");
+    std::fs::write(&script, "@exit /b 0\r\n").expect("batch file should be written");
+    let mut spec = plugin_spec(
+        &temp_dir,
+        None,
+        InstalledPluginWebUiValidationStatus::Valid,
+        None,
+    );
+    // The path the plugin itself is given comes first.
+    spec.env
+        .insert("Path".into(), temp_dir.path().display().to_string());
+
+    spec.command = "mesh-test-npm-plugin".into();
+    let command = plugin_for_spec(spec.clone()).configured_child_command("endpoint", "pipe");
+    assert_eq!(command.as_std().get_program(), script.as_os_str());
+
+    // A command with a folder is started as written.
+    let written = temp_dir.path().join("mesh-test-npm-plugin");
+    spec.command = written.display().to_string();
+    let command = plugin_for_spec(spec).configured_child_command("endpoint", "pipe");
+    assert_eq!(command.as_std().get_program(), written.as_os_str());
+}
+
 #[test]
 fn child_env_drops_inherited_console_url_unless_the_spec_sets_it() {
     let temp_dir = TempDir::new().expect("temp dir should be created");
