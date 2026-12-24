@@ -147,7 +147,7 @@ async fn inbound_gossip_repeats_get_own_announcement_only_over_real_quic() {
     .unwrap();
     let mut replies = Vec::new();
     for _ in 0..4 {
-        let ((announcements, _), _) = tokio::time::timeout(
+        let (_, (announcements, _), _) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             sender.gossip_round_trip(&connection, receiver.id()),
         )

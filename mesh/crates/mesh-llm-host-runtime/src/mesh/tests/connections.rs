@@ -379,6 +379,7 @@ async fn make_configured_test_node(
     let live_request_defaults = config_state.live_request_defaults();
     let mut node = Node {
         gossip_verification: Arc::default(),
+        unadmitted_decodes: Arc::default(),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
