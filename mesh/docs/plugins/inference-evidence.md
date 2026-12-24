@@ -25,7 +25,7 @@ There are two surfaces. Neither signs its events.
 | Fact | Shows | Does not show |
 |---|---|---|
 | `request_digest`, `response_digest` (channel) | SHA-256 of the request and response bodies as canonical JSON, floats turned into strings; a streamed response is the one the host assembled from its chunks | the wire bytes, JSON types (`0.7` and `"0.7"` match), completion, or delivery. A body with an integer beyond 2^53 - 1 has no digest |
-| `tool_calls_digest`, `reasoning_digest` (channel) | the same hash of only the tool calls, or only the reasoning text, the model emitted | anything else in the response; absent when the model emitted none |
+| `tool_calls_digest`, `reasoning_digest` (channel) | the same hash of a JSON array of only the tool calls, or only the reasoning texts, the model emitted | anything else in the response; absent when the model emitted none |
 | [Wire commitments](openai-wire-byte-transcripts.md) (lifecycle) | SHA-256 of the exact bytes at the named observation point | that the other end received them |
 | `serving_provenance` of a host-served exchange | what this node says it loaded and runs on | anything a lying node cannot write. `weights_digest` is the node's own hash of a file, so it can catch an honest node's swapped file, not a node that reports a file it did not load. `model_identity_hash` hashes the model's reference string, not its bytes |
 | `serving_provenance` of a `remote_mesh` exchange | the peer that delivered the answer, and that peer's own statement of its weights digest and model reference | that the peer ran that model, or ran anything |
@@ -70,8 +70,9 @@ plugin waits on is always drawn until the peer is proven for that model.
 **A pass** is a statement about the picked layers, positions and tokens of one
 turn. It does not cover what was not picked, most of a cached prefix, a change
 within the measured rounding tolerances, the system prompt and history, or
-privacy. The response and prompt checks are skipped for some requests, such as
-those with tools, and the turn can still pass. See
+privacy. The response check is skipped for some requests, such as those with
+active tools; the prompt check, separately, for a last user message that is not
+one plain ASCII text. Such a turn can still pass. See
 [The response check](../design/RECEIPTS.md#the-response-check) and
 [What a pass proves](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#what-a-pass-proves).
 
