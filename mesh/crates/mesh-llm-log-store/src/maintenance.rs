@@ -4,6 +4,7 @@
 //! that snapshot exactly once in one SQLite transaction; a completed operation
 //! ID is replayed without repeating either deletion or its audit entry.
 
+use std::str::FromStr;
 use std::{collections::HashSet, convert::TryFrom, fmt};
 
 use mesh_llm_events::logging::timestamp::canonical_logging_timestamp;
@@ -78,6 +79,14 @@ impl TryFrom<&str> for MaintenanceOperationId {
     }
 }
 
+impl FromStr for MaintenanceOperationId {
+    type Err = LogStoreError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MaintenanceReason(String);
 
@@ -97,6 +106,14 @@ impl TryFrom<&str> for MaintenanceReason {
             return Err(LogStoreError::MaintenanceScopeInvalid { field: "reason" });
         }
         Ok(Self(value.to_owned()))
+    }
+}
+
+impl FromStr for MaintenanceReason {
+    type Err = LogStoreError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
     }
 }
 
@@ -120,6 +137,14 @@ impl TryFrom<&str> for MaintenanceTimestamp {
             }
         })?;
         Ok(Self(value))
+    }
+}
+
+impl FromStr for MaintenanceTimestamp {
+    type Err = LogStoreError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
     }
 }
 

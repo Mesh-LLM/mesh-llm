@@ -186,6 +186,7 @@ fn external_capability_plugin_is_an_ordinary_plugin() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "vault-provider".into(),
             enabled: Some(true),
             web_ui_enabled: None,
@@ -216,6 +217,7 @@ fn external_plugin_can_be_configured() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "demo".into(),
             enabled: Some(true),
             web_ui_enabled: None,
@@ -278,6 +280,7 @@ fn wallet_entry(enabled: Option<bool>) -> PluginConfigEntry {
         exclusive_gpu: None,
         openai_exchange_grant: None,
         operation_bindings: Vec::new(),
+        approve_operations: Vec::new(),
         command: None,
         args: Vec::new(),
         models: None,
@@ -339,6 +342,7 @@ fn blobstore_can_be_disabled() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: BLOBSTORE_PLUGIN_ID.into(),
             enabled: Some(false),
             web_ui_enabled: None,
@@ -368,6 +372,7 @@ fn external_plugin_receives_declared_settings() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(true),
             web_ui_enabled: None,
@@ -405,6 +410,7 @@ fn external_plugin_can_be_enabled_with_command_args() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(true),
             web_ui_enabled: None,
@@ -438,6 +444,7 @@ fn external_plugin_ignores_disabled_entry_without_install() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(false),
             web_ui_enabled: None,
@@ -485,6 +492,7 @@ fn resolves_external_plugin() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "demo".into(),
             enabled: Some(true),
             web_ui_enabled: None,

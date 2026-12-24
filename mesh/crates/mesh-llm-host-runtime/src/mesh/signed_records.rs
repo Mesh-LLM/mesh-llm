@@ -17,8 +17,8 @@ use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
 };
 use crate::protocol::{
-    InboundGossip, OutboundGossip, local_ann_to_proto_ann, proto_cache_affinity_to_local,
-    sanitize_cache_affinity_for_ann,
+    InboundGossip, OutboundGossip, cache_affinity_fits, local_ann_to_proto_ann, node_record_memory,
+    proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::signed_record::{
@@ -339,14 +339,25 @@ fn admit_cache_affinity(
     admitted
 }
 
-fn decode_node_record(body: &[u8]) -> Result<Box<NodeRecord>, RecordError> {
+fn decode_node_record(
+    body: &[u8],
+    memory_left: &mut usize,
+) -> Result<Box<NodeRecord>, RecordError> {
+    let memory = node_record_memory(body)
+        .filter(|memory| *memory <= *memory_left)
+        .ok_or(RecordError::Decode)?;
     let record = NodeRecord::decode(body).map_err(|_| RecordError::Decode)?;
     mesh_llm_protocol::protocol::validate_node_record(&record).map_err(|_| RecordError::Decode)?;
+    // Only a record that is kept goes on taking memory.
+    *memory_left -= memory;
     Ok(Box::new(record))
 }
 
 /// Applies the same bounds and freshness checks as unsigned cache affinity.
 fn decode_cache_affinity(body: &[u8]) -> Result<CacheAffinityAdvertisement, RecordError> {
+    if !cache_affinity_fits(body) {
+        return Err(RecordError::Decode);
+    }
     let advertisement = WireCacheAffinity::decode(body).map_err(|_| RecordError::Decode)?;
     proto_cache_affinity_to_local(&advertisement).ok_or(RecordError::Decode)
 }

@@ -2,7 +2,9 @@
 //! its attempt number, for routing tests that need a NO on one candidate.
 use super::{InProcessPluginRunner, InProcessPlugins, PluginManager, config};
 use mesh_llm_config::{OpenAiExchangeFailurePolicy, OpenAiExchangeGrant};
-use mesh_llm_plugin::openai_exchange::{OpenAiAdmissionDecision, OpenAiExchangeDecision};
+use mesh_llm_plugin::openai_exchange::{
+    OpenAiAdmissionDecision, OpenAiExchangeDecision, openai_exchange_hook,
+};
 use mesh_llm_plugin::{PluginMetadata, PluginRuntime, SimplePlugin};
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -88,7 +90,7 @@ async fn policy_probe(
     let sink = seen.clone();
     let terminal_sink = terminals.clone();
     let runner: InProcessPluginRunner = Arc::new(move |stream| {
-        let mut hook = mesh_llm_plugin::openai_exchange::openai_exchange_hook("observe");
+        let mut hook = openai_exchange_hook("observe");
         hook.required = true;
         hook.admission = true;
         hook.headers = vec![DENY_HEADER.into()];
@@ -215,4 +217,92 @@ async fn policy_probe(
         },
         seen,
     )
+}
+
+/// Everything a required plugin of [`declared_hooks_manager`] asks for.
+pub(crate) fn full_hook_grant() -> OpenAiExchangeGrant {
+    let hook = openai_exchange_hook("observe");
+    OpenAiExchangeGrant {
+        endpoints: hook.endpoints,
+        phases: hook.phases,
+        admission: true,
+        metadata: true,
+        deadline_ms: 1_000,
+        max_body_bytes: 1_024,
+        max_queue_bytes: 1_024,
+        max_in_flight: 1,
+        ..Default::default()
+    }
+}
+
+/// Runs one plugin per `(name, required, startup grant)`, each with an `echo`
+/// operation. A required one also declares admission; the others only observe.
+pub(crate) async fn declared_hooks_manager(
+    plugins: &[(&'static str, bool, Option<OpenAiExchangeGrant>)],
+) -> anyhow::Result<PluginManager> {
+    let mut externals = Vec::new();
+    let mut runners = InProcessPlugins::default();
+    for (name, required, grant) in plugins.iter().cloned() {
+        let mut spec = config::in_process_builtin_spec(name);
+        spec.startup.optional = false;
+        spec.openai_exchange_grant = grant.map(Box::new);
+        externals.push(spec);
+        let runner: InProcessPluginRunner = Arc::new(move |stream| {
+            let mut hook = openai_exchange_hook("observe");
+            hook.required = required;
+            hook.admission = required;
+            let mut router = mesh_llm_plugin::OperationRouter::new();
+            router.add_json(
+                mesh_llm_plugin::operation_with_schema(
+                    "echo",
+                    "Echo the input.",
+                    Default::default(),
+                ),
+                |input: serde_json::Value, _| Box::pin(async move { Ok(input) }),
+            );
+            let info = mesh_llm_plugin::plugin_server_info(
+                name,
+                "1.0.0",
+                name,
+                "Test hook",
+                None::<String>,
+            );
+            let metadata = PluginMetadata::new(name, "1.0.0", info)
+                .with_manifest(mesh_llm_plugin::plugin_manifest![hook]);
+            let plugin = SimplePlugin::new(metadata)
+                .with_operation_router(router)
+                .with_openai_exchange_handler(|_, _, _| {
+                    Box::pin(async { Ok(OpenAiExchangeDecision::default()) })
+                });
+            Box::pin(PluginRuntime::run_with_stream(plugin, stream))
+        });
+        runners = runners.with(name, runner);
+    }
+    let (tx, _rx) = tokio::sync::mpsc::channel(4);
+    PluginManager::start_with_in_process(
+        &config::ResolvedPlugins {
+            externals,
+            inactive: Vec::new(),
+        },
+        config::PluginHostMode {
+            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
+        },
+        tx,
+        runners,
+    )
+    .await
+}
+
+/// A config whose `[[plugin]]` entries name these exchange grants.
+pub(crate) fn config_with_grants(
+    grants: &[(&str, &OpenAiExchangeGrant)],
+) -> mesh_llm_config::MeshConfig {
+    let entry = |(name, grant): &(&str, &OpenAiExchangeGrant)| {
+        serde_json::from_value(serde_json::json!({"name": name, "openai_exchange_grant": grant}))
+            .unwrap()
+    };
+    mesh_llm_config::MeshConfig {
+        plugins: grants.iter().map(entry).collect(),
+        ..Default::default()
+    }
 }

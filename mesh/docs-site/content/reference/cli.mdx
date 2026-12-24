@@ -587,7 +587,7 @@ Switches:
 - `--version <VERSION>`: install a specific release tag or version, for example `v0.60.0`.
 - `--flavor <FLAVOR>`: install or switch to a specific release bundle flavor (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`).
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
-- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
+- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding. A node whose native runtime does not load also checks before it gives up, at most once an hour, or again after 5 minutes when it could not reach GitHub.
 
 A mesh-llm installed by a package manager is updated there. When its directory
 isn't writable, the new-version notice says to update it with the package manager, or as the user who installed it, instead of suggesting
@@ -1086,13 +1086,13 @@ The exit code follows claude: its own when it exits nonzero (128 + signal when k
 
 Use this to launch OpenCode already wired to mesh-llm's OpenAI-compatible endpoint.
 
-It injects a temporary OpenCode config through `OPENCODE_CONFIG_CONTENT` at launch time, so it does not edit persistent OpenCode config files unless you explicitly pass `--write`.
+Before launching, it merges the mesh provider and MCP server into your persistent OpenCode config, the same file that `--write` updates, and OpenCode reads them from there. With `--write`, it does this without launching OpenCode.
 
 Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--host <HOST|HOST:PORT|URL>`: OpenCode target host or URL (default `127.0.0.1:9337`). Bare host forms assume `http`, default inference port `9337`, and default management port `3131`.
-- `--write`: write a merged `~/.config/opencode/opencode.json` that preserves unrelated root keys and sibling providers. If only `opencode.jsonc` exists, mesh-llm errors and tells you to rename or migrate it to `opencode.json` first.
+- `--write`: write a merged `~/.config/opencode/opencode.json` (`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or `$OPENCODE_CONFIG_DIR/opencode.json` when that one is) that preserves unrelated root keys and sibling providers. If both variables are set, `OPENCODE_CONFIG_DIR` wins; an empty one counts as unset. If only `opencode.jsonc` exists, mesh-llm merges into that file instead; its comments are lost, because the file is rewritten as plain JSON.
 
 The exit code follows opencode: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing. With `--write`, only the config write's own success decides the exit.
 
@@ -1215,6 +1215,10 @@ Subcommands:
   Trusted owners are only enforced under `allowlist`, and revocations under
   `require-owned` or `allowlist`; `auth status`, `auth trust add` and
   `auth trust list` say when the stored policy leaves them unenforced.
+
+A running node applies changes to trusted owners and revocations within about a
+minute, without a restart, and disconnects the peers it no longer accepts. Only
+a new trust policy waits for the next start.
 
 `auth init` switches:
 
