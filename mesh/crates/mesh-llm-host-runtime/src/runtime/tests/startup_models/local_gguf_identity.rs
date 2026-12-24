@@ -321,6 +321,99 @@ fn a_file_replaced_with_its_old_size_and_time_loses_its_content_name() {
     assert_ne!(load(&path), content, "a load hashes the new bytes");
 }
 
+/// Put other content of another size at `path`.
+fn replace(path: &Path, context_length: u32) {
+    write_identity_test_gguf(path, context_length);
+    std::fs::File::options()
+        .append(true)
+        .open(path)
+        .and_then(|mut file| file.write_all(b"\0"))
+        .expect("grow the new GGUF");
+}
+
+/// The file that a load by `name` opens.
+async fn opened(name: &str) -> anyhow::Result<PathBuf> {
+    models::resolve_model_spec(Path::new(name)).await
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_content_name_never_opens_the_file_that_replaced_the_served_one() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.gguf("served.gguf", 5012);
+    let content = startup_plan(direct_gguf_startup_spec(&path, None))
+        .await
+        .declared_ref;
+    assert_eq!(models::find_model_path(&content), path);
+    assert_eq!(opened(&content).await.unwrap(), path);
+
+    replace(&path, 5013);
+    let error = opened(&content)
+        .await
+        .expect_err("no file has this content");
+    assert!(
+        error.to_string().contains("Load the file by its path"),
+        "{error:#}"
+    );
+    assert_eq!(
+        fixture.server.requests.load(Ordering::SeqCst),
+        0,
+        "a hash of a local file must not be sent to Hugging Face"
+    );
+    assert!(!models::find_model_path(&content).exists());
+
+    let copy = fixture.gguf("copy.gguf", 5012);
+    assert_eq!(load(&copy), content);
+    assert_eq!(models::find_model_path(&content), copy);
+    assert_eq!(opened(&content).await.unwrap(), copy);
+}
+
+/// No digest is recorded for a set, so only its registration as served finds it.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_served_sharded_set_is_found_by_its_content_name_until_a_shard_changes() {
+    let fixture = LocalGgufFixture::new();
+    let shards = ["served-00001-of-00002.gguf", "served-00002-of-00002.gguf"]
+        .map(|name| fixture.gguf(name, 5014));
+    let content = startup_plan(direct_gguf_startup_spec(&shards[0], None))
+        .await
+        .declared_ref;
+    assert_eq!(models::find_model_path(&content), shards[0]);
+    assert_eq!(opened(&content).await.unwrap(), shards[0]);
+
+    replace(&shards[1], 5015);
+    assert!(!models::find_model_path(&content).exists());
+    assert!(opened(&content).await.is_err());
+}
+
+/// Names are looked up in the model cache only, so they don't find a file elsewhere
+/// after a restart, although its digest is still recorded.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_file_outside_the_model_cache_needs_its_path_after_a_restart() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.hub.with_file_name("elsewhere.gguf");
+    write_identity_test_gguf(&path, 5016);
+    let content = load(&path);
+    assert_eq!(listed(&path), content, "the digest is recorded");
+    let path_name = models::model_ref_for_path(&path);
+    // This process has seen the path name, which a restart forgets.
+    models::remember_served_model_ref(&path_name, Path::new("not-seen-yet.gguf"));
+
+    for name in [&content, &path_name] {
+        assert!(!models::find_model_path(name).exists(), "{name}");
+    }
+    let error = opened(&content).await.expect_err("not in the model cache");
+    assert!(
+        error.to_string().contains("Load the file by its path"),
+        "{error:#}"
+    );
+
+    let plan = startup_plan(direct_gguf_startup_spec(&path, None)).await;
+    assert_eq!(plan.declared_ref, content);
+    assert_eq!(opened(&content).await.unwrap(), path);
+}
+
 #[test]
 #[serial_test::serial]
 fn a_sharded_set_keeps_its_listed_names() {
@@ -375,6 +468,9 @@ fn a_repository_of_an_owner_called_local_gguf_can_be_a_layer_package() {
         package("local-gguf/custom-package").as_deref(),
         Some("hf://local-gguf/custom-package")
     );
+    // As long as a digest, but no digest.
+    let repository = format!("local-gguf/sha256-{}", "g".repeat(64));
+    assert_eq!(package(&repository), Some(format!("hf://{repository}")));
     for digits in [16, 64] {
         let generated = format!("local-gguf/sha256-{}", "a".repeat(digits));
         assert_eq!(package(&generated), None, "{generated}");

@@ -6,7 +6,7 @@ The adapter owns Mesh configuration precedence, validation, speculative selectio
 
 Resolver tests live beside the implementation. Host hook/receipt integration stays in the host runtime. `test-support` disables the implicit home-directory hash cache in dependent host tests; explicit `MESH_LLM_HASH_CACHE_DIR` remains supported.
 
-`local_gguf` names a loose GGUF by the digest a load recorded in that cache, and finds the file for such a name. It never hashes: it trusts a record while the file's size and times are unchanged, and so does a runtime load by such a name.
+`local_gguf` names a loose GGUF by the digest a load recorded in that cache, and finds the file for such a name. It never hashes: it trusts a record while the file's size and times are unchanged, and so does a runtime load by such a name. A name that a file was served under finds that file too, wherever it is, until the file changes or the process ends.
 
 `package` applies Mesh digest-cache policy to Skippy full-package and metadata-only identity verification. Schema probing and verification remain in Skippy; the host resolves remote package references before calling the adapter.
 

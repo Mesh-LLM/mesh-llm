@@ -274,10 +274,12 @@ Strict local-source behavior has these operator-visible invariants:
   The persistent cache at `~/.mesh-llm/cache/hashes` (or
   `MESH_LLM_HASH_CACHE_DIR`) remains limited to legacy path-local identities in
   `fallback` mode, and to the name an already hashed local GGUF is listed
-  under. That name finds the file only while the cache holds its digest: after
-  the cache is emptied or moved, load the file once by its path, or set
-  `hardware.model_path`, and the name works again. The registered path is only
-  a node-local locator.
+  under. That name finds the file only while the cache holds its digest and the
+  file is unchanged. After the file changes, or the cache is emptied or moved,
+  load the file once by its path. A changed file then has a new name.
+  Names are looked up only in the Hugging Face cache folder. After a restart,
+  a file elsewhere needs its path, or `hardware.model_path` in its config
+  entry. The registered path is only a node-local locator.
 - Strict inventory and load never consult the model catalog or Hugging Face
   and never use peer artifact transfer. A missing file, incomplete shard set,
   or SHA-256 mismatch excludes that node or fails startup instead of fetching

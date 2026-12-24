@@ -7,6 +7,7 @@ use super::{
 use crate::models::usage::ModelUsageRecord;
 use anyhow::{Context, Result, bail};
 use mesh_llm_events::terminal_progress::start_spinner;
+use mesh_llm_skippy_adapter::local_gguf;
 use serde::Deserialize;
 use skippy_model_artifact::{ModelArtifactFile, select_primary_artifact_file};
 use std::collections::HashSet;
@@ -349,7 +350,13 @@ async fn resolve_model_spec_inner(
             source_chain::download_direct_uri_via_plugin(&raw, None, Some(raw.as_ref())).await?;
         return Ok(committed.primary_path);
     }
-    let named_by_content = mesh_llm_skippy_adapter::local_gguf::path_for_content_ref(&raw);
+    let named_by_content = (!input.exists() && local_gguf::is_content_ref(&raw))
+        .then(|| {
+            local_gguf::path_for_content_ref(&raw).with_context(|| {
+                format!("No unchanged local file is known for {raw}. Load the file by its path.")
+            })
+        })
+        .transpose()?;
     let input = named_by_content.as_deref().unwrap_or(input);
     match skippy_model_hf::startup::resolve_startup_model_source(input).await? {
         StartupModelSource::Passthrough(path) => Ok(path),
