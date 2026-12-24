@@ -92,13 +92,15 @@ Use a specific model:
 mesh-llm opencode --host 127.0.0.1:9337 --model MiniMax-M2.5-Q4_K_M
 ```
 
-Write a merged persistent OpenCode config to `~/.config/opencode/opencode.json`:
+Write a merged persistent OpenCode config to `~/.config/opencode/opencode.json`
+(`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or
+`$OPENCODE_CONFIG_DIR/opencode.json` when that one is):
 
 ```bash
 mesh-llm opencode --write --host 127.0.0.1:9337
 ```
 
-If only `~/.config/opencode/opencode.jsonc` exists, Mesh LLM stops with a clear error telling you to rename or migrate it to `opencode.json` first.
+If only `opencode.jsonc` exists in that directory, Mesh LLM stops with a clear error telling you to rename or migrate it to `opencode.json` first.
 
 Mesh LLM injects a temporary OpenCode config with `OPENCODE_CONFIG_CONTENT` when it launches OpenCode, so it does not edit your persistent OpenCode config files.
 
