@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use skippy_api::speculative::{discover_sibling_draft_model, incompatible_draft_pair_reason};
+use skippy_api::speculative::incompatible_draft_pair_reason;
 use skippy_config::speculative::validate_draft_min_max;
-use skippy_model_hf::store::local::find_model_path;
 use skippy_runtime::package::{
     PackageExtensionPolicyInfo, PackageGenerationInfo, PackageSpeculativeDecodingInfo,
     PackageSpeculativeProposerInfo, PackageSpeculativeStrategyInfo, PackageWindowPolicyInfo,
@@ -17,10 +16,11 @@ use super::dflash::{
     DFlashDefaultSelection, DFlashSelection, choose_dflash_draft, dflash_decode_config,
     dflash_max_draft_tokens, draft_context_available,
 };
+use super::draft_source::{choose_draft_model_path, take_split_companion};
 use super::support::{pick_owned, pick_string, pick_string_owned, resolve_bool_or_auto};
 use super::types::ResolvedSpeculativeConfig;
 use mesh_llm_config::{BoolOrAuto, SpeculativeConfig};
-use skippy_model_artifact::gguf::GgufCompactMeta;
+use skippy_model_artifact::gguf::{GgufCompactMeta, is_mtp_companion};
 
 pub(super) fn resolve_speculative_config(
     model_config: Option<&SpeculativeConfig>,
@@ -29,6 +29,7 @@ pub(super) fn resolve_speculative_config(
     model_path: &Path,
     package_generation: Option<&PackageGenerationInfo>,
     target_meta: Option<&GgufCompactMeta>,
+    split: bool,
 ) -> Result<ResolvedSpeculativeConfig> {
     let resolve = |dflash_over_auto_mtp| {
         resolve_speculative(
@@ -37,6 +38,7 @@ pub(super) fn resolve_speculative_config(
             model_path,
             package_generation,
             target_meta,
+            split,
             dflash_over_auto_mtp,
         )
     };
@@ -69,16 +71,12 @@ fn pick_ngram_range(
     (ngram_min, ngram_max)
 }
 
-/// `dflash_over_auto_mtp` lets a known DFlash pairing replace native MTP that
-/// is on only by default.
-fn resolve_speculative(
+/// Whether speculation may default on: `spec_default = false` turns that off
+/// unless the config names a strategy.
+fn auto_defaults_enabled(
     model_config: Option<&SpeculativeConfig>,
     global_config: Option<&SpeculativeConfig>,
-    model_path: &Path,
-    package_generation: Option<&PackageGenerationInfo>,
-    target_meta: Option<&GgufCompactMeta>,
-    dflash_over_auto_mtp: bool,
-) -> Result<ResolvedSpeculativeConfig> {
+) -> bool {
     let spec_default = pick_owned(
         model_config.and_then(|config| config.spec_default.as_ref()),
         global_config.and_then(|config| config.spec_default.as_ref()),
@@ -89,40 +87,102 @@ fn resolve_speculative(
         || global_config
             .and_then(|config| config.strategy.as_ref())
             .is_some();
-    let auto_defaults_enabled =
-        !matches!(spec_default, Some(BoolOrAuto::Bool(false))) || has_explicit_strategy;
-    let mut draft_model_path = model_config
-        .and_then(configured_draft_source)
-        .or_else(|| global_config.and_then(configured_draft_source))
-        .map(resolve_draft_model_path)
-        .map(PathBuf::from);
-    let draft_selection_policy = pick_string(
-        model_config.and_then(|config| config.draft_selection_policy.as_deref()),
-        global_config.and_then(|config| config.draft_selection_policy.as_deref()),
-        Some("auto"),
-    );
-    if draft_model_path.is_none()
-        && draft_selection_policy == "auto"
-        && !matches!(spec_default, Some(BoolOrAuto::Bool(false)))
-    {
-        draft_model_path = discover_sibling_draft_model(model_path);
-    }
-    let supports_native_mtp = package_generation_supports_native_mtp(package_generation)
-        || direct_gguf_supports_native_mtp(model_path)
-        || draft_model_path
-            .as_ref()
-            .is_some_and(|path| path.is_file() && direct_gguf_supports_native_mtp(path));
+    !matches!(spec_default, Some(BoolOrAuto::Bool(false))) || has_explicit_strategy
+}
+
+/// Whether native MTP runs, and with which draft.
+struct NativeMtpChoice {
+    strategy: String,
+    native_mtp_enabled: bool,
+    draft_model_path: Option<PathBuf>,
+    split_ignored_companion: Option<PathBuf>,
+    /// The config or the model's directory has a companion that isn't used.
+    companion_dropped: bool,
+}
+
+fn choose_native_mtp(
+    model_config: Option<&SpeculativeConfig>,
+    global_config: Option<&SpeculativeConfig>,
+    model_path: &Path,
+    package_generation: Option<&PackageGenerationInfo>,
+    split: bool,
+    auto_defaults_enabled: bool,
+) -> Result<NativeMtpChoice> {
     let strategy = pick_string_owned(
         model_config.and_then(|config| config.strategy.as_deref()),
         global_config.and_then(|config| config.strategy.as_deref()),
         Some("auto"),
     );
-    let (strategy, mut native_mtp_enabled) = resolve_native_mtp_strategy(
+    let mut draft_model_path =
+        choose_draft_model_path(model_config, global_config, model_path, &strategy, split);
+    let split_ignored_companion = split
+        .then(|| take_split_companion(&mut draft_model_path, &strategy))
+        .flatten();
+    let split_drops_companion = split_ignored_companion.is_some();
+    let has_mtp_companion = draft_model_path.as_deref().is_some_and(is_mtp_companion);
+    let supports_native_mtp = package_generation_supports_native_mtp(package_generation)
+        || direct_gguf_supports_native_mtp(model_path)
+        || draft_model_path
+            .as_ref()
+            .is_some_and(|path| path.is_file() && direct_gguf_supports_native_mtp(path));
+    // Only a direct GGUF load retries without a companion that cannot attach. A
+    // package, a directory, takes one only for `strategy = "mtp"`.
+    let native_mtp_by_default = auto_defaults_enabled
+        && (package_generation_or_direct_default_supports_native_mtp(
+            package_generation,
+            model_path,
+        ) || (has_mtp_companion && !model_path.is_dir()));
+    // A split ignores the companion, so it must not fail for want of one.
+    let strategy = if split_drops_companion && strategy == "mtp" && !supports_native_mtp {
+        "disabled".to_string()
+    } else {
+        strategy
+    };
+    let (strategy, native_mtp_enabled) = resolve_native_mtp_strategy(
         strategy,
-        auto_defaults_enabled,
+        native_mtp_by_default,
         supports_native_mtp,
         package_generation,
+    )?;
+    // A companion has no trunk, so it cannot run as an ordinary draft.
+    let companion_dropped = split_drops_companion || (has_mtp_companion && !native_mtp_enabled);
+    if companion_dropped {
+        draft_model_path = None;
+    }
+    Ok(NativeMtpChoice {
+        strategy,
+        native_mtp_enabled,
+        draft_model_path,
+        split_ignored_companion,
+        companion_dropped,
+    })
+}
+
+/// `dflash_over_auto_mtp` lets a known DFlash pairing replace native MTP that
+/// is on only by default.
+fn resolve_speculative(
+    model_config: Option<&SpeculativeConfig>,
+    global_config: Option<&SpeculativeConfig>,
+    model_path: &Path,
+    package_generation: Option<&PackageGenerationInfo>,
+    target_meta: Option<&GgufCompactMeta>,
+    split: bool,
+    dflash_over_auto_mtp: bool,
+) -> Result<ResolvedSpeculativeConfig> {
+    let auto_defaults_enabled = auto_defaults_enabled(model_config, global_config);
+    let NativeMtpChoice {
+        strategy,
+        mut native_mtp_enabled,
+        mut draft_model_path,
+        split_ignored_companion,
+        companion_dropped,
+    } = choose_native_mtp(
+        model_config,
+        global_config,
         model_path,
+        package_generation,
+        split,
+        auto_defaults_enabled,
     )?;
     let mtp_yields = mtp_yields(dflash_over_auto_mtp, &strategy, model_config, global_config);
     let mut mode = pick_string_owned(
@@ -130,6 +190,9 @@ fn resolve_speculative(
         global_config.and_then(|config| config.mode.as_deref()),
         Some("auto"),
     );
+    if companion_dropped && mode == "draft" {
+        mode = "disabled".to_string();
+    }
     let configured_draft_max_tokens = super::support::pick_value(
         model_config.and_then(|config| config.draft_max_tokens),
         global_config.and_then(|config| config.draft_max_tokens),
@@ -140,7 +203,7 @@ fn resolve_speculative(
     {
         draft_max_tokens = skippy_config::local_serving::DRAFT_MODEL_TOKENS as u32;
     }
-    let draft_min_tokens = super::support::pick_value(
+    let mut draft_min_tokens = super::support::pick_value(
         model_config.and_then(|config| config.draft_min_tokens),
         global_config.and_then(|config| config.draft_min_tokens),
         0,
@@ -195,6 +258,7 @@ fn resolve_speculative(
             // The draft travels in the plan; the separate draft runner stays off.
             mode: "disabled".to_string(),
             draft_model_path: None,
+            split_ignored_companion,
             pairing_fault,
             draft_max_tokens,
             draft_max_tokens_configured: configured_draft_max_tokens > 0,
@@ -221,6 +285,10 @@ fn resolve_speculative(
         draft_max_tokens,
         package_native_mtp_draft_tokens(&strategy, package_generation),
     );
+    if companion_dropped {
+        // The minimum was set for the companion, whose default maximum is higher.
+        draft_min_tokens = draft_min_tokens.min(effective_draft_max_tokens);
+    }
     validate_draft_min_max(draft_min_tokens, effective_draft_max_tokens)
         .map_err(anyhow::Error::msg)?;
     let native_mtp_sidecar_disabled = if native_mtp_enabled && draft_model_path.is_some() {
@@ -274,6 +342,7 @@ fn resolve_speculative(
         native_mtp_enabled,
         mode,
         draft_model_path,
+        split_ignored_companion,
         pairing_fault,
         draft_max_tokens: effective_draft_max_tokens,
         draft_max_tokens_configured: configured_draft_max_tokens > 0,
@@ -307,31 +376,14 @@ fn mtp_yields(
             })
 }
 
-fn configured_draft_source(config: &SpeculativeConfig) -> Option<String> {
-    config.draft_model.clone().or_else(|| {
-        config
-            .draft_hf_repo
-            .as_ref()
-            .zip(config.draft_hf_file.as_ref())
-            .map(|(repo, file)| format!("{repo}:{file}"))
-    })
-}
-
 fn resolve_native_mtp_strategy(
     strategy: String,
-    auto_defaults_enabled: bool,
+    native_mtp_by_default: bool,
     supports_native_mtp: bool,
     package_generation: Option<&PackageGenerationInfo>,
-    model_path: &Path,
 ) -> Result<(String, bool)> {
     let native_mtp_enabled = match strategy.as_str() {
-        "auto" => {
-            auto_defaults_enabled
-                && package_generation_or_direct_default_supports_native_mtp(
-                    package_generation,
-                    model_path,
-                )
-        }
+        "auto" => native_mtp_by_default,
         "mtp" => {
             if !supports_native_mtp {
                 bail!("skippy speculative.strategy = \"mtp\" requires proven native MTP support");
@@ -1004,21 +1056,6 @@ fn resolve_gate_settings(
         config.gate.cooldown_s = value;
     }
     Ok(())
-}
-
-fn resolve_draft_model_path(raw: String) -> String {
-    let raw_path = PathBuf::from(&raw);
-    if raw_path.is_file() {
-        return raw;
-    }
-    if !raw.contains(':') {
-        return raw;
-    }
-    let candidate = find_model_path(&raw);
-    if candidate.exists() {
-        return candidate.to_string_lossy().into_owned();
-    }
-    raw
 }
 
 fn resolve_draft_speculative_mode(

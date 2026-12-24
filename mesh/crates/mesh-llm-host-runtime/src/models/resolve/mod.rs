@@ -429,7 +429,7 @@ mod direct_uri_cache_tests;
 #[cfg(test)]
 mod source_chain_review_tests;
 #[cfg(test)]
-mod source_chain_tests;
+pub(crate) mod source_chain_tests;
 
 use downloaded_path::{canonicalize_cached_hf_path, canonicalize_hf_download_path};
 

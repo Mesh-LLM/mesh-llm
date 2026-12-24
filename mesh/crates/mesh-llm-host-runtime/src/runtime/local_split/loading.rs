@@ -1000,7 +1000,7 @@ pub(super) async fn split_generation_load_settings_with<'a>(
         .context("split topology did not produce stage 0")?;
     let load_mode = split_generation_load_mode(spec.package);
     crate::inference::skippy::refresh_dflash_pairing_index();
-    let mut resolved = skippy::resolve_skippy_config_for_selector_with_publisher_defaults(
+    let mut resolved = skippy::resolve_split_skippy_config(
         skippy::SkippyConfigResolveRequest {
             mesh_config: spec.mesh_config,
             model_id: spec.model_ref,
@@ -1019,6 +1019,7 @@ pub(super) async fn split_generation_load_settings_with<'a>(
     )?;
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
     materialize_split_default_dflash(&mut resolved, default_draft).await;
+    skippy::warn_if_split_ignores_companion(&resolved);
     resolved.model_fit.ctx_size = spec.ctx_size;
     resolved.throughput.parallel = spec.slots;
     if let Some(cache_type_k) = spec.cache_type_k_override {
@@ -1186,7 +1187,7 @@ pub(super) fn split_dflash_final_stage_charge(
     package: &skippy::SkippyPackageIdentity,
 ) -> SplitDFlashFinalStageCharge {
     crate::inference::skippy::refresh_dflash_pairing_index();
-    let resolved = match skippy::resolve_skippy_config_for_selector_with_publisher_defaults(
+    let resolved = match skippy::resolve_split_skippy_config(
         request,
         config_model_id,
         package.publisher_defaults.as_ref(),

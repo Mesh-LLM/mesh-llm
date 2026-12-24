@@ -145,6 +145,8 @@ pub struct ResolvedSpeculativeConfig {
     pub native_mtp_enabled: bool,
     pub mode: String,
     pub draft_model_path: Option<PathBuf>,
+    /// The configured MTP companion that this split does not use.
+    pub split_ignored_companion: Option<PathBuf>,
     pub pairing_fault: String,
     pub draft_max_tokens: u32,
     /// Whether the configuration set `draft_max_tokens`. An unset cap takes

@@ -38,6 +38,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+#[cfg(test)]
+mod configured_draft_tests;
 mod startup_loop;
 pub(super) use startup_loop::*;
 
@@ -938,6 +940,8 @@ pub(super) async fn startup_launch_runtime(
             .await
         }
         StartupRuntimePlan::Local => {
+            // Before the load gate, which other models wait for.
+            skippy::fetch_configured_draft(config, config_model_id, model_path).await;
             startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
                 make_start_spec: make_start_spec(),
                 runtime_capacity_ledger,

@@ -804,6 +804,27 @@ pub(crate) async fn run_auto_load_runtime_model(
     let (spec, config_model_id, profile) =
         normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
     ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
+    load_runtime_model(
+        ctx,
+        config,
+        spec,
+        config_model_id,
+        profile,
+        native_residency,
+        requested,
+    )
+    .await
+}
+
+pub(super) async fn load_runtime_model(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
+    spec: String,
+    config_model_id: Option<String>,
+    profile: String,
+    native_residency: bool,
+    requested: api::RuntimeLoadSizing,
+) -> Result<api::RuntimeLoadResponse> {
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
     // Reservation acquired before any load work begins, per plan task 9. A
@@ -857,6 +878,14 @@ pub(crate) async fn run_auto_load_runtime_model(
             .await?
         }
     };
+    let config_selector = config_model_id
+        .as_deref()
+        .or_else(|| model_overrides.map(|model| model.model.as_str()));
+    // Before the load reserves capacity and advertises the model.
+    // shortcut: when this load needs its draft, other on-demand loads wait for
+    // the download, which has no time limit, as they do for a model's own; move
+    // both off the control loop when slow downloads must not hold up other loads.
+    skippy::fetch_configured_draft(config, config_selector, &model_path).await;
     let PreparedLoadSizing {
         startup_plan,
         pinned_gpu,
@@ -918,9 +947,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
             mesh_config: config,
-            config_model_id: config_model_id
-                .as_deref()
-                .or_else(|| model_overrides.map(|model| model.model.as_str())),
+            config_model_id: config_selector,
             runtime_profile: &profile,
             model_path: &model_path,
             preindexed_split_package: startup_plan

@@ -954,6 +954,7 @@ pub async fn download_hf_repo_file_with_progress_label(
     label: &str,
     progress: bool,
 ) -> Result<HfDownload> {
+    let _turn = super::download_turn::download_turn(repo, file).await;
     fetch_hf_repo_file(repo, revision, file, label, progress).await
 }
 

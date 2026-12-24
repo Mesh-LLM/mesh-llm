@@ -36,22 +36,26 @@ pub fn resolve_skippy_config_for_selector(
     request: SkippyConfigResolveRequest<'_>,
     config_model_id: Option<&str>,
 ) -> Result<ResolvedSkippyConfig> {
-    resolve_skippy_config_for_selector_with_publisher_defaults(request, config_model_id, None)
+    resolve_skippy_config_with_context(ResolverContext::new_for_selector(
+        request,
+        config_model_id,
+        None,
+    ))
 }
 
-pub fn resolve_skippy_config_for_selector_with_publisher_defaults(
+/// The config of a load that is split over several nodes.
+pub fn resolve_split_skippy_config(
     request: SkippyConfigResolveRequest<'_>,
     config_model_id: Option<&str>,
     publisher_defaults: Option<&skippy_package_format::PublisherModelDefaults>,
 ) -> Result<ResolvedSkippyConfig> {
-    resolve_skippy_config_with_context(ResolverContext::new_for_selector(
-        request,
-        config_model_id,
-        publisher_defaults,
-    ))
+    resolve_skippy_config_with_context(ResolverContext {
+        split: true,
+        ..ResolverContext::new_for_selector(request, config_model_id, publisher_defaults)
+    })
 }
 
-fn model_entry_for_selector<'a>(
+pub(super) fn model_entry_for_selector<'a>(
     mesh_config: &'a mesh_llm_config::MeshConfig,
     selector: &str,
 ) -> Option<&'a ModelConfigEntry> {
@@ -103,6 +107,7 @@ fn resolve_skippy_config_with_context(
         &hardware.resolved_model_path,
         context.request.package_generation,
         context.request.compact_meta,
+        context.split,
     )?;
     let resolved_request = resolve_request_defaults(
         context.defaults,
@@ -185,6 +190,7 @@ struct ResolverContext<'a> {
     model_throughput: Option<&'a ThroughputConfig>,
     global_throughput: Option<&'a ThroughputConfig>,
     publisher_defaults: Option<&'a skippy_package_format::PublisherModelDefaults>,
+    split: bool,
 }
 
 impl<'a> ResolverContext<'a> {
@@ -219,6 +225,7 @@ impl<'a> ResolverContext<'a> {
             model_throughput,
             global_throughput,
             publisher_defaults,
+            split: false,
         }
     }
 }
