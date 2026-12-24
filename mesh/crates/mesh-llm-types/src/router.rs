@@ -101,21 +101,22 @@ fn has_tool_blocks(body: &Value) -> bool {
 /// Extract requested image/audio/file modalities from OpenAI/Anthropic content blocks.
 #[must_use]
 pub fn media_requirements(body: &Value) -> MediaRequirements {
-    let Some(messages) = body.get("messages").and_then(Value::as_array) else {
-        return MediaRequirements::default();
-    };
-    media_from_blocks(
-        messages
-            .iter()
-            .filter_map(|message| message.get("content")?.as_array())
-            .flatten(),
-    )
+    media_requirements_from_parts(message_content_parts(body))
+}
+
+/// Content parts in chat messages, including normalized Responses requests.
+pub fn message_content_parts(body: &Value) -> impl Iterator<Item = &Value> + Clone {
+    body.get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message.get("content")?.as_array())
+        .flatten()
 }
 
 /// Inspect the original Responses input before the host translates it to chat.
 /// A turn may contain messages, tool outputs, or bare content parts.
-#[must_use]
-pub fn responses_media_requirements(body: &Value) -> MediaRequirements {
+pub fn responses_content_parts(body: &Value) -> impl Iterator<Item = &Value> + Clone {
     fn items(value: &Value) -> &[Value] {
         match value {
             Value::Array(items) => items,
@@ -125,16 +126,19 @@ pub fn responses_media_requirements(body: &Value) -> MediaRequirements {
     }
 
     let input = body.get("input").unwrap_or(&body["messages"]);
-    media_from_blocks(items(input).iter().flat_map(|item| {
+    items(input).iter().flat_map(|item| {
         if item["type"] == "function_call_output" {
             items(&item["output"])
         } else {
             items(item.get("content").unwrap_or(item))
         }
-    }))
+    })
 }
 
-fn media_from_blocks<'a>(blocks: impl Iterator<Item = &'a Value>) -> MediaRequirements {
+/// Derive the capabilities needed to serve a set of content parts.
+pub fn media_requirements_from_parts<'a>(
+    blocks: impl Iterator<Item = &'a Value>,
+) -> MediaRequirements {
     let mut requirements = MediaRequirements::default();
     for block in blocks {
         match block
@@ -174,7 +178,10 @@ fn media_from_blocks<'a>(blocks: impl Iterator<Item = &'a Value>) -> MediaRequir
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, media_requirements, responses_media_requirements, strip_split_suffix};
+    use super::{
+        classify, media_requirements, media_requirements_from_parts, responses_content_parts,
+        strip_split_suffix,
+    };
     use serde_json::json;
 
     #[test]
@@ -233,13 +240,13 @@ mod tests {
             json!([{"type":"function_call_output","output":[image]}]),
         ] {
             let body = json!({"input":input});
-            assert!(responses_media_requirements(&body).needs_vision);
+            assert!(media_requirements_from_parts(responses_content_parts(&body)).needs_vision);
             assert!(!media_requirements(&body).has_media);
         }
         let mut body = json!({"messages":[{"role":"user","content":[image]}]});
-        assert!(responses_media_requirements(&body).needs_vision);
+        assert!(media_requirements_from_parts(responses_content_parts(&body)).needs_vision);
         body["input"] = json!("plain text");
-        assert!(!responses_media_requirements(&body).has_media);
+        assert!(!media_requirements_from_parts(responses_content_parts(&body)).has_media);
     }
 
     #[test]

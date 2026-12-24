@@ -8,13 +8,19 @@ use iroh::{
     endpoint::{Connection, RecvStream},
 };
 use mesh_llm_protocol::proto::node::InferenceAdmissionState;
-use mesh_llm_routing::{affinity::replica_order_key, context::request_budget_tokens};
+use mesh_llm_routing::{
+    affinity::replica_order_key,
+    context::{
+        media::{counted_body_bytes, preferred_context_budget},
+        request_budget_tokens,
+    },
+};
 use mesh_llm_types::{
     models::CapabilityLevel,
     models::discovery::{MeshModelProvider, catalog::AUTOMATIC_MODEL, query::resolve_model},
     router::{
-        MediaRequirements, classify, media_requirements, model_satisfies_media_requirements,
-        responses_media_requirements,
+        MediaRequirements, classify, media_requirements_from_parts, message_content_parts,
+        model_satisfies_media_requirements, responses_content_parts,
     },
 };
 use serde_json::Value;
@@ -25,6 +31,28 @@ pub(super) struct Request<'a> {
     media: MediaRequirements,
     needs_tools: bool,
     required_tokens: Option<u32>,
+    preferred_tokens: Option<u32>,
+}
+
+fn fits_context(provider: &MeshModelProvider, budget: Option<u32>) -> bool {
+    budget.is_none_or(|needed| {
+        provider
+            .runtime
+            .as_ref()
+            .and_then(|runtime| runtime.context_length)
+            .is_none_or(|context| context >= needed)
+    })
+}
+
+fn requirements<'a>(
+    body: &Value,
+    generation_bytes: Option<usize>,
+    parts: impl Iterator<Item = &'a Value> + Clone,
+) -> (MediaRequirements, Option<u32>, Option<u32>) {
+    let media = media_requirements_from_parts(parts.clone());
+    let required = generation_bytes
+        .and_then(|len| request_budget_tokens(counted_body_bytes(len, body, parts.clone()), body));
+    (media, required, preferred_context_budget(required, parts))
 }
 
 fn supports_tools(provider: &MeshModelProvider) -> bool {
@@ -55,21 +83,20 @@ impl<'a> Request<'a> {
                 path.split('?').next(),
                 Some("/v1/tokenize" | "/v1/messages/count_tokens")
             );
+        let bytes = generation.then_some(body_len);
+        let (media, required_tokens, preferred_tokens) = if operation == Some("responses") {
+            requirements(&body, bytes, responses_content_parts(&body))
+        } else {
+            requirements(&body, bytes, message_content_parts(&body))
+        };
         Ok(Self {
             path,
-            media: if operation == Some("responses") {
-                responses_media_requirements(&body)
-            } else {
-                media_requirements(&body)
-            },
+            media,
+            required_tokens,
+            preferred_tokens,
             needs_tools: generation
                 && matches!(model, "auto" | "mesh")
                 && classify(&body).needs_tools,
-            required_tokens: if generation {
-                request_budget_tokens(body_len, &body)
-            } else {
-                None
-            },
             body,
         })
     }
@@ -78,13 +105,7 @@ impl<'a> Request<'a> {
         provider.available
             && !provider.local
             && supports_path(provider, self.path)
-            && self.required_tokens.is_none_or(|needed| {
-                provider
-                    .runtime
-                    .as_ref()
-                    .and_then(|runtime| runtime.context_length)
-                    .is_none_or(|context| context >= needed)
-            })
+            && fits_context(provider, self.required_tokens)
             && (!self.media.requires_runtime_modality()
                 || provider
                     .capabilities
@@ -145,27 +166,34 @@ impl<'a> Request<'a> {
                     directory
                         .peers
                         .get(&p.provider_id.parse::<EndpointId>().ok()?)
-                        .map(|peer| (id, peer))
+                        .map(|peer| (id, peer, !fits_context(p, self.preferred_tokens)))
                 })
                 .collect();
             if peers.is_empty() {
                 continue;
             }
-            peers.sort_by_key(|(_, peer)| {
-                replica_order_key(
-                    origin,
-                    peer.link.connection.remote_id(),
-                    peer.announcement.inference_admission_state()
-                        == InferenceAdmissionState::AcceptingDeprioritized,
+            // Keep smaller replicas as a fallback: only the projector knows the actual cost.
+            peers.sort_by_key(|(_, peer, fallback)| {
+                (
+                    *fallback,
+                    replica_order_key(
+                        origin,
+                        peer.link.connection.remote_id(),
+                        peer.announcement.inference_admission_state()
+                            == InferenceAdmissionState::AcceptingDeprioritized,
+                    ),
                 )
             });
-            // A peer can advertise several compatible workloads for the same artifact.
-            peers.dedup_by_key(|(_, peer)| peer.link.connection.remote_id());
+            // A peer may appear in both context groups. Send to it at most once.
+            let mut seen = std::collections::BTreeSet::new();
+            peers.retain(|(_, peer, _)| seen.insert(peer.link.connection.remote_id()));
             return peers
                 .into_iter()
-                .map(|(id, peer)| Replica {
+                .map(|(id, peer, fallback)| Replica {
                     connection: peer.link.connection.clone(),
-                    target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, eligible),
+                    target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, |p| {
+                        eligible(p) && (fallback || fits_context(p, self.preferred_tokens))
+                    }),
                 })
                 .collect();
         }

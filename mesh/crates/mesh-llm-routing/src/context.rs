@@ -1,5 +1,7 @@
 //! Context admission estimate shared by the host and the outbound client.
 
+pub mod media;
+
 const REQUEST_TOKEN_MARGIN: u32 = 256;
 /// The host checks this against Skippy at compile time. Outbound clients
 /// can budget requests without linking the serving runtime.

@@ -17,7 +17,8 @@ fn serve(ep: &Endpoint, frame: GossipFrame) -> Requests {
 
 async fn receive(requests: &mut Requests, model: &str) -> SendStream {
     let (send, mut recv) = requests.recv().await.unwrap();
-    let bytes = recv.read_to_end(64 * 1024).await.unwrap();
+    // The inline-image regression sends a 200 KB payload plus the HTTP envelope.
+    let bytes = recv.read_to_end(256 * 1024).await.unwrap();
     let (_, body) = std::str::from_utf8(&bytes)
         .unwrap()
         .split_once("\r\n\r\n")
@@ -328,26 +329,11 @@ async fn image_requires_a_vision_provider_even_for_a_shared_model() {
     for model in ["z-vision", "a-text"] {
         let (text, vision) = pair().await;
         let mut wrong = serve(&text, gossip_frame(&text, &[], &["a-text"]));
-        let mut frame = gossip_frame(&vision, &[], &[model]);
-        frame.peers[0].served_model_descriptors = vec![node::ServedModelDescriptor {
-            identity: Some(node::ServedModelIdentity {
-                model_name: model.into(),
-                ..Default::default()
-            }),
-            capabilities: Some(node::ModelCapabilities {
-                vision: node::CapabilityLevel::Supported.into(),
-                ..Default::default()
-            }),
-            metadata: Some(node::ServedModelMetadata {
-                workload_class: Some(node::ModelWorkloadClass::CausalGeneration.into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }];
+        let frame = vision_peer(&vision, model, 4096);
         let mut right = serve(&vision, frame);
         let client = join(vec![text.addr(), vision.addr()]).await;
         client.models().await.unwrap();
-        let url = "data:image/png;base64,AA==";
+        let url = format!("data:image/png;base64,{}", "A".repeat(200_000));
         for (path, field, image) in [
             (
                 CHAT,
@@ -391,6 +377,41 @@ async fn image_requires_a_vision_provider_even_for_a_shared_model() {
         }
         client.close().await;
     }
+}
+
+fn vision_peer(ep: &Endpoint, model: &str, context: u32) -> GossipFrame {
+    let mut frame = generation_peer(ep, model, false, Some(context));
+    let descriptor = &mut frame.peers[0].served_model_descriptors[0];
+    descriptor.capabilities.as_mut().unwrap().vision = node::CapabilityLevel::Supported.into();
+    frame
+}
+
+#[tokio::test]
+async fn inline_images_prefer_extra_context_and_keep_the_smaller_replica_as_fallback() {
+    let (small, large) = pair().await;
+    let model = "vision";
+    let mut short = serve(&small, vision_peer(&small, model, 4096));
+    let mut frame = vision_peer(&large, model, 8192);
+    frame.peers[0].inference_admission_state =
+        Some(InferenceAdmissionState::AcceptingDeprioritized.into());
+    let mut long = serve(&large, frame);
+    let client = join(vec![small.addr(), large.addr()]).await;
+    client.models().await.unwrap();
+    let body = json!({"model":model, "input":[{"role":"user","content":[
+        {"type":"input_image","image_url":"data:image/png;base64,AA=="}
+    ]}]})
+    .to_string();
+    let answer = async {
+        reply(receive(&mut long, model).await, 503, REFUSED).await;
+        reply(receive(&mut short, model).await, 200, "{}").await;
+    };
+    let (response, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(client.request("/v1/responses", &body), answer)
+    })
+    .await
+    .unwrap();
+    assert_eq!(response.unwrap().status_code, 200);
+    client.close().await;
 }
 
 #[tokio::test]
