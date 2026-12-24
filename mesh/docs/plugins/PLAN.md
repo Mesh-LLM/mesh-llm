@@ -153,7 +153,7 @@ archives for install and update.
 The canonical file is `plugins.jsonl`, with one plugin per line:
 
 ```json
-{"name":"blackboard","description":"Shared mesh blackboard for agent status, findings, questions, answers, and searchable coordination notes.","github_url":"https://github.com/mesh-llm/blackboard","author_email":"maintainers@meshllm.cloud","author_name":"Mesh LLM"}
+{"name":"blackboard","description":"Shared mesh blackboard for agent status, findings, questions, answers, and searchable coordination notes.","github_url":"https://github.com/Mesh-LLM/blackboard-plugin","author_email":"maintainers@meshllm.cloud","author_name":"Mesh LLM"}
 ```
 
 Required fields:
@@ -175,7 +175,7 @@ Catalog rules:
 - tests should use local `plugins.jsonl` fixtures rather than the live dataset
 
 The first catalog entry should be `blackboard`, backed by the GitHub repository
-`mesh-llm/blackboard`.
+`Mesh-LLM/blackboard-plugin`.
 
 ### Startup Compatibility
 
@@ -226,7 +226,7 @@ Create the external first-party plugin repository at:
 The upstream GitHub repository should be:
 
 ```text
-mesh-llm/blackboard
+Mesh-LLM/blackboard-plugin
 ```
 
 Keep the plugin identity stable:
@@ -234,7 +234,7 @@ Keep the plugin identity stable:
 - plugin/catalog name: `blackboard`
 - manifest ID: `blackboard`
 - release asset prefix: `blackboard`
-- GitHub repository: `mesh-llm/blackboard`
+- GitHub repository: `Mesh-LLM/blackboard-plugin`
 
 Move the blackboard implementation out of
 `mesh/crates/mesh-llm-host-runtime/src/plugins/blackboard` and into the external repo.

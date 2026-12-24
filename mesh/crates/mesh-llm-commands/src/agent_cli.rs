@@ -1135,13 +1135,31 @@ fn resolve_opencode_config_path() -> Result<std::path::PathBuf> {
     let home_dir = dirs::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .to_path_buf();
-    resolve_opencode_config_path_from_home(&home_dir)
+    resolve_opencode_config_path_for(
+        std::env::var_os("OPENCODE_CONFIG_DIR"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        &home_dir,
+    )
 }
 
-fn resolve_opencode_config_path_from_home(
+/// Resolves the directory as OpenCode does on every platform:
+/// `OPENCODE_CONFIG_DIR` itself, otherwise `$XDG_CONFIG_HOME/opencode`, with
+/// `~/.config` when `XDG_CONFIG_HOME` is unset. Empty variables count as unset.
+fn resolve_opencode_config_path_for(
+    opencode_config_dir: Option<std::ffi::OsString>,
+    xdg_config_home: Option<std::ffi::OsString>,
     home_dir: &std::path::Path,
 ) -> Result<std::path::PathBuf> {
-    let config_dir = home_dir.join(".config").join("opencode");
+    let set = |value: Option<std::ffi::OsString>| {
+        value
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let config_dir = set(opencode_config_dir).unwrap_or_else(|| {
+        set(xdg_config_home)
+            .unwrap_or_else(|| home_dir.join(".config"))
+            .join("opencode")
+    });
 
     std::fs::create_dir_all(&config_dir)?;
 

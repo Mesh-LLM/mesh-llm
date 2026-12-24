@@ -4,6 +4,7 @@ use super::startup::*;
 use super::*;
 use crate::mesh::private_nodes::PrivateNodes;
 use crate::mesh::request_tier::RequestTierOwners;
+use crate::mesh::state_owner::StateOwner;
 
 pub(crate) struct ScopedNodeIdentity {
     pub key: SecretKey,
@@ -145,6 +146,7 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             plugin_message_history: Default::default(),
             direct_rescue_endpoints: super::direct_rescue::DirectRescueEndpoints::default(),
+            state_owner: StateOwner::for_role(&role),
             role: Arc::new(Mutex::new(role)),
             host_role_claims: Arc::new(Mutex::new(HostRoleClaims::default())),
             models: Arc::new(Mutex::new(Vec::new())),
@@ -172,16 +174,14 @@ impl Node {
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
             bootstrap_token: Arc::new(Mutex::new(None)),
             join_targets: Arc::new(Mutex::new(Vec::new())),
             first_joined_mesh_ts: Arc::new(Mutex::new(None)),
-            accepting: Arc::new((
-                tokio::sync::Notify::new(),
-                std::sync::atomic::AtomicBool::new(false),
-            )),
+            accepting: Arc::default(),
             vram_bytes: hardware.vram_bytes,
             local_runtime_capacity_bytes: hardware.local_runtime_capacity_bytes,
             host_ram_capacity_bytes: hardware.host_ram_capacity_bytes,
@@ -220,6 +220,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(owner_runtime.trust_store)),
+            trust_store_source: owner_runtime.trust_store_source,
             trust_policy: owner_runtime.trust_policy,
             private_nodes: PrivateNodes::kept_current(config, config_path, reload),
             request_tier_owners: RequestTierOwners::kept_current(config, config_path, reload),

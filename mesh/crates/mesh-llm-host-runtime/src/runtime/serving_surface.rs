@@ -1070,7 +1070,7 @@ pub(super) async fn spawn_run_auto_nostr_publisher(
     node: &mesh::Node,
     console_state: Option<&api::MeshApi>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    match nostr::load_or_create_keys() {
+    match nostr::node_keys(node) {
         Ok(nostr_keys) => {
             let relays = nostr_relays(&options.nostr_relay);
             let pub_node = node.clone();
