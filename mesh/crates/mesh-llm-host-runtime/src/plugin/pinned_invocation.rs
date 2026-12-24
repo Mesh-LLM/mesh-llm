@@ -158,6 +158,107 @@ async fn within<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plugin::{InProcessPluginRunner, proto};
+    use mesh_llm_plugin::{LocalStream, read_envelope, write_envelope};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// What the fixture's processes did, across every start.
+    #[derive(Default)]
+    struct Seen {
+        started: AtomicUsize,
+        asked: AtomicUsize,
+    }
+
+    /// A plugin process that answers `probe`, and drops its connection when
+    /// asked for `drop`, or for `doc`, which counts as a request received.
+    async fn process(mut stream: LocalStream, seen: Arc<Seen>) -> anyhow::Result<()> {
+        seen.started.fetch_add(1, Ordering::SeqCst);
+        loop {
+            let incoming = read_envelope(&mut stream).await?;
+            let payload = match incoming.payload {
+                Some(proto::envelope::Payload::InitializeRequest(_)) => {
+                    proto::envelope::Payload::InitializeResponse(proto::InitializeResponse {
+                        plugin_id: incoming.plugin_id.clone(),
+                        plugin_protocol_version: super::super::PROTOCOL_VERSION,
+                        server_info_json: serde_json::to_string(
+                            &rmcp::model::ServerConfig::default(),
+                        )?,
+                        manifest: Some(proto::PluginManifest::default()),
+                        ..Default::default()
+                    })
+                }
+                Some(proto::envelope::Payload::InvokeServiceRequest(request)) => {
+                    match request.service_name.as_str() {
+                        "doc" => {
+                            seen.asked.fetch_add(1, Ordering::SeqCst);
+                            return Ok(());
+                        }
+                        "drop" => return Ok(()),
+                        _ => proto::envelope::Payload::InvokeServiceResponse(Default::default()),
+                    }
+                }
+                _ => continue,
+            };
+            let reply = proto::Envelope {
+                protocol_version: super::super::PROTOCOL_VERSION,
+                plugin_id: incoming.plugin_id,
+                request_id: incoming.request_id,
+                payload: Some(payload),
+            };
+            write_envelope(&mut stream, &reply).await?;
+        }
+    }
+
+    /// A started plugin behind the real admission path.
+    async fn started(name: &str) -> (PluginManager, Arc<Seen>) {
+        let seen = Arc::new(Seen::default());
+        let runner: InProcessPluginRunner = {
+            let seen = seen.clone();
+            Arc::new(move |stream| Box::pin(process(stream, seen.clone())))
+        };
+        let plugin = super::super::runtime::tests::in_process_plugin(name, runner);
+        plugin.call_tool("probe", "{}").await.unwrap();
+        let mut manager = PluginManager::for_test_summaries(Vec::new());
+        let inner = Arc::get_mut(&mut manager.inner).unwrap();
+        inner.plugins.insert(name.into(), plugin);
+        (manager, seen)
+    }
+
+    #[tokio::test]
+    async fn a_process_gone_before_the_call_is_not_replaced_by_the_call() {
+        let (manager, seen) = started("gone-before").await;
+        let old = manager.running_generation("gone-before").await.unwrap();
+        let plugin = &manager.inner.plugins["gone-before"];
+        // The process drops, and another caller has started its replacement.
+        // The dropping call is retried once, on a process that drops again.
+        assert!(plugin.call_tool("drop", "{}").await.is_err());
+        plugin.call_tool("probe", "{}").await.unwrap();
+        let replacement = manager.running_generation("gone-before").await.unwrap();
+        assert_ne!(replacement, old);
+        let started = seen.started.load(Ordering::SeqCst);
+
+        let patience = Duration::from_secs(20);
+        let call = manager.invoke_generation("gone-before", old, "doc", patience);
+        assert!(call.await.is_err());
+
+        assert_eq!(seen.asked.load(Ordering::SeqCst), 0, "no process was asked");
+        assert_eq!(seen.started.load(Ordering::SeqCst), started);
+        manager.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_process_gone_during_the_call_is_not_replayed_to_another() {
+        let (manager, seen) = started("gone-during").await;
+        let generation = manager.running_generation("gone-during").await.unwrap();
+
+        let patience = Duration::from_secs(20);
+        let call = manager.invoke_generation("gone-during", generation, "doc", patience);
+        assert!(call.await.is_err());
+
+        assert_eq!(seen.asked.load(Ordering::SeqCst), 1, "asked once");
+        assert_eq!(seen.started.load(Ordering::SeqCst), 1, "nothing restarted");
+        manager.shutdown().await;
+    }
 
     #[test]
     fn a_plugin_with_no_place_left_leaves_the_others_theirs() {
