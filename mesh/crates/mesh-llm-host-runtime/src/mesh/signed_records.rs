@@ -17,7 +17,7 @@ use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
 };
 use crate::protocol::{
-    InboundGossip, OutboundGossip, local_ann_to_proto_ann, node_record_fits,
+    InboundGossip, OutboundGossip, cache_affinity_fits, local_ann_to_proto_ann, node_record_fits,
     proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
@@ -350,6 +350,9 @@ fn decode_node_record(body: &[u8]) -> Result<Box<NodeRecord>, RecordError> {
 
 /// Applies the same bounds and freshness checks as unsigned cache affinity.
 fn decode_cache_affinity(body: &[u8]) -> Result<CacheAffinityAdvertisement, RecordError> {
+    if !cache_affinity_fits(body) {
+        return Err(RecordError::Decode);
+    }
     let advertisement = WireCacheAffinity::decode(body).map_err(|_| RecordError::Decode)?;
     proto_cache_affinity_to_local(&advertisement).ok_or(RecordError::Decode)
 }

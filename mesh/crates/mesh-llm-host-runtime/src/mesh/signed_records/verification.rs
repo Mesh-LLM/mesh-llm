@@ -270,6 +270,39 @@ mod tests {
     }
 
     #[test]
+    fn a_cache_affinity_body_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use crate::proto::node as wire;
+        use mesh_llm_membership::signed_record::RecordError;
+        use mesh_llm_routing::cache_inventory::CACHE_AFFINITY_MAX_ENTRIES;
+        use prost::Message;
+        let decode_full_body_of = |entry: wire::CacheAffinityEntry| {
+            let body = wire::CacheAffinityAdvertisement {
+                salt: vec![3; 32],
+                epoch: 1,
+                generated_at_unix_ms: mesh_llm_membership::requirements::current_time_unix_ms(),
+                ttl_ms: 120_000,
+                entries: vec![entry; CACHE_AFFINITY_MAX_ENTRIES],
+            };
+            decode_cache_affinity(&body.encode_to_vec())
+        };
+        assert_eq!(
+            decode_full_body_of(Default::default()),
+            Err(RecordError::Decode)
+        );
+        // The shortest name grows the most, the longest makes the largest body.
+        for name in ["a".to_string(), "a".repeat(512)] {
+            let healthy = decode_full_body_of(wire::CacheAffinityEntry {
+                model_name: name,
+                prefix_digest: vec![1; 16],
+                matched_tokens: 1,
+                tier: wire::CacheTier::L1 as i32,
+                ..Default::default()
+            });
+            assert_eq!(healthy.unwrap().entries.len(), CACHE_AFFINITY_MAX_ENTRIES);
+        }
+    }
+
+    #[test]
     fn cached_signature_does_not_bypass_body_validation() {
         let cache = VerificationCache::default();
         let record = VerifiedRecord::sign(

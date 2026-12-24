@@ -13,7 +13,7 @@ mod decode_limit;
 pub(crate) mod node_record;
 use anyhow::Result;
 pub(crate) use convert::*;
-pub(crate) use decode_limit::node_record_fits;
+pub(crate) use decode_limit::{cache_affinity_fits, node_record_fits};
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 pub use mesh_llm_protocol::protocol::STREAM_TUNNEL_HTTP;

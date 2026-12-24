@@ -13,7 +13,9 @@ use prost::{DecodeError, Message};
 /// the wire. The smallest entry a node sends has its 32-byte id and a JSON
 /// address and takes 16 times its size. One-letter model names, the worst case,
 /// bring an entry to 25 times and a signed record to 29. Strings and numbers
-/// are not counted: the format keeps those under 20 times.
+/// are not counted: the format keeps those under 20 times. The spare room of
+/// the decoded lists isn't either, up to four slots for one message and twice
+/// the messages in a long list: counting it would refuse valid records.
 const MAX_GROWTH: usize = 32;
 
 /// A field that holds messages, or leads to a repeated one.
@@ -97,6 +99,11 @@ pub(crate) fn decode_gossip(mut buf: &[u8]) -> Result<wire::GossipFrame, DecodeE
 /// [`MAX_GROWTH`].
 pub(crate) fn node_record_fits(body: &[u8]) -> bool {
     fits(body, NODE_RECORD).unwrap_or(false)
+}
+
+/// Like [`node_record_fits`], for the body of a signed cache affinity.
+pub(crate) fn cache_affinity_fits(body: &[u8]) -> bool {
+    fits(body, CACHE_AFFINITY).unwrap_or(false)
 }
 
 fn fits(buf: &[u8], fields: &[MessageField]) -> Result<bool, DecodeError> {

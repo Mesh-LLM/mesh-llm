@@ -483,9 +483,12 @@ errors. Frames already within both limits preserve their existing encoding.
 
 A small entry can decode into a large one, because an empty repeated message
 takes 2 or 3 bytes on the wire. Before decoding, a receiver adds up what the
-messages in each frame entry and in each signed node record would take, and
-ignores one that would take more than 32 times its size. The rest of the frame
-still applies, so an honest relay is not cut off for passing such an entry on.
+messages in each frame entry and in the body of each signed record would take,
+and ignores one that would take more than 32 times its size. The limit covers
+the messages, not the spare room of the lists that hold them: up to four slots
+for one message, and up to twice the messages in a long list. The rest of the
+frame still applies, so an honest relay is not cut off for passing such an entry
+on.
 
 ### PeerAnnouncement
 
