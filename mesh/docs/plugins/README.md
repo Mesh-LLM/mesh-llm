@@ -1942,8 +1942,8 @@ binding before the rule. Otherwise the node does not start, or refuses the
 config change, with an error that shows the name and the allowed ones: correct
 the name or remove the entry, for example after uninstalling the paying plugin.
 If the installed plugins can't be read, a name that no configured binding lists
-is refused too. The one exception is a node start with no configured binding:
-nothing can pay then, so the node starts and shows the name as checking nothing.
+is refused too, since it cannot be looked up.
+
 A listed name that no enabled binding sends checks nothing right now; the node
 says so in its log, at start and after a config change, and in the approver's
 plugin status.

@@ -7,19 +7,10 @@ use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_stor
 use std::collections::BTreeSet;
 
 /// Refuses a name that no configured binding and no installed manifest lists,
-/// and one that cannot be looked up. For a config applied to a running node,
-/// which may hold bindings from installs that can no longer be read.
+/// and one that cannot be looked up: payment bindings may be loaded even when
+/// the plugin store can't be read. For the node that will run `config`, since
+/// another machine's installs differ.
 pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
-    check(config, false)
-}
-
-/// The same at node start, where an unreadable store runs no installed plugin:
-/// a config with no binding of its own then has nothing to check, and starts.
-pub(crate) fn check_approval_names_at_start(config: &MeshConfig) -> Result<()> {
-    check(config, true)
-}
-
-fn check(config: &MeshConfig, starting: bool) -> Result<()> {
     let mut known: BTreeSet<&String> = BTreeSet::new();
     for grant in config.plugins.iter().flat_map(|e| &e.operation_bindings) {
         known.insert(&grant.setup_operation);
@@ -34,16 +25,9 @@ fn check(config: &MeshConfig, starting: bool) -> Result<()> {
     if required().all(|(_, name)| known.contains(name)) {
         return Ok(());
     }
-    let installed = match installed_plugins() {
-        Ok(installed) => installed,
-        // Nothing can pay, so the name shows as checking nothing.
-        Err(_) if starting && known.is_empty() => return Ok(()),
-        Err(error) => {
-            return Err(error.context(
-                "cannot check an approve_operations name that no configured binding lists: \
-                 the installed plugins can't be read; repair the install or correct the name",
-            ));
-        }
+    let (installed, unread) = match installed_plugins() {
+        Ok(installed) => (installed, None),
+        Err(error) => (Vec::new(), Some(error)),
     };
     for plugin in &installed {
         for request in plugin.manifest.iter().flat_map(|m| &m.operation_bindings) {
@@ -58,9 +42,13 @@ fn check(config: &MeshConfig, starting: bool) -> Result<()> {
         } else {
             allowed
         };
+        // One message: a pushed config's reply carries only the outermost one.
+        let unread = unread.map_or_else(String::new, |error| {
+            format!("; the installed plugins can't be read, repair them: {error:#}")
+        });
         bail!(
             "plugin '{approver}': approve_operations names unknown operation '{name}'; \
-             correct the name or remove the entry (allowed: {allowed})"
+             correct the name or remove the entry (allowed: {allowed}){unread}"
         );
     }
     Ok(())
@@ -196,19 +184,16 @@ mod tests {
         }
         assert!(installed_plugins().is_err());
         check_approval_names(&config("wallet_pay", true)).unwrap();
-        check_approval_names_at_start(&config("wallet_pay", true)).unwrap();
-        // A configured payer can pay, so a misspelling must not pass.
-        for refused in [
-            check_approval_names(&config("wallet_pya", true)),
-            check_approval_names_at_start(&config("wallet_pya", true)),
+        let error = check_approval_names(&config("wallet_pya", true))
+            .unwrap_err()
+            .to_string();
+        for part in [
+            "'rules'",
+            "'wallet_pya'",
+            "wallet_pay_onchain",
+            "can't be read",
         ] {
-            let error = format!("{:#}", refused.unwrap_err());
-            assert!(error.contains("installed plugins can't be read"), "{error}");
+            assert!(error.contains(part), "{error}");
         }
-        // With no configured binding only a running node may still hold one.
-        let mut unbound = config("wallet_pay", true);
-        unbound.plugins.retain(|entry| entry.name == "rules");
-        check_approval_names_at_start(&unbound).unwrap();
-        check_approval_names(&unbound).unwrap_err();
     }
 }
