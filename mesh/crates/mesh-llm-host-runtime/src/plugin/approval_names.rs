@@ -1,7 +1,7 @@
 //! Whether each `approve_operations` name is one a payment can be made under.
 //! A misspelled name would leave its owner believing payments are checked.
 
-use super::{MeshConfig, PluginManager, PluginSummary};
+use super::{MeshConfig, PluginConfigEntry, PluginManager, PluginSummary};
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_store_root};
 use std::collections::BTreeSet;
@@ -10,7 +10,14 @@ use std::collections::BTreeSet;
 /// and one that cannot be looked up: payment bindings may be loaded even when
 /// the plugin store can't be read. For the node that will run `config`, since
 /// another machine's installs differ.
-pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
+///
+/// `in_force` is the running node's current plugin entries, empty at start: a
+/// rule it already holds needs no second lookup when the store can't be read,
+/// so that an unrelated change, a revocation say, still applies.
+pub(crate) fn check_approval_names(
+    config: &MeshConfig,
+    in_force: &[PluginConfigEntry],
+) -> Result<()> {
     let mut known: BTreeSet<&String> = BTreeSet::new();
     for grant in config.plugins.iter().flat_map(|e| &e.operation_bindings) {
         known.insert(&grant.setup_operation);
@@ -35,7 +42,14 @@ pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
             known.extend(&request.operations);
         }
     }
-    if let Some((approver, name)) = required().find(|(_, name)| !known.contains(name)) {
+    let held = |approver: &String, name: &String| {
+        unread.is_some()
+            && in_force
+                .iter()
+                .any(|e| &e.name == approver && e.approve_operations.contains(name))
+    };
+    let unknown = required().find(|(a, name)| !known.contains(name) && !held(a, name));
+    if let Some((approver, name)) = unknown {
         let allowed = known.into_iter().cloned().collect::<Vec<_>>().join(", ");
         let allowed = if allowed.is_empty() {
             "none until the paying plugin's operation_bindings are set up".to_string()
@@ -142,7 +156,7 @@ mod tests {
         ) {
             return;
         }
-        let error = check_approval_names(&config("wallet_pya", true)).unwrap_err();
+        let error = check_approval_names(&config("wallet_pya", true), &[]).unwrap_err();
         assert_eq!(
             error.to_string(),
             "plugin 'rules': approve_operations names unknown operation 'wallet_pya'; \
@@ -153,7 +167,7 @@ mod tests {
 
     #[test]
     fn a_name_bound_only_by_a_disabled_entry_is_still_known() {
-        check_approval_names(&config("wallet_pay", false)).unwrap();
+        check_approval_names(&config("wallet_pay", false), &[]).unwrap();
     }
 
     #[test]
@@ -183,8 +197,8 @@ mod tests {
             return;
         }
         assert!(installed_plugins().is_err());
-        check_approval_names(&config("wallet_pay", true)).unwrap();
-        let error = check_approval_names(&config("wallet_pya", true))
+        check_approval_names(&config("wallet_pay", true), &[]).unwrap();
+        let error = check_approval_names(&config("wallet_pya", true), &[])
             .unwrap_err()
             .to_string();
         for part in [
@@ -198,6 +212,10 @@ mod tests {
         // No binding in the config is no excuse: an installed payer may load.
         let mut unbound = config("wallet_pay", true);
         unbound.plugins.retain(|entry| entry.name == "rules");
-        check_approval_names(&unbound).unwrap_err();
+        check_approval_names(&unbound, &[]).unwrap_err();
+        // A rule already in force passes; the same name newly listed does not.
+        let held = config("wallet_pya", true);
+        check_approval_names(&held, &held.plugins).unwrap();
+        check_approval_names(&held, &config("wallet_pay", true).plugins).unwrap_err();
     }
 }

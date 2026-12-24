@@ -211,7 +211,7 @@ fn pinned_gpu_runtime_push_rejects_invalid_pushed_pinned_config_before_apply() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
@@ -258,7 +258,7 @@ fn pinned_gpu_runtime_push_accepts_valid_pushed_pinned_config() {
         pnp_instance_id: None,
     }];
 
-    preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap();
+    preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap();
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn pinned_gpu_runtime_push_rejects_resolved_gpu_without_backend_device() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
@@ -326,6 +326,6 @@ fn a_pushed_config_with_an_unknown_approval_name_is_refused() {
         "plugin": [{"name": "rules", "approve_operations": ["wallet_pya"]}],
     }))
     .unwrap();
-    let error = preflight_pushed_config_for_current_node_with_gpus(&config, &[]).unwrap_err();
+    let error = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[]).unwrap_err();
     assert!(error.to_string().contains("'wallet_pya'"), "{error:#}");
 }
