@@ -1,26 +1,57 @@
 use super::*;
 use std::io::{Read, Write};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-/// Stand in for Hugging Face: answer every request with 404 and count it.
-fn refusing_hub() -> (String, Arc<AtomicUsize>) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind hub stand-in");
-    let url = format!("http://{}", listener.local_addr().expect("hub address"));
-    let requests = Arc::new(AtomicUsize::new(0));
-    let counter = Arc::clone(&requests);
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            counter.fetch_add(1, Ordering::SeqCst);
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-            let _ = stream.read(&mut [0_u8; 8192]);
-            let _ = stream.write_all(
-                b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-            );
+/// Stand in for Hugging Face: answer every request with 404 and count it, until dropped.
+struct RefusingHub {
+    address: std::net::SocketAddr,
+    requests: Arc<AtomicUsize>,
+    stopped: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl RefusingHub {
+    fn start() -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind hub stand-in");
+        let address = listener.local_addr().expect("hub address");
+        let requests = Arc::new(AtomicUsize::new(0));
+        let stopped = Arc::new(AtomicBool::new(false));
+        let (counter, stop) = (Arc::clone(&requests), Arc::clone(&stopped));
+        let thread = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(mut stream) = stream else { continue };
+                counter.fetch_add(1, Ordering::SeqCst);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.read(&mut [0_u8; 8192]);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+            }
+        });
+        Self {
+            address,
+            requests,
+            stopped,
+            thread: Some(thread),
         }
-    });
-    (url, requests)
+    }
+}
+
+impl Drop for RefusingHub {
+    fn drop(&mut self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        // The thread waits for a connection, so it ends with the next one.
+        if std::net::TcpStream::connect(self.address).is_ok()
+            && let Some(thread) = self.thread.take()
+        {
+            let _ = thread.join();
+        }
+    }
 }
 
 /// A private hub folder, digest cache and home, and a stand-in for Hugging Face.
@@ -28,7 +59,7 @@ struct LocalGgufFixture {
     _catalog: models::remote_catalog::CatalogEntriesOverrideGuard,
     _env: Vec<EnvVarGuard>,
     hub: PathBuf,
-    hub_requests: Arc<AtomicUsize>,
+    server: RefusingHub,
     _dir: tempfile::TempDir,
 }
 
@@ -39,7 +70,8 @@ impl LocalGgufFixture {
         let root = dir.path().canonicalize().expect("canonical tempdir");
         let hub = root.join("hub");
         std::fs::create_dir(&hub).expect("create hub");
-        let (hub_url, hub_requests) = refusing_hub();
+        let server = RefusingHub::start();
+        let hub_url = format!("http://{}", server.address);
         Self {
             _catalog: models::remote_catalog::set_catalog_entries_for_test(Vec::new()),
             _env: vec![
@@ -50,7 +82,7 @@ impl LocalGgufFixture {
                 EnvVarGuard::remove("XDG_CACHE_HOME"),
             ],
             hub,
-            hub_requests,
+            server,
             _dir: dir,
         }
     }
@@ -256,6 +288,39 @@ fn a_listed_name_follows_the_content_a_load_has_hashed() {
     assert_eq!(listed(&copy), changed);
 }
 
+/// Copy tools can restore the modification time, but not the time of the change itself.
+#[cfg(unix)]
+#[test]
+#[serial_test::serial]
+fn a_file_replaced_with_its_old_size_and_time_loses_its_content_name() {
+    use std::os::unix::fs::MetadataExt;
+
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.gguf("replaced.gguf", 5009);
+    let content = load(&path);
+    assert_eq!(listed(&path), content);
+    let stat = || std::fs::metadata(&path).expect("stat GGUF");
+    let change_time = |file: &std::fs::Metadata| (file.ctime(), file.ctime_nsec());
+    let before = stat();
+
+    // Some file systems count time in steps of a few milliseconds.
+    while change_time(&stat()) == change_time(&before) {
+        write_identity_test_gguf(&path, 5010);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .and_then(|file| file.set_modified(before.modified()?))
+            .expect("restore mtime");
+    }
+    let after = stat();
+    assert_eq!(after.len(), before.len());
+    assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+
+    assert_ne!(listed(&path), content);
+    assert_ne!(models::find_model_path(&content), path);
+    assert_ne!(load(&path), content, "a load hashes the new bytes");
+}
+
 #[test]
 #[serial_test::serial]
 fn a_sharded_set_keeps_its_listed_names() {
@@ -293,10 +358,48 @@ async fn both_names_of_a_local_gguf_load_and_are_served_as_requested() {
         assert_eq!(&listed(&path), requested);
     }
     assert_eq!(
-        fixture.hub_requests.load(Ordering::SeqCst),
+        fixture.server.requests.load(Ordering::SeqCst),
         0,
         "a local file's name must not be looked up on Hugging Face"
     );
+}
+
+#[test]
+#[serial_test::serial]
+fn a_repository_of_an_owner_called_local_gguf_can_be_a_layer_package() {
+    let _fixture = LocalGgufFixture::new();
+    let _probe = models::remote_catalog::set_hf_model_file_probe_for_test(|_, _, _| true);
+    let package = |name: &str| resolve_split_layer_package(name, Path::new(name));
+
+    assert_eq!(
+        package("local-gguf/custom-package").as_deref(),
+        Some("hf://local-gguf/custom-package")
+    );
+    for digits in [16, 64] {
+        let generated = format!("local-gguf/sha256-{}", "a".repeat(digits));
+        assert_eq!(package(&generated), None, "{generated}");
+    }
+}
+
+/// The listing shows one name, and a query may use the other.
+#[tokio::test]
+#[serial_test::serial]
+async fn split_readiness_finds_a_local_gguf_by_both_names() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.listed_gguf("split.gguf", 5011);
+    let path_name = models::model_ref_for_path(&path);
+    let content_name = load(&path);
+    let mut node = scanned_node().await;
+    node.vram_bytes = 8_000_000_000;
+    let api = crate::runtime::tests::build_test_mesh_api_for(node).await;
+
+    for name in [&content_name, &path_name] {
+        let report = api.split_readiness_report(name).await;
+        assert_eq!(report.participant_count, 1, "{name}: {report:?}");
+        assert_eq!(report.participants[0].model_source_state, "available");
+    }
+    let other = api.split_readiness_report("local-gguf/other").await;
+    assert_eq!(other.participant_count, 0);
 }
 
 /// A node that has the file on disk must not rename it when a peer serves it.

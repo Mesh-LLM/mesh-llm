@@ -1373,8 +1373,8 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
 
     // Existing local GGUFs should stay local. Layer-package lookup is only meant
     // to avoid remote monolithic downloads, not replace an explicit local file.
-    // A `local-gguf/` name stands for one, and holds a digest of it.
-    if model_path.exists() || path_str.starts_with("local-gguf/") {
+    // A generated `local-gguf/` name stands for one, and holds a digest of it.
+    if model_path.exists() || mesh_llm_skippy_adapter::local_gguf::is_local_gguf_ref(&path_str) {
         return None;
     }
 

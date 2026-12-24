@@ -19,6 +19,14 @@ pub fn is_content_ref(model_ref: &str) -> bool {
         .is_some_and(|digest| digest.len() == 64)
 }
 
+/// Whether `model_ref` names a local GGUF, by its content or by its path. A Hugging Face
+/// repository can have an owner called `local-gguf` too.
+pub fn is_local_gguf_ref(model_ref: &str) -> bool {
+    model_ref
+        .strip_prefix(CONTENT_REF_PREFIX)
+        .is_some_and(|digits| matches!(digits.len(), 16 | 64))
+}
+
 /// The content name of `path` if a load has hashed it and it is unchanged since.
 /// Never hashes the file itself.
 pub fn content_ref_for_path(path: &Path) -> Option<String> {
