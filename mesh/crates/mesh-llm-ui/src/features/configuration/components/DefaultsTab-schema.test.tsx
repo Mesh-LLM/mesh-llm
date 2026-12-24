@@ -21,6 +21,46 @@ describe('DefaultsTab dependency and schema controls', () => {
   beforeEach(() => {
     window.localStorage.clear()
   })
+  it('previews the shown number of a new exchange grant, which a save writes too', () => {
+    const section = 'plugin.demo.openai_exchange_grant'
+    const shared = {
+      categoryId: 'advanced',
+      icon: 'cog',
+      description: '',
+      inheritedLabel: '',
+      pluginName: 'demo',
+      tomlSection: section
+    } as const
+    const data: ConfigurationDefaultsHarnessData = {
+      categories: [{ id: 'advanced', label: 'Demo', summary: '', help: '' }],
+      settings: [
+        {
+          ...shared,
+          id: `${section}.endpoints`,
+          canonicalPath: `${section}.endpoints`,
+          label: 'Endpoints',
+          valueSchema: { kind: 'array', items: { kind: 'string' } },
+          control: { kind: 'text', name: 'endpoints', value: '' }
+        },
+        {
+          ...shared,
+          id: `${section}.max_in_flight`,
+          canonicalPath: `${section}.max_in_flight`,
+          label: 'Max in flight',
+          control: { kind: 'range', name: 'max_in_flight', value: '1', min: 1, max: 1024, step: 1, unit: '' }
+        }
+      ],
+      preview: []
+    }
+
+    const { rerender } = renderDefaultsTab({ data, values: {} })
+    expect(previewSource().value).not.toContain('max_in_flight')
+
+    rerender(
+      <DefaultsTab data={data} onSettingValueChange={() => {}} values={{ [`${section}.endpoints`]: 'responses' }} />
+    )
+    expect(previewSource().value).toContain(`[${section}]\nendpoints = ["responses"]\nmax_in_flight = 1`)
+  })
   it('keeps integrated dependency disable states and explanations working across real dependency pairs', async () => {
     const user = userEvent.setup()
 

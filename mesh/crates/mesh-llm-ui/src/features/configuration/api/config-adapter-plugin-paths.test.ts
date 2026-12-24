@@ -74,6 +74,9 @@ const SCHEMA: RuntimeConfigSchemaReference = {
     hostEntry('openai_exchange_grant.max_in_flight', { kind: 'integer' }, 'number', {
       constraints: [{ kind: 'range', min: '1', max: '1024' }]
     }),
+    hostEntry('openai_exchange_grant.max_delegation_ttl_secs', { kind: 'integer' }, 'number', {
+      constraints: [{ kind: 'range', min: '0', max: '86400' }]
+    }),
     hostEntry('models', { kind: 'array', items: { kind: 'string' } }, 'text'),
     ...PLUGIN_NAMES.flatMap((name) => [
       pluginOwnedEntry(name, 'mode'),
@@ -181,6 +184,29 @@ describe('plugin settings at every depth of a plugin entry', () => {
     )
 
     expect(merged.plugin).toEqual([{ name: 'demo', enabled: false }])
+  })
+
+  it('writes the numbers shown for a new grant, which the host would otherwise read as 0', () => {
+    const endpoints = { 'plugin.demo.openai_exchange_grant.endpoints': 'responses' }
+    const grant = { name: 'demo', openai_exchange_grant: { endpoints: ['responses'], max_in_flight: 1 } }
+
+    // The page sends the shown value of an untouched setting; other callers leave it out.
+    for (const values of [endpoints, { ...endpoints, 'plugin.demo.openai_exchange_grant.max_in_flight': '1' }]) {
+      expect(mergeConfigurationDefaultsIntoMeshConfig({ version: 1 }, values, SCHEMA).plugin).toEqual([grant])
+      expect(parse(preview(values)).plugin).toEqual([grant])
+    }
+  })
+
+  it('leaves the grant numbers out while no grant is written', () => {
+    const values = {
+      'plugin.demo.startup.optional': 'on',
+      'plugin.demo.openai_exchange_grant.max_in_flight': '1',
+      'plugin.settings.openai_exchange_grant.endpoints': ''
+    }
+    const entry = { name: 'demo', startup: { optional: true } }
+
+    expect(mergeConfigurationDefaultsIntoMeshConfig({ version: 1 }, values, SCHEMA).plugin).toEqual([entry])
+    expect(parse(preview(values)).plugin).toEqual([entry])
   })
 
   it('keeps settings of two plugins apart when the host gives them the same path', () => {

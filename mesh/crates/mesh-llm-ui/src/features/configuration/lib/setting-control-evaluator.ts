@@ -11,6 +11,7 @@ import {
   controlConditionReason,
   evaluateControlCondition
 } from '@/features/configuration/lib/setting-control-condition'
+import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 
 export type SettingDependencyStatus = {
   disabled: boolean
@@ -236,6 +237,37 @@ export function getSettingWriteDisposition(
     return 'omit'
   }
   return 'write'
+}
+
+// The unset numbers that are written as shown. The host reads a number missing from a nested plugin table as 0,
+// not as the minimum on the page, and refuses an exchange grant for it. A table nothing else writes stays out.
+export function shownNumbersToWrite(
+  settings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues
+): ReadonlySet<string> {
+  const nested = settings.flatMap((setting) => {
+    const parsed = parsePluginCanonicalPath(setting)
+    if (!parsed || parsed.path.length < 2 || parsed.path[0] === 'settings') return []
+    return [{ setting, table: JSON.stringify([parsed.pluginName, ...parsed.path.slice(0, -1)]) }]
+  })
+  const writtenTables = new Set(
+    nested
+      .filter(({ setting }) => getSettingWriteDisposition(setting, settings, values) === 'write')
+      .map(({ table }) => table)
+  )
+  return new Set(
+    nested
+      .filter(
+        ({ setting, table }) =>
+          writtenTables.has(table) &&
+          setting.control.kind === 'range' &&
+          setting.declaredDefault === undefined &&
+          Number(getSettingBaselineValue(setting)) !== 0 &&
+          isUnwrittenBaselineValue(setting, getSettingValue(setting, values)) &&
+          !isSettingDisabled(setting, settings, values)
+      )
+      .map(({ setting }) => setting.id)
+  )
 }
 
 export function isSettingDisabled(

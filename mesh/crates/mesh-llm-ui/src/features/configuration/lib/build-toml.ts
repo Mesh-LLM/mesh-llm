@@ -7,7 +7,8 @@ import {
   evaluateSettingControlState,
   getSettingValue,
   isKeptStoredValue,
-  isUnwrittenBaselineValue
+  isUnwrittenBaselineValue,
+  shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
 import type {
   ConfigAssign,
@@ -568,12 +569,13 @@ export function buildTOML(
     const pluginTables = new Map<string, Map<string, string[]>>()
     const defaultsValues = options.defaultsValues ?? {}
     const categoryById = new Map(options.defaults.categories.map((category) => [category.id, category] as const))
+    const shownNumbers = shownNumbersToWrite(options.defaults.settings, defaultsValues)
 
     for (const setting of options.defaults.settings) {
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
       const value = getSettingValue(setting, defaultsValues)
-      if (isUnwrittenBaselineValue(setting, value)) continue
+      if (isUnwrittenBaselineValue(setting, value) && !shownNumbers.has(setting.id)) continue
       if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
       const pluginPath = parsePluginCanonicalPath(setting)

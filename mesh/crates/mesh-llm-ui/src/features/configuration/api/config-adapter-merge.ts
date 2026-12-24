@@ -10,7 +10,8 @@ import {
   evaluateSettingControlState,
   getSettingBaselineValue,
   getSettingDisabledReason,
-  getSettingWriteDisposition
+  getSettingWriteDisposition,
+  shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import { isPluginModelAllowlist, parsePluginModelAllowlist } from '@/features/configuration/lib/plugin-model-allowlist'
@@ -219,15 +220,18 @@ function mergeConfigurationPluginSettingsIntoMeshConfig(
     storedValue: serializeDefaultSettingValue(setting, readPluginConfigPath(config, setting))
   }))
 
+  const shownNumbers = shownNumbersToWrite(settings, values)
+
   for (const setting of settings) {
     const parsed = parsePluginCanonicalPath(setting)
     if (!parsed) continue
 
     const instance = instances.get(parsed.pluginName)
-    const nextValue = values[setting.id]
+    const writesShownNumber = shownNumbers.has(setting.id)
+    const nextValue = writesShownNumber ? getSettingBaselineValue(setting) : values[setting.id]
     const currentPlugin = pluginEntryByName(config, parsed.pluginName)
     const currentValue = setting.storedValue
-    const writeDisposition = settingWriteDisposition(setting, settings, values)
+    const writeDisposition = writesShownNumber ? 'write' : settingWriteDisposition(setting, settings, values)
 
     if (writeDisposition === 'reject') {
       if (shouldPreserveRejectedPluginWrite(setting, currentValue, nextValue)) continue

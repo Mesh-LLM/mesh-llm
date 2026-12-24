@@ -8,5 +8,6 @@ export {
   isSettingDisabled,
   isKeptStoredValue,
   isUnwrittenBaselineValue,
+  shownNumbersToWrite,
   type SettingDependencyStatus
 } from '@/features/configuration/lib/setting-control-evaluator'
