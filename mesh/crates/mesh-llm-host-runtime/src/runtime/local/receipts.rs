@@ -91,7 +91,7 @@ impl NoReceipts {
         match self {
             Self::NotAsked => None,
             Self::RuntimeIssuesNone => Some(
-                "its runtime issues no receipts a client can audit: the receipt recorder did not start on this model, its KV cache is quantized (cache types q8_0 or q4_0, which no audit covers; f16 is covered), its backend is not CPU or CUDA (Vulkan, Metal and ROCm have no rounding profiles, so no audit covers them), or its weights have a type without a rounding profile on its backend (f16 or bf16 on CUDA); the stage log names the reason"
+                "its runtime issues no receipts a client can audit: the receipt recorder did not start on this model, its KV cache is quantized (cache types q8_0 or q4_0, which no audit covers; f16 is covered), its backend has no rounding profiles (CPU, CUDA, ROCm and Metal have them; Vulkan and others do not, so no audit covers them), or its weights have a type without a rounding profile on its backend (such as f16 or bf16 on CUDA and ROCm); the stage log names the reason"
                     .to_owned(),
             ),
             Self::RecurrentState => Some(
@@ -494,6 +494,9 @@ mod tests {
         assert!(none.contains("KV cache is quantized"), "{none}");
         // and so does a runtime on Vulkan
         assert!(none.contains("Vulkan"), "{none}");
+        // ROCm and Metal are audited too
+        assert!(none.contains("CPU, CUDA, ROCm and Metal"), "{none}");
+        assert!(!none.contains("not CPU or CUDA"), "{none}");
     }
 
     #[test]
