@@ -212,12 +212,12 @@ fn print_skipped_skills(err: &mut impl Write, report: &SkillInstallReport) {
     }
 }
 
-/// Name each skill that is copied without some of its links, and why.
+/// Name each skill with links that can't be copied, and why.
 fn print_incomplete_skills(err: &mut impl Write, report: &SkillInstallReport) {
     for skill in &report.incomplete {
         let _ = writeln!(
             err,
-            "⚠️  Left links out of {}/{}: {}",
+            "⚠️  {}/{} has links that can't be copied: {}",
             skill.provider_name, skill.skill_name, skill.reason
         );
     }

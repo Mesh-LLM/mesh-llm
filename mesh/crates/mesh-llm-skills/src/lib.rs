@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{BTreeSet, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -96,7 +96,8 @@ pub struct SkillInstallReport {
     /// Skills a provider offers that were left out, with the reason.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub skipped: Vec<SkippedSkill>,
-    /// Skills that are copied without some of their links, with the reason.
+    /// Skills with links that can't be copied, with the reason. This describes
+    /// the plugin's folder: a target that isn't written keeps what it has.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub incomplete: Vec<SkippedSkill>,
 }
@@ -135,11 +136,28 @@ struct ManagedSkillMarker {
     source_provider: String,
     source_skill: String,
     provider_version: String,
-    /// This copy holds files that links led to. Copies by older hosts lack
-    /// those files, so theirs reads as `false` and they are refreshed once; a
-    /// skill without such files needs no refresh.
-    #[serde(default)]
-    links_followed: bool,
+    /// The links this copy lacks, by their path in the skill. An empty path
+    /// stands for all of them: older hosts left every link out.
+    #[serde(default = "every_link")]
+    links_left_out: BTreeSet<String>,
+}
+
+fn every_link() -> BTreeSet<String> {
+    BTreeSet::from([String::new()])
+}
+
+impl ManagedSkillMarker {
+    /// Whether `plan` can now add something the copy in `destination_dir` had
+    /// to leave out. Links it once had, or that are new in the same provider
+    /// version, are no reason to replace a copy its user may have edited.
+    fn lacks_links_of(&self, plan: &SkillPlan, destination_dir: &Path) -> bool {
+        plan.copies.iter().any(|copy| {
+            let path = copy.path_in_skill.to_string_lossy();
+            let was_left_out = self.links_left_out.contains(path.as_ref())
+                || (copy.linked && self.links_left_out.contains(""));
+            was_left_out && !destination_dir.join(&copy.path_in_skill).exists()
+        })
+    }
 }
 
 pub fn install_skills(
@@ -196,6 +214,8 @@ struct SkillPlan {
 }
 
 struct PlannedCopy {
+    /// The canonical path, so a link that changes after its check isn't
+    /// followed again.
     source: PathBuf,
     path_in_skill: PathBuf,
     is_dir: bool,
@@ -206,6 +226,12 @@ struct PlannedCopy {
 impl SkillPlan {
     /// Fails if the skill's own folder or its `SKILL.md` can't be copied.
     fn new(skill: &SkillPackage) -> Result<Self> {
+        let source = &skill.source_dir;
+        // `skills` itself, or the skill's folder in it, may be a link.
+        let linked = source
+            .ancestors()
+            .take_while(|folder| *folder != skill.provider_root)
+            .any(Path::is_symlink);
         let mut plan = Self {
             provider_root: skill
                 .provider_root
@@ -214,12 +240,11 @@ impl SkillPlan {
             copies: Vec::new(),
             left_out: Vec::new(),
             open: Vec::new(),
-            linked_entries: 0,
+            linked_entries: usize::from(linked),
             linked_bytes: 0,
         };
-        let source = &skill.source_dir;
         let real = plan.resolve(source)?;
-        plan.add_folder(source, real, Path::new(""), source.is_symlink())?;
+        plan.add_folder(real, Path::new(""), linked)?;
         if plan.is_over_limit() {
             // Which links fit would depend on the order folders list them in.
             plan.copies.retain(|copy| !copy.linked);
@@ -240,11 +265,11 @@ impl SkillPlan {
             .filter(|name| name.eq_ignore_ascii_case("SKILL.md"))
             .max_by_key(|name| name == "SKILL.md");
         let skill_file = Path::new(listed_name.as_deref().unwrap_or("SKILL.md".as_ref()));
-        let has_skill_file = plan
+        let Some(index) = plan
             .copies
             .iter()
-            .any(|copy| copy.path_in_skill == skill_file && !copy.is_dir);
-        if !has_skill_file {
+            .position(|copy| copy.path_in_skill == skill_file && !copy.is_dir)
+        else {
             let left_out = plan
                 .left_out
                 .iter()
@@ -253,28 +278,26 @@ impl SkillPlan {
                 "{}",
                 left_out.map_or("SKILL.md is not a file", |(_, reason)| reason)
             );
-        }
+        };
+        // Copied last, so it wins where a target that ignores case can't keep
+        // a `skill.md` beside it.
+        let skill_file = plan.copies.remove(index);
+        plan.copies.push(skill_file);
         Ok(plan)
     }
 
     /// Plan a folder, whose canonical path is `real`, and what it holds.
-    fn add_folder(
-        &mut self,
-        source: &Path,
-        real: PathBuf,
-        path_in_skill: &Path,
-        linked: bool,
-    ) -> Result<()> {
-        self.add_copy(source, path_in_skill, true, linked);
+    fn add_folder(&mut self, real: PathBuf, path_in_skill: &Path, linked: bool) -> Result<()> {
+        self.add_copy(&real, path_in_skill, true, linked);
         self.open.push(real.clone());
         for entry in
-            fs::read_dir(source).with_context(|| format!("read directory {}", source.display()))?
+            fs::read_dir(&real).with_context(|| format!("read directory {}", real.display()))?
         {
             if linked && self.is_over_limit() {
                 break;
             }
-            let entry = entry.with_context(|| format!("read entry in {}", source.display()))?;
-            self.add_entry(&entry, &real, path_in_skill, linked)?;
+            let entry = entry.with_context(|| format!("read entry in {}", real.display()))?;
+            self.add_entry(&entry, path_in_skill, linked)?;
         }
         self.open.pop();
         Ok(())
@@ -285,16 +308,14 @@ impl SkillPlan {
     fn add_entry(
         &mut self,
         entry: &fs::DirEntry,
-        real_folder: &Path,
         folder_in_skill: &Path,
         linked: bool,
     ) -> Result<()> {
-        let source = entry.path();
+        let path = entry.path();
         let path_in_skill = folder_in_skill.join(entry.file_name());
-        let mut real = real_folder.join(entry.file_name());
         let mut file_type = entry
             .file_type()
-            .with_context(|| format!("read file type for {}", source.display()))?;
+            .with_context(|| format!("read file type for {}", path.display()))?;
         let is_link = file_type.is_symlink();
         let linked = linked || is_link;
         if linked {
@@ -303,8 +324,9 @@ impl SkillPlan {
                 return Ok(());
             }
         }
+        let mut real = path.clone();
         if is_link {
-            match self.resolve(&source) {
+            match self.resolve(&path) {
                 Ok(target) => real = target,
                 Err(error) => {
                     self.left_out.push((path_in_skill, format!("{error:#}")));
@@ -313,17 +335,20 @@ impl SkillPlan {
             }
         }
         if linked {
-            let metadata = fs::metadata(&source)
-                .with_context(|| format!("read file type for {}", source.display()))?;
+            let metadata = fs::metadata(&real)
+                .with_context(|| format!("read file type for {}", real.display()))?;
             file_type = metadata.file_type();
             if file_type.is_file() {
                 self.linked_bytes += metadata.len();
             }
         }
         if file_type.is_dir() {
-            self.add_folder(&source, real, &path_in_skill, linked)?;
+            self.add_folder(real, &path_in_skill, linked)?;
         } else if file_type.is_file() {
-            self.add_copy(&source, &path_in_skill, false, linked);
+            self.add_copy(&real, &path_in_skill, false, linked);
+        } else if is_link {
+            let reason = format!("{} leads to neither a file nor a folder", path.display());
+            self.left_out.push((path_in_skill, reason));
         }
         Ok(())
     }
@@ -459,10 +484,20 @@ fn install_skill_to_target(
         source_provider: skill.provider_name.clone(),
         source_skill: skill.name.clone(),
         provider_version: skill.provider_version.clone(),
-        links_followed: plan.copies.iter().any(|copy| copy.linked),
+        links_left_out: plan
+            .left_out
+            .iter()
+            .map(|(path, _)| path.to_string_lossy().into_owned())
+            .collect(),
     };
     let existing_marker = read_marker(&destination_dir)?;
-    let status = classify_install(&destination_dir, existing_marker.as_ref(), &marker, options);
+    let status = classify_install(
+        plan,
+        &destination_dir,
+        existing_marker.as_ref(),
+        &marker,
+        options,
+    );
 
     if !options.dry_run {
         match status {
@@ -487,6 +522,7 @@ fn install_skill_to_target(
 }
 
 fn classify_install(
+    plan: &SkillPlan,
     destination_dir: &Path,
     existing_marker: Option<&ManagedSkillMarker>,
     marker: &ManagedSkillMarker,
@@ -499,16 +535,18 @@ fn classify_install(
             SkillInstallStatus::Installed
         };
     }
-    if existing_marker == Some(marker) && !options.force {
+    let ours = existing_marker.filter(|existing| {
+        existing.source_provider == marker.source_provider
+            && existing.source_skill == marker.source_skill
+    });
+    let is_current = ours.is_some_and(|existing| {
+        existing.provider_version == marker.provider_version
+            && !existing.lacks_links_of(plan, destination_dir)
+    });
+    if is_current && !options.force {
         return SkillInstallStatus::Unchanged;
     }
-    if existing_marker
-        .map(|existing| {
-            existing.source_provider == marker.source_provider
-                && existing.source_skill == marker.source_skill
-        })
-        .unwrap_or(options.force)
-    {
+    if ours.is_some() || (existing_marker.is_none() && options.force) {
         return if options.dry_run {
             SkillInstallStatus::WouldUpdate
         } else {
@@ -651,6 +689,10 @@ mod tests {
 
     /// Install `source_dir` as the skill `demo-skill` for one agent.
     fn install(temp: &TempDir, source_dir: &Path, dry_run: bool) -> SkillInstallReport {
+        install_package(temp, skill("demo-skill", source_dir.to_path_buf()), dry_run)
+    }
+
+    fn install_package(temp: &TempDir, skill: SkillPackage, dry_run: bool) -> SkillInstallReport {
         let options = SkillInstallOptions {
             home_dir: temp.path().join("home"),
             agents: vec![SkillAgent::Global],
@@ -658,7 +700,7 @@ mod tests {
             dry_run,
             force: false,
         };
-        install_skills(&[skill("demo-skill", source_dir.to_path_buf())], &options).unwrap()
+        install_skills(&[skill], &options).unwrap()
     }
 
     #[cfg(unix)]
@@ -780,6 +822,151 @@ mod tests {
         assert_eq!(report.actions[0].status, SkillInstallStatus::Unchanged);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_link_above_the_skill_counts_toward_the_limits() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new().unwrap();
+        let plugin = temp.path().join("plugin");
+        let shared = write_skill(&plugin.join("shared"), "demo-skill");
+        // With SKILL.md, as many entries as links may lead to, plus the folder.
+        for file in 1..MAX_LINKED_ENTRIES {
+            fs::write(shared.join(file.to_string()), "").unwrap();
+        }
+        symlink("shared", plugin.join("skills")).unwrap();
+        symlink("shared/demo-skill", plugin.join("linked")).unwrap();
+        let install = |path: &str| {
+            let package = SkillPackage {
+                provider_root: plugin.clone(),
+                ..skill("demo-skill", plugin.join(path))
+            };
+            install_package(&temp, package, true)
+        };
+
+        for path in ["skills/demo-skill", "linked"] {
+            assert_skipped(&install(path), "10000 files and folders");
+        }
+        assert_eq!(install("shared/demo-skill").skipped, []);
+        fs::remove_file(shared.join("1")).unwrap();
+        for path in ["skills/demo-skill", "linked"] {
+            assert_eq!(install(path).skipped, [], "{path}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_changes_after_its_check_is_not_followed_again() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new().unwrap();
+        let source_dir = write_skill(&temp.path().join("source"), "demo-skill");
+        fs::create_dir(source_dir.join("docs")).unwrap();
+        fs::write(source_dir.join("docs/notes"), "checked").unwrap();
+        symlink("docs", source_dir.join("folder")).unwrap();
+        symlink("docs/notes", source_dir.join("file")).unwrap();
+        let plan = SkillPlan::new(&skill("demo-skill", source_dir.clone())).unwrap();
+
+        let outside = temp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("notes"), "outside").unwrap();
+        for (link, target) in [("folder", outside.clone()), ("file", outside.join("notes"))] {
+            fs::remove_file(source_dir.join(link)).unwrap();
+            symlink(target, source_dir.join(link)).unwrap();
+        }
+        let copy = temp.path().join("copy");
+        plan.copy_to(&copy).unwrap();
+
+        for file in ["folder/notes", "file"] {
+            let content = fs::read_to_string(copy.join(file)).unwrap();
+            assert_eq!(content, "checked", "{file}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_that_had_its_links_keeps_its_users_edits_when_one_breaks() {
+        let temp = TempDir::new().unwrap();
+        let source_dir = write_skill(&temp.path().join("source"), "demo-skill");
+        fs::write(source_dir.join("data"), "").unwrap();
+        std::os::unix::fs::symlink("data", source_dir.join("notes")).unwrap();
+        let installed = temp.path().join("home/.agents/skills/demo-skill");
+        install(&temp, &source_dir, false);
+        fs::write(installed.join("SKILL.md"), "edited").unwrap();
+
+        // Broken, then back again.
+        for (from, to) in [("data", "moved"), ("moved", "data")] {
+            fs::rename(source_dir.join(from), source_dir.join(to)).unwrap();
+            let report = install(&temp, &source_dir, false);
+            assert_eq!(report.actions[0].status, SkillInstallStatus::Unchanged);
+        }
+        let content = fs::read_to_string(installed.join("SKILL.md")).unwrap();
+        assert_eq!(content, "edited");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_that_was_left_out_is_added_once_it_can_be_copied() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new().unwrap();
+        let source_dir = write_skill(&temp.path().join("source"), "demo-skill");
+        symlink("SKILL.md", source_dir.join("good")).unwrap();
+        for link in ["repaired", "replaced", "broken"] {
+            symlink("missing", source_dir.join(link)).unwrap();
+        }
+        let installed = temp.path().join("home/.agents/skills/demo-skill");
+        install(&temp, &source_dir, false);
+
+        for file in ["repaired", "replaced"] {
+            fs::remove_file(source_dir.join(file)).unwrap();
+            match file {
+                "repaired" => symlink("SKILL.md", source_dir.join(file)).unwrap(),
+                _ => fs::write(source_dir.join(file), "").unwrap(),
+            }
+            let report = install(&temp, &source_dir, false);
+            assert_eq!(report.actions[0].status, SkillInstallStatus::Updated);
+            assert!(installed.join(file).is_file(), "{file}");
+            assert_incomplete(&report, "broken does not resolve");
+            // One link is still broken, which is no reason to do it again.
+            let report = install(&temp, &source_dir, false);
+            assert_eq!(report.actions[0].status, SkillInstallStatus::Unchanged);
+        }
+    }
+
+    /// Older hosts copied what a linked `skills` folder holds.
+    #[cfg(unix)]
+    #[test]
+    fn a_complete_old_copy_from_a_linked_skills_folder_is_left_alone() {
+        let temp = TempDir::new().unwrap();
+        let plugin = temp.path().join("plugin");
+        write_skill(&plugin.join("shared"), "demo-skill");
+        std::os::unix::fs::symlink("shared", plugin.join("skills")).unwrap();
+        let package = SkillPackage {
+            provider_root: plugin.clone(),
+            ..skill("demo-skill", plugin.join("skills/demo-skill"))
+        };
+        install_package(&temp, package.clone(), false);
+        write_old_marker(&temp.path().join("home/.agents/skills/demo-skill"));
+
+        let report = install_package(&temp, package, false);
+
+        assert_eq!(report.actions[0].status, SkillInstallStatus::Unchanged);
+    }
+
+    /// Where a target ignores case, a `skill.md` that is copied after
+    /// `SKILL.md` would replace it.
+    #[test]
+    fn the_skill_file_is_copied_last() {
+        let temp = TempDir::new().unwrap();
+        let source_dir = write_skill(&temp.path().join("source"), "demo-skill");
+        for file in 0..20 {
+            fs::write(source_dir.join(file.to_string()), "").unwrap();
+        }
+
+        let plan = SkillPlan::new(&skill("demo-skill", source_dir)).unwrap();
+
+        let last = plan.copies.last().unwrap();
+        assert_eq!(last.path_in_skill, Path::new("SKILL.md"));
+    }
+
     /// macOS and Windows find this file as `SKILL.md`.
     #[test]
     fn a_skill_file_in_lowercase_is_installed() {
@@ -825,6 +1012,7 @@ mod tests {
         std::os::unix::fs::symlink("pipe", source_dir.join("linked-pipe")).unwrap();
 
         let report = install(&temp, &source_dir, false);
+        assert_incomplete(&report, "linked-pipe leads to neither");
         assert_eq!(report.actions[0].status, SkillInstallStatus::Installed);
         let installed = temp.path().join("home/.agents/skills/demo-skill");
         assert!(installed.join("SKILL.md").is_file());
