@@ -87,9 +87,20 @@ fn fallback_warning(model_name: &str, plan: &RuntimeResourcePlan) -> String {
 }
 
 pub(super) fn measured_rejection_message(breakdown: &RuntimeResourcePlanBreakdown) -> String {
+    use crate::runtime::context_planning::RuntimeResourcePlanFit;
+    use skippy_coordinator::resource_plan::ResourcePlanError;
+
+    if let RuntimeResourcePlanFit::Rejected(error) = breakdown.fit
+        && !matches!(
+            error,
+            ResourcePlanError::OverBudget { .. } | ResourcePlanError::NoFeasibleShape { .. }
+        )
+    {
+        return error.to_string();
+    }
     format!(
         "measured native buffers leave insufficient memory for {} lane(s) at {} tokens per lane: \
-         KV needs {} bytes with {} bytes available after a measured compute charge of {} bytes",
+         KV needs {} bytes with {} bytes available after a measured compute charge of {} bytes; lower the lane count or context length",
         breakdown.slots,
         breakdown.context_length,
         breakdown.planned_kv_bytes,
@@ -317,8 +328,28 @@ mod tests {
         breakdown.kv_budget_bytes = 300_000_000;
         assert_eq!(
             measured_rejection_message(&breakdown),
-            "measured native buffers leave insufficient memory for 1 lane(s) at 4096 tokens per lane: KV needs 300000001 bytes with 300000000 bytes available after a measured compute charge of 455000000 bytes"
+            "measured native buffers leave insufficient memory for 1 lane(s) at 4096 tokens per lane: KV needs 300000001 bytes with 300000000 bytes available after a measured compute charge of 455000000 bytes; lower the lane count or context length"
         );
+    }
+
+    #[test]
+    fn non_kv_rejections_keep_the_planners_reason() {
+        use crate::runtime::context_planning::RuntimeResourcePlanFit;
+        use skippy_coordinator::resource_plan::ResourcePlanError;
+
+        for error in [
+            ResourcePlanError::ResidentExceedsDevice {
+                resident_bytes: 9_000_000_000,
+                device_budget_bytes: 8_000_000_000,
+            },
+            ResourcePlanError::LayoutRefused,
+        ] {
+            let mut breakdown = plan(1, false).breakdown.unwrap();
+            breakdown.cost_authority = CostAuthority::Measured;
+            breakdown.fit = RuntimeResourcePlanFit::Rejected(error);
+            assert!(measured_rejection(&breakdown));
+            assert_eq!(measured_rejection_message(&breakdown), error.to_string());
+        }
     }
 
     #[test]
