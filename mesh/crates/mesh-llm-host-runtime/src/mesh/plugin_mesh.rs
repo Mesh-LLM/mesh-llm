@@ -875,26 +875,21 @@ impl Node {
         signed: bool,
         skip_peer: Option<EndpointId>,
     ) -> Vec<(EndpointId, Connection)> {
-        {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(peer_id, _)| {
-                    plugin_frame_recipient(
-                        **peer_id,
-                        skip_peer,
-                        target,
-                        signed,
-                        state
-                            .peers
-                            .get(*peer_id)
-                            .is_some_and(|peer| peer.plugin_origin_signature_supported),
-                    )
-                })
-                .map(|(peer_id, conn)| (*peer_id, conn.clone()))
-                .collect()
-        }
+        let mut conns = self.mesh_data_connections().await;
+        let state = self.state.lock().await;
+        conns.retain(|(peer_id, _)| {
+            plugin_frame_recipient(
+                *peer_id,
+                skip_peer,
+                target,
+                signed,
+                state
+                    .peers
+                    .get(peer_id)
+                    .is_some_and(|peer| peer.plugin_origin_signature_supported),
+            )
+        });
+        conns
     }
 
     pub(crate) async fn broadcast_plugin_bulk_frame(

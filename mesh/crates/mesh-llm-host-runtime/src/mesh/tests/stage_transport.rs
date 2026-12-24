@@ -1107,7 +1107,7 @@ async fn probe_stage_transport(
     stage_id: &str,
     probe: &[u8],
 ) -> Option<Vec<u8>> {
-    let (mut send, mut recv) = opener
+    let (_conn, mut send, mut recv) = opener
         .open_stage_transport_stream(target, "topology-edge", "run-edge", stage_id)
         .await
         .ok()?;

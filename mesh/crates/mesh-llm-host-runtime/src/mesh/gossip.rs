@@ -8,7 +8,7 @@ use super::{
     mesh_peer_operational_context, parse_invite_token, record_mesh_operational_event,
     record_mesh_operational_event_with_context,
 };
-use crate::crypto::{OwnershipSummary, verify_node_ownership};
+use crate::crypto::{OwnershipSummary, SignedNodeOwnership, verify_node_ownership};
 use crate::mesh::peer_state::policy_accepts_peer;
 use crate::mesh::plugin_keys::Announced;
 use crate::mesh::requirements::current_time_unix_ms;
@@ -23,8 +23,9 @@ use mesh_llm_membership::announcements::{
     RebroadcastAnnouncements, peer_is_idle_transitive_client, version_allowed_for_rebroadcast,
 };
 
+use mesh_llm_membership::state::MembershipState;
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{MutexGuard, OwnedSemaphorePermit};
 
 mod admission;
 mod discovery;
@@ -312,7 +313,12 @@ impl Node {
             direct_peer_requirements_validated: true,
             ..context
         };
-        for (addr, ann) in their_announcements {
+        // The sender first, though it lists itself last. Its answer may wait for
+        // its admission, which must not wait until plugins hear of the others.
+        let (sender, others): (Vec<_>, Vec<_>) = their_announcements
+            .iter()
+            .partition(|(addr, _)| addr.id == context.remote);
+        for (addr, ann) in sender.into_iter().chain(others) {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
         }
@@ -372,20 +378,38 @@ impl Node {
 
     pub(crate) async fn remove_disallowed_peer(&self, id: EndpointId) {
         let mut state = self.state.lock().await;
+        self.unlist_refused_peer(&mut state, id);
+    }
+
+    /// Drops a refused peer from the table and tells the plugins, which hear of
+    /// every peer that is listed. They do in a task of its own: one that stalls
+    /// must not hold up the next refusal, and the caller may end with the
+    /// connection of the peer.
+    fn unlist_refused_peer(&self, state: &mut MembershipState, id: EndpointId) {
         self.plugin_keys.purge_peer(id);
+        let peer = state.peers.get(&id).cloned();
         if let Some(admitted_count) = state.remove_disallowed_peer(id) {
             let _ = self.peer_change_tx.send(admitted_count);
+            let node = self.clone();
+            tokio::spawn(async move {
+                node.emit_plugin_mesh_event(
+                    crate::plugin::proto::mesh_event::Kind::PeerDown,
+                    peer.as_ref(),
+                    String::new(),
+                )
+                .await;
+            });
         }
     }
 
-    pub(crate) async fn direct_peer_owner_summary(
+    pub(crate) async fn peer_owner_summary(
         &self,
         id: EndpointId,
-        ann: &PeerAnnouncement,
+        attestation: Option<&SignedNodeOwnership>,
     ) -> OwnershipSummary {
         let trust_store = self.trust_store.lock().await.clone();
         verify_node_ownership(
-            ann.owner_attestation.as_ref(),
+            attestation,
             id.as_bytes(),
             &trust_store,
             self.trust_policy,
@@ -401,8 +425,31 @@ impl Node {
         if policy_accepts_peer(self.trust_policy, owner_summary) {
             return false;
         }
+        let state = self.state.lock().await;
+        self.refuse_peer(state, id, owner_summary).await;
+        true
+    }
 
-        let mut state = self.state.lock().await;
+    /// Drops a peer and closes its connection, unless the certificate it is
+    /// listed with is accepted: the refused one may come from an older
+    /// announcement. Says whether it did.
+    ///
+    /// Takes over the lock, so that a caller can verify the listed certificate
+    /// and refuse the peer before a renewed one is listed.
+    pub(super) async fn refuse_peer(
+        &self,
+        mut state: MutexGuard<'_, MembershipState>,
+        id: EndpointId,
+        owner_summary: &OwnershipSummary,
+    ) -> bool {
+        if let Some(peer) = state.peers.get(&id).filter(|peer| peer.is_admitted()) {
+            let listed = self
+                .peer_owner_summary(id, peer.owner_attestation.as_ref())
+                .await;
+            if policy_accepts_peer(self.trust_policy, &listed) {
+                return false;
+            }
+        }
         let last_status = state.policy_rejected_peers.get(&id).cloned();
         let newly_rejected = last_status.as_ref() != Some(&owner_summary.status);
         if newly_rejected {
@@ -415,10 +462,8 @@ impl Node {
                 .policy_rejected_peers
                 .insert(id, owner_summary.status.clone());
         }
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
+        let connection = state.connections.get(&id).cloned();
         drop(state);
         if newly_rejected
             && let Some(reason) =
@@ -428,6 +473,10 @@ impl Node {
                 MeshOperationalEvent::GossipPolicyRejected(reason),
                 mesh_peer_operational_context(id, self.authenticated_peer_path(id).await),
             );
+        }
+        // Otherwise the streams it already opened would keep running.
+        if let Some(connection) = connection {
+            connection.close(0u32.into(), b"owner-policy");
         }
         true
     }
@@ -458,18 +507,18 @@ impl Node {
         }
     }
 
-    pub(crate) async fn upsert_existing_direct_peer(
+    async fn upsert_existing_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
         now: std::time::Instant,
-    ) -> bool {
-        let mut state = self.state.lock().await;
+    ) {
         let Some(update) = state.upsert_existing_direct_peer(id, addr, ann, owner_summary, now)
         else {
-            return false;
+            return;
         };
         drop(state);
         self.publish_direct_peer_update(
@@ -479,17 +528,16 @@ impl Node {
             update.admitted_count,
         )
         .await;
-        true
     }
 
-    pub(crate) async fn insert_new_direct_peer(
+    async fn insert_new_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
     ) {
-        let mut state = self.state.lock().await;
         tracing::info!(
             "Peer added: {} role={:?} vram={:.1}GB assigned={:?} catalog={:?} (total: {})",
             id.fmt_short(),
@@ -819,7 +867,13 @@ impl Node {
         let (mut send, mut recv) = conn.open_bi().await?;
         send.write_all(&[STREAM_GOSSIP]).await?;
 
-        let outbound = self.collect_outbound_gossip().await;
+        // Whether the remote is admitted shows only in its answer. The rest of
+        // the table follows with the next exchange.
+        let outbound = if self.may_receive_mesh_data(remote).await {
+            self.collect_outbound_gossip().await
+        } else {
+            self.collect_own_outbound_gossip().await
+        };
         write_gossip_payload(
             &mut send,
             protocol,
@@ -872,18 +926,45 @@ impl Node {
         Ok(())
     }
 
-    /// A remote that reconnects in a loop gets the whole table a few times per
-    /// interval; after that it gets only our own announcement (#3070).
+    /// A remote that isn't admitted gets only our own announcement. One that
+    /// reconnects in a loop gets the whole table a few times per interval, and
+    /// after that the same (#3070).
     pub(super) async fn collect_gossip_reply(&self, remote: EndpointId) -> OutboundGossip {
-        if self.gossip_reply_limiter.allow_full_reply(remote) {
+        if self.may_receive_mesh_data(remote).await
+            && self.gossip_reply_limiter.allow_full_reply(remote)
+        {
             tracing::debug!("Inbound gossip from {}", remote.fmt_short());
             return self.collect_outbound_gossip().await;
         }
         tracing::debug!(
             remote = %remote.fmt_short(),
-            "Inbound gossip: full replies used up for this interval; replying with own announcement only"
+            "Inbound gossip: not admitted, or full replies used up for this interval; replying with own announcement only"
         );
         self.collect_own_outbound_gossip().await
+    }
+
+    async fn answer_gossip(
+        &self,
+        remote: EndpointId,
+        protocol: ControlProtocol,
+        outbound: &OutboundGossip,
+        send: &mut iroh::endpoint::SendStream,
+        recv: &mut iroh::endpoint::RecvStream,
+    ) -> Result<()> {
+        write_gossip_payload(
+            send,
+            protocol,
+            outbound,
+            self.endpoint.id(),
+            &self.plugin_keys.own_announced(),
+            &self.gossip_encoder,
+            remote,
+        )
+        .await?;
+        send.finish()?;
+
+        let _ = recv.read_to_end(0).await;
+        Ok(())
     }
 
     pub(super) async fn handle_gossip_stream(
@@ -906,22 +987,6 @@ impl Node {
         self.validate_and_capture_inbound_gossip(protocol, &their_announcements, context)
             .await?;
 
-        let outbound = self.collect_gossip_reply(remote).await;
-        let reply = async {
-            write_gossip_payload(
-                &mut send,
-                protocol,
-                &outbound,
-                self.endpoint.id(),
-                &self.plugin_keys.own_announced(),
-                &self.gossip_encoder,
-                remote,
-            )
-            .await?;
-            send.finish()?;
-            let _ = recv.read_to_end(0).await;
-            anyhow::Ok(())
-        };
         let apply = async move {
             // Declared first, so that it's released only once the message is gone.
             let (_turn, their_announcements) = (turn, their_announcements);
@@ -939,10 +1004,37 @@ impl Node {
             self.enqueue_inbound_discovery(&their_announcements).await;
             anyhow::Ok(())
         };
-        // Side by side, so that a peer that never takes its reply doesn't keep
-        // its message in memory.
-        let (replied, applied) = tokio::join!(reply, apply);
-        replied.and(applied)
+        // Each answer goes out while the message is applied, so that a peer that
+        // never takes its answer doesn't keep its message in memory.
+        if self.may_receive_mesh_data(remote).await {
+            let outbound = self.collect_gossip_reply(remote).await;
+            let answer = self.answer_gossip(remote, protocol, &outbound, &mut send, &mut recv);
+            let (answered, applied) = tokio::join!(answer, apply);
+            return answered.and(applied);
+        }
+        // Where peers are screened, the answer to a new one waits for its
+        // admission. It then has the whole table, so that joining takes one
+        // exchange. It doesn't wait until the plugins have heard of the
+        // peer: one that stalls would hold up the join.
+        let (applied, done) = tokio::sync::oneshot::channel();
+        let apply = async {
+            apply.await?;
+            let _ = applied.send(());
+            anyhow::Ok(())
+        };
+        let answer = async {
+            tokio::select! {
+                () = self.admitted(remote) => {}
+                applied = done => if applied.is_err() {
+                    return Ok(());
+                }
+            }
+            let outbound = self.collect_gossip_reply(remote).await;
+            self.answer_gossip(remote, protocol, &outbound, &mut send, &mut recv)
+                .await
+        };
+        let (applied, answered) = tokio::join!(apply, answer);
+        applied.and(answered)
     }
 
     /// Lists a peer's plugin keys only while it is an admitted member. Checked
@@ -1052,10 +1144,7 @@ impl Node {
             );
             let mut state = self.state.lock().await;
             state.requirement_rejected_peers.insert(id);
-            self.plugin_keys.purge_peer(id);
-            if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-                let _ = self.peer_change_tx.send(admitted_count);
-            }
+            self.unlist_refused_peer(&mut state, id);
             return;
         }
         self.add_peer_after_direct_requirements_validated(
@@ -1091,12 +1180,17 @@ impl Node {
             self.remove_disallowed_peer(id).await;
             return false;
         }
-        let owner_summary = self.direct_peer_owner_summary(id, ann).await;
-        if self.reject_direct_peer_for_policy(id, &owner_summary).await {
+        // Held until the peer is listed: a revocation that comes in between
+        // would check the peers before this one is there.
+        let mut state = self.state.lock().await;
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
+        if !policy_accepts_peer(self.trust_policy, &owner_summary) {
+            self.refuse_peer(state, id, &owner_summary).await;
             self.capture_peer_rejected(id, &addr, ann, &owner_summary, "direct", None);
             return false;
         }
-        let mut state = self.state.lock().await;
         state.policy_rejected_peers.remove(&id);
         state.requirement_rejected_peers.remove(&id);
         if id == self.endpoint.id() {
@@ -1113,17 +1207,13 @@ impl Node {
                 id.fmt_short()
             ));
         }
-        let peer_exists = state.peers.contains_key(&id);
-        drop(state);
-        if peer_exists
-            && self
-                .upsert_existing_direct_peer(id, addr.clone(), ann, owner_summary.clone(), now)
-                .await
-        {
-            return true;
+        if state.peers.contains_key(&id) {
+            self.upsert_existing_direct_peer(state, id, addr, ann, owner_summary, now)
+                .await;
+        } else {
+            self.insert_new_direct_peer(state, id, addr, ann, owner_summary)
+                .await;
         }
-        self.insert_new_direct_peer(id, addr, ann, owner_summary)
-            .await;
         true
     }
 
@@ -1179,14 +1269,9 @@ impl Node {
             }
             return;
         }
-        let trust_store = self.trust_store.lock().await.clone();
-        let owner_summary = verify_node_ownership(
-            ann.owner_attestation.as_ref(),
-            id.as_bytes(),
-            &trust_store,
-            self.trust_policy,
-            current_time_unix_ms(),
-        );
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
         if !policy_accepts_peer(self.trust_policy, &owner_summary) {
             if !has_fresh_direct_admission && self.reject_transitive_peer(id).await {
                 self.capture_peer_rejected(
@@ -1282,10 +1367,7 @@ impl Node {
             return false;
         }
         self.peer_discovery.lock().await.withdraw(id);
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
         true
     }
 

@@ -173,6 +173,11 @@ impl OwnerLifecycleResponseCache {
 }
 
 impl OwnerLifecycleResponseLeader {
+    #[cfg(test)]
+    pub(crate) fn follower_count(&self) -> usize {
+        self.reservation.receiver_count()
+    }
+
     pub(crate) fn publish(mut self, envelope: OwnerControlEnvelope) {
         let _ = self
             .cache
