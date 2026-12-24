@@ -1306,6 +1306,32 @@ Example:
 
 This keeps product APIs stable while allowing the backing plugin to change.
 
+### Documents under `/.well-known/`
+
+Some protocols fix a path at a node's origin, so a reader that knows only the
+origin can fetch a document. A plugin declares the `well_known.v1` capability and
+a buffered `GET` binding whose path is `/.well-known/<name>`, a single segment.
+The host serves it at that path as well as under the plugin's namespace, passes
+no arguments, and returns the plugin's JSON unchanged as `application/json`. It
+is served while the plugin is running: a lookup never starts a stopped one. The
+process connected to the host must be the one the host launched, so a plugin
+behind a script that starts a child process answers 502 here (its namespaced
+route still works). If
+two plugins claim one path, neither is served and the node logs a warning. A
+plugin that fails, or gives no answer in 30 seconds, answers 502 without its
+error text, which goes to the node's log. A plugin cannot be told to stop, so
+at most eight of these calls run at once per plugin: one that has not answered
+keeps its place until it answers or the plugin disconnects, and a reader who finds none
+free also gets 502.
+
+The host advertises `well_known.v1` among its capabilities; on an older host only
+the namespaced route exists.
+
+The path is served by the management API, which listens on loopback unless
+`--listen-all` is set. To publish a document on a public origin, have a reverse
+proxy forward only `/.well-known/` to it. Anyone who can reach the path gets the
+document, so it must hold nothing private.
+
 External endpoints do not automatically become HTTP routes. They are service registrations that the host may use for routing or aggregation according to their endpoint kind.
 
 ### Buffered vs Streamed HTTP

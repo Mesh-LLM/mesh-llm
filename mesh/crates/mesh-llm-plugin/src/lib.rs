@@ -131,6 +131,9 @@ pub mod host_capabilities {
     /// The host accepts `SubscribeInferenceObservationRequest` and sends the
     /// local inference observation feed (see [`crate::inference_observation`]).
     pub const LOCAL_INFERENCE_OBSERVATION: &str = "local_inference_observation.v1";
+    /// The host serves the `GET /.well-known/<name>` binding of a plugin that
+    /// declares this capability at the node's origin too.
+    pub const WELL_KNOWN: &str = "well_known.v1";
     /// The host delivers a plugin's messages on a channel it declares
     /// `local` to the other local plugins declaring that channel, and to no
     /// peer (see [`crate::manifest::local_channel`]).

@@ -191,6 +191,10 @@ Keep health fast and independent from long-running operations. Plugin health and
 
 For large request bodies, downloads, or streaming responses, declare the mode on the HTTP binding with `.stream_request()`, `.stream_response()`, or `.sse()`. The host then negotiates a side stream so control messages and health checks remain responsive.
 
+### Documents under `/.well-known/`
+
+A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route. The path also needs the connected process to be the one the host launched: a plugin behind a script that starts a child process answers 502 there.
+
 ## Configuration schemas
 
 If your plugin has user-facing settings, expose a schema in its manifest and document the corresponding TOML. Settings belong under the plugin table:
