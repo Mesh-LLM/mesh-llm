@@ -73,7 +73,7 @@ impl StartupPinnedGpuTarget {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct StartupModelPlan {
     /// Original source, independent of the content-addressed split routing ID.
     pub(super) model_source: String,
