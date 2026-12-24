@@ -565,18 +565,20 @@ type ChatStateWrite = {
   envelope: StoredChatStateEnvelope
   files: Map<string, StoredFiles>
   onlyIfNewer?: boolean
+  isRetry?: boolean
 }
 
 /** Saves the chats and their files in one transaction, so that neither is ever stored or deleted alone. */
 async function commitChatState(
-  { scope, envelope, files, onlyIfNewer }: ChatStateWrite,
+  { scope, envelope, files, onlyIfNewer, isRetry }: ChatStateWrite,
   fileChanges: 'add' | 'keep' | 'drop'
 ): Promise<void> {
   const db = await openChatDB()
   const tx = db.transaction(STORE_NAME, 'readwrite')
   if (onlyIfNewer) {
     const currentState = resolveStoredChatState(await tx.store.get(STATE_KEYS[scope]))
-    if (currentState && currentState.savedAt > envelope.savedAt) return
+    // No record means that the chats were cleared, maybe in another tab. A retry must not bring them back.
+    if (currentState ? currentState.savedAt > envelope.savedAt : isRetry) return
   }
 
   const storedFiles = findStoredFiles(scope, await tx.store.getAllKeys())
@@ -615,7 +617,7 @@ async function addFiles(write: ChatStateWrite): Promise<boolean> {
     }
   }
   fileRetryTimers[write.scope] = setTimeout(
-    () => queueWrite(write.scope, () => addFiles({ ...write, onlyIfNewer: true })),
+    () => queueWrite(write.scope, () => addFiles({ ...write, onlyIfNewer: true, isRetry: true })),
     FILE_RETRY_MS
   )
   return false
@@ -651,15 +653,17 @@ export function saveChatState(scope: ChatStorageScope, state: ChatState): Promis
   return queueChatStateWrite(scope, envelope, { files: collectFiles(persistedState) })
 }
 
-export async function clearChatState(scope: ChatStorageScope): Promise<void> {
-  clearTimeout(fileRetryTimers[scope])
+export function clearChatState(scope: ChatStorageScope): Promise<void> {
   clearLocalChatState(scope)
-  try {
-    const db = await openChatDB()
-    const tx = db.transaction(STORE_NAME, 'readwrite')
-    const fileKeys = (await tx.store.getAllKeys()).filter((key) => key.startsWith(FILE_KEY_PREFIXES[scope]))
-    await Promise.all([...[STATE_KEYS[scope], ...fileKeys].map((key) => tx.store.delete(key)), tx.done])
-  } catch (_) {
-    void _
-  }
+  // Queued, because a save that is still running would write the chats again.
+  return queueWrite(scope, async () => {
+    try {
+      const db = await openChatDB()
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      const fileKeys = (await tx.store.getAllKeys()).filter((key) => key.startsWith(FILE_KEY_PREFIXES[scope]))
+      await Promise.all([...[STATE_KEYS[scope], ...fileKeys].map((key) => tx.store.delete(key)), tx.done])
+    } catch (_) {
+      void _
+    }
+  })
 }

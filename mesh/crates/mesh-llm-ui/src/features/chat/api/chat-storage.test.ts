@@ -497,6 +497,37 @@ describe('chat-storage', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect([...mockStore.keys()]).toEqual([])
     })
+
+    it('does not bring back chats that were cleared while they were being saved', async () => {
+      const save = saveChatState('live', buildDocumentState('cleared', 'A'.repeat(2_000)))
+      await Promise.all([save, clearChatState('live')])
+
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect([...mockStore.keys()]).toEqual([])
+    })
+
+    it('does not bring back chats that another tab cleared', async () => {
+      await saveChatState('live', buildDocumentState('cleared', 'A'.repeat(2_000)))
+      vi.resetModules()
+      const otherTab = await import('@/features/chat/api/chat-storage')
+      await otherTab.clearChatState('live')
+
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect([...mockStore.keys()]).toEqual([])
+    })
+
+    it('stores an idle chat over its older record when nothing of the last save fitted', async () => {
+      await saveChatState('live', buildState('idle', 'Older'))
+      const state = buildDocumentState('idle', 'A'.repeat(2_000))
+      storeLimit = 0
+      await saveChatState('live', state)
+
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      await expect(loadChatState('live')).resolves.toEqual(state)
+    })
   })
 
   it('keeps the files of other chats when a new file does not fit', async () => {
