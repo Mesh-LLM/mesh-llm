@@ -3,7 +3,7 @@
 set -euo pipefail
 
 REPO="${MESH_LLM_INSTALL_REPO:-Mesh-LLM/mesh-llm}"
-INSTALL_DIR="${MESH_LLM_INSTALL_DIR:-$HOME/.local/bin}"
+INSTALL_DIR="${MESH_LLM_INSTALL_DIR:-${HOME:+${HOME}/.local/bin}}"
 INSTALL_FLAVOR="${MESH_LLM_INSTALL_FLAVOR:-}"
 INSTALL_PRERELEASE="${MESH_LLM_INSTALL_PRERELEASE:-0}"
 INSTALL_SERVICE="${MESH_LLM_INSTALL_SERVICE:-0}"
@@ -19,6 +19,7 @@ COMPOSED_PRODUCT_MIN_VERSION="0.75.0"
 AUTO_SETUP=1
 DOWNLOADED_ARCHIVE=""
 DOWNLOADED_ASSET=""
+DIR_ENTRIES=()
 SETUP_ARGS=()
 
 need_cmd() {
@@ -114,8 +115,8 @@ parse_args() {
                 ;;
             --install-dir)
                 shift
-                if (($# == 0)); then
-                    echo "error: --install-dir requires a directory" >&2
+                if (($# == 0)) || [[ -z "$1" ]]; then
+                    echo "error: --install-dir requires a non-empty directory" >&2
                     exit 1
                 fi
                 INSTALL_DIR="$1"
@@ -262,22 +263,28 @@ latest_prerelease_tag() {
         curl_args+=(-H "Authorization: Bearer ${GH_TOKEN}")
     fi
 
-    response="$(curl "${curl_args[@]}" "$api_url")"
-    printf '%s' "$response" |
-        tr -d '\n\r\t ' |
-        sed 's/},{/}\
+    response="$(curl "${curl_args[@]}" "$api_url")" || return 1
+    local candidates
+    candidates="$(
+        printf '%s' "$response" |
+            tr -d '\n\r\t ' |
+            sed 's/},{/}\
 {/g' |
-        awk '
-            /"prerelease":true/ && !/"draft":true/ {
-                if (match($0, /"tag_name":"[^"]+"/)) {
-                    value = substr($0, RSTART, RLENGTH)
-                    sub(/^"tag_name":"/, "", value)
-                    sub(/"$/, "", value)
-                    print value
-                    exit
-                }
-            }
-        '
+            { grep -F '"prerelease":true' || [[ $? -eq 1 ]]; }
+    )"
+    local tag=""
+    local tag_re='"tag_name":"([^"]+)"'
+    local line
+    while IFS= read -r line; do
+        if [[ -z "$tag" && "$line" != *'"draft":true'* && "$line" =~ $tag_re ]]; then
+            tag="${BASH_REMATCH[1]}"
+        fi
+    done <<< "$candidates"
+    if [[ -z "$tag" ]]; then
+        echo "error: no published prerelease found for $REPO" >&2
+        return 1
+    fi
+    printf '%s\n' "$tag"
 }
 
 release_url() {
@@ -288,7 +295,7 @@ release_url() {
     fi
     if bool_is_true "$INSTALL_PRERELEASE"; then
         local tag
-        tag="$(latest_prerelease_tag)"
+        tag="$(latest_prerelease_tag)" || return 1
         printf 'https://github.com/%s/releases/download/%s/%s\n' "$REPO" "$tag" "$asset"
         return 0
     fi
@@ -301,16 +308,18 @@ checksum_url() {
 
 sha256_file() {
     local file="$1"
+    local output digest
     if command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 "$file" | awk '{print tolower($1)}'
-        return 0
+        output="$(shasum -a 256 "$file")" || return 1
+    elif command -v sha256sum >/dev/null 2>&1; then
+        output="$(sha256sum "$file")" || return 1
+    else
+        echo "error: shasum or sha256sum is required to verify release artifacts" >&2
+        return 1
     fi
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$file" | awk '{print tolower($1)}'
-        return 0
-    fi
-    echo "error: shasum or sha256sum is required to verify release artifacts" >&2
-    return 1
+    read -r digest _ <<< "$output"
+    digest="${digest#\\}"
+    printf '%s\n' "$digest" | tr '[:upper:]' '[:lower:]'
 }
 
 checksum_from_sidecar() {
@@ -381,8 +390,8 @@ verify_downloaded_file() {
         esac
     fi
 
-    expected="$(checksum_from_sidecar "$sidecar")"
-    actual="$(sha256_file "$file")"
+    expected="$(checksum_from_sidecar "$sidecar")" || return 1
+    actual="$(sha256_file "$file")" || return 1
     if [[ "$actual" != "$expected" ]]; then
         echo "error: checksum mismatch for $(basename "$file")" >&2
         echo "expected: $expected" >&2
@@ -401,7 +410,7 @@ download_release_archive() {
     local archive
 
     for asset in "$preferred_asset" "$fallback_asset"; do
-        url="$(release_url "$asset")"
+        url="$(release_url "$asset")" || return 1
         archive="$tmp_dir/$asset"
         if ! curl -fsSL "$url" -o "$archive"; then
             rm -f -- "$archive"
@@ -447,18 +456,68 @@ remove_stale_binaries() {
     done < <(stale_binary_names)
 }
 
+list_dir_entries() {
+    local dir="$1"
+    local prev_nullglob=0 prev_dotglob=0 prev_failglob=0 prev_noglob=0
+    local had_globignore=0 prev_globignore=""
+    if shopt -q nullglob; then prev_nullglob=1; fi
+    if shopt -q dotglob; then prev_dotglob=1; fi
+    if shopt -q failglob; then prev_failglob=1; fi
+    if [[ $- == *f* ]]; then prev_noglob=1; fi
+    if [[ "${GLOBIGNORE+x}" == x ]]; then
+        had_globignore=1
+        prev_globignore="$GLOBIGNORE"
+        unset GLOBIGNORE
+    fi
+    set +f
+    shopt -u failglob
+    shopt -s nullglob dotglob
+    DIR_ENTRIES=("$dir"/*)
+    if (( had_globignore == 1 )); then GLOBIGNORE="$prev_globignore"; fi
+    if (( prev_nullglob == 0 )); then shopt -u nullglob; fi
+    if (( prev_dotglob == 0 )); then shopt -u dotglob; fi
+    if (( prev_failglob == 1 )); then shopt -s failglob; fi
+    if (( prev_noglob == 1 )); then set -f; fi
+}
+
 restore_bundle_install() {
     local backup_dir="$1"
     shift
+    local restore_failed=0
     local installed_name
     for installed_name in "$@"; do
-        rm -rf -- "${INSTALL_DIR:?}/$installed_name"
+        if ! rm -rf -- "${INSTALL_DIR:?}/$installed_name"; then
+            restore_failed=1
+        fi
     done
 
+    list_dir_entries "$backup_dir"
+    local -a backup_items=(${DIR_ENTRIES[@]+"${DIR_ENTRIES[@]}"})
+
     local backup_item
-    while IFS= read -r -d '' backup_item; do
-        mv "$backup_item" "$INSTALL_DIR/$(basename "$backup_item")"
-    done < <(find "$backup_dir" -mindepth 1 -maxdepth 1 -print0)
+    local backup_name
+    local target
+    for backup_item in ${backup_items[@]+"${backup_items[@]}"}; do
+        backup_name="$(basename "$backup_item")"
+        target="$INSTALL_DIR/$backup_name"
+        if [[ -e "$target" || -L "$target" ]]; then
+            # Either this entry was never replaced (e.g. a cross-filesystem backup
+            # copy stopped mid-way, leaving the original intact and the backup
+            # partial, or stopped mid-delete), or removing the newly installed
+            # entry above failed. Never overwrite an existing destination with a
+            # backup entry, and keep the backup directory so nothing is lost.
+            restore_failed=1
+            continue
+        fi
+        if ! mv "$backup_item" "$target"; then
+            restore_failed=1
+        fi
+    done
+
+    if (( restore_failed != 0 )); then
+        warn "rollback could not restore every entry; remaining backup files are in $backup_dir"
+        return 1
+    fi
 }
 
 host_libc_info() {
@@ -610,52 +669,93 @@ install_bundle() {
     validate_bundle "$bundle_dir"
 
     mkdir -p "$INSTALL_DIR"
-    local staging_dir
-    local backup_dir
+    local staging_dir=""
+    local backup_dir=""
+    local -a installed_names=()
+    trap '
+        trap "" INT TERM
+        keep_backup=0
+        if [[ -n "${backup_dir:-}" && -d "$backup_dir" ]]; then
+            if ! restore_bundle_install "$backup_dir" ${installed_names[@]+"${installed_names[@]}"}; then
+                keep_backup=1
+            fi
+        fi
+        if [[ -n "${staging_dir:-}" ]]; then
+            rm -rf -- "$staging_dir"
+        fi
+        if (( keep_backup == 0 )) && [[ -n "${backup_dir:-}" ]]; then
+            rm -rf -- "$backup_dir"
+        fi
+        trap - INT TERM
+        exit 130
+    ' INT TERM
     if ! staging_dir="$(mktemp -d "$INSTALL_DIR/.mesh-llm-stage.XXXXXX")"; then
+        trap - INT TERM
         return 1
     fi
     if ! backup_dir="$(mktemp -d "$INSTALL_DIR/.mesh-llm-backup.XXXXXX")"; then
+        trap '' INT TERM
         rm -rf -- "$staging_dir"
+        trap - INT TERM
         return 1
     fi
     if ! cp -R "$bundle_dir/." "$staging_dir/"; then
+        trap '' INT TERM
         rm -rf -- "$staging_dir" "$backup_dir"
+        trap - INT TERM
         return 1
     fi
     if ! validate_bundle "$staging_dir"; then
+        trap '' INT TERM
         rm -rf -- "$staging_dir" "$backup_dir"
+        trap - INT TERM
         return 1
     fi
 
-    local -a installed_names=()
-    trap 'restore_bundle_install "$backup_dir" ${installed_names[@]+"${installed_names[@]}"}; rm -rf -- "$staging_dir" "$backup_dir"; trap - INT TERM; exit 130' INT TERM
+    list_dir_entries "$staging_dir"
+    local -a staged_items=(${DIR_ENTRIES[@]+"${DIR_ENTRIES[@]}"})
+    if (( ${#staged_items[@]} == 0 )); then
+        echo "error: staged release bundle is empty" >&2
+        trap '' INT TERM
+        rm -rf -- "$staging_dir" "$backup_dir"
+        trap - INT TERM
+        return 1
+    fi
+
     local staged_item
     local item_name
     local destination
-    while IFS= read -r -d '' staged_item; do
+    for staged_item in ${staged_items[@]+"${staged_items[@]}"}; do
         item_name="$(basename "$staged_item")"
         destination="$INSTALL_DIR/$item_name"
         if [[ -e "$destination" || -L "$destination" ]]; then
             if ! mv "$destination" "$backup_dir/$item_name"; then
-                restore_bundle_install \
+                trap '' INT TERM
+                if restore_bundle_install \
                     "$backup_dir" \
-                    ${installed_names[@]+"${installed_names[@]}"}
-                rm -rf -- "$staging_dir" "$backup_dir"
+                    ${installed_names[@]+"${installed_names[@]}"}; then
+                    rm -rf -- "$staging_dir" "$backup_dir"
+                else
+                    rm -rf -- "$staging_dir"
+                fi
                 trap - INT TERM
                 return 1
             fi
         fi
+        installed_names+=("$item_name")
         if ! mv "$staged_item" "$destination"; then
-            restore_bundle_install \
+            trap '' INT TERM
+            if restore_bundle_install \
                 "$backup_dir" \
-                ${installed_names[@]+"${installed_names[@]}"}
-            rm -rf -- "$staging_dir" "$backup_dir"
+                ${installed_names[@]+"${installed_names[@]}"}; then
+                rm -rf -- "$staging_dir" "$backup_dir"
+            else
+                rm -rf -- "$staging_dir"
+            fi
             trap - INT TERM
             return 1
         fi
-        installed_names+=("$item_name")
-    done < <(find "$staging_dir" -mindepth 1 -maxdepth 1 -print0)
+    done
 
     trap - INT TERM
     rm -rf -- "$staging_dir" "$backup_dir"
@@ -726,6 +826,10 @@ run_or_print_setup() {
 
 main() {
     parse_args "$@"
+    if [[ -z "$INSTALL_DIR" ]]; then
+        echo "error: HOME is not set; pass --install-dir DIR or set MESH_LLM_INSTALL_DIR" >&2
+        exit 1
+    fi
     apply_legacy_env_compat
     need_cmd curl
     need_cmd tar
@@ -778,6 +882,6 @@ main() {
     run_or_print_setup
 }
 
-if [[ "${BASH_SOURCE[0]-}" == "$0" || ( -z "${BASH_SOURCE[0]-}" && "$0" == "bash" ) ]]; then
+if [[ "${BASH_SOURCE[0]-}" == "$0" || ( -z "${BASH_SOURCE[0]-}" && ( "${0##*/}" == "bash" || "${0##*/}" == "-bash" ) ) ]]; then
     main "$@"
 fi
