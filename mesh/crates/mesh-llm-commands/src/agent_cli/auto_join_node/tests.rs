@@ -1,11 +1,15 @@
-use super::client_args;
+use super::{BackgroundNodeOptions, client_args};
 use clap::Parser;
 use mesh_llm_cli::Cli;
 
 /// The child's arguments for a launcher invoked as `argv`.
 fn child_args(argv: &[&str], port: u16, console_port: Option<u16>) -> Vec<String> {
     let cli = Cli::parse_from(argv);
-    client_args(port, console_port, &cli.joining)
+    let options = BackgroundNodeOptions {
+        joining: &cli.joining,
+        config: cli.config.as_deref(),
+    };
+    client_args(port, console_port, options)
         .into_iter()
         .map(|arg| arg.into_string().expect("UTF-8 argument"))
         .collect()
@@ -98,4 +102,22 @@ fn child_keeps_join_files_and_the_mode_together() {
             "invite.token",
         ]
     );
+}
+
+#[test]
+fn child_reads_the_config_named_on_the_command_line() {
+    let args = child_args(
+        &["mesh-llm", "--config", "my mesh.toml", "claude"],
+        9337,
+        Some(3131),
+    );
+    assert!(
+        args.windows(2)
+            .any(|pair| pair == ["--config", "my mesh.toml"])
+    );
+
+    let argv = std::iter::once("mesh-llm".to_string()).chain(args);
+    let child = Cli::parse_from(mesh_llm_cli::normalize_runtime_surface_args(argv).normalized);
+    assert!(child.node.client);
+    assert_eq!(child.config.as_deref(), Some("my mesh.toml".as_ref()));
 }
