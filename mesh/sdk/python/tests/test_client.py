@@ -657,6 +657,7 @@ class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(ended.wait(timeout=10))
 
                 def stop() -> str:
+                    threads.append(threading.current_thread())
                     ended.set()
                     return json.dumps([{"type": "completed", "transcript": "hello"}])
 
@@ -673,8 +674,9 @@ class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
                     else:
                         ended.set()
                     self.assertIsNone(await asyncio.wait_for(reader, 10))
-                    await asyncio.to_thread(threads[0].join, 10)
-                    self.assertFalse(threads[0].is_alive())
+                    for thread in threads:
+                        await asyncio.to_thread(thread.join, 10)
+                        self.assertFalse(thread.is_alive())
                     self.assertIsNone(await session.next_event())
                 finally:
                     await session.close()
@@ -746,11 +748,69 @@ class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
 
         node = Node(SimpleNamespace(start_live_transcription_json=start))
         self.assertEqual(LiveTranscriptionOptions().turn_detection, LiveTurnDetection())
-        session = await node.start_live_transcription()
-        events = session.events()
-        self.assertEqual((await anext(events)).text, "hello")
-        await events.aclose()
-        self.assertTrue(closed.is_set())
+        for read_first in (False, True):
+            with self.subTest(read_first=read_first):
+                closed.clear()
+                session = await node.start_live_transcription()
+                events = session.events()
+                if read_first:
+                    self.assertEqual((await anext(events)).text, "hello")
+                await events.aclose()
+                self.assertTrue(closed.is_set())
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(events)
+
+    async def test_command_cancellation_does_not_wait_for_the_default_executor(self) -> None:
+        from meshllm import LiveTranscription
+
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        busy = asyncio.Event()
+        release_default = threading.Event()
+
+        def unrelated_work() -> None:
+            loop.call_soon_threadsafe(busy.set)
+            release_default.wait(timeout=10)
+
+        unrelated = loop.run_in_executor(None, unrelated_work)
+        try:
+            await asyncio.wait_for(busy.wait(), 2)
+            for method, args in (
+                ("send_audio", ([1],)), ("send_audio_f32", ([0.5],)),
+                ("commit", ()), ("stop", ()),
+            ):
+                with self.subTest(method=method):
+                    entered = asyncio.Event()
+                    closed = threading.Event()
+                    completed = threading.Event()
+
+                    def command(*_args: object) -> str:
+                        loop.call_soon_threadsafe(entered.set)
+                        if not closed.wait(timeout=10):
+                            raise TimeoutError("session did not close")
+                        completed.set()
+                        return "[]"
+
+                    session = LiveTranscription(SimpleNamespace(
+                        send_audio=command, send_audio_f32=command, commit=command,
+                        stop_json=command, close_audio=closed.set,
+                    ))
+                    task = asyncio.create_task(getattr(session, method)(*args))
+                    try:
+                        await asyncio.wait_for(entered.wait(), 2)
+                        task.cancel()
+                        done, _ = await asyncio.wait({task}, timeout=2)
+                        self.assertIn(task, done)
+                        with self.assertRaises(asyncio.CancelledError):
+                            await task
+                        self.assertTrue(completed.is_set())
+                        self.assertFalse(release_default.is_set())
+                    finally:
+                        await session.close()
+                        await asyncio.gather(task, return_exceptions=True)
+        finally:
+            release_default.set()
+            await unrelated
 
     async def test_repeated_cancellation_during_start_closes_the_returned_session(self) -> None:
         entered = threading.Event()

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from threading import Lock
@@ -413,6 +413,24 @@ class Inference:
             await stream.aclose()
 
 
+class _LiveTranscriptionEvents:
+    def __init__(self, session: LiveTranscription) -> None:
+        self._session = session
+        self._events = session._events()
+
+    def __aiter__(self) -> _LiveTranscriptionEvents:
+        return self
+
+    async def __anext__(self) -> LiveTranscriptionEvent:
+        return await anext(self._events)
+
+    async def aclose(self) -> None:
+        try:
+            await self._events.aclose()
+        finally:
+            await self._session.close()
+
+
 class LiveTranscription:
     """Send audio and read events concurrently. Stop or close to end the session."""
 
@@ -422,6 +440,7 @@ class LiveTranscription:
         self._finished = False
         # A blocked read must leave the caller's executor free to send audio.
         self._read_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mesh-live-read")
+        self._command_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mesh-live-command")
 
     async def _cancel_call(self, call: asyncio.Future[object]) -> None:
         await self.close()
@@ -435,12 +454,10 @@ class LiveTranscription:
     async def _call(
         self, operation: Callable[..., _TaskResult], *args: object, read: bool = False,
     ) -> _TaskResult:
-        if read:
-            if self._close_task is not None:
-                raise MeshError("live transcription session is closed")
-            call = asyncio.get_running_loop().run_in_executor(self._read_executor, operation, *args)
-        else:
-            call = asyncio.create_task(asyncio.to_thread(operation, *args))
+        if self._close_task is not None or self._finished:
+            raise MeshError("live transcription session is closed")
+        executor = self._read_executor if read else self._command_executor
+        call = asyncio.get_running_loop().run_in_executor(executor, operation, *args)
         try:
             return await asyncio.shield(call)
         except asyncio.CancelledError:
@@ -472,9 +489,13 @@ class LiveTranscription:
     def _finish_reads(self) -> None:
         self._finished = True
         self._read_executor.shutdown(wait=False)
+        self._command_executor.shutdown(wait=False)
 
-    async def events(self) -> AsyncIterator[LiveTranscriptionEvent]:
+    def events(self) -> _LiveTranscriptionEvents:
         """Yield session events. Closing the iterator also closes the session."""
+        return _LiveTranscriptionEvents(self)
+
+    async def _events(self) -> AsyncGenerator[LiveTranscriptionEvent]:
         try:
             while (event := await self.next_event()) is not None:
                 yield event
@@ -483,6 +504,8 @@ class LiveTranscription:
 
     async def stop(self) -> list[LiveTranscriptionEvent]:
         """Finish transcription and collect events the reader has not consumed."""
+        if self._finished:
+            return []
         payload = json.loads(await self._call(self._handle.stop_json))
         if not isinstance(payload, list):
             raise MeshError("invalid live transcription event list")
@@ -504,6 +527,7 @@ class LiveTranscription:
         finally:
             if self._close_task.done():
                 self._read_executor.shutdown(wait=False)
+                self._command_executor.shutdown(wait=False)
 
     async def __aenter__(self) -> LiveTranscription:
         return self
