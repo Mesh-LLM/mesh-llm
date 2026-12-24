@@ -33,6 +33,9 @@ lint *ARGS:
     elif command -v pwsh >/dev/null 2>&1; then \
         pwsh -NoProfile -File scripts/tests/windows-release-zip-test.ps1; \
     fi
+    if [ "{{ os() }}" = windows ]; then \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1; \
+    fi
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
     scripts/tests/plugin-sdk-dependencies-test.sh
