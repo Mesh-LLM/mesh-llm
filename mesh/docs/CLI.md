@@ -618,7 +618,7 @@ Switches:
 - `--max-tokens <TOKENS>`: generated tokens per measured request, default `128`.
 - `--startup-timeout-secs <SECONDS>` / `--request-timeout-secs <SECONDS>`: per-trial startup and HTTP request limits, both default `600`.
 - `--debug-telemetry`: run each isolated trial with Skippy debug telemetry mirrored into the trial log. Use this to prove speculative decoding activity; MTP summaries appear as `stage.openai_decode` telemetry lines with `llama_stage.native_mtp.*` attributes.
-- `--prompt <TEXT>`: prompt sent during measured chat-completion requests. The readiness request puts `(warmup)` in front of it, so it doesn't put the measured prompt in the prefix cache.
+- `--prompt <TEXT>`: prompt sent during measured chat-completion requests. The readiness request puts a warmup marker in front of it, so it doesn't put the measured prompt in the prefix cache.
 
 Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[].timings`: `setup_ms`, `readiness_ms`, `request_ms`, `shutdown_ms`, `total_ms`, and `readiness_attempts`. The legacy `elapsed_ms` field remains the measured chat-completion request duration used for decode tok/s.
 

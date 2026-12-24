@@ -369,13 +369,22 @@ pub(crate) struct TrialReadinessWait<'a> {
     readiness_attempts: &'a mut u32,
 }
 
+/// As large as the measured prompt but with a different first character, so that
+/// request doesn't restore this one (issue #2194). `cached_tokens` shows if some was.
+fn warmup_prompt(prompt: &str) -> String {
+    let marker = if prompt.trim_start().starts_with('(') {
+        "warmup:"
+    } else {
+        "(warmup)"
+    };
+    format!("{marker} {prompt}")
+}
+
 pub(crate) fn wait_for_trial_ready(wait: TrialReadinessWait<'_>) -> anyhow::Result<()> {
     let deadline = std::time::Instant::now()
         + std::time::Duration::from_secs(wait.startup_timeout_secs.max(1));
     let mut last_error = String::new();
-    // As large as the measured prompt but with a different start, so that request
-    // doesn't restore this one (issue #2194). `cached_tokens` shows if some was.
-    let prompt = format!("(warmup) {}", wait.prompt);
+    let prompt = warmup_prompt(wait.prompt);
     while std::time::Instant::now() < deadline {
         if let Some(status) = wait.child.child.try_wait()? {
             if let Some(error) = trial_startup_failure_from_log(wait.log_path) {
@@ -554,6 +563,25 @@ mod tests {
                 body["messages"][0]["content"].as_str().unwrap().to_string()
             })
             .collect()
+    }
+
+    #[test]
+    fn warmup_prompt_never_starts_like_the_measured_prompt() {
+        for prompt in [
+            "Write a paragraph.",
+            "warmup: write a paragraph.",
+            "(warmup) Write a paragraph.",
+            "(warmup) (warmup) (warmup)",
+            " (chat templates may trim this)",
+        ] {
+            let warmup = warmup_prompt(prompt);
+            assert_ne!(
+                warmup.chars().next(),
+                prompt.trim_start().chars().next(),
+                "{warmup:?} starts like {prompt:?}"
+            );
+            assert!(warmup.ends_with(prompt));
+        }
     }
 
     #[test]
