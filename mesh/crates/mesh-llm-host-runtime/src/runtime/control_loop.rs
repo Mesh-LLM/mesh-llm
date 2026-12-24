@@ -630,14 +630,18 @@ pub(super) async fn run_auto_handle_model_intent(
                     .stack_load_completion(&spec, &profile, tx);
             }
 
-            // The request string, the configured identity it resolved to and
-            // the name the load serves under all address the same model, and an
-            // unload may have been recorded under any of them.
-            let load_identities: Vec<String> = [Some(spec.as_str()), config_model_id.as_deref()]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned)
-                .collect();
+            // The request string, the configured identity it resolved to, the
+            // alias the row serves under and the name the load reports all
+            // address the same model, and an unload may have been recorded
+            // under any of them. The alias matters on its own: an unload sent
+            // to it while the model was not loaded had no instance to be
+            // resolved through, so it was stored as typed.
+            let load_identities = configured_model_identities(
+                ctx.config,
+                &config,
+                config_model_id.as_deref().unwrap_or(spec.as_str()),
+                &spec,
+            );
             let result = run_auto_load_runtime_model(
                 ctx,
                 &config,
@@ -683,12 +687,24 @@ pub(super) async fn run_auto_handle_model_intent(
     }
 }
 
-fn native_load_is_suppressed(
-    ctx: &RunAutoRuntimeLoopContext<'_>,
-    config: &crate::plugin::MeshConfig,
+/// Every name that addresses the configured row a runtime intent resolved to.
+///
+/// The request string, the row's configured identity and the alias it serves
+/// under all address the same model, and an unload may have been recorded under
+/// any of them. A model that is not loaded has no instance for an unload to be
+/// resolved through, so an unload sent to the alias is stored as typed: the
+/// alias has to be in this list for a later intent, such as an explicit load, to
+/// be recognised as superseding that unload.
+///
+/// Both configurations are read because a load sees the applied one while the
+/// native-lifecycle residency registry still holds the startup one, so a row
+/// renamed by `apply-config` is addressed under either alias until a restart.
+pub(super) fn configured_model_identities(
+    startup_config: &crate::plugin::MeshConfig,
+    applied_config: &crate::plugin::MeshConfig,
     model: &str,
     spec: &str,
-) -> bool {
+) -> Vec<String> {
     let alias = |config: &crate::plugin::MeshConfig| {
         config
             .models
@@ -698,9 +714,9 @@ fn native_load_is_suppressed(
                 super::startup_models::configured_server_alias(entry, config.defaults.as_ref())
             })
     };
-    let startup_alias = alias(ctx.config);
-    let applied_alias = alias(config);
-    let identities: Vec<_> = [
+    let startup_alias = alias(startup_config);
+    let applied_alias = alias(applied_config);
+    [
         Some(model),
         Some(spec),
         startup_alias.as_deref(),
@@ -708,7 +724,18 @@ fn native_load_is_suppressed(
     ]
     .into_iter()
     .flatten()
-    .collect();
+    .map(str::to_owned)
+    .collect()
+}
+
+fn native_load_is_suppressed(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> bool {
+    let identities = configured_model_identities(ctx.config, config, model, spec);
+    let identities: Vec<&str> = identities.iter().map(String::as_str).collect();
     ctx.model_target_reconciliation_state
         .blocks_configured_native_load(&identities)
 }

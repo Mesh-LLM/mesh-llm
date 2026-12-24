@@ -172,6 +172,79 @@ fn an_explicit_load_lifts_the_unload_of_the_configured_model_it_follows() {
     assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
 }
 
+const ALIASED_ON_DEMAND_ROW: &str = r#"
+[[models]]
+model = "sim://small-1b"
+
+[models.advanced.server]
+alias = "chat"
+"#;
+
+/// The row's served alias addresses the same model as its configured identity,
+/// under both the configuration a load reads and the one the residency registry
+/// was seeded from — an `apply-config` that renames the alias leaves both live
+/// until a restart.
+#[test]
+fn configured_model_identities_include_the_row_alias_from_both_configurations() {
+    let startup: plugin::MeshConfig =
+        toml::from_str(ALIASED_ON_DEMAND_ROW).expect("aliased model config parses");
+    let mut applied = startup.clone();
+    applied.models[0]
+        .advanced
+        .as_mut()
+        .and_then(|advanced| advanced.server.as_mut())
+        .expect("the row keeps its server config")
+        .alias = Some("chat-next".to_string());
+
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &startup,
+        &applied,
+        "sim://small-1b",
+        "sim://small-1b",
+    );
+
+    for identity in ["sim://small-1b", "chat", "chat-next"] {
+        assert!(
+            identities.iter().any(|known| known == identity),
+            "{identity} should address the configured row, got {identities:?}"
+        );
+    }
+}
+
+/// An unload of a model that is not loaded has no instance to be resolved
+/// through, so it is recorded under whatever name it was typed with — the alias,
+/// in this reproduction. A later explicit load must still lift it, or the alias
+/// stays refused until a restart.
+#[test]
+fn an_explicit_load_lifts_an_unload_recorded_under_the_row_alias() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_ON_DEMAND_ROW).expect("aliased model config parses");
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        "sim://small-1b",
+        "sim://small-1b",
+    );
+    let reachable: Vec<&str> = identities.iter().map(String::as_str).collect();
+
+    let mut state = ModelTargetReconciliationState::default();
+    // `mesh-llm unload chat` after an idle eviction: stored as typed.
+    state.suppress_desired_with_id("chat", "", None, IntentSource::ApiUnload, false, None);
+    assert!(state.blocks_configured_native_load(&reachable));
+
+    // `mesh-llm load sim://small-1b` succeeds and serves as `chat`.
+    let load = state.add_desired_with_id("sim://small-1b", "", IntentSource::ApiLoad, None);
+    state.record_load_success("sim://small-1b", "");
+    let lifted: Vec<&str> = reachable.iter().copied().chain(["chat"]).collect();
+    state.lift_superseded_unloads(&load, &lifted);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&reachable),
+        "an explicit load must lift the unload it followed, whatever name that unload was recorded under"
+    );
+}
+
 #[test]
 fn pending_load_rejects_explicit_sizing_and_stacks_default_sizing() {
     let mut state = ModelTargetReconciliationState::default();
