@@ -88,6 +88,10 @@ policy requires receipts
 | `unverified` | no audit of what was asked for was possible, or no verdict reached the event in time, even if the audit would pass |
 | `failed` | a defect that the peer signed, which anyone can recheck, **or** a strike for something only this node saw, such as a missing answer |
 
+`failed` is not proof of cheating: an honest node whose own defaults change the
+sampler or add stop strings can fail too
+([Effects on honest serving nodes](../design/RECEIPTS.md#effects-on-honest-serving-nodes)).
+
 The receipt audit has no `inconclusive` verdict: `not_audited` and `unverified`
 are its "no answer either way". The status is not the penalty. A signed defect
 blocks the peer at once and strikes block it when they add up; some turns with
