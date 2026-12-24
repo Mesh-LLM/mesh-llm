@@ -21,7 +21,8 @@ mod vocabulary;
 use vocabulary::MeshHandlerFailureClass;
 pub(crate) use vocabulary::{
     MeshHandlerFailureBoundary, MeshOperationalEvent, MeshPeerRemovalReason,
-    MeshPolicyRejectionReason, MeshQuicInboundOutcome,
+    MeshPolicyRejectionReason, MeshQuicInboundOutcome, RuntimeControlOperation,
+    RuntimeControlRefusalReason,
 };
 use vocabulary::{OPERATIONAL_AUDIT_INFO, OPERATIONAL_AUDIT_WARNING};
 
@@ -93,6 +94,28 @@ pub(crate) fn record_mesh_operational_event_with_context(
         return;
     };
     let _ = state.write_operational_audit(record);
+}
+
+/// Record one privileged plugin operation (`runtime_control.v1`) as an
+/// operational audit entry attributed to the plugin connection that made it.
+/// Logging is optional and this never affects the operation's answer.
+pub(crate) fn record_runtime_control_operation(
+    plugin_id: &str,
+    operation: &'static str,
+    outcome: RuntimeControlOperation,
+    duration_ms: u64,
+) {
+    let context = OperationalAuditContext::new()
+        .subject(
+            crate::logging::OperationalAuditSubjectKind::Plugin,
+            plugin_id,
+        )
+        .operation_id(operation)
+        .duration_ms(duration_ms);
+    record_mesh_operational_event_with_context(
+        MeshOperationalEvent::RuntimeControlOperation(outcome),
+        context,
+    );
 }
 
 #[cfg(test)]
@@ -174,23 +197,23 @@ mod tests {
         let (mut receiver_b, guard_b) = capture_mesh_operational_audits();
 
         drop(guard_a);
-        record_mesh_operational_event(MeshOperationalEvent::ControlConnectionAccepted);
+        record_mesh_operational_event(MeshOperationalEvent::GossipDirectPeerPromoted);
 
         let captured = loop {
             match receiver_b.try_recv() {
-                Ok(record) if record.code() == "mesh_control_connection_accepted" => break record,
+                Ok(record) if record.code() == "gossip_direct_peer_promoted" => break record,
                 Ok(_) => {}
                 Err(error) => panic!("replacement capture must receive the audit: {error}"),
             }
         };
-        assert_eq!(captured.code(), "mesh_control_connection_accepted");
+        assert_eq!(captured.code(), "gossip_direct_peer_promoted");
 
         drop(guard_b);
-        record_mesh_operational_event(MeshOperationalEvent::ControlAlpnRejected);
+        record_mesh_operational_event(MeshOperationalEvent::GossipIncompatibleVersionRejected);
 
         loop {
             match receiver_b.try_recv() {
-                Ok(record) => assert_ne!(record.code(), "mesh_control_alpn_rejected"),
+                Ok(record) => assert_ne!(record.code(), "gossip_incompatible_version_rejected"),
                 Err(TryRecvError::Disconnected) => break,
                 Err(TryRecvError::Empty) => panic!("active capture registration remains"),
             }
@@ -291,9 +314,6 @@ mod tests {
         let events = [
             MeshOperationalEvent::QuicHandlerFailed(MeshHandlerFailureClass::Internal),
             MeshOperationalEvent::QuicInboundAccepted(MeshQuicInboundOutcome::Accepted),
-            MeshOperationalEvent::ControlHandlerFailed(MeshHandlerFailureClass::Capacity),
-            MeshOperationalEvent::ControlAlpnRejected,
-            MeshOperationalEvent::ControlConnectionAccepted,
             MeshOperationalEvent::GossipPolicyRejected(
                 MeshPolicyRejectionReason::AttestationRequired,
             ),
@@ -411,11 +431,6 @@ mod tests {
                 None,
             ),
             (
-                MeshOperationalEvent::ControlAlpnRejected,
-                "rejected",
-                Some("alpn_unsupported"),
-            ),
-            (
                 MeshOperationalEvent::GossipPolicyRejected(
                     MeshPolicyRejectionReason::AttestationRequired,
                 ),
@@ -444,31 +459,6 @@ mod tests {
         for (event, expected_outcome, expected_reason) in cases {
             assert_eq!(event.outcome(), expected_outcome);
             assert_eq!(event.reason_code(), expected_reason);
-        }
-    }
-
-    #[test]
-    fn pre_auth_alpn_rejection_stays_sparse() {
-        let service = LoggingService::new_disabled(ServiceConfig::default());
-        record_mesh_operational_event_with_context_and_service(
-            &service,
-            MeshOperationalEvent::ControlAlpnRejected,
-            OperationalAuditContext::new(),
-        );
-        let payload = service.bus_ref().drain().remove(0).payload;
-        let audit: serde_json::Value = serde_json::from_str(&payload).expect("pre-auth audit JSON");
-
-        assert_eq!(audit["outcome"], "rejected");
-        assert_eq!(audit["reason_code"], "alpn_unsupported");
-        for unavailable_field in [
-            "subject_kind",
-            "subject_id",
-            "remote_addr",
-            "path_type",
-            "duration_ms",
-            "numeric_summaries",
-        ] {
-            assert!(audit.get(unavailable_field).is_none());
         }
     }
 
@@ -511,28 +501,10 @@ mod tests {
                 None,
             ),
             (
-                MeshOperationalEvent::ControlConnectionAccepted,
-                OperationalAuditContext::new().numeric_summary("protocol_gen", 1),
-                serde_json::json!({"protocol_gen": 1}),
-                None,
-            ),
-            (
-                MeshOperationalEvent::ControlAlpnRejected,
-                OperationalAuditContext::new(),
-                serde_json::json!({}),
-                None,
-            ),
-            (
                 MeshOperationalEvent::QuicHandlerFailed(MeshHandlerFailureClass::Internal),
                 OperationalAuditContext::new().duration_ms(29),
                 serde_json::json!({}),
                 Some(29),
-            ),
-            (
-                MeshOperationalEvent::ControlHandlerFailed(MeshHandlerFailureClass::Internal),
-                OperationalAuditContext::new().duration_ms(37),
-                serde_json::json!({}),
-                Some(37),
             ),
         ];
 
@@ -588,13 +560,10 @@ mod tests {
 
     #[test]
     fn handler_failure_vocabulary_is_exactly_the_production_backed_classes() {
-        let classes = [
-            MeshHandlerFailureClass::Capacity,
-            MeshHandlerFailureClass::Internal,
-        ];
+        let classes = [MeshHandlerFailureClass::Internal];
         assert_eq!(
             classes.map(MeshHandlerFailureClass::reason_code),
-            ["capacity", "internal"]
+            ["internal"]
         );
     }
 
@@ -652,18 +621,6 @@ mod tests {
                 MeshHandlerFailureBoundary::Handshake,
                 MeshHandlerFailureClass::Internal,
             ),
-            (
-                MeshHandlerFailureBoundary::CapacityPermit,
-                MeshHandlerFailureClass::Capacity,
-            ),
-            (
-                MeshHandlerFailureBoundary::StreamAccept,
-                MeshHandlerFailureClass::Internal,
-            ),
-            (
-                MeshHandlerFailureBoundary::ControlDispatch,
-                MeshHandlerFailureClass::Internal,
-            ),
         ];
         for (boundary, expected) in cases {
             assert_eq!(boundary.failure_class(), expected);
@@ -680,18 +637,6 @@ mod tests {
             (
                 MeshOperationalEvent::QuicInboundAccepted(MeshQuicInboundOutcome::Accepted),
                 "mesh_quic_inbound_accepted",
-            ),
-            (
-                MeshOperationalEvent::ControlHandlerFailed(MeshHandlerFailureClass::Internal),
-                "mesh_control_handler_failed",
-            ),
-            (
-                MeshOperationalEvent::ControlAlpnRejected,
-                "mesh_control_alpn_rejected",
-            ),
-            (
-                MeshOperationalEvent::ControlConnectionAccepted,
-                "mesh_control_connection_accepted",
             ),
             (
                 MeshOperationalEvent::GossipPolicyRejected(

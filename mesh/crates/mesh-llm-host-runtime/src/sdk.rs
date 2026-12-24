@@ -49,11 +49,11 @@ pub mod config {
         FlashAttentionType, GpuAssignment, GpuConfig, HardwareConfig, IntegerOrString,
         LocalServingNodeConfig, MeshConfig, ModelConfigDefaults, ModelConfigEditor,
         ModelConfigEntry, ModelDefaultsEditor, ModelFitConfig, ModelRuntimeKind, MultimodalConfig,
-        OwnerControlConfig, PluginConfigEditor, PluginConfigEntry, PrefixCacheConfig,
-        ReasoningBudget, ReasoningEnabled, RequestDefaultsConfig, ReservedObjectConfig,
-        SkippyConfig, SpeculativeConfig, StringOrStringList, TelemetryConfig,
-        TelemetryMetricsConfig, TensorSplitConfig, ThroughputConfig, config_path, config_to_toml,
-        load_config, parse_config_toml, validate_config,
+        PluginConfigEditor, PluginConfigEntry, PrefixCacheConfig, ReasoningBudget,
+        ReasoningEnabled, RequestDefaultsConfig, ReservedObjectConfig, SkippyConfig,
+        SpeculativeConfig, StringOrStringList, TelemetryConfig, TelemetryMetricsConfig,
+        TensorSplitConfig, ThroughputConfig, config_path, config_to_toml, load_config,
+        parse_config_toml, validate_config,
     };
 }
 
@@ -76,7 +76,7 @@ pub struct EmbeddedServeHandle {
     api_base_url: String,
     console_url: String,
     invite_token: Option<String>,
-    control_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::api::RuntimeControlRequest>>,
+    control_tx: Option<tokio::sync::mpsc::UnboundedSender<crate::api::RuntimeCommand>>,
     task: Option<std::thread::JoinHandle<Result<()>>>,
     shutdown: tokio::sync::watch::Sender<bool>,
     native_node: Option<crate::mesh::Node>,
@@ -116,7 +116,7 @@ impl EmbeddedServeHandle {
             .context("embedded mesh runtime control channel is unavailable")?;
         let (resp, rx) = tokio::sync::oneshot::channel();
         control_tx
-            .send(crate::api::RuntimeControlRequest::Join {
+            .send(crate::api::RuntimeCommand::Join {
                 invite_token: invite_token.into(),
                 resp,
             })
@@ -198,7 +198,7 @@ pub async fn start_embedded_serve(config: EmbeddedServeConfig) -> Result<Embedde
 
 fn embedded_runtime_options(
     config: &EmbeddedMeshNodeConfig,
-    control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::api::RuntimeControlRequest>>,
+    control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<crate::api::RuntimeCommand>>,
 ) -> crate::runtime::EmbeddedRuntimeOptions {
     crate::runtime::EmbeddedRuntimeOptions {
         mode: match config.mode {

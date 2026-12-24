@@ -1,9 +1,6 @@
 use super::{
     MeshApi,
-    access::{
-        is_trusted_local_request, request_content_type_is_json, request_host, request_origin,
-        requires_json_content_type, requires_trusted_local_access,
-    },
+    access::{RouteAccess, is_trusted_local_request, request_host, request_origin, route_access},
     assets::{respond_console_asset, respond_console_index},
     http::{http_body_text, respond_error},
     routes::dispatch_request,
@@ -301,6 +298,65 @@ pub(crate) async fn handle_request(mut stream: TcpStream, state: &MeshApi) -> an
     dispatch.await
 }
 
+/// Applies the caller-trust, media-type and owner-credential gates that every
+/// management request must clear before it reaches routing.
+///
+/// `Ok(Some(trusted_local))` admits the request. `Ok(None)` means a response was
+/// already written and the caller must stop.
+async fn admit_management_request(
+    stream: &mut TcpStream,
+    state: &MeshApi,
+    source_addr: Option<std::net::SocketAddr>,
+    method: &str,
+    path_only: &str,
+    raw_request: &[u8],
+) -> anyhow::Result<Option<bool>> {
+    let trusted_local_request = match (request_origin(raw_request), request_host(raw_request)) {
+        (Ok(origin), Ok(host)) => is_trusted_local_request(source_addr, origin, host),
+        _ => false,
+    };
+    let access = route_access(method, path_only);
+    if matches!(access, RouteAccess::Local | RouteAccess::LocalOwner) && !trusted_local_request {
+        if path_only == "/api/logs/events" {
+            super::routes::logs::LogsError::Forbidden
+                .write(stream)
+                .await?;
+        } else {
+            respond_error(
+                stream,
+                403,
+                "This management route requires a trusted local caller",
+            )
+            .await?;
+        }
+        return Ok(None);
+    }
+
+    // A destructive cache mutation must arrive as JSON. That media type is the
+    // one a cross-origin page cannot send without a CORS preflight, which the
+    // management listener never answers.
+    if super::access::requires_json_content_type(method, path_only)
+        && !super::access::request_content_type_is_json(raw_request).unwrap_or(false)
+    {
+        respond_error(stream, 415, "Content-Type must be application/json").await?;
+        return Ok(None);
+    }
+
+    if access == RouteAccess::LocalOwner
+        && !super::owner_control_token::owner_control_request_is_authorized(
+            stream,
+            state,
+            raw_request,
+        )
+        .await
+    {
+        respond_error(stream, 401, "owner control credential required").await?;
+        return Ok(None);
+    }
+
+    Ok(Some(trusted_local_request))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn dispatch_management_request(
     stream: &mut TcpStream,
@@ -318,37 +374,12 @@ async fn dispatch_management_request(
         return Ok(());
     }
 
-    let trusted_local_request = match (request_origin(raw_request), request_host(raw_request)) {
-        (Ok(origin), Ok(host)) => is_trusted_local_request(source_addr, origin, host),
-        _ => false,
+    let Some(trusted_local_request) =
+        admit_management_request(stream, state, source_addr, method, path_only, raw_request)
+            .await?
+    else {
+        return Ok(());
     };
-    if requires_trusted_local_access(method, path_only) && !trusted_local_request {
-        if path_only == "/api/logs/events" {
-            super::routes::logs::LogsError::Forbidden
-                .write(stream)
-                .await?;
-            return Ok(());
-        }
-        respond_error(
-            stream,
-            403,
-            "This management route requires a trusted local caller",
-        )
-        .await?;
-        return Ok(());
-    }
-
-    if requires_json_content_type(method, path_only)
-        && !matches!(request_content_type_is_json(raw_request), Ok(true))
-    {
-        respond_error(
-            stream,
-            415,
-            "This management route requires a Content-Type of application/json",
-        )
-        .await?;
-        return Ok(());
-    }
 
     match (method, path_only) {
         ("GET", p) if is_console_index_route(p) => {

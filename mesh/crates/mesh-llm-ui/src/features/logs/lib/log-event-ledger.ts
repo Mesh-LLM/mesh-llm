@@ -32,7 +32,7 @@ export type LogEventCategoryOption = {
 export function classifyAuditCategory(code: string): OperationalLogEventCategory {
   const normalized = code.toLowerCase()
   if (normalized.startsWith('gossip_')) return 'gossip'
-  if (normalized.startsWith('mesh_quic_') || normalized.startsWith('mesh_control_')) return 'quic'
+  if (normalized.startsWith('mesh_quic_')) return 'quic'
   return 'system'
 }
 

@@ -78,10 +78,16 @@ remain absent rather than fabricating attribution.
 | `gossip_policy_rejected`               | `rejected`                 | `owner_attestation_required`, `owner_attestation_expired`, `owner_attestation_invalid`, `owner_attestation_node_mismatch`, `owner_revoked`, `owner_attestation_revoked`, `owner_node_revoked`, `owner_attestation_protocol_unsupported`, or `owner_untrusted` | none                                                                         | none                                 |
 | `gossip_incompatible_version_rejected` | `rejected`                 | `protocol_version_unsupported`                                                                                                                                                                                                                                | `peer_gen`, `local_gen`                                                      | none                                 |
 | `mesh_quic_inbound_accepted`           | `accepted` or `readmitted` | none                                                                                                                                                                                                                                                          | negotiated family `protocol_gen` (`4` for the current Skippy stage protocol) | none                                 |
-| `mesh_control_connection_accepted`     | `accepted`                 | none                                                                                                                                                                                                                                                          | `protocol_gen`                                                               | none                                 |
-| `mesh_control_alpn_rejected`           | `rejected`                 | `alpn_unsupported`                                                                                                                                                                                                                                            | none                                                                         | none                                 |
-| `mesh_quic_handler_failed`             | `failed`                   | `capacity` or `internal`                                                                                                                                                                                                                                      | none                                                                         | QUIC handler boundary, when timed    |
-| `mesh_control_handler_failed`          | `failed`                   | `capacity` or `internal`                                                                                                                                                                                                                                      | none                                                                         | control handler boundary, when timed |
+| `mesh_quic_handler_failed`             | `failed`                   | `internal`                                                                                                                                                                                                                                                    | none                                                                         | QUIC handler boundary, when timed    |
+| `runtime_control_operation`            | `accepted` or `refused`    | `bad_request`, `revision_conflict`, `invalid_configuration`, `server_error`, `unavailable`, `capability_not_declared`, or `invalid_request`                                                                                                                    | none                                                                         | the record's `duration_ms`           |
+
+`runtime_control_operation` records one privileged host operation a plugin
+requested through the `runtime_control.v1` capability. Its subject is the
+plugin connection that made the request (`subjectKind: "plugin"`,
+`subjectId: "<plugin name>"`), and `operationId` names the operation as
+`read_config`, `apply_config`, `scan_inventory`, `model_intent`, `kv_cache`,
+or `unspecified` when the request named no operation. An accepted record is
+informational; a refused record is a warning with the refusal reason.
 
 `gossip_incompatible_version_rejected` is emitted when a direct peer is
 rejected during admission for an incompatible version. A transitive
@@ -117,7 +123,7 @@ they are invite tokens. Do not classify or report their presence as a logging
 privacy defect.
 
 This exception applies only to mesh invite tokens. Owner keys, API keys,
-authorization headers, owner-control endpoint tokens, signed private URLs, and
+authorization headers, Operator endpoint tokens, signed private URLs, and
 other authentication material remain secrets and must follow the normal
 redaction and evidence-handling rules.
 

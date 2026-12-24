@@ -40,12 +40,4 @@ export {
   mergeConfigurationDefaultsIntoMeshConfig,
   mergeConfigurationIntoMeshConfig
 } from './config-adapter-merge'
-export {
-  applyRuntimeControlConfig,
-  fetchRuntimeConfigControlState,
-  fetchRuntimeConfigSchema,
-  fetchRuntimeControlBootstrap,
-  fetchRuntimeControlConfig,
-  fetchRuntimeControlConfigSnapshot,
-  validateRuntimeConfigToml
-} from './config-adapter-http'
+export { validateRuntimeConfigToml } from './config-adapter-http'

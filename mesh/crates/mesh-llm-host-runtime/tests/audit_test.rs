@@ -18,6 +18,7 @@ fn operational_audit_subject_kind_is_source_compatible() {
             "runtime_instance",
         ),
         (OperationalAuditSubjectKind::CliCommand, "cli_command"),
+        (OperationalAuditSubjectKind::Plugin, "plugin"),
     ];
 
     for (subject, expected) in subjects {
@@ -26,7 +27,8 @@ fn operational_audit_subject_kind_is_source_compatible() {
             OperationalAuditSubjectKind::Runtime
             | OperationalAuditSubjectKind::Model
             | OperationalAuditSubjectKind::RuntimeInstance
-            | OperationalAuditSubjectKind::CliCommand => {}
+            | OperationalAuditSubjectKind::CliCommand
+            | OperationalAuditSubjectKind::Plugin => {}
         }
         assert_eq!(subject.as_str(), expected);
     }

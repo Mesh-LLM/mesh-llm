@@ -27,7 +27,7 @@ use std::time::Instant;
 
 async fn drain_pending_startup_commands(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
-    control_rx: &mut tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>,
+    control_rx: &mut tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>,
     model_intent_rx: &mut tokio::sync::mpsc::Receiver<ModelIntent>,
 ) -> bool {
     while let Ok(intent) = model_intent_rx.try_recv() {
@@ -443,20 +443,20 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
 
 pub(super) async fn run_auto_handle_control_request(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
-    cmd: api::RuntimeControlRequest,
+    cmd: api::RuntimeCommand,
 ) -> bool {
     use super::{IntentSource, ModelIntent};
 
     match cmd {
-        api::RuntimeControlRequest::NativeNode { resp } => {
+        api::RuntimeCommand::NativeNode { resp } => {
             let _ = resp.send(ctx.node.clone());
             false
         }
-        api::RuntimeControlRequest::DiscoverModels { resp } => {
+        api::RuntimeCommand::DiscoverModels { resp } => {
             crate::models::discovery::respond(ctx.node.clone(), resp);
             false
         }
-        api::RuntimeControlRequest::Join { invite_token, resp } => {
+        api::RuntimeCommand::Join { invite_token, resp } => {
             let result = tokio::select! {
                 biased;
                 _ = crate::sdk::embedded_shutdown::cancelled() => {
@@ -468,7 +468,7 @@ pub(super) async fn run_auto_handle_control_request(
             let _ = resp.send(result);
             false
         }
-        api::RuntimeControlRequest::Load {
+        api::RuntimeCommand::Load {
             spec,
             config_model_id,
             profile,
@@ -487,7 +487,7 @@ pub(super) async fn run_auto_handle_control_request(
             run_auto_handle_model_intent(ctx, intent).await;
             false
         }
-        api::RuntimeControlRequest::Unload {
+        api::RuntimeCommand::Unload {
             target,
             options,
             resp,
@@ -506,7 +506,7 @@ pub(super) async fn run_auto_handle_control_request(
         // Membership changes take seconds (relay, endpoint close) and apply
         // one at a time among themselves, so they run beside the control loop.
         // One still under way at shutdown closes itself.
-        api::RuntimeControlRequest::AddMembership { config, resp } => {
+        api::RuntimeCommand::AddMembership { config, resp } => {
             let membership = super::memberships::MembershipContext {
                 options: std::sync::Arc::new(ctx.options.clone()),
                 node: ctx.node.clone(),
@@ -517,23 +517,23 @@ pub(super) async fn run_auto_handle_control_request(
             });
             false
         }
-        api::RuntimeControlRequest::RemoveMembership { name, resp } => {
+        api::RuntimeCommand::RemoveMembership { name, resp } => {
             let node = ctx.node.clone();
             tokio::spawn(async move {
                 let _ = resp.send(super::memberships::remove_membership(&node, &name).await);
             });
             false
         }
-        api::RuntimeControlRequest::Memberships { resp } => {
+        api::RuntimeCommand::Memberships { resp } => {
             let _ = resp.send(super::memberships::membership_statuses(ctx.node).await);
             false
         }
-        api::RuntimeControlRequest::SetOpenAiGuardrailMode { mode, resp } => {
+        api::RuntimeCommand::SetOpenAiGuardrailMode { mode, resp } => {
             let result = run_auto_set_openai_guardrail_mode(ctx, mode).await;
             let _ = resp.send(result);
             false
         }
-        api::RuntimeControlRequest::Shutdown { source } => {
+        api::RuntimeCommand::Shutdown { source } => {
             let _ = emit_event(OutputEvent::ShutdownRequested { signal: source });
             ctx.startup_ready_reporter.mark_shutdown_requested();
             let _ = flush_output().await;
@@ -834,7 +834,7 @@ pub(super) async fn publish_initial_openai_guardrails_status(
 
 pub(super) async fn run_auto_runtime_event_loop(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
-    control_rx: &mut tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>,
+    control_rx: &mut tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>,
     runtime_event_rx: &mut tokio::sync::mpsc::UnboundedReceiver<RuntimeEvent>,
     model_intent_rx: &mut tokio::sync::mpsc::Receiver<ModelIntent>,
 ) {
@@ -928,8 +928,8 @@ pub(super) async fn run_auto_runtime_event_loop(
 }
 
 pub(super) fn spawn_embedded_runtime_control_forwarder(
-    embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeControlRequest>>,
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
+    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
 ) {
     let Some(mut embedded_control_rx) = embedded_control_rx else {
         return;

@@ -1,7 +1,5 @@
 use super::{
-    assert_present_enable_when, assert_reject_when_disabled, assert_requires,
-    assert_socket_addr_schema, diagnostic_for_canonical, diagnostics_from_toml, rendered,
-    schema_setting,
+    assert_reject_when_disabled, diagnostic_for_canonical, diagnostics_from_toml, schema_setting,
 };
 use crate::{
     ConfigConditionValue, ConfigConstraint, ConfigDiagnosticCode, ConfigDisabledWritePolicy,
@@ -25,12 +23,7 @@ fn signed_gossip_is_a_typed_opt_in_creation_requirement() {
 }
 
 #[test]
-fn validate_schema_contract_covers_owner_control_attestation_and_plugin_timeouts() {
-    let advertise = schema_setting("owner_control.advertise_addr");
-    assert_socket_addr_schema(&advertise);
-    assert_requires(&advertise, "owner_control.bind");
-    assert_present_enable_when(&advertise);
-
+fn validate_schema_contract_covers_attestation_and_plugin_timeouts() {
     let signer_keys = schema_setting("mesh_requirements.release_signer_keys");
     let signer_behavior = signer_keys
         .control_behavior
@@ -77,15 +70,6 @@ fn validate_schema_contract_covers_owner_control_attestation_and_plugin_timeouts
                 if pattern == "^[A-Za-z0-9_-]+$"
         )
     }));
-
-    let advertise_diagnostics =
-        diagnostics_from_toml("[owner_control]\nadvertise_addr = \"127.0.0.1:17001\"\n");
-    let advertise_diagnostic =
-        diagnostic_for_canonical(&advertise_diagnostics, "owner_control.advertise_addr");
-    assert_eq!(
-        rendered(&advertise_diagnostic.path).as_deref(),
-        Some("owner_control.advertise_addr")
-    );
 
     let attestation_diagnostics =
         diagnostics_from_toml("[mesh_requirements]\nrequire_release_attestation = true\n");

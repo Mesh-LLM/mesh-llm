@@ -13,6 +13,7 @@ pub enum OperationalAuditSubjectKind {
     Model,
     RuntimeInstance,
     CliCommand,
+    Plugin,
 }
 
 impl OperationalAuditSubjectKind {
@@ -22,6 +23,7 @@ impl OperationalAuditSubjectKind {
             Self::Model => "model",
             Self::RuntimeInstance => "runtime_instance",
             Self::CliCommand => "cli_command",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -33,6 +35,7 @@ impl OperationalAuditSubjectKind {
                 Self::RuntimeInstance,
             )),
             "cli_command" => Some(OperationalAuditContextSubjectKind::Public(Self::CliCommand)),
+            "plugin" => Some(OperationalAuditContextSubjectKind::Public(Self::Plugin)),
             "mesh_peer" => Some(OperationalAuditContextSubjectKind::MeshPeer),
             _ => None,
         }

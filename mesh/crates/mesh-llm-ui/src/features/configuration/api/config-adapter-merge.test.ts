@@ -352,7 +352,7 @@ describe('runtime-control configuration merges', () => {
           source: { kind: 'plugin', plugin_name: 'com.example.tool', allow_unvalidated_config: false },
           value_schema: { kind: 'string' },
           support: 'supported',
-          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          control_surfaces: ['config_file', 'api', 'plugin_manifest'],
           apply_mode: 'dynamic_apply',
           restart_scope: 'none',
           visibility: 'advanced',
@@ -374,7 +374,7 @@ describe('runtime-control configuration merges', () => {
           source: { kind: 'plugin', plugin_name: 'com.example.tool', allow_unvalidated_config: false },
           value_schema: { kind: 'string' },
           support: 'supported',
-          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          control_surfaces: ['config_file', 'api', 'plugin_manifest'],
           apply_mode: 'dynamic_apply',
           restart_scope: 'none',
           visibility: 'advanced',
@@ -451,7 +451,7 @@ describe('runtime-control configuration merges', () => {
           source: { kind: 'plugin', plugin_name: 'com.example.tool', allow_unvalidated_config: true },
           value_schema: { kind: 'string' },
           support: 'supported',
-          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          control_surfaces: ['config_file', 'api', 'plugin_manifest'],
           apply_mode: 'dynamic_apply',
           restart_scope: 'none',
           visibility: 'advanced',
@@ -472,7 +472,7 @@ describe('runtime-control configuration merges', () => {
           source: { kind: 'plugin', plugin_name: 'com.example.tool', allow_unvalidated_config: true },
           value_schema: { kind: 'string' },
           support: 'supported',
-          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          control_surfaces: ['config_file', 'api', 'plugin_manifest'],
           apply_mode: 'dynamic_apply',
           restart_scope: 'none',
           visibility: 'advanced',
@@ -571,8 +571,8 @@ describe('runtime-control configuration merges', () => {
   it('merges only modified defaults back into the full mesh config without dropping unrelated fields', () => {
     const meshConfig: RuntimeControlMeshConfig = {
       version: 1,
-      owner_control: {
-        bind: '127.0.0.1:7447'
+      runtime: {
+        listen_all: false
       },
       telemetry: {
         enabled: true
@@ -615,8 +615,8 @@ describe('runtime-control configuration merges', () => {
 
     expect(merged).toEqual({
       version: 1,
-      owner_control: {
-        bind: '127.0.0.1:7447'
+      runtime: {
+        listen_all: false
       },
       telemetry: {
         enabled: true

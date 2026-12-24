@@ -901,7 +901,7 @@ pub(super) struct RunAutoConsoleStateContext<'a> {
     pub(super) api_port: u16,
     pub(super) plugin_manager: &'a plugin::PluginManager,
     pub(super) affinity_router: &'a affinity::AffinityRouter,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) owner_key_path: &'a Option<PathBuf>,
     pub(super) update_check: bool,
 }
@@ -922,7 +922,7 @@ pub(super) struct RunAutoAdditionalModelsContext<'a> {
     pub(super) console_state: Option<&'a api::MeshApi>,
     pub(super) startup_ready_reporter: &'a StartupReadyReporter,
     pub(super) startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) runtime_event_tx: &'a tokio::sync::mpsc::UnboundedSender<RuntimeEvent>,
     pub(super) survey_telemetry: &'a survey::SurveyTelemetry,
     pub(super) skippy_telemetry: &'a skippy::SkippyTelemetryOptions,
@@ -937,7 +937,7 @@ pub(super) struct RunAutoServingSurfaceContext<'a> {
     pub(super) console_reservation: Option<ConsoleReservation>,
     pub(super) is_client: bool,
     pub(super) target_rx: &'a tokio::sync::watch::Receiver<election::ModelTargets>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
+    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
     pub(super) affinity_router: &'a affinity::AffinityRouter,
     pub(super) bootstrap_listener_tx: Option<BootstrapProxyStopTx>,
     pub(super) input_handler_enabled: bool,
@@ -992,7 +992,6 @@ pub(super) async fn setup_run_auto_console_state(
         model_name: ctx.model_name.to_string(),
         api_port: ctx.api_port,
         model_size_bytes,
-        owner_key_path: ctx.owner_key_path.clone(),
         plugin_manager: ctx.plugin_manager.clone(),
         affinity_router: ctx.affinity_router.clone(),
         runtime_data_collector,
@@ -1006,11 +1005,6 @@ pub(super) async fn setup_run_auto_console_state(
     apply_owner_control_token(&console_state, ctx.owner_key_path.as_deref()).await;
     console_state
         .set_runtime_control(ctx.control_tx.clone())
-        .await;
-    console_state
-        .set_control_bootstrap(api::ControlBootstrapPayload::from_control_endpoint(
-            ctx.node.control_endpoint().await,
-        ))
         .await;
     console_state
         .set_nostr_relays(nostr_relays(&ctx.options.nostr_relay))

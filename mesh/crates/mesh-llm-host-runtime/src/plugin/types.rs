@@ -63,6 +63,14 @@ pub enum PluginMeshEvent {
         request: proto::PluginKeyRequest,
         response_tx: oneshot::Sender<Result<proto::PluginKeyResponse, proto::ErrorResponse>>,
     },
+    /// A privileged host operation, served only for a plugin whose manifest
+    /// declares `runtime_control.v1`. `plugin_id` is the host's name for the
+    /// plugin connection, never an id the plugin claimed in its envelope.
+    RuntimeControl {
+        plugin_id: String,
+        request: proto::RuntimeControlRequest,
+        response_tx: oneshot::Sender<Result<proto::RuntimeControlResponse, proto::ErrorResponse>>,
+    },
     /// A snapshot for `/api/status`, from the plugin's current initialized
     /// connection `generation`, whose manifest declares `schema_version`.
     /// `plugin_id` is the host's name for the plugin connection.

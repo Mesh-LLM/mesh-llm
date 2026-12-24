@@ -84,10 +84,6 @@ async fn allowlist_and_owner_control_authority_remain_membership_local() {
     let node = &attachment.as_ref().unwrap().node;
     attest(node, &owner).await;
     assert_eq!(node.local_verified_owner_id().await, Some(owner.owner_id()));
-    node.maybe_start_control_listener(node.endpoint_secret_key.clone(), None, None)
-        .await
-        .unwrap();
-    assert!(node.control_listener.lock().await.is_none());
     drop(attachment);
     fixture.close().await;
 }

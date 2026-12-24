@@ -43,7 +43,8 @@ message Envelope {
     PrepareModelAssetsResponse prepare_model_assets_response = 42;
     ModelRequirementRequest model_requirement_request = 43;
     ModelRequirementResponse model_requirement_response = 44;
-    // 45 and 46 are `runtime_control_*` (Mesh-LLM/mesh-llm#3377).
+    RuntimeControlRequest runtime_control_request = 45;
+    RuntimeControlResponse runtime_control_response = 46;
     ReceiptEvidenceRequest receipt_evidence_request = 47;
     ReceiptEvidenceResponse receipt_evidence_response = 48;
   }
@@ -681,6 +682,22 @@ enum HttpBodyMode {
   HTTP_BODY_MODE_STREAMED = 2;
 }
 
+// Who may call one stapled HTTP binding. A plugin's bindings are already
+// served only on the host's trusted-local management surface; this adds the
+// owner-control credential to the ones that act on the host.
+enum HttpBindingAccess {
+  // No declaration. Treated as LOCAL: the binding was written before access
+  // was expressible, and the listener's own local gate still applies.
+  HTTP_BINDING_ACCESS_UNSPECIFIED = 0;
+  // A trusted-local caller: loopback, from an origin and Host the management
+  // listener already trusts.
+  HTTP_BINDING_ACCESS_LOCAL = 1;
+  // A trusted-local caller that also presents the host's owner-control bearer
+  // credential (`Authorization: Bearer <token>`), so a page from another local
+  // port cannot drive a host-mutating binding on the operator's behalf.
+  HTTP_BINDING_ACCESS_OWNER = 2;
+}
+
 message HttpBindingManifest {
   string binding_id = 1;
   HttpMethod method = 2;
@@ -690,6 +707,7 @@ message HttpBindingManifest {
   HttpBodyMode response_body_mode = 6;
   optional string request_schema_json = 7;
   optional string response_schema_json = 8;
+  HttpBindingAccess access = 9;
 }
 
 enum EndpointKind {
@@ -1102,4 +1120,75 @@ message PeerEvidenceVerifierManifest {
   uint32 contract_version = 1;
   string namespace = 2;
   string handler = 3;
+}
+
+// A privileged host operation, for a plugin whose manifest declares the
+// `runtime_control.v1` capability (see
+// `mesh_llm_plugin::host_capabilities::RUNTIME_CONTROL`). Handled only by a
+// host listing that capability, from the plugin's current connection, under
+// the connection's own name.
+//
+// One request carries exactly one operation. The operation bodies are JSON
+// so the host and the plugin version independently: a host answers the
+// operations it knows and refuses the rest, and a caller may send fields a
+// newer host understands.
+message RuntimeControlRequest {
+  oneof operation {
+    ReadRuntimeConfigRequest read_config = 1;
+    ApplyRuntimeConfigRequest apply_config = 2;
+    ScanModelInventoryRequest scan_inventory = 3;
+    SubmitModelIntentRequest model_intent = 4;
+    KvCacheControlRequest kv_cache = 5;
+  }
+}
+
+// The host's live configuration, revisioned: `apply_config` names the
+// revision it read, so a caller that read a stale snapshot is refused
+// instead of overwriting a change it never saw. Telemetry header values are
+// redacted in the reply and restored from the live configuration on apply.
+message ReadRuntimeConfigRequest {}
+
+message ApplyRuntimeConfigRequest {
+  // JSON object of the complete desired configuration (`MeshConfig`).
+  string config_json = 1;
+  // The `revision` of the snapshot this configuration was derived from.
+  uint64 expected_revision = 2;
+  // JSON array of the plugin command approvals the caller exercised, diffed
+  // at the apply boundary so a shrinking set cannot silently drop one.
+  string plugin_command_approvals_json = 3;
+}
+
+// Refresh the host's local model inventory (did the files change on disk?).
+message ScanModelInventoryRequest {}
+
+// Load, ensure, unload or drain a local model, expressed as desired state
+// rather than as a command, so duplicate submissions converge.
+message SubmitModelIntentRequest {
+  // JSON object: `{"action": "load" | "ensure" | "unload" | "drain", ...}`.
+  string intent_json = 1;
+}
+
+message KvCacheControlRequest {
+  enum Operation {
+    KV_CACHE_OPERATION_UNSPECIFIED = 0;
+    // Report configuration, effective state, usage and inventory.
+    KV_CACHE_OPERATION_STATUS = 1;
+    // Evict entries, oldest first, until the byte budget is met.
+    KV_CACHE_OPERATION_PRUNE = 2;
+    // Remove every unpinned entry.
+    KV_CACHE_OPERATION_CLEAR = 3;
+  }
+  Operation operation = 1;
+  // JSON object with the operation's parameters: `target_bytes` and
+  // `model_identity` for prune, `model_identity` for clear.
+  string params_json = 2;
+}
+
+message RuntimeControlResponse {
+  // The HTTP-equivalent outcome, because the operations keep their
+  // management-API semantics: 200 success, 400 bad request, 409 conflict or
+  // unavailable state, 422 invalid configuration, 503 unavailable.
+  uint32 status = 1;
+  // JSON object: the operation's result, or `{"error": "..."}` on refusal.
+  string body_json = 2;
 }

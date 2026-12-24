@@ -44,7 +44,6 @@ const defaultSectionOrder: readonly ConfigurationTomlSectionId[] = [
   'telemetry',
   'telemetry.metrics',
   'runtime',
-  'owner_control',
   'mesh_requirements',
   'defaults',
   'defaults.model_fit',

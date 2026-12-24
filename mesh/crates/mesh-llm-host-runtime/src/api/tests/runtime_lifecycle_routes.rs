@@ -48,7 +48,7 @@ async fn local_runtime_model_routes_remain_the_lifecycle_api() {
 
     let load_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Load {
+            Some(RuntimeCommand::Load {
                 spec,
                 config_model_id,
                 profile,
@@ -87,7 +87,7 @@ async fn local_runtime_model_routes_remain_the_lifecycle_api() {
     state.set_runtime_control(control_tx).await;
     let unload_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Unload {
+            Some(RuntimeCommand::Unload {
                 target: mesh_llm_node::serving::UnloadTarget::Model(model),
                 options: _,
                 resp,
@@ -155,7 +155,7 @@ async fn runtime_load_route_returns_the_whole_failure_chain() {
     state.set_runtime_control(control_tx).await;
     let load_task = tokio::spawn(async move {
         match control_rx.recv().await {
-            Some(RuntimeControlRequest::Load { resp, .. }) => {
+            Some(RuntimeCommand::Load { resp, .. }) => {
                 let native = anyhow::anyhow!("tensor 'output.weight' data is not within the file bounds")
                     .context("load Skippy runtime for model org/model");
                 let _ = resp.send(Err(native));
@@ -210,48 +210,13 @@ async fn runtime_activity_override_uses_put_and_delete() {
 }
 
 #[tokio::test]
-async fn owner_lifecycle_routes_enforce_exact_target_shapes_before_connecting() {
+async fn retired_local_administration_routes_are_unknown() {
     let state = build_test_mesh_api().await;
-    let invalid = [
-        (
-            "/api/runtime/control/load-model",
-            r#"{"endpoint":"unused","model":"model/test","instance_id":"runtime-2"}"#,
-            "load-model requires a model reference",
-        ),
-        (
-            "/api/runtime/control/ensure-model",
-            r#"{"endpoint":"unused","instance_id":"runtime-2"}"#,
-            "ensure-model requires a model reference",
-        ),
-        (
-            "/api/runtime/control/unload-model",
-            r#"{"endpoint":"unused","model":"model/test","instance_id":"runtime-2"}"#,
-            "unload-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/drain-model",
-            r#"{"endpoint":"unused"}"#,
-            "drain-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/unload-model",
-            r#"{"endpoint":"unused","model":"model/test","profile":"low-ctx"}"#,
-            "unload-model requires exactly one",
-        ),
-        (
-            "/api/runtime/control/load-model",
-            r#"{"model":"model/test"}"#,
-            "control_endpoint_required",
-        ),
-    ];
-
-    for (path, body, expected) in invalid {
-        let response =
-            send_runtime_lifecycle_request(state.clone(), lifecycle_post(path, body)).await;
-        assert!(
-            response.starts_with("HTTP/1.1 400 Bad Request"),
-            "unexpected response for {path}: {response}"
-        );
-        assert!(response.contains(expected), "unexpected response: {response}");
+    for request in [
+        lifecycle_post("/api/runtime/model-intents", r#"{"action":"load","model":"org/model"}"#),
+        lifecycle_post("/api/runtime/inventory/scan", ""),
+    ] {
+        let response = send_runtime_lifecycle_request(state.clone(), request).await;
+        assert!(response.starts_with("HTTP/1.1 404"), "{response}");
     }
 }

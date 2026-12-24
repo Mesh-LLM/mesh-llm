@@ -578,7 +578,7 @@ impl ConfigSupportState {
 pub enum ConfigControlSurface {
     ConfigFile,
     Cli,
-    OwnerControl,
+    #[serde(alias = "owner_control")]
     Api,
     Ui,
     PluginManifest,

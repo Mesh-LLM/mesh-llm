@@ -30,25 +30,15 @@ const meshAuditPresentations: Readonly<Record<string, MeshAuditPresentation>> = 
     verdict: 'This node accepted an inbound QUIC connection from the peer.',
     meaning: 'The peer can use the negotiated mesh transport.'
   },
-  mesh_control_connection_accepted: {
-    title: 'Control connection accepted',
-    verdict: 'This node accepted the peer control connection.',
-    meaning: 'The peer can send negotiated mesh control messages.'
-  },
-  mesh_control_alpn_rejected: {
-    title: 'Control protocol rejected',
-    verdict: 'This node rejected the control connection because its protocol was unsupported.',
-    meaning: 'No control stream was admitted for this connection.'
-  },
   mesh_quic_handler_failed: {
     title: 'QUIC handler failed',
     verdict: 'The QUIC handler stopped before it completed the peer request.',
     meaning: 'The affected peer operation did not complete on this connection.'
   },
-  mesh_control_handler_failed: {
-    title: 'Control handler failed',
-    verdict: 'The control handler stopped before it completed the peer request.',
-    meaning: 'The affected control operation did not complete on this connection.'
+  runtime_control_operation: {
+    title: 'Plugin administration operation',
+    verdict: 'A plugin requested a privileged host operation.',
+    meaning: 'The node records which plugin connection ran configuration, inventory, model or cache administration.'
   }
 }
 

@@ -1,7 +1,6 @@
 use crate::{
-    ConfigConditionOperator, ConfigConstraint, ConfigDiagnostic, ConfigDisabledWritePolicy,
-    ConfigPath, ConfigSettingSchema, ConfigValueSchema, MeshConfig,
-    built_in_config_schema_descriptor, validate_config_diagnostics,
+    ConfigConstraint, ConfigDiagnostic, ConfigDisabledWritePolicy, ConfigPath, ConfigSettingSchema,
+    MeshConfig, built_in_config_schema_descriptor, validate_config_diagnostics,
 };
 
 mod fixture_contract;
@@ -52,25 +51,6 @@ fn assert_range(setting: &ConfigSettingSchema, min: Option<&str>, max: Option<&s
         }),
         "expected range constraint on {}",
         setting.path.render()
-    );
-}
-
-fn assert_socket_addr_schema(setting: &ConfigSettingSchema) {
-    assert_eq!(setting.value_schema, ConfigValueSchema::SocketAddr);
-}
-
-fn assert_present_enable_when(setting: &ConfigSettingSchema) {
-    let behavior = setting
-        .control_behavior
-        .as_ref()
-        .expect("control behavior should exist");
-    assert_eq!(
-        behavior.enable_when[0].operator,
-        ConfigConditionOperator::Present
-    );
-    assert_eq!(
-        behavior.disable_when[0].condition.operator,
-        ConfigConditionOperator::Absent
     );
 }
 

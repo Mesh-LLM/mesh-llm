@@ -78,10 +78,6 @@ async fn in_memory_configuration_scenario() {
         false,
     )
     .expect("prepare owner identity");
-    let control_token = crate::api::owner_control_token::load_or_create_owner_control_token(
-        isolated.admission.owner_key.as_deref(),
-    )
-    .expect("prepare owner-control credential");
     isolated.admission.trust_policy = Some(EmbeddedTrustPolicy::RequireOwned);
     isolated.admission.trusted_owners = vec![owner.owner_id()];
     let state_dir = temp.join("profile");
@@ -106,7 +102,7 @@ async fn in_memory_configuration_scenario() {
         let handle = start_embedded_node(config)
             .await
             .expect("start from memory");
-        check_in_memory_owner_config(&handle, &control_token, parallel).await;
+        check_in_memory_config(&handle, parallel).await;
         handle.stop().await.expect("stop the embedded node");
     }
     assert!(
@@ -133,69 +129,34 @@ async fn in_memory_configuration_scenario() {
     assert_eq!(std::fs::read_to_string(legacy_path).unwrap(), legacy_toml);
 }
 
-async fn check_in_memory_owner_config(
-    handle: &EmbeddedServeHandle,
-    control_token: &str,
-    parallel: usize,
-) {
-    let url = handle.console_url();
-    // The management listener handles one request per connection.
-    let client = reqwest::Client::builder()
-        .pool_max_idle_per_host(0)
-        .build()
-        .unwrap();
-    let bootstrap: serde_json::Value = client
-        .get(format!("{url}/api/runtime/control-bootstrap"))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    let endpoint = bootstrap["endpoint"]
-        .as_str()
-        .expect("owner control is enabled");
-    let get_config = || async {
-        let reply: serde_json::Value = client
-            .post(format!("{url}/api/runtime/control/get-config"))
-            .bearer_auth(control_token)
-            .json(&serde_json::json!({"endpoint": endpoint}))
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        reply["snapshot"].clone()
+async fn check_in_memory_config(handle: &EmbeddedServeHandle, parallel: usize) {
+    use crate::runtime::config_state::ApplyResult;
+
+    let node = handle.native_node.as_ref().expect("native node is ready");
+    let mut config = {
+        let state = node.config_state.lock().await;
+        assert!(state.is_in_memory());
+        assert_eq!(state.revision(), 0);
+        assert_eq!(state.config().gpu.parallel, Some(parallel));
+        state.config().clone()
     };
-    let mut snapshot = get_config().await;
-    assert_eq!(snapshot["revision"], 0);
-    assert_eq!(snapshot["config"]["gpu"]["parallel"], parallel);
-    snapshot["config"]["gpu"]["parallel"] = serde_json::json!(4);
-    let reply: serde_json::Value = client
-        .post(format!("{url}/api/runtime/control/apply-config"))
-        .bearer_auth(control_token)
-        .json(&serde_json::json!({
-            "endpoint": endpoint,
-            "expected_revision": 0,
-            "config": snapshot["config"],
-        }))
-        .send()
+    config.gpu.parallel = Some(4);
+    let (result, revision, _) = node
+        .apply_runtime_config(config, None, 0)
         .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
-    assert_eq!(reply["success"], true, "owner apply: {reply}");
-    let updated = get_config().await;
-    assert_eq!(updated["revision"], 1);
-    assert_eq!(updated["config"]["gpu"]["parallel"], 4);
+        .expect("apply the embedded configuration");
+    assert!(
+        matches!(
+            result,
+            ApplyResult::Applied { .. } | ApplyResult::AppliedWithRestartRequired { .. }
+        ),
+        "configuration apply: {result:?}"
+    );
+    assert_eq!(revision, 1);
+    let state = node.config_state.lock().await;
+    assert!(state.is_in_memory());
+    assert_eq!(state.revision(), 1);
+    assert_eq!(state.config().gpu.parallel, Some(4));
 }
 
 #[test]

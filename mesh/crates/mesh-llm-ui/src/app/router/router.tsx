@@ -1,8 +1,7 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect } from '@tanstack/react-router'
 import { AppErrorBoundary, NotFoundRoute } from '@/app/error-boundaries/AppErrorBoundary'
 import { FeatureErrorBoundary } from '@/app/error-boundaries/FeatureErrorBoundary'
 import { RootLayout } from '@/app/layout/RootLayout'
-import { ConfigurationFeatureGate } from '@/features/configuration/pages/ConfigurationFeatureGate'
 import { parseChatSearch } from '@/features/chat/lib/chat-search'
 import { parseDeveloperPlaygroundSearch } from '@/features/developer/playground/developer-playground-tabs'
 import { parseLogsLedgerSearch } from '@/features/logs/lib/log-search'
@@ -20,9 +19,16 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  head: () => ({ meta: [{ title: 'MeshLLM - Dashboard' }] }),
-  component: lazyRouteComponent(() => import('@/features/network/pages/DashboardPage'), 'DashboardPageSurface'),
-  errorComponent: FeatureErrorBoundary
+  beforeLoad: () => {
+    throw redirect({ to: '/chat', replace: true, search: {} })
+  }
+})
+const formerDashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/dashboard',
+  beforeLoad: () => {
+    throw redirect({ to: '/chat', replace: true, search: {} })
+  }
 })
 const reservesRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -75,23 +81,15 @@ const ConfigurationRoutePage = lazyRouteComponent(
 const configurationRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/configuration',
-  head: () => ({ meta: [{ title: 'MeshLLM - Configuration' }] }),
-  component: () => (
-    <ConfigurationFeatureGate>
-      <ConfigurationRoutePage />
-    </ConfigurationFeatureGate>
-  ),
+  head: () => ({ meta: [{ title: 'MeshLLM - Plugins' }] }),
+  component: ConfigurationRoutePage,
   errorComponent: FeatureErrorBoundary
 })
 const configurationTabRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/configuration/$configurationTab',
-  head: () => ({ meta: [{ title: 'MeshLLM - Configuration' }] }),
-  component: () => (
-    <ConfigurationFeatureGate>
-      <ConfigurationRoutePage />
-    </ConfigurationFeatureGate>
-  ),
+  head: () => ({ meta: [{ title: 'MeshLLM - Plugins' }] }),
+  component: ConfigurationRoutePage,
   errorComponent: FeatureErrorBoundary
 })
 const pluginWebUiRoute = createRoute({
@@ -120,6 +118,7 @@ const meshVizPerfRoute = createRoute({
 })
 export const routeTree = rootRoute.addChildren([
   indexRoute,
+  formerDashboardRoute,
   reservesRoute,
   logsRoute,
   logRequestDetailsRoute,

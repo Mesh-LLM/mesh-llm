@@ -62,8 +62,6 @@ pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Res
     );
     anyhow::ensure!(
         options.owner_key.is_none()
-            && options.control_bind.is_none()
-            && options.control_advertise_addr.is_none()
             && !options.owner_required
             && options.node_label.is_none()
             && options.trust_policy.is_none()

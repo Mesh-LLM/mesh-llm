@@ -67,50 +67,6 @@ pub fn validate_config_diagnostics(config: &MeshConfig) -> Vec<ConfigDiagnostic>
             format!("unsupported config version {version}; expected version = 1"),
         ));
     }
-    if let Some(bind) = config.owner_control.bind
-        && bind.port() == 0
-        && !bind.ip().is_loopback()
-    {
-        diagnostics.push(validation_diagnostic(
-            "owner_control.bind",
-            "owner_control.bind must use a concrete port when binding a non-loopback address",
-        ));
-    }
-    if let Some(advertise_addr) = config.owner_control.advertise_addr {
-        match config.owner_control.bind {
-            Some(bind) if bind.port() == 0 => {
-                diagnostics.push(validation_diagnostic(
-                    "owner_control.bind",
-                    "owner_control.bind must use a concrete port when owner_control.advertise_addr is set",
-                ));
-            }
-            Some(bind) if bind.port() != advertise_addr.port() => {
-                diagnostics.push(validation_diagnostic(
-                    "owner_control.advertise_addr",
-                    "owner_control.advertise_addr must use the same port as owner_control.bind",
-                ));
-            }
-            Some(_) => {}
-            None => {
-                diagnostics.push(validation_diagnostic(
-                    "owner_control.advertise_addr",
-                    "owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening",
-                ));
-            }
-        }
-        if advertise_addr.port() == 0 {
-            diagnostics.push(validation_diagnostic(
-                "owner_control.advertise_addr",
-                "owner_control.advertise_addr must use a concrete port",
-            ));
-        }
-        if advertise_addr.ip().is_unspecified() {
-            diagnostics.push(validation_diagnostic(
-                "owner_control.advertise_addr",
-                "owner_control.advertise_addr must not use an unspecified IP address",
-            ));
-        }
-    }
     if let Some(parallel) = config.gpu.parallel
         && parallel < 1
     {
@@ -418,6 +374,7 @@ where
     F: FnMut(&str) -> PluginSchemaAvailability,
 {
     let mut diagnostics = validate_config_diagnostics(config);
+    diagnostics.extend(crate::legacy_sections::discarded_legacy_section_diagnostics(raw_toml));
     diagnostics.extend(crate::unknown_fields::unknown_model_row_field_diagnostics(
         raw_toml,
     ));
@@ -977,62 +934,39 @@ log_format = "json_lines"
     }
 
     #[test]
-    fn owner_control_advertise_addr_requires_matching_bind_port() {
-        let config: MeshConfig = toml::from_str(
-            r#"
-[owner_control]
-advertise_addr = "127.0.0.1:17001"
-"#,
-        )
-        .expect("config should parse before validation");
-
-        let diagnostics = validate_config_diagnostics(&config);
+    fn legacy_owner_listener_settings_are_discarded_with_a_warning() {
+        let raw =
+            "[owner_control]\nbind = \"0.0.0.0:7447\"\nadvertise_addr = \"192.0.2.30:7447\"\n";
+        let config: MeshConfig = toml::from_str(raw).expect("legacy config should parse");
+        assert!(!config.extra.contains_key("owner_control"));
         assert!(
-            legacy_validation_error_text(&diagnostics).contains(
-                "owner_control.advertise_addr requires owner_control.bind so the advertised port is actually listening"
-            )
+            !crate::config_to_toml(&config)
+                .unwrap()
+                .contains("owner_control")
         );
+        assert!(validate_config_diagnostics(&config).is_empty());
 
-        let config: MeshConfig = toml::from_str(
-            r#"
-[owner_control]
-bind = "127.0.0.1:17002"
-advertise_addr = "127.0.0.1:17001"
-"#,
-        )
-        .expect("config should parse before validation");
-
-        let diagnostics = validate_config_diagnostics(&config);
+        let diagnostics =
+            validate_config_diagnostics_with_plugin_schemas(&config, Some(raw), |_| {
+                PluginSchemaAvailability::NotInstalled
+            });
+        let [diagnostic] = diagnostics.as_slice() else {
+            panic!("expected one diagnostic for the discarded section: {diagnostics:?}");
+        };
+        assert_eq!(
+            diagnostic.path.as_ref().map(ConfigPath::render),
+            Some("owner_control".to_string())
+        );
+        assert_eq!(diagnostic.code, ConfigDiagnosticCode::RejectedField);
+        assert_eq!(diagnostic.severity, ConfigDiagnosticSeverity::Warning);
+        assert_eq!(diagnostic.source, ConfigDiagnosticSource::Compatibility);
         assert!(
-            legacy_validation_error_text(&diagnostics).contains(
-                "owner_control.advertise_addr must use the same port as owner_control.bind"
-            )
+            diagnostic
+                .help
+                .as_deref()
+                .is_some_and(|help| help.contains("runtime_control.v1")),
+            "the warning should point at the replacement: {diagnostic:?}"
         );
-
-        let config: MeshConfig = toml::from_str(
-            r#"
-[owner_control]
-bind = "127.0.0.1:0"
-advertise_addr = "127.0.0.1:17001"
-"#,
-        )
-        .expect("config should parse before validation");
-
-        let diagnostics = validate_config_diagnostics(&config);
-        assert!(legacy_validation_error_text(&diagnostics).contains(
-            "owner_control.bind must use a concrete port when owner_control.advertise_addr is set"
-        ));
-
-        let config: MeshConfig = toml::from_str(
-            r#"
-[owner_control]
-bind = "127.0.0.1:17001"
-advertise_addr = "127.0.0.1:17001"
-"#,
-        )
-        .expect("config should parse before validation");
-
-        validate_config(&config).expect("matching bind and advertise ports should validate");
     }
 
     #[test]

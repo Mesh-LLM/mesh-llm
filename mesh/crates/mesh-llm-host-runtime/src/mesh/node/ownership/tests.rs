@@ -79,8 +79,6 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
         enumerate_host: false,
         owner_config: Some(OwnerRuntimeConfig {
             keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),
-            control_bind: None,
-            control_advertise_addr: None,
             node_label: None,
             trust_store: TrustStore::default(),
             trust_policy: TrustPolicy::Off,
@@ -297,8 +295,6 @@ async fn no_kind_of_second_node_writes_the_default_certificate() {
         }
         let owner = OwnerRuntimeConfig {
             keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),
-            control_bind: None,
-            control_advertise_addr: None,
             node_label: None,
             trust_store: TrustStore::default(),
             trust_policy: TrustPolicy::Off,
