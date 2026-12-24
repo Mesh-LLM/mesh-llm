@@ -4,10 +4,13 @@
 //! scheduled task that is ended only loses its own process. The Windows
 //! background service host uses these two pieces to stop the node with the
 //! task: a kill-on-close job that takes its children down when it exits, and
-//! a watch on the console host that started it.
+//! a watch on the console host that started it. A third one follows a process
+//! that a child of its own left behind.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -21,7 +24,7 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
+    GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
@@ -80,25 +83,9 @@ impl ParentProcess {
     pub fn open() -> io::Result<Option<Self>> {
         // SAFETY: a plain query of the current process id.
         let parent_id = parent_process_id(unsafe { GetCurrentProcessId() })?;
-        // SAFETY: opening by id takes values only; the null return is checked.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                parent_id,
-            )
+        let Some(parent) = open_process(parent_id)?.map(Self) else {
+            return Ok(None);
         };
-        if handle.is_null() {
-            let error = io::Error::last_os_error();
-            // No process has that id any more.
-            return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
-                Ok(None)
-            } else {
-                Err(error)
-            };
-        }
-        // SAFETY: `handle` is a fresh handle owned from here on.
-        let parent = Self(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) });
         // An id is reused once its process has exited, so a process created
         // after this one is not the parent.
         // SAFETY: the current-process pseudo-handle is always valid.
@@ -116,6 +103,65 @@ impl ParentProcess {
         // SAFETY: the handle is owned by `self` and carries SYNCHRONIZE.
         unsafe { WaitForSingleObject(self.0.as_raw_handle() as HANDLE, millis) == WAIT_OBJECT_0 }
     }
+}
+
+/// A process that a child of this one started and left running.
+pub struct LeftProcess(OwnedHandle);
+
+impl LeftProcess {
+    /// Opens process `id`, which `child` started; `None` when it has already
+    /// exited.
+    pub fn open(id: u32, child: &Child) -> io::Result<Option<Self>> {
+        let Some(process) = open_process(id)? else {
+            return Ok(None);
+        };
+        // An id is reused once its process has exited, so a process created
+        // before the child is not the one it started.
+        let started = creation_time(process.as_raw_handle() as HANDLE)?;
+        if started < creation_time(child.as_raw_handle() as HANDLE)? {
+            return Ok(None);
+        }
+        Ok(Some(Self(process)))
+    }
+
+    /// The exit status, once the process has exited.
+    pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
+        let process = self.0.as_raw_handle() as HANDLE;
+        // SAFETY: the handle is owned by `self` and carries SYNCHRONIZE.
+        if unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0 {
+            return Ok(None);
+        }
+        let mut code = 0;
+        // SAFETY: the handle carries query rights and `code` outlives the call.
+        if unsafe { GetExitCodeProcess(process, &mut code) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Some(ExitStatus::from_raw(code)))
+    }
+}
+
+/// Opens a process for waiting; `None` when no process has that id any more.
+fn open_process(id: u32) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: opening by id takes values only; the null return is checked.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            id,
+        )
+    };
+    if handle.is_null() {
+        let error = io::Error::last_os_error();
+        return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            Ok(None)
+        } else {
+            Err(error)
+        };
+    }
+    // SAFETY: `handle` is a fresh handle owned from here on.
+    Ok(Some(unsafe {
+        OwnedHandle::from_raw_handle(handle as RawHandle)
+    }))
 }
 
 fn parent_process_id(own_id: u32) -> io::Result<u32> {

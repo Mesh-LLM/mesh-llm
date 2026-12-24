@@ -10,6 +10,8 @@ mod attempt_limit;
 mod platform_probe;
 mod release_fetch;
 
+#[cfg(windows)]
+pub use release_fetch::update_script_left_by;
 pub use release_fetch::{latest_release_version, version_newer};
 
 use platform_probe::{installed_bundle_flavor, preferred_bundle_flavor_for_current_host};
