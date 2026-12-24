@@ -637,11 +637,16 @@ mod tests {
 
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
+        let (started, programs) = std::sync::mpsc::channel();
         let starter = std::thread::spawn(move || {
             while !stopped.load(Ordering::Relaxed) {
-                let _ = std::process::Command::new("true").status();
+                std::process::Command::new("true")
+                    .status()
+                    .expect("start a program");
+                let _ = started.send(());
             }
         });
+        programs.recv().expect("programs are starting");
         let mut refused = Vec::new();
         for _ in 0..2000 {
             // Bound but not listening: it sets the number aside without being
@@ -656,13 +661,20 @@ mod tests {
                 console: number.local_addr().expect("its number").port(),
                 ..RuntimeOptions::default()
             };
-            if let Err(error) = ensure_serving_ports_free(&options).await {
-                refused.push(error.to_string());
+            match ensure_serving_ports_free(&options).await {
+                // A dropped reservation closes its socket in a task that this
+                // loop never lets run, so take the socket back and close it.
+                Ok(held) => {
+                    let held = held.expect("a reservation");
+                    drop(held.hand_over().await.expect("the held socket"));
+                }
+                Err(error) => refused.push(error.to_string()),
             }
         }
         stop.store(true, Ordering::Relaxed);
         starter.join().expect("the thread that starts programs");
 
+        assert_ne!(programs.try_iter().count(), 0, "no program started");
         assert_eq!(refused, Vec::<String>::new());
     }
 }
