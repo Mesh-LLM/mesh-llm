@@ -573,9 +573,9 @@ pub(super) async fn run_auto_handle_model_intent(
             // effect on the next load without a process restart (#3420). A
             // setting whose scope is `process restart` keeps its startup value.
             let config = effective_model_load_config(ctx.node, ctx.options, ctx.config).await;
-            let (spec, profile) = match normalize_runtime_model_request_for_config(
+            let (spec, config_model_id, profile) = match normalize_runtime_model_request_for_config(
                 &config,
-                config_model_id.as_deref(),
+                config_model_id,
                 spec,
                 profile,
             ) {

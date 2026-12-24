@@ -966,6 +966,10 @@ gpu_id = "pci:0000:65:00.0"
                 vec!["plugin.<plugin-name>.operation_bindings"],
             ),
             (
+                "PluginConfigEditor::approve_operations",
+                vec!["plugin.<plugin-name>.approve_operations"],
+            ),
+            (
                 "PluginConfigEditor::allow_peer_blocks",
                 vec!["plugin.<plugin-name>.allow_peer_blocks"],
             ),

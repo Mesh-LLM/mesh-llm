@@ -149,6 +149,7 @@ where
         None,
         expected_revision,
         persist,
+        |_| {},
     )
 }
 
@@ -158,6 +159,7 @@ fn apply_owner_control_config_with_persistence_and_raw_toml<F>(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
+    committed: impl FnOnce(&crate::runtime::config_state::ApplyResult),
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
 where
     F: FnOnce(
@@ -187,6 +189,8 @@ where
             let mut state = config_state.blocking_lock();
             state.finish_apply(pending, persistence)
         });
+    // Still under the serialization lock: calls arrive in commit order.
+    committed(&result);
     let state = config_state.blocking_lock();
     let current_revision = state.revision();
     let current_hash = *state.config_hash();
@@ -196,7 +200,8 @@ where
 impl Node {
     /// Put back what an applied snapshot does not carry: redacted telemetry
     /// headers, and the `[private]`, `[request_tiers]`, `[network]`, `[receipts]`,
-    /// and plugin `exclusive_gpu` settings a legacy snapshot has no field for.
+    /// and plugin `exclusive_gpu`, `allow_receipt_evidence` and `approve_operations`
+    /// settings a legacy snapshot has no field for.
     pub(super) async fn restore_unsent_settings(
         &self,
         mesh_config: &mut crate::plugin::MeshConfig,
@@ -233,6 +238,8 @@ impl Node {
                     // a snapshot without `config_toml` cannot carry the
                     // evidence grant, and must not revoke it
                     plugin.allow_receipt_evidence = existing.allow_receipt_evidence;
+                    // nor can it drop a required approval
+                    plugin.approve_operations = existing.approve_operations.clone();
                 }
             }
         }
@@ -923,7 +930,7 @@ impl Node {
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config)?;
+            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins)?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,

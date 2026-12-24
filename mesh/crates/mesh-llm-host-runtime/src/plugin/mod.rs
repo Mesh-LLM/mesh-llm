@@ -1,3 +1,4 @@
+mod approval_names;
 mod capability_registration;
 mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;
@@ -37,7 +38,11 @@ pub(crate) fn installed_plugin_peer_blocks(plugin_id: &str) -> bool {
 pub(crate) mod mcp;
 pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
+mod operation_approval;
 mod operation_bindings;
+pub(crate) use approval_names::check_approval_names;
+pub use operation_approval::BoundCallContext;
+use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
 pub(crate) mod private_invocations;
 mod request_transform;
@@ -168,6 +173,7 @@ pub struct PluginManager {
 pub(in crate::plugin) struct PluginManagerInner {
     peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
+    operation_approvals: operation_approval::ApprovalRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
     pub(in crate::plugin) exchange_grants: exchange_grants::ExchangeGrantRegistry,
@@ -283,6 +289,7 @@ impl PluginManager {
             inner: Arc::new(PluginManagerInner {
                 peer_evidence,
                 operation_bindings,
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 exchange_grants,
@@ -523,6 +530,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -561,6 +569,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -688,6 +697,7 @@ impl PluginManager {
         let mut summaries = self.inner.runtime_data.plugins_snapshot().plugins;
         if !summaries.is_empty() {
             self.project_exchange_status(&mut summaries).await;
+            self.project_approval_status(&mut summaries).await;
             summaries.sort_by(|a, b| a.name.cmp(&b.name));
             return summaries;
         }
@@ -698,6 +708,7 @@ impl PluginManager {
         }
         summaries.extend(self.inner.inactive.values().cloned());
         self.project_exchange_status(&mut summaries).await;
+        self.project_approval_status(&mut summaries).await;
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
         summaries
     }

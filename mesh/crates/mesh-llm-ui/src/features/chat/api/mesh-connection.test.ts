@@ -931,4 +931,77 @@ describe('createMeshConnectionAdapter', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/objects')
   })
+
+  it('says that a chat is too large instead of sending what the node would cut off', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(createSSEStream([])))
+    vi.stubGlobal('fetch', fetchMock)
+    const messages = [
+      {
+        id: 'user-1',
+        role: 'user' as const,
+        parts: [
+          {
+            type: 'document' as const,
+            source: { type: 'data' as const, value: 'A'.repeat(8 * 1024 * 1024), mimeType: 'application/msword' },
+            metadata: { fileName: 'slides.doc' }
+          }
+        ],
+        createdAt: new Date('2026-05-06T00:00:00.000Z')
+      }
+    ]
+
+    const adapter = createMeshConnectionAdapter('model-a')
+    const iterator = adapter.connect(messages, undefined, undefined)[Symbol.asyncIterator]()
+
+    expect((await iterator.next()).value).toMatchObject({ type: EventType.RUN_STARTED })
+    await expect(iterator.next()).rejects.toThrow('This chat and its files are too large to send')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('releases uploaded audio when the turn is stopped during the upload', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (url: string, _init: { body: string }) => {
+      if (url === '/api/responses') throw createAbortError()
+      controller.abort()
+      return new Response(JSON.stringify({ token: 'uploaded' }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const adapter = createMeshConnectionAdapter('model-a')
+    for await (const _chunk of adapter.connect(createAudioUploadMessage(), undefined, controller.signal)) void _chunk
+
+    await vi.waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/objects/abort'))
+  })
+
+  it.each([
+    ['the chat is too large to send', { type: 'document' as const, value: 'A'.repeat(8 * 1024 * 1024) }],
+    ['another upload fails', { type: 'audio' as const, value: 'ZmFpbHM=' }]
+  ])('releases uploaded audio when %s', async (_reason, { type, value }) => {
+    const [message] = createAudioUploadMessage()
+    const messages = [
+      {
+        ...message!,
+        parts: [
+          ...message!.parts,
+          { type, source: { type: 'data' as const, value, mimeType: 'application/octet-stream' } }
+        ]
+      }
+    ]
+    const fetchMock = vi.fn(async (_url: string, init: { body: string }) =>
+      init.body.includes('ZmFpbHM=')
+        ? new Response('', { status: 503 })
+        : new Response(JSON.stringify({ token: 'uploaded' }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const iterator = createMeshConnectionAdapter('model-a')
+      .connect(messages, undefined, undefined)
+      [Symbol.asyncIterator]()
+    await iterator.next()
+    await expect(iterator.next()).rejects.toThrow()
+
+    const uploaded = JSON.parse(fetchMock.mock.calls[0]![1].body) as { request_id: string }
+    await vi.waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/objects/abort'))
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toEqual({ request_id: uploaded.request_id })
+  })
 })

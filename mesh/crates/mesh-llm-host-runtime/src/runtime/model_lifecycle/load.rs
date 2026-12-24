@@ -141,11 +141,7 @@ fn resolve_runtime_model_config<'a>(
     requested_profile: &str,
 ) -> Result<(Option<&'a plugin::ModelConfigEntry>, String)> {
     let selector = config_model_id.unwrap_or(spec);
-    let matching = config
-        .models
-        .iter()
-        .filter(|model| model.provider.is_none() && model.model == selector)
-        .collect::<Vec<_>>();
+    let matching = super::configured_row::rows_for_model(config, selector)?;
     if matching.is_empty() {
         anyhow::ensure!(
             config_model_id.is_none(),
@@ -224,13 +220,16 @@ pub(crate) fn normalize_runtime_model_request(
 /// through that selector rather than through the path.
 pub(crate) fn normalize_runtime_model_request_for_config(
     config: &plugin::MeshConfig,
-    config_model_id: Option<&str>,
+    config_model_id: Option<String>,
     spec: String,
     profile: String,
-) -> Result<(String, String)> {
+) -> Result<(String, Option<String>, String)> {
     let (spec, profile) = normalize_runtime_model_request(spec, profile)?;
-    let (_, profile) = resolve_runtime_model_config(config, config_model_id, &spec, &profile)?;
-    Ok((spec, profile))
+    let (row, profile) =
+        resolve_runtime_model_config(config, config_model_id.as_deref(), &spec, &profile)?;
+    // The start of a load finds the row again by its exact name.
+    let config_model_id = config_model_id.and(row).map(|row| row.model.clone());
+    Ok((spec, config_model_id, profile))
 }
 
 fn configured_residency_model_id(
@@ -259,6 +258,7 @@ struct ResolvedRuntimeModelSource {
     model_path: PathBuf,
     runtime_model_name: String,
     local_source_required: bool,
+    prepared: Option<super::configured_load::ConfiguredLoadPlan>,
 }
 
 /// State owned by the post-launch registration phase.
@@ -308,17 +308,25 @@ fn local_required_runtime_model_path(
     })
 }
 
+/// The model a cold load resolves: what was asked for, the configured row it
+/// maps to, and the profile it resolves under.
+struct RuntimeLoadReference<'a> {
+    spec: &'a str,
+    config_model_id: Option<&'a str>,
+    profile: &'a str,
+}
+
 /// Resolve source policy before entering any remote resolver. An unknown
 /// caller-supplied profile must never discard a configured strict-local policy.
 async fn resolve_runtime_model_source(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
     config: &plugin::MeshConfig,
-    spec: &str,
-    config_model_id: Option<&str>,
-    profile: &str,
+    request: RuntimeLoadReference<'_>,
     model_overrides: Option<&plugin::ModelConfigEntry>,
     instance_id: &str,
     load_started: Instant,
 ) -> Result<ResolvedRuntimeModelSource> {
+    let spec = request.spec;
     let default_skippy = config
         .defaults
         .as_ref()
@@ -327,8 +335,11 @@ async fn resolve_runtime_model_source(
         model_overrides.and_then(|model| model.skippy.as_ref()),
         default_skippy,
     );
+    if model_overrides.is_none() {
+        super::configured_row::warn_about_skipped_row(config, spec);
+    }
     let model_path = if local_source_required {
-        let selector = config_model_id.unwrap_or(spec);
+        let selector = request.config_model_id.unwrap_or(spec);
         audit_runtime_model_load_result(
             (|| {
                 let path = local_required_runtime_model_path(config, model_overrides, spec)
@@ -347,13 +358,17 @@ async fn resolve_runtime_model_source(
         )?
     } else {
         audit_runtime_model_load_result(
-            resolve_model(&PathBuf::from(spec)).await,
+            super::configured_row::with_download_sources_of(
+                model_overrides,
+                resolve_model(Path::new(spec)),
+            )
+            .await,
             runtime_model_audit_context(None, instance_id),
             load_started,
         )?
     };
     let runtime_model_name = if local_source_required {
-        let configured_model_id = config_model_id.or_else(|| model_overrides.map(|_| spec));
+        let configured_model_id = model_overrides.map(|model| model.model.as_str());
         local_required_runtime_model_name(configured_model_id, &model_path)
     } else if models::is_onnx_ref(spec) {
         spec.to_owned()
@@ -364,18 +379,47 @@ async fn resolve_runtime_model_source(
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
             .map(|model| models::remote_catalog_model_ref(&model))
-            .unwrap_or_else(|| models::model_ref_for_path(&model_path))
+            .unwrap_or_else(|| models::model_ref_for_request(spec, &model_path))
     };
     let runtime_model_name =
         super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
-    skippy::register_local_source_policy(&runtime_model_name, profile, local_source_required);
+    skippy::register_local_source_policy(
+        &runtime_model_name,
+        request.profile,
+        local_source_required,
+    );
+    let prepared = match model_overrides {
+        Some(model) => Some(
+            audit_runtime_model_load_result(
+                super::configured_load::prepare_hardware(
+                    ctx,
+                    config,
+                    model,
+                    &model_path,
+                    &runtime_model_name,
+                )
+                .await,
+                runtime_model_audit_context(Some(&runtime_model_name), instance_id),
+                load_started,
+            )
+            .inspect_err(|_| {
+                super::unload::unregister_local_source_policy_if_unused(
+                    ctx,
+                    &runtime_model_name,
+                    request.profile,
+                );
+            })?,
+        ),
+        None => None,
+    };
     Ok(ResolvedRuntimeModelSource {
         model_path,
         runtime_model_name,
         local_source_required,
+        prepared,
     })
 }
 
@@ -444,6 +488,10 @@ async fn finish_runtime_model_load(
         },
     )
     .await;
+    if loaded_name.starts_with("local-gguf/") {
+        // Listings then use the name this file is served under.
+        models::remember_served_model_ref(&loaded_name, &model_path);
+    }
     ctx.node
         .set_available_models(models::scan_local_models())
         .await;
@@ -753,12 +801,8 @@ pub(crate) async fn run_auto_load_runtime_model(
     native_residency: bool,
     requested: api::RuntimeLoadSizing,
 ) -> Result<api::RuntimeLoadResponse> {
-    let (spec, profile) = normalize_runtime_model_request_for_config(
-        config,
-        config_model_id.as_deref(),
-        spec,
-        profile,
-    )?;
+    let (spec, config_model_id, profile) =
+        normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
     ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
@@ -789,18 +833,23 @@ pub(crate) async fn run_auto_load_runtime_model(
         model_path,
         runtime_model_name,
         local_source_required,
-    } = match prepared.as_ref() {
+        prepared,
+    } = match prepared {
         Some(prepared) => ResolvedRuntimeModelSource {
             model_path: prepared.plan.resolved_path.clone(),
             runtime_model_name: prepared.plan.declared_ref.clone(),
             local_source_required: prepared.plan.local_source_required,
+            prepared: Some(prepared),
         },
         None => {
             resolve_runtime_model_source(
+                ctx,
                 config,
-                &spec,
-                config_model_id.as_deref(),
-                &profile,
+                RuntimeLoadReference {
+                    spec: &spec,
+                    config_model_id: config_model_id.as_deref(),
+                    profile: &profile,
+                },
                 model_overrides,
                 &instance_id,
                 load_started,
@@ -961,6 +1010,9 @@ pub(crate) async fn run_auto_load_runtime_model(
     )
     .await)
 }
+
+#[cfg(test)]
+mod hardware_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1243,6 +1295,20 @@ mod tests {
         .unwrap();
 
         assert_eq!(embedded, separate);
+    }
+
+    #[test]
+    fn a_configured_load_continues_under_the_name_its_row_has() {
+        let config = config_with(vec![strict_model("org/model:Q4_K_M")]);
+        let (_, config_model_id, _) = normalize_runtime_model_request_for_config(
+            &config,
+            Some("org/model@main:Q4_K_M".to_string()),
+            "/models/node-local.gguf".to_string(),
+            String::new(),
+        )
+        .unwrap();
+
+        assert_eq!(config_model_id.as_deref(), Some("org/model:Q4_K_M"));
     }
 
     #[test]

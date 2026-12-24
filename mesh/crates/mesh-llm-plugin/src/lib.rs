@@ -14,6 +14,7 @@ mod manifest;
 pub mod model_source;
 pub mod models;
 pub mod openai_exchange;
+pub mod operation_approval;
 pub mod operation_binding;
 pub mod peer_evidence;
 pub mod plugin_status;
@@ -117,6 +118,9 @@ pub mod host_capabilities {
     pub const OPENAI_EXCHANGE: &str = crate::openai_exchange::OPENAI_EXCHANGE_CAPABILITY;
     /// The host accepts `PeerBlockRequest`.
     pub const PEER_BLOCKS: &str = "peer_blocks.v1";
+    /// The host requires the operator's approvals on bound operations and
+    /// accepts [`crate::operation_approval::METHOD`].
+    pub const OPERATION_APPROVAL: &str = crate::operation_approval::CAPABILITY;
     /// The host accepts `ReceiptEvidenceRequest`.
     pub const RECEIPT_EVIDENCE: &str = "receipt_evidence.v1";
     /// The host accepts `PluginKeyRequest` and announces the key it binds.
@@ -183,6 +187,15 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        // An approver on a host that asks nobody must say so rather than run.
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == OPERATION_APPROVAL)
+            && !host_supports(OPERATION_APPROVAL)
+        {
+            return Some("host does not support required operation_approval.v1 approvals");
         }
         let requires_model_source = manifest
             .model_source

@@ -13,6 +13,7 @@ fn external_plugin_startup_policy_is_resolved() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "metrics".into(),
             enabled: Some(true),
             web_ui_enabled: None,
@@ -56,6 +57,7 @@ fn optional_missing_installed_plugin_becomes_inactive_summary() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "missing-optional".into(),
             enabled: Some(true),
             web_ui_enabled: None,
