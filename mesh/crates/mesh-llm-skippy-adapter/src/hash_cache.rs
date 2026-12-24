@@ -19,8 +19,9 @@ pub fn open_default() -> Option<SidecarDigestCache> {
 /// The digest recorded for `path`, if the file is unchanged since it was hashed.
 ///
 /// shortcut: Skippy's `file_ctime_nanos` reads no change time on Windows, so there a file
-/// swapped for one of the same size and modification time keeps its listed name until its
-/// next load hashes it. Lift this in Skippy, which writes the cache's other records.
+/// swapped for one of the same size and modification time keeps its old digest until a load
+/// hashes it, and a runtime load by the old content name still serves it under that name.
+/// Lift this in Skippy, which writes the cache's other records.
 pub(crate) fn recorded_digest(path: &Path) -> Option<String> {
     let path = path.canonicalize().ok()?;
     let metadata = path.metadata().ok()?;
