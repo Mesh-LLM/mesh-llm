@@ -42,24 +42,27 @@ async fn serve(
     operation: &str,
     path: &str,
 ) -> anyhow::Result<()> {
-    let call = plugin_manager.invoke_operation(plugin, operation, "{}");
-    let Ok(reply) = tokio::time::timeout(DEADLINE, call).await else {
-        tracing::warn!(%plugin, path, "Plugin document not produced in time");
+    let Some(generation) = plugin_manager.running_generation(plugin).await else {
+        tracing::warn!(%plugin, path, "Plugin document unavailable: not running");
         return respond_error(stream, 502, "Document unavailable").await;
     };
-    let failure = match reply {
+    // Read the claim again now that the process to ask is fixed: a restarted
+    // plugin may not publish what the one before it did.
+    let claim = (plugin.to_string(), operation.to_string());
+    if claimants(plugin_manager, path).await != [claim] {
+        return respond_error(stream, 404, "Not found").await;
+    }
+    let deadline = tokio::time::Instant::now() + DEADLINE;
+    let failure = match plugin_manager
+        .invoke_generation(plugin, generation, operation, deadline)
+        .await
+    {
         Ok(result) if !result.is_error && is_json(&result.content_json) => {
-            // The call can restart a plugin that dropped: publish only what is
-            // still claimed by the plugin and operation that were asked.
-            let claim = (plugin.to_string(), operation.to_string());
-            if claimants(plugin_manager, path).await != [claim] {
-                return respond_error(stream, 404, "Not found").await;
-            }
             let body = result.content_json.as_bytes();
             return respond_bytes(stream, 200, "OK", "application/json", body).await;
         }
         Ok(result) => result.content_json,
-        Err(error) => format!("{error:#}"),
+        Err(error) => error,
     };
     tracing::warn!(%plugin, path, %failure, "Plugin document unavailable");
     respond_error(stream, 502, "Document unavailable").await
@@ -237,18 +240,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_answer_is_dropped_once_the_path_is_no_longer_claimed_that_way() {
+    async fn nothing_is_asked_once_the_path_is_no_longer_claimed_that_way() {
         use proto::HttpMethod::Get;
         let path = "/.well-known/doc";
         let good = manifest(WELL_KNOWN, Get, path);
-        // What the lookup after the call sees: a replacement that does not
-        // publish, or a second claimant that has come up.
+        // What the second look sees: a replacement that does not publish, or a
+        // second claimant that has come up.
         for plugins in [
             vec![("a", manifest("other.v1", Get, path))],
             vec![("a", good.clone()), ("b", good.clone())],
         ] {
             let names: Vec<&str> = plugins.iter().map(|(name, _)| *name).collect();
-            let manager = PluginManager::for_test_bridge(&names, Arc::new(Bridge(None)));
+            let manager = PluginManager::for_test_bridge(&names, Arc::new(Bridge(Some(HANG))));
             let manifests = plugins.iter().map(|(n, m)| (n.to_string(), m.clone()));
             manager
                 .set_test_manifests(manifests.collect::<BTreeMap<_, _>>())
