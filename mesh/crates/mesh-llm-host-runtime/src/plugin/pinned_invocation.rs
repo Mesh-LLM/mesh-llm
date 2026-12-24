@@ -13,8 +13,11 @@ use tokio::time::Instant;
 /// protocol cannot tell a plugin to stop, so a call keeps its place until the
 /// plugin answers or disconnects, however soon its reader gave up.
 const PLACES: usize = 8;
-/// No deadline of its own for a reply: a disconnect ends the wait.
+/// No deadline of its own for a reply: losing the process ends the wait.
 const UNTIL_DISCONNECT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+/// How often a call still waiting looks whether its process is still there.
+/// A request filed just as the connection drops is never answered.
+const PROCESS_CHECK: Duration = Duration::from_secs(5);
 
 impl PluginManager {
     /// The process of `plugin_name` that has finished starting, for
@@ -79,7 +82,11 @@ impl PluginManager {
             .map_err(|refused| format!("{refused:?}"))?;
         let sent = admission.send();
         let deadline = Instant::now() + UNTIL_DISCONNECT;
-        let (response, refusal) = sent.response_with_refusal(deadline).await;
+        let present = || async { plugin.bound_generation().await == Some(generation) };
+        let reply = sent.response_with_refusal(deadline);
+        let (response, refusal) = while_present(reply, present, PROCESS_CHECK)
+            .await
+            .ok_or("the plugin process went away")?;
         if let Some(message) = refusal {
             return Err(message);
         }
@@ -93,6 +100,22 @@ impl PluginManager {
                 is_error,
             }),
             lost => Err(format!("{lost:?}")),
+        }
+    }
+}
+
+/// `reply`, or `None` once `present` says nothing is left to send it.
+async fn while_present<T, P: Future<Output = bool>>(
+    reply: impl Future<Output = T>,
+    present: impl Fn() -> P,
+    every: Duration,
+) -> Option<T> {
+    tokio::pin!(reply);
+    loop {
+        match tokio::time::timeout(every, &mut reply).await {
+            Ok(reply) => return Some(reply),
+            Err(_) if present().await => {}
+            Err(_) => return None,
         }
     }
 }
@@ -125,6 +148,18 @@ async fn within<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_reply_that_can_no_longer_come_is_given_up() {
+        let every = Duration::from_millis(1);
+        let gone = || std::future::ready(false);
+        let lost = while_present(std::future::pending::<()>(), gone, every).await;
+        assert_eq!(lost, None);
+
+        let here = || std::future::ready(true);
+        let slow = tokio::time::sleep(Duration::from_millis(20));
+        assert_eq!(while_present(slow, here, every).await, Some(()));
+    }
 
     #[tokio::test]
     async fn a_call_nobody_waits_for_keeps_its_place_until_it_answers() {
