@@ -449,8 +449,19 @@ async fn handle_stapled_http(
         }
     };
 
+    respond_buffered_binding(stream, &plugin_manager, plugin_name, operation_name, &args).await
+}
+
+/// Answers with what `operation_name` returns.
+pub(super) async fn respond_buffered_binding(
+    stream: &mut TcpStream,
+    plugin_manager: &crate::plugin::PluginManager,
+    plugin_name: &str,
+    operation_name: &str,
+    args: &str,
+) -> anyhow::Result<()> {
     match plugin_manager
-        .invoke_operation(plugin_name, operation_name, &args)
+        .invoke_operation(plugin_name, operation_name, args)
         .await
     {
         // The plugin's own JSON goes back as it arrived: parsing it into a
@@ -481,7 +492,6 @@ async fn handle_stapled_http(
             respond_error(stream, plugin_failure_status(&err), &err.to_string()).await?;
         }
     }
-
     Ok(())
 }
 
@@ -765,7 +775,7 @@ impl<'de> serde::Deserialize<'de> for OrderedArgs {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::api::MeshApi;
     use crate::mesh::{Node, NodeRole};
@@ -951,7 +961,9 @@ mod tests {
         (client, server)
     }
 
-    async fn build_test_api_with_plugin_manager(plugin_manager: plugin::PluginManager) -> MeshApi {
+    pub(in super::super) async fn build_test_api_with_plugin_manager(
+        plugin_manager: plugin::PluginManager,
+    ) -> MeshApi {
         let config_dir = tempfile::tempdir().unwrap();
         build_test_api_with_plugin_manager_and_config_path(
             plugin_manager,
