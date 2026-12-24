@@ -1320,8 +1320,8 @@ route still works). If
 two plugins claim one path, neither is served and the node logs a warning. A
 plugin that fails, or gives no answer in 30 seconds, answers 502 without its
 error text, which goes to the node's log. A plugin cannot be told to stop, so
-at most eight of these calls run at once: one that has not answered keeps its
-place until it answers or the plugin disconnects, and a reader who finds none
+at most eight of these calls run at once per plugin: one that has not answered
+keeps its place until it answers or the plugin disconnects, and a reader who finds none
 free also gets 502.
 
 The host advertises `well_known.v1` among its capabilities; on an older host only

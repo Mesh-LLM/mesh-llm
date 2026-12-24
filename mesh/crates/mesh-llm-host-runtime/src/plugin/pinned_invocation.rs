@@ -3,13 +3,14 @@
 
 use super::{PluginManager, ToolCallResult};
 use mesh_llm_plugin::operation_binding::BoundOperationResponse as Response;
+use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
-/// Calls that may be running in plugins for public readers at once. The
+/// Calls that may be running in one plugin for public readers at once. The
 /// protocol cannot tell a plugin to stop, so a call keeps its place until the
 /// plugin answers or disconnects, however soon its reader gave up.
 const PLACES: usize = 8;
@@ -40,8 +41,6 @@ impl PluginManager {
         operation: &str,
         patience: Duration,
     ) -> Result<ToolCallResult, String> {
-        static PUBLIC_CALLS: LazyLock<Arc<Semaphore>> =
-            LazyLock::new(|| Arc::new(Semaphore::new(PLACES)));
         let manager = self.clone();
         let plugin = plugin_name.to_string();
         let operation = operation.to_string();
@@ -59,7 +58,7 @@ impl PluginManager {
             };
             tracing::warn!(%plugin, %failure, "Plugin call failed after its reader left");
         };
-        within(PUBLIC_CALLS.clone(), patience, call, late).await?
+        within(places_for(plugin_name), patience, call, late).await?
     }
 
     async fn pinned_call(
@@ -102,6 +101,17 @@ impl PluginManager {
             lost => Err(format!("{lost:?}")),
         }
     }
+}
+
+/// Each plugin has its own places, so one that stalls cannot take another's.
+fn places_for(plugin_name: &str) -> Arc<Semaphore> {
+    static PLUGINS: LazyLock<Mutex<HashMap<String, Arc<Semaphore>>>> =
+        LazyLock::new(Default::default);
+    let mut plugins = PLUGINS.lock().unwrap_or_else(PoisonError::into_inner);
+    plugins
+        .entry(plugin_name.to_string())
+        .or_insert_with(|| Arc::new(Semaphore::new(PLACES)))
+        .clone()
 }
 
 /// `reply`, or `None` once `present` says nothing is left to send it.
@@ -148,6 +158,15 @@ async fn within<T: Send + 'static>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plugin_with_no_place_left_leaves_the_others_theirs() {
+        let stalled = places_for("stalls");
+        let held = stalled.clone().try_acquire_many_owned(PLACES as u32);
+        assert!(held.is_ok());
+        assert_eq!(places_for("stalls").available_permits(), 0);
+        assert_eq!(places_for("healthy").available_permits(), PLACES);
+    }
 
     #[tokio::test]
     async fn a_reply_that_can_no_longer_come_is_given_up() {
