@@ -122,3 +122,28 @@ fn a_failed_placement_restores_earlier_repairs_in_the_batch() {
     );
     assert!(store.try_load("other").unwrap().is_none());
 }
+
+#[test]
+fn reinstalling_from_a_renamed_repository_keeps_the_operator_state() {
+    let workspace = tempfile::tempdir().unwrap();
+    let store = PluginStore::new(workspace.path().join("store"));
+    let (mut before, mut prepared) = stage_repair(workspace.path(), &store, "capsules");
+    before.source_repository = "https://github.com/Mesh-LLM/capsules".into();
+    store.save(&before).unwrap();
+    let renamed =
+        GitHubPluginSource::from_url("https://github.com/Mesh-LLM/capsules-plugin").unwrap();
+    prepared.current = retained_remote_install(&store, "capsules", &renamed).unwrap();
+    prepared.resolved.source = renamed;
+
+    let after = prepared.place(&store).unwrap().finish(&mut |_| {}).metadata;
+
+    assert_eq!(
+        after.source_repository,
+        "https://github.com/Mesh-LLM/capsules-plugin"
+    );
+    assert!(!after.enabled);
+    assert_eq!(after.allowed_surfaces, before.allowed_surfaces);
+    assert!(store.set_enabled("capsules", true).unwrap().enabled);
+    store.delete("capsules").unwrap();
+    assert!(store.try_load("capsules").unwrap().is_none());
+}

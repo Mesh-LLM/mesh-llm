@@ -76,12 +76,8 @@ pub(super) fn retained_remote_install(
 ) -> Result<Option<InstalledPluginMetadata>> {
     let current = store.load_optional(name)?;
     if let Some(current) = current.as_ref() {
-        let same_source =
-            GitHubPluginSource::from_url(&current.source_repository).is_ok_and(|installed| {
-                installed
-                    .repo_slug()
-                    .eq_ignore_ascii_case(&source.repo_slug())
-            });
+        let same_source = GitHubPluginSource::from_url(&current.source_repository)
+            .is_ok_and(|installed| installed.is_same_repository(source));
         anyhow::ensure!(
             same_source,
             "'{name}' is installed from {}; refusing to replace a different package by name with {}",
@@ -92,13 +88,24 @@ pub(super) fn retained_remote_install(
     Ok(current)
 }
 
-/// A same-tag fast path cannot turn a known incompatible install into success.
+/// A same-tag fast path cannot turn a known incompatible install into success,
+/// nor keep an archive that is known not to be the one the catalog pins.
 pub(super) fn unchanged_install(
     current: Option<&InstalledPluginMetadata>,
     release_tag: &str,
+    pinned_sha256: Option<&str>,
     host_version: &str,
 ) -> Result<Option<InstallOutcome>> {
-    let Some(current) = current.filter(|current| current.installed_version == release_tag) else {
+    let Some(current) = current.filter(|current| {
+        // Older hosts recorded no digest. Installing the same release again
+        // because of that would let it pass for a repair.
+        let other_archive = current
+            .verified_sha256
+            .as_deref()
+            .zip(pinned_sha256)
+            .is_some_and(|(installed, pinned)| installed != pinned);
+        current.installed_version == release_tag && !other_archive
+    }) else {
         return Ok(None);
     };
     if let compat::Verdict::Incompatible(reason) =
