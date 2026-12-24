@@ -419,6 +419,7 @@ class LiveTranscription:
     def __init__(self, handle: Any) -> None:
         self._handle = handle
         self._close_task: asyncio.Future[None] | None = None
+        self._finished = False
         # A blocked read must leave the caller's executor free to send audio.
         self._read_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mesh-live-read")
 
@@ -461,10 +462,16 @@ class LiveTranscription:
 
     async def next_event(self) -> LiveTranscriptionEvent | None:
         """Read the next event, or return None once the session and queue end."""
-        if self._close_task is not None:
+        if self._close_task is not None or self._finished:
             return None
         payload = await self._call(self._handle.next_event_json, read=True)
+        if payload is None:
+            self._finish_reads()
         return None if payload is None else _live_event_from_json(json.loads(payload))
+
+    def _finish_reads(self) -> None:
+        self._finished = True
+        self._read_executor.shutdown(wait=False)
 
     async def events(self) -> AsyncIterator[LiveTranscriptionEvent]:
         """Yield session events. Closing the iterator also closes the session."""
@@ -479,7 +486,9 @@ class LiveTranscription:
         payload = json.loads(await self._call(self._handle.stop_json))
         if not isinstance(payload, list):
             raise MeshError("invalid live transcription event list")
-        return [_live_event_from_json(event) for event in payload]
+        events = [_live_event_from_json(event) for event in payload]
+        self._finish_reads()
+        return events
 
     async def close(self) -> None:
         """Abandon the session without waiting for a transcript."""

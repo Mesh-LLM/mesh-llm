@@ -3,7 +3,7 @@
 use super::EmbeddedServeHandle;
 use anyhow::Result;
 use skippy_inference_api::InferenceRequestContext;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 pub use skippy_inference_api::realtime::{
     RealtimeInput, RealtimeOutput, RealtimeTranscriptionConfig, RealtimeTurnDetection,
@@ -23,6 +23,7 @@ pub struct TranscriptionAudio {
 
 pub struct TranscriptionEvents {
     output: mpsc::Receiver<RealtimeOutput>,
+    terminal: oneshot::Receiver<RealtimeOutput>,
     context: InferenceRequestContext,
     finished: bool,
 }
@@ -34,9 +35,11 @@ impl TranscriptionSession {
         lifetime: impl Send + 'static,
     ) -> Self {
         let (events, output) = mpsc::channel(16);
+        let (terminal, termination) = oneshot::channel();
         tokio::spawn(relay_events(
             session.output,
             events,
+            terminal,
             context.clone(),
             lifetime,
         ));
@@ -47,6 +50,7 @@ impl TranscriptionSession {
             },
             events: TranscriptionEvents {
                 output,
+                terminal: termination,
                 context,
                 finished: false,
             },
@@ -72,6 +76,7 @@ impl TranscriptionSession {
 async fn relay_events(
     mut backend: mpsc::Receiver<RealtimeOutput>,
     events: mpsc::Sender<RealtimeOutput>,
+    terminal: oneshot::Sender<RealtimeOutput>,
     context: InferenceRequestContext,
     lifetime: impl Send + 'static,
 ) {
@@ -87,22 +92,17 @@ async fn relay_events(
         let event = event.unwrap_or_else(|| RealtimeOutput::Failed {
             message: "native transcription backend closed".into(),
         });
-        let failed = matches!(event, RealtimeOutput::Failed { .. });
+        if matches!(event, RealtimeOutput::Failed { .. }) {
+            // Terminal delivery must not depend on the reader retaining admission.
+            let _ = terminal.send(event);
+            break;
+        }
         let delivered = tokio::select! {
             biased;
             _ = cancellation.cancelled() => false,
             result = events.send(event) => result.is_ok(),
         };
         if !delivered {
-            break;
-        }
-        if failed {
-            // Let next_output deliver the error before admission drops and
-            // cancels the context. A caller that leaves closes the receiver.
-            tokio::select! {
-                _ = cancellation.cancelled() => {},
-                _ = events.closed() => {},
-            }
             break;
         }
     }
@@ -137,11 +137,12 @@ impl TranscriptionEvents {
         let cancellation = self.context.cancellation_token();
         let output = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => None,
             output = self.output.recv() => match output {
                 Some(output) => Some(output),
-                None => Some(RealtimeOutput::Failed { message: "native transcription backend closed".into() }),
+                None => self.terminal.try_recv().ok(),
             },
+            terminal = &mut self.terminal => terminal.ok(),
+            _ = cancellation.cancelled() => self.terminal.try_recv().ok(),
         };
         if output.is_none() || matches!(output, Some(RealtimeOutput::Failed { .. })) {
             self.finished = true;
@@ -302,14 +303,14 @@ mod tests {
     async fn a_lost_backend_reports_one_error_and_releases_admission() {
         let (mut live, _input, output, released) = fake();
         drop(output);
+        tokio::time::timeout(Duration::from_secs(5), released)
+            .await
+            .unwrap()
+            .unwrap();
         assert!(
             matches!(live.events.next_output().await, Some(RealtimeOutput::Failed { message }) if message.contains("backend closed"))
         );
         assert!(live.events.next_output().await.is_none());
         assert!(live.audio.send(RealtimeInput::Commit).await.is_err());
-        tokio::time::timeout(Duration::from_secs(5), released)
-            .await
-            .unwrap()
-            .unwrap();
     }
 }

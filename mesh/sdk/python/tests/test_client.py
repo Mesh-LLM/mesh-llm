@@ -643,6 +643,42 @@ class TaskInputTests(unittest.TestCase):
 
 
 class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_completed_sessions_release_their_reader_thread(self) -> None:
+        for ending in ("eof", "stop"):
+            with self.subTest(ending=ending):
+                reading = asyncio.Event()
+                ended = threading.Event()
+                threads = []
+                loop = asyncio.get_running_loop()
+
+                def next_event() -> None:
+                    threads.append(threading.current_thread())
+                    loop.call_soon_threadsafe(reading.set)
+                    self.assertTrue(ended.wait(timeout=10))
+
+                def stop() -> str:
+                    ended.set()
+                    return json.dumps([{"type": "completed", "transcript": "hello"}])
+
+                native = SimpleNamespace(
+                    next_event_json=next_event, stop_json=stop, close_audio=ended.set,
+                )
+                session = await Node(SimpleNamespace(start_live_transcription_json=lambda _: native)).start_live_transcription()
+                reader = asyncio.create_task(session.next_event())
+                try:
+                    await asyncio.wait_for(reading.wait(), 10)
+                    if ending == "stop":
+                        results = await session.stop()
+                        self.assertEqual(results[0].transcript, "hello")
+                    else:
+                        ended.set()
+                    self.assertIsNone(await asyncio.wait_for(reader, 10))
+                    await asyncio.to_thread(threads[0].join, 10)
+                    self.assertFalse(threads[0].is_alive())
+                    self.assertIsNone(await session.next_event())
+                finally:
+                    await session.close()
+
     async def test_options_audio_and_events_use_the_native_session(self) -> None:
         calls = []
         events = iter([

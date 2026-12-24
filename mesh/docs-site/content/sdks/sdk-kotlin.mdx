@@ -284,7 +284,8 @@ missing optional fields stay `null`. Unknown codes are preserved.
 
 Use a running embedded node and a model ID from native discovery. The default
 routing prefers a compatible local provider and can select a peer. The example
-requires local execution. Configure each model alias for the corresponding
+uses that policy, so audio, documents and images can leave this device. Use
+`TaskRoutingNative.LOCAL_ONLY` to require execution here. Configure each model alias for the corresponding
 workload and supply the audio, PDF, and image as `ByteArray` values.
 
 ```kotlin
