@@ -196,7 +196,10 @@ impl RemoteModel {
             repo: repo.to_ascii_lowercase(),
             revision: revision.unwrap_or_else(|| "main".to_string()),
             file: file.map(|file| {
-                if file.ends_with(".gguf") {
+                let names_file = [".gguf", ".onnx", ".bin"]
+                    .iter()
+                    .any(|end| file.ends_with(end));
+                if names_file {
                     file
                 } else {
                     file.to_ascii_lowercase()
@@ -449,6 +452,11 @@ mod tests {
             ("org/model:Q4_K_M", "other/model:Q4_K_M"),
             ("org/models/a/a-f16.gguf", "org/models/b/b-f16.gguf"),
             ("org/model/Model.gguf", "org/model/model.gguf"),
+            (
+                "org/model:onnx/model.onnx",
+                "org/model@main:onnx/Model.onnx",
+            ),
+            ("org/model/ggml-Base.bin", "org/model@main/ggml-base.bin"),
             ("hf://org/model", "org/model"),
         ] {
             assert_eq!(selected(&[row], reference), None, "{row} and {reference}");

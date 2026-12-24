@@ -118,6 +118,28 @@ async fn a_load_gets_the_device_and_projector_of_its_entry() {
 }
 
 #[tokio::test]
+async fn a_load_ignores_a_missing_default_path_that_its_entry_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = gguf(&dir, "model.gguf").canonicalize().unwrap();
+    let missing = dir.path().join("missing.gguf");
+    for policy in ["local-required", "fallback"] {
+        let config = format!(
+            "{}hardware.model_path = '{}'\nskippy.source_policy = \"{policy}\"\n\
+             [defaults.hardware]\nmodel_path = '{}'\n",
+            pinned(model.to_str().unwrap(), "CPU"),
+            model.display(),
+            missing.display()
+        );
+
+        let source = load(&config, &model).await.unwrap();
+
+        assert_eq!(source.model_path, model, "{policy}");
+        let plan = source.prepared.expect("the entry's hardware").plan;
+        assert_eq!(plan.gpu_id.as_deref(), Some("CPU"), "{policy}");
+    }
+}
+
+#[tokio::test]
 async fn a_local_only_entry_never_downloads_its_projector() {
     let dir = tempfile::tempdir().unwrap();
     let model = gguf(&dir, "model.gguf").canonicalize().unwrap();

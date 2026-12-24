@@ -64,14 +64,20 @@ pub(super) async fn prepare_hardware(
     source: &Path,
     name: &str,
 ) -> Result<ConfiguredLoadPlan> {
-    // The spec checks the source it is given, and the entry may name one this load doesn't open.
+    // The spec checks the source it is given, and the config may name one this load doesn't open.
+    // Such a path must be a regular file, while a source can also be a link or a package.
     let mut opened = model.clone();
     opened.model = source.display().to_string();
     if let Some(hardware) = opened.hardware.as_mut() {
         hardware.model_path = None;
     }
+    let mut config = ctx.config.clone();
+    let defaults = config.defaults.as_mut();
+    if let Some(hardware) = defaults.and_then(|defaults| defaults.hardware.as_mut()) {
+        hardware.model_path = None;
+    }
     let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
-        ctx.config,
+        &config,
         ctx.options,
         &opened,
     )?;
