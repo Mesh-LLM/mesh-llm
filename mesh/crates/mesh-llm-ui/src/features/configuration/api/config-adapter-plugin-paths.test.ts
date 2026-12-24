@@ -1,0 +1,183 @@
+import { parse } from 'smol-toml'
+import { describe, expect, it } from 'vitest'
+import {
+  createConfigurationDefaultsValuesFromMeshConfig,
+  createConfigurationIntegrationsFromSchema,
+  mergeConfigurationDefaultsIntoMeshConfig
+} from '@/features/configuration/api/config-adapter'
+import { overlayDefaultsValues } from '@/features/configuration/api/config-adapter-schema-values'
+import { buildTOML } from '@/features/configuration/lib/build-toml'
+import type {
+  RuntimeConfigSchemaEntry,
+  RuntimeConfigSchemaReference,
+  RuntimeControlMeshConfig
+} from './config-adapter-types'
+
+// All valid to the host, which joins names and keys with plain dots: in `plugin.demo.settings.enabled` only the
+// schema tells the plugin `demo.settings` from the plugin `demo`.
+const PLUGIN_NAMES = ['demo', 'com.example.tool', 'demo.settings', 'settings']
+
+// The fields the host sends for its own `plugin.<plugin-name>.*` settings.
+function hostEntry(
+  key: string,
+  value_schema: RuntimeConfigSchemaEntry['value_schema'],
+  control_hint: string,
+  extra: Partial<RuntimeConfigSchemaEntry> = {}
+): RuntimeConfigSchemaEntry {
+  return {
+    canonical_path: `plugin.<plugin-name>.${key}`,
+    owner: 'built_in',
+    source: { kind: 'built_in' },
+    value_schema,
+    support: 'supported',
+    control_surfaces: ['config_file', 'plugin_manifest'],
+    apply_mode: 'static_on_load',
+    restart_scope: 'process_restart',
+    visibility: 'user',
+    presentation: { label: key, category_id: 'plugin-host', category_label: 'Plugin Host', control_hint },
+    ...extra
+  }
+}
+
+function pluginOwnedEntry(plugin_name: string, key: string): RuntimeConfigSchemaEntry {
+  return {
+    canonical_path: `plugin.${plugin_name}.settings.${key}`,
+    owner: 'plugin',
+    source: { kind: 'plugin', plugin_name, allow_unvalidated_config: false },
+    value_schema: { kind: 'string' },
+    support: 'supported',
+    control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+    apply_mode: 'static_on_load',
+    restart_scope: 'process_restart',
+    visibility: 'user',
+    presentation: { label: key }
+  }
+}
+
+const SCHEMA: RuntimeConfigSchemaReference = {
+  plugin_instances: PLUGIN_NAMES.map((name) => ({
+    name,
+    enabled: true,
+    source_repository: `example/${name}`,
+    installed_version: '0.1.0',
+    has_config_schema: true,
+    allow_unvalidated_config: false
+  })),
+  settings: [
+    hostEntry('enabled', { kind: 'boolean' }, 'toggle'),
+    hostEntry('startup.connect_timeout_secs', { kind: 'integer' }, 'number', {
+      control_behavior: { numeric: { min: 1, step: 1, unit: 'sec' } }
+    }),
+    hostEntry('startup.optional', { kind: 'boolean' }, 'toggle', { control_behavior: { options_source: 'static' } }),
+    hostEntry('startup.lazy_start', { kind: 'boolean' }, 'toggle', { control_behavior: { options_source: 'static' } }),
+    hostEntry('openai_exchange_grant.endpoints', { kind: 'array', items: { kind: 'string' } }, 'text'),
+    hostEntry('openai_exchange_grant.max_in_flight', { kind: 'integer' }, 'number', {
+      constraints: [{ kind: 'range', min: '1', max: '1024' }]
+    }),
+    ...PLUGIN_NAMES.flatMap((name) => [
+      pluginOwnedEntry(name, 'mode'),
+      pluginOwnedEntry(name, 'nested.key'),
+      pluginOwnedEntry(name, 'startup.mode')
+    ])
+  ]
+}
+
+function changedValues(name: string) {
+  return {
+    [`plugin.${name}.enabled`]: 'off',
+    [`plugin.${name}.startup.connect_timeout_secs`]: '30',
+    [`plugin.${name}.startup.optional`]: 'on',
+    [`plugin.${name}.openai_exchange_grant.endpoints`]: 'chat_completions,responses',
+    [`plugin.${name}.openai_exchange_grant.max_in_flight`]: '4',
+    [`plugin.${name}.settings.mode`]: `mode of ${name}`,
+    [`plugin.${name}.settings.nested.key`]: 'literal',
+    [`plugin.${name}.settings.startup.mode`]: 'plugin-owned'
+  }
+}
+
+function hostPluginEntry(name: string) {
+  return {
+    name,
+    enabled: false,
+    startup: { connect_timeout_secs: 30, optional: true },
+    openai_exchange_grant: { endpoints: ['chat_completions', 'responses'], max_in_flight: 4 },
+    settings: { mode: `mode of ${name}`, 'nested.key': 'literal', 'startup.mode': 'plugin-owned' }
+  }
+}
+
+function byName(config: { plugin?: unknown }) {
+  return Object.fromEntries((config.plugin as { name: string }[]).map((entry) => [entry.name, entry]))
+}
+
+const ALL_VALUES = Object.assign({}, ...PLUGIN_NAMES.map(changedValues))
+const ALL_ENTRIES = Object.fromEntries(PLUGIN_NAMES.map((name) => [name, hostPluginEntry(name)]))
+
+function preview(values: Record<string, string>) {
+  const integrations = createConfigurationIntegrationsFromSchema(SCHEMA)
+  if (!integrations) throw new Error('Expected plugin settings')
+  return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, values), defaultsValues: values })
+}
+
+describe('plugin settings at every depth of a plugin entry', () => {
+  it('saves each setting where the host reads it', () => {
+    const merged = mergeConfigurationDefaultsIntoMeshConfig({ version: 1 }, ALL_VALUES, SCHEMA)
+
+    expect(byName(merged)).toEqual(ALL_ENTRIES)
+  })
+
+  it('previews the TOML the host accepts', () => {
+    expect(byName(parse(preview(ALL_VALUES)))).toEqual(ALL_ENTRIES)
+    expect(preview({ 'plugin.demo.startup.optional': 'on' })).toContain(
+      '[[plugin]]\nname = "demo"\n\n[plugin.startup]\noptional = true'
+    )
+  })
+
+  it('names the nested table of a setting in the tab preview', () => {
+    const settings = createConfigurationIntegrationsFromSchema(SCHEMA)?.settings ?? []
+
+    expect(settings.find((setting) => setting.id === 'plugin.com.example.tool.startup.optional')).toMatchObject({
+      tomlSection: 'plugin.com.example.tool.startup',
+      tomlKey: 'optional'
+    })
+  })
+
+  it('shows every stored value again', () => {
+    const config = { version: 1, plugin: PLUGIN_NAMES.map(hostPluginEntry) } as RuntimeControlMeshConfig
+
+    expect(createConfigurationDefaultsValuesFromMeshConfig(config, SCHEMA)).toEqual(ALL_VALUES)
+  })
+
+  it('keeps stored nested values that equal the shown default when another setting is saved', () => {
+    const startup = { optional: true, lazy_start: false }
+    // The host rejects a grant without max_in_flight, and the console shows an unset one as 1.
+    const openai_exchange_grant = { endpoints: ['responses'], max_in_flight: 1 }
+    const config = {
+      version: 1,
+      plugin: [{ name: 'demo', startup, openai_exchange_grant }]
+    } as RuntimeControlMeshConfig
+    const values = createConfigurationDefaultsValuesFromMeshConfig(config, SCHEMA)
+
+    const merged = mergeConfigurationDefaultsIntoMeshConfig(
+      config,
+      { ...values, 'plugin.demo.settings.mode': 'fast' },
+      SCHEMA
+    )
+
+    expect(merged.plugin).toEqual([{ name: 'demo', startup, openai_exchange_grant, settings: { mode: 'fast' } }])
+  })
+
+  it('removes a cleared nested value together with its empty table', () => {
+    const config = {
+      version: 1,
+      plugin: [{ name: 'demo', enabled: false, startup: { connect_timeout_secs: 30 } }]
+    } as RuntimeControlMeshConfig
+
+    const merged = mergeConfigurationDefaultsIntoMeshConfig(
+      config,
+      { 'plugin.demo.enabled': 'off', 'plugin.demo.startup.connect_timeout_secs': '' },
+      SCHEMA
+    )
+
+    expect(merged.plugin).toEqual([{ name: 'demo', enabled: false }])
+  })
+})

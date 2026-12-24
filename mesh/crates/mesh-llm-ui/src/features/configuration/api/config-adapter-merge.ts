@@ -162,7 +162,7 @@ function pluginEntryByName(
 
 function readPluginConfigPath(
   config: RuntimeControlMeshConfig,
-  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'tomlSection' | 'tomlKey'>
+  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'pluginName'>
 ): unknown {
   const parsed = parsePluginCanonicalPath(setting)
   if (!parsed) return undefined

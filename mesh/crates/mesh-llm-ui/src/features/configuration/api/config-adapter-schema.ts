@@ -9,6 +9,7 @@ import type {
 } from '@/features/app-tabs/types'
 import { CONFIGURATION_HARNESS } from '@/features/app-tabs/data'
 import { createSchemaControl } from '@/features/configuration/api/schema-control-factory'
+import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 import { createRuntimePolicySettingsFromSchema } from './runtime-settings'
 import {
   DEFAULT_CATEGORY_ORDER,
@@ -423,10 +424,9 @@ function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): Configurati
     tomlSection:
       context === 'settings'
         ? configSectionForPath(entry.canonical_path)
-        : entry.canonical_path.includes('.settings.')
-          ? `plugin.${pluginNameFromSchemaEntry(entry) ?? 'plugin'}.settings`
-          : `plugin.${pluginNameFromSchemaEntry(entry) ?? 'plugin'}`,
+        : entry.canonical_path.slice(0, -(key.length + 1)),
     tomlKey: key,
+    pluginName: context === 'integrations' ? pluginNameFromSchemaEntry(entry) : undefined,
     rendererId,
     controlHint: entry.presentation?.control_hint,
     displayUnits: entry.presentation?.display_units,
@@ -720,17 +720,17 @@ export function createConfigurationIntegrationsFromSchema(
         : hostTemplates
     for (const template of templates) {
       const entry = instantiatePluginTemplateEntry(template, pluginName)
-      settings.push(
-        settingWithPluginBaseline(
-          schemaSettingFromEntry({
-            entry,
-            context: 'integrations',
-            categoryId,
-            controlState: controlStateForPath(controlState, entry.canonical_path)
-          }),
-          instance
-        )
-      )
+      const setting = schemaSettingFromEntry({
+        entry,
+        context: 'integrations',
+        categoryId,
+        controlState: controlStateForPath(controlState, entry.canonical_path)
+      })
+      settings.push({
+        ...settingWithPluginBaseline(setting, instance),
+        // A nested table can need all its keys: the host rejects an exchange grant without `max_in_flight`.
+        keepsStoredValue: (parsePluginCanonicalPath(setting)?.path.length ?? 0) > 1
+      })
     }
   }
 

@@ -13,6 +13,7 @@ function listSetting(key: string): ConfigurationDefaultsSetting {
     inheritedLabel: key,
     label: key,
     canonicalPath: `plugin.demo.${key}`,
+    pluginName: 'demo',
     valueSchema: { kind: 'array', items: { kind: 'string' } },
     control: { kind: 'text', name: `plugin.demo.${key}`, value: '', placeholder: '' }
   }

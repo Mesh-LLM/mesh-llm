@@ -474,6 +474,8 @@ export type ConfigurationDefaultsSetting = {
   canonicalPath?: string
   tomlSection?: string
   tomlKey?: string
+  // The plugin whose `[[plugin]]` entry holds the setting. Names may contain dots, so paths can't supply it.
+  pluginName?: string
   rendererId?: string
   controlHint?: string
   displayUnits?: readonly ConfigurationDisplayUnit[]
