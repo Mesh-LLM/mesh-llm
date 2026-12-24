@@ -86,6 +86,8 @@ fn print_agent_install_summary(agent: SkillAgent, report: &SkillInstallReport) {
         .count();
     if changed > 0 {
         let mut err = mesh_llm_events::console_err();
+        // Not at every launch: the skill works without these links, and
+        // `mesh-llm skills install` always names them.
         print_incomplete_skills(&mut err, report);
         let _ = writeln!(
             err,
