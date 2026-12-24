@@ -41,10 +41,20 @@ export function isKeptStoredValue(setting: ConfigurationDefaultsSetting, value: 
   return keepsStoredValue(setting) && value === setting.storedValue
 }
 
+// Only a string can be empty. Written as a number, an emptied plugin setting would become 0.
+function isEmptiedPluginNumber(setting: ConfigurationDefaultsSetting, value: string | undefined) {
+  const kind = setting.valueSchema?.kind
+  return (
+    value?.trim() === '' && (kind === 'integer' || kind === 'float') && parsePluginCanonicalPath(setting) !== undefined
+  )
+}
+
 // True when saving this value leaves the key out of the config: it equals the baseline and no stored value
-// has to be kept.
+// has to be kept, or it is an emptied number of a plugin.
 export function isUnwrittenBaselineValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
-  return value === getSettingBaselineValue(setting) && !keepsStoredValue(setting)
+  return (
+    (value === getSettingBaselineValue(setting) && !keepsStoredValue(setting)) || isEmptiedPluginNumber(setting, value)
+  )
 }
 
 function currentSettingPath(setting: ConfigurationDefaultsSetting) {
@@ -264,6 +274,7 @@ export function shownNumbersToWrite(
           setting.declaredDefault === undefined &&
           Number(getSettingBaselineValue(setting)) !== 0 &&
           isUnwrittenBaselineValue(setting, getSettingValue(setting, values)) &&
+          !isEmptiedPluginNumber(setting, getSettingValue(setting, values)) &&
           !isSettingDisabled(setting, settings, values)
       )
       .map(({ setting }) => setting.id)

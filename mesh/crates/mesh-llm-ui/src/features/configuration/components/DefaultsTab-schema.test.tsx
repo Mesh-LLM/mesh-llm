@@ -61,6 +61,46 @@ describe('DefaultsTab dependency and schema controls', () => {
     )
     expect(previewSource().value).toContain(`[${section}]\nendpoints = ["responses"]\nmax_in_flight = 1`)
   })
+  it('leaves an emptied number of a plugin out of the preview, as a save does', () => {
+    const section = 'plugin.demo.settings'
+    const data: ConfigurationDefaultsHarnessData = {
+      categories: [{ id: 'advanced', label: 'Demo', summary: '', help: '' }],
+      settings: [
+        {
+          categoryId: 'advanced',
+          icon: 'cog',
+          description: '',
+          inheritedLabel: '',
+          pluginName: 'demo',
+          tomlSection: section,
+          id: `${section}.gpu`,
+          canonicalPath: `${section}.gpu`,
+          label: 'GPU',
+          valueSchema: { kind: 'integer' },
+          baselineValue: '',
+          keepsStoredValue: true,
+          storedValue: '2',
+          control: {
+            kind: 'choice',
+            name: 'gpu',
+            value: '2',
+            presentation: 'select',
+            options: [
+              { value: '', label: 'Select GPU' },
+              { value: '2', label: 'GPU 2' }
+            ]
+          }
+        }
+      ],
+      preview: []
+    }
+
+    const { rerender } = renderDefaultsTab({ data, values: { [`${section}.gpu`]: '2' } })
+    expect(previewSource().value).toContain('gpu = 2')
+
+    rerender(<DefaultsTab data={data} onSettingValueChange={() => {}} values={{ [`${section}.gpu`]: '' }} />)
+    expect(previewSource().value).not.toContain('gpu')
+  })
   it('keeps integrated dependency disable states and explanations working across real dependency pairs', async () => {
     const user = userEvent.setup()
 

@@ -8,6 +8,7 @@ import {
 import { overlayDefaultsValues } from '@/features/configuration/api/config-adapter-schema-values'
 import { buildTOML } from '@/features/configuration/lib/build-toml'
 import type {
+  RuntimeConfigControlStatePayload,
   RuntimeConfigSchemaEntry,
   RuntimeConfigSchemaReference,
   RuntimeControlMeshConfig
@@ -116,11 +117,60 @@ function byName(config: { plugin?: unknown }) {
 const ALL_VALUES = Object.assign({}, ...PLUGIN_NAMES.map(changedValues))
 const ALL_ENTRIES = Object.fromEntries(PLUGIN_NAMES.map((name) => [name, hostPluginEntry(name)]))
 
-function preview(values: Record<string, string>, schema = SCHEMA) {
-  const integrations = createConfigurationIntegrationsFromSchema(schema)
+// Without stored values, all values are pending edits.
+function preview(
+  values: Record<string, string>,
+  schema = SCHEMA,
+  stored: Record<string, string> = {},
+  controlState?: RuntimeConfigControlStatePayload
+) {
+  const integrations = createConfigurationIntegrationsFromSchema(schema, controlState)
   if (!integrations) throw new Error('Expected plugin settings')
-  // Nothing is stored yet: the values are pending edits.
-  return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, {}), defaultsValues: values })
+  return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, stored), defaultsValues: values })
+}
+
+const GPU_STATE = {
+  enabled: true,
+  source: 'runtime',
+  write_policy: 'preserve_existing',
+  options: [{ value: { kind: 'string', value: '2' }, label: 'GPU 2', disabled: false, source: 'runtime_gpus' }]
+} as const
+const GPU_CONTROL_STATE: RuntimeConfigControlStatePayload = {
+  settings: { 'plugin.demo.settings.gpu': GPU_STATE, 'plugin.demo.settings.device': GPU_STATE }
+}
+const CLEARABLE_SCHEMA: RuntimeConfigSchemaReference = {
+  ...SCHEMA,
+  settings: [
+    ...SCHEMA.settings,
+    {
+      ...pluginOwnedEntry('demo', 'gpu'),
+      value_schema: { kind: 'integer' },
+      control_behavior: { options_source: 'runtime_gpus' }
+    },
+    { ...pluginOwnedEntry('demo', 'device'), control_behavior: { options_source: 'runtime_gpus' } },
+    {
+      ...pluginOwnedEntry('demo', 'limit'),
+      value_schema: { kind: 'integer' },
+      constraints: [{ kind: 'range', min: '1', max: '100' }]
+    },
+    {
+      ...pluginOwnedEntry('demo', 'ratio'),
+      value_schema: { kind: 'float' },
+      constraints: [{ kind: 'range', min: '0', max: '1' }]
+    },
+    { ...pluginOwnedEntry('demo', 'count'), value_schema: { kind: 'integer' } }
+  ]
+}
+
+// The entry that is saved and the one that is previewed after a setting of a stored entry was emptied.
+function afterEmptying(id: string, entry: { name: string } & Record<string, unknown>) {
+  const config = { version: 1, plugin: [entry] } as RuntimeControlMeshConfig
+  const stored = createConfigurationDefaultsValuesFromMeshConfig(config, CLEARABLE_SCHEMA, GPU_CONTROL_STATE)
+  const values = { ...stored, [id]: '' }
+  return {
+    saved: mergeConfigurationDefaultsIntoMeshConfig(config, values, CLEARABLE_SCHEMA, GPU_CONTROL_STATE).plugin,
+    previewed: parse(preview(values, CLEARABLE_SCHEMA, stored, GPU_CONTROL_STATE)).plugin
+  }
 }
 
 describe('plugin settings at every depth of a plugin entry', () => {
@@ -252,5 +302,48 @@ describe('plugin settings at every depth of a plugin entry', () => {
       ])
       expect(parse(preview(values)).plugin).toEqual([{ name: 'demo', models }])
     }
+  })
+
+  it.each([
+    ['gpu', 'choice', 2],
+    ['limit', 'range', 50],
+    ['ratio', 'range', 0.5],
+    ['count', 'text', 7]
+  ])('leaves out an emptied number, stored before or not: %s (%s)', (key, control, stored) => {
+    const id = `plugin.demo.settings.${key}`
+    const settings = createConfigurationIntegrationsFromSchema(CLEARABLE_SCHEMA, GPU_CONTROL_STATE)?.settings ?? []
+    const without = [{ name: 'demo', settings: { mode: 'fast' } }]
+
+    expect(settings.find((setting) => setting.id === id)?.control.kind).toBe(control)
+    for (const before of [{}, { [key]: stored }]) {
+      expect(afterEmptying(id, { name: 'demo', settings: { mode: 'fast', ...before } })).toEqual({
+        saved: without,
+        previewed: without
+      })
+    }
+  })
+
+  it('leaves out an emptied number of an exchange grant, and the grant if nothing else is in it', () => {
+    const id = 'plugin.demo.openai_exchange_grant.max_in_flight'
+    const entry = { name: 'demo', enabled: false }
+    const grant = { endpoints: ['responses'] }
+
+    expect(afterEmptying(id, { ...entry, openai_exchange_grant: { max_in_flight: 4 } })).toEqual({
+      saved: [entry],
+      previewed: [entry]
+    })
+    expect(afterEmptying(id, { ...entry, openai_exchange_grant: { ...grant, max_in_flight: 4 } })).toEqual({
+      saved: [{ ...entry, openai_exchange_grant: grant }],
+      previewed: [{ ...entry, openai_exchange_grant: grant }]
+    })
+  })
+
+  it('still writes an emptied choice of a string setting, where an empty string can be a value', () => {
+    const emptied = [{ name: 'demo', settings: { device: '' } }]
+
+    expect(afterEmptying('plugin.demo.settings.device', { name: 'demo', settings: { device: 'MTL0' } })).toEqual({
+      saved: emptied,
+      previewed: emptied
+    })
   })
 })
