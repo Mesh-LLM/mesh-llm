@@ -100,7 +100,7 @@ Write a merged persistent OpenCode config to `~/.config/opencode/opencode.json`
 mesh-llm opencode --write --host 127.0.0.1:9337
 ```
 
-If only `opencode.jsonc` exists in that directory, Mesh LLM stops with a clear error telling you to rename or migrate it to `opencode.json` first.
+If only `opencode.jsonc` exists in that directory, Mesh LLM merges into that file instead. Its comments are lost, because the file is rewritten as plain JSON.
 
 Mesh LLM injects a temporary OpenCode config with `OPENCODE_CONFIG_CONTENT` when it launches OpenCode, so it does not edit your persistent OpenCode config files.
 
