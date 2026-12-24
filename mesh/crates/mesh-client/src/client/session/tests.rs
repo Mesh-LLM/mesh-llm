@@ -114,6 +114,18 @@ async fn join(addresses: Vec<EndpointAddr>) -> ClientSession {
 }
 
 #[tokio::test]
+async fn gossip_rejects_a_sender_over_the_decode_budget() {
+    let server = endpoint().await;
+    let mut frame = gossip_frame(&server, &[], &["tiny"]);
+    frame.peers[0].available_model_metadata = vec![Default::default(); 256];
+    serve_peer(&server, frame, None, None);
+    let client = endpoint().await;
+    let result = observe(&client, server.addr(), None, &Scope::default(), 0).await;
+    let error = result.err().expect("over-budget announcement was accepted");
+    assert!(error.to_string().contains("too much memory"), "{error:#}");
+}
+
+#[tokio::test]
 async fn start_keeps_a_reachable_invite_and_rejects_other_meshes() {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     let token = |addr: &EndpointAddr| URL_SAFE_NO_PAD.encode(serde_json::to_vec(addr).unwrap());

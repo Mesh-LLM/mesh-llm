@@ -11,6 +11,7 @@ host runtime and embedded clients:
 - generated protobuf message types under `proto::node`
 - QUIC ALPN values and mesh stream type constants
 - control-frame validation and encode/decode helpers
+- memory limits for decoding gossip frames and signed records on hosts and clients
 - legacy JSON v0 compatibility helpers
 - canonical config hashing
 

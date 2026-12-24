@@ -24,7 +24,7 @@ const MAX_GROWTH: usize = 32;
 /// room, and all text. A full message from nodes with 40 models each counts as
 /// 101 MB if the names have 30 letters. Only very short names leave space for so
 /// many nodes, over 2,200, that some relayed entries no longer fit.
-pub(crate) const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
+pub const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
 
 /// A field that is a message or a list.
 struct Field {
@@ -155,10 +155,10 @@ const NODE_RECORD: &[Field] = &[
 ];
 
 /// Decodes a gossip frame without the entries about other nodes that would grow
-/// past [`MAX_GROWTH`] or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of
+/// past the growth limit or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of
 /// the frame still counts, because an honest node relays entries it got from
 /// others: refusing its frames over one of them would cut it off from the mesh.
-pub(crate) fn decode_gossip(sender: &[u8; 32], buf: &[u8]) -> Result<wire::GossipFrame> {
+pub fn decode_gossip(sender: &[u8; 32], buf: &[u8]) -> Result<wire::GossipFrame> {
     decode_gossip_within(MAX_MESSAGE_MEMORY, sender, buf)
 }
 
@@ -211,15 +211,15 @@ fn describes(mut peer: &[u8], id: &[u8; 32]) -> Result<bool, DecodeError> {
 }
 
 /// The memory the body of a signed node record takes once decoded, or `None` if
-/// it is malformed or grows past [`MAX_GROWTH`].
-pub(crate) fn node_record_memory(body: &[u8]) -> Option<usize> {
+/// it is malformed or exceeds the growth limit.
+pub fn node_record_memory(body: &[u8]) -> Option<usize> {
     let lists = size_within_growth(body, NODE_RECORD).ok()??;
     Some(size_of::<wire::NodeRecord>() + lists)
 }
 
 /// Whether the body of a signed cache affinity is well formed and stays within
-/// [`MAX_GROWTH`]. It needs no total, because these are decoded one at a time.
-pub(crate) fn cache_affinity_fits(body: &[u8]) -> bool {
+/// the growth limit. These are decoded one at a time.
+pub fn cache_affinity_fits(body: &[u8]) -> bool {
     matches!(size_within_growth(body, CACHE_AFFINITY), Ok(Some(_)))
 }
 

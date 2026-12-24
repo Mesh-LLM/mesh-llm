@@ -13,6 +13,7 @@ use mesh_llm_membership::{
     signed_record::{NODE_RECORD, VerifiedRecord},
 };
 use mesh_llm_protocol::{
+    decode_limit::{MAX_MESSAGE_MEMORY, node_record_memory},
     proto::node::{self, NodeRecord, PeerAnnouncement, transport_addr},
     protocol::{NODE_PROTOCOL_GENERATION, validate_node_record},
 };
@@ -186,6 +187,8 @@ pub(super) fn signed_hint(record: &node::SignedNodeRecord, now: u64) -> Option<E
     if !verified.is_fresh_at(now) {
         return None;
     }
+    // Hints retain only the address, so only one decoded record is live at a time.
+    node_record_memory(verified.body()).filter(|size| *size <= MAX_MESSAGE_MEMORY)?;
     let record = NodeRecord::decode(verified.body()).ok()?;
     validate_node_record(&record).ok()?;
     if record.role() != node::NodeRole::Host {
@@ -327,6 +330,9 @@ mod tests {
             super::super::gossip::peer_hints(frame, &Scope::default(), 0),
             [unsigned]
         );
+        let mut oversized = record.clone();
+        oversized.served_models = vec![Default::default(); 64];
+        assert!(signed_hint(&sign(&oversized), now).is_none());
         signed.signature[0] ^= 1;
         assert!(signed_hint(&signed, now).is_none());
         let client = NodeRecord {

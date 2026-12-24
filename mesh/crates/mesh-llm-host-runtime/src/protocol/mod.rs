@@ -9,13 +9,12 @@ use crate::mesh::PeerAnnouncement;
 pub(crate) mod config_diagnostic;
 pub(crate) mod config_redaction;
 pub(crate) mod convert;
-mod decode_limit;
 pub(crate) mod node_record;
 use anyhow::Result;
 pub(crate) use convert::*;
-pub(crate) use decode_limit::{MAX_MESSAGE_MEMORY, cache_affinity_fits, node_record_memory};
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
+use mesh_llm_protocol::decode_limit;
 pub use mesh_llm_protocol::protocol::STREAM_TUNNEL_HTTP;
 pub(crate) use mesh_llm_protocol::protocol::{
     ControlFrameError, MAX_CONTROL_FRAME_BYTES, STREAM_DIRECT_PATH_REQUEST, STREAM_GOSSIP,

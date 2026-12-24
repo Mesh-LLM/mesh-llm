@@ -2,8 +2,12 @@
 
 use super::admission::{Scope, signed_hint};
 use anyhow::{Context, Result, ensure};
-use iroh::{Endpoint, EndpointAddr, EndpointId, SecretKey, endpoint::Connection};
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, SecretKey,
+    endpoint::{Connection, RecvStream},
+};
 use mesh_llm_membership::requirements::current_time_unix_ms;
+use mesh_llm_protocol::decode_limit::decode_gossip;
 use mesh_llm_protocol::proto::node::{self, GossipFrame, PeerAnnouncement};
 use mesh_llm_protocol::protocol::{
     NODE_PROTOCOL_GENERATION, STREAM_GOSSIP, ValidateControlFrame, read_len_prefixed,
@@ -52,8 +56,9 @@ pub(super) async fn observe(
         send.write_all(&[STREAM_GOSSIP]).await?;
         write_len_prefixed(&mut send, &self_frame(endpoint.secret_key(), scope)?).await?;
         send.finish()?;
-        let mut frame = GossipFrame::decode(read_len_prefixed(&mut recv).await?.as_slice())?;
-        let (announcement, descriptors) = take_sender(&mut frame, connection.remote_id(), scope)?;
+        let remote = connection.remote_id();
+        let mut frame = read_gossip(&mut recv, remote).await?;
+        let (announcement, descriptors) = take_sender(&mut frame, remote, scope)?;
         let hints = peer_hints(frame, scope, hint_offset);
         let link = previous.unwrap_or_else(|| {
             let mut scope = scope.clone();
@@ -80,6 +85,11 @@ pub(super) async fn observe(
     })
     .await
     .context("timed out waiting for mesh gossip")?
+}
+
+async fn read_gossip(recv: &mut RecvStream, remote: EndpointId) -> Result<GossipFrame> {
+    let bytes = read_len_prefixed(recv).await?;
+    decode_gossip(remote.as_bytes(), &bytes)
 }
 
 fn self_frame(key: &SecretKey, scope: &Scope) -> Result<Vec<u8>> {
@@ -171,9 +181,10 @@ async fn respond(connection: Connection, key: SecretKey, scope: Scope) {
             let mut kind = [0];
             recv.read_exact(&mut kind).await?;
             if kind == [STREAM_GOSSIP] {
-                let mut frame =
-                    GossipFrame::decode(read_len_prefixed(&mut recv).await?.as_slice())?;
-                take_sender(&mut frame, connection.remote_id(), &scope)?;
+                let remote = connection.remote_id();
+                let mut frame = read_gossip(&mut recv, remote).await?;
+                take_sender(&mut frame, remote, &scope)?;
+                drop(frame);
                 write_len_prefixed(&mut send, &self_frame(&key, &scope)?).await?;
                 send.finish()?;
             }
