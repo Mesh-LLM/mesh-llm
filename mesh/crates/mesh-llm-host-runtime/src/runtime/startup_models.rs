@@ -1262,7 +1262,7 @@ async fn resolve_startup_models_with_package_discovery(
                         read_layer_package_model_id(&resolved_path)
                             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path))
                     } else {
-                        models::model_ref_for_path(&resolved_path)
+                        models::model_ref_for_request(&requested_ref, &resolved_path)
                     }
                 })
         };
@@ -1320,10 +1320,10 @@ fn is_gguf_file(path: &Path) -> Result<bool> {
 }
 
 fn direct_gguf_model_id(identity: &skippy::SkippyPackageIdentity) -> String {
-    format!("local-gguf/sha256-{}", identity.source_model_sha256)
+    mesh_llm_skippy_adapter::local_gguf::content_ref(&identity.source_model_sha256)
 }
 
-/// Teach `find_model_path` which file a served GGUF ref was loaded from.
+/// Teach `served_model_path` which file a served GGUF ref was loaded from.
 ///
 /// The served ref is often not recoverable from the HF cache: the
 /// content-addressed `local-gguf/sha256-…` id above is derived from the weights
@@ -1373,7 +1373,8 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
 
     // Existing local GGUFs should stay local. Layer-package lookup is only meant
     // to avoid remote monolithic downloads, not replace an explicit local file.
-    if model_path.exists() {
+    // A generated `local-gguf/` name stands for one, and holds a digest of it.
+    if model_path.exists() || mesh_llm_skippy_adapter::local_gguf::is_local_gguf_ref(&path_str) {
         return None;
     }
 

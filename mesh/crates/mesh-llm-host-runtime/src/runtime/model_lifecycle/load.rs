@@ -289,7 +289,7 @@ async fn resolve_runtime_model_source(
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
             .map(|model| models::remote_catalog_model_ref(&model))
-            .unwrap_or_else(|| models::model_ref_for_path(&model_path))
+            .unwrap_or_else(|| models::model_ref_for_request(spec, &model_path))
     };
     let runtime_model_name =
         super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
@@ -369,6 +369,10 @@ async fn finish_runtime_model_load(
         },
     )
     .await;
+    if loaded_name.starts_with("local-gguf/") {
+        // Listings then use the name this file is served under.
+        models::remember_served_model_ref(&loaded_name, &model_path);
+    }
     ctx.node
         .set_available_models(models::scan_local_models())
         .await;

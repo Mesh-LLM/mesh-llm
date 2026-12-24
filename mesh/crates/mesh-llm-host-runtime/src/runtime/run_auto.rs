@@ -1113,6 +1113,7 @@ pub(super) async fn advertise_run_auto_models(
     model_name: &str,
     model_source: String,
 ) {
+    super::model_presentation::relist_available_models(node).await;
     node.set_model_source(model_source).await;
     let all_declared = build_serving_list(startup_models, model_name);
     node.set_requested_models(all_declared.clone()).await;
