@@ -77,7 +77,9 @@ target instead. The client's framing alone doesn't say that the answer is whole:
 the host can still end a cut stream properly, and it gives a cut error body the
 length of what arrived. Another mesh node gets a chat stream or error body that
 broke off without its proper end, so that its plugins learn of the cut too,
-except for a replaced error body.
+except for a replaced error body. An error whose header lines end in bare line
+feeds can be passed on as it came: its length then isn't corrected, and the next
+node can report it as whole.
 
 ## Ordered observer delivery
 
