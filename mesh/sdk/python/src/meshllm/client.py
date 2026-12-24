@@ -417,18 +417,21 @@ class _LiveTranscriptionEvents:
     def __init__(self, session: LiveTranscription) -> None:
         self._session = session
         self._events = session._events()
+        self._read_lock = asyncio.Lock()
 
     def __aiter__(self) -> _LiveTranscriptionEvents:
         return self
 
     async def __anext__(self) -> LiveTranscriptionEvent:
-        return await anext(self._events)
+        async with self._read_lock:
+            return await anext(self._events)
 
     async def aclose(self) -> None:
         try:
-            await self._events.aclose()
-        finally:
             await self._session.close()
+        finally:
+            async with self._read_lock:
+                await self._events.aclose()
 
 
 class LiveTranscription:

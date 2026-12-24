@@ -812,6 +812,33 @@ class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
             release_default.set()
             await unrelated
 
+    async def test_iterator_close_waits_for_a_pending_read_to_finish(self) -> None:
+        from meshllm import LiveTranscription
+
+        loop = asyncio.get_running_loop()
+        reading = asyncio.Event()
+        closed = threading.Event()
+
+        def read() -> None:
+            loop.call_soon_threadsafe(reading.set)
+            if not closed.wait(timeout=10):
+                raise TimeoutError("session did not close")
+
+        session = LiveTranscription(SimpleNamespace(
+            next_event_json=read, close_audio=closed.set,
+        ))
+        events = session.events()
+        reader = asyncio.create_task(anext(events))
+        try:
+            await asyncio.wait_for(reading.wait(), 2)
+            await asyncio.wait_for(events.aclose(), 2)
+            self.assertTrue(closed.is_set())
+            with self.assertRaises(StopAsyncIteration):
+                await reader
+        finally:
+            await session.close()
+            await asyncio.gather(reader, return_exceptions=True)
+
     async def test_repeated_cancellation_during_start_closes_the_returned_session(self) -> None:
         entered = threading.Event()
         release_start = threading.Event()
