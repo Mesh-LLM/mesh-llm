@@ -197,7 +197,10 @@ selectors that were validated with the startup assignment: the mode and its
 selectors move together at restart and never apart on a load. Config validation
 ties the two — a device is required under `pinned` and rejected under `auto` —
 so a load running `pinned` with a selector an `auto` change had to drop would
-fail; instead the mode change waits for the restart.
+fail; instead the mode change waits for the restart. A `[[models]]` row the same
+apply adds has no startup selector to keep, so while the running mode is still
+`pinned` a load of that row is refused with `missing configured gpu_id`; the
+restart that applies the new mode clears it.
 
 Renaming or replacing an on-demand `[[models]]` row still needs a process
 restart. The node builds its on-demand residency registry from the rows present

@@ -49,7 +49,7 @@ pub(super) fn runtime_model_audit_context(
 }
 
 mod configured_load;
-mod configured_row;
+pub(super) mod configured_row;
 mod events;
 mod load;
 pub(crate) mod reconciliation;

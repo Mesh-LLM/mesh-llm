@@ -245,6 +245,79 @@ fn an_explicit_load_lifts_an_unload_recorded_under_the_row_alias() {
     );
 }
 
+const ALIASED_REMOTE_ROW: &str = r#"
+[[models]]
+model = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"
+
+[models.advanced.server]
+alias = "chat"
+"#;
+
+/// The canonical spelling of the row above: the same model, written the other
+/// way a load may name it. Row selection resolves it to that row (#3572).
+const ALIASED_REMOTE_ROW_SPELLING: &str = "unsloth/Qwen3-0.6B-GGUF@main:Q4_K_M";
+
+/// A load may name a configured row by another spelling of the same model, and
+/// row selection still picks that row. The row's alias addresses the same model,
+/// so it must be listed too: an unload recorded under the alias is otherwise
+/// never lifted by such a load.
+#[test]
+fn configured_model_identities_include_the_alias_for_another_spelling_of_the_row() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_REMOTE_ROW).expect("aliased model config parses");
+
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        ALIASED_REMOTE_ROW_SPELLING,
+        ALIASED_REMOTE_ROW_SPELLING,
+    );
+
+    for identity in [
+        ALIASED_REMOTE_ROW_SPELLING,
+        "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+        "chat",
+    ] {
+        assert!(
+            identities.iter().any(|known| known == identity),
+            "{identity} should address the configured row, got {identities:?}"
+        );
+    }
+}
+
+/// The reported reproduction: `unload chat`, then a load of the row's model
+/// under its canonical spelling. The load succeeds, so the alias must work
+/// again, exactly as it does for a load of the row's own name.
+#[test]
+fn an_explicit_load_by_another_spelling_lifts_an_unload_recorded_under_the_row_alias() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_REMOTE_ROW).expect("aliased model config parses");
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        ALIASED_REMOTE_ROW_SPELLING,
+        ALIASED_REMOTE_ROW_SPELLING,
+    );
+    let reachable: Vec<&str> = identities.iter().map(String::as_str).collect();
+
+    let mut state = ModelTargetReconciliationState::default();
+    // `mesh-llm unload chat` while nothing is loaded: stored as typed.
+    state.suppress_desired_with_id("chat", "", None, IntentSource::ApiUnload, false, None);
+    assert!(state.blocks_configured_native_load(&reachable));
+
+    // `mesh-llm load unsloth/Qwen3-0.6B-GGUF@main:Q4_K_M` succeeds.
+    let load =
+        state.add_desired_with_id(ALIASED_REMOTE_ROW_SPELLING, "", IntentSource::ApiLoad, None);
+    state.record_load_success(ALIASED_REMOTE_ROW_SPELLING, "");
+    state.lift_superseded_unloads(&load, &reachable);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&reachable),
+        "a load by another spelling of the row's model must lift the unload it followed"
+    );
+}
+
 #[test]
 fn pending_load_rejects_explicit_sizing_and_stacks_default_sizing() {
     let mut state = ModelTargetReconciliationState::default();

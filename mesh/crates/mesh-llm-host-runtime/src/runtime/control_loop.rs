@@ -696,6 +696,13 @@ pub(super) async fn run_auto_handle_model_intent(
 /// alias has to be in this list for a later intent, such as an explicit load, to
 /// be recognised as superseding that unload.
 ///
+/// The row is found the way a load finds it — by identity rather than by the
+/// exact text that was typed — so a load that names a configured model another
+/// way, such as the canonical `org/model@main:Q4_K_M` for the row
+/// `org/model:Q4_K_M`, still lists that row's alias. A reference no row resolves
+/// to, or one two rows could supply, names no single row and contributes only
+/// the spellings it was typed with.
+///
 /// Both configurations are read because a load sees the applied one while the
 /// native-lifecycle residency registry still holds the startup one, so a row
 /// renamed by `apply-config` is addressed under either alias until a restart.
@@ -705,11 +712,16 @@ pub(super) fn configured_model_identities(
     model: &str,
     spec: &str,
 ) -> Vec<String> {
+    let resolved_row =
+        super::model_lifecycle::configured_row::rows_for_model(applied_config, model)
+            .ok()
+            .and_then(|rows| rows.into_iter().next())
+            .map(|row| row.model.as_str());
     let alias = |config: &crate::plugin::MeshConfig| {
         config
             .models
             .iter()
-            .find(|entry| entry.provider.is_none() && entry.model == model)
+            .find(|entry| entry.provider.is_none() && entry.model == resolved_row.unwrap_or(model))
             .and_then(|entry| {
                 super::startup_models::configured_server_alias(entry, config.defaults.as_ref())
             })
@@ -718,6 +730,7 @@ pub(super) fn configured_model_identities(
     let applied_alias = alias(applied_config);
     [
         Some(model),
+        resolved_row,
         Some(spec),
         startup_alias.as_deref(),
         applied_alias.as_deref(),
