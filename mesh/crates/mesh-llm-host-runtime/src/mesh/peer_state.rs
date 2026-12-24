@@ -1204,12 +1204,10 @@ impl Node {
         protocol: ControlProtocol,
         mut recv: iroh::endpoint::RecvStream,
     ) -> Result<()> {
-        use prost::Message as _;
-
         let buf = read_len_prefixed(&mut recv).await?;
         let _ = protocol;
-        let frame = crate::proto::node::TunnelMap::decode(buf.as_slice())
-            .map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
+        let frame =
+            decode_tunnel_map(&buf).map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
 
         frame
             .validate_frame()
