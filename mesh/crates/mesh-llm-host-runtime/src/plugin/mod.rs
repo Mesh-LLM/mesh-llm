@@ -40,7 +40,7 @@ pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
 mod operation_approval;
 mod operation_bindings;
-pub(crate) use approval_names::check_approval_names;
+pub(crate) use approval_names::{check_approval_names, check_approval_names_at_start};
 pub use operation_approval::BoundCallContext;
 use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;

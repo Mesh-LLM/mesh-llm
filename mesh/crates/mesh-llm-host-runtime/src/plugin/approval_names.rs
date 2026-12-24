@@ -6,9 +6,20 @@ use anyhow::{Context, Result, bail};
 use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_store_root};
 use std::collections::BTreeSet;
 
-/// Refuses a name that no configured binding and no installed manifest lists.
-/// For the node that will run `config`: another machine's installs differ.
+/// Refuses a name that no configured binding and no installed manifest lists,
+/// and one that cannot be looked up. For a config applied to a running node,
+/// which may hold bindings from installs that can no longer be read.
 pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
+    check(config, false)
+}
+
+/// The same at node start, where an unreadable store runs no installed plugin:
+/// a config with no binding of its own then has nothing to check, and starts.
+pub(crate) fn check_approval_names_at_start(config: &MeshConfig) -> Result<()> {
+    check(config, true)
+}
+
+fn check(config: &MeshConfig, starting: bool) -> Result<()> {
     let mut known: BTreeSet<&String> = BTreeSet::new();
     for grant in config.plugins.iter().flat_map(|e| &e.operation_bindings) {
         known.insert(&grant.setup_operation);
@@ -23,10 +34,16 @@ pub(crate) fn check_approval_names(config: &MeshConfig) -> Result<()> {
     if required().all(|(_, name)| known.contains(name)) {
         return Ok(());
     }
-    // An unreadable store runs no installed plugin, so startup carries on and
-    // the name shows as checking nothing.
-    let Ok(installed) = installed_plugins() else {
-        return Ok(());
+    let installed = match installed_plugins() {
+        Ok(installed) => installed,
+        // Nothing can pay, so the name shows as checking nothing.
+        Err(_) if starting && known.is_empty() => return Ok(()),
+        Err(error) => {
+            return Err(error.context(
+                "cannot check an approve_operations name that no configured binding lists: \
+                 the installed plugins can't be read; repair the install or correct the name",
+            ));
+        }
     };
     for plugin in &installed {
         for request in plugin.manifest.iter().flat_map(|m| &m.operation_bindings) {
@@ -161,14 +178,17 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_install_refuses_no_name() {
+    fn an_unreadable_store_refuses_only_what_it_could_hide() {
         let store = tempfile::tempdir().unwrap();
         let broken = store.path().join("broken");
         std::fs::create_dir_all(&broken).unwrap();
         std::fs::write(broken.join("plugin-install.json"), "not json").unwrap();
         // In a child process: other tests must not see this store.
         if !mesh_llm_config::env_override_in_child_for_test(
-            concat!(module_path!(), "::a_broken_install_refuses_no_name"),
+            concat!(
+                module_path!(),
+                "::an_unreadable_store_refuses_only_what_it_could_hide"
+            ),
             "MESH_LLM_PLUGIN_DIR",
             store.path().to_str().unwrap(),
         ) {
@@ -176,7 +196,19 @@ mod tests {
         }
         assert!(installed_plugins().is_err());
         check_approval_names(&config("wallet_pay", true)).unwrap();
-        // Unknown, but the store that might list it cannot be read.
-        check_approval_names(&config("wallet_pya", true)).unwrap();
+        check_approval_names_at_start(&config("wallet_pay", true)).unwrap();
+        // A configured payer can pay, so a misspelling must not pass.
+        for refused in [
+            check_approval_names(&config("wallet_pya", true)),
+            check_approval_names_at_start(&config("wallet_pya", true)),
+        ] {
+            let error = format!("{:#}", refused.unwrap_err());
+            assert!(error.contains("installed plugins can't be read"), "{error}");
+        }
+        // With no configured binding only a running node may still hold one.
+        let mut unbound = config("wallet_pay", true);
+        unbound.plugins.retain(|entry| entry.name == "rules");
+        check_approval_names_at_start(&unbound).unwrap();
+        check_approval_names(&unbound).unwrap_err();
     }
 }
