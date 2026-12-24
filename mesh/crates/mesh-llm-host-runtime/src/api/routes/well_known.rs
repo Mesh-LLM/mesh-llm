@@ -42,31 +42,43 @@ async fn serve(
     operation: &str,
     path: &str,
 ) -> anyhow::Result<()> {
-    let Some(generation) = plugin_manager.running_generation(plugin).await else {
-        tracing::warn!(%plugin, path, "Plugin document unavailable: not running");
-        return respond_error(stream, 502, "Document unavailable").await;
-    };
+    match fetch(plugin_manager, plugin, operation, path).await {
+        Ok(document) => {
+            respond_bytes(stream, 200, "OK", "application/json", document.as_bytes()).await
+        }
+        Err(None) => respond_error(stream, 404, "Not found").await,
+        Err(Some(failure)) => {
+            tracing::warn!(%plugin, path, %failure, "Plugin document unavailable");
+            respond_error(stream, 502, "Document unavailable").await
+        }
+    }
+}
+
+/// The JSON the claiming process answers with. An error says why there is
+/// none, or is `None` when the path is no longer claimed that way.
+async fn fetch(
+    plugin_manager: &PluginManager,
+    plugin: &str,
+    operation: &str,
+    path: &str,
+) -> Result<String, Option<String>> {
+    let generation = plugin_manager.running_generation(plugin).await;
+    let generation = generation.ok_or_else(|| Some("not running".to_string()))?;
     // Read the claim again now that the process to ask is fixed: a restarted
     // plugin may not publish what the one before it did.
     let claim = (plugin.to_string(), operation.to_string());
     if claimants(plugin_manager, path).await != [claim] {
-        return respond_error(stream, 404, "Not found").await;
+        return Err(None);
     }
     let manifest = plugin_manager.manifest_snapshot(plugin).await;
     let deadline = tokio::time::Instant::now() + patience(manifest.as_ref(), operation);
-    let failure = match plugin_manager
+    let result = plugin_manager
         .invoke_generation(plugin, generation, operation, deadline)
-        .await
-    {
-        Ok(result) if !result.is_error && is_json(&result.content_json) => {
-            let body = result.content_json.as_bytes();
-            return respond_bytes(stream, 200, "OK", "application/json", body).await;
-        }
-        Ok(result) => result.content_json,
-        Err(error) => error,
-    };
-    tracing::warn!(%plugin, path, %failure, "Plugin document unavailable");
-    respond_error(stream, 502, "Document unavailable").await
+        .await?;
+    if result.is_error || !is_json(&result.content_json) {
+        return Err(Some(result.content_json));
+    }
+    Ok(result.content_json)
 }
 
 /// The operation's declared timeout when it is shorter than [`DEADLINE`].
