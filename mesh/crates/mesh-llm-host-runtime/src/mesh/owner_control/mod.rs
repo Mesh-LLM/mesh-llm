@@ -149,6 +149,7 @@ where
         None,
         expected_revision,
         persist,
+        |_| {},
     )
 }
 
@@ -158,6 +159,7 @@ fn apply_owner_control_config_with_persistence_and_raw_toml<F>(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
+    committed: impl FnOnce(&crate::runtime::config_state::ApplyResult),
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
 where
     F: FnOnce(
@@ -187,6 +189,8 @@ where
             let mut state = config_state.blocking_lock();
             state.finish_apply(pending, persistence)
         });
+    // Still under the serialization lock: calls arrive in commit order.
+    committed(&result);
     let state = config_state.blocking_lock();
     let current_revision = state.revision();
     let current_hash = *state.config_hash();
@@ -236,6 +240,8 @@ impl Node {
                     // nor the exchange grant: without it, a plugin whose access the
                     // operator reduced or removed gets its package's grant back
                     plugin.openai_exchange_grant = existing.openai_exchange_grant.clone();
+                    // nor can it drop a required approval
+                    plugin.approve_operations = existing.approve_operations.clone();
                 }
             }
         }
@@ -902,7 +908,7 @@ impl Node {
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config)?;
+            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins)?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,

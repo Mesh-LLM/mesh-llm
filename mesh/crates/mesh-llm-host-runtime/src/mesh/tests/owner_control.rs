@@ -1202,7 +1202,7 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     std::fs::write(
         &path,
         "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\nallow_receipt_evidence = true\n\
-         [plugin.openai_exchange_grant]\n",
+         approve_operations = [\"wallet_pay\"]\n[plugin.openai_exchange_grant]\n",
     )?;
     *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
 
@@ -1225,6 +1225,7 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
         legacy_applied.plugins[0].openai_exchange_grant,
         Some(Default::default())
     );
+    assert_eq!(legacy_applied.plugins[0].approve_operations, ["wallet_pay"]);
 
     let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
         config_toml: Some("[[plugin]]\nname = \"layerstream\"\nenabled = true\n".into()),
@@ -1237,6 +1238,7 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     // a full TOML without the grant is an explicit revocation
     assert_eq!(modern_applied.plugins[0].allow_receipt_evidence, None);
     assert_eq!(modern_applied.plugins[0].openai_exchange_grant, None);
+    assert!(modern_applied.plugins[0].approve_operations.is_empty());
     Ok(())
 }
 
