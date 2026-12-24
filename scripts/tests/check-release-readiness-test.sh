@@ -6,6 +6,8 @@ scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export GITHUB_OUTPUT="$tmp/outputs"
+# The stubs fail when these are set, so only the cases below may set them.
+unset GIT_DOWN HTTP_ERROR
 
 # A checkout that pins Skippy 0.80.11, and stubs for what GitHub serves for it.
 export PIN_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
