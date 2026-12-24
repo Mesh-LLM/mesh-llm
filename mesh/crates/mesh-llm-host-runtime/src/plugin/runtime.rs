@@ -124,7 +124,7 @@ impl ExternalPlugin {
         self.installed_artifact_sha256.as_deref()
     }
     pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
-        self.spec.openai_exchange_grant.as_deref()
+        self.spec.exchange_grant()
     }
 
     /// The models the operator allows this plugin's inference endpoints to
@@ -497,10 +497,14 @@ impl ExternalPlugin {
                 tracing::warn!(plugin = %self.spec.name,
                     "plugin requests OpenAI prompt or response body access; only explicit host grants authorize observation");
             }
-            mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
-                manifest.openai_exchange_hook.as_deref(),
-                self.spec.openai_exchange_grant.as_deref(),
-            )?;
+            let grant = self.spec.openai_exchange_grant.as_deref();
+            // The operator's empty grant turns off the hook, even a required one.
+            if grant.is_none_or(|grant| !grant.is_empty()) {
+                mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
+                    manifest.openai_exchange_hook.as_deref(),
+                    grant,
+                )?;
+            }
             status_publication::validate_declaration(&self.spec.name, manifest)?;
         }
         Ok(())
@@ -739,6 +743,14 @@ impl ExternalPlugin {
 
     pub(crate) async fn manifest_snapshot(&self) -> Option<proto::PluginManifest> {
         self.manifest.lock().await.clone()
+    }
+
+    /// Makes every reader of this plugin's manifest wait until the guard drops.
+    #[cfg(test)]
+    pub(in crate::plugin) async fn hold_manifest(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, Option<proto::PluginManifest>> {
+        self.manifest.lock().await
     }
 
     /// How long one operation may take before the host gives up on it: the
