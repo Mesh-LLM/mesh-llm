@@ -49,6 +49,13 @@ Maximum frame size: 8 MiB (`MAX_CONTROL_FRAME_BYTES`). Frames exceeding this
 limit are rejected before allocation on read and before a prefix or body is
 written on send.
 
+A tunnel map, stage control request or reply, or owner-control request may take
+at most 256 MiB once decoded, with all lists, their spare room, and all text. The
+receiver adds this up before decoding and treats a message over it like one that
+doesn't decode: owner control answers `BAD_REQUEST`, a node that asked for a
+stage gets an error, and the other two streams end without an answer. Gossip has
+its own limits, see [Signed records](#signed-records).
+
 Config and inventory mutation are exclusive to `mesh-llm-control/2`. The former mesh-plane config stream IDs `0x0b` and `0x0c` remain reserved for wire compatibility bookkeeping, but `mesh-llm/1` no longer dispatches protobuf request/response handlers for them. Skippy layer-package artifact transfer is not a mesh-owned schema. Gossip advertises `skippy-stage/2` feature support through `PeerAnnouncement.subprotocols`; mesh stream `0x0d` opens the advertised subprotocol, and the request/response schema plus artifact byte framing remain owned by `skippy-protocol`.
 
 ## Native chat inference (`0x0f`)

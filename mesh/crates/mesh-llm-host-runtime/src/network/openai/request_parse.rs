@@ -12,7 +12,7 @@ use super::request_normalize::{
     resolve_request_object_references,
 };
 use super::routing_rank::descriptor_for_model;
-use super::workload_routing::is_audio_upload_path;
+use super::workload_routing::{is_audio_upload_path, is_binary_task_path};
 
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
@@ -113,6 +113,9 @@ struct ParsedHeaders {
     method: String,
     path: String,
     request_id: RequestId,
+    /// What a refusal of this request repeats. The nonce in it is only used
+    /// then: a request that goes on gets its own when its head is rebuilt.
+    response_headers: String,
     content_length: Option<usize>,
     content_type: Option<String>,
     is_chunked: bool,
@@ -125,14 +128,82 @@ struct ParsedHeaders {
     private_base: bool,
 }
 
-/// The bounded metadata available after HTTP headers parse, even if consuming
-/// or normalizing the body later fails. It is deliberately body/header-value
-/// free so an error response can be attached to the real ingress lifecycle
-/// without retaining raw request data.
+impl ParsedHeaders {
+    /// Fill in what the headers say about the body and the connection. A header
+    /// that can't be used fails the request, whose identity is known by then.
+    fn read_headers(&mut self, headers: &[httparse::Header<'_>]) -> Result<()> {
+        let mut upgrade_requested = false;
+        let mut connection_upgrade = false;
+        for header in headers {
+            if header.name.eq_ignore_ascii_case("content-length") {
+                let val =
+                    std::str::from_utf8(header.value).context("invalid Content-Length encoding")?;
+                self.content_length = Some(
+                    val.trim()
+                        .parse::<usize>()
+                        .with_context(|| format!("invalid Content-Length: {val}"))?,
+                );
+            } else if header.name.eq_ignore_ascii_case("transfer-encoding") {
+                let val = std::str::from_utf8(header.value).unwrap_or("");
+                self.is_chunked = val
+                    .split(',')
+                    .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
+            } else if header.name.eq_ignore_ascii_case("upgrade") {
+                upgrade_requested = !header.value.trim_ascii().is_empty();
+            } else if header.name.eq_ignore_ascii_case("connection") {
+                let val = std::str::from_utf8(header.value).unwrap_or("");
+                connection_upgrade |= val
+                    .split(',')
+                    .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
+            } else if header.name.eq_ignore_ascii_case("expect") {
+                let val = std::str::from_utf8(header.value).unwrap_or("");
+                self.expects_continue = val
+                    .split(',')
+                    .any(|part| part.trim().eq_ignore_ascii_case("100-continue"));
+            } else if header.name.eq_ignore_ascii_case("content-type") {
+                if self.content_type.is_some() {
+                    bail!("duplicate Content-Type header");
+                }
+                self.content_type = Some(
+                    std::str::from_utf8(header.value)
+                        .context("invalid Content-Type header")?
+                        .to_string(),
+                );
+            } else if header.name.eq_ignore_ascii_case("x-correlation-id")
+                || header.name.eq_ignore_ascii_case("x-request-id")
+                || header.name.eq_ignore_ascii_case("correlation-id")
+            {
+                self.correlation_id =
+                    Some(std::str::from_utf8(header.value).unwrap_or("").to_string());
+            }
+        }
+
+        // RFC 7230 §3.3.3: if both Transfer-Encoding and Content-Length
+        // are present, Transfer-Encoding wins and Content-Length is ignored.
+        if self.is_chunked {
+            self.content_length = None;
+        }
+        self.is_websocket_upgrade = upgrade_requested
+            && connection_upgrade
+            && self.method.eq_ignore_ascii_case("GET")
+            && matches!(
+                self.path.split('?').next(),
+                Some("/v1/realtime" | "/v1/responses")
+            );
+        Ok(())
+    }
+}
+
+/// The bounded metadata available after HTTP headers parse, even if a header
+/// can't be used or consuming or normalizing the body later fails. It is
+/// deliberately free of the body and of unvalidated header values so an error
+/// response can be attached to the real ingress lifecycle without retaining raw
+/// request data.
 #[derive(Clone, Debug)]
 pub(crate) struct ParsedOpenAiRequestContext {
     pub(crate) request_id: RequestId,
     pub(crate) client_path: String,
+    response_headers: String,
 }
 
 /// A request-reader failure with optional safe lifecycle context.
@@ -159,6 +230,7 @@ impl OpenAiRequestReadError {
             context: Some(ParsedOpenAiRequestContext {
                 request_id: parsed.request_id,
                 client_path: parsed.path.clone(),
+                response_headers: parsed.response_headers.clone(),
             }),
         }
     }
@@ -360,7 +432,7 @@ impl BufferedHttpRequest {
 
     /// Document and typed image uploads are media, not model context.
     pub fn is_document_ocr_request(&self) -> bool {
-        self.method == "POST" && is_media_upload_path(&self.client_path)
+        self.method == "POST" && is_binary_task_path(&self.client_path)
     }
 
     /// A System One read renders `state` into every question's own bounded
@@ -521,10 +593,13 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     )
     .await;
     match &result {
-        Ok(request) => stream.set_client_path(&request.client_path),
+        Ok(request) => {
+            let headers = stamped_headers_from_raw(&request.raw);
+            stream.set_client_request(&request.client_path, headers);
+        }
         Err(error) => {
             if let Some(context) = error.context() {
-                stream.set_client_path(&context.client_path);
+                stream.set_client_request(&context.client_path, context.response_headers.clone());
             }
         }
     }
@@ -565,13 +640,14 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut raw = Vec::with_capacity(8192);
-    let parsed = tokio::time::timeout(
+    let (parsed, checked) = tokio::time::timeout(
         HTTP_HEADER_READ_TIMEOUT,
         read_until_headers_parsed(stream, &mut raw, limits.max_header_bytes),
     )
     .await
     .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out reading request headers")))
     .map_err(OpenAiRequestReadError::before_headers)?;
+    checked.map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
     let body_limits = body_limits_for_path(&parsed.path, limits);
     let header_end = parsed.header_end;
     let body = read_buffered_request_body(stream, &mut raw, &parsed, header_end, body_limits)
@@ -678,7 +754,7 @@ where
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?
                 .to_owned(),
         )
-    } else if is_audio_upload_path(&parsed.path) || is_media_upload_path(&parsed.path) {
+    } else if is_audio_upload_path(&parsed.path) || is_binary_task_path(&parsed.path) {
         match parsed.content_type.as_deref() {
             Some(content_type) => multipart_model_field(content_type, &body)
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?,
@@ -1057,7 +1133,7 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
             max_body_bytes: MAX_AUDIO_UPLOAD_BODY_BYTES,
             max_chunked_wire_bytes: MAX_AUDIO_UPLOAD_CHUNKED_WIRE_BYTES,
         }
-    } else if is_media_upload_path(path_only) {
+    } else if is_binary_task_path(path_only) {
         HttpReadLimits {
             max_header_bytes: default.max_header_bytes,
             max_body_bytes: MAX_DOCUMENT_UPLOAD_BODY_BYTES,
@@ -1066,21 +1142,6 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
     } else {
         default
     }
-}
-
-/// Identify binary document and image upload endpoints (a superset of the
-/// document OCR path in `workload_routing`) before attempting JSON parsing.
-fn is_media_upload_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next().unwrap_or(path),
-        "/mesh/v1/documents/ocr"
-            | "/mesh/v1/images/similarity"
-            | "/mesh/v1/images/depth"
-            | "/skippy/v1/documents/ocr"
-            | "/skippy/v1/images/similarity"
-            | "/skippy/v1/images/depth"
-            | "/skippy/v1/images/classify"
-    )
 }
 
 struct ForwardedRequestRewrite<'a> {
@@ -1129,7 +1190,7 @@ fn finalize_forwarded_request(
     // every retry/hop path receives the identical, stabilized value regardless
     // of which downstream code forwards `request.raw`. Mirrors how the
     // canonical `x-request-id` is resolved and re-stamped below.
-    let (client_nonce, client_nonce_origin) = client_nonce_from_headers(req.headers);
+    let stamped_headers = stamped_header_lines(request_id, req.headers);
 
     let mut rebuilt = Vec::with_capacity(raw.len() + 256);
     rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
@@ -1204,7 +1265,7 @@ fn finalize_forwarded_request(
     if ensure_json_content_type {
         rebuilt.extend_from_slice(b"Content-Type: application/json\r\n");
     }
-    rebuilt.extend_from_slice(format!("x-request-id: {}\r\n", request_id.as_uuid()).as_bytes());
+    rebuilt.extend_from_slice(stamped_headers.as_bytes());
     if mesh_peer {
         rebuilt.extend_from_slice(
             format!("{}: 1\r\n", super::routing_scope::MESH_PEER_CALLER_HEADER).as_bytes(),
@@ -1212,23 +1273,6 @@ fn finalize_forwarded_request(
     }
     if private_base {
         rebuilt.extend_from_slice(super::routing_scope::private_scope_header_line().as_bytes());
-    }
-    rebuilt.extend_from_slice(
-        format!(
-            "{}: {}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-            client_nonce,
-        )
-        .as_bytes(),
-    );
-    if let Some(origin) = client_nonce_origin {
-        rebuilt.extend_from_slice(
-            format!(
-                "{}: {origin}\r\n",
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-            )
-            .as_bytes(),
-        );
     }
 
     // The proxy buffers exactly one request for routing, so force a single-request
@@ -1244,13 +1288,14 @@ fn finalize_forwarded_request(
 }
 
 /// Read from the stream until httparse can fully parse the request headers.
-/// Returns parsed metadata; `buf` contains all bytes read so far (headers +
-/// any trailing body bytes that arrived in the same read).
+/// Returns parsed metadata, and whether every header could be used; `buf`
+/// contains all bytes read so far (headers + any trailing body bytes that
+/// arrived in the same read).
 async fn read_until_headers_parsed<S>(
     stream: &mut S,
     buf: &mut Vec<u8>,
     max_header_bytes: usize,
-) -> Result<ParsedHeaders>
+) -> Result<(ParsedHeaders, Result<()>)>
 where
     S: AsyncRead + Unpin,
 {
@@ -1263,84 +1308,23 @@ where
                 let (path, private_base) =
                     super::routing_scope::split_private_base(req.path.unwrap_or("/"));
 
-                let mut content_length = None;
-                let mut is_chunked = false;
-                let mut expects_continue = false;
-                let mut upgrade_requested = false;
-                let mut connection_upgrade = false;
-                let mut correlation_id = None;
-                let mut content_type = None;
-
-                for header in req.headers.iter() {
-                    if header.name.eq_ignore_ascii_case("content-length") {
-                        let val = std::str::from_utf8(header.value)
-                            .context("invalid Content-Length encoding")?;
-                        content_length = Some(
-                            val.trim()
-                                .parse::<usize>()
-                                .with_context(|| format!("invalid Content-Length: {val}"))?,
-                        );
-                    } else if header.name.eq_ignore_ascii_case("transfer-encoding") {
-                        let val = std::str::from_utf8(header.value).unwrap_or("");
-                        is_chunked = val
-                            .split(',')
-                            .any(|part| part.trim().eq_ignore_ascii_case("chunked"));
-                    } else if header.name.eq_ignore_ascii_case("upgrade") {
-                        upgrade_requested = !header.value.trim_ascii().is_empty();
-                    } else if header.name.eq_ignore_ascii_case("connection") {
-                        let val = std::str::from_utf8(header.value).unwrap_or("");
-                        connection_upgrade |= val
-                            .split(',')
-                            .any(|token| token.trim().eq_ignore_ascii_case("upgrade"));
-                    } else if header.name.eq_ignore_ascii_case("expect") {
-                        let val = std::str::from_utf8(header.value).unwrap_or("");
-                        expects_continue = val
-                            .split(',')
-                            .any(|part| part.trim().eq_ignore_ascii_case("100-continue"));
-                    } else if header.name.eq_ignore_ascii_case("content-type") {
-                        if content_type.is_some() {
-                            bail!("duplicate Content-Type header");
-                        }
-                        content_type = Some(
-                            std::str::from_utf8(header.value)
-                                .context("invalid Content-Type header")?
-                                .to_string(),
-                        );
-                    } else if header.name.eq_ignore_ascii_case("x-correlation-id")
-                        || header.name.eq_ignore_ascii_case("x-request-id")
-                        || header.name.eq_ignore_ascii_case("correlation-id")
-                    {
-                        correlation_id =
-                            Some(std::str::from_utf8(header.value).unwrap_or("").to_string());
-                    }
-                }
-
-                // RFC 7230 §3.3.3: if both Transfer-Encoding and Content-Length
-                // are present, Transfer-Encoding wins and Content-Length is ignored.
-                if is_chunked {
-                    content_length = None;
-                }
-
-                let is_websocket_upgrade = upgrade_requested
-                    && connection_upgrade
-                    && method.eq_ignore_ascii_case("GET")
-                    && matches!(
-                        path.split('?').next(),
-                        Some("/v1/realtime" | "/v1/responses")
-                    );
-                return Ok(ParsedHeaders {
+                let request_id = request_id_from_headers(req.headers);
+                let mut parsed = ParsedHeaders {
                     header_end,
                     method,
                     path,
-                    request_id: request_id_from_headers(req.headers),
-                    content_length,
-                    content_type,
-                    is_chunked,
-                    expects_continue,
-                    is_websocket_upgrade,
-                    correlation_id,
+                    request_id,
+                    response_headers: stamped_header_lines(request_id, req.headers),
+                    content_length: None,
+                    content_type: None,
+                    is_chunked: false,
+                    expects_continue: false,
+                    is_websocket_upgrade: false,
+                    correlation_id: None,
                     private_base,
-                });
+                };
+                let checked = parsed.read_headers(req.headers);
+                return Ok((parsed, checked));
             }
             Ok(httparse::Status::Partial) => {
                 if buf.len() >= max_header_bytes {
@@ -1442,6 +1426,40 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
         .filter(|header| header.name.eq_ignore_ascii_case("x-request-id"))
         .map(|header| std::str::from_utf8(header.value).ok());
     skippy_inference_api::parse_single_request_id(request_id_values)
+}
+
+/// The request id and capsule client nonce this node settles on for a request,
+/// as header lines: stamped on the request it forwards, and repeated on every
+/// response it builds itself.
+fn stamped_header_lines(request_id: RequestId, headers: &[httparse::Header<'_>]) -> String {
+    let (nonce, origin) = client_nonce_from_headers(headers);
+    let mut lines = format!(
+        "x-request-id: {}\r\n{}: {nonce}\r\n",
+        request_id.as_uuid(),
+        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+    );
+    if let Some(origin) = origin {
+        lines.push_str(&format!(
+            "{}: {origin}\r\n",
+            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+        ));
+    }
+    lines
+}
+
+/// [`stamped_header_lines`], read back off the head they were stamped on.
+fn stamped_headers_from_raw(raw: &[u8]) -> String {
+    let mut lines = String::new();
+    for name in [
+        "x-request-id",
+        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
+        skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
+    ] {
+        for value in header_values_from_raw(raw, name).unwrap_or_default() {
+            super::response::append_safe_header(&mut lines, name, &value);
+        }
+    }
+    lines
 }
 
 /// Resolve the capsule client nonce for a forwarded request, using the same

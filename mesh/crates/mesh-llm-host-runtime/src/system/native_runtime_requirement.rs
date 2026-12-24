@@ -65,6 +65,12 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
     *EXTERNAL_STARTUP_FAILURE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    // First, so a typo in `--config` or `MESH_LLM_CONFIG` stops before a
+    // runtime download: read as the defaults, it would put the node on the
+    // public relays. `--local-model-only` joins no mesh.
+    if !options.local_model_only {
+        mesh_llm_config::ensure_explicit_config_exists(options.config.as_deref())?;
+    }
     let config = plugin::load_config(options.config.as_deref())?;
     crate::initialize_logging_foundation(&config.logging).await;
     // a client loads no model, but its receipt audits run on the runtime

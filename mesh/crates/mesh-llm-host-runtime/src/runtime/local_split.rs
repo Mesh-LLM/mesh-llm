@@ -29,8 +29,8 @@ use super::split_participant_settle::{
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
     plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
-    plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use super::split_topology_lock::{
     load_configured_split_assignments, load_locked_split_assignments,
@@ -511,14 +511,14 @@ async fn prepare_split_runtime_start(
             &locked_stages,
         )?
     } else {
-        plan_runtime_slice_topology_with_resources_and_stage0(
+        plan_runtime_slice_topology_with_resources(
             topology_id,
             model_ref,
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
             resources,
-            Some(canonical_coordinator),
+            canonical_coordinator,
         )?
     };
     let stage_admissions = realize_split_stage_admissions(

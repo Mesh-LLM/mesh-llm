@@ -313,12 +313,7 @@ impl Node {
             direct_peer_requirements_validated: true,
             ..context
         };
-        // The sender first, though it lists itself last. Its answer may wait for
-        // its admission, which must not wait until plugins hear of the others.
-        let (sender, others): (Vec<_>, Vec<_>) = their_announcements
-            .iter()
-            .partition(|(addr, _)| addr.id == context.remote);
-        for (addr, ann) in sender.into_iter().chain(others) {
+        for (addr, ann) in their_announcements {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
         }
@@ -382,9 +377,8 @@ impl Node {
     }
 
     /// Drops a refused peer from the table and tells the plugins, which hear of
-    /// every peer that is listed. They do in a task of its own: one that stalls
-    /// must not hold up the next refusal, and the caller may end with the
-    /// connection of the peer.
+    /// every peer that is listed. They do in a task of its own, because the caller
+    /// may end with the connection of the peer.
     fn unlist_refused_peer(&self, state: &mut MembershipState, id: EndpointId) {
         self.plugin_keys.purge_peer(id);
         let peer = state.peers.get(&id).cloned();
@@ -907,6 +901,9 @@ impl Node {
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
         discover_peers: bool,
     ) -> Result<()> {
+        // A dial or redial is tracked only after this, so a reply with nothing
+        // live is the first connection back.
+        self.state.lock().await.forget_dead_peers_if_offline();
         self.apply_announced_peers_with_context(
             their_announcements,
             AnnouncedPeerContext {
@@ -1012,29 +1009,12 @@ impl Node {
             let (answered, applied) = tokio::join!(answer, apply);
             return answered.and(applied);
         }
-        // Where peers are screened, the answer to a new one waits for its
-        // admission. It then has the whole table, so that joining takes one
-        // exchange. It doesn't wait until the plugins have heard of the
-        // peer: one that stalls would hold up the join.
-        let (applied, done) = tokio::sync::oneshot::channel();
-        let apply = async {
-            apply.await?;
-            let _ = applied.send(());
-            anyhow::Ok(())
-        };
-        let answer = async {
-            tokio::select! {
-                () = self.admitted(remote) => {}
-                applied = done => if applied.is_err() {
-                    return Ok(());
-                }
-            }
-            let outbound = self.collect_gossip_reply(remote).await;
-            self.answer_gossip(remote, protocol, &outbound, &mut send, &mut recv)
-                .await
-        };
-        let (applied, answered) = tokio::join!(apply, answer);
-        applied.and(answered)
+        // Where peers are screened, a new one gets its answer once its message is
+        // applied. It then has the whole table, so that joining takes one exchange.
+        apply.await?;
+        let outbound = self.collect_gossip_reply(remote).await;
+        self.answer_gossip(remote, protocol, &outbound, &mut send, &mut recv)
+            .await
     }
 
     /// Lists a peer's plugin keys only while it is an admitted member. Checked

@@ -27,6 +27,7 @@ mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
+mod replan;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
@@ -450,7 +451,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
     let participants = [canonical, fast_a, fast_b];
     let package = package(40);
 
-    let planned = plan_runtime_slice_topology_with_resources_and_stage0(
+    let planned = plan_runtime_slice_topology_with_resources(
         "topology-test",
         "test-model",
         &package,
@@ -467,7 +468,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
             final_stage_reserve_bytes: 0,
             final_stage_kv_bytes_per_token: 0,
         },
-        Some(canonical.node_id),
+        canonical.node_id,
     )
     .expect("canonical stage-zero topology");
 
@@ -1727,29 +1728,6 @@ fn split_replan_decision_keeps_equivalent_topology() {
     assert_eq!(
         split_replan_decision_with_reason(&active, &candidate),
         (SplitReplanDecision::Keep, "candidate_not_materially_better")
-    );
-}
-
-#[test]
-fn split_replan_decision_accepts_degraded_topology_when_active_stage_peer_is_lost() {
-    let active = SplitTopologyGeneration::new(
-        "topology-a".into(),
-        "run-a".into(),
-        1,
-        vec![participant(1), participant(2), participant(3)],
-        vec![stage(1, 0, 0, 10), stage(2, 1, 10, 20), stage(3, 2, 20, 30)],
-    );
-    let candidate = SplitTopologyGeneration::new(
-        "topology-b".into(),
-        "run-b".into(),
-        2,
-        vec![participant(1), participant(3)],
-        vec![stage(1, 0, 0, 15), stage(3, 1, 15, 30)],
-    );
-
-    assert_eq!(
-        split_replan_decision(&active, &candidate),
-        SplitReplanDecision::Candidate
     );
 }
 

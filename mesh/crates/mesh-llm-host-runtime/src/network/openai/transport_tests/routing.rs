@@ -1,8 +1,11 @@
 use super::*;
+use crate::network::openai::routing_rank::request_budget_tokens_from_parts;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "routing/cache_cost.rs"]
 mod cache_cost;
+#[path = "routing/media_context.rs"]
+mod media_context;
 #[path = "routing/responses.rs"]
 mod responses;
 
@@ -42,6 +45,7 @@ fn mesh_request_plan_with_equivalents(
         auto_session_key: None,
         equivalent_hosts,
         target_hosts,
+        media_fallback: Vec::new(),
         placements,
         deprioritized: Default::default(),
         affinity_applied,

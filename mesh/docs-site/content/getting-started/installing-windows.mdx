@@ -27,6 +27,11 @@ mesh-llm --version
 
 The installer downloads the `mesh-llm` executable and adds `%LOCALAPPDATA%\mesh-llm\bin` to your user `PATH` when needed. In an interactive PowerShell session it then runs `mesh-llm.exe setup` itself, which installs the recommended runtime and asks whether to install the background service (default Yes). Otherwise, or with `-NoSetup`, it prints the setup command to run next.
 
+You can run the installer again while a node is running. That node keeps running
+the old version until it is restarted: setup restarts the background service, and
+you restart a node you started yourself. The old files stay in
+`.mesh-llm-backup`, in the install directory, until the next install.
+
 It also adds a **MeshLLM** Start menu shortcut, which opens the console and
 starts the node when it is not running, and installs the MeshLLM
 notification-area icon from
@@ -58,9 +63,9 @@ Do not start a second foreground copy on the same ports: load models into the
 running node with `mesh-llm load <model>`, or stop the task with
 `schtasks /End /TN mesh-llm` before switching to foreground operation, and start
 it again with `schtasks /Run /TN mesh-llm`. Ending the task also ends its node.
-Use `schtasks /End` rather than `mesh-llm stop` for this node: `stop` has to
-force-end a node that has no console window, and the task treats that as a
-failure and starts it again.
+`mesh-llm stop` ends the task too when it targets the runtime root the service
+uses, which is the case unless you set `MESH_LLM_RUNTIME_ROOT` for only one of
+them; `schtasks /End` always works.
 
 ## Next step
 

@@ -21,14 +21,6 @@ pub(crate) fn is_audio_upload_path(path: &str) -> bool {
     )
 }
 
-/// Recognize document OCR uploads independently of query parameters.
-pub(super) fn is_document_ocr_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some("/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr")
-    )
-}
-
 /// Recognize the typed System One endpoints independently of query parameters.
 /// `/v1/systemone` is the canonical Jev interface path; `/systemone` is the
 /// legacy Skippy mount kept for compatibility.

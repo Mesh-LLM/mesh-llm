@@ -96,6 +96,9 @@ node.stop().await?;
 Mesh settings and owner-control revisions stay in memory for the life of the
 node. Use `.state_dir(...)` for application state such as the logging store.
 The ordinary node builder accepts `.config_path(...)` for file-backed startup.
+A path that does not exist is read as an empty config, so a typo there starts
+the node with the defaults, built-in relays included, unless the builder names
+others.
 
 ## Read local runtime capacity
 
