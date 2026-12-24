@@ -902,6 +902,8 @@ implementation gate.
 - Kill a node, restart it with `--join <token>`
 - Rejoin loop (60s) reconnects to bootstrap if connection drops
 - Inbound reconnection clears dead_peers entry
+- The first connection back after losing all of them, in either direction, clears
+  every dead_peers entry, so a node that was itself offline finds the whole mesh again
 - Model goes warm again, cross-model routing resumes
 
 ### 13. Gossip stability

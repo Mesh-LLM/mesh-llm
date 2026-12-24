@@ -720,6 +720,7 @@ impl Node {
                 remote.fmt_short()
             ));
         }
+        state.forget_dead_peers_if_offline();
         let replaced = state.connections.insert(remote, conn.clone());
         state
             .redial_backoff

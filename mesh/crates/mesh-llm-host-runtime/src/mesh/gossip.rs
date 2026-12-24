@@ -907,6 +907,9 @@ impl Node {
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
         discover_peers: bool,
     ) -> Result<()> {
+        // A dial or redial is tracked only after this, so a reply with nothing
+        // live is the first connection back.
+        self.state.lock().await.forget_dead_peers_if_offline();
         self.apply_announced_peers_with_context(
             their_announcements,
             AnnouncedPeerContext {
