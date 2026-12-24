@@ -1074,8 +1074,9 @@ mod tests {
     #[test]
     fn a_long_chain_of_links_does_not_use_up_the_open_files() {
         use std::os::unix::fs::symlink;
-        const FOLDER: &str = "MESH_LLM_SKILLS_TEST_FOLDER_WITH_FILE_LIMIT";
-        let Some(folder) = std::env::var_os(FOLDER) else {
+        const FOLDER: &str = "folder-with-file-limit=";
+        let folder = std::env::args().find_map(|arg| Some(arg.strip_prefix(FOLDER)?.to_string()));
+        let Some(folder) = folder else {
             // Deleted here, where the limit doesn't count.
             let temp = TempDir::new().unwrap();
             let output = std::process::Command::new("sh")
@@ -1083,7 +1084,7 @@ mod tests {
                 .arg(std::env::current_exe().unwrap())
                 .args(["--exact", "--nocapture", "--test-threads=1"])
                 .arg("tests::a_long_chain_of_links_does_not_use_up_the_open_files")
-                .env(FOLDER, temp.path())
+                .arg(format!("{FOLDER}{}", temp.path().display()))
                 .output()
                 .unwrap();
             let stdout = String::from_utf8_lossy(&output.stdout);
