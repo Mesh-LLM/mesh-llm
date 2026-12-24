@@ -173,6 +173,9 @@ mod tests {
              correct the name or remove the entry \
              (allowed: wallet_open, wallet_pay, wallet_pay_onchain)"
         );
+        // With a readable store, what is still enforced excuses nothing.
+        let enforced = [("rules".to_string(), "wallet_pya".to_string())];
+        check_approval_names(&config("wallet_pya", true), &[], &enforced).unwrap_err();
     }
 
     #[test]
