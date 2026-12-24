@@ -105,7 +105,8 @@ async fn run_lan_rediscovery_tick(
         return;
     }
 
-    let ranked = rank_lan_rediscovery_candidates(&candidates);
+    let last_mesh_id = node.state_owner.load_last_mesh_id();
+    let ranked = rank_lan_rediscovery_candidates(&candidates, last_mesh_id.as_deref());
     let our_mesh_id = node.mesh_id().await;
     if try_rejoin_rediscovery_candidates(node, &ranked, our_mesh_id.as_deref()).await {
         *alone_since = None;
@@ -143,7 +144,8 @@ async fn run_rediscovery_tick(
         return;
     }
 
-    let candidates = rank_rediscovery_candidates(&filtered);
+    let last_mesh_id = node.state_owner.load_last_mesh_id();
+    let candidates = rank_rediscovery_candidates(&filtered, last_mesh_id.as_deref());
     let our_mesh_id = node.mesh_id().await;
     if try_rejoin_rediscovery_candidates(node, &candidates, our_mesh_id.as_deref()).await {
         *alone_since = None;
@@ -299,27 +301,23 @@ fn report_no_lan_rediscovery_meshes(
 
 fn rank_rediscovery_candidates<'a>(
     meshes: &[&'a nostr::DiscoveredMesh],
+    last_mesh_id: Option<&str>,
 ) -> Vec<(&'a nostr::DiscoveredMesh, i64)> {
     let now_ts = current_unix_secs();
-    let last_mesh_id = mesh::load_last_mesh_id();
     let mut candidates: Vec<_> = meshes
         .iter()
-        .map(|mesh| {
-            (
-                *mesh,
-                nostr::score_mesh(mesh, now_ts, last_mesh_id.as_deref()),
-            )
-        })
+        .map(|mesh| (*mesh, nostr::score_mesh(mesh, now_ts, last_mesh_id)))
         .collect();
     candidates.sort_by_key(|candidate| Reverse(candidate.1));
     candidates
 }
 
-fn rank_lan_rediscovery_candidates(
-    candidates: &[(String, nostr::DiscoveredMesh)],
-) -> Vec<(&nostr::DiscoveredMesh, i64)> {
+fn rank_lan_rediscovery_candidates<'a>(
+    candidates: &'a [(String, nostr::DiscoveredMesh)],
+    last_mesh_id: Option<&str>,
+) -> Vec<(&'a nostr::DiscoveredMesh, i64)> {
     let meshes = candidates.iter().map(|(_, mesh)| mesh).collect::<Vec<_>>();
-    rank_rediscovery_candidates(&meshes)
+    rank_rediscovery_candidates(&meshes, last_mesh_id)
 }
 
 fn dedupe_lan_rediscovery_candidates(candidates: &mut Vec<(String, nostr::DiscoveredMesh)>) {
@@ -583,7 +581,7 @@ mod tests {
             ),
         ];
 
-        let ranked = rank_lan_rediscovery_candidates(&candidates);
+        let ranked = rank_lan_rediscovery_candidates(&candidates, None);
 
         assert_eq!(ranked[0].0.publisher_npub, "mdns:large");
     }

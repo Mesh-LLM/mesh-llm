@@ -139,14 +139,7 @@ impl SharedServingConfig {
 /// exist on every reconnect. Read it directly so removal cannot fall back to
 /// the default `off` policy between an existence check and the actual read.
 pub(super) fn read_explicit_trust_store(path: &Path) -> Result<crate::crypto::TrustStore> {
-    let bytes = std::fs::read(path).context("read explicit membership trust store")?;
-    let store: crate::crypto::TrustStore =
-        serde_json::from_slice(&bytes).context("parse explicit membership trust store")?;
-    ensure!(
-        store.version == mesh_llm_identity::ownership::TRUST_STORE_VERSION,
-        "unsupported membership trust store version"
-    );
-    Ok(store)
+    crate::crypto::read_trust_store(path).context("read explicit membership trust store")
 }
 
 /// Accept only bounded ASCII labels that are safe single state-path components.

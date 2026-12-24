@@ -42,7 +42,7 @@ export SKIPPY_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
     printf 'pin_rev="%s"\n' "$SKIPPY_SHA"
     echo 'pin_version="0.80.11"'
 } >"$tmp/pin.sh"
-printf '%s\n' '{"schema_version":2,"release_version":"0.80.11","artifacts":[{}]}' >"$tmp/native-runtimes.json"
+printf '%s\n' '{"schema_version":2,"release_version":"0.80.11","artifacts":[{"id":"linux-cpu","skippy_abi":"0.2.1","platform":{"os":"linux","arch":"x86_64"},"backend":{"kind":"cpu"},"url":"https://example.invalid/cpu.tar.gz","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}' >"$tmp/native-runtimes.json"
 (cd "$tmp" && sha256sum native-runtimes.json >native-runtimes.json.sha256)
 catalog_sha="$(cut -d ' ' -f 1 "$tmp/native-runtimes.json.sha256")"
 

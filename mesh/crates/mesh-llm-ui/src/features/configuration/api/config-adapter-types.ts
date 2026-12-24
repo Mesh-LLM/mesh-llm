@@ -160,6 +160,8 @@ export type RuntimeControlApplyInput = {
   assigns: ConfigAssign[]
   catalog: ConfigModel[]
   modelPlacementPaths?: ConfigurationModelPlacementPaths
+  // The revision the values were edited from. The host refuses the save if its config has changed since.
+  expectedRevision?: number
 }
 
 export type ConfigurationDefaultsSchemaPathEntry = {
