@@ -36,7 +36,8 @@ async fn claimants(plugin_manager: &PluginManager, path: &str) -> Vec<(String, S
     }
     let mut claims = Vec::new();
     for summary in plugin_manager.list().await {
-        if !summary.enabled {
+        // Asking for a manifest starts a stopped plugin: only ask claimants.
+        if !summary.enabled || !summary.capabilities.iter().any(|c| c == WELL_KNOWN) {
             continue;
         }
         let Ok(Some(manifest)) = plugin_manager.manifest(&summary.name).await else {
@@ -128,9 +129,13 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (client, server) = tokio::join!(TcpStream::connect(address), listener.accept());
-        let (mut client, mut server) = (client.unwrap(), server.unwrap().0);
-        handle(&mut server, &state, path).await.unwrap();
-        server.shutdown().await.unwrap();
+        let (mut client, server) = (client.unwrap(), server.unwrap().0);
+        let request = format!("GET {path} HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        client.write_all(request.as_bytes()).await.unwrap();
+        // Through the listener's own dispatch, console routes included.
+        crate::api::server::handle_request(server, &state)
+            .await
+            .unwrap();
         let mut response = String::new();
         client.read_to_string(&mut response).await.unwrap();
         response
@@ -138,12 +143,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_declared_document_is_served_as_the_plugin_wrote_it() {
-        let path = "/.well-known/evidence-manifest";
-        let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
-        let response = get(&[("capsules", plugin)], path).await;
-        assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
-        assert!(response.contains("application/json"), "{response}");
-        assert!(response.ends_with(DOCUMENT), "{response}");
+        // A `.json` name must not be taken for a console asset.
+        for path in ["/.well-known/evidence-manifest", "/.well-known/doc.json"] {
+            let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
+            let response = get(&[("capsules", plugin)], path).await;
+            assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
+            assert!(response.contains("application/json"), "{response}");
+            assert!(response.ends_with(DOCUMENT), "{response}");
+        }
     }
 
     #[tokio::test]
@@ -151,7 +158,10 @@ mod tests {
         use proto::HttpMethod::{Get, Post};
         let path = "/.well-known/doc";
         let good = manifest(WELL_KNOWN, Get, path);
+        let mut streamed = good.clone();
+        streamed.http_bindings[0].response_body_mode = proto::HttpBodyMode::Streamed as i32;
         for (plugins, asked) in [
+            (vec![("a", streamed)], path),
             (vec![], path),
             (vec![("a", manifest("other.v1", Get, path))], path),
             (vec![("a", manifest(WELL_KNOWN, Post, path))], path),
