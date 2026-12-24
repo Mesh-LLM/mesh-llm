@@ -737,6 +737,20 @@ impl Node {
         }
     }
 
+    /// Takes up the access settings of the configuration just applied. Blocks
+    /// on the config lock, so it runs off the async runtime.
+    fn read_applied_access_settings(&self) {
+        let state = self.config_state.blocking_lock();
+        if state.is_in_memory() {
+            self.private_nodes.apply_in_memory(state.config());
+            self.request_tier_owners.apply_in_memory(state.config());
+        } else {
+            drop(state);
+            self.private_nodes.reload_now();
+            self.request_tier_owners.reload_now();
+        }
+    }
+
     /// The approval rules the running plugins still enforce.
     async fn enforced_plugin_approvals(&self) -> Vec<(String, String)> {
         self.plugin_manager()
@@ -826,15 +840,7 @@ impl Node {
                 runtime.clone(),
             );
             // Read the effective settings before reporting the apply outcome.
-            let state = config_state.blocking_lock();
-            if state.is_in_memory() {
-                node.private_nodes.apply_in_memory(state.config());
-                node.request_tier_owners.apply_in_memory(state.config());
-            } else {
-                drop(state);
-                node.private_nodes.reload_now();
-                node.request_tier_owners.reload_now();
-            }
+            node.read_applied_access_settings();
             Ok(applied)
         })
         .await
