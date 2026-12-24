@@ -102,7 +102,7 @@ mesh-llm opencode --write --host 127.0.0.1:9337
 
 If both variables are set, `OPENCODE_CONFIG_DIR` wins; an empty one counts as unset. If only `opencode.jsonc` exists in that directory, Mesh LLM merges into that file instead. Its comments are lost, because the file is rewritten as plain JSON.
 
-Mesh LLM injects a temporary OpenCode config with `OPENCODE_CONFIG_CONTENT` when it launches OpenCode, so it does not edit your persistent OpenCode config files.
+Launching OpenCode without `--write` makes the same change to that file first, because OpenCode reads the mesh provider from there.
 
 OpenCode's provider docs use `@ai-sdk/openai-compatible` for providers that
 serve `/v1/chat/completions`, which is the package Mesh LLM injects. Use

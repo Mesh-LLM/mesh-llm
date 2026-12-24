@@ -976,7 +976,7 @@ Switches:
 
 Use this to launch OpenCode already wired to mesh-llm’s OpenAI-compatible endpoint.
 
-It injects a temporary OpenCode config through `OPENCODE_CONFIG_CONTENT` at launch time, so it does not edit persistent OpenCode config files unless you explicitly pass `--write`.
+Before launching, it merges the mesh provider and MCP server into your persistent OpenCode config, the same file that `--write` updates, and OpenCode reads them from there. With `--write`, it does this without launching OpenCode.
 
 Switches:
 
