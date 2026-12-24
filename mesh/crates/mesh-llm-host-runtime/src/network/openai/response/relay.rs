@@ -56,6 +56,7 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     }
     let upstream = try_parse_response_headers(full_response).ok().flatten();
     let chunked = upstream.as_ref().is_some_and(|parsed| parsed.chunked);
+    let declared = upstream.as_ref().and_then(|parsed| parsed.content_length);
     let mut body = Vec::new();
     BodyFraming::new(chunked, None).feed(&full_response[header_end..], |entity| {
         body.extend_from_slice(entity);
@@ -63,8 +64,9 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     let Some(mapped_body) = skippy_inference_api::map_upstream_error_body(status_code, &body)
     else {
         // An error already in OpenAI's shape needs no mapping, but the callers read
-        // what they relay as the body, so its chunk sizes have to go.
-        return if chunked {
+        // what they relay as the body, so its chunk sizes have to go. A cut one
+        // may not promise the client more than arrived.
+        return if chunked || declared.is_some_and(|length| length > body.len()) {
             with_content_length(&full_response[..header_end], &body)
         } else {
             None
@@ -176,13 +178,15 @@ fn error_body_is_cut(response: &[u8], read_failed: bool) -> bool {
 
 /// A cut error body as a mesh peer gets it: framed as it came, so that the peer
 /// sees the cut too. The stream to the peer ends properly, so a body that only
-/// the closing connection delimits goes out as a chunked one without its end.
+/// the closing connection delimits goes out as a chunked one without its end,
+/// except after a head with bare LF line ends, which the header edits here
+/// can't handle.
 fn cut_error_for_mesh_peer(mut response: Vec<u8>, header_end: usize) -> Vec<u8> {
     let unframed = try_parse_response_headers(&response)
         .ok()
         .flatten()
-        .is_some_and(|parsed| !parsed.chunked && parsed.content_length.is_none());
-    if unframed {
+        .is_some_and(|parsed| parsed.body_ends_with_connection());
+    if unframed && response[..header_end].ends_with(b"\r\n\r\n") {
         let size = format!("{:x}\r\n", response.len() - header_end);
         response.splice(header_end..header_end, size.into_bytes());
         insert_header_before_body(&mut response, header_end, "Transfer-Encoding", "chunked");
@@ -675,7 +679,7 @@ mod tests {
 
     #[test]
     fn test_remap_error_http_response_keeps_openai_error_passthrough() {
-        let upstream = b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 110\r\n\r\n{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_value\"}}";
+        let upstream = b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 102\r\n\r\n{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_value\"}}";
         let header_end = upstream
             .windows(4)
             .position(|w| w == b"\r\n\r\n")

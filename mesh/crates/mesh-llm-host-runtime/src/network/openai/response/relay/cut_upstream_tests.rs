@@ -263,6 +263,44 @@ async fn a_cut_error_body_without_framing_is_cut_for_the_next_hop_too() {
     }
 }
 
+/// The header edits need CRLF line ends. Without them the error goes on as it
+/// came, instead of with a broken head and a chunk size in its text.
+#[test]
+fn a_cut_error_after_a_head_with_bare_line_feeds_is_not_garbled() {
+    let head = "HTTP/1.1 500 Internal Server Error\nContent-Type: application/json\n\n";
+    let response = format!("{head}{}", &ERROR_BODY[..40]).into_bytes();
+    let sent = super::cut_error_for_mesh_peer(response.clone(), head.len());
+    assert_eq!(
+        String::from_utf8(sent).unwrap(),
+        String::from_utf8(response).unwrap()
+    );
+}
+
+/// What arrived of a cut error can already be a whole OpenAI error, which needs
+/// no mapping. The client must not wait for the rest all the same.
+#[tokio::test]
+async fn a_cut_error_in_openai_shape_gets_the_length_of_what_arrived() {
+    let upstream = format!(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: {}\r\nx-terms: pay\r\n\r\n{ERROR_BODY}",
+        ERROR_BODY.len() + 2
+    );
+    let relayed = relay(ResponseAdapter::None, upstream.as_bytes()).await;
+    let (head, sent) = relayed.wire.split_once("\r\n\r\n").unwrap();
+    assert_eq!(sent, ERROR_BODY);
+    let head = head.to_ascii_lowercase();
+    let lengths: Vec<_> = head
+        .lines()
+        .filter_map(|line| line.strip_prefix("content-length: "))
+        .collect();
+    assert_eq!(lengths, [sent.len().to_string()]);
+    assert!(head.contains("\r\nx-terms: pay"), "{head}");
+    assert_eq!(
+        relayed.incomplete,
+        Some(WireBytesIncomplete::TransportError)
+    );
+    assert_eq!(relayed.outcome.as_deref(), Some("transport_error"));
+}
+
 /// A server may reset the connection right after a whole error response, for
 /// one because it did not read the rest of the request.
 #[tokio::test]
@@ -389,22 +427,25 @@ async fn an_answer_without_choices_leaves_a_messages_request_to_another_target()
         r#"{"object":"chat.completion"}"#,
         r#"{"choices":[]}"#,
         "<html>",
+        // Stops early, but the framing says that this is all of it.
+        r#"{"choices":["#,
     ] {
-        let upstream = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        );
-        for adapter in [
-            ResponseAdapter::AnthropicMessagesStream,
-            ResponseAdapter::AnthropicMessagesJson,
-        ] {
-            let relayed = relay(adapter, upstream.as_bytes()).await;
-            assert_eq!(relayed.wire, "", "{adapter:?}: {body}");
-            assert_eq!(
-                relayed.result,
-                RouteAttemptResult::RetryableUpstreamUnavailable,
-                "{adapter:?}: {body}"
-            );
+        let sized = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        let chunked = format!("Transfer-Encoding: chunked\r\n\r\n{}0\r\n\r\n", chunk(body));
+        for framed in [sized, chunked] {
+            let upstream = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{framed}");
+            for adapter in [
+                ResponseAdapter::AnthropicMessagesStream,
+                ResponseAdapter::AnthropicMessagesJson,
+            ] {
+                let relayed = relay(adapter, upstream.as_bytes()).await;
+                assert_eq!(relayed.wire, "", "{adapter:?}: {upstream}");
+                assert_eq!(
+                    relayed.result,
+                    RouteAttemptResult::RetryableUpstreamUnavailable,
+                    "{adapter:?}: {upstream}"
+                );
+            }
         }
     }
 }

@@ -166,8 +166,10 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
             Err(_) if !(200..300).contains(&status_code) => {
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without a JSON error body")}})
             }
-            // JSON that stops early is a cut body whose framing didn't show it.
-            Err(error) if error.is_eof() => return Ok(RouteAttemptResult::RetryableUnavailable),
+            // JSON that stops early may be a cut body, unless its framing says it is whole.
+            Err(error) if error.is_eof() && parsed.body_ends_with_connection() => {
+                return Ok(RouteAttemptResult::RetryableUnavailable);
+            }
             Err(_) => return Ok(RouteAttemptResult::RetryableUpstreamUnavailable),
         };
         match skippy_inference_api::anthropic::translate_chat_value(&value) {
