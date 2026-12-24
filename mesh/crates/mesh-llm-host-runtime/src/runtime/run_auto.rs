@@ -48,7 +48,7 @@ use crate::runtime::survey;
 use crate::runtime::{
     InstanceLifecycleRecord, InstanceLifecycleState, tracing_writer::init_audit_logging,
 };
-use crate::system::{autoupdate, benchmark, hardware};
+use crate::system::{benchmark, hardware};
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
@@ -214,14 +214,7 @@ pub(super) async fn run_runtime_cli(
     }
 
     let checked_updates =
-        super::startup_update_check::auto_update_with_plugin_gate(autoupdate::AutoUpdateOptions {
-            auto_update: options.auto_update,
-            plugin_requested: options.plugin.is_some(),
-            command_is_update: options.command_is_update,
-            llama_flavor: options.llama_flavor,
-            current_version: crate::BUILD_VERSION,
-        })
-        .await?;
+        super::startup_update_check::auto_update_with_plugin_gate(&options, None).await?;
 
     let (mut config, memory_config_state) = match memory_config {
         Some(mesh) => {
@@ -253,6 +246,7 @@ pub(super) async fn run_runtime_cli(
     apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
+    super::network_config::apply_configured_relays(&mut options, &config);
     super::local_synthetic::validate_configured_safety_constraints(&options, &config)?;
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
@@ -1120,6 +1114,7 @@ pub(super) async fn advertise_run_auto_models(
     model_name: &str,
     model_source: String,
 ) {
+    super::model_presentation::relist_available_models(node).await;
     node.set_model_source(model_source).await;
     let all_declared = build_serving_list(startup_models, model_name);
     node.set_requested_models(all_declared.clone()).await;
@@ -1627,6 +1622,7 @@ async fn prepare_run_auto_startup_state(
     register_pre_accept_local_source_policies(config, startup_specs);
     // Only a node start serves a console; the standalone plugin CLI shares the
     // resolver and must not be told a default console address.
+    plugin::check_approval_names(config, &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;
@@ -2014,6 +2010,7 @@ mod tests {
         let config = MeshConfig {
             plugins: vec![PluginConfigEntry {
                 operation_bindings: Vec::new(),
+                approve_operations: Vec::new(),
                 name: BLOBSTORE_PLUGIN_ID.to_owned(),
                 enabled: Some(true),
                 web_ui_enabled: None,

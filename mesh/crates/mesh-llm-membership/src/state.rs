@@ -5,7 +5,7 @@ use crate::peer_state::PeerInfo;
 use crate::requirements::MeshRequirementRejectionEvent;
 use crate::signed_record::{CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD};
 use iroh::{EndpointId, endpoint::Connection};
-use mesh_llm_identity::OwnershipStatus;
+use mesh_llm_identity::{OwnershipStatus, SignedNodeOwnership};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub struct MembershipState {
@@ -16,7 +16,8 @@ pub struct MembershipState {
     /// Remote peers' tunnel maps: peer_endpoint_id → { target_endpoint_id → tunnel_port_on_that_peer }
     pub remote_tunnel_maps: HashMap<EndpointId, HashMap<EndpointId, u16>>,
     /// Peers confirmed dead — don't reconnect from gossip discovery.
-    /// Cleared when the peer successfully reconnects via rejoin/join.
+    /// Cleared when the peer successfully reconnects via rejoin/join, and all
+    /// together by [`MembershipState::forget_dead_peers_if_offline`].
     /// Entries expire after [`crate::peer_state::DEAD_PEER_TTL`] so that reconnection attempts
     /// resume. Transitive re-admission of the id stays blocked for
     /// [`crate::peer_state::DEPARTED_PEER_TRANSITIVE_BLOCK_TTL`] via [`MembershipState::departed_peers`]
@@ -27,6 +28,10 @@ pub struct MembershipState {
     /// clears this wherever [`MembershipState::dead_peers`] is cleared; otherwise
     /// entries expire after [`crate::peer_state::DEPARTED_PEER_TRANSITIVE_BLOCK_TTL`].
     pub departed_peers: HashMap<EndpointId, std::time::Instant>,
+    /// The certificate each peer had when it left [`MembershipState::peers`], and
+    /// when that was. A connection can outlive the entry, and has to close when
+    /// this certificate is revoked.
+    pub departed_certificates: HashMap<EndpointId, (std::time::Instant, SignedNodeOwnership)>,
     /// Tracks (reporter, target) pairs where a PeerDown claim was rejected
     /// (target was still reachable). Used to suppress repeated false reports
     /// from unreliable reporters (e.g. relay-partitioned nodes).
@@ -37,6 +42,9 @@ pub struct MembershipState {
     /// Last policy-rejection status per peer — used to suppress duplicate log lines.
     /// Only logs when the status transitions (first rejection or status change).
     pub policy_rejected_peers: HashMap<EndpointId, OwnershipStatus>,
+    /// Counts the changes of the trust store, so that a connection verifies its
+    /// peer's certificate again only after one.
+    pub trust_revision: u64,
     /// Peers rejected by immutable mesh requirements. Used to keep pre-admission
     /// streams from disclosing topology after a deterministic requirement reject.
     pub requirement_rejected_peers: HashSet<EndpointId>,
@@ -64,9 +72,11 @@ impl Default for MembershipState {
             remote_tunnel_maps: HashMap::new(),
             dead_peers: HashMap::new(),
             departed_peers: HashMap::new(),
+            departed_certificates: HashMap::new(),
             peer_down_rejections: HashMap::new(),
             direct_path_request_last_at: HashMap::new(),
             policy_rejected_peers: HashMap::new(),
+            trust_revision: 0,
             requirement_rejected_peers: HashSet::new(),
             recent_mesh_rejections: VecDeque::new(),
             test_peer_liveness: HashSet::new(),

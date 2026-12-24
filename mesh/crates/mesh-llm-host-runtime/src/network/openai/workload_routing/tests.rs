@@ -78,6 +78,41 @@ fn router_inference_paths_are_all_classified() {
 }
 
 #[test]
+/// Every classified route must also carry a request-log label that the
+/// presentation vocabulary keeps: without one it is admitted and served, but
+/// reads in the logs as an unknown path.
+fn classified_router_paths_all_have_a_log_label() {
+    for path in ROUTER_INFERENCES_PATHS {
+        if required_request_workload(path).is_none() {
+            continue;
+        }
+        let metadata = crate::logging::RequestSummaryMetadata::from_openai_ingress_path(path);
+        let label = metadata
+            .route()
+            .unwrap_or_else(|| panic!("classified path {path} has no request-log label"));
+        let presented =
+            mesh_llm_events::logging::envelope::CanonicalPresentationContext::from_parts(
+                Some(label),
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+        assert_eq!(
+            presented.route(),
+            Some(label),
+            "{path}: the presentation vocabulary drops '{label}'"
+        );
+        assert_ne!(
+            presented.request_kind(),
+            "unknown",
+            "{path}: no request kind claims '{label}'"
+        );
+    }
+}
+
+#[test]
 /// Distinguish unrecognized explicit metadata from the old absent-field contract.
 fn unknown_workloads_never_inherit_legacy_admission() {
     let metadata: mesh::ServedModelMetadata = serde_json::from_value(serde_json::json!({

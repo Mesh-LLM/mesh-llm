@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import { Check, Download, FileIcon, FileImage, FileText, Loader2, Music, Play, ScanText, X } from 'lucide-react'
+import type { ThreadMessage } from '@/features/app-tabs/types'
 import type { AttachmentProcessingStage } from '@/features/chat/api/legacy-attachments'
 import type { MessageAttachmentAction } from '@/features/chat/components/MessageRow'
 import { cn } from '@/lib/utils'
@@ -100,6 +101,26 @@ export function getSubmittedAttachmentLabel(kind: SubmittedAttachmentKind, ordin
   if (kind === 'pdf') return `PDF ${ordinal}`
   if (kind === 'audio') return `Audio ${ordinal}`
   return `File ${ordinal}`
+}
+
+/** Documents of a message from the chat history, which are sent again with every turn unless they are missing. */
+export function getStoredDocumentPreviews(
+  { id, documents = [] }: ThreadMessage,
+  conversationId: string
+): SubmittedAttachmentPreview[] {
+  return documents.map(({ value, mimeType, fileName }, index) => {
+    const label = getSubmittedAttachmentLabel('file', index + 1)
+    return {
+      id: `${id}-${index}`,
+      conversationId,
+      messageId: id,
+      label: value ? label : `${label} (missing)`,
+      kind: 'file',
+      fileName: `${fileName ?? label}${value ? '' : ' (no longer in this browser)'}`,
+      mimeType,
+      objectUrl: ''
+    }
+  })
 }
 
 export function createObjectUrl(file: File): string {
@@ -213,7 +234,7 @@ function AttachmentPreviewIcon({ kind }: { kind: SubmittedAttachmentKind }) {
 }
 
 function AttachmentPreviewBody({ attachment }: { attachment: SubmittedAttachmentPreview }) {
-  if (!attachment.objectUrl) {
+  if (!attachment.objectUrl && attachment.kind !== 'file') {
     return (
       <div className="grid min-h-[18rem] place-items-center rounded-[var(--radius)] border border-border-soft bg-panel-strong px-6 text-center">
         <div className="max-w-[26rem] space-y-2">

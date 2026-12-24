@@ -57,7 +57,7 @@ fn hold_usage_frame(data: &str, pending: &mut Option<String>) -> bool {
             .and_then(serde_json::Value::as_array)
             .is_some_and(Vec::is_empty)
             && value.get("usage").is_some_and(serde_json::Value::is_object)
-            && value.get("error").is_none()
+            && value["error"].is_null()
     });
     // A usage-only frame between deltas is a billing watermark, not the
     // terminal usage frame OpenAI clients expect. Keep only a trailing one.
@@ -672,6 +672,13 @@ mod tests {
                 < paid.find("\"usage\"").unwrap()
         );
         assert!(paid.find("\"usage\"").unwrap() < paid.find("[DONE]").unwrap());
+    }
+
+    #[tokio::test]
+    async fn billing_watermarks_with_a_null_error_do_not_reach_the_client() {
+        let body = frames(true).replace("\"usage\":", "\"error\":null,\"usage\":");
+        let (wire, _) = relay(body, RequestId::new()).await;
+        assert_eq!(wire.matches("\"usage\"").count(), 1, "{wire}");
     }
 
     #[tokio::test]

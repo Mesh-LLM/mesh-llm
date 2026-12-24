@@ -806,7 +806,7 @@ fn transfer_stats_from_fetch(bytes: u64, elapsed_ms: u64) -> Option<DownloadTran
         return None;
     }
     let elapsed = Duration::from_millis(elapsed_ms);
-    let bytes_per_sec = (elapsed_ms > 0).then(|| bytes as f64 / (elapsed_ms as f64 / 1000.0));
+    let bytes_per_sec = (elapsed_ms > 0).then_some(bytes as f64 / (elapsed_ms as f64 / 1000.0));
     Some(DownloadTransferStats {
         bytes,
         elapsed,

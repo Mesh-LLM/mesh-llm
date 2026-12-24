@@ -10,6 +10,7 @@ use super::discovery::{RelayFetchResult, merge_relay_fetch_results};
 use super::keys::node_keys;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use nostr_sdk::prelude::*;
 use std::time::Duration;
 
@@ -686,7 +687,9 @@ async fn collect_wanted_models(
     wanted
 }
 
-async fn collect_available_models(
+/// The models on disk that a listing names besides the served ones. The content
+/// name of a local GGUF is left out: it tells everyone which file this is.
+pub(crate) async fn collect_available_models(
     node: &crate::mesh::Node,
     peers: &[crate::mesh::PeerInfo],
     served_set: &std::collections::HashSet<&str>,
@@ -696,6 +699,7 @@ async fn collect_available_models(
     for peer in peers {
         extend_unique_filtered(&mut available, peer.available_models.clone(), served_set);
     }
+    available.retain(|model| !is_content_ref(model));
     available
 }
 

@@ -567,9 +567,9 @@ pub(super) async fn run_auto_handle_model_intent(
                 }
                 return;
             }
-            let (spec, profile) = match normalize_runtime_model_request_for_config(
+            let (spec, config_model_id, profile) = match normalize_runtime_model_request_for_config(
                 ctx.config,
-                config_model_id.as_deref(),
+                config_model_id,
                 spec,
                 profile,
             ) {

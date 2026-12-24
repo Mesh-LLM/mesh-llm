@@ -22,7 +22,7 @@ impl Node {
         }
         if let Some(manager) = self.plugin_manager().await {
             anyhow::ensure!(
-                !manager.has_exchange_hooks().await,
+                !manager.has_admission_hooks().await,
                 "live transcription is unavailable on a node with exchange admission plugins"
             );
         }

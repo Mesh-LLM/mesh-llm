@@ -444,6 +444,16 @@ mesh-llm auth trust add <owner-id>
 mesh-llm auth trust policy allowlist
 ```
 
+Trusted owners and revocations do not need a restart: a running node reads its
+trust store again on every heartbeat, about once a minute, and then drops and
+disconnects each peer its policy no longer accepts. Owners passed with
+`--trust-owner` stay trusted unless they are revoked.
+
+If the file is missing or does not load, a running node keeps the trust it last
+loaded. The next start is different: without the file the node has an empty
+trust store, with no revocations, and no policy (`off`) unless `--trust-policy`
+sets one. With a file that does not load, the node does not start.
+
 Related commands:
 
 ```bash
@@ -484,8 +494,12 @@ Their verification work budgets and peer records remain independent.
   supplied invite token.
 - Mesh connectivity uses managed iroh relay infrastructure by default when
   direct paths are unavailable in Nostr mode.
-- Hidden relay override flags exist for lab/debug deployments, but normal users
-  should not need to run their own relay.
+- Self-hosted relays are set with `network.iroh_relays` and
+  `network.nostr_relays` in `config.toml`, or for one run with the hidden
+  `--relay` and `--nostr-relay` flags. A config named with `--config` or
+  `MESH_LLM_CONFIG` that does not exist stops the node instead of starting
+  it on the managed relays. They are meant for lab and private deployments;
+  normal users should not need to run their own relay.
 - `/v1` request routing and Skippy stage traffic are separate paths. HTTP
   routing is latency-tolerant; stage splits require selected peers with suitable
   topology and latency.

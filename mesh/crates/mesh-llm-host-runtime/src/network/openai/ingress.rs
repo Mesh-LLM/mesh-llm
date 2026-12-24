@@ -27,6 +27,9 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[cfg(test)]
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
+#[cfg(test)]
+#[path = "ingress/local_response_headers_tests.rs"]
+mod local_response_headers_tests;
 mod missing_model;
 pub(super) mod plugin_gpu_handoff;
 #[cfg(test)]

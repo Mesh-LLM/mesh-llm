@@ -61,6 +61,8 @@ pub(crate) const WINDOWS_TASK_DEFINITION_FILE: &str = "mesh-llm-task.xml";
 pub(crate) const WINDOWS_SERVICE_LOG_FILE: &str = "service.log";
 /// The running service host's id and start time, beside its log.
 pub(crate) const WINDOWS_SERVICE_HOST_RECORD: &str = "service-host.pid";
+/// The runtime root of the running service host's node, beside its record.
+pub(crate) const WINDOWS_SERVICE_HOST_ROOT_RECORD: &str = "service-host.root";
 
 /// `service.env`, under the service config directory (`%APPDATA%\mesh-llm`
 /// on Windows): systemd and the launchd runner load it, and the Windows

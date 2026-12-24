@@ -100,7 +100,7 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     Some(response)
 }
 
-fn oversized_error_http_response(status_code: u16) -> Vec<u8> {
+fn oversized_error_http_response(status_code: u16, response_headers: &str) -> Vec<u8> {
     let body = serde_json::json!({
         "error": {
             "message": "upstream error response exceeded proxy limit",
@@ -111,7 +111,7 @@ fn oversized_error_http_response(status_code: u16) -> Vec<u8> {
     })
     .to_string();
     format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{response_headers}Connection: close\r\n\r\n{}",
         status_code,
         reason_phrase(status_code),
         body.len(),
@@ -258,7 +258,7 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
             MAX_ERROR_RESPONSE_BYTES,
             status_code
         );
-        oversized_error_http_response(status_code)
+        oversized_error_http_response(status_code, tcp_stream.response_headers())
     } else if cut && tcp_stream.is_mesh_peer() {
         cut_error_for_mesh_peer(buffered, header_end)
     } else {

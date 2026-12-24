@@ -38,8 +38,12 @@ grant itself access; access comes from one of two operator decisions:
   landing instead of being widened quietly.
 - **Configuration grant.** A `[plugin.openai_exchange_grant]` table on the
   plugin's `[[plugin]]` entry replaces the installed request: it can narrow
-  it, widen it, or (an empty grant) remove it. Only this entry can grant access
-  to a plugin that is configured without being installed from a package.
+  it, widen it, or remove it. An empty table, the header with no settings
+  below it, removes it: the plugin runs without lifecycle access and no longer
+  checks requests, even if it declares its hook as required. A table with any
+  setting must be a complete grant; one that only spells out defaults, such as
+  `admission = false`, is refused. Only this entry can grant access to a plugin
+  that is configured without being installed from a package.
 
 Revocation is either `plugins disable`/`plugins delete`, or a configuration
 grant narrower than the installed request. A plugin that is installed but has
@@ -59,6 +63,13 @@ serving node's `request_received` and terminal events use for
 `requested_by_node_id`. It is absent for a local or URL backend.
 When the selected model descriptor is unambiguous, `required_model_channels`
 lists the Mesh channel names that its backend requires.
+
+Live transcription (`/v1/realtime` and the embedded SDK session) is not an
+exchange, so no plugin receives events for it, observers included. A node
+refuses new live sessions while a plugin can stop an exchange: its grant has
+`admission` or `failure_policy = "required"`, or withholds a permission that the
+plugin declares as required. Grants are checked when a session starts; a later
+change does not end a running session.
 
 When a mesh route has several candidates, a `deny` at the selected phase rules
 out that candidate only: the host asks about the next one, with the next

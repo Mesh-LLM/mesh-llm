@@ -1,7 +1,9 @@
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use mesh_llm_host_runtime::command_support::config::{ensure_explicit_config_exists, load_config};
 use mesh_llm_host_runtime::command_support::discovery::{self, nostr};
 use mesh_llm_system::backend;
 
@@ -12,6 +14,7 @@ pub(crate) struct DiscoverOptions {
     pub(crate) region: Option<String>,
     pub(crate) auto_join: bool,
     pub(crate) relays: Vec<String>,
+    pub(crate) config_path: Option<std::path::PathBuf>,
     pub(crate) discovery_mode: mesh_llm_cli::MeshDiscoveryMode,
     pub(crate) supplied_join_tokens: Vec<String>,
 }
@@ -32,12 +35,28 @@ pub(crate) async fn run_discover(options: DiscoverOptions) -> Result<()> {
 
     match options.discovery_mode {
         mesh_llm_cli::MeshDiscoveryMode::Nostr => {
-            run_nostr_discover(filter, options.auto_join, options.relays).await
+            let relays = discover_relays(options.relays, options.config_path.as_deref())?;
+            run_nostr_discover(filter, options.auto_join, relays).await
         }
         mesh_llm_cli::MeshDiscoveryMode::Mdns => {
             run_lan_discover(filter, options.auto_join, options.supplied_join_tokens).await
         }
     }
+}
+
+/// The Nostr relays to search. `--relay` wins without reading the config.
+/// A missing default config falls back to the built-in relays, but a config
+/// named with `--config` or `MESH_LLM_CONFIG` that does not exist is an
+/// error: discovery would otherwise search the built-in relays when the file
+/// name has a typo.
+fn discover_relays(
+    cli_relays: Vec<String>,
+    config_path: Option<&std::path::Path>,
+) -> Result<Vec<String>> {
+    discovery::discover_relays(cli_relays, || {
+        ensure_explicit_config_exists(config_path)?;
+        load_config(config_path)
+    })
 }
 
 /// Runs the Nostr discovery flow: lists matching meshes and joins when a
@@ -47,8 +66,6 @@ async fn run_nostr_discover(
     auto_join: bool,
     relays: Vec<String>,
 ) -> Result<()> {
-    let relays = discovery::nostr_relays(&relays);
-
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🔍 Searching Nostr relays for mesh-llm meshes...")?;
     let (meshes, health) = nostr::discover_with_health(&relays, &filter, None).await?;
@@ -276,10 +293,20 @@ async fn run_lan_discover(
 /// Stop all mesh-llm instances tracked in the runtime root.
 pub(crate) fn run_stop() -> Result<()> {
     let mut err = mesh_llm_events::console_err();
-    run_stop_with_root(discovery::runtime_root(), &mut err)
+    run_stop_with_root(
+        discovery::runtime_root(),
+        mesh_llm_commands::uninstall::end_background_service_for_root,
+        &mut err,
+    )
 }
 
-fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) -> Result<()> {
+/// `end_service` is the Windows background service step, given the root
+/// `stop` targets.
+fn run_stop_with_root(
+    root: Result<PathBuf>,
+    end_service: impl FnOnce(&Path) -> mesh_llm_commands::uninstall::BackgroundServiceStop,
+    err: &mut impl Write,
+) -> Result<()> {
     const CLIENT_COVERAGE_NOTE: &str =
         "Note: mesh-llm client processes are not covered by this command and keep running.";
     let root = match root {
@@ -292,11 +319,9 @@ fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) ->
     };
 
     let mut tally = StopTally::default();
-    // First, so the service host cannot restart the node stopped below.
-    writeln_some(
-        err,
-        tally.record_service(mesh_llm_commands::uninstall::end_background_service()),
-    )?;
+    // First, so the service host cannot restart the node stopped below. Only
+    // when its node uses this runtime root (see `end_background_service_for_root`).
+    writeln_some(err, tally.record_service(end_service(&root)))?;
     let targets = discovery::collect_runtime_stop_targets(&root)?;
     for target in targets {
         let outcome = backend::terminate_process_blocking(
@@ -381,6 +406,11 @@ impl StopTally {
         use mesh_llm_commands::uninstall::BackgroundServiceStop;
         match stop {
             BackgroundServiceStop::NotRunning => None,
+            BackgroundServiceStop::LeftRunning(service_root) => Some(format!(
+                "  Left the background service running: its node uses the runtime root {}; end it \
+                 with `schtasks -End -TN mesh-llm`",
+                service_root.display()
+            )),
             BackgroundServiceStop::Ended => {
                 self.stopped += 1;
                 Some(
@@ -445,12 +475,51 @@ mod stop_tests {
     fn unavailable_runtime_root_has_the_same_coverage_as_an_empty_root() {
         let root = tempfile::tempdir().unwrap();
         let mut empty = Vec::new();
-        run_stop_with_root(Ok(root.path().to_owned()), &mut empty).unwrap();
+        run_stop_with_root(
+            Ok(root.path().to_owned()),
+            |_| mesh_llm_commands::uninstall::BackgroundServiceStop::NotRunning,
+            &mut empty,
+        )
+        .unwrap();
         let mut unavailable = Vec::new();
 
-        run_stop_with_root(Err(anyhow::anyhow!("no runtime root")), &mut unavailable).unwrap();
+        run_stop_with_root(
+            Err(anyhow::anyhow!("no runtime root")),
+            |_| panic!("no root, no service step"),
+            &mut unavailable,
+        )
+        .unwrap();
 
         assert_eq!(unavailable, empty);
+    }
+
+    #[test]
+    fn a_service_left_running_for_another_root_is_said_and_not_counted() {
+        let root = tempfile::tempdir().unwrap();
+        let service_root = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+
+        run_stop_with_root(
+            Ok(root.path().to_owned()),
+            |asked| {
+                assert_eq!(asked, root.path());
+                mesh_llm_commands::uninstall::BackgroundServiceStop::LeftRunning(
+                    service_root.path().to_owned(),
+                )
+            },
+            &mut out,
+        )
+        .unwrap();
+
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains(&format!(
+                "its node uses the runtime root {}; end it with `schtasks -End -TN mesh-llm`",
+                service_root.path().display()
+            )),
+            "{out}"
+        );
+        assert!(out.contains("Nothing running."), "{out}");
     }
 
     #[test]
@@ -560,5 +629,63 @@ mod stop_tests {
         assert!(still.contains("(access denied)"));
         assert!(still.contains("schtasks -End -TN mesh-llm"));
         tally.finish().1.expect_err("the service is still running");
+    }
+}
+
+#[cfg(test)]
+mod relay_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_explicit_config_is_an_error_unless_relays_are_named() {
+        let directory = tempfile::tempdir().unwrap();
+        let missing = directory.path().join("privat.toml");
+
+        let error = discover_relays(Vec::new(), Some(&missing)).unwrap_err();
+        let chain = format!("{error:#}");
+        assert!(chain.contains("does not exist"), "{chain}");
+        assert!(chain.contains("privat.toml"), "{chain}");
+
+        let named = vec!["wss://named.example".to_string()];
+        assert_eq!(
+            discover_relays(named.clone(), Some(&missing)).unwrap(),
+            named
+        );
+    }
+
+    #[test]
+    fn a_missing_mesh_llm_config_file_is_an_error() {
+        let missing = std::env::temp_dir().join("mesh-llm-3306-no-such-discover-config.toml");
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_missing_mesh_llm_config_file_is_an_error"
+            ),
+            "MESH_LLM_CONFIG",
+            &missing.to_string_lossy(),
+        ) {
+            return;
+        }
+        let error = discover_relays(Vec::new(), None).unwrap_err();
+        let chain = format!("{error:#}");
+        assert!(
+            chain.contains("no-such-discover-config.toml (from MESH_LLM_CONFIG) does not exist"),
+            "{chain}"
+        );
+    }
+
+    #[test]
+    fn an_existing_explicit_config_supplies_its_relays() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("private.toml");
+        std::fs::write(
+            &config,
+            "[network]\nnostr_relays = ['wss://private.example']\n",
+        )
+        .unwrap();
+        assert_eq!(
+            discover_relays(Vec::new(), Some(&config)).unwrap(),
+            ["wss://private.example"]
+        );
     }
 }

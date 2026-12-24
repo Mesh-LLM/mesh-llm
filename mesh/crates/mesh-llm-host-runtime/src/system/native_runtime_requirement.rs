@@ -65,6 +65,12 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
     *EXTERNAL_STARTUP_FAILURE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    // First, so a typo in `--config` or `MESH_LLM_CONFIG` stops before a
+    // runtime download: read as the defaults, it would put the node on the
+    // public relays. `--local-model-only` joins no mesh.
+    if !options.local_model_only {
+        mesh_llm_config::ensure_explicit_config_exists(options.config.as_deref())?;
+    }
     let config = plugin::load_config(options.config.as_deref())?;
     crate::initialize_logging_foundation(&config.logging).await;
     // a client loads no model, but its receipt audits run on the runtime
@@ -109,7 +115,7 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                             entry.name == spec.name && is_external_startup_candidate(entry)
                         })
                 }) {
-                    return Err(error);
+                    return give_up_start(options, error).await;
                 }
                 *EXTERNAL_STARTUP_FAILURE
                     .lock()
@@ -117,14 +123,43 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     Some(format!("{error:#}"));
             }
             Err(error) if options.client => {
-                return Err(error.context(
+                let error = error.context(
                     "[receipts] audit or require is set, and a client's audits of its peers' turns run on the native runtime",
-                ));
+                );
+                return give_up_start(options, error).await;
             }
-            Err(error) => return Err(error),
+            Err(error) => return give_up_start(options, error).await,
         }
     }
     Ok(())
+}
+
+/// Ends a start whose native runtime did not load. The update check of a
+/// normal start comes later, so `--auto-update` looks for a release that may
+/// load here first: installing one restarts the process, which then checks no
+/// more. `--local-model-only` never updates.
+#[cfg(feature = "dynamic-native-runtime")]
+async fn give_up_start(options: &RuntimeOptions, error: anyhow::Error) -> Result<()> {
+    if options.local_model_only {
+        return Err(error);
+    }
+    let update =
+        crate::runtime::startup_update_check::auto_update_with_plugin_gate(options, Some(&error))
+            .await;
+    Err(load_error_after_update(error, update))
+}
+
+/// The reason the start failed stays the error; a failed update is shown
+/// before it.
+#[cfg(feature = "dynamic-native-runtime")]
+fn load_error_after_update(error: anyhow::Error, update: Result<bool>) -> anyhow::Error {
+    if let Err(update) = update {
+        let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::AutoUpdate {
+            message: format!("⚠️  Auto-update failed: {update:#}"),
+            version: None,
+        });
+    }
+    error
 }
 
 /// Whether a `client` node audits the receipts of the peers it sends turns

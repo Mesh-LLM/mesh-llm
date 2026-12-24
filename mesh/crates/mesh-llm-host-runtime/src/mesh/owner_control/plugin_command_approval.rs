@@ -99,6 +99,7 @@ mod tests {
             settings: std::collections::BTreeMap::new(),
             startup: PluginStartupConfig::default(),
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
         }
     }
 
