@@ -44,7 +44,7 @@ const STATE_KEYS: Record<ChatStorageScope, string> = {
   harness: 'chat-state:harness',
   live: 'chat-state:live'
 }
-/** Followed by the message id. Files don't fit in localStorage, and every save rewrites the chats' record. */
+/** Then the size and message id. Files don't fit in localStorage, and every save rewrites the chats' record. */
 const FILE_KEY_PREFIXES: Record<ChatStorageScope, string> = {
   harness: 'chat-files:harness:',
   live: 'chat-files:live:'
@@ -78,6 +78,7 @@ let lastSavedAt = 0
 const FILE_RETRY_MS = 60_000
 let failedFileWrites = 0
 let nextFileWriteAt = 0
+const fileRetryTimers: Partial<Record<ChatStorageScope, ReturnType<typeof setTimeout>>> = {}
 
 function trimConversations(conversations: ChatConversation[]): ChatConversation[] {
   return conversations.length > MAX_CHAT_CONVERSATIONS ? conversations.slice(0, MAX_CHAT_CONVERSATIONS) : conversations
@@ -161,19 +162,25 @@ function mapThreadMessages(state: ChatState, map: (message: ThreadMessage) => Th
   }
 }
 
-/** Files by key. The newest chats come first, so theirs are kept when all files together are too large. */
-function collectFiles(scope: ChatStorageScope, state: ChatState): Map<string, StoredFiles> {
-  const files = new Map<string, StoredFiles>()
-  let room = MAX_STORED_DOCUMENT_CHARS
-  for (const message of state.conversations.flatMap(({ id }) => state.threads[id] ?? [])) {
-    const contents = message.documents?.map(({ value }) => value)
-    if (!contents) continue
-    const size = contents.reduce((total, content) => total + content.length, 0)
-    if (size > room) continue
-    room -= size
-    files.set(FILE_KEY_PREFIXES[scope] + message.id, contents)
-  }
-  return files
+/** Files by message id, those of the newest chats first. */
+function collectFiles(state: ChatState): Map<string, StoredFiles> {
+  const messages = state.conversations.flatMap(({ id }) => state.threads[id] ?? [])
+  return new Map(
+    messages.flatMap(({ id, documents }) => (documents ? [[id, documents.map(({ value }) => value)] as const] : []))
+  )
+}
+
+/** Stored files by message id. The size is in the key, so a file that can't be read still counts towards the limit. */
+function findStoredFiles(scope: ChatStorageScope, keys: string[]): Map<string, { key: string; size: number }> {
+  const prefix = FILE_KEY_PREFIXES[scope]
+  return new Map(
+    keys
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => {
+        const [size = ''] = key.slice(prefix.length).split(':', 1)
+        return [key.slice(prefix.length + size.length + 1), { key, size: Number(size) }]
+      })
+  )
 }
 
 function withDocumentContents(message: ThreadMessage, contents: StoredFiles = []): ThreadMessage {
@@ -543,15 +550,14 @@ export async function loadChatState(scope: ChatStorageScope): Promise<ChatState 
 /** A file that is gone or can't be read leaves its document empty, so a later load can still find it. */
 async function restoreFiles(db: IDBPDatabase<ChatDB>, scope: ChatStorageScope, state: ChatState): Promise<ChatState> {
   const files = new Map<string, StoredFiles>()
+  const storedFiles = findStoredFiles(scope, await db.getAllKeys(STORE_NAME).catch(() => []))
   await Promise.allSettled(
-    [...collectFiles(scope, state).keys()].map(async (key) => {
+    [...storedFiles].map(async ([messageId, { key }]) => {
       const contents = await db.get(STORE_NAME, key)
-      if (Array.isArray(contents)) files.set(key, contents)
+      if (Array.isArray(contents)) files.set(messageId, contents)
     })
   )
-  return mapThreadMessages(state, (message) =>
-    withDocumentContents(message, files.get(FILE_KEY_PREFIXES[scope] + message.id))
-  )
+  return mapThreadMessages(state, (message) => withDocumentContents(message, files.get(message.id)))
 }
 
 type ChatStateWrite = {
@@ -573,45 +579,67 @@ async function commitChatState(
     if (currentState && currentState.savedAt > envelope.savedAt) return
   }
 
-  const storedKeys = (await tx.store.getAllKeys()).filter((key) => key.startsWith(FILE_KEY_PREFIXES[scope]))
-  const staleKeys = storedKeys.filter((key) => fileChanges === 'drop' || !files.has(key))
-  const newFiles = [...files].filter(
-    ([key, contents]) => fileChanges === 'add' && !storedKeys.includes(key) && contents.every(Boolean)
-  )
+  const storedFiles = findStoredFiles(scope, await tx.store.getAllKeys())
+  const staleKeys = new Set([...storedFiles.values()].map(({ key }) => key))
+  const newFiles: [string, StoredFiles][] = []
+  let room = MAX_STORED_DOCUMENT_CHARS
+  for (const [messageId, contents] of fileChanges === 'drop' ? [] : files) {
+    const stored = storedFiles.get(messageId)
+    if (!stored && (fileChanges === 'keep' || !contents.every(Boolean))) continue
+    const size = stored?.size ?? contents.reduce((total, content) => total + content.length, 0)
+    if (size > room) continue
+    room -= size
+    if (stored) staleKeys.delete(stored.key)
+    else newFiles.push([`${FILE_KEY_PREFIXES[scope]}${size}:${messageId}`, contents])
+  }
   await Promise.all([
-    ...staleKeys.map((key) => tx.store.delete(key)),
+    ...[...staleKeys].map((key) => tx.store.delete(key)),
     ...newFiles.map(([key, contents]) => tx.store.put(contents, key)),
     tx.store.put(envelope, STATE_KEYS[scope]),
     tx.done
   ])
 }
 
-/** The chats matter more than their files: a store that is too full loses the new files first, then all of them. */
-async function writeChatState(write: ChatStateWrite): Promise<void> {
+/** Saves the chats with new files. If that fails, an idle chat tries again too, not only the next save. */
+async function addFiles(write: ChatStateWrite): Promise<boolean> {
+  clearTimeout(fileRetryTimers[write.scope])
   if (performance.now() >= nextFileWriteAt) {
     try {
       await commitChatState(write, 'add')
       failedFileWrites = 0
       nextFileWriteAt = 0
-      return
+      return true
     } catch {
       failedFileWrites += 1
       if (failedFileWrites > 1) nextFileWriteAt = performance.now() + FILE_RETRY_MS
     }
   }
+  fileRetryTimers[write.scope] = setTimeout(
+    () => queueWrite(write.scope, () => addFiles({ ...write, onlyIfNewer: true })),
+    FILE_RETRY_MS
+  )
+  return false
+}
 
+/** The chats matter more than their files: a store that is too full loses the new files first, then all of them. */
+async function writeChatState(write: ChatStateWrite): Promise<void> {
+  if (await addFiles(write)) return
   await commitChatState(write, 'keep')
     .catch(() => commitChatState(write, 'drop'))
     .catch(() => undefined)
 }
 
+function queueWrite(scope: ChatStorageScope, write: () => Promise<unknown>): Promise<void> {
+  saveQueues[scope] = saveQueues[scope].then(write).then(() => undefined)
+  return saveQueues[scope]
+}
+
 function queueChatStateWrite(
   scope: ChatStorageScope,
   envelope: StoredChatStateEnvelope,
-  { files = collectFiles(scope, envelope.state), onlyIfNewer }: Partial<ChatStateWrite> = {}
+  { files = collectFiles(envelope.state), onlyIfNewer }: Partial<ChatStateWrite> = {}
 ): Promise<void> {
-  saveQueues[scope] = saveQueues[scope].then(() => writeChatState({ scope, envelope, files, onlyIfNewer }))
-  return saveQueues[scope]
+  return queueWrite(scope, () => writeChatState({ scope, envelope, files, onlyIfNewer }))
 }
 
 export function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
@@ -620,10 +648,11 @@ export function saveChatState(scope: ChatStorageScope, state: ChatState): Promis
     mapThreadMessages(persistedState, (message) => withDocumentContents(message))
   )
   saveLocalChatState(scope, envelope)
-  return queueChatStateWrite(scope, envelope, { files: collectFiles(scope, persistedState) })
+  return queueChatStateWrite(scope, envelope, { files: collectFiles(persistedState) })
 }
 
 export async function clearChatState(scope: ChatStorageScope): Promise<void> {
+  clearTimeout(fileRetryTimers[scope])
   clearLocalChatState(scope)
   try {
     const db = await openChatDB()

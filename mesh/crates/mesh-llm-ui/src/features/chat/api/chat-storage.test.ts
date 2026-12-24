@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ThreadMessage } from '@/features/app-tabs/types'
 import {
   MAX_CHAT_CONVERSATIONS,
@@ -62,6 +62,7 @@ vi.mock('idb', () => ({
       if (fileReadsFail && !key.startsWith('chat-state')) throw new DOMException('Read failed', 'UnknownError')
       return mockStore.get(key)
     }),
+    getAllKeys: vi.fn(async () => [...mockStore.keys()]),
     put: vi.fn(async (_storeName: string, value: unknown, key: string) => {
       const tx = mockTransaction()
       await Promise.all([tx.store.put(value, key), tx.done])
@@ -425,25 +426,77 @@ describe('chat-storage', () => {
     await expect(loadChatState('live')).resolves.toEqual(state)
   })
 
-  it('tries files that do not fit twice, then once a minute', async () => {
-    vi.useFakeTimers({ toFake: ['performance'] })
-    try {
-      const state = buildDocumentState('full', 'A'.repeat(2_000))
+  describe('while the store is full', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
       storeLimit = 1_000
-      for (let save = 0; save < 5; save += 1) await saveChatState('live', state)
-      expect(filePutAttempts).toBe(2)
+    })
+    afterEach(async () => {
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      await saveChatState('live', buildState('stored', 'Stored'))
+      vi.useRealTimers()
+    })
 
-      vi.advanceTimersByTime(61_000)
-      await saveChatState('live', state)
-      expect(filePutAttempts).toBe(3)
+    it.each([1, 2])('stores the file of an idle chat once there is room, after %i failed saves', async (saves) => {
+      const state = buildDocumentState('idle', 'A'.repeat(2_000))
+      for (let count = 0; count < saves; count += 1) await saveChatState('live', state)
 
       storeLimit = Infinity
-      vi.advanceTimersByTime(61_000)
-      await saveChatState('live', state)
+      await vi.advanceTimersByTimeAsync(60_000)
       await expect(loadChatState('live')).resolves.toEqual(state)
-    } finally {
-      vi.useRealTimers()
-    }
+    })
+
+    it('tries files that do not fit twice, then once a minute', async () => {
+      const state = buildDocumentState('full', 'A'.repeat(2_000))
+      for (let count = 0; count < 5; count += 1) await saveChatState('live', state)
+      expect(filePutAttempts).toBe(2)
+
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      for (let count = 0; count < 5; count += 1) await saveChatState('live', state)
+      expect(filePutAttempts).toBe(7)
+    })
+
+    it('does not delete stored files when an idle chat tries again', async () => {
+      const older = buildDocumentState('older', 'OLDERFILE')
+      await saveChatState('live', older)
+      const newer = buildDocumentState('newer', 'A'.repeat(2_000))
+      storeLimit = 1_500
+      await saveChatState('live', {
+        ...newer,
+        conversations: [...newer.conversations, ...older.conversations],
+        threads: { ...newer.threads, ...older.threads }
+      })
+
+      // Just too little for what is stored now, but enough for the chats alone.
+      storeLimit = JSON.stringify([...mockStore.values()]).length - 1
+      await vi.advanceTimersByTimeAsync(60_000)
+      const threads = (await loadChatState('live'))?.threads
+      expect(threads?.['older']?.[0]?.documents?.[0]?.value).toBe('OLDERFILE')
+    })
+
+    it('does not put its chats over those another tab saved later', async () => {
+      await saveChatState('live', buildDocumentState('idle-tab', 'A'.repeat(2_000)))
+      vi.resetModules()
+      const otherTab = await import('@/features/chat/api/chat-storage')
+      const newer = buildState('other-tab', 'Newer')
+      const { savedAt } = mockStore.get(LIVE_STATE_KEY) as StoredChatStateEnvelope
+      vi.spyOn(Date, 'now').mockReturnValueOnce(savedAt + 1_000)
+      await otherTab.saveChatState('live', newer)
+
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(mockStore.get(LIVE_STATE_KEY)).toMatchObject({ state: { activeConversationId: 'other-tab' } })
+    })
+
+    it('does not bring back chats that were cleared', async () => {
+      await saveChatState('live', buildDocumentState('cleared', 'A'.repeat(2_000)))
+      await clearChatState('live')
+
+      storeLimit = Infinity
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect([...mockStore.keys()]).toEqual([])
+    })
   })
 
   it('keeps the files of other chats when a new file does not fit', async () => {
@@ -538,6 +591,26 @@ describe('chat-storage', () => {
     const threads = (await loadChatState('live'))?.threads
     expect(threads?.['newest']?.[0]?.documents?.[0]?.value === file).toBe(true)
     expect(threads?.['older']?.[0]?.documents?.[0]?.value).toBe('')
+  })
+
+  it('counts files that could not be read when it makes room for a new one', async () => {
+    const megabytes = (count: number) => 'A'.repeat(count * 1024 * 1024)
+    const chats = (states: ChatState[]): ChatState => ({
+      ...states[0]!,
+      conversations: states.flatMap((state) => state.conversations),
+      threads: Object.assign({}, ...states.map((state) => state.threads))
+    })
+    const stored = ['1', '2', '3'].map((id) => buildDocumentState(id, megabytes(10)))
+    await saveChatState('live', chats(stored))
+
+    fileReadsFail = true
+    const unread = (await loadChatState('live'))!
+    await saveChatState('live', chats([buildDocumentState('new', megabytes(10)), unread]))
+    fileReadsFail = false
+
+    const threads = (await loadChatState('live'))!.threads
+    const sizes = ['new', '1', '2', '3'].map((id) => threads[id]?.[0]?.documents?.[0]?.value.length)
+    expect(sizes).toEqual([10, 10, 10, 0].map((count) => count * 1024 * 1024))
   })
 
   it('serializes saves within a scope so older slow writes cannot overwrite newer state', async () => {
