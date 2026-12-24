@@ -494,7 +494,8 @@ The entries of one frame may also take at most 256 MiB together, and so may the
 bodies of its signed node records. This total does count the spare room, and an
 entry that no longer fits is ignored. Nodes list themselves after the peers they
 relay, so relayed peers can use only three quarters of the total, and the rest is
-kept for the sender's own entry and the signed records.
+kept for the sender's own entry and the signed records. The receiver converts the
+entries to its own form, and that copy comes on top of the total.
 
 ### PeerAnnouncement
 

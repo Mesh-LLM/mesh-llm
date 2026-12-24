@@ -20,7 +20,9 @@ const MAX_GROWTH: usize = 32;
 
 /// Most memory the entries of one gossip message may take, and again the bodies
 /// of the signed node records in it. This does count the spare room and the
-/// lists of text. A full message from a healthy mesh stays far below it.
+/// lists of text. A full message from nodes with 40 models each counts as 98 MB
+/// if the names have 30 letters. Only very short names leave space for so many
+/// nodes, over 2,200, that some relayed entries no longer fit.
 pub(crate) const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
 
 /// A field that holds messages, or leads to a repeated one.
