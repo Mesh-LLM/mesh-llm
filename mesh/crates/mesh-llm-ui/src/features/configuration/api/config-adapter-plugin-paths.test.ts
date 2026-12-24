@@ -74,6 +74,7 @@ const SCHEMA: RuntimeConfigSchemaReference = {
     hostEntry('openai_exchange_grant.max_in_flight', { kind: 'integer' }, 'number', {
       constraints: [{ kind: 'range', min: '1', max: '1024' }]
     }),
+    hostEntry('models', { kind: 'array', items: { kind: 'string' } }, 'text'),
     ...PLUGIN_NAMES.flatMap((name) => [
       pluginOwnedEntry(name, 'mode'),
       pluginOwnedEntry(name, 'nested.key'),
@@ -115,7 +116,8 @@ const ALL_ENTRIES = Object.fromEntries(PLUGIN_NAMES.map((name) => [name, hostPlu
 function preview(values: Record<string, string>) {
   const integrations = createConfigurationIntegrationsFromSchema(SCHEMA)
   if (!integrations) throw new Error('Expected plugin settings')
-  return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, values), defaultsValues: values })
+  // Nothing is stored yet: the values are pending edits.
+  return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, {}), defaultsValues: values })
 }
 
 describe('plugin settings at every depth of a plugin entry', () => {
@@ -179,5 +181,20 @@ describe('plugin settings at every depth of a plugin entry', () => {
     )
 
     expect(merged.plugin).toEqual([{ name: 'demo', enabled: false }])
+  })
+
+  it('previews exactly the model IDs that are saved', () => {
+    for (const [value, models] of [
+      ['["a,b","c"]', ['a,b', 'c']],
+      ['[]', []],
+      ['sold,also-sold', ['sold', 'also-sold']]
+    ] as const) {
+      const values = { 'plugin.demo.models': value }
+
+      expect(mergeConfigurationDefaultsIntoMeshConfig({ version: 1 }, values, SCHEMA).plugin).toEqual([
+        { name: 'demo', models }
+      ])
+      expect(parse(preview(values)).plugin).toEqual([{ name: 'demo', models }])
+    }
   })
 })

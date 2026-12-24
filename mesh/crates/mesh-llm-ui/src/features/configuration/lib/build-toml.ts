@@ -1,5 +1,6 @@
 import { CFG_CATALOG } from '@/features/app-tabs/data'
 import { isUnifiedMemoryNode } from '@/features/configuration/lib/config-math'
+import { isPluginModelAllowlist, parsePluginModelAllowlist } from '@/features/configuration/lib/plugin-model-allowlist'
 import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
@@ -82,6 +83,7 @@ function tomlInlineValue(value: unknown): string {
 }
 
 function arrayTomlScalar(setting: ConfigurationDefaultsSetting, value: string): string {
+  if (isPluginModelAllowlist(setting)) return tomlInlineValue(parsePluginModelAllowlist(value))
   if (objectArrayItemSchema(setting.valueSchema)) {
     const parsed = parseSchemaObjectArrayValue(value)
     return parsed ? tomlInlineValue(parsed) : tomlString(value)
