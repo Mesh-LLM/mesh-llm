@@ -107,7 +107,8 @@ pub fn remember_served_model_ref(model_ref: &str, path: &Path) {
 }
 
 /// The file to describe `model_ref` by: the one this node serves under that name, even if it
-/// is a content name and the file has other content. To open a file, use [`find_model_path`].
+/// is a content name and the file has other content. If that file is gone, this is the ordinary
+/// lookup. To open a file, use [`find_model_path`].
 pub fn served_model_path(model_ref: &str) -> PathBuf {
     is_served_model_ref(model_ref)
         .then(|| skippy_model_hf::store::local::find_model_path(model_ref))

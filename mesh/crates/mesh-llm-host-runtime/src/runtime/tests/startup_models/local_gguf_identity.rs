@@ -418,6 +418,62 @@ async fn a_content_name_never_opens_another_file_that_a_config_entry_gives_it_to
     assert!(opened(&content).await.is_err());
 }
 
+/// A config entry gives the name to one file, and a runtime load by it opens another.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_load_by_content_name_takes_the_projector_beside_the_file_it_opens() {
+    let fixture = LocalGgufFixture::new();
+    let original = fixture.gguf("original.gguf", 5023);
+    let content = hashed_before_restart(&original);
+    let other = fixture.gguf("other.gguf", 5024);
+    let projector = |model: &Path| {
+        let name = model.file_name().unwrap().to_str().unwrap();
+        model.with_file_name(format!("mmproj-{name}"))
+    };
+    for model in [&original, &other] {
+        std::fs::write(projector(model), b"GGUF").expect("write projector");
+    }
+
+    let configured = startup_plan(direct_gguf_startup_spec(&other, Some(&content))).await;
+    let loaded = [configured.resolved_path, opened(&content).await.unwrap()];
+    assert_eq!(loaded, [other, original]);
+    for model in &loaded {
+        assert_eq!(
+            crate::runtime::local::mmproj_path_for_model(&content, model),
+            Some(projector(model))
+        );
+    }
+}
+
+/// The loaded path is a blob without a file name, so only the model's name leads to the
+/// snapshot that holds the projector.
+#[cfg(unix)]
+#[tokio::test]
+#[serial_test::serial]
+async fn a_cached_hugging_face_model_finds_the_projector_in_its_snapshot() {
+    let fixture = LocalGgufFixture::new();
+    let revision = "c".repeat(40);
+    let repo = fixture.hub.join("models--mesh-test--vision");
+    let snapshot = repo.join("snapshots").join(&revision);
+    let blob = repo.join("blobs").join("d".repeat(64));
+    for dir in [&snapshot, &repo.join("blobs"), &repo.join("refs")] {
+        std::fs::create_dir_all(dir).expect("create cache folder");
+    }
+    write_identity_test_gguf(&blob, 5025);
+    std::fs::write(repo.join("refs/main"), &revision).expect("write ref");
+    std::os::unix::fs::symlink(&blob, snapshot.join("vision-Q8_0.gguf")).expect("link blob");
+    let projector = snapshot.join("mmproj-F16.gguf");
+    std::fs::write(&projector, b"GGUF").expect("write projector");
+
+    let name = format!("mesh-test/vision@{revision}:Q8_0");
+    let loaded = opened(&name).await.unwrap();
+    assert_eq!(loaded, blob);
+    assert_eq!(
+        crate::runtime::local::mmproj_path_for_model(&name, &loaded),
+        Some(projector)
+    );
+}
+
 /// A runtime load registers its file only when it's done.
 #[test]
 #[serial_test::serial]
