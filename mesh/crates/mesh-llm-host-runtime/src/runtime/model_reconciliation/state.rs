@@ -344,6 +344,54 @@ impl ModelTargetReconciliationState {
         }
     }
 
+    /// A successful explicit load lifts the unloads it followed.
+    ///
+    /// An owner or API `load` declares the model should be present, and it is a
+    /// one-shot intent: it retires as soon as the load finishes. The unload it
+    /// superseded would then be the newest remaining intent and would refuse the
+    /// configured model until a restart, even though the load reported success.
+    /// Retiring those earlier unloads keeps the load's decision once its own
+    /// intent is gone.
+    ///
+    /// Only an explicit load lifts an unload: a startup or advisory load must
+    /// leave the operator's unload standing. An unload recorded after the load
+    /// stays too — it is a newer decision than the load.
+    pub(crate) fn lift_superseded_unloads(&mut self, load_intent_id: &str, identities: &[&str]) {
+        let Some((desired_state, source)) = self
+            .intent_history
+            .iter()
+            .find(|intent| intent.intent_id == load_intent_id)
+            .map(|intent| (intent.desired_state, intent.source))
+        else {
+            return;
+        };
+        if desired_state != DesiredModelState::Present
+            || source.is_maintained()
+            || source.precedence() < IntentSource::OwnerLoad.precedence()
+        {
+            return;
+        }
+        let load_position = self
+            .intent_history
+            .iter()
+            .position(|intent| intent.intent_id == load_intent_id)
+            .unwrap_or_default();
+        let superseded: Vec<String> = self
+            .intent_history
+            .iter()
+            .take(load_position)
+            .filter(|intent| {
+                intent.desired_state != DesiredModelState::Present
+                    && intent.source.precedence() >= IntentSource::OwnerLoad.precedence()
+                    && identities.iter().any(|identity| {
+                        model_identity_matches(&intent.canonical_model_ref, identity)
+                    })
+            })
+            .map(|intent| intent.intent_id.clone())
+            .collect();
+        self.retired_intents.extend(superseded);
+    }
+
     pub(crate) fn transition_drain_to_absent(&mut self, intent_id: &str, now_secs: u64) {
         if let Some(intent) = self
             .intent_history
@@ -764,7 +812,7 @@ mod desired_intent_tests {
         assert!(state.blocks_configured_native_load(&[MODEL]));
         assert!(!state.blocks_configured_native_load(&["other/model"]));
 
-        state.record_desired_intent(
+        let load = state.record_desired_intent(
             MODEL,
             "reloaded-profile",
             None,
@@ -773,6 +821,133 @@ mod desired_intent_tests {
             20,
         );
         assert!(!state.blocks_configured_native_load(&[MODEL]));
+
+        // The load is a one-shot intent and retires when the load finishes; the
+        // configured model must stay reachable after that, not fall back to the
+        // unload it superseded.
+        state.lift_superseded_unloads(&load, &[MODEL]);
+        state.retire_one_shot_present(&load);
+        assert!(state.effective_intent(MODEL, "previous-profile").is_none());
+        assert!(!state.blocks_configured_native_load(&[MODEL]));
+    }
+
+    /// A load reports the name it serves under, which can differ from both the
+    /// request string and the configured identity the unload was recorded
+    /// against. Every one of them addresses the same model.
+    #[test]
+    fn a_successful_load_lifts_unloads_recorded_under_another_name() {
+        let mut state = ModelTargetReconciliationState::default();
+        state.record_desired_intent(
+            "sim://small-1b",
+            "on-demand",
+            Some("instance".to_owned()),
+            DesiredModelState::Absent,
+            IntentSource::ApiUnload,
+            10,
+        );
+        assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+
+        // `mesh-llm load sim-small-1b` — the served name, not the configured id.
+        let load = state.record_desired_intent(
+            "sim-small-1b",
+            "",
+            None,
+            DesiredModelState::Present,
+            IntentSource::ApiLoad,
+            20,
+        );
+        state.lift_superseded_unloads(&load, &["sim-small-1b", "sim://small-1b"]);
+        state.retire_one_shot_present(&load);
+
+        assert!(
+            !state.blocks_configured_native_load(&["sim://small-1b", "sim-small-1b"]),
+            "a successful load under another name must lift the earlier unload"
+        );
+    }
+
+    /// A load that failed reports no serving model, so the unload it was tried
+    /// after still stands.
+    #[test]
+    fn a_failed_load_leaves_the_earlier_unload_in_place() {
+        let mut state = ModelTargetReconciliationState::default();
+        state.record_desired_intent(
+            MODEL,
+            "",
+            Some("instance".to_owned()),
+            DesiredModelState::Absent,
+            IntentSource::ApiUnload,
+            10,
+        );
+        let load = state.record_desired_intent(
+            MODEL,
+            "",
+            None,
+            DesiredModelState::Present,
+            IntentSource::ApiLoad,
+            20,
+        );
+
+        state.retire_one_shot_present(&load);
+
+        assert!(state.blocks_configured_native_load(&[MODEL]));
+    }
+
+    /// A load a request or idle eviction asked for is not an instruction to
+    /// keep the model present, so it leaves the operator's unload standing.
+    /// (`OwnerEnsure` and startup loads are maintained intents that never
+    /// retire, so they mask the unload without needing a lift.)
+    #[test]
+    fn only_an_explicit_load_lifts_an_unload() {
+        let mut state = ModelTargetReconciliationState::default();
+        state.record_desired_intent(
+            MODEL,
+            "",
+            Some("instance".to_owned()),
+            DesiredModelState::Absent,
+            IntentSource::OwnerUnload,
+            10,
+        );
+        let load = state.record_desired_intent(
+            MODEL,
+            "",
+            None,
+            DesiredModelState::Present,
+            IntentSource::NativeLifecycle,
+            20,
+        );
+
+        state.lift_superseded_unloads(&load, &[MODEL]);
+        state.retire_one_shot_present(&load);
+
+        assert!(state.blocks_configured_native_load(&[MODEL]));
+    }
+
+    /// An unload recorded after the load is a newer decision than the load and
+    /// stays effective.
+    #[test]
+    fn an_unload_recorded_after_the_load_is_not_lifted() {
+        let mut state = ModelTargetReconciliationState::default();
+        let load = state.record_desired_intent(
+            MODEL,
+            "",
+            None,
+            DesiredModelState::Present,
+            IntentSource::ApiLoad,
+            10,
+        );
+        state.record_desired_intent(
+            MODEL,
+            "",
+            Some("instance".to_owned()),
+            DesiredModelState::Absent,
+            IntentSource::ApiUnload,
+            20,
+        );
+
+        state.lift_superseded_unloads(&load, &[MODEL]);
+        state.retire_one_shot_present(&load);
+
+        assert!(state.blocks_configured_native_load(&[MODEL]));
     }
 
     #[test]

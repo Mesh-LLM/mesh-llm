@@ -630,6 +630,14 @@ pub(super) async fn run_auto_handle_model_intent(
                     .stack_load_completion(&spec, &profile, tx);
             }
 
+            // The request string, the configured identity it resolved to and
+            // the name the load serves under all address the same model, and an
+            // unload may have been recorded under any of them.
+            let load_identities: Vec<String> = [Some(spec.as_str()), config_model_id.as_deref()]
+                .into_iter()
+                .flatten()
+                .map(str::to_owned)
+                .collect();
             let result = run_auto_load_runtime_model(
                 ctx,
                 &config,
@@ -649,6 +657,13 @@ pub(super) async fn run_auto_handle_model_intent(
                         &profile,
                         response.clone(),
                     );
+                    let identities: Vec<&str> = load_identities
+                        .iter()
+                        .map(String::as_str)
+                        .chain([response.model.as_str(), response.model_ref.as_str()])
+                        .collect();
+                    ctx.model_target_reconciliation_state
+                        .lift_superseded_unloads(&intent_id, &identities);
                     ctx.model_target_reconciliation_state
                         .retire_one_shot_present(&intent_id);
                 }

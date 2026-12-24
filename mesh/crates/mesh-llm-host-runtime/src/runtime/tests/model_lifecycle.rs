@@ -126,6 +126,52 @@ fn explicitly_unloading_a_served_alias_suppresses_its_configured_model() {
     assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
 }
 
+/// The sequence from the reported reproduction: an on-demand configured model is
+/// unloaded by its served name, then loaded explicitly. The load reports success,
+/// so the configured identity must work again — the load's `Present` intent is a
+/// one-shot that retires when the load finishes, and the unload it superseded
+/// must not win again.
+#[test]
+fn an_explicit_load_lifts_the_unload_of_the_configured_model_it_follows() {
+    let mut state = ModelTargetReconciliationState::default();
+    let candidate = RuntimeUnloadCandidate {
+        owner: RuntimeUnloadOwner::Runtime,
+        config_model_id: Some("sim://small-1b".to_string()),
+        instance_id: "runtime-1".to_string(),
+        model_name: "sim-small-1b".to_string(),
+        profile: "previous-context".to_string(),
+    };
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+
+    // `mesh-llm load sim://small-1b` succeeds and serves as `sim-small-1b`.
+    let load = state.add_desired("sim://small-1b", "", IntentSource::ApiLoad);
+    state.record_load_success("sim://small-1b", "");
+    state.lift_superseded_unloads(&load, &["sim://small-1b", "sim-small-1b"]);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&["sim://small-1b", "sim-small-1b"]),
+        "a load that reports success must leave the configured model reachable"
+    );
+
+    // A later unload of the served instance blocks the configured name again.
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+}
+
 #[test]
 fn pending_load_rejects_explicit_sizing_and_stacks_default_sizing() {
     let mut state = ModelTargetReconciliationState::default();
