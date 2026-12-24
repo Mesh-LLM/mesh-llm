@@ -5,7 +5,7 @@ import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-se
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
   evaluateSettingControlState,
-  getSettingValue,
+  getPreviewedSettingValue,
   isKeptStoredValue,
   isSettingDisabled,
   isUnwrittenBaselineValue,
@@ -577,7 +577,7 @@ export function buildTOML(
     for (const setting of options.defaults.settings) {
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
-      const value = getSettingValue(setting, defaultsValues)
+      const value = getPreviewedSettingValue(setting, options.defaults.settings, defaultsValues)
       if (isUnwrittenBaselineValue(setting, value) && !shownNumbers.has(setting.id)) continue
       if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
@@ -617,7 +617,7 @@ export function buildTOML(
       if (emittedDefaultsSectionCount > 0) lines.push('')
       lines.push(`[${sectionPath}]`)
       for (const { setting, key } of settings) {
-        const value = getSettingValue(setting, defaultsValues)
+        const value = getPreviewedSettingValue(setting, options.defaults.settings, defaultsValues)
         lines.push(`${tomlKey(key)} = ${defaultSettingTomlScalar(setting, value)}`)
       }
       emittedDefaultsSectionCount += 1

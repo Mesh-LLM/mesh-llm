@@ -101,6 +101,32 @@ describe('DefaultsTab dependency and schema controls', () => {
     rerender(<DefaultsTab data={data} onSettingValueChange={() => {}} values={{ [`${section}.gpu`]: '' }} />)
     expect(previewSource().value).not.toContain('gpu')
   })
+  it('previews the stored number of a disabled plugin setting that a save keeps', () => {
+    const data: ConfigurationDefaultsHarnessData = {
+      categories: [{ id: 'advanced', label: 'Advanced', summary: '', help: '' }],
+      settings: [
+        {
+          id: 'plugin.demo.settings.gpu',
+          canonicalPath: 'plugin.demo.settings.gpu',
+          pluginName: 'demo',
+          categoryId: 'advanced',
+          icon: 'cog',
+          label: 'GPU',
+          description: '',
+          inheritedLabel: '',
+          control: { kind: 'text', name: 'gpu', value: '2' },
+          valueSchema: { kind: 'integer' },
+          baselineValue: '',
+          storedValue: '2',
+          controlBehavior: { availability: { enabled: false, source: 'static' }, write_policy: 'preserve_existing' }
+        }
+      ],
+      preview: []
+    }
+    renderDefaultsTab({ data, values: { 'plugin.demo.settings.gpu': '' } })
+
+    expect(previewSource().value).toContain('gpu = 2')
+  })
   it('keeps integrated dependency disable states and explanations working across real dependency pairs', async () => {
     const user = userEvent.setup()
 

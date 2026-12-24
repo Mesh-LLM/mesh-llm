@@ -1,5 +1,6 @@
 export {
   evaluateSettingControlState,
+  getPreviewedSettingValue,
   getSettingBaselineValue,
   getSettingDependencyStatus,
   getSettingDisabledReason,

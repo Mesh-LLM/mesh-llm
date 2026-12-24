@@ -35,6 +35,7 @@ import { configurationControlDetailBuckets } from '@/features/configuration/comp
 import { useDefaultsSettingsState } from '@/features/configuration/hooks/useDefaultsSettingsState'
 import {
   evaluateSettingControlState,
+  getPreviewedSettingValue,
   getSettingValue,
   isKeptStoredValue,
   isUnwrittenBaselineValue,
@@ -165,7 +166,7 @@ function buildDefaultsPreviewLines(
   for (const setting of settings) {
     if (shouldOmitSettingFromGeneratedToml(setting, data.settings, values)) continue
 
-    const value = getSettingValue(setting, values)
+    const value = getPreviewedSettingValue(setting, data.settings, values)
     if (isUnwrittenBaselineValue(setting, value) && !shownNumbers.has(setting.id)) continue
     if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 

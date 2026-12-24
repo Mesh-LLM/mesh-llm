@@ -2,6 +2,7 @@ import { parse } from 'smol-toml'
 import { describe, expect, it } from 'vitest'
 import type {
   ConfigurationControlCondition,
+  ConfigurationDefaultsSetting,
   ConfigurationDefaultsValues,
   ConfigurationDisabledWritePolicy
 } from '@/features/app-tabs/types'
@@ -409,20 +410,19 @@ describe('settings that depend on an emptied plugin setting', () => {
     expect(afterEmptyingSource({ default: 'safe' }, '', rule)).toEqual(both({ source: '', dependent: 'kept' }))
   })
 
-  // lock is edited after source was emptied and disables it.
-  function afterLockingSource(write_policy: ConfigurationDisabledWritePolicy, rule: Rule) {
+  // lock is edited after source and disables it.
+  function afterLockingSource(write_policy: ConfigurationDisabledWritePolicy, rule: Rule, source = '') {
     const locked: Rule = { operator: 'equals', values: [{ kind: 'string', value: 'on' }] }
     const disable_when = [{ condition: on('lock', locked), reason: 'Locked', write_policy }]
-    const { saved, previewed } = afterEditing(
+    return afterEditing(
       [
         pluginEntry('lock', {}),
         pluginEntry('source', { ...INTEGER, default: 14, control_behavior: { disable_when } }),
         dependentOnSource(rule)
       ],
       { source: 30, dependent: 'kept' },
-      { source: '', lock: 'on' }
+      { source, lock: 'on' }
     )
-    return { saved, previewedDependent: previewed?.dependent }
   }
 
   it.each<[string, Rule]>([
@@ -430,10 +430,7 @@ describe('settings that depend on an emptied plugin setting', () => {
     ['equals 30', EQUALS_30],
     ['present', { operator: 'present' }]
   ])('see the stored value when a disabled setting keeps it: %s', (_name, rule) => {
-    expect(afterLockingSource('preserve_existing', rule)).toEqual({
-      saved: { lock: 'on', source: 30, dependent: 'kept' },
-      previewedDependent: 'kept'
-    })
+    expect(afterLockingSource('preserve_existing', rule)).toEqual(both({ lock: 'on', source: 30, dependent: 'kept' }))
     expect(afterLockingSource('omit_when_disabled', rule).saved).toEqual({ lock: 'on' })
   })
 
@@ -441,11 +438,47 @@ describe('settings that depend on an emptied plugin setting', () => {
     ['equals 14', EQUALS_14],
     ['absent', { operator: 'absent' }]
   ])('see the declared default when a disabled setting loses its key: %s', (_name, rule) => {
-    expect(afterLockingSource('omit_when_disabled', rule)).toEqual({
-      saved: { lock: 'on', dependent: 'kept' },
-      previewedDependent: 'kept'
-    })
+    expect(afterLockingSource('omit_when_disabled', rule)).toEqual(both({ lock: 'on', dependent: 'kept' }))
     expect(afterLockingSource('preserve_existing', rule).saved).toEqual({ lock: 'on', source: 30 })
+  })
+
+  it('come with the stored value in the preview if the disabled setting was changed instead', () => {
+    expect(afterLockingSource('preserve_existing', NOT_14, '20')).toEqual(
+      both({ lock: 'on', source: 30, dependent: 'kept' })
+    )
+  })
+
+  it('evaluate each emptied setting of a chain once', () => {
+    const names = Array.from({ length: 12 }, (_, index) => `step_${index}`)
+    let evaluations = 0
+    const settings = names.map((name, index) => {
+      const next = names[index + 1]
+      const enable_when = next ? [on(next, { operator: 'truthy' }), on(next, EQUALS_14)] : []
+      return {
+        id: `plugin.notes.settings.${name}`,
+        canonicalPath: `plugin.notes.settings.${name}`,
+        pluginName: 'notes',
+        categoryId: 'advanced',
+        icon: 'cog',
+        label: name,
+        description: '',
+        inheritedLabel: '',
+        control: { kind: 'text', name, value: '30' },
+        valueSchema: { kind: 'integer' },
+        storedValue: '30',
+        declaredDefault: '14',
+        controlBehavior: { enable_when },
+        // Read once by each evaluation of the setting that finds it enabled.
+        get dependsOn() {
+          evaluations += 1
+          return undefined
+        }
+      } satisfies ConfigurationDefaultsSetting
+    })
+    const emptied = Object.fromEntries(settings.map((setting) => [setting.id, '']))
+
+    expect(isSettingDisabled(settings[0], settings, emptied)).toBe(false)
+    expect(evaluations).toBe(names.length)
   })
 
   it('see a setting as emptied when its own rules look back at them', () => {

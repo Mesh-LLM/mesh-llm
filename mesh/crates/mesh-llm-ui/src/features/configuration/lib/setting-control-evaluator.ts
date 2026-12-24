@@ -34,6 +34,18 @@ export function getSettingValue(setting: ConfigurationDefaultsSetting, values: C
   return values[setting.id] ?? setting.control.value
 }
 
+// The value for the previews: a save keeps the stored value of a disabled setting, unless its policy removes the key.
+export function getPreviewedSettingValue(
+  setting: ConfigurationDefaultsSetting,
+  allSettings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues
+) {
+  const value = getSettingValue(setting, values)
+  if (setting.storedValue === undefined || value === setting.storedValue) return value
+  const { enabled, write_policy } = evaluateSettingControlState(setting, allSettings, values)
+  return enabled || write_policy === 'omit_when_disabled' ? value : setting.storedValue
+}
+
 export function getSettingBaselineValue(setting: ConfigurationDefaultsSetting) {
   return setting.baselineValue ?? setting.control.value
 }
@@ -125,12 +137,14 @@ function dependencyDisabledState(
 
 // True when saving leaves the stored key of an emptied plugin setting in the config, because the setting is disabled
 // and its policy doesn't remove the key. If its own rules look back at a setting whose state is being evaluated
-// (dependents), there's no answer without a loop: the key then counts as removed.
+// (dependents), there's no answer without a loop: the key then counts as removed. Other answers go into kept, so
+// that several rules on the same setting don't evaluate it, and all it depends on, again.
 function keepsStoredKeyWhenEmptied(
   setting: ConfigurationDefaultsSetting,
   allSettings: readonly ConfigurationDefaultsSetting[],
   values: ConfigurationDefaultsValues,
-  dependents: readonly string[]
+  dependents: readonly string[],
+  kept: Map<string, boolean>
 ) {
   if (setting.storedValue === undefined || !parsePluginCanonicalPath(setting)) return false
 
@@ -142,20 +156,26 @@ function keepsStoredKeyWhenEmptied(
   })
   if (looksBack) return false
 
-  const evaluation = evaluateSettingControlState(setting, allSettings, values, dependents)
-  return !evaluation.enabled && evaluation.write_policy !== 'omit_when_disabled'
+  const known = kept.get(setting.id)
+  if (known !== undefined) return known
+  const evaluation = evaluateSettingControlState(setting, allSettings, values, dependents, kept)
+  const keeps = !evaluation.enabled && evaluation.write_policy !== 'omit_when_disabled'
+  kept.set(setting.id, keeps)
+  return keeps
 }
 
-// dependents are the settings whose rules led to this one; callers outside this file leave it out.
+// dependents are the settings whose rules led to this one, and kept holds the answers found on the way; callers
+// outside this file leave both out.
 export function evaluateSettingControlState(
   setting: ConfigurationDefaultsSetting,
   allSettings: readonly ConfigurationDefaultsSetting[],
   values: ConfigurationDefaultsValues,
-  dependents: readonly string[] = []
+  dependents: readonly string[] = [],
+  kept = new Map<string, boolean>()
 ): ConfigurationRuntimeControlStateEntry {
   const holds = (condition: ConfigurationControlCondition) =>
     evaluateControlCondition(condition, allSettings, values, setting, (source) =>
-      keepsStoredKeyWhenEmptied(source, allSettings, values, [...dependents, setting.id])
+      keepsStoredKeyWhenEmptied(source, allSettings, values, [...dependents, setting.id], kept)
     )
 
   const staticAvailability = setting.controlBehavior?.availability
