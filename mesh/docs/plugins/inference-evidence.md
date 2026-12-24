@@ -24,7 +24,8 @@ There are two surfaces. Neither signs its events.
 
 | Fact | Shows | Does not show |
 |---|---|---|
-| `request_digest`, `response_digest`, `tool_calls_digest`, `reasoning_digest` (channel) | SHA-256 of the body as canonical JSON, floats turned into strings | the wire bytes, JSON types (`0.7` and `"0.7"` match), completion, or delivery. A body with an integer beyond 2^53 - 1 has no digest |
+| `request_digest`, `response_digest` (channel) | SHA-256 of the request and response bodies as canonical JSON, floats turned into strings; a streamed response is the one the host assembled from its chunks | the wire bytes, JSON types (`0.7` and `"0.7"` match), completion, or delivery. A body with an integer beyond 2^53 - 1 has no digest |
+| `tool_calls_digest`, `reasoning_digest` (channel) | the same hash of only the tool calls, or only the reasoning text, the model emitted | anything else in the response; absent when the model emitted none |
 | [Wire commitments](openai-wire-byte-transcripts.md) (lifecycle) | SHA-256 of the exact bytes at the named observation point | that the other end received them |
 | `serving_provenance` of a host-served exchange | what this node says it loaded and runs on | anything a lying node cannot write. `weights_digest` is the node's own hash of a file, so it can catch an honest node's swapped file, not a node that reports a file it did not load. `model_identity_hash` hashes the model's reference string, not its bytes |
 | `serving_provenance` of a `remote_mesh` exchange | the peer that delivered the answer, and that peer's own statement of its weights digest and model reference | that the peer ran that model, or ran anything |
@@ -33,8 +34,10 @@ There are two surfaces. Neither signs its events.
 | `usage` | the counts the backend reported | execution or an independent count |
 | `requested_by_node_id` | the mesh node whose request reached this one | the person or application behind it |
 
-A gateway can state what it received, selected, forwarded and emitted. It
-cannot infer that a remote host performed inference.
+The channel is built in
+[openai_exchange.rs](../../crates/mesh-llm-host-runtime/src/plugin/openai_exchange.rs)
+and the lifecycle in
+[exchange_lifecycle.rs](../../crates/mesh-llm-host-runtime/src/plugin/exchange_lifecycle.rs).
 
 A plugin can also ask the host for a
 [delegation](openai-exchange-lifecycle.md#public-software-identity-and-scoped-delegation)
@@ -43,50 +46,54 @@ software and delegation, not execution or hardware.
 
 ## Receipts and receipt audit
 
-[Receipts](../RECEIPTS.md) are off unless configured. The full protocol, the
-threat model and the measurements are in the
+[Receipts](../RECEIPTS.md) are off unless configured. The protocol, the threat
+model and the measurements are in the
 [Skippy design](https://github.com/Mesh-LLM/skippy/blob/main/docs/design/RECEIPTS.md);
-the audit and its limits in Mesh are in [design/RECEIPTS.md](../design/RECEIPTS.md).
+the audit, its rates, backends and penalties are in
+[design/RECEIPTS.md](../design/RECEIPTS.md). The audit is implemented in
+[receipt_audit](../../crates/mesh-llm-host-runtime/src/network/receipt_audit.rs)
+([#2665](https://github.com/Mesh-LLM/mesh-llm/pull/2665)).
 
-**Signed.** The serving node signs, with its node key, a root over the receipt
-id and model name, the token ids of the turn, and for each stage its layer
-range, a commitment to what it computed, its backend and cache types, together
-with the client's key and the runtime, sampler and node key. **Not signed:** a
-time, the requester's node, the request or response text, usage, price or mesh.
-The node does not check the parent turn a client names.
+**Signed.** When a request carries a client key, the serving node binds the
+receipt to it and signs, with its node key, the receipt id and model name, the
+token ids of the turn, each stage's layer range, commitment, backend and cache
+types, the client's key, and the runtime, sampler and node key. The node's
+audit supplies such a key. **Not signed:** a time, the requester's node, the
+request or response text, usage, price or mesh. The node does not check the
+parent turn a client names.
 
 **Audited.** The requesting node checks that the receipt is there, is the
-peer's, decodes, and names the request and model. It then draws some turns (1
-in 10 by default, every turn until a peer is proven for a model) and checks a
-sample of layers, positions and sampled tokens of each. Audited backends are the
-CPU, CUDA, ROCm and Metal families.
+peer's, decodes, and names the request and model. It draws a sample of turns
+and checks a sample of layers, positions and sampled tokens of each. A turn a
+plugin waits on is always drawn until the peer is proven for that model.
 
 **A pass** is a statement about the picked layers, positions and tokens of one
-turn. It does not cover the positions and layers that were not picked, most of
-a cached prefix, a change within the measured rounding tolerances, the system
-prompt and history, or privacy. The response check does not run for a request
-with, among other things, tools, a response format or stop strings, and the
-prompt check runs only for a prompt that is one ASCII text; such a turn can
-still pass. See
+turn. It does not cover what was not picked, most of a cached prefix, a change
+within the measured rounding tolerances, the system prompt and history, or
+privacy. The response and prompt checks are skipped for some requests, such as
+those with tools, and the turn can still pass. See
 [The response check](../design/RECEIPTS.md#the-response-check) and
 [What a pass proves](https://github.com/Mesh-LLM/skippy/blob/main/docs/RECEIPTS.md#what-a-pass-proves).
 
 **What a plugin is told.** A plugin sees a verdict only when the request's trust
-policy requires receipts.
+policy requires receipts
+([Receipt audit evidence](openai-exchange-lifecycle.md#receipt-audit-evidence)).
 
 | `receipt_audit` | Meaning |
 |---|---|
 | `passed` | the drawn turn passed its audit |
 | `not_drawn` | the receipt is usable and the turn was not drawn; nothing was checked about the computation |
 | `not_audited` | the turn was drawn and this node did not complete the audit |
-| `unverified` | no audit of what was asked for was possible |
+| `unverified` | no audit of what was asked for was possible, or no verdict reached the event in time, even if the audit would pass |
 | `failed` | a defect that the peer signed, which anyone can recheck, **or** a strike for something only this node saw, such as a missing answer |
 
-The host's receipt audit has no `inconclusive` verdict: `not_audited` and
-`unverified` are its "no answer either way", and neither says anything good or
-bad about the peer by itself. Strikes are kept in memory, three within 24 hours
-block a peer for seven days, and a block is local and not gossiped. A failed
-audit does not withhold a payment in the host.
+The receipt audit has no `inconclusive` verdict: `not_audited` and `unverified`
+are its "no answer either way". The status is not the penalty. A signed defect
+blocks the peer at once and strikes block it when they add up; some turns with
+no verdict count against the peer's standing for the `receipts` trust tier; and
+a block can fail to be saved. `receipt_peer_action` says what was done on a
+failure. A block is local and not gossiped, and a failed audit does not withhold
+a payment in the host.
 
 **Behavioural audits are proposed.** Scoring answers against reference weights,
 with thresholds calibrated across backends to allow for drift, false alarms
@@ -99,8 +106,8 @@ host does not implement it.
 
 | Where the stages run | Who signs | Advertises receipts |
 |---|---|---|
-| one node | that node | yes, when it records every turn of a public chat model and its backend can be audited |
-| split, all stages on the coordinator | the coordinator (stage 0) | yes, when every stage records every turn |
+| one node | that node | yes, when receipts are on and it records every turn of a public chat model on a backend that can be audited |
+| split, all stages on the coordinator | the coordinator (stage 0) | yes, when receipts are on, every stage records every turn and the model is a public one |
 | split with a stage on another node | the coordinator only | no |
 
 Later stages sign nothing, and a receipt names no peer for a layer range. So a
@@ -126,12 +133,13 @@ The host has no authorized, delivered or settled payment state.
 
 | Question | What the host has | What it is not |
 |---|---|---|
-| Was payment authorized? | an admission allow or deny, and [operation approval](README.md) before a wallet operation is dispatched | an authorization or hold of funds |
+| Was payment authorized? | an admission allow or deny, and, where the operator configures it, [approval of bound operations](README.md#approving-bound-operations) before they are dispatched | an authorization or hold of funds, or a check of payments made any other way |
 | Was the answer delivered? | response commitments and whether bytes were emitted | the client's receipt of them |
 | Was it settled? | nothing | |
 
-`failure_class: payment_required` says that a 402 happened. Settlement facts
-come from the payment and evidence plugins.
+`failure_class: payment_required` says that a 402 happened. Settlement events
+are the payment plugin's own statements, which the host relays to local
+plugins.
 
 ## Open work
 
