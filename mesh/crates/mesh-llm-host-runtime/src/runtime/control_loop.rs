@@ -366,7 +366,7 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
 
     shutdown_step(
         "unpublish_nostr_listing",
-        unpublish_run_auto_nostr_listing(options),
+        unpublish_run_auto_nostr_listing(options, node),
     )
     .await;
     if let Some(handle) = discovery_publisher {
@@ -567,9 +567,9 @@ pub(super) async fn run_auto_handle_model_intent(
                 }
                 return;
             }
-            let (spec, profile) = match normalize_runtime_model_request_for_config(
+            let (spec, config_model_id, profile) = match normalize_runtime_model_request_for_config(
                 ctx.config,
-                config_model_id.as_deref(),
+                config_model_id,
                 spec,
                 profile,
             ) {

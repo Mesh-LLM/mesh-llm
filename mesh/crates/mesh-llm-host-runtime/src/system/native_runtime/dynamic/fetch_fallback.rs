@@ -9,12 +9,15 @@ pub(super) fn resolve_after_install_error(
     options: &NativeRuntimeInstallOptions,
     startup: &NativeRuntimeStartupSelection,
 ) -> Result<Option<NativeRuntimeStartupLoadPlan>> {
-    if let Some(plan) = resolve_local_after_fetch_failure(&err, cache, profile, options, startup)? {
+    if let Some(mut plan) =
+        resolve_local_after_fetch_failure(&err, cache, profile, options, startup)?
+    {
         tracing::warn!(
             error = %err,
             native_runtime_id = %plan.native_runtime_id,
             "Recommended runtime download failed; using a compatible local runtime"
         );
+        plan.download_error = Some(format!("{err:#}"));
         return Ok(Some(plan));
     }
     tracing::warn!(

@@ -261,7 +261,7 @@ pub(super) async fn start_runtime_split_model(
     let projector_path = spec
         .mmproj_override
         .map(Path::to_path_buf)
-        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path)))
+        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path), spec.model_path))
         .filter(|path| path.exists())
         .map(|path| path.to_string_lossy().to_string());
     let active = SplitTopologyGeneration::new(

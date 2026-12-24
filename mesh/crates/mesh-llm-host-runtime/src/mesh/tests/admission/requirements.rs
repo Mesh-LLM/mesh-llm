@@ -1552,6 +1552,7 @@ fn node_with_requirement_owner(policy: crate::MeshGenesisPolicy) -> super::super
         .expect("test node");
     node.owner_keypair = Some(requirement_policy_owner());
     node.local_mesh_requirements = policy.requirements;
+    node.state_owner = super::super::state_owner::StateOwner::NodeKey;
     node
 }
 
