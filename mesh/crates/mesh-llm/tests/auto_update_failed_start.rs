@@ -48,7 +48,10 @@ fn start(home: &Path, config: &str, args: &[&str], env: &[(&str, &str)]) -> Fail
     let mut command = Command::new(env!("CARGO_BIN_EXE_mesh-llm"));
     for (key, _) in std::env::vars_os() {
         let name = key.to_string_lossy().to_ascii_uppercase();
-        if name.starts_with("MESH_LLM_") || name.ends_with("_PROXY") {
+        if name.starts_with("MESH_LLM_")
+            || name.starts_with("SKIPPY_NATIVE_RUNTIME_")
+            || name.ends_with("_PROXY")
+        {
             command.env_remove(key);
         }
     }
@@ -119,7 +122,7 @@ fn build_updates_itself() -> bool {
 }
 
 #[test]
-fn a_runtime_that_does_not_load_gets_one_release_check_an_hour() {
+fn a_runtime_that_does_not_load_gets_one_release_check() {
     if !build_updates_itself() {
         return;
     }
@@ -127,7 +130,9 @@ fn a_runtime_that_does_not_load_gets_one_release_check_an_hour() {
     let args = &["serve", "--auto-update"];
     let failed = start(home.path(), UNLOADABLE_RUNTIME, args, &[]);
     assert_eq!(failed.connections, [RELEASE_CHECK], "{}", failed.stderr);
-    assert!(failed.stderr.contains(LOAD_FAILURE), "{}", failed.stderr);
+    for shown in ["could not get the latest release", LOAD_FAILURE] {
+        assert!(failed.stderr.contains(shown), "{}", failed.stderr);
+    }
 
     // A service manager starts the node again a few seconds later.
     let restarted = start(home.path(), UNLOADABLE_RUNTIME, args, &[]);

@@ -1100,7 +1100,7 @@ impl OutputSink for OutputManagerSink {
 pub(super) enum OutputCommand {
     Event(OutputEvent),
     ActivateReadyPrompt,
-    Flush(tokio::sync::oneshot::Sender<io::Result<()>>),
+    Flush(std::sync::mpsc::SyncSender<io::Result<()>>),
     EnterTui(tokio::sync::oneshot::Sender<io::Result<()>>),
     ExitTui(tokio::sync::oneshot::Sender<io::Result<()>>),
     TuiEvent {
@@ -1332,7 +1332,7 @@ impl OutputManager {
     /// `FLUSH_TIMEOUT`: callers flush right before they end the process, which
     /// a stuck worker must not hold up.
     pub async fn flush(&self) -> io::Result<()> {
-        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
+        let (response_tx, response_rx) = std::sync::mpsc::sync_channel(1);
         self.command_tx()?
             .send(OutputCommand::Flush(response_tx))
             .map_err(|_| {
@@ -1341,13 +1341,11 @@ impl OutputManager {
                     "output manager worker unavailable",
                 )
             })?;
-        let response = time::timeout(FLUSH_TIMEOUT, response_rx).await?;
-        response.map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "output manager worker unavailable",
-            )
-        })?
+        // Not a Tokio timer: a write that blocks the runtime's only worker, as
+        // on a machine with one CPU, also stops its timers.
+        tokio::task::spawn_blocking(move || response_rx.recv_timeout(FLUSH_TIMEOUT))
+            .await?
+            .map_err(io::Error::other)?
     }
 
     pub fn mode(&self) -> LogFormat {

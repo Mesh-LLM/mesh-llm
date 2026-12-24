@@ -266,8 +266,8 @@ fn refuse_packaged_update(hint: Option<&str>) -> Result<()> {
 /// startup to continue on it. The caller reports why through its own output,
 /// because it knows what it printed.
 ///
-/// `failed_start` is why this start is about to give up. Such a start may check
-/// only once an hour, and shows that reason before it updates.
+/// `failed_start` is why this start is about to give up. Such a start checks
+/// at most once an hour, and shows that reason before it updates.
 pub async fn maybe_auto_update(
     options: AutoUpdateOptions,
     failed_start: Option<&anyhow::Error>,
@@ -279,21 +279,13 @@ pub async fn maybe_auto_update(
     let Some(target) = discover_update_target(options.llama_flavor) else {
         return Ok(false);
     };
-    if failed_start.is_some()
-        && let Err(reason) = attempt_limit::take(
-            &crate::native_runtime_install::mesh_cache_dir(),
-            std::time::SystemTime::now(),
-        )
-    {
-        let _ = emit_event(OutputEvent::AutoUpdate {
-            message: format!(
-                "⚠️  Auto-update skipped: {reason:#}. Run 'mesh-llm update' to check now."
-            ),
-            version: None,
-        });
-        return Ok(true);
-    }
-    let Some(release) = latest_release_info().await else {
+    let release = if failed_start.is_some() {
+        let cache_dir = crate::native_runtime_install::mesh_cache_dir();
+        attempt_limit::release_for_failed_start(&cache_dir, latest_release_info()).await
+    } else {
+        latest_release_info().await
+    };
+    let Some(release) = release else {
         return Ok(true);
     };
     apply_release_if_newer(
@@ -557,6 +549,12 @@ async fn apply_release_if_newer(
         return Ok(true);
     }
 
+    if let Some(error) = failed_start {
+        let _ = emit_event(OutputEvent::AutoUpdate {
+            message: format!("⚠️  This start failed: {error:#}"),
+            version: None,
+        });
+    }
     // Same plugin checks and repairs as `mesh-llm update`, before the host
     // is touched: a refusal keeps this running host.
     if let Err(error) = plugin_gate(&release.version).await {
@@ -570,12 +568,6 @@ async fn apply_release_if_newer(
         return Ok(true);
     }
 
-    if let Some(error) = failed_start {
-        let _ = emit_event(OutputEvent::AutoUpdate {
-            message: format!("⚠️  This start failed: {error:#}"),
-            version: None,
-        });
-    }
     let _ = emit_event(OutputEvent::AutoUpdate {
         message: format!(
             "⬇️ Updating mesh-llm v{current_version} -> v{} ({})...",
@@ -995,16 +987,23 @@ mod tests {
             PostInstallAction::RestartCurrentProcess,
             "0.1.0",
             Some(&anyhow::anyhow!("no such library").context("runtime does not load")),
-            async |_| Ok(()),
+            async |_| {
+                let _ = emit_event(OutputEvent::AutoUpdate {
+                    message: "repairing plugins".to_string(),
+                    version: None,
+                });
+                Ok(())
+            },
             async |_, _, _, _| Ok(InstallOutcome::RestartNow),
         ));
         mesh_llm_events::clear_output_sink();
         assert!(restarted.is_err());
         let shown = sink.0.lock().unwrap();
-        let [failure, updating, restarting, flushed] = &shown[..] else {
+        let [failure, repairing, updating, restarting, flushed] = &shown[..] else {
             panic!("{shown:?}");
         };
         assert!(failure.ends_with("runtime does not load: no such library"));
+        assert_eq!(repairing, "repairing plugins");
         assert!(updating.contains("Updating mesh-llm v0.1.0 -> v99.0.0"));
         assert!(restarting.contains("Updated to v99.0.0; restarting"));
         assert_eq!(flushed, "flushed");

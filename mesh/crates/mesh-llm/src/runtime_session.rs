@@ -31,6 +31,8 @@ pub(super) async fn run(
         return Err(error);
     }
     super::install_cli_operational_audit_bridge();
+    // The early surface writes in the background: let it finish before the next.
+    let _ = mesh_llm_events::flush_output().await;
     mesh_llm_tui::output::OutputManager::init_global(
         options.log_format,
         mesh_llm_host_runtime::console_session_mode_for_runtime_surface(explicit_surface),
