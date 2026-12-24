@@ -58,6 +58,7 @@ class SimClusterUnitTests(unittest.TestCase):
                 self.assertEqual(env["MESH_LLM_SIM_HARDWARE"], "mac-64gb-unified")
                 self.assertEqual(env["MESH_LLM_SIM_RUNTIME"], "1")
                 self.assertEqual(env["DO_NOT_TRACK"], "1")
+                self.assertTrue(Path(env["MESH_LLM_CONFIG"]).is_file())
         finally:
             if old_mesh is None:
                 os.environ.pop("MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR", None)

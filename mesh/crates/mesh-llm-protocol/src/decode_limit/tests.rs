@@ -8,7 +8,7 @@ fn endpoint_id(seed: u16) -> EndpointId {
     SecretKey::from_bytes(&secret).public()
 }
 
-fn sender() -> [u8; 32] {
+pub(super) fn sender() -> [u8; 32] {
     *endpoint_id(0).as_bytes()
 }
 
@@ -263,9 +263,9 @@ fn the_tables_have_every_message_and_list_of_the_schema() {
 }
 
 /// The tag paths to all fields that are a message or a list, with their kind.
-type Paths = BTreeMap<Vec<u32>, &'static str>;
+pub(super) type Paths = BTreeMap<Vec<u32>, &'static str>;
 
-fn listed(fields: &[Field]) -> Paths {
+pub(super) fn listed(fields: &[Field]) -> Paths {
     let mut paths = Paths::new();
     for field in fields {
         let (kind, nested) = match field.kind {
@@ -273,14 +273,14 @@ fn listed(fields: &[Field]) -> Paths {
             Kind::Messages(_, fields) => ("messages", listed(fields)),
             Kind::Values(size) if size == size_of::<String>() => ("texts", Paths::new()),
             Kind::Values(_) => ("map", Paths::new()),
-            Kind::Numbers => ("numbers", Paths::new()),
+            Kind::Numbers(_) => ("numbers", Paths::new()),
         };
         add_below(&mut paths, field.tag, kind, nested);
     }
     paths
 }
 
-fn declared(schema: &str, message: &str) -> Paths {
+pub(super) fn declared(schema: &str, message: &str) -> Paths {
     let is_message = |name: &str| schema.contains(&format!("\nmessage {name} {{\n"));
     let (_, body) = schema
         .split_once(&format!("\nmessage {message} {{\n"))

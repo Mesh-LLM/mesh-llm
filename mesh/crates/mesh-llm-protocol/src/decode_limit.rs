@@ -1,5 +1,4 @@
-//! Keeps gossip bytes from a peer from decoding into far more memory than the
-//! peer sent.
+//! Keeps bytes from a peer from decoding into far more memory than the peer sent.
 //!
 //! An empty repeated message takes 2 or 3 bytes on the wire and up to 2 KiB
 //! once decoded, and prost has no limit on repeated fields. These checks add up
@@ -19,11 +18,11 @@ use prost::{DecodeError, Message};
 /// the messages in a long list: counting it would refuse valid records.
 const MAX_GROWTH: usize = 32;
 
-/// Most memory the entries of one gossip message may take, and again the bodies
-/// of the signed node records in it. This counts all lists with their spare
-/// room, and all text. A full message from nodes with 40 models each counts as
-/// 101 MB if the names have 30 letters. Only very short names leave space for so
-/// many nodes, over 2,200, that some relayed entries no longer fit.
+/// Most memory one message may take. In gossip the entries may take this much,
+/// and again the bodies of the signed node records. This counts all lists with
+/// their spare room, and all text. Full gossip from nodes with 40 models each
+/// counts as 101 MB if the names have 30 letters. Only very short names leave
+/// space for so many nodes, over 2,200, that some relayed entries no longer fit.
 pub const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
 
 /// A field that is a message or a list.
@@ -39,8 +38,8 @@ enum Kind {
     Messages(usize, &'static [Field]),
     /// A list of other values of this size, one after the other on the wire.
     Values(usize),
-    /// A list of 32-bit numbers, usually packed into one value on the wire.
-    Numbers,
+    /// A list of numbers of this size, usually packed into one value on the wire.
+    Numbers(usize),
 }
 
 const fn message(tag: u32, fields: &'static [Field]) -> Field {
@@ -66,15 +65,15 @@ const fn map(tag: u32) -> Field {
     Field { tag, kind }
 }
 
-const fn numbers(tag: u32) -> Field {
-    let kind = Kind::Numbers;
+const fn numbers<T>(tag: u32) -> Field {
+    let kind = Kind::Numbers(size_of::<T>());
     Field { tag, kind }
 }
 
 const HARDWARE: &[Field] = &[messages::<wire::GpuInfo>(3, &[]), message(4, &[])];
 const MODEL_METADATA: &[Field] = &[messages::<wire::SpecialToken>(12, &[])];
-const EXPERTS: &[Field] = &[numbers(3)];
-const MOE: &[Field] = &[numbers(6)];
+const EXPERTS: &[Field] = &[numbers::<u32>(3)];
+const MOE: &[Field] = &[numbers::<u32>(6)];
 const TOPOLOGY: &[Field] = &[message(1, MOE)];
 const THINKING: &[Field] = &[texts(1)];
 const SERVED_METADATA: &[Field] = &[message(14, THINKING), texts(16), texts(17), texts(18)];
@@ -153,6 +152,9 @@ const NODE_RECORD: &[Field] = &[
     message(25, &[]),
     map(27),
 ];
+
+#[cfg(feature = "host-control")]
+pub mod control;
 
 /// Decodes a gossip frame without the entries about other nodes that would grow
 /// past the growth limit or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of
@@ -263,7 +265,7 @@ fn decoded_size(mut buf: &[u8], fields: &[Field]) -> Result<DecodedSize, DecodeE
                 }
                 Kind::Values(item) => size.total += item * slots(1) + text,
                 // Each number takes at least a byte on the wire.
-                Kind::Numbers => size.total += size_of::<u32>() * slots(value.len()),
+                Kind::Numbers(item) => size.total += item * slots(value.len()),
             },
             None if wire_type == WireType::LengthDelimited => size.total += text,
             None => {}

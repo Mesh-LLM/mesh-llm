@@ -15,6 +15,9 @@ host runtime and embedded clients:
 - legacy JSON v0 compatibility helpers
 - canonical config hashing
 
+The host enables `host-control` to decode tunnel, owner and stage messages.
+Outbound clients can check gossip without linking the Skippy stage protocol.
+
 Host-specific conversion between protocol messages and runtime-owned structs
 still lives in the host crate until the control-plane and runtime boundaries are
 separated. Keep runtime orchestration, CLI output, routing policy, and process

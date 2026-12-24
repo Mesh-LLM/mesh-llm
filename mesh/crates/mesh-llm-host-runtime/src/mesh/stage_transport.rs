@@ -5,7 +5,9 @@ use crate::mesh::stage_proto::{
     stage_runtime_status_from_snapshot, stage_runtime_status_key,
     stage_snapshot_from_runtime_status, stage_topology_from_load, stage_topology_key,
 };
-use crate::protocol::{ControlProtocol, read_len_prefixed, write_len_prefixed};
+use crate::protocol::{
+    ControlProtocol, decode_stage_response, read_len_prefixed, write_len_prefixed,
+};
 use anyhow::{Context, Result};
 use iroh::endpoint::Connection;
 use iroh::{EndpointId, TransportAddr};
@@ -1055,9 +1057,8 @@ impl Node {
                 .await?;
             write_len_prefixed(&mut send, &frame.encode_to_vec()).await?;
             let buf = read_len_prefixed(&mut recv).await?;
-            let response =
-                skippy_protocol::proto::stage::StageControlResponse::decode(buf.as_slice())
-                    .map_err(|e| anyhow::anyhow!("StageControlResponse decode error: {e}"))?;
+            let response = decode_stage_response(&buf)
+                .map_err(|e| anyhow::anyhow!("StageControlResponse decode error: {e}"))?;
             skippy_protocol::validate_stage_control_response(&response)
                 .map_err(|e| anyhow::anyhow!("StageControlResponse validation error: {e}"))?;
             let _ = send.finish();

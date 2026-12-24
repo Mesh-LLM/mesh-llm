@@ -4476,6 +4476,7 @@ dependencies = [
  "prost",
  "serde_json",
  "sha2 0.11.0",
+ "skippy-protocol",
  "tokio",
  "tracing",
 ]

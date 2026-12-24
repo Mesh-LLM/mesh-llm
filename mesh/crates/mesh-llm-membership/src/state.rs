@@ -16,7 +16,8 @@ pub struct MembershipState {
     /// Remote peers' tunnel maps: peer_endpoint_id → { target_endpoint_id → tunnel_port_on_that_peer }
     pub remote_tunnel_maps: HashMap<EndpointId, HashMap<EndpointId, u16>>,
     /// Peers confirmed dead — don't reconnect from gossip discovery.
-    /// Cleared when the peer successfully reconnects via rejoin/join.
+    /// Cleared when the peer successfully reconnects via rejoin/join, and all
+    /// together by [`MembershipState::forget_dead_peers_if_offline`].
     /// Entries expire after [`crate::peer_state::DEAD_PEER_TTL`] so that reconnection attempts
     /// resume. Transitive re-admission of the id stays blocked for
     /// [`crate::peer_state::DEPARTED_PEER_TRANSITIVE_BLOCK_TTL`] via [`MembershipState::departed_peers`]

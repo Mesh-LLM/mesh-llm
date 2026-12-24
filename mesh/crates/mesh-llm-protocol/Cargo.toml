@@ -8,6 +8,9 @@ repository = "https://github.com/Mesh-LLM/mesh-llm"
 homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
+[features]
+host-control = ["dep:skippy-protocol"]
+
 [dependencies]
 anyhow.workspace = true
 hex = "0.4"
@@ -15,6 +18,7 @@ iroh = { version = "1.6.0", default-features = false, features = ["metrics", "fa
 prost = "0.14"
 serde_json.workspace = true
 sha2.workspace = true
+skippy-protocol = { workspace = true, optional = true }
 tracing = "0.1"
 
 [dev-dependencies]

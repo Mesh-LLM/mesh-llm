@@ -608,6 +608,7 @@ impl Node {
         self.capture_heartbeat_reconnect_opened(peer_id, &new_conn);
         {
             let mut state = self.state.lock().await;
+            state.forget_dead_peers_if_offline();
             state.connections.insert(peer_id, new_conn.clone());
             state
                 .redial_backoff

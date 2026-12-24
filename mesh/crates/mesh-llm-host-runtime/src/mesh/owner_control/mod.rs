@@ -4,8 +4,8 @@ use crate::mesh::node_requirements::preflight_pushed_config_for_current_node;
 use crate::mesh::owner_control_response;
 use crate::mesh::owner_lifecycle_cache::OwnerLifecycleResponseReservation;
 use crate::protocol::{
-    ControlFrameError, NODE_PROTOCOL_GENERATION, ValidateControlFrame, read_frame,
-    read_len_prefixed,
+    ControlFrameError, NODE_PROTOCOL_GENERATION, ValidateControlFrame, decode_owner_control,
+    read_frame, read_len_prefixed,
 };
 use anyhow::Result;
 use iroh::EndpointId;
@@ -329,25 +329,23 @@ impl Node {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(_)) => return Ok(None),
         };
-        let envelope =
-            match crate::proto::node::OwnerControlEnvelope::decode(request_bytes.as_slice()) {
-                Ok(envelope) => envelope,
-                Err(error) => {
-                    let code =
-                        if serde_json::from_slice::<serde_json::Value>(&request_bytes).is_ok() {
-                            crate::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported
-                        } else {
-                            crate::proto::node::OwnerControlErrorCode::BadRequest
-                        };
-                    let _ = self
-                        .send_owner_control_terminal_envelope(
-                            send,
-                            owner_control_error_envelope(code, None, None, error.to_string()),
-                        )
-                        .await;
-                    return Ok(None);
-                }
-            };
+        let envelope = match decode_owner_control(&request_bytes) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                let code = if serde_json::from_slice::<serde_json::Value>(&request_bytes).is_ok() {
+                    crate::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported
+                } else {
+                    crate::proto::node::OwnerControlErrorCode::BadRequest
+                };
+                let _ = self
+                    .send_owner_control_terminal_envelope(
+                        send,
+                        owner_control_error_envelope(code, None, None, error.to_string()),
+                    )
+                    .await;
+                return Ok(None);
+            }
+        };
         if let Err(error) = envelope.validate_frame() {
             let request_id = envelope.request.as_ref().map(|request| request.request_id);
             let _ = self

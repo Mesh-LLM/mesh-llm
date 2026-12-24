@@ -91,7 +91,8 @@ impl CanonicalPresentationContext {
                 | "system_one"
                 | "document_ocr"
                 | "image_text_similarity"
-                | "depth_estimation",
+                | "depth_estimation"
+                | "image_classification",
             ) => "inference",
             Some(
                 "management_get_status"
@@ -162,6 +163,7 @@ fn closed_route(value: &str) -> Option<String> {
             | "document_ocr"
             | "image_text_similarity"
             | "depth_estimation"
+            | "image_classification"
             | "management_get_status"
             | "management_get_models"
             | "management_get_events"

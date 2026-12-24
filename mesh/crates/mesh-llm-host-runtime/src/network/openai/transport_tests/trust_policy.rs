@@ -192,7 +192,7 @@ impl Mesh {
     }
 }
 
-async fn client_exchange(port: u16, raw: &str) -> String {
+pub(super) async fn client_exchange(port: u16, raw: &str) -> String {
     let mut client = tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .unwrap();

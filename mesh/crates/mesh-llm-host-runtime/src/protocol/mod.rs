@@ -15,6 +15,9 @@ pub(crate) use convert::*;
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 use mesh_llm_protocol::decode_limit;
+pub(crate) use mesh_llm_protocol::decode_limit::control::{
+    decode_owner_control, decode_stage_request, decode_stage_response, decode_tunnel_map,
+};
 pub use mesh_llm_protocol::protocol::STREAM_TUNNEL_HTTP;
 pub(crate) use mesh_llm_protocol::protocol::{
     ControlFrameError, MAX_CONTROL_FRAME_BYTES, STREAM_DIRECT_PATH_REQUEST, STREAM_GOSSIP,
