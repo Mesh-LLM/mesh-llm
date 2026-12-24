@@ -8,9 +8,13 @@ use super::super::{
 };
 use crate::plugin::{PluginManager, proto, stapler};
 use mesh_llm_plugin::host_capabilities::WELL_KNOWN;
+use std::time::Duration;
 use tokio::net::TcpStream;
 
 pub(super) const PREFIX: &str = "/.well-known/";
+
+/// The longest a reader waits, whatever timeout the operation declares.
+const DEADLINE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 
 pub(super) async fn handle(
     stream: &mut TcpStream,
@@ -38,10 +42,12 @@ async fn serve(
     operation: &str,
     path: &str,
 ) -> anyhow::Result<()> {
-    let failure = match plugin_manager
-        .invoke_operation(plugin, operation, "{}")
-        .await
-    {
+    let call = plugin_manager.invoke_operation(plugin, operation, "{}");
+    let Ok(reply) = tokio::time::timeout(DEADLINE, call).await else {
+        tracing::warn!(%plugin, path, "Plugin document not produced in time");
+        return respond_error(stream, 502, "Document unavailable").await;
+    };
+    let failure = match reply {
         Ok(result) if !result.is_error && is_json(&result.content_json) => {
             let body = result.content_json.as_bytes();
             return respond_bytes(stream, 200, "OK", "application/json", body).await;
@@ -105,6 +111,9 @@ mod tests {
     /// Answers with keys out of order, to show the bytes are not rewritten.
     const DOCUMENT: &str = r#"{"z":1,"a":2}"#;
 
+    /// A failure message that means "never answer".
+    const HANG: &str = "hang";
+
     /// Serves the document, or fails with `Some` detail.
     struct Bridge(Option<&'static str>);
     impl crate::plugin::PluginRpcBridge for Bridge {
@@ -117,6 +126,9 @@ mod tests {
         {
             let failure = self.0;
             Box::pin(async move {
+                if failure == Some(HANG) {
+                    std::future::pending::<()>().await;
+                }
                 if let Some(message) = failure {
                     return Err(proto::ErrorResponse {
                         code: rmcp::model::ErrorCode::INTERNAL_ERROR.0,
@@ -211,13 +223,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_plugin_that_never_answers_does_not_hold_the_reader() {
+        let path = "/.well-known/doc";
+        let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
+        let response = get_from(Bridge(Some(HANG)), &[("a", plugin)], path).await;
+        assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+    }
+
+    #[tokio::test]
     async fn only_one_declared_get_claim_is_served() {
         use proto::HttpMethod::{Get, Post};
         let path = "/.well-known/doc";
         let good = manifest(WELL_KNOWN, Get, path);
         let mut streamed = good.clone();
         streamed.http_bindings[0].response_body_mode = proto::HttpBodyMode::Streamed as i32;
+        let mut streamed_in = good.clone();
+        streamed_in.http_bindings[0].request_body_mode = proto::HttpBodyMode::Streamed as i32;
         for (plugins, asked) in [
+            (vec![("a", streamed_in)], path),
             (vec![("a", streamed)], path),
             (vec![], path),
             (vec![("a", manifest("other.v1", Get, path))], path),
