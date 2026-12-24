@@ -9,7 +9,7 @@ use crate::peer_state::{
 };
 use crate::state::MembershipState;
 use iroh::{EndpointAddr, EndpointId};
-use mesh_llm_identity::OwnershipSummary;
+use mesh_llm_identity::{OwnershipSummary, SignedNodeOwnership};
 use std::time::{Duration, Instant};
 
 pub struct DirectPeerUpdate {
@@ -85,10 +85,27 @@ impl MembershipState {
         self.cache_affinity_records.remove(id);
     }
 
+    fn unlist(&mut self, id: EndpointId) -> Option<PeerInfo> {
+        let peer = self.peers.remove(&id)?;
+        if let Some(certificate) = &peer.owner_attestation {
+            self.departed_certificates
+                .insert(id, (Instant::now(), certificate.clone()));
+        }
+        Some(peer)
+    }
+
+    /// The certificate `id` is listed with, or had when it left.
+    pub fn latest_certificate(&self, id: &EndpointId) -> Option<&SignedNodeOwnership> {
+        match self.peers.get(id) {
+            Some(peer) => peer.owner_attestation.as_ref(),
+            None => Some(&self.departed_certificates.get(id)?.1),
+        }
+    }
+
     /// Remove only the announcement, retaining connection and rejection state.
     pub fn remove_disallowed_peer(&mut self, id: EndpointId) -> Option<usize> {
         self.forget_signed_records(&id);
-        self.peers.remove(&id)?;
+        self.unlist(id)?;
         Some(self.admitted_peer_count())
     }
 
@@ -102,12 +119,14 @@ impl MembershipState {
     ) -> Option<DirectPeerUpdate> {
         self.policy_rejected_peers.remove(&id);
         let existing = self.peers.get_mut(&id)?;
+        let newly_admitted = !existing.admitted;
+        let renewed = existing.owner_attestation != ann.owner_attestation;
         let (peer, changed, role_changed, serving_changed) =
             update_existing_direct_peer(existing, addr, ann, owner_summary, now);
         Some(DirectPeerUpdate {
             peer,
             changed,
-            publish_count: role_changed || serving_changed,
+            publish_count: newly_admitted || renewed || role_changed || serving_changed,
             admitted_count: self.admitted_peer_count(),
         })
     }
@@ -208,7 +227,7 @@ impl MembershipState {
         let had_connection = self.connections.contains_key(&id);
         self.requirement_rejected_peers.remove(&id);
         self.forget_signed_records(&id);
-        let peer = self.peers.remove(&id)?;
+        let peer = self.unlist(id)?;
         Some(RemovedPeer {
             peer,
             had_connection,
@@ -256,6 +275,9 @@ impl MembershipState {
         self.dead_peers.retain(|_, ts| ts.elapsed() < DEAD_PEER_TTL);
         self.departed_peers
             .retain(|_, ts| ts.elapsed() < DEPARTED_PEER_TRANSITIVE_BLOCK_TTL);
+        // Every open connection has long picked the certificate up by then.
+        self.departed_certificates
+            .retain(|_, (left, _)| left.elapsed() < DEAD_PEER_TTL);
         self.peer_down_rejections
             .retain(|_, ts| ts.elapsed().as_secs() < PEER_DOWN_REPORTER_COOLDOWN_SECS);
         self.direct_path_request_last_at

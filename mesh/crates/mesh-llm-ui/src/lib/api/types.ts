@@ -311,9 +311,10 @@ export interface ResponsesInputAudioBlock {
 
 export interface ResponsesInputFileBlock {
   type: 'input_file'
-  url: string
+  file_data?: string
+  file_url?: string
   mime_type?: string
-  file_name?: string
+  filename?: string
 }
 
 export type ResponsesInputContentBlock =

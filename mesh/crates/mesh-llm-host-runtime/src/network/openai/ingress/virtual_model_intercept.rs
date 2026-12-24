@@ -286,7 +286,7 @@ mod tests {
         client.write_all(wire.as_bytes()).await.unwrap();
         let mut request = proxy::read_http_request(&mut stream).await.unwrap();
         {
-            let mut begin = Box::pin(AnnouncedExchange::begin(
+            let mut begin = std::pin::pin!(AnnouncedExchange::begin(
                 &plugins,
                 &mut request,
                 "committee",

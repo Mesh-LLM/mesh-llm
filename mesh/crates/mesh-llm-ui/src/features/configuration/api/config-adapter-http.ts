@@ -145,7 +145,7 @@ export async function applyRuntimeControlConfig(
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify({
       endpoint,
-      expected_revision: snapshot.revision,
+      expected_revision: input.expectedRevision ?? snapshot.revision,
       config,
       ...(confirmedApprovals.length > 0 ? { plugin_command_approvals: confirmedApprovals } : {})
     })

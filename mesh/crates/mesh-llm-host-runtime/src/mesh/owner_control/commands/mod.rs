@@ -390,7 +390,7 @@ mod tests {
             "fixture must exceed the bound"
         );
 
-        let bounded = super::super::bound_owner_control_envelope(envelope);
+        let bounded = super::super::operator_answers::bound_owner_control_envelope(envelope);
         let error = bounded
             .error
             .as_ref()
