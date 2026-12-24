@@ -102,6 +102,7 @@ async fn local_caller_with(
     .expect("an answer")
     .unwrap();
     ingress.await.unwrap();
+    assert!(response.contains("\r\nX-Exchange-Id: "), "{response}");
     parse(&response)
 }
 

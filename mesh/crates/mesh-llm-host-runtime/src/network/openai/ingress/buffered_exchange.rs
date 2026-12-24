@@ -382,9 +382,16 @@ async fn begin_exchange(
     if caller_is_peer {
         session.mark_peer_caller();
     }
-    let stream = stream
+    let mut stream = stream
         .with_wire_bytes_observer(session.observer())
         .with_response_metadata(result.headers.clone());
+    // A refusal from here on can still be matched to this exchange. A later
+    // route overwrites the id with that of the dispatch that serves.
+    crate::network::openai::exchange_admission::set_exchange_headers(
+        &mut stream,
+        &request.exchange_id(),
+        None,
+    );
     if let Some(status) = result.error_status() {
         let written = proxy::send_plugin_denial_observed(
             stream,
