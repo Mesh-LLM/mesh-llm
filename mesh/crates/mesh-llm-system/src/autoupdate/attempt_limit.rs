@@ -22,7 +22,7 @@ pub(super) async fn release_for_failed_start(
     cache_dir: &Path,
     latest: impl Future<Output = Option<ReleaseInfo>>,
 ) -> Option<ReleaseInfo> {
-    let reason = match take(cache_dir, SystemTime::now()) {
+    let reason = match take(cache_dir, SystemTime::now) {
         Ok(stamp) => {
             let release = latest.await;
             if release.is_some() {
@@ -43,7 +43,7 @@ pub(super) async fn release_for_failed_start(
 
 /// Uses up this hour's check of a failed start, or says why it may not check
 /// now. The stamp is renewed before the check, so one that crashes counts too.
-fn take(cache_dir: &Path, now: SystemTime) -> Result<File> {
+fn take(cache_dir: &Path, clock: impl FnOnce() -> SystemTime) -> Result<File> {
     let stamp = cache_dir.join(STAMP_FILE);
     // Without a stamp there is no limit. Native runtimes install into the same
     // cache, so an update could hardly repair a node that can't write there.
@@ -57,7 +57,7 @@ fn take(cache_dir: &Path, now: SystemTime) -> Result<File> {
     match File::create_new(&stamp) {
         // Only one start can create it, and the others then find it new.
         Ok(file) => {
-            file.set_modified(now).with_context(not_recorded)?;
+            file.set_modified(clock()).with_context(not_recorded)?;
             return Ok(file);
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -72,7 +72,9 @@ fn take(cache_dir: &Path, now: SystemTime) -> Result<File> {
         }
         Err(TryLockError::Error(error)) => return Err(error).with_context(not_recorded),
     }
-    let wait = renew_if_old(&file, now);
+    // Read under the lock: a time from before it can be older than the stamp
+    // another start renewed since, which then looks like one from the future.
+    let wait = renew_if_old(&file, clock());
     // Closing the file is not enough: a program this process starts at the
     // same moment holds a copy of it for an instant, and with it the lock.
     let _ = file.unlock();
@@ -131,21 +133,21 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let cache_dir = temp.path().join("cache");
         let now = SystemTime::now();
-        assert!(take(&cache_dir, now).is_ok());
-        assert!(take(&cache_dir, now).is_err());
+        assert!(take(&cache_dir, || now).is_ok());
+        assert!(take(&cache_dir, || now).is_err());
 
         let next = now + INTERVAL;
-        assert!(take(&cache_dir, next).is_ok());
-        assert!(take(&cache_dir, next).is_err());
+        assert!(take(&cache_dir, || next).is_ok());
+        assert!(take(&cache_dir, || next).is_err());
     }
 
     #[test]
     fn a_clock_set_back_does_not_block_the_check() {
         let temp = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
-        assert!(take(temp.path(), now).is_ok());
-        assert!(take(temp.path(), now - 24 * INTERVAL).is_ok());
-        assert!(take(temp.path(), now - 24 * INTERVAL).is_err());
+        assert!(take(temp.path(), || now).is_ok());
+        assert!(take(temp.path(), || now - 24 * INTERVAL).is_ok());
+        assert!(take(temp.path(), || now - 24 * INTERVAL).is_err());
     }
 
     #[test]
@@ -158,11 +160,11 @@ mod tests {
         let release = runtime.block_on(release_for_failed_start(temp.path(), async { None }));
         assert!(release.is_none());
 
-        let refused = take(temp.path(), SystemTime::now()).unwrap_err();
+        let refused = take(temp.path(), SystemTime::now).unwrap_err();
         assert!(refused.to_string().ends_with("in 5 min"), "{refused:#}");
         let later = SystemTime::now() + RETRY_INTERVAL;
-        assert!(take(temp.path(), later).is_ok());
-        let refused = take(temp.path(), later).unwrap_err();
+        assert!(take(temp.path(), || later).is_ok());
+        let refused = take(temp.path(), || later).unwrap_err();
         assert!(refused.to_string().ends_with("in 60 min"), "{refused:#}");
     }
 
@@ -170,15 +172,33 @@ mod tests {
     fn overlapping_starts_get_one_check() {
         let temp = tempfile::tempdir().unwrap();
         let now = SystemTime::now();
-        assert!(take(temp.path(), now).is_ok());
+        assert!(take(temp.path(), || now).is_ok());
 
         let next = now + INTERVAL;
         let stamp = temp.path().join(STAMP_FILE);
         let other_start = File::options().write(true).open(stamp).unwrap();
         other_start.lock().unwrap();
-        assert!(take(temp.path(), next).is_err());
+        assert!(take(temp.path(), || next).is_err());
         other_start.unlock().unwrap();
-        assert!(take(temp.path(), next).is_ok());
+        assert!(take(temp.path(), || next).is_ok());
+    }
+
+    #[test]
+    fn a_start_that_reads_the_clock_first_does_not_get_a_second_check() {
+        let temp = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        assert!(take(temp.path(), || now).is_ok());
+
+        let next = now + INTERVAL;
+        let mut other_start = None;
+        let this_start = take(temp.path(), || {
+            // Another start runs right after this one has read the clock.
+            let later = next + Duration::from_secs(1);
+            other_start = Some(take(temp.path(), || later));
+            next
+        });
+        let checks = [this_start.is_ok(), other_start.unwrap().is_ok()];
+        assert_eq!(checks, [true, false]);
     }
 
     #[cfg(unix)]
@@ -188,7 +208,7 @@ mod tests {
         let target = temp.path().join("target");
         fs::write(&target, "kept").unwrap();
         std::os::unix::fs::symlink(&target, temp.path().join(STAMP_FILE)).unwrap();
-        let skipped = take(temp.path(), SystemTime::now() + 2 * INTERVAL);
+        let skipped = take(temp.path(), || SystemTime::now() + 2 * INTERVAL);
         assert_eq!(fs::read_to_string(&target).unwrap(), "kept");
         assert!(skipped.is_err());
     }
@@ -201,7 +221,7 @@ mod tests {
         fs::create_dir(temp.path().join(STAMP_FILE)).unwrap();
         let over_an_hour_later = SystemTime::now() + 2 * INTERVAL;
         for cache_dir in [file.path(), temp.path()] {
-            let skipped = take(cache_dir, over_an_hour_later).unwrap_err();
+            let skipped = take(cache_dir, || over_an_hour_later).unwrap_err();
             assert!(skipped.to_string().contains("cannot write"), "{skipped:#}");
         }
     }
