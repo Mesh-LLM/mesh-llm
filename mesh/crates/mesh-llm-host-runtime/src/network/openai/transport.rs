@@ -1834,6 +1834,8 @@ async fn route_to_elected_target(
         },
     )
     .await;
+    // A peer that wrote no response head did not serve the caller.
+    tcp_stream.drop_host_response_header("x-mesh-served-by");
     node.record_inference_attempt_report(
         model,
         &target,

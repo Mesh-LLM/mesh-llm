@@ -145,7 +145,10 @@ channel's id finds the matching request. A response the node relays or
 serves through admission carries `X-Exchange-Id` too: the id of the dispatch
 that served, which after a model re-pick is `served_exchange_id`. When that
 dispatch went to a peer it also carries `x-mesh-served-by`, whether or not the
-caller named a node. Both replace a header of the same name from upstream.
+caller named a node. `X-Exchange-Id` always replaces an upstream value.
+`x-mesh-served-by` does so only when the host names a peer; otherwise an
+upstream value passes through. With `MESH_LLM_STREAM_RESUME=1` a second peer
+can finish an answer after its headers are sent, so they name only the first.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence
