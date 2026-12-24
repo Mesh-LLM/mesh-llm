@@ -17,8 +17,8 @@ use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
 };
 use crate::protocol::{
-    InboundGossip, OutboundGossip, local_ann_to_proto_ann, proto_cache_affinity_to_local,
-    sanitize_cache_affinity_for_ann,
+    InboundGossip, OutboundGossip, local_ann_to_proto_ann, node_record_fits,
+    proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::signed_record::{
@@ -340,6 +340,9 @@ fn admit_cache_affinity(
 }
 
 fn decode_node_record(body: &[u8]) -> Result<Box<NodeRecord>, RecordError> {
+    if !node_record_fits(body) {
+        return Err(RecordError::Decode);
+    }
     let record = NodeRecord::decode(body).map_err(|_| RecordError::Decode)?;
     mesh_llm_protocol::protocol::validate_node_record(&record).map_err(|_| RecordError::Decode)?;
     Ok(Box::new(record))

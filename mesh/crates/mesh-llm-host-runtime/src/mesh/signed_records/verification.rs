@@ -246,6 +246,30 @@ mod tests {
     }
 
     #[test]
+    fn a_record_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use prost::Message;
+        let body = NodeRecord {
+            served_models: vec![Default::default(); 1000],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let key = ed25519_dalek::SigningKey::from_bytes(&[1; 32]);
+        let record = VerifiedRecord::sign(NODE_RECORD, &key, 1, 1_000_000, &body);
+        let prepared = verify_records(
+            &VerificationCache::default(),
+            sender(1),
+            vec![SignedNodeRecord {
+                signed: record.signed_bytes().to_vec(),
+                signature: record.signature().to_vec(),
+                hop: None,
+            }],
+            Vec::new(),
+        );
+        assert!(prepared.nodes.is_empty());
+        assert!(prepared.sender_node_record_present);
+    }
+
+    #[test]
     fn cached_signature_does_not_bypass_body_validation() {
         let cache = VerificationCache::default();
         let record = VerifiedRecord::sign(
