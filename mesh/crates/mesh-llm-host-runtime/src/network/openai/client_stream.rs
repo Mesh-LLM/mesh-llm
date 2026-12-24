@@ -56,6 +56,7 @@ pub(crate) enum ClientStream {
     Tcp {
         stream: TcpStream,
         anthropic: bool,
+        remote_ingress: bool,
     },
     Quic {
         stream: QuicBiStream,
@@ -68,6 +69,7 @@ pub(crate) enum ClientStream {
     Capture {
         stream: tokio::io::DuplexStream,
         disconnected: watch::Receiver<bool>,
+        remote_ingress: bool,
     },
     /// Bytes consumed while parsing an upgraded HTTP head, replayed before
     /// reads resume from the underlying stream.
@@ -108,11 +110,39 @@ impl From<TcpStream> for ClientStream {
         Self::Tcp {
             stream,
             anthropic: false,
+            remote_ingress: false,
         }
     }
 }
 
 impl ClientStream {
+    /// Preserve request origin when the peer ingress is exercised over TCP.
+    pub(crate) fn mark_remote_ingress(&mut self) {
+        match self {
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.mark_remote_ingress(),
+            Self::Tcp { remote_ingress, .. } | Self::Capture { remote_ingress, .. } => {
+                *remote_ingress = true
+            }
+            Self::Quic { .. } | Self::Null => {}
+        }
+    }
+
+    /// Intermediate hops leave a truncated stream resumable by the caller.
+    pub(crate) fn is_remote_ingress(&self) -> bool {
+        match self {
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.is_remote_ingress(),
+            Self::Tcp { remote_ingress, .. } | Self::Capture { remote_ingress, .. } => {
+                *remote_ingress
+            }
+            Self::Quic { .. } => true,
+            Self::Null => false,
+        }
+    }
+
     pub(crate) fn capture_pair(capacity: usize) -> (Self, CapturedResponseStream) {
         let (writer, reader) = tokio::io::duplex(capacity.max(1));
         let (disconnect_tx, disconnect_rx) = watch::channel(false);
@@ -120,6 +150,7 @@ impl ClientStream {
             Self::Capture {
                 stream: writer,
                 disconnected: disconnect_rx,
+                remote_ingress: false,
             },
             CapturedResponseStream {
                 stream: reader,
@@ -516,6 +547,34 @@ mod tests {
         fn finish(&self, commitment: WireBytesCommitment) {
             self.terminals.lock().unwrap().push(commitment);
         }
+    }
+
+    #[tokio::test]
+    async fn remote_ingress_origin_survives_response_wrappers_without_changing_peer_identity() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let mut stream = ClientStream::from(server);
+        assert!(!stream.is_remote_ingress());
+        assert!(!stream.is_mesh_peer());
+        stream.mark_remote_ingress();
+        assert!(stream.is_remote_ingress());
+        assert!(!stream.is_mesh_peer());
+        let mut wrapped = stream
+            .with_read_prefix(b"prefix".to_vec())
+            .with_wire_bytes_observer(Arc::new(ByteRecorder::default()));
+        wrapped
+            .add_response_metadata(vec![("x-test".into(), "value".into())])
+            .unwrap();
+        assert!(wrapped.is_remote_ingress());
+        assert!(!wrapped.is_mesh_peer());
+        let (mut captured, _reader) = ClientStream::capture_pair(16);
+        assert!(!captured.is_remote_ingress());
+        captured.mark_remote_ingress();
+        assert!(captured.is_remote_ingress());
+        assert!(!captured.is_mesh_peer());
     }
 
     #[tokio::test]

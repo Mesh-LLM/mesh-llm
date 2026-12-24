@@ -109,6 +109,8 @@ pub async fn route_model_request(
 /// incomplete before the terminating chunk, as a truncated relay does.
 async fn close_held_stream(tcp_stream: &mut ClientStream) {
     use tokio::io::AsyncWriteExt;
+    let _ =
+        crate::network::openai::response::write_incomplete_chat_error(tcp_stream, &mut None).await;
     tcp_stream
         .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     let _ = tcp_stream.write_all(b"0\r\n\r\n").await;

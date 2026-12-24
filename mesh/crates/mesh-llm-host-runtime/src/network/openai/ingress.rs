@@ -1566,11 +1566,12 @@ async fn handle_api_proxy_connection_inner(
 /// raw-proxy exchange that failed or that a plugin endpoint served.
 pub(crate) async fn handle_remote_http_stream(
     node: mesh::Node,
-    stream: ClientStream,
+    mut stream: ClientStream,
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
     remote: iroh::EndpointId,
 ) {
+    stream.mark_remote_ingress();
     handle_api_proxy_connection(
         node,
         stream,

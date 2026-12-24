@@ -643,6 +643,7 @@ async fn a_continuation_resumes_through_a_peer_host() {
         .unwrap();
     let affinity = AffinityRouter::new();
     let (outcome, wire) = route_with_resume(&node, &affinity, &ports).await;
+    assert!(!wire.contains("upstream_stream_incomplete"), "{wire}");
 
     assert!(
         received
