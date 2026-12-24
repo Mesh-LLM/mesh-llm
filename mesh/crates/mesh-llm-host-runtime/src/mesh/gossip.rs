@@ -311,7 +311,12 @@ impl Node {
             direct_peer_requirements_validated: true,
             ..context
         };
-        for (addr, ann) in their_announcements {
+        // The sender first, though it lists itself last. Its answer may wait for
+        // its admission, which must not wait until plugins hear of the others.
+        let (sender, others): (Vec<_>, Vec<_>) = their_announcements
+            .iter()
+            .partition(|(addr, _)| addr.id == context.remote);
+        for (addr, ann) in sender.into_iter().chain(others) {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
         }

@@ -83,7 +83,7 @@ async fn renew(peer: &Node, owner: &OwnerKeypair) -> Result<String> {
 }
 
 /// Lists `peer` as admitted by `node`, which does not notice.
-async fn list_unnoticed(node: &Node, peer: &Node) {
+pub(super) async fn list_unnoticed(node: &Node, peer: &Node) {
     let announcement = announcement(peer).await;
     node.state.lock().await.insert_new_direct_peer(
         peer.id(),

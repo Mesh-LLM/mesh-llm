@@ -2,8 +2,8 @@
 //! stalls holds up.
 
 use super::trust_reload::{
-    announcement, assert_closes, certified_peer, joined_peer, node_allowing, revoke,
-    wait_until_tracked,
+    announcement, assert_closes, certified_peer, joined_peer, list_unnoticed, node_allowing,
+    revoke, wait_until_tracked,
 };
 use super::*;
 use crate::plugin::proto::mesh_event::Kind;
@@ -166,7 +166,9 @@ async fn a_stalled_plugin_holds_up_no_join_and_hears_of_a_revocation_later() -> 
     .is_ok()
     {}
 
-    let peer = certified_peer(&owner).await?;
+    // It lists the peer it knows before itself.
+    let (peer, known) = (certified_peer(&owner).await?, certified_peer(&owner).await?);
+    list_unnoticed(&peer, &known).await;
     peer.join(&node.invite_token().await)
         .await
         .expect("the answer comes within the limit of the joining side");
