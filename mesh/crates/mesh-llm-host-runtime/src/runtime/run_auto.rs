@@ -48,7 +48,7 @@ use crate::runtime::survey;
 use crate::runtime::{
     InstanceLifecycleRecord, InstanceLifecycleState, tracing_writer::init_audit_logging,
 };
-use crate::system::{autoupdate, benchmark, hardware};
+use crate::system::{benchmark, hardware};
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
@@ -214,14 +214,7 @@ pub(super) async fn run_runtime_cli(
     }
 
     let checked_updates =
-        super::startup_update_check::auto_update_with_plugin_gate(autoupdate::AutoUpdateOptions {
-            auto_update: options.auto_update,
-            plugin_requested: options.plugin.is_some(),
-            command_is_update: options.command_is_update,
-            llama_flavor: options.llama_flavor,
-            current_version: crate::BUILD_VERSION,
-        })
-        .await?;
+        super::startup_update_check::auto_update_with_plugin_gate(&options, None).await?;
 
     let (mut config, memory_config_state) = match memory_config {
         Some(mesh) => {
