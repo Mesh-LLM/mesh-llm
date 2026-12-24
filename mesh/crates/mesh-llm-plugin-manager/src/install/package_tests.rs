@@ -320,22 +320,50 @@ fn an_unchanged_incompatible_release_cannot_succeed_as_a_repair() {
             ..PluginToml::default()
         },
     );
-    let error = unchanged_install(Some(&current), "v1.0.0", "0.80.0").unwrap_err();
+    let error = unchanged_install(Some(&current), "v1.0.0", None, "0.80.0").unwrap_err();
     assert!(
         error.to_string().contains("unchanged and incompatible"),
         "{error:#}"
     );
     assert!(
-        !unchanged_install(Some(&current), "v1.0.0", "0.79.0")
+        !unchanged_install(Some(&current), "v1.0.0", None, "0.79.0")
             .unwrap()
             .unwrap()
             .changed
     );
     assert!(
-        unchanged_install(Some(&current), "v2.0.0", "0.80.0")
+        unchanged_install(Some(&current), "v2.0.0", None, "0.80.0")
             .unwrap()
             .is_none()
     );
+}
+
+#[test]
+fn the_same_tag_is_replaced_only_when_its_archive_is_known_not_to_be_the_pinned_one() {
+    let installed = "ab".repeat(32);
+    let other = "cd".repeat(32);
+    let mut current = replacement(None, PluginToml::default());
+    for (recorded, pinned, unchanged) in [
+        (Some(&installed), Some(&other), false),
+        (Some(&installed), Some(&installed), true),
+        // Installed by a host that recorded no digest.
+        (None, Some(&other), true),
+        // Updated from its repository, without a catalog entry.
+        (Some(&installed), None, true),
+    ] {
+        current.verified_sha256 = recorded.cloned();
+        let outcome = unchanged_install(
+            Some(&current),
+            "v1.0.0",
+            pinned.map(String::as_str),
+            "0.80.0",
+        );
+        assert_eq!(
+            outcome.unwrap().is_some(),
+            unchanged,
+            "recorded {recorded:?}, pinned {pinned:?}"
+        );
+    }
 }
 
 #[test]
