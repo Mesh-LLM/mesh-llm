@@ -578,7 +578,7 @@ impl Node {
             .await
     }
 
-    /// To every plugin, to one, or to one process of a plugin.
+    /// To every plugin, to one that missed events, or to one process of a plugin.
     pub(super) async fn send_mesh_snapshot(
         &self,
         plugin_manager: &crate::plugin::PluginManager,
@@ -614,10 +614,14 @@ impl Node {
                 .await,
             );
         }
+        let peer_kind = match target {
+            Some((plugin_id, None)) => plugin_manager.missed_peer_kind(plugin_id).await,
+            _ => crate::plugin::proto::mesh_event::Kind::PeerUp,
+        };
         for peer in peers {
             if let Err(err) = send(
                 self.build_mesh_event(
-                    crate::plugin::proto::mesh_event::Kind::PeerUp,
+                    peer_kind,
                     Some(peer_info_to_mesh_peer(&peer)),
                     String::new(),
                 )

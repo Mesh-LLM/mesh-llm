@@ -97,6 +97,17 @@ impl PluginManager {
         plugins.map(|(name, plugin)| (name, &plugin.mesh_events))
     }
 
+    /// How `plugin_name` hears of the peers there are after it missed events. One
+    /// that only hears of changes may have missed one.
+    pub(crate) async fn missed_peer_kind(&self, plugin_name: &str) -> Kind {
+        let hears = |kind: Kind| self.plugin_subscribes_mesh_event(plugin_name, kind as i32);
+        if hears(Kind::PeerUpdated).await && !hears(Kind::PeerUp).await {
+            Kind::PeerUpdated
+        } else {
+            Kind::PeerUp
+        }
+    }
+
     /// [`Self::broadcast_mesh_event`] to `plugin_name` alone.
     pub(crate) async fn send_mesh_event(
         &self,

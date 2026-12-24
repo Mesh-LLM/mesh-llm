@@ -31,6 +31,18 @@ async fn listening_plugin_that_can_exit(
     node: &Node,
     stalled: bool,
 ) -> Result<(watch::Sender<bool>, UnboundedReceiver<Event>, Arc<Notify>)> {
+    let hears = mesh_llm_plugin::plugin_manifest![
+        mesh_llm_plugin::mesh_event_peer_up(),
+        mesh_llm_plugin::mesh_event_peer_down(),
+    ];
+    plugin_that_hears(node, stalled, hears).await
+}
+
+async fn plugin_that_hears(
+    node: &Node,
+    stalled: bool,
+    manifest: crate::plugin::proto::PluginManifest,
+) -> Result<(watch::Sender<bool>, UnboundedReceiver<Event>, Arc<Notify>)> {
     const NAME: &str = "listening";
     let (stalled, is_stalled) = watch::channel(stalled);
     let (telling, told) = tokio::sync::mpsc::unbounded_channel();
@@ -39,10 +51,7 @@ async fn listening_plugin_that_can_exit(
     let runner: crate::plugin::InProcessPluginRunner = Arc::new(move |stream| {
         let (telling, is_stalled) = (telling.clone(), is_stalled.clone());
         let _ = telling.send((STARTED, String::new()));
-        let manifest = mesh_llm_plugin::plugin_manifest![
-            mesh_llm_plugin::mesh_event_peer_up(),
-            mesh_llm_plugin::mesh_event_peer_down(),
-        ];
+        let manifest = manifest.clone();
         let info = mesh_llm_plugin::plugin_server_info(NAME, "0.0.0", NAME, NAME, None::<String>);
         let plugin =
             SimplePlugin::new(PluginMetadata::new(NAME, "0.0.0", info).with_manifest(manifest))
@@ -84,7 +93,7 @@ async fn listening_plugin_that_can_exit(
 async fn fill_the_way_to_the_plugin(node: &Node) {
     let manager = node.plugin_manager().await.unwrap();
     let event = node
-        .build_mesh_event(Kind::PeerUp, None, String::new())
+        .build_mesh_event(Kind::PeerDown, None, String::new())
         .await;
     while tokio::time::timeout(
         std::time::Duration::from_secs(1),
@@ -259,6 +268,29 @@ async fn a_plugin_that_missed_events_still_learns_who_is_there() -> Result<()> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_plugin_that_missed_events_and_exits_still_learns_who_is_there() -> Result<()> {
     a_plugin_misses_events(true).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_plugin_that_only_hears_of_changes_still_learns_the_missed_ones() -> Result<()> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    let hears = mesh_llm_plugin::plugin_manifest![
+        mesh_llm_plugin::mesh_event_peer_updated(),
+        mesh_llm_plugin::mesh_event_peer_down(),
+    ];
+    let (stalled, mut told, _) = plugin_that_hears(&node, true, hears).await?;
+    fill_the_way_to_the_plugin(&node).await;
+
+    let peer = make_test_peer_info(make_test_endpoint_id(0x83));
+    node.state.lock().await.peers.insert(peer.id, peer.clone());
+    // Far more than the node keeps for a plugin. None names the peer.
+    for _ in 0..1000 {
+        node.emit_plugin_mesh_event(Kind::PeerUpdated, None, String::new())
+            .await;
+    }
+    stalled.send(false)?;
+    let updated = (Kind::PeerUpdated as i32, endpoint_id_hex(peer.id));
+    assert_eq!(next_about_a_peer(&mut told).await, Some(updated));
+    Ok(())
 }
 
 async fn a_plugin_misses_events(exits: bool) -> Result<()> {
