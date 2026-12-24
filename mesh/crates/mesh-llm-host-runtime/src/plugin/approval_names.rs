@@ -195,5 +195,9 @@ mod tests {
         ] {
             assert!(error.contains(part), "{error}");
         }
+        // No binding in the config is no excuse: an installed payer may load.
+        let mut unbound = config("wallet_pay", true);
+        unbound.plugins.retain(|entry| entry.name == "rules");
+        check_approval_names(&unbound).unwrap_err();
     }
 }
