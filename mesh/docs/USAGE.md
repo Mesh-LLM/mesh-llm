@@ -424,11 +424,12 @@ the daemon detects host activity and adapts inference admission:
   - `private_coarse_state`: emit the enum only when public-discovery mode is off; use
     known-empty availability publicly.
 
-**Platform support**: unsupported or headless platforms report `Unknown` and
-never infer idle. Manual override (`Auto`/`Active`/`Idle`) is session-only and
-not persisted in config. `reduce_priority` is best-effort: it captures the
-original process state, applies only through a safe platform capability, and
-restores on idle/shutdown.
+**Platform support**: unsupported platforms report `Unknown` and never infer
+idle. So do headless ones, except on Windows (see below). Manual override
+(`Auto`/`Active`/`Idle`) is session-only and not persisted in config.
+`reduce_priority` is best-effort: it captures the original process state,
+applies only through a safe platform capability, and restores on
+idle/shutdown.
 
 **On Windows**, the host is active when any of these holds:
 
