@@ -188,6 +188,9 @@ fn cut_error_for_mesh_peer(mut response: Vec<u8>, header_end: usize) -> Vec<u8> 
         .is_some_and(|parsed| parsed.body_ends_with_connection());
     if unframed && response[..header_end].ends_with(b"\r\n\r\n") {
         let size = format!("{:x}\r\n", response.len() - header_end);
+        // The peer counts that line too, and replaces an error over the limit with
+        // a whole one. A cut body can spare a few more bytes.
+        response.truncate(header_end + MAX_ERROR_RESPONSE_BYTES - size.len());
         response.splice(header_end..header_end, size.into_bytes());
         insert_header_before_body(&mut response, header_end, "Transfer-Encoding", "chunked");
     }

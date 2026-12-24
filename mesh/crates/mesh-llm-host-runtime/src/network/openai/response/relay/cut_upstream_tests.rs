@@ -46,7 +46,8 @@ struct Relayed {
 
 /// Relays what `upstream` sends before it closes the connection.
 async fn relay(adapter: ResponseAdapter, upstream: impl AsyncRead + Unpin) -> Relayed {
-    let (client, mut received) = ClientStream::capture_pair(64 * 1024);
+    // Holds the longest body here, because it is read only afterwards.
+    let (client, mut received) = ClientStream::capture_pair(2 * 1024 * 1024);
     let mut relayed = relay_to(client, adapter, upstream).await;
     received.read_to_string(&mut relayed.wire).await.unwrap();
     relayed
@@ -244,7 +245,10 @@ async fn a_cut_error_body_is_not_committed_whole() {
 #[tokio::test]
 async fn a_cut_error_body_without_framing_is_cut_for_the_next_hop_too() {
     let head = "HTTP/1.1 500 Internal Server Error\r\nContent-Type: application/json\r\n\r\n";
-    for body in ["", &ERROR_BODY[..40], ERROR_BODY] {
+    // Framed for the next hop, this one must not grow over the limit there.
+    let padding = super::MAX_ERROR_RESPONSE_BYTES - ERROR_BODY.len();
+    let longest = format!("{ERROR_BODY}{}", " ".repeat(padding));
+    for body in ["", &ERROR_BODY[..40], ERROR_BODY, &longest] {
         let sent = super::cut_error_for_mesh_peer(format!("{head}{body}").into_bytes(), head.len());
         let gateway = relay(ResponseAdapter::None, sent.as_slice()).await;
         assert!(gateway.wire.starts_with("HTTP/1.1 500 "), "{body}");
@@ -325,6 +329,43 @@ async fn a_whole_error_body_is_committed_whole_even_if_the_connection_resets() {
                 ..
             }
         ));
+    }
+}
+
+/// The same goes for a raw answer. One that only the closing connection ends
+/// has no other sign that it is whole.
+#[tokio::test]
+async fn a_raw_answer_is_cut_by_a_reset_only_before_its_framing_ends() {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\n";
+    // Longer than what the relay buffers before it answers.
+    let audio = "a".repeat(1024 * 1024 + 1);
+    let length = audio.len();
+    let chunked = format!("{head}Transfer-Encoding: chunked\r\n\r\n{}", chunk("audio"));
+    for (upstream, whole) in [
+        (format!("{chunked}0\r\n\r\n"), true),
+        (chunked, false),
+        (
+            format!("{head}Content-Length: {length}\r\n\r\n{audio}"),
+            true,
+        ),
+        (
+            format!("{head}Content-Length: {}\r\n\r\n{audio}", length + 1),
+            false,
+        ),
+        (format!("{head}\r\naudio"), false),
+    ] {
+        let relayed = relay(ResponseAdapter::None, upstream.as_bytes().chain(Reset)).await;
+        let framing = upstream[head.len()..].lines().next();
+        assert_eq!(
+            relayed.incomplete,
+            (!whole).then_some(WireBytesIncomplete::TransportError),
+            "{framing:?}"
+        );
+        assert_eq!(
+            matches!(relayed.result, RouteAttemptResult::Delivered { .. }),
+            whole,
+            "{framing:?}"
+        );
     }
 }
 

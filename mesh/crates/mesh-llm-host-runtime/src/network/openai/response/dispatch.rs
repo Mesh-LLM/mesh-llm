@@ -144,10 +144,12 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     }
     let mut buf = [0u8; 8192];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .await
-            .map_err(RelayIoError::UpstreamRead)?;
+        let n = match reader.read(&mut buf).await {
+            Ok(n) => n,
+            // The body had already reached the end that its framing announced.
+            Err(_) if !framing.is_cut(true) => break,
+            Err(err) => return Err(RelayIoError::UpstreamRead(err)),
+        };
         if n == 0 {
             break;
         }
