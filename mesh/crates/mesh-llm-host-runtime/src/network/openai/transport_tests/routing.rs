@@ -963,42 +963,6 @@ async fn routed_completion_http_boundary_preserves_configured_served_alias() -> 
 }
 
 #[tokio::test]
-async fn a_single_target_that_never_answers_is_not_named_as_the_server() -> Result<()> {
-    let downstream = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-    let address = downstream.local_addr()?;
-    let client = tokio::spawn(async move {
-        let mut stream = tokio::net::TcpStream::connect(address).await?;
-        let mut response = String::new();
-        stream.read_to_string(&mut response).await?;
-        anyhow::Ok(response)
-    });
-    let mut stream = ClientStream::from(downstream.accept().await?.0);
-    super::super::super::exchange_admission::set_exchange_headers(&mut stream, "one", Some("aa"));
-
-    route_to_target(
-        mesh::Node::new_for_tests(mesh::NodeRole::Client).await?,
-        stream,
-        Some("public-model"),
-        election::InferenceTarget::None,
-        b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}",
-        RouteTargetContext {
-            request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
-            response_adapter: ResponseAdapter::None,
-            responses_turn: None,
-            route_observer: OpenAiRouteObserver::default(),
-            trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
-        },
-    )
-    .await;
-
-    let response = client.await??;
-    assert!(response.starts_with("HTTP/1.1 503"), "{response}");
-    assert!(response.contains("X-Exchange-Id: one\r\n"), "{response}");
-    assert!(!response.contains("x-mesh-served-by"), "{response}");
-    Ok(())
-}
-
-#[tokio::test]
 async fn named_model_route_records_prompt_shape_from_usage() -> Result<()> {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Client).await?;
     let sink = std::sync::Arc::new(PromptShapeSink::default());

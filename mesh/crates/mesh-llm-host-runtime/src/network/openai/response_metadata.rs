@@ -46,12 +46,6 @@ impl ResponseMetadata {
         }
     }
 
-    pub(super) fn drop_host(&mut self, name: &str) {
-        if !self.header_complete {
-            self.host.retain(|(host, _)| *host != name);
-        }
-    }
-
     pub(super) fn add(&mut self, headers: Vec<(String, String)>) -> io::Result<()> {
         if self.header_complete {
             return Err(io::Error::other(

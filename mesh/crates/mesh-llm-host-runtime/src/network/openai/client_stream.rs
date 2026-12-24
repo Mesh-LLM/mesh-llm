@@ -165,13 +165,6 @@ impl ClientStream {
             metadata.set_host(headers);
         }
     }
-    /// Takes back a host header not yet sent. Never starts a header writer:
-    /// bytes already flowing must not be read as a new head.
-    pub(crate) fn drop_host_response_header(&mut self, name: &str) {
-        if let Self::Metadata { metadata, .. } = self {
-            metadata.drop_host(name);
-        }
-    }
     pub(crate) fn with_response_metadata(self, headers: Vec<(String, String)>) -> Self {
         if headers.is_empty() {
             return self;

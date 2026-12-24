@@ -124,7 +124,6 @@ pub(super) async fn refuse_unwatched(
     let reason = format!(
         "the request's trust policy requires receipts, and this node cannot audit this request: {why}"
     );
-    client.drop_host_response_header("x-mesh-served-by");
     let stream = std::mem::replace(client, ClientStream::Null);
     trust_policy::answer(stream, Unsatisfied::NoCandidate(reason), route_observer).await;
     RouteAttemptResult::Delivered {
@@ -309,41 +308,5 @@ mod tests {
             let collected = relay_watched(adapter, answer).await;
             assert!(collected.is_err(), "{adapter:?}: {collected:?}");
         }
-    }
-
-    #[tokio::test]
-    async fn a_peer_that_was_not_asked_is_not_named_on_the_refusal() {
-        use tokio::io::AsyncReadExt;
-
-        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Client)
-            .await
-            .unwrap();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let caller = tokio::spawn(async move {
-            let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
-            let mut response = String::new();
-            stream.read_to_string(&mut response).await.unwrap();
-            response
-        });
-        let mut stream = crate::network::openai::client_stream::ClientStream::from(
-            listener.accept().await.unwrap().0,
-        );
-        crate::network::openai::exchange_admission::set_exchange_headers(
-            &mut stream,
-            "one",
-            Some("aa"),
-        );
-
-        super::refuse_unwatched(&mut stream, node.id(), "offline", Default::default()).await;
-
-        let response = tokio::time::timeout(std::time::Duration::from_secs(20), caller)
-            .await
-            .expect("an answer")
-            .unwrap();
-        assert!(response.starts_with("HTTP/1.1 409"), "{response}");
-        assert!(response.contains("X-Exchange-Id: one\r\n"), "{response}");
-        assert!(!response.contains("x-mesh-served-by"), "{response}");
-        node.endpoint.close().await;
     }
 }

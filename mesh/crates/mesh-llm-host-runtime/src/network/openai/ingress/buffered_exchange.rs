@@ -390,7 +390,6 @@ async fn begin_exchange(
     crate::network::openai::exchange_admission::set_exchange_headers(
         &mut stream,
         &request.exchange_id(),
-        None,
     );
     if let Some(status) = result.error_status() {
         let written = proxy::send_plugin_denial_observed(
