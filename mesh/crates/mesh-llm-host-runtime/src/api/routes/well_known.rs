@@ -52,7 +52,8 @@ async fn serve(
     if claimants(plugin_manager, path).await != [claim] {
         return respond_error(stream, 404, "Not found").await;
     }
-    let deadline = tokio::time::Instant::now() + DEADLINE;
+    let manifest = plugin_manager.manifest_snapshot(plugin).await;
+    let deadline = tokio::time::Instant::now() + patience(manifest.as_ref(), operation);
     let failure = match plugin_manager
         .invoke_generation(plugin, generation, operation, deadline)
         .await
@@ -66,6 +67,18 @@ async fn serve(
     };
     tracing::warn!(%plugin, path, %failure, "Plugin document unavailable");
     respond_error(stream, 502, "Document unavailable").await
+}
+
+/// The operation's declared timeout when it is shorter than [`DEADLINE`].
+/// Zero declares none.
+fn patience(manifest: Option<&proto::PluginManifest>, operation: &str) -> Duration {
+    manifest
+        .and_then(|manifest| manifest.operations.iter().find(|o| o.name == operation))
+        .and_then(|declared| declared.timeout_secs)
+        .filter(|secs| *secs > 0)
+        .map_or(DEADLINE, |secs| {
+            DEADLINE.min(Duration::from_secs(secs.into()))
+        })
 }
 
 fn is_json(content: &str) -> bool {
@@ -267,6 +280,26 @@ mod tests {
             let mut response = String::new();
             client.read_to_string(&mut response).await.unwrap();
             assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+        }
+    }
+
+    #[test]
+    fn a_shorter_declared_timeout_is_kept_and_no_declaration_is_bounded() {
+        for (declared, expected) in [
+            (Some(1), Duration::from_secs(1)),
+            (Some(600), DEADLINE),
+            (Some(0), DEADLINE),
+            (None, DEADLINE),
+        ] {
+            let manifest = proto::PluginManifest {
+                operations: vec![proto::OperationManifest {
+                    name: "doc".into(),
+                    timeout_secs: declared,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            assert_eq!(patience(Some(&manifest), "doc"), expected);
         }
     }
 
