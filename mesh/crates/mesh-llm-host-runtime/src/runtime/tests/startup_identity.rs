@@ -4,6 +4,7 @@ use super::auto_join::EnvVarGuard;
 use super::*;
 use crate::mesh::state_owner::StateOwner;
 use crate::runtime::startup_identity::handle_public_identity_transition;
+#[cfg(unix)]
 use mesh_llm_membership::client_state::enter_client_mode;
 
 /// Everything the saved identity owns, except its ownership certificate.

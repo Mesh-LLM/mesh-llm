@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use super::*;
 
 // A service often runs without a home folder.
