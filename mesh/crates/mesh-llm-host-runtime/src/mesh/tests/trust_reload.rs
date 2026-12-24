@@ -618,3 +618,186 @@ async fn an_idle_config_watch_ends_for_a_revoked_operator() -> Result<()> {
     );
     Ok(())
 }
+
+/// A request of an operator that the server is still working on.
+struct PendingRequest {
+    _dir: tempfile::TempDir,
+    server: Node,
+    operator: EndpointId,
+    send: iroh::endpoint::SendStream,
+    recv: iroh::endpoint::RecvStream,
+    _endpoint: Endpoint,
+}
+
+impl PendingRequest {
+    async fn open() -> Result<Self> {
+        let owner = test_owner_keypair(0x8d, 0x8e);
+        let dir = tempfile::tempdir()?;
+        let (server, _secret_key, _config_path) =
+            start_owner_control_test_server(&owner, dir.path()).await?;
+        let (_endpoint, send, recv, operator) = open_owner_control_stream(&server, &owner).await?;
+        Ok(Self {
+            _dir: dir,
+            server,
+            operator,
+            send,
+            recv,
+            _endpoint,
+        })
+    }
+
+    /// Sends `request`, and revokes the operator once the server works on it.
+    async fn revoke_during(
+        &mut self,
+        request: crate::proto::node::OwnerControlRequest,
+        in_work: impl Fn() -> bool,
+    ) -> Result<()> {
+        write_len_prefixed(&mut self.send, &owner_control_envelope(request)).await?;
+        tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            while !in_work() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the server works on the request");
+        self.server
+            .trust_store
+            .lock()
+            .await
+            .revoke_node_id(hex::encode(self.operator.as_bytes()), None);
+        Ok(())
+    }
+
+    async fn assert_refused(mut self) -> Result<()> {
+        let answer = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            read_owner_control_envelope(&mut self.recv),
+        )
+        .await
+        .expect("the server ends the request")?;
+        assert_eq!(
+            answer.error.as_ref().map(|error| error.code),
+            Some(crate::proto::node::OwnerControlErrorCode::InvalidHandshake as i32),
+            "{answer:?}"
+        );
+        self.server.shutdown_control_listener().await;
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_operator_revoked_during_an_inventory_scan_gets_no_answer() -> Result<()> {
+    let mut pending = PendingRequest::open().await?;
+    let server = pending.server.clone();
+    let scan_waiters = || {
+        server
+            .runtime_data_collector()
+            .inventory_scan_waiter_count()
+    };
+    // The request joins this scan, which runs until the test ends it.
+    let (end_scan, scan) = std::sync::mpsc::channel::<()>();
+    let scanning = server.clone();
+    let scanned = tokio::spawn(async move {
+        let load = move || {
+            let _ = scan.recv();
+            Ok(crate::models::LocalModelInventorySnapshot::default())
+        };
+        scanning.refresh_local_inventory_snapshot_with(load).await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while scan_waiters() == 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    let refresh = crate::proto::node::OwnerControlRequest {
+        refresh_inventory: Some(crate::proto::node::OwnerControlRefreshInventoryRequest {
+            requester_node_id: pending.operator.as_bytes().to_vec(),
+            target_node_id: server.id().as_bytes().to_vec(),
+        }),
+        ..owner_control_request(1)
+    };
+
+    pending
+        .revoke_during(refresh, || scan_waiters() == 2)
+        .await?;
+    drop(end_scan);
+    scanned.await??;
+
+    pending.assert_refused().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_operator_revoked_while_waiting_for_a_shared_answer_does_not_get_it() -> Result<()> {
+    let mut pending = PendingRequest::open().await?;
+    let answer = crate::proto::node::OwnerControlEnvelope {
+        r#gen: NODE_PROTOCOL_GENERATION,
+        handshake: None,
+        request: None,
+        response: None,
+        error: Some(crate::proto::node::OwnerControlError {
+            code: crate::proto::node::OwnerControlErrorCode::ControlUnavailable as i32,
+            message: "the shared answer".into(),
+            request_id: Some(1),
+            current_revision: None,
+        }),
+    };
+    // As if an earlier copy of the request were still in work.
+    let crate::mesh::owner_lifecycle_cache::OwnerLifecycleResponseReservation::Leader(earlier) =
+        pending
+            .server
+            .owner_lifecycle_response_cache
+            .reserve_with_fallback(
+                pending.operator,
+                1,
+                answer.clone(),
+                std::time::Duration::from_secs(600),
+            )
+    else {
+        panic!("the first request with this ID leads");
+    };
+    let unload = crate::proto::node::OwnerControlRequest {
+        unload_model: Some(crate::proto::node::OwnerControlUnloadModelRequest {
+            requester_node_id: pending.operator.as_bytes().to_vec(),
+            target_node_id: pending.server.id().as_bytes().to_vec(),
+            model: Some(crate::proto::node::OwnerControlModelRef {
+                canonical_model_ref: "org/model:Q4_K_M".into(),
+                ..Default::default()
+            }),
+        }),
+        ..owner_control_request(1)
+    };
+
+    pending
+        .revoke_during(unload, || earlier.follower_count() == 1)
+        .await?;
+    earlier.publish(answer);
+
+    pending.assert_refused().await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_operator_revoked_while_its_config_watch_starts_gets_no_snapshot() -> Result<()> {
+    let mut pending = PendingRequest::open().await?;
+    let server = pending.server.clone();
+    let watch = crate::proto::node::OwnerControlRequest {
+        watch_config: Some(crate::proto::node::OwnerControlWatchConfigRequest {
+            requester_node_id: pending.operator.as_bytes().to_vec(),
+            target_node_id: server.id().as_bytes().to_vec(),
+            include_snapshot: true,
+        }),
+        ..owner_control_request(1)
+    };
+    // The snapshot waits for the config.
+    let config = server.config_state.lock().await;
+    let watchers = server.config_revision_tx.receiver_count();
+
+    pending
+        .revoke_during(watch, || {
+            server.config_revision_tx.receiver_count() > watchers
+        })
+        .await?;
+    drop(config);
+
+    pending.assert_refused().await
+}
