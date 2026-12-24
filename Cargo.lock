@@ -4090,6 +4090,7 @@ dependencies = [
  "mesh-llm-membership",
  "mesh-llm-plugin",
  "mesh-llm-plugin-manager",
+ "mesh-llm-skippy-adapter",
  "mesh-llm-system",
  "mesh-llm-tui",
  "mesh-llm-types",

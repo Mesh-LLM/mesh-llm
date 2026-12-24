@@ -33,6 +33,8 @@ pub mod advertised_throughput;
 pub mod announcements;
 pub mod cache_affinity_gossip;
 #[cfg(feature = "host-io")]
+pub mod client_state;
+#[cfg(feature = "host-io")]
 pub mod connection_reservation;
 #[cfg(feature = "host-io")]
 pub mod identity_persistence;

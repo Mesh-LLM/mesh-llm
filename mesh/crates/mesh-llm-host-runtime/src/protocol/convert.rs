@@ -1378,6 +1378,7 @@ fn legacy_proto_config_to_mesh(
         .iter()
         .map(|p| PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: p.name.clone(),
             enabled: p.enabled,
             web_ui_enabled: None,

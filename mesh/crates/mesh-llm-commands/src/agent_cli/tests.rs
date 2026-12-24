@@ -5,9 +5,8 @@ use super::{
     build_pi_provider_config_with_limits, cleanup_mesh_child, configure_claude_launch_command,
     configure_opencode_launch_command, goose_config_dir_for, launcher_exit_code, local_mcp_url,
     merge_goose_mcp_config, mesh_mcp_claude_config_json, normalize_opencode_host,
-    opencode_missing_binary_guidance, pi_missing_binary_guidance,
-    resolve_opencode_config_path_from_home, write_opencode_config_for_test,
-    write_pi_config_for_test, write_pi_config_to_path,
+    opencode_missing_binary_guidance, pi_missing_binary_guidance, resolve_opencode_config_path_for,
+    write_opencode_config_for_test, write_pi_config_for_test, write_pi_config_to_path,
 };
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
@@ -924,10 +923,37 @@ fn resolve_opencode_config_path_accepts_jsonc_only_configs() {
     let jsonc_path = config_dir.join("opencode.jsonc");
     std::fs::write(&jsonc_path, "{/* comments */}").expect("failed to write jsonc config");
 
-    let resolved =
-        resolve_opencode_config_path_from_home(temp_dir.path()).expect("jsonc should resolve");
+    let resolved = resolve_opencode_config_path_for(None, None, temp_dir.path())
+        .expect("jsonc should resolve");
 
     assert_eq!(resolved, jsonc_path);
+}
+
+#[test]
+fn resolve_opencode_config_path_follows_where_opencode_reads_its_config() {
+    let temp_dir = tempfile::tempdir().expect("failed to create temp dir");
+    let home = temp_dir.path().join("home");
+    let xdg = temp_dir.path().join("xdg");
+    let custom = temp_dir.path().join("custom");
+    let resolve = |config_dir: Option<&std::path::Path>, xdg: Option<&std::path::Path>| {
+        resolve_opencode_config_path_for(config_dir.map(Into::into), xdg.map(Into::into), &home)
+            .expect("config should resolve")
+    };
+    let empty = std::path::Path::new("");
+    let default_path = home.join(".config").join("opencode").join("opencode.json");
+
+    assert_eq!(resolve(None, None), default_path);
+    // OpenCode treats an empty variable as unset.
+    assert_eq!(resolve(Some(empty), Some(empty)), default_path);
+    assert_eq!(
+        resolve(None, Some(&xdg)),
+        xdg.join("opencode").join("opencode.json")
+    );
+    // OPENCODE_CONFIG_DIR is the config directory itself, and wins.
+    assert_eq!(
+        resolve(Some(&custom), Some(&xdg)),
+        custom.join("opencode.json")
+    );
 }
 
 #[test]

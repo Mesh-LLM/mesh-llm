@@ -211,7 +211,7 @@ fn pinned_gpu_runtime_push_rejects_invalid_pushed_pinned_config_before_apply() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
@@ -258,7 +258,7 @@ fn pinned_gpu_runtime_push_accepts_valid_pushed_pinned_config() {
         pnp_instance_id: None,
     }];
 
-    preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap();
+    preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap();
 }
 
 #[test]
@@ -301,9 +301,31 @@ fn pinned_gpu_runtime_push_rejects_resolved_gpu_without_backend_device() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
     assert!(message.contains("without a backend_device"));
+}
+
+#[test]
+fn a_pushed_config_with_an_unknown_approval_name_is_refused() {
+    // An empty store, whatever the builder's environment names.
+    let store = tempfile::tempdir().unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::a_pushed_config_with_an_unknown_approval_name_is_refused"
+        ),
+        "MESH_LLM_PLUGIN_DIR",
+        store.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    let config: crate::plugin::MeshConfig = serde_json::from_value(serde_json::json!({
+        "plugin": [{"name": "rules", "approve_operations": ["wallet_pya"]}],
+    }))
+    .unwrap();
+    let error = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[]).unwrap_err();
+    assert!(error.to_string().contains("'wallet_pya'"), "{error:#}");
 }

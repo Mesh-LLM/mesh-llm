@@ -241,6 +241,10 @@ pub(crate) fn is_console_index_route(path: &str) -> bool {
 }
 
 pub(crate) fn is_console_asset_route(path: &str) -> bool {
+    // A plugin's document, whatever its extension.
+    if path.starts_with("/.well-known/") {
+        return false;
+    }
     path.starts_with("/assets/")
         || matches!(path.rsplit('.').next(), Some("png" | "ico" | "webmanifest"))
         || (path.ends_with(".json") && !path.starts_with("/api/"))

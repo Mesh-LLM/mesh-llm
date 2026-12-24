@@ -23,8 +23,8 @@ when memory runs out, and which prompt cache the request may reuse.
 A node on the `[private] nodes` list is `local` whatever its certificate
 says, and no owner override changes that. A certificate counts only while it
 is valid: an expired, revoked or unverifiable one makes the node `mesh`. The
-node reads its trust store when it starts, so an owner added with
-`mesh-llm auth trust add` is `trusted` after the next restart.
+node reads its trust store again on every heartbeat, so an owner added with
+`mesh-llm auth trust add` is `trusted` within about a minute.
 
 A shared-serving membership classifies the nodes of the mesh it joined
 against that membership's own trust store, its admission allowlist. Every

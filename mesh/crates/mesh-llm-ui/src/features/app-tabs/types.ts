@@ -180,6 +180,8 @@ export type OutboundTransparencyMessage = {
   route: string[]
 }
 export type TransparencyMessage = InboundTransparencyMessage | OutboundTransparencyMessage
+/** A document attached to a message; `value` is its content in base64, or empty when this browser no longer has it. */
+export type ThreadDocument = { value: string; mimeType: string; fileName?: string }
 export type ThreadMessage = {
   id: string
   messageRole: MessageRole
@@ -193,6 +195,7 @@ export type ThreadMessage = {
   ttft?: string
   /** Why the server ended the answer early, e.g. `max_output_tokens`. */
   incompleteReason?: string
+  documents?: ThreadDocument[]
   /** The per-request client nonce the serving frontend echoed
    *  (`x-capsule-client-nonce`); absent when the response carried none. */
   clientNonce?: string
@@ -475,6 +478,8 @@ export type ConfigurationDefaultsSetting = {
   canonicalPath?: string
   tomlSection?: string
   tomlKey?: string
+  // The plugin whose `[[plugin]]` entry holds the setting. Names may contain dots, so paths can't supply it.
+  pluginName?: string
   rendererId?: string
   controlHint?: string
   displayUnits?: readonly ConfigurationDisplayUnit[]

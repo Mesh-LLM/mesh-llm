@@ -89,6 +89,21 @@ pub enum PluginSettingConstraint {
     },
 }
 
+fn validate_approve_operations(entry: &PluginConfigEntry, index: usize) -> DiagnosticResult {
+    let mut names = BTreeSet::new();
+    let valid = entry
+        .approve_operations
+        .iter()
+        .all(|name| !name.trim().is_empty() && names.insert(name));
+    if valid {
+        return Ok(());
+    }
+    Err(validation_diagnostic(
+        &format!("plugin[{index}].approve_operations"),
+        "approve_operations names must be non-empty and unique",
+    ))
+}
+
 pub(crate) fn validate_plugin_entries(entries: &[PluginConfigEntry]) -> DiagnosticResult {
     for (index, entry) in entries.iter().enumerate() {
         validate_plugin_startup(entry, index)?;
@@ -104,8 +119,11 @@ pub(crate) fn validate_plugin_entries(entries: &[PluginConfigEntry]) -> Diagnost
                 ));
             }
         }
+        validate_approve_operations(entry, index)?;
         validate_plugin_models(entry, index)?;
-        if let Some(grant) = &entry.openai_exchange_grant {
+        if let Some(grant) = &entry.openai_exchange_grant
+            && !grant.is_empty()
+        {
             grant.validate().map_err(|message| {
                 validation_diagnostic(
                     &format!("plugin[{index}].openai_exchange_grant"),
@@ -542,6 +560,7 @@ pub(crate) fn plugin_misplaced_key_diagnostics(raw_toml: Option<&str>) -> Vec<Co
         "exclusive_gpu",
         "openai_exchange_grant",
         "operation_bindings",
+        "approve_operations",
         "command",
         "args",
         "models",
@@ -884,6 +903,7 @@ name = "other-endpoint"
     fn plugin_web_ui_preference_resolves_declared_absent_and_explicit_choices() {
         let absent = crate::PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "blackboard".to_string(),
             enabled: Some(false),
             web_ui_enabled: None,
