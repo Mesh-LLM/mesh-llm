@@ -20,6 +20,8 @@ for ($attempt = 1; ; $attempt++) {
     $global:LASTEXITCODE = 0
     try {
         & "./scripts/build-windows.ps1" @PSBoundParameters
+        # A script that ends with `exit 1` returns here with $? false.
+        if (-not $?) { exit $global:LASTEXITCODE }
         break
     } catch {
         # Skippy throws right after the failed command, so this is its exit code.

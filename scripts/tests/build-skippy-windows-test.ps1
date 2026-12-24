@@ -6,13 +6,16 @@ $shell = (Get-Process -Id $PID).Path
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ("mesh-skippy-windows-test-" + [guid]::NewGuid().ToString("N"))
 
 # Stands in for Skippy's script: run N exits with the Nth code of $env:TEST_CODES
-# and fails the way Skippy's Invoke-NativeCommand does.
+# and fails the way Skippy's Invoke-NativeCommand does. "exit" ends the script
+# with `exit 1` instead, and "tolerated" ignores a failed command and succeeds.
 $fake = @'
 param([string]$Backend, [string]$CudaArch, [string]$RocmArch, [string]$Target, [switch]$RuntimeOnly)
 $ErrorActionPreference = "Stop"
 Add-Content -Path runs.txt -Value "$Backend|$CudaArch|$RocmArch|$Target|$RuntimeOnly"
 $code = ($env:TEST_CODES -split ",")[@(Get-Content runs.txt).Count - 1]
 if ($code -eq "throw") { throw "failed without a command" }
+if ($code -eq "exit") { exit 1 }
+if ($code -eq "tolerated") { & $env:TEST_SHELL -NoProfile -Command "[Environment]::Exit(3)"; return }
 & $env:TEST_SHELL -NoProfile -Command "[Environment]::Exit($code)"
 if ($LASTEXITCODE -ne 0) { throw "Command failed with exit code ${LASTEXITCODE}: fake" }
 '@
@@ -49,6 +52,8 @@ try {
     Assert-Build "1,0" 1 $false
     Assert-Build "4,0" 1 $false
     Assert-Build "throw,0" 1 $false
+    Assert-Build "exit,0" 1 $false
+    Assert-Build "tolerated,0" 1 $true
 } finally {
     Pop-Location
     Remove-Item -Recurse -Force $temp
