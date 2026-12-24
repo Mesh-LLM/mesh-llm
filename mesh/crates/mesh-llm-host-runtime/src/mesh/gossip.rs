@@ -371,9 +371,27 @@ impl Node {
 
     pub(crate) async fn remove_disallowed_peer(&self, id: EndpointId) {
         let mut state = self.state.lock().await;
+        self.unlist_refused_peer(&mut state, id);
+    }
+
+    /// Drops a refused peer from the table and tells the plugins, which hear of
+    /// every peer that is listed. They do in a task of its own: one that stalls
+    /// must not hold up the next refusal, and the caller may end with the
+    /// connection of the peer.
+    fn unlist_refused_peer(&self, state: &mut MembershipState, id: EndpointId) {
         self.plugin_keys.purge_peer(id);
+        let peer = state.peers.get(&id).cloned();
         if let Some(admitted_count) = state.remove_disallowed_peer(id) {
             let _ = self.peer_change_tx.send(admitted_count);
+            let node = self.clone();
+            tokio::spawn(async move {
+                node.emit_plugin_mesh_event(
+                    crate::plugin::proto::mesh_event::Kind::PeerDown,
+                    peer.as_ref(),
+                    String::new(),
+                )
+                .await;
+            });
         }
     }
 
@@ -407,7 +425,7 @@ impl Node {
 
     /// Drops a peer and closes its connection, unless the certificate it is
     /// listed with is accepted: the refused one may come from an older
-    /// announcement.
+    /// announcement. Says whether it did.
     ///
     /// Takes over the lock, so that a caller can verify the listed certificate
     /// and refuse the peer before a renewed one is listed.
@@ -416,13 +434,13 @@ impl Node {
         mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         owner_summary: &OwnershipSummary,
-    ) {
+    ) -> bool {
         if let Some(peer) = state.peers.get(&id).filter(|peer| peer.is_admitted()) {
             let listed = self
                 .peer_owner_summary(id, peer.owner_attestation.as_ref())
                 .await;
             if policy_accepts_peer(self.trust_policy, &listed) {
-                return;
+                return false;
             }
         }
         let last_status = state.policy_rejected_peers.get(&id).cloned();
@@ -437,10 +455,7 @@ impl Node {
                 .policy_rejected_peers
                 .insert(id, owner_summary.status.clone());
         }
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
         let connection = state.connections.get(&id).cloned();
         drop(state);
         if newly_rejected
@@ -456,6 +471,7 @@ impl Node {
         if let Some(connection) = connection {
             connection.close(0u32.into(), b"owner-policy");
         }
+        true
     }
 
     pub(crate) async fn publish_direct_peer_update(
@@ -967,27 +983,46 @@ impl Node {
         self.validate_and_capture_inbound_gossip(protocol, &their_announcements, context)
             .await?;
 
-        // Where peers are screened, the answer to a new one waits for its
-        // admission. It then has the whole table, so that joining takes one
-        // exchange.
-        let known = self.may_receive_mesh_data(remote).await;
-        if known {
+        let apply = async {
+            self.apply_announced_peers(
+                remote,
+                &their_announcements,
+                None,
+                negotiated_protocol_generation,
+                true,
+            )
+            .await?;
+            self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
+                .await;
+            anyhow::Ok(())
+        };
+        if self.may_receive_mesh_data(remote).await {
             self.answer_gossip(remote, protocol, &mut send, &mut recv)
                 .await?;
-        }
-        self.apply_announced_peers(
-            remote,
-            &their_announcements,
-            None,
-            negotiated_protocol_generation,
-            true,
-        )
-        .await?;
-        self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-            .await;
-        if !known {
-            self.answer_gossip(remote, protocol, &mut send, &mut recv)
-                .await?;
+            apply.await?;
+        } else {
+            // Where peers are screened, the answer to a new one waits for its
+            // admission. It then has the whole table, so that joining takes one
+            // exchange. It doesn't wait until the plugins have heard of the
+            // peer: one that stalls would hold up the join.
+            let (applied, done) = tokio::sync::oneshot::channel();
+            let apply = async {
+                apply.await?;
+                let _ = applied.send(());
+                anyhow::Ok(())
+            };
+            let answer = async {
+                tokio::select! {
+                    () = self.admitted(remote) => {}
+                    applied = done => if applied.is_err() {
+                        return Ok(());
+                    }
+                }
+                self.answer_gossip(remote, protocol, &mut send, &mut recv)
+                    .await
+            };
+            let (applied, answered) = tokio::join!(apply, answer);
+            applied.and(answered)?;
         }
         self.refresh_gossip_path_rtt(remote, None).await;
 
@@ -1102,10 +1137,7 @@ impl Node {
             );
             let mut state = self.state.lock().await;
             state.requirement_rejected_peers.insert(id);
-            self.plugin_keys.purge_peer(id);
-            if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-                let _ = self.peer_change_tx.send(admitted_count);
-            }
+            self.unlist_refused_peer(&mut state, id);
             return;
         }
         self.add_peer_after_direct_requirements_validated(
@@ -1328,10 +1360,7 @@ impl Node {
             return false;
         }
         self.peer_discovery.lock().await.withdraw(id);
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
         true
     }
 

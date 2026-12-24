@@ -54,7 +54,7 @@ async fn edit_trust(node: &Node, edit: impl FnOnce(&mut TrustStore)) -> Result<(
     Ok(())
 }
 
-async fn revoke(node: &Node, owner: &OwnerKeypair) -> Result<()> {
+pub(super) async fn revoke(node: &Node, owner: &OwnerKeypair) -> Result<()> {
     edit_trust(node, |trust| trust.revoke_owner(owner.owner_id(), None)).await
 }
 
@@ -117,7 +117,7 @@ pub(super) async fn wait_until_tracked(node: &Node, id: EndpointId, tracked: boo
     .expect("the node keeps track of its connections");
 }
 
-async fn assert_closes(connection: &Connection) {
+pub(super) async fn assert_closes(connection: &Connection) {
     let closed = tokio::time::timeout(std::time::Duration::from_secs(30), connection.closed())
         .await
         .expect("a revoked peer's open connection is closed");
@@ -306,6 +306,35 @@ async fn a_tunnel_ends_when_the_certificate_of_the_peer_expires() -> Result<()> 
     node.peer_change_tx.send_modify(|_| {});
 
     tunnelling.assert_tunnel_ends().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_peer_trusted_again_before_its_refusal_is_watched_further() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = test_owner_keypair(0x7f, 0x80);
+    let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
+    let peer = certified_peer(&owner).await?;
+    list_unnoticed(&node, &peer).await;
+
+    // The lock goes to whoever asked first: the watcher finds a store without
+    // the owner, and the owner is back before the refusal looks again.
+    let mut store = node.trust_store.lock().await;
+    let trusting = std::mem::take(&mut *store);
+    let refused = node.refused_by_owner_policy(peer.id());
+    tokio::pin!(refused);
+    assert!(futures_util::poll!(&mut refused).is_pending());
+    let edit = node.trust_store.lock();
+    tokio::pin!(edit);
+    assert!(futures_util::poll!(&mut edit).is_pending());
+    drop(store);
+    assert!(futures_util::poll!(&mut refused).is_pending());
+    *edit.await = trusting;
+    assert!(futures_util::poll!(&mut refused).is_pending());
+    assert_eq!(node.peers().await.len(), 1);
+
+    revoke(&node, &owner).await?;
+    assert!(futures_util::poll!(&mut refused).is_ready());
     Ok(())
 }
 

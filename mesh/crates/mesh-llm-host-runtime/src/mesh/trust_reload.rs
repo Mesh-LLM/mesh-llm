@@ -129,7 +129,7 @@ impl Node {
         admitted_stream
     }
 
-    async fn admitted(&self, remote: EndpointId) {
+    pub(super) async fn admitted(&self, remote: EndpointId) {
         let mut peer_changes = self.peer_change_rx.clone();
         loop {
             let admitted = {
@@ -171,8 +171,11 @@ impl Node {
                 let owner_summary = self.peer_owner_summary(remote, attestation.as_ref()).await;
                 if !policy_accepts_peer(self.trust_policy, &owner_summary) {
                     // A peer that is still listed would be dialled again.
-                    if state.peers.contains_key(&remote) {
-                        self.refuse_peer(state, remote, &owner_summary).await;
+                    if state.peers.contains_key(&remote)
+                        && !self.refuse_peer(state, remote, &owner_summary).await
+                    {
+                        // The trust store has changed since, and accepts it.
+                        continue;
                     }
                     return;
                 }

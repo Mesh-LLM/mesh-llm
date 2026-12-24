@@ -45,5 +45,6 @@ mod mesh_data_recipients;
 mod model_requirements;
 mod peer_evidence;
 mod plugin_local_channel;
+mod plugin_peer_events;
 mod private_scope;
 mod trust_reload;
