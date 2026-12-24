@@ -211,7 +211,7 @@ fn pinned_gpu_runtime_push_rejects_invalid_pushed_pinned_config_before_apply() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
@@ -258,7 +258,7 @@ fn pinned_gpu_runtime_push_accepts_valid_pushed_pinned_config() {
         pnp_instance_id: None,
     }];
 
-    preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap();
+    preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[], &gpus).unwrap();
 }
 
 #[test]
@@ -301,7 +301,7 @@ fn pinned_gpu_runtime_push_rejects_resolved_gpu_without_backend_device() {
         pnp_instance_id: None,
     }];
 
-    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &gpus).unwrap_err();
+    let err = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[], &gpus).unwrap_err();
     let message = format!("{err:#}");
 
     assert!(message.contains("failed pinned GPU preflight"));
@@ -326,6 +326,46 @@ fn a_pushed_config_with_an_unknown_approval_name_is_refused() {
         "plugin": [{"name": "rules", "approve_operations": ["wallet_pya"]}],
     }))
     .unwrap();
-    let error = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[]).unwrap_err();
+    let error = preflight_pushed_config_for_current_node_with_gpus(&config, &[], &[], &[]).unwrap_err();
     assert!(error.to_string().contains("'wallet_pya'"), "{error:#}");
+}
+
+#[test]
+fn a_rule_still_enforced_can_be_put_back_while_the_store_is_unreadable() {
+    use crate::mesh::node_requirements::preflight_pushed_config_for_current_node_with_gpus;
+    use crate::plugin::{MeshConfig, PluginManager};
+    let store = tempfile::tempdir().unwrap();
+    let broken = store.path().join("broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("plugin-install.json"), "not json").unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::a_rule_still_enforced_can_be_put_back_while_the_store_is_unreadable"
+        ),
+        "MESH_LLM_PLUGIN_DIR",
+        store.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    // One rule and no binding: nothing but the node's own memory lists it.
+    let rule = |approver: &str, operation: &str| -> MeshConfig {
+        serde_json::from_value(serde_json::json!({"plugin": [
+            {"name": approver, "command": "x", "approve_operations": [operation]},
+        ]}))
+        .unwrap()
+    };
+    let pushed = rule("rules", "wallet_pay");
+    let manager = PluginManager::for_test_summaries(Vec::new());
+    manager.require_operation_approvals(&pushed);
+    manager.require_operation_approvals(&MeshConfig::default());
+    let preflight = |config: &MeshConfig, enforced: &[(String, String)]| {
+        preflight_pushed_config_for_current_node_with_gpus(config, &[], enforced, &[])
+    };
+
+    preflight(&pushed, &manager.enforced_approvals()).unwrap();
+    preflight(&pushed, &[]).unwrap_err();
+    for (approver, operation) in [("rules", "wallet_pya"), ("other", "wallet_pay")] {
+        preflight(&rule(approver, operation), &manager.enforced_approvals()).unwrap_err();
+    }
 }
