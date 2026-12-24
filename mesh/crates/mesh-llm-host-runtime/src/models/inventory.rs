@@ -18,8 +18,39 @@ where
     F: FnMut(ModelMetadataCacheProgress),
 {
     let full_scan = std::env::var("MESH_LLM_ALLOW_FULL_HF_CACHE_SCAN").unwrap_or_default() == "1";
-    skippy_model_hf::inventory::scan_local_inventory_snapshot_with_progress(full_scan, on_progress)
-        .into()
+    let mut snapshot: LocalModelInventorySnapshot =
+        skippy_model_hf::inventory::scan_local_inventory_snapshot_with_progress(
+            full_scan,
+            on_progress,
+        )
+        .into();
+    snapshot.use_listed_names();
+    snapshot
+}
+
+impl LocalModelInventorySnapshot {
+    /// Key every entry by the name the model is listed under. Copies of one file
+    /// become one entry.
+    fn use_listed_names(&mut self) {
+        // Sorted, so that copies always resolve to the same display name.
+        let mut scanned: Vec<_> = self.model_names.drain().collect();
+        scanned.sort();
+        for name in scanned {
+            let listed = super::local::listed_model_ref(name.clone());
+            if listed != name {
+                rename_key(&mut self.size_by_name, &name, &listed);
+                rename_key(&mut self.metadata_by_name, &name, &listed);
+                rename_key(&mut self.display_name_by_name, &name, &listed);
+            }
+            self.model_names.insert(listed);
+        }
+    }
+}
+
+fn rename_key<V>(map: &mut HashMap<String, V>, from: &str, to: &str) {
+    if let Some(value) = map.remove(from) {
+        map.insert(to.to_string(), value);
+    }
 }
 
 impl From<skippy_model_hf::inventory::LocalModelInventorySnapshot> for LocalModelInventorySnapshot {

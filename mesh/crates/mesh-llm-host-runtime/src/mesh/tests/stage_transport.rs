@@ -1094,7 +1094,7 @@ async fn wait_for_listener_bytes(
             Ok(None) | Err(_) => break,
         }
     }
-    let reached = seen.as_slice().windows(expected.len()).any(|w| w == expected);
+    let reached = seen.windows(expected.len()).any(|w| w == expected);
     assert!(
         reached,
         "{label}: binary listener never received the probe bytes (saw {seen:?})"
@@ -1107,7 +1107,7 @@ async fn probe_stage_transport(
     stage_id: &str,
     probe: &[u8],
 ) -> Option<Vec<u8>> {
-    let (mut send, mut recv) = opener
+    let (_conn, mut send, mut recv) = opener
         .open_stage_transport_stream(target, "topology-edge", "run-edge", stage_id)
         .await
         .ok()?;

@@ -9,6 +9,7 @@ import type {
 } from '@/features/app-tabs/types'
 import { CONFIGURATION_HARNESS } from '@/features/app-tabs/data'
 import { createSchemaControl } from '@/features/configuration/api/schema-control-factory'
+import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 import { createRuntimePolicySettingsFromSchema } from './runtime-settings'
 import {
   DEFAULT_CATEGORY_ORDER,
@@ -423,10 +424,9 @@ function schemaSettingFromEntry(input: SchemaSettingFromEntryInput): Configurati
     tomlSection:
       context === 'settings'
         ? configSectionForPath(entry.canonical_path)
-        : entry.canonical_path.includes('.settings.')
-          ? `plugin.${pluginNameFromSchemaEntry(entry) ?? 'plugin'}.settings`
-          : `plugin.${pluginNameFromSchemaEntry(entry) ?? 'plugin'}`,
+        : entry.canonical_path.slice(0, -(key.length + 1)),
     tomlKey: key,
+    pluginName: context === 'integrations' ? pluginNameFromSchemaEntry(entry) : undefined,
     rendererId,
     controlHint: entry.presentation?.control_hint,
     displayUnits: entry.presentation?.display_units,
@@ -720,20 +720,21 @@ export function createConfigurationIntegrationsFromSchema(
         : hostTemplates
     for (const template of templates) {
       const entry = instantiatePluginTemplateEntry(template, pluginName)
-      settings.push(
-        settingWithPluginBaseline(
-          schemaSettingFromEntry({
-            entry,
-            context: 'integrations',
-            categoryId,
-            controlState: controlStateForPath(controlState, entry.canonical_path)
-          }),
-          instance
-        )
-      )
+      const setting = schemaSettingFromEntry({
+        entry,
+        context: 'integrations',
+        categoryId,
+        controlState: controlStateForPath(controlState, entry.canonical_path)
+      })
+      settings.push({
+        ...settingWithPluginBaseline(setting, instance),
+        // A nested table can need all its keys: the host rejects an exchange grant without `max_in_flight`.
+        keepsStoredValue: (parsePluginCanonicalPath(setting)?.path.length ?? 0) > 1
+      })
     }
   }
 
+  const takenIds = new Set(settings.map((setting) => setting.id))
   const declaredCategories = pluginDeclaredCategories(customSettings, pluginNames)
   categories.push(...declaredCategories.values())
 
@@ -746,11 +747,16 @@ export function createConfigurationIntegrationsFromSchema(
       categoryId: declaredCategory?.id ?? `plugin:${pluginName}`,
       controlState: controlStateForPath(controlState, entry.canonical_path)
     })
+    const key = pluginSettingKeyFromPath(entry.canonical_path, pluginName)
+    // `demo` with its own key `startup.optional` and a plugin named `demo.settings` share one canonical path.
+    const id = takenIds.has(setting.id) ? `plugin."${pluginName}".settings."${key}"` : setting.id
+    takenIds.add(id)
     settings.push({
       ...setting,
+      id,
       keepsStoredValue: true,
       tomlSection: `plugin.${pluginName}.settings`,
-      tomlKey: pluginSettingKeyFromPath(entry.canonical_path, pluginName)
+      tomlKey: key
     })
   }
 

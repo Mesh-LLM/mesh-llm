@@ -4,7 +4,7 @@ use super::verification_cache::VerificationCache;
 use super::{decode_cache_affinity, decode_node_record, log_malformed_record};
 use crate::mesh::Node;
 use crate::proto::node::{NodeRecord, SignedCacheAffinity, SignedNodeRecord};
-use crate::protocol::InboundGossip;
+use crate::protocol::{InboundGossip, MAX_MESSAGE_MEMORY};
 use iroh::EndpointId;
 use mesh_llm_membership::signed_record::{
     CACHE_AFFINITY_RECORD, NODE_RECORD, RecordHeader, VerifiedRecord,
@@ -147,12 +147,16 @@ fn verify_records(
     caches: Vec<SignedCacheAffinity>,
 ) -> PreparedRecords {
     let mut prepared = PreparedRecords::default();
+    // Nodes send their own record first, so it never misses out.
+    let mut memory_left = MAX_MESSAGE_MEMORY;
     for wire in nodes {
         prepared.sender_node_record_present |= RecordHeader::parse(&NODE_RECORD, &wire.signed)
             .is_ok_and(|header| header.endpoint_id == remote);
         let result = verified
             .verify(NODE_RECORD, &wire.signed, &wire.signature)
-            .and_then(|record| decode_node_record(record.body()).map(|body| (record, body)));
+            .and_then(|record| {
+                decode_node_record(record.body(), &mut memory_left).map(|body| (record, body))
+            });
         match result {
             Ok((record, body)) => prepared.nodes.push(PreparedNode {
                 record,
@@ -243,6 +247,85 @@ mod tests {
                 .load(std::sync::atomic::Ordering::Relaxed),
             2
         );
+    }
+
+    #[test]
+    fn a_record_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use prost::Message;
+        let body = NodeRecord {
+            served_models: vec![Default::default(); 1000],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let key = ed25519_dalek::SigningKey::from_bytes(&[1; 32]);
+        let record = VerifiedRecord::sign(NODE_RECORD, &key, 1, 1_000_000, &body);
+        let prepared = verify_records(
+            &VerificationCache::default(),
+            sender(1),
+            vec![SignedNodeRecord {
+                signed: record.signed_bytes().to_vec(),
+                signature: record.signature().to_vec(),
+                hop: None,
+            }],
+            Vec::new(),
+        );
+        assert!(prepared.nodes.is_empty());
+        assert!(prepared.sender_node_record_present);
+    }
+
+    #[test]
+    fn only_a_record_that_is_kept_uses_up_the_memory() {
+        use prost::Message;
+        let body = NodeRecord {
+            version: "0.81.0".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        // Right size, wrong content: the version is no longer valid UTF-8.
+        let mut broken = body.clone();
+        *broken.last_mut().unwrap() = 0xff;
+        let mut memory_left = 20_000;
+        assert!(decode_node_record(&broken, &mut memory_left).is_err());
+        assert_eq!(memory_left, 20_000);
+
+        let kept = (0..100)
+            .take_while(|_| decode_node_record(&body, &mut memory_left).is_ok())
+            .count();
+        assert!((1..100).contains(&kept), "kept {kept}");
+        assert!(kept * size_of::<NodeRecord>() <= 20_000, "kept {kept}");
+    }
+
+    #[test]
+    fn a_cache_affinity_body_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use crate::proto::node as wire;
+        use mesh_llm_membership::signed_record::RecordError;
+        use mesh_llm_routing::cache_inventory::CACHE_AFFINITY_MAX_ENTRIES;
+        use prost::Message;
+        let decode_full_body_of = |entry: wire::CacheAffinityEntry| {
+            let body = wire::CacheAffinityAdvertisement {
+                salt: vec![3; 32],
+                epoch: 1,
+                generated_at_unix_ms: mesh_llm_membership::requirements::current_time_unix_ms(),
+                ttl_ms: 120_000,
+                entries: vec![entry; CACHE_AFFINITY_MAX_ENTRIES],
+            };
+            decode_cache_affinity(&body.encode_to_vec())
+        };
+        assert_eq!(
+            decode_full_body_of(Default::default()),
+            Err(RecordError::Decode)
+        );
+        // The shortest name grows the most, the longest makes the largest body.
+        for name in ["a".to_string(), "a".repeat(512)] {
+            let healthy = decode_full_body_of(wire::CacheAffinityEntry {
+                model_name: name,
+                prefix_digest: vec![1; 16],
+                matched_tokens: 1,
+                tier: wire::CacheTier::L1 as i32,
+                ..Default::default()
+            });
+            assert_eq!(healthy.unwrap().entries.len(), CACHE_AFFINITY_MAX_ENTRIES);
+        }
     }
 
     #[test]

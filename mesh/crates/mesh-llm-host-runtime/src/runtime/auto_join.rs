@@ -1,4 +1,5 @@
 use super::operational_logging::{DiscoveryOperationalEvent, record_discovery_operational_event};
+use super::startup_identity::{handle_public_identity_transition, state_owner};
 use super::{
     RunAutoJoinOutcome, StartupModelPlan, join_sources, lan_rediscovery, nostr_rediscovery,
     record_first_joined_mesh_ts, run_auto_start_new_mesh, should_start_lan_rediscovery,
@@ -69,6 +70,8 @@ pub(super) async fn discover_join_candidates_once_online(
                 context: None,
             });
             tokio::time::sleep(retry).await;
+            // A start in the other mode may have saved its identity meanwhile.
+            handle_public_identity_transition(options)?;
         }
     };
     tokio::select! {
@@ -233,8 +236,9 @@ pub(super) async fn discover_nostr_join_candidates(
         Err(_) if options.client => (Vec::new(), nostr::RelayHealth::default()),
         Err(error) => return Err(error),
     };
-    log_nostr_auto_candidates(&meshes, target_name.as_ref());
-    let decision = smart_auto_blocking(meshes, my_vram_gb, target_name).await?;
+    let last_mesh_id = state_owner(options).load_last_mesh_id();
+    log_nostr_auto_candidates(&meshes, target_name.as_ref(), last_mesh_id.as_deref());
+    let decision = smart_auto_blocking(meshes, my_vram_gb, target_name, last_mesh_id).await?;
     if !options.client
         && matches!(decision, nostr::AutoDecision::StartNew { .. })
         && !health.any_query_completed()
@@ -279,12 +283,12 @@ fn record_nostr_discovery_failure(error: &anyhow::Error) {
 pub(super) fn log_nostr_auto_candidates(
     meshes: &[nostr::DiscoveredMesh],
     target_name: Option<&String>,
+    last_mesh_id: Option<&str>,
 ) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let last_mesh_id = mesh::load_last_mesh_id();
     let listed: Vec<&nostr::DiscoveredMesh> = if target_name.is_some() {
         meshes.iter().collect()
     } else {
@@ -294,7 +298,7 @@ pub(super) fn log_nostr_auto_candidates(
             .collect()
     };
     for mesh in &listed {
-        let score = nostr::score_mesh(mesh, now, last_mesh_id.as_deref());
+        let score = nostr::score_mesh(mesh, now, last_mesh_id);
         let _ = emit_event(OutputEvent::MeshFound {
             mesh: mesh
                 .listing
@@ -352,9 +356,15 @@ pub(super) async fn smart_auto_blocking(
     meshes: Vec<nostr::DiscoveredMesh>,
     my_vram_gb: f64,
     target_name: Option<String>,
+    last_mesh_id: Option<String>,
 ) -> Result<nostr::AutoDecision> {
     tokio::task::spawn_blocking(move || {
-        nostr::smart_auto(&meshes, my_vram_gb, target_name.as_deref())
+        nostr::smart_auto(
+            &meshes,
+            my_vram_gb,
+            target_name.as_deref(),
+            last_mesh_id.as_deref(),
+        )
     })
     .await
     .context("join smart auto task")
@@ -637,10 +647,8 @@ pub(super) async fn save_last_mesh_id_on_change(
 
 async fn follow_mesh_id_changes(node: mesh::Node, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
-        if let Some(id) = node.mesh_id().await
-            && let Err(error) = mesh::save_last_mesh_id(&id)
-        {
-            tracing::warn!(error = %error, "failed to save last mesh ID");
+        if let Some(id) = node.mesh_id().await {
+            node.state_owner.save_last_mesh_id(&id);
         }
     }
 }
@@ -661,9 +669,7 @@ pub(super) async fn save_last_mesh_id_after_join(
             changes.mark_unchanged();
             if let Some(id) = node.mesh_id().await {
                 record_first_joined_mesh_ts(&node).await;
-                if let Err(error) = mesh::save_last_mesh_id(&id) {
-                    tracing::warn!(error = %error, "failed to save last mesh ID");
-                }
+                node.state_owner.save_last_mesh_id(&id);
                 tracing::info!("Mesh ID: {id}");
             }
             follow_mesh_id_changes(node, changes).await;

@@ -31,6 +31,7 @@ pub(crate) struct NodeHardwareSnapshot {
 
 pub(crate) struct OwnerRuntimeInit {
     pub(crate) trust_store: TrustStore,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     pub(crate) owner_attestation: Option<SignedNodeOwnership>,
 }

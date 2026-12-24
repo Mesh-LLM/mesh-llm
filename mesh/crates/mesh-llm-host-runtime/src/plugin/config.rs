@@ -378,6 +378,14 @@ impl ExternalPluginSpec {
     pub fn serves_models_itself(&self) -> bool {
         self.name != BLOBSTORE_PLUGIN_ID && !self.command.trim().is_empty()
     }
+
+    /// The exchange access this plugin starts with. The operator's empty grant
+    /// is kept in the spec, because it differs from no grant at startup.
+    pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
+        self.openai_exchange_grant
+            .as_deref()
+            .filter(|grant| !grant.is_empty())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

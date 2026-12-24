@@ -35,9 +35,11 @@ import { configurationControlDetailBuckets } from '@/features/configuration/comp
 import { useDefaultsSettingsState } from '@/features/configuration/hooks/useDefaultsSettingsState'
 import {
   evaluateSettingControlState,
+  getPreviewedSettingValue,
   getSettingValue,
   isKeptStoredValue,
-  isUnwrittenBaselineValue
+  isUnwrittenBaselineValue,
+  shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
 import {
   defaultSettingTomlPlacement,
@@ -159,12 +161,13 @@ function buildDefaultsPreviewLines(
   const mainLines: DefaultsPreviewLine[] = []
   const sectionGroups = new Map<string, DefaultsPreviewLine[]>()
   const categoryById = new Map(data.categories.map((category) => [category.id, category] as const))
+  const shownNumbers = shownNumbersToWrite(data.settings, values)
 
   for (const setting of settings) {
     if (shouldOmitSettingFromGeneratedToml(setting, data.settings, values)) continue
 
-    const value = getSettingValue(setting, values)
-    if (isUnwrittenBaselineValue(setting, value)) continue
+    const value = getPreviewedSettingValue(setting, data.settings, values)
+    if (isUnwrittenBaselineValue(setting, value) && !shownNumbers.has(setting.id)) continue
     if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
     const placement = defaultSettingTomlPlacement(setting, categoryById)
