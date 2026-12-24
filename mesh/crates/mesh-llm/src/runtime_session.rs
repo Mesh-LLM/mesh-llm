@@ -10,6 +10,14 @@ pub(super) async fn run(
     warning: Option<String>,
     session: ServeSession,
 ) -> anyhow::Result<()> {
+    if options.auto_update {
+        // A native runtime that does not load starts the update, which reports
+        // its progress here, before the surface below exists.
+        mesh_llm_tui::output::OutputManager::init_global(
+            options.log_format,
+            mesh_llm_events::ConsoleSessionMode::None,
+        );
+    }
     // Report startup failures too, after the attempted native runtime load.
     let initialized = mesh_llm_host_runtime::initialize_host_runtime_for_options(&options).await;
     let mut hardware_profile = usage_reporting::report_hardware_profile();
@@ -23,6 +31,8 @@ pub(super) async fn run(
         return Err(error);
     }
     super::install_cli_operational_audit_bridge();
+    // The early surface writes in the background: let it finish before the next.
+    let _ = mesh_llm_events::flush_output().await;
     mesh_llm_tui::output::OutputManager::init_global(
         options.log_format,
         mesh_llm_host_runtime::console_session_mode_for_runtime_surface(explicit_surface),

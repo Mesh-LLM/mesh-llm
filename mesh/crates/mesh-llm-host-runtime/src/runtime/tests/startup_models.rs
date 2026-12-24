@@ -1023,6 +1023,7 @@ fn test_build_serving_list_keeps_synthetic_local_ref() {
 mod catalog_lookup;
 mod cli_device_and_config_matching;
 mod layer_diagnostics;
+mod local_gguf_identity;
 mod local_required;
 mod pinned_gpu_preflight;
 mod startup_resolution;

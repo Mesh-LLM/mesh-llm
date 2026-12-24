@@ -6,7 +6,7 @@ use regex_lite::Regex;
 pub(crate) fn served_model_metadata_for_model(
     model_name: &str,
 ) -> Option<crate::mesh::ServedModelMetadata> {
-    let path = crate::models::find_model_path(model_name);
+    let path = crate::models::served_model_path(model_name);
     served_model_metadata_for_path(model_name, &path)
 }
 

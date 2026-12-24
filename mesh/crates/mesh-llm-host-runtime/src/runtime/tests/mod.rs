@@ -48,6 +48,10 @@ async fn build_test_mesh_api() -> api::MeshApi {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node");
+    build_test_mesh_api_for(node).await
+}
+
+async fn build_test_mesh_api_for(node: mesh::Node) -> api::MeshApi {
     let resolved_plugins = plugin::ResolvedPlugins {
         externals: vec![],
         inactive: vec![],

@@ -61,6 +61,17 @@ so the plugin fails to initialize on a host that does not list the
 See [`mesh/docs/plugins/model-source.md`](../../docs/plugins/model-source.md)
 for the full contract and trust model.
 
+## Approving bound operations
+
+An operator can make the host ask your plugin before it dispatches a bound
+operation (`approve_operations`). Declare
+`capability(host_capabilities::OPERATION_APPROVAL)` and an operation named
+`operation_approval::OPERATION` taking `OperationApprovalRequest` and returning
+`OperationApprovalDecision`. A caller that knows which request an operation is
+for sends `operation_approval::METHOD` with a `BoundOperationRequestV2` when the
+host lists that capability. The rules are in the
+[plugin guide](../../docs/plugins/README.md#approving-bound-operations).
+
 ## Peer evidence verification
 
 A plugin declares `peer_evidence::peer_evidence_verifier(namespace, handler)` alongside its operation handler. Contract version 1 uses `PeerEvidenceVerificationRequest` and `PeerEvidenceVerificationResult` over the existing operation transport. Hosts reject unsupported versions, empty or oversized namespaces/handlers and undeclared handlers, and run at most one verifier. A host treats a provider that published no evidence as ineligible without calling the verifier. Plugins that require this contract must check the `peer_evidence.v1` host capability during initialization.

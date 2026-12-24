@@ -97,6 +97,8 @@ pub struct Node {
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
+    /// Shared with this node's memberships, because the memory is too.
+    pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -813,6 +815,7 @@ impl Node {
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),

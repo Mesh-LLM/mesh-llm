@@ -1,5 +1,6 @@
 //! Public model names shared by listing, descriptor lookup and request resolution.
 use crate::mesh;
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 
 pub(crate) fn public_model_id(
     model_name: &str,
@@ -57,7 +58,8 @@ fn public_model_id_from_local_path(model_name: &str) -> Option<String> {
     // `find_model_path` maps it back to its file, re-deriving a ref from that
     // path would rename the model in `/v1/models` (to a host-specific
     // path-hash form, or an HF ref) and break the round trip.
-    if crate::models::is_served_model_ref(model_name) {
+    // A content name is the same on every node, so it needs no derivation either.
+    if crate::models::is_served_model_ref(model_name) || is_content_ref(model_name) {
         return None;
     }
     let path = crate::models::find_model_path(model_name);

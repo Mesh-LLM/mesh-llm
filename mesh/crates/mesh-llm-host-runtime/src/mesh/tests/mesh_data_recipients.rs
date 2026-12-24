@@ -133,15 +133,15 @@ async fn the_first_gossip_to_a_dialled_peer_describes_only_this_node() -> Result
     Ok(())
 }
 
-/// Whom `node` describes in its answer to the first gossip of a peer, which
-/// sends `announcements` as a node of any version may.
-async fn first_answer(
+/// Sends `announcements` as the first gossip of a peer, as a node of any version
+/// may, but doesn't finish the stream.
+async fn send_first_gossip(
     node: &Node,
     peer: &Node,
     announcements: Vec<crate::mesh::PeerAnnouncement>,
-) -> Result<HashSet<EndpointId>> {
+) -> Result<(Connection, crate::mesh::stage_transport::MeshBiStream)> {
     let connection = connect_mesh(&peer.endpoint, node.endpoint_addr_for_advertisement()).await?;
-    let (mut send, mut recv) = connection.open_bi().await?;
+    let (mut send, recv) = connection.open_bi().await?;
     send.write_all(&[STREAM_GOSSIP]).await?;
     let gossip = crate::protocol::OutboundGossip {
         announcements,
@@ -158,6 +158,16 @@ async fn first_answer(
         node.id(),
     )
     .await?;
+    Ok((connection, (send, recv)))
+}
+
+/// Whom `node` describes in its answer to the first gossip of a peer.
+async fn first_answer(
+    node: &Node,
+    peer: &Node,
+    announcements: Vec<crate::mesh::PeerAnnouncement>,
+) -> Result<HashSet<EndpointId>> {
+    let (_connection, (mut send, mut recv)) = send_first_gossip(node, peer, announcements).await?;
     send.finish()?;
     let frame = read_len_prefixed(&mut recv).await?;
     let (answer, _) =
@@ -191,6 +201,27 @@ async fn only_an_admitted_peer_gets_the_peer_table_in_the_answer() -> Result<()>
         first_answer(&node, &outdated, vec![sent]).await?,
         HashSet::from([node.id()])
     );
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_peer_that_never_takes_its_answer_does_not_hold_the_memory() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = test_owner_keypair(0x77, 0x78);
+    let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
+    let newcomer = certified_peer(&owner).await?;
+    let mut sent = announcement(&newcomer).await;
+    // Enough to count as a large message.
+    sent.serving_models = (0..250)
+        .map(|index| format!("{index:03}-{}", "model".repeat(80)))
+        .collect();
+    let _never_finished = send_first_gossip(&node, &newcomer, vec![sent]).await?;
+
+    wait_for_peer(&node, newcomer.id()).await;
+    let next = node
+        .unadmitted_decodes
+        .claim(crate::protocol::MAX_CONTROL_FRAME_BYTES, false);
+    drop(next.await.expect("the next large message gets its turn"));
     Ok(())
 }
 

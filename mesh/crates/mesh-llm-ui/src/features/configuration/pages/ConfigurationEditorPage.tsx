@@ -49,6 +49,7 @@ import { useBooleanFeatureFlag } from '@/lib/feature-flags'
 
 type ConfigurationEditorPageProps = {
   activeTab?: ConfigurationTabId
+  configRevision?: number
   data: ConfigurationHarnessData
   enableNavigationBlocker?: boolean
   initialTab?: ConfigurationTabId
@@ -73,6 +74,7 @@ function formatRuntimeControlFailure(error: unknown) {
 export function ConfigurationEditorPage({
   activeTab: controlledActiveTab,
   applyDefaults,
+  configRevision,
   data: displayData,
   enableNavigationBlocker = true,
   initialTab = 'general',
@@ -271,6 +273,11 @@ export function ConfigurationEditorPage({
     setSaveError(null)
     appliedConfigurationSourceKeyRef.current = configurationSourceKey
   }, [configurationSourceKey, hasUnsavedChanges, resetConfiguration])
+  // A draft keeps its values when the config is read again, so it also keeps the revision they came from.
+  const draftRevisionRef = useRef(configRevision)
+  useEffect(() => {
+    if (!hasUnsavedChanges) draftRevisionRef.current = configRevision
+  }, [configRevision, hasUnsavedChanges])
   const saveAlertMessage = useMemo(() => {
     if (!hasUnsavedChanges || !saveError) return null
     if (saveError === RUNTIME_CONTROL_SAVE_UNAVAILABLE_ERROR) {
@@ -380,7 +387,8 @@ export function ConfigurationEditorPage({
         nodes: localNodes.length > 0 ? localNodes : nodes,
         assigns: localAssigns,
         catalog: displayData.catalog,
-        modelPlacementPaths: displayData.modelPlacementPaths
+        modelPlacementPaths: displayData.modelPlacementPaths,
+        expectedRevision: draftRevisionRef.current
       })
         .then((response) => {
           if (!response?.success) {
@@ -392,6 +400,7 @@ export function ConfigurationEditorPage({
             )
             return
           }
+          draftRevisionRef.current = response.current_revision
           setSavedConfiguration(cloneConfigurationState(configuration))
         })
         .catch((error: unknown) => setSaveError(formatRuntimeControlFailure(error)))

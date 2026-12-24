@@ -9,18 +9,21 @@ use mesh_llm_membership::mesh_genesis_policy_path;
 
 pub(crate) fn preflight_pushed_config_for_current_node(
     config: &crate::plugin::MeshConfig,
+    current_plugins: &[crate::plugin::PluginConfigEntry],
 ) -> Result<()> {
     let survey = crate::system::hardware::query(&[
         crate::system::hardware::Metric::GpuName,
         crate::system::hardware::Metric::GpuFacts,
     ]);
-    preflight_pushed_config_for_current_node_with_gpus(config, &survey.gpus)
+    preflight_pushed_config_for_current_node_with_gpus(config, current_plugins, &survey.gpus)
 }
 
 pub(crate) fn preflight_pushed_config_for_current_node_with_gpus(
     config: &crate::plugin::MeshConfig,
+    current_plugins: &[crate::plugin::PluginConfigEntry],
     gpus: &[crate::system::hardware::GpuFacts],
 ) -> Result<()> {
+    crate::plugin::check_approval_names(config, current_plugins)?;
     if config.gpu.assignment != crate::plugin::GpuAssignment::Pinned {
         return Ok(());
     }
