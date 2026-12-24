@@ -113,8 +113,8 @@ function byName(config: { plugin?: unknown }) {
 const ALL_VALUES = Object.assign({}, ...PLUGIN_NAMES.map(changedValues))
 const ALL_ENTRIES = Object.fromEntries(PLUGIN_NAMES.map((name) => [name, hostPluginEntry(name)]))
 
-function preview(values: Record<string, string>) {
-  const integrations = createConfigurationIntegrationsFromSchema(SCHEMA)
+function preview(values: Record<string, string>, schema = SCHEMA) {
+  const integrations = createConfigurationIntegrationsFromSchema(schema)
   if (!integrations) throw new Error('Expected plugin settings')
   // Nothing is stored yet: the values are pending edits.
   return buildTOML([], [], [], { defaults: overlayDefaultsValues(integrations, {}), defaultsValues: values })
@@ -181,6 +181,36 @@ describe('plugin settings at every depth of a plugin entry', () => {
     )
 
     expect(merged.plugin).toEqual([{ name: 'demo', enabled: false }])
+  })
+
+  it('keeps settings of two plugins apart when the host gives them the same path', () => {
+    const schema = {
+      ...SCHEMA,
+      settings: [
+        ...SCHEMA.settings,
+        pluginOwnedEntry('demo', 'startup.optional'),
+        pluginOwnedEntry('demo', 'settings.mode')
+      ]
+    }
+    const settings = createConfigurationIntegrationsFromSchema(schema)?.settings ?? []
+    const idOf = (plugin: string, key: string) =>
+      settings.find((setting) => setting.pluginName === plugin && setting.tomlKey === key)?.id ?? ''
+    const entries = [
+      { name: 'demo', settings: { 'startup.optional': 'own', 'settings.mode': 'own' } },
+      { name: 'demo.settings', startup: { optional: true }, settings: { mode: 'fast' } }
+    ]
+    const values = {
+      [idOf('demo', 'startup.optional')]: 'own',
+      [idOf('demo', 'settings.mode')]: 'own',
+      [idOf('demo.settings', 'optional')]: 'on',
+      [idOf('demo.settings', 'mode')]: 'fast'
+    }
+
+    expect(new Set(settings.map((setting) => setting.id)).size).toBe(settings.length)
+    const merged = mergeConfigurationDefaultsIntoMeshConfig({ version: 1 }, values, schema)
+    expect(byName(merged)).toEqual(byName({ plugin: entries }))
+    expect(byName(parse(preview(values, schema)))).toEqual(byName({ plugin: entries }))
+    expect(createConfigurationDefaultsValuesFromMeshConfig(merged, schema)).toEqual(values)
   })
 
   it('previews exactly the model IDs that are saved', () => {

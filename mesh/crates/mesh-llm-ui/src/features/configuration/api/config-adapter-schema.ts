@@ -734,6 +734,7 @@ export function createConfigurationIntegrationsFromSchema(
     }
   }
 
+  const takenIds = new Set(settings.map((setting) => setting.id))
   const declaredCategories = pluginDeclaredCategories(customSettings, pluginNames)
   categories.push(...declaredCategories.values())
 
@@ -746,11 +747,16 @@ export function createConfigurationIntegrationsFromSchema(
       categoryId: declaredCategory?.id ?? `plugin:${pluginName}`,
       controlState: controlStateForPath(controlState, entry.canonical_path)
     })
+    const key = pluginSettingKeyFromPath(entry.canonical_path, pluginName)
+    // `demo` with its own key `startup.optional` and a plugin named `demo.settings` share one canonical path.
+    const id = takenIds.has(setting.id) ? `plugin."${pluginName}".settings."${key}"` : setting.id
+    takenIds.add(id)
     settings.push({
       ...setting,
+      id,
       keepsStoredValue: true,
       tomlSection: `plugin.${pluginName}.settings`,
-      tomlKey: pluginSettingKeyFromPath(entry.canonical_path, pluginName)
+      tomlKey: key
     })
   }
 
