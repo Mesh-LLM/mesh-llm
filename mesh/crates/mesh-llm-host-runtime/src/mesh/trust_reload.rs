@@ -113,8 +113,6 @@ impl Node {
                 () = admitted.notified() => {}
             }
             node.refused_by_owner_policy(remote).await;
-            // A peer that is still listed would be dialled again.
-            node.cut_off_if_refused(remote).await;
         };
         tokio::spawn(async move {
             tokio::select! {
@@ -144,9 +142,9 @@ impl Node {
         }
     }
 
-    /// Completes once the owner policy refuses `remote`, going by the last
-    /// certificate it was known with, so a peer that is only unreachable for a
-    /// while is not refused.
+    /// Completes once the owner policy refuses `remote`, and drops it. This goes
+    /// by the last certificate it was known with, so a peer that is only
+    /// unreachable for a while is not refused.
     ///
     /// Each connection wakes for every change in the peer table, so it verifies
     /// only a new certificate, against a new trust store, or at the expiry.
@@ -158,26 +156,29 @@ impl Node {
         let mut attestation = None;
         let mut verified_revision = None;
         loop {
-            let revision = {
-                let state = self.state.lock().await;
-                if let Some(peer) = state.peers.get(&remote)
-                    && peer.owner_attestation != attestation
-                {
-                    attestation = peer.owner_attestation.clone();
-                    verified_revision = None;
-                }
-                state.trust_revision
-            };
+            // Held until the verdict is applied, so that it can't hit a peer
+            // that renewed its certificate in between.
+            let state = self.state.lock().await;
+            let latest = state.latest_certificate(&remote);
+            if latest.is_some() && latest != attestation.as_ref() {
+                attestation = latest.cloned();
+                verified_revision = None;
+            }
             let expiry = attestation
                 .as_ref()
                 .map_or(u64::MAX, |signed| signed.claim.expires_at_unix_ms);
-            if verified_revision != Some(revision) || expiry <= current_time_unix_ms() {
+            if verified_revision != Some(state.trust_revision) || expiry <= current_time_unix_ms() {
                 let owner_summary = self.peer_owner_summary(remote, attestation.as_ref()).await;
                 if !policy_accepts_peer(self.trust_policy, &owner_summary) {
+                    // A peer that is still listed would be dialled again.
+                    if state.peers.contains_key(&remote) {
+                        self.refuse_peer(state, remote, &owner_summary).await;
+                    }
                     return;
                 }
-                verified_revision = Some(revision);
+                verified_revision = Some(state.trust_revision);
             }
+            drop(state);
             let valid_for = Duration::from_millis(expiry.saturating_sub(current_time_unix_ms()));
             if let Ok(Err(_)) = tokio::time::timeout(valid_for, peer_changes.changed()).await {
                 return;

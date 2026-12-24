@@ -5,7 +5,7 @@ use crate::peer_state::PeerInfo;
 use crate::requirements::MeshRequirementRejectionEvent;
 use crate::signed_record::{CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD};
 use iroh::{EndpointId, endpoint::Connection};
-use mesh_llm_identity::OwnershipStatus;
+use mesh_llm_identity::{OwnershipStatus, SignedNodeOwnership};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 pub struct MembershipState {
@@ -27,6 +27,10 @@ pub struct MembershipState {
     /// clears this wherever [`MembershipState::dead_peers`] is cleared; otherwise
     /// entries expire after [`crate::peer_state::DEPARTED_PEER_TRANSITIVE_BLOCK_TTL`].
     pub departed_peers: HashMap<EndpointId, std::time::Instant>,
+    /// The certificate each peer had when it left [`MembershipState::peers`], and
+    /// when that was. A connection can outlive the entry, and has to close when
+    /// this certificate is revoked.
+    pub departed_certificates: HashMap<EndpointId, (std::time::Instant, SignedNodeOwnership)>,
     /// Tracks (reporter, target) pairs where a PeerDown claim was rejected
     /// (target was still reachable). Used to suppress repeated false reports
     /// from unreliable reporters (e.g. relay-partitioned nodes).
@@ -67,6 +71,7 @@ impl Default for MembershipState {
             remote_tunnel_maps: HashMap::new(),
             dead_peers: HashMap::new(),
             departed_peers: HashMap::new(),
+            departed_certificates: HashMap::new(),
             peer_down_rejections: HashMap::new(),
             direct_path_request_last_at: HashMap::new(),
             policy_rejected_peers: HashMap::new(),

@@ -58,7 +58,7 @@ async fn revoke(node: &Node, owner: &OwnerKeypair) -> Result<()> {
     edit_trust(node, |trust| trust.revoke_owner(owner.owner_id(), None)).await
 }
 
-async fn certified_peer(owner: &OwnerKeypair) -> Result<Node> {
+pub(super) async fn certified_peer(owner: &OwnerKeypair) -> Result<Node> {
     let peer = make_test_node(super::super::NodeRole::Worker).await?;
     certify(&peer, owner, DEFAULT_NODE_CERT_LIFETIME_SECS * 1000).await?;
     Ok(peer)
@@ -71,7 +71,7 @@ async fn certify(peer: &Node, owner: &OwnerKeypair, valid_for_ms: u64) -> Result
     Ok(())
 }
 
-async fn announcement(peer: &Node) -> crate::mesh::PeerAnnouncement {
+pub(super) async fn announcement(peer: &Node) -> crate::mesh::PeerAnnouncement {
     peer.build_local_announcement(peer.snapshot_local_announcement_data().await)
 }
 
@@ -471,7 +471,86 @@ async fn a_peer_that_renews_during_the_check_of_its_revoked_certificate_stays() 
 }
 
 #[tokio::test]
-async fn a_connection_outlives_the_revocation_of_a_certificate_its_peer_replaced() -> Result<()> {
+async fn a_peer_that_renewed_in_time_is_not_refused_for_its_old_certificate() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = test_owner_keypair(0x69, 0x6a);
+    let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
+    let peer = certified_peer(&owner).await?;
+    list_unnoticed(&node, &peer).await;
+    let revoked = renew(&peer, &owner).await?;
+    let renewed = announcement(&peer).await;
+    let renewal = futures_util::future::maybe_done(async {
+        let mut state = node.state.lock().await;
+        let still_listed = state.peers.contains_key(&peer.id());
+        state.insert_new_direct_peer(
+            peer.id(),
+            peer.endpoint.addr(),
+            &renewed,
+            OwnershipSummary::default(),
+        );
+        still_listed
+    });
+    let refused = node.refused_by_owner_policy(peer.id());
+    tokio::pin!(refused, renewal);
+    {
+        // Holds the check between reading the certificate and its verdict.
+        let mut trust = node.trust_store.lock().await;
+        trust.revoke_node_cert(revoked, None);
+        assert!(futures_util::poll!(&mut refused).is_pending());
+        let _ = futures_util::poll!(&mut renewal);
+    }
+
+    tokio::join!(refused, renewal.as_mut());
+
+    let renewed_in_time = renewal.as_mut().take_output().expect("done");
+    assert!(!renewed_in_time, "refused, although it had renewed");
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_announcement_with_a_replaced_certificate_does_not_drop_its_peer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = test_owner_keypair(0x6b, 0x6c);
+    let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
+    let peer = joined_peer(&node, &owner).await?;
+    let mesh = peer.state.lock().await.connections[&node.id()].clone();
+    let late = announcement(&peer).await;
+    let revoked = renew(&peer, &owner).await?;
+    let (id, generation) = (peer.id(), Some(NODE_PROTOCOL_GENERATION));
+    let renewed = announcement(&peer).await;
+    node.add_peer_after_direct_requirements_validated(
+        id,
+        renewed.addr.clone(),
+        &renewed,
+        generation,
+    )
+    .await;
+    edit_trust(&node, |trust| trust.revoke_node_cert(revoked, None)).await?;
+
+    node.apply_announced_peers(
+        id,
+        &[(late.addr.clone(), late.clone())],
+        None,
+        generation,
+        true,
+    )
+    .await
+    .expect_err("the announcement is refused");
+    // Revoked only after the first check, it is refused by the second.
+    let admitted = node
+        .add_peer_after_direct_requirements_validated(id, late.addr.clone(), &late, generation)
+        .await;
+
+    assert!(!admitted);
+    let listed: Vec<_> = node.peers().await.iter().map(|peer| peer.id).collect();
+    assert_eq!(listed, [id]);
+    assert!(mesh.close_reason().is_none());
+    Ok(())
+}
+
+/// Lets a peer renew its certificate and leave before its connection notices,
+/// and says whether revoking one of the two certificates then ends that.
+async fn revocation_ends_it_after_an_unnoticed_renewal(revoke_replaced: bool) -> Result<bool> {
     let dir = tempfile::tempdir()?;
     let owner = test_owner_keypair(0x67, 0x68);
     let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
@@ -481,7 +560,7 @@ async fn a_connection_outlives_the_revocation_of_a_certificate_its_peer_replaced
     tokio::pin!(refused);
     assert!(futures_util::poll!(&mut refused).is_pending());
 
-    let revoked = renew(&peer, &owner).await?;
+    let replaced = renew(&peer, &owner).await?;
     let renewed = announcement(&peer).await;
     let admission = node.add_peer_after_direct_requirements_validated(
         peer.id(),
@@ -490,13 +569,23 @@ async fn a_connection_outlives_the_revocation_of_a_certificate_its_peer_replaced
         Some(NODE_PROTOCOL_GENERATION),
     );
     assert!(admission.await);
-    assert!(futures_util::poll!(&mut refused).is_pending());
-
-    // Once the peer is gone, only the certificate seen last counts.
     node.state.lock().await.remove_peer(peer.id());
+    let current = renewed.owner_attestation.expect("certified").claim.cert_id;
+    let revoked = if revoke_replaced { replaced } else { current };
     edit_trust(&node, |trust| trust.revoke_node_cert(revoked, None)).await?;
 
-    assert!(futures_util::poll!(&mut refused).is_pending());
+    Ok(futures_util::poll!(&mut refused).is_ready())
+}
+
+#[tokio::test]
+async fn a_connection_outlives_the_revocation_of_a_certificate_its_peer_replaced() -> Result<()> {
+    assert!(!revocation_ends_it_after_an_unnoticed_renewal(true).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_connection_ends_with_the_last_certificate_of_a_peer_that_left() -> Result<()> {
+    assert!(revocation_ends_it_after_an_unnoticed_renewal(false).await?);
     Ok(())
 }
 

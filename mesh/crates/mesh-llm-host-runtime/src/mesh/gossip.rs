@@ -405,6 +405,10 @@ impl Node {
         true
     }
 
+    /// Drops a peer and closes its connection, unless the certificate it is
+    /// listed with is accepted: the refused one may come from an older
+    /// announcement.
+    ///
     /// Takes over the lock, so that a caller can verify the listed certificate
     /// and refuse the peer before a renewed one is listed.
     pub(super) async fn refuse_peer(
@@ -413,6 +417,14 @@ impl Node {
         id: EndpointId,
         owner_summary: &OwnershipSummary,
     ) {
+        if let Some(peer) = state.peers.get(&id).filter(|peer| peer.is_admitted()) {
+            let listed = self
+                .peer_owner_summary(id, peer.owner_attestation.as_ref())
+                .await;
+            if policy_accepts_peer(self.trust_policy, &listed) {
+                return;
+            }
+        }
         let last_status = state.policy_rejected_peers.get(&id).cloned();
         let newly_rejected = last_status.as_ref() != Some(&owner_summary.status);
         if newly_rejected {
@@ -891,18 +903,45 @@ impl Node {
         Ok(())
     }
 
-    /// A remote that reconnects in a loop gets the whole table a few times per
-    /// interval; after that it gets only our own announcement (#3070).
+    /// A remote that isn't admitted gets only our own announcement. One that
+    /// reconnects in a loop gets the whole table a few times per interval, and
+    /// after that the same (#3070).
     pub(super) async fn collect_gossip_reply(&self, remote: EndpointId) -> OutboundGossip {
-        if self.gossip_reply_limiter.allow_full_reply(remote) {
+        if self.may_receive_mesh_data(remote).await
+            && self.gossip_reply_limiter.allow_full_reply(remote)
+        {
             tracing::debug!("Inbound gossip from {}", remote.fmt_short());
             return self.collect_outbound_gossip().await;
         }
         tracing::debug!(
             remote = %remote.fmt_short(),
-            "Inbound gossip: full replies used up for this interval; replying with own announcement only"
+            "Inbound gossip: not admitted, or full replies used up for this interval; replying with own announcement only"
         );
         self.collect_own_outbound_gossip().await
+    }
+
+    async fn answer_gossip(
+        &self,
+        remote: EndpointId,
+        protocol: ControlProtocol,
+        send: &mut iroh::endpoint::SendStream,
+        recv: &mut iroh::endpoint::RecvStream,
+    ) -> Result<()> {
+        let outbound = self.collect_gossip_reply(remote).await;
+        write_gossip_payload(
+            send,
+            protocol,
+            &outbound,
+            self.endpoint.id(),
+            &self.plugin_keys.own_announced(),
+            &self.gossip_encoder,
+            remote,
+        )
+        .await?;
+        send.finish()?;
+
+        let _ = recv.read_to_end(0).await;
+        Ok(())
     }
 
     pub(super) async fn handle_gossip_stream(
@@ -928,21 +967,14 @@ impl Node {
         self.validate_and_capture_inbound_gossip(protocol, &their_announcements, context)
             .await?;
 
-        let outbound = self.collect_gossip_reply(remote).await;
-        write_gossip_payload(
-            &mut send,
-            protocol,
-            &outbound,
-            self.endpoint.id(),
-            &self.plugin_keys.own_announced(),
-            &self.gossip_encoder,
-            remote,
-        )
-        .await?;
-        send.finish()?;
-
-        let _ = recv.read_to_end(0).await;
-
+        // Where peers are screened, the answer to a new one waits for its
+        // admission. It then has the whole table, so that joining takes one
+        // exchange.
+        let known = self.may_receive_mesh_data(remote).await;
+        if known {
+            self.answer_gossip(remote, protocol, &mut send, &mut recv)
+                .await?;
+        }
         self.apply_announced_peers(
             remote,
             &their_announcements,
@@ -953,6 +985,10 @@ impl Node {
         .await?;
         self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
             .await;
+        if !known {
+            self.answer_gossip(remote, protocol, &mut send, &mut recv)
+                .await?;
+        }
         self.refresh_gossip_path_rtt(remote, None).await;
 
         self.enqueue_inbound_discovery(&their_announcements).await;

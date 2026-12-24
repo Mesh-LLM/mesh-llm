@@ -341,6 +341,33 @@ fn heartbeat_gc_expires_each_cooldown_without_removing_peer_records() {
     assert!(state.peers.contains_key(&expired_id));
 }
 
+#[test]
+fn the_last_certificate_of_a_peer_outlives_its_entry_for_a_while() {
+    let owner = mesh_llm_identity::OwnerKeypair::generate();
+    let mut ann = test_announcement(None);
+    let id = ann.addr.id;
+    let mut state = MembershipState::default();
+    for removal in [
+        |state: &mut MembershipState, id| state.remove_peer(id).is_some(),
+        |state: &mut MembershipState, id| state.remove_disallowed_peer(id).is_some(),
+    ] {
+        let certificate =
+            mesh_llm_identity::sign_node_ownership(&owner, id.as_bytes(), u64::MAX, None, None)
+                .unwrap();
+        ann.owner_attestation = Some(certificate.clone());
+        state.insert_new_direct_peer(id, ann.addr.clone(), &ann, OwnershipSummary::default());
+        assert_eq!(state.latest_certificate(&id), Some(&certificate));
+        assert!(removal(&mut state, id));
+        state.retain_live_heartbeat_state(Duration::ZERO);
+        assert_eq!(state.latest_certificate(&id), Some(&certificate));
+    }
+
+    let left = &mut state.departed_certificates.get_mut(&id).unwrap().0;
+    *left -= DEAD_PEER_TTL;
+    state.retain_live_heartbeat_state(Duration::ZERO);
+    assert_eq!(state.latest_certificate(&id), None);
+}
+
 fn receipt_descriptors(peer: &PeerInfo) -> Vec<bool> {
     peer.served_model_descriptors
         .iter()

@@ -1,7 +1,10 @@
 //! Which connections get this node's mesh data before their peer is admitted.
 
-use super::trust_reload::{joined_peer, node_allowing, wait_until_tracked};
+use super::trust_reload::{
+    announcement, certified_peer, joined_peer, node_allowing, wait_until_tracked,
+};
 use super::*;
+use std::collections::HashSet;
 
 /// A stream type no mesh stream has.
 const MARKER: u8 = 0xff;
@@ -127,6 +130,67 @@ async fn the_first_gossip_to_a_dialled_peer_describes_only_this_node() -> Result
         .map(|(addr, _)| addr.id)
         .collect();
     assert_eq!(described, [node.id()]);
+    Ok(())
+}
+
+/// Whom `node` describes in its answer to the first gossip of a peer, which
+/// sends `announcements` as a node of any version may.
+async fn first_answer(
+    node: &Node,
+    peer: &Node,
+    announcements: Vec<crate::mesh::PeerAnnouncement>,
+) -> Result<HashSet<EndpointId>> {
+    let connection = connect_mesh(&peer.endpoint, node.endpoint_addr_for_advertisement()).await?;
+    let (mut send, mut recv) = connection.open_bi().await?;
+    send.write_all(&[STREAM_GOSSIP]).await?;
+    let gossip = crate::protocol::OutboundGossip {
+        announcements,
+        signed_records: Vec::new(),
+        signed_cache_affinity: Vec::new(),
+    };
+    crate::protocol::write_gossip_payload(
+        &mut send,
+        ControlProtocol::ProtoV1,
+        &gossip,
+        peer.id(),
+        &peer.plugin_keys.own_announced(),
+        &peer.gossip_encoder,
+        node.id(),
+    )
+    .await?;
+    send.finish()?;
+    let frame = read_len_prefixed(&mut recv).await?;
+    let (answer, _) =
+        decode_gossip_frame_and_plugin_keys(ControlProtocol::ProtoV1, node.id(), &frame)?;
+    Ok(answer
+        .announcements
+        .iter()
+        .map(|(addr, _)| addr.id)
+        .collect())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_an_admitted_peer_gets_the_peer_table_in_the_answer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let owner = test_owner_keypair(0x75, 0x76);
+    let node = node_allowing(&dir.path().join("trusted-owners.json"), &owner).await?;
+    let known = joined_peer(&node, &owner).await?;
+
+    // An older node, which describes others in its first gossip too, still joins
+    // in one exchange.
+    let newcomer = certified_peer(&owner).await?;
+    let sent = vec![announcement(&newcomer).await, announcement(&known).await];
+    let described = first_answer(&node, &newcomer, sent).await?;
+    assert!(described.is_superset(&HashSet::from([node.id(), known.id()])));
+
+    // The owner is trusted, but the node takes in no version this old.
+    let outdated = certified_peer(&owner).await?;
+    let mut sent = announcement(&outdated).await;
+    sent.version = Some("0.1.0".into());
+    assert_eq!(
+        first_answer(&node, &outdated, vec![sent]).await?,
+        HashSet::from([node.id()])
+    );
     Ok(())
 }
 
