@@ -49,6 +49,12 @@ async fn serve(
     };
     let failure = match reply {
         Ok(result) if !result.is_error && is_json(&result.content_json) => {
+            // The call can restart a plugin that dropped: publish only what is
+            // still claimed by the plugin and operation that were asked.
+            let claim = (plugin.to_string(), operation.to_string());
+            if claimants(plugin_manager, path).await != [claim] {
+                return respond_error(stream, 404, "Not found").await;
+            }
             let body = result.content_json.as_bytes();
             return respond_bytes(stream, 200, "OK", "application/json", body).await;
         }
@@ -228,6 +234,37 @@ mod tests {
         let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
         let response = get_from(Bridge(Some(HANG)), &[("a", plugin)], path).await;
         assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_dropped_once_the_path_is_no_longer_claimed_that_way() {
+        use proto::HttpMethod::Get;
+        let path = "/.well-known/doc";
+        let good = manifest(WELL_KNOWN, Get, path);
+        // What the lookup after the call sees: a replacement that does not
+        // publish, or a second claimant that has come up.
+        for plugins in [
+            vec![("a", manifest("other.v1", Get, path))],
+            vec![("a", good.clone()), ("b", good.clone())],
+        ] {
+            let names: Vec<&str> = plugins.iter().map(|(name, _)| *name).collect();
+            let manager = PluginManager::for_test_bridge(&names, Arc::new(Bridge(None)));
+            let manifests = plugins.iter().map(|(n, m)| (n.to_string(), m.clone()));
+            manager
+                .set_test_manifests(manifests.collect::<BTreeMap<_, _>>())
+                .await;
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (client, server) = tokio::join!(TcpStream::connect(address), listener.accept());
+            let (mut client, mut server) = (client.unwrap(), server.unwrap().0);
+            serve(&mut server, &manager, "a", "doc", path)
+                .await
+                .unwrap();
+            drop(server);
+            let mut response = String::new();
+            client.read_to_string(&mut response).await.unwrap();
+            assert!(response.starts_with("HTTP/1.1 404"), "{response}");
+        }
     }
 
     #[tokio::test]
