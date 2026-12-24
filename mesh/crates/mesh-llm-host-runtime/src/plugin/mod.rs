@@ -39,6 +39,7 @@ pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
 mod operation_bindings;
 pub(crate) mod operations;
+mod pinned_invocation;
 pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
@@ -1525,61 +1526,6 @@ impl PluginManager {
             .get(plugin_name)
             .with_context(|| format!("Unknown plugin '{plugin_name}'"))?;
         plugin.manifest().await
-    }
-
-    /// The process of `plugin_name` that is running now, for
-    /// [`Self::invoke_generation`].
-    pub(crate) async fn running_generation(&self, plugin_name: &str) -> Option<u64> {
-        #[cfg(test)]
-        if self.is_test_bridge_enabled(plugin_name) {
-            return Some(0);
-        }
-        self.inner
-            .plugins
-            .get(plugin_name)?
-            .bound_generation()
-            .await
-    }
-
-    /// Calls an operation on that process and no other: nothing is started,
-    /// restarted or retried. The error is for the log.
-    pub(crate) async fn invoke_generation(
-        &self,
-        plugin_name: &str,
-        generation: u64,
-        operation: &str,
-        deadline: tokio::time::Instant,
-    ) -> Result<ToolCallResult, String> {
-        use mesh_llm_plugin::operation_binding::BoundOperationResponse as Response;
-        #[cfg(test)]
-        if self.is_test_bridge_enabled(plugin_name) {
-            let call = self.call_tool(plugin_name, operation, "{}");
-            return match tokio::time::timeout_at(deadline, call).await {
-                Ok(reply) => reply.map_err(|error| format!("{error:#}")),
-                Err(_) => Err("no reply in time".into()),
-            };
-        }
-        let plugin = self.inner.plugins.get(plugin_name);
-        let plugin = plugin.ok_or("unknown plugin")?;
-        let admission = plugin
-            .admit_bound_operation(generation, operation, "{}", deadline)
-            .await
-            .map_err(|refused| format!("{refused:?}"))?;
-        let (response, refusal) = admission.send().response_with_refusal(deadline).await;
-        if let Some(message) = refusal {
-            return Err(message);
-        }
-        match response {
-            Response::Responded {
-                output_json,
-                is_error,
-                ..
-            } => Ok(ToolCallResult {
-                content_json: output_json,
-                is_error,
-            }),
-            lost => Err(format!("{lost:?}")),
-        }
     }
 
     /// Non-starting counterpart to [`Self::manifest`]: returns the plugin's

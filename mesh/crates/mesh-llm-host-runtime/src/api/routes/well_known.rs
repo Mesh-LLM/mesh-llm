@@ -73,9 +73,9 @@ async fn fetch(
         return Err(None);
     }
     let manifest = plugin_manager.manifest_snapshot(plugin).await;
-    let deadline = tokio::time::Instant::now() + patience(manifest.as_ref(), operation);
+    let patience = patience(manifest.as_ref(), operation);
     let result = plugin_manager
-        .invoke_generation(plugin, generation, operation, deadline)
+        .invoke_generation(plugin, generation, operation, patience)
         .await?;
     if result.is_error || !is_json(&result.content_json) {
         return Err(Some(result.content_json));
