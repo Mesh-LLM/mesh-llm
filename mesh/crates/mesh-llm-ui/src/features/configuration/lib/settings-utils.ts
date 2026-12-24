@@ -6,8 +6,8 @@ export {
   getSettingValue,
   getSettingWriteDisposition,
   isSettingDisabled,
-  isKeptStoredValue,
   isUnwrittenBaselineValue,
   shownNumbersToWrite,
   type SettingDependencyStatus
 } from '@/features/configuration/lib/setting-control-evaluator'
+export { isKeptStoredValue } from '@/features/configuration/lib/setting-emptied-value'

@@ -11,6 +11,11 @@ import {
   controlConditionReason,
   evaluateControlCondition
 } from '@/features/configuration/lib/setting-control-condition'
+import {
+  isEmptiedAndLeftOut,
+  isEmptiedPluginNumber,
+  keepsStoredValue
+} from '@/features/configuration/lib/setting-emptied-value'
 import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 
 export type SettingDependencyStatus = {
@@ -29,24 +34,6 @@ export function getSettingValue(setting: ConfigurationDefaultsSetting, values: C
 
 export function getSettingBaselineValue(setting: ConfigurationDefaultsSetting) {
   return setting.baselineValue ?? setting.control.value
-}
-
-function keepsStoredValue(setting: ConfigurationDefaultsSetting) {
-  return setting.keepsStoredValue === true && setting.storedValue !== undefined
-}
-
-// True when the value is the one the config already holds for a setting that keeps its stored value, so
-// saving writes it back as is, even when it is blank.
-export function isKeptStoredValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
-  return keepsStoredValue(setting) && value === setting.storedValue
-}
-
-// Only a string can be empty. Written as a number, an emptied plugin setting would become 0.
-function isEmptiedPluginNumber(setting: ConfigurationDefaultsSetting, value: string | undefined) {
-  const kind = setting.valueSchema?.kind
-  return (
-    value?.trim() === '' && (kind === 'integer' || kind === 'float') && parsePluginCanonicalPath(setting) !== undefined
-  )
 }
 
 // True when saving this value leaves the key out of the config: it equals the baseline and no stored value
@@ -242,10 +229,7 @@ export function getSettingWriteDisposition(
     return evaluation.write_policy === 'preserve_existing' ? 'preserve' : 'omit'
   }
 
-  if (isUnwrittenBaselineValue(setting, nextValue)) return 'omit'
-  if (setting.control.kind === 'text' && nextValue.trim().length === 0 && !isKeptStoredValue(setting, nextValue)) {
-    return 'omit'
-  }
+  if (isUnwrittenBaselineValue(setting, nextValue) || isEmptiedAndLeftOut(setting, nextValue)) return 'omit'
   return 'write'
 }
 

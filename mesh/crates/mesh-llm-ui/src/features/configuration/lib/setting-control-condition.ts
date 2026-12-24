@@ -6,6 +6,7 @@ import type {
   ConfigurationDefaultsValues,
   ConfigurationSettingValueSchema
 } from '@/features/app-tabs/types'
+import { isEmptiedAndLeftOut } from '@/features/configuration/lib/setting-emptied-value'
 
 function findSettingByPath(
   path: string,
@@ -76,7 +77,8 @@ function hasPresentValue(value: string | undefined) {
 
 // A declared default that is only shown (the key is not stored and the value still equals that default, so
 // saving leaves the key out) is still the value the plugin runs with. Only presence checks ask whether the key
-// is in the config, so only they see such a default as not set.
+// is in the config, so only they see such a default as not set. An emptied setting whose key is left out runs with
+// its declared default too.
 function isPresenceOperator(operator: ConfigurationControlConditionOperator) {
   return operator === 'present' || operator === 'absent'
 }
@@ -95,6 +97,7 @@ function getConditionValue(
   ) {
     return undefined
   }
+  if (!isPresenceOperator(operator) && isEmptiedAndLeftOut(setting, value)) return setting.declaredDefault ?? value
   return value
 }
 

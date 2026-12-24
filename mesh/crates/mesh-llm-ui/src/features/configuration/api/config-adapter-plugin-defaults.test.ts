@@ -1,5 +1,6 @@
+import { parse } from 'smol-toml'
 import { describe, expect, it } from 'vitest'
-import type { ConfigurationDefaultsValues } from '@/features/app-tabs/types'
+import type { ConfigurationControlCondition, ConfigurationDefaultsValues } from '@/features/app-tabs/types'
 import {
   createConfigurationDefaultsValuesFromMeshConfig,
   createConfigurationIntegrationsFromSchema,
@@ -9,6 +10,7 @@ import { overlayDefaultsValues } from '@/features/configuration/api/config-adapt
 import { buildTOML } from '@/features/configuration/lib/build-toml'
 import { isSettingDisabled } from '@/features/configuration/lib/setting-control-evaluator'
 import type {
+  RuntimeConfigControlStatePayload,
   RuntimeConfigSchemaEntry,
   RuntimeConfigSchemaReference,
   RuntimeControlMeshConfig
@@ -282,5 +284,113 @@ describe('control rules and enums for plugin settings with a declared default', 
     expect(toml).toContain('label = ""')
     expect(toml).not.toContain('history =')
     expect(toml).not.toContain('mode =')
+  })
+})
+
+type Rule = Omit<ConfigurationControlCondition, 'path'>
+
+const SOURCE_ID = 'plugin.notes.settings.source'
+const FROM_GPUS = { control_behavior: { options_source: 'runtime_gpus' } } as const
+const GPU_CONTROL_STATE: RuntimeConfigControlStatePayload = {
+  settings: {
+    [SOURCE_ID]: {
+      enabled: true,
+      source: 'runtime',
+      write_policy: 'preserve_existing',
+      options: ['1', '2'].map((value) => ({
+        value: { kind: 'string', value },
+        label: `GPU ${value}`,
+        disabled: false,
+        source: 'runtime_gpus'
+      }))
+    }
+  }
+}
+
+// The plugin's settings that are saved and previewed after source was emptied. dependent is stored too, and only
+// enabled while the rule on source holds; otherwise a save deletes it.
+function afterEmptyingSource(source: Partial<RuntimeConfigSchemaEntry>, stored: unknown, rule: Rule) {
+  const schema: RuntimeConfigSchemaReference = {
+    plugin_instances: SCHEMA.plugin_instances,
+    settings: [
+      pluginEntry('source', source),
+      pluginEntry('dependent', { control_behavior: { enable_when: [{ path: { segments: ['source'] }, ...rule }] } })
+    ]
+  }
+  const controlState = source.control_behavior?.options_source ? GPU_CONTROL_STATE : undefined
+  const config: RuntimeControlMeshConfig = {
+    version: 1,
+    plugin: [{ name: 'notes', settings: { source: stored, dependent: 'kept' } }]
+  }
+  const storedValues = createConfigurationDefaultsValuesFromMeshConfig(config, schema, controlState)
+  const values = { ...storedValues, [SOURCE_ID]: '' }
+  const defaults = overlayDefaultsValues(createConfigurationIntegrationsFromSchema(schema, controlState)!, storedValues)
+  const previewed = parse(buildTOML([], [], [], { defaults, defaultsValues: values }))
+  return {
+    saved: notesSettings(mergeConfigurationDefaultsIntoMeshConfig(config, values, schema, controlState)),
+    previewed: notesSettings(previewed as RuntimeControlMeshConfig)
+  }
+}
+
+function both(settings: Record<string, unknown> | undefined) {
+  return { saved: settings, previewed: settings }
+}
+
+const INTEGER = { value_schema: { kind: 'integer' } } as const
+const EQUALS_14: Rule = { operator: 'equals', values: [{ kind: 'integer', value: 14 }] }
+
+describe('settings that depend on an emptied plugin setting', () => {
+  it.each<[string, Partial<RuntimeConfigSchemaEntry>, unknown, Rule]>([
+    ['number in a text field', { ...INTEGER, default: 14 }, 30, EQUALS_14],
+    [
+      'number in a range',
+      { ...INTEGER, constraints: [{ kind: 'range', min: '1', max: '365' }], default: 14 },
+      30,
+      EQUALS_14
+    ],
+    [
+      'number in a choice',
+      { ...INTEGER, ...FROM_GPUS, default: 1 },
+      2,
+      { operator: 'range', values: [1, 1].map((value) => ({ kind: 'integer', value })) }
+    ],
+    ['text', { default: 'safe' }, 'fast', { operator: 'in', values: [{ kind: 'string', value: 'safe' }] }],
+    [
+      'list',
+      { value_schema: { kind: 'array', items: { kind: 'string' } }, default: ['a', 'b'] },
+      ['c'],
+      { operator: 'truthy' }
+    ]
+  ])('follow its declared default, which the plugin then uses: %s', (_name, source, stored, rule) => {
+    expect(afterEmptyingSource(source, stored, rule)).toEqual(both({ dependent: 'kept' }))
+  })
+
+  it('are removed when the declared default does not enable them', () => {
+    const rule: Rule = { ...EQUALS_14, operator: 'not_equals' }
+
+    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, rule).saved).toBeUndefined()
+  })
+
+  it('see the key as absent when the rule asks for its presence', () => {
+    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, { operator: 'present' }).saved).toBeUndefined()
+    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, { operator: 'absent' })).toEqual(
+      both({ dependent: 'kept' })
+    )
+  })
+
+  it('see no value when there is no declared default', () => {
+    expect(afterEmptyingSource(INTEGER, 30, EQUALS_14).saved).toBeUndefined()
+    expect(afterEmptyingSource(INTEGER, 30, { ...EQUALS_14, operator: 'not_equals' })).toEqual(
+      both({ dependent: 'kept' })
+    )
+  })
+
+  it('see the empty string when that is what is saved', () => {
+    const rule: Rule = { operator: 'equals', values: [{ kind: 'string', value: '' }] }
+
+    expect(afterEmptyingSource({ ...FROM_GPUS, default: '1' }, '2', rule)).toEqual(
+      both({ source: '', dependent: 'kept' })
+    )
+    expect(afterEmptyingSource({ default: 'safe' }, '', rule)).toEqual(both({ source: '', dependent: 'kept' }))
   })
 })
