@@ -433,12 +433,15 @@ fn the_stage_tables_know_every_field_of_skippys_schema() {
     );
 }
 
-/// The total has to be at least what the lists hold that grow the most.
+/// The total has to be at least what the lists hold that grow the most. Lists in
+/// one message are checked together, so that none stands in for a missing one.
 #[test]
 fn the_total_counts_the_lists_in_other_messages() {
-    fn check<T>(name: &str, message: &impl Message, table: &[Field], list: &[T]) {
+    fn held<T>(list: &[T]) -> usize {
+        list.len().next_power_of_two() * size_of::<T>()
+    }
+    fn check(name: &str, message: &impl Message, table: &[Field], held: usize) {
         let counted = decoded_size(&message.encode_to_vec(), table).unwrap().total;
-        let held = list.len().next_power_of_two() * size_of::<T>();
         assert!(counted >= held, "{name}: counted {counted}, held {held}");
     }
     let part = stage::ActivationPartDescriptor {
@@ -446,32 +449,33 @@ fn the_total_counts_the_lists_in_other_messages() {
         byte_strides: vec![0; 40_000],
         ..Default::default()
     };
-    check("dimensions", &part, ACTIVATION_PART, &part.dimensions);
-    check("strides", &part, ACTIVATION_PART, &part.byte_strides);
+    let lists = held(&part.dimensions) + held(&part.byte_strides);
+    check("part", &part, ACTIVATION_PART, lists);
     let boundary = stage::ActivationBoundaryDescriptor {
         parts: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("parts", &boundary, ACTIVATION_BOUNDARY, &boundary.parts);
+    check(
+        "parts",
+        &boundary,
+        ACTIVATION_BOUNDARY,
+        held(&boundary.parts),
+    );
     let admission = stage::StageAdmissionDescriptor {
         resident_tensor_ids: vec![String::new(); 1025],
         sidecars: vec![Default::default(); 1025],
         profiles: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check(
-        "tensors",
-        &admission,
-        ADMISSION,
-        &admission.resident_tensor_ids,
-    );
-    check("sidecars", &admission, ADMISSION, &admission.sidecars);
-    check("profiles", &admission, ADMISSION, &admission.profiles);
+    let lists = held(&admission.resident_tensor_ids)
+        + held(&admission.sidecars)
+        + held(&admission.profiles);
+    check("admission", &admission, ADMISSION, lists);
     let load = stage::LoadStage {
         topology_stages: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("topology", &load, LOAD_STAGE, &load.topology_stages);
+    check("topology", &load, LOAD_STAGE, held(&load.topology_stages));
     let inventory = stage::LayerInventory {
         missing_ranges: vec![Default::default(); 1025],
         ..Default::default()
@@ -480,20 +484,20 @@ fn the_total_counts_the_lists_in_other_messages() {
         "ranges",
         &inventory,
         LAYER_INVENTORY,
-        &inventory.missing_ranges,
+        held(&inventory.missing_ranges),
     );
     let map = wire::TunnelMap {
         entries: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("tunnels", &map, TUNNEL_MAP, &map.entries);
+    check("tunnels", &map, TUNNEL_MAP, held(&map.entries));
     let config = wire::NodeConfigSnapshot {
         models: vec![Default::default(); 1025],
         plugins: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("models", &config, CONFIG, &config.models);
-    check("plugins", &config, CONFIG, &config.plugins);
+    let lists = held(&config.models) + held(&config.plugins);
+    check("config", &config, CONFIG, lists);
     let apply = wire::OwnerControlApplyConfigRequest {
         plugin_command_approvals: vec![Default::default(); 1025],
         ..Default::default()
@@ -502,18 +506,18 @@ fn the_total_counts_the_lists_in_other_messages() {
         "approvals",
         &apply,
         APPLY_CONFIG,
-        &apply.plugin_command_approvals,
+        held(&apply.plugin_command_approvals),
     );
     let applied = wire::OwnerControlApplyConfigResponse {
         diagnostics: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("diagnostics", &applied, APPLIED, &applied.diagnostics);
+    check("diagnostics", &applied, APPLIED, held(&applied.diagnostics));
     let inventory = wire::OwnerControlRefreshInventory {
         entries: vec![Default::default(); 1025],
         ..Default::default()
     };
-    check("inventory", &inventory, INVENTORY, &inventory.entries);
+    check("inventory", &inventory, INVENTORY, held(&inventory.entries));
 }
 
 /// Far more than any node sends: decoded the same as without the limit, which is
