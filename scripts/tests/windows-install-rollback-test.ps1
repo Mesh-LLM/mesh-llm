@@ -306,6 +306,32 @@ try {
         Assert-NoBackup "$case, next install"
     }
 
+    # Copy the directory as a process stopped before each move would leave it. The
+    # next install puts the old version back from every one of them.
+    $bundle = New-Case "every-cut"
+    $whole = $InstallDir
+    $script:cuts = @()
+    $moveIfExists = ${function:Move-IfExists}
+    function Move-IfExists {
+        param([string]$Source, [string]$Destination)
+        $cut = Join-Path $temp "every-cut/cut-$($script:cuts.Count)"
+        Copy-Item -Path $whole -Destination $cut -Recurse -Force
+        $script:cuts += $cut
+        return & $moveIfExists -Source $Source -Destination $Destination
+    }
+    try { Install-MeshBinary -BundleDir $bundle } finally { ${function:Move-IfExists} = $moveIfExists }
+    Assert-Version "new" "every cut, whole install"
+    Assert-That ($script:cuts.Count -eq 8) "every cut: 4 entries set aside and 4 published, got $($script:cuts.Count)"
+    foreach ($cut in $script:cuts) {
+        $script:InstallDir = $cut
+        $case = "interrupted at $(Split-Path $cut -Leaf)"
+        Assert-Refused $bundle $case
+        Assert-Version "old" $case
+        Install-MeshBinary -BundleDir $bundle
+        Assert-Version "new" "$case, next install"
+        Assert-NoBackup "$case, next install"
+    }
+
     # A bundle the real check refuses, and a leftover that cannot be removed.
     $case = "interrupted install, refused bundle"
     $bundle = New-Case "refused"

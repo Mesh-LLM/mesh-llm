@@ -595,7 +595,8 @@ function Restore-InstallBackup {
 # backup. Put the previous version back, whole, before anything else can fail.
 # Every version has an executable, a runtime and a manifest, so one of them that
 # is only in its backup shows the cut. host-imports.json is optional: without
-# it, nothing tells a cut from a version that has none.
+# it, nothing tells a cut from a version that has none, so the manifest is
+# published after it.
 function Restore-InterruptedInstall {
     param(
         [string]$StagingDir,
@@ -668,7 +669,8 @@ function Install-MeshBinary {
 
     $entries = @("mesh-llm.exe")
     if (-not $bundle.IsLegacy) {
-        $entries += @("native-runtimes", "product-manifest.json", "host-imports.json")
+        # The manifest goes last: until it is there, the next install sees a cut.
+        $entries += @("native-runtimes", "host-imports.json", "product-manifest.json")
     }
     $installed = @()
     try {
