@@ -226,9 +226,26 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Status(filter) => Some(filter.clone()),
             _ => None,
         };
-        let mut response = self
-            .authorize_resolve_and_execute_stage_control(remote, request_kind, request)
-            .await?;
+        let is_load = matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        );
+        let mut response = tokio::select! {
+            response = self.authorize_resolve_and_execute_stage_control(
+                remote,
+                request_kind,
+                request.clone(),
+            ) => response?,
+            // A coordinator that gives up on a load drops this stream and goes
+            // back to the stages it has. No longer waiting for the load tells
+            // the stage-control loop to leave those running.
+            _ = send.stopped(), if is_load => Self::stage_control_load_failure_response(
+                remote,
+                request,
+                anyhow::anyhow!("the coordinator gave up on this load"),
+            )?,
+        };
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
         self.record_stage_control_response(&response).await;
@@ -312,13 +329,20 @@ impl Node {
         // first stage executes inside the host runtime and publishes its
         // actual load result through Node's runtime status state instead.
         // Include only stages owned by this node so a peer never receives a
-        // relayed snapshot as authoritative status.
-        for local_status in self.locally_executing_stage_statuses(&filter).await {
+        // relayed snapshot as authoritative status. The loop has just answered
+        // for every other stage, so one it left out no longer runs, whatever
+        // this cache still says. Recording the answer corrects the cache.
+        for mut local_status in self.locally_executing_stage_statuses(&filter).await {
             if !statuses.iter().any(|status| {
                 status.topology_id == local_status.topology_id
                     && status.run_id == local_status.run_id
                     && status.stage_id == local_status.stage_id
             }) {
+                if local_status.stage_index != 0
+                    && local_status.state == crate::inference::skippy::StageRuntimeState::Ready
+                {
+                    local_status.state = crate::inference::skippy::StageRuntimeState::Stopped;
+                }
                 statuses.push(local_status);
             }
         }
