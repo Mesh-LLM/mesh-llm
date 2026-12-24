@@ -92,6 +92,25 @@ describe('buildResponsesInput', () => {
     ])
   })
 
+  it('tells the model which document the browser no longer has', async () => {
+    const request = await buildResponsesInput(
+      [
+        createMessage([
+          {
+            type: 'document',
+            source: { type: 'data', value: '', mimeType: 'application/msword' },
+            metadata: { fileName: 'report.doc' }
+          }
+        ])
+      ],
+      'model-a',
+      'client-123',
+      'request-456'
+    )
+
+    expect(request.input).toEqual([{ role: 'user', content: '[An attached file is no longer available: report.doc]' }])
+  })
+
   it('preserves simple text messages as a string payload', async () => {
     const request = await buildResponsesInput(
       [createMessage([{ type: 'text', content: 'Hello mesh' }])],

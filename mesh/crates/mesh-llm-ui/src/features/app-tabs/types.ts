@@ -179,7 +179,7 @@ export type OutboundTransparencyMessage = {
   route: string[]
 }
 export type TransparencyMessage = InboundTransparencyMessage | OutboundTransparencyMessage
-/** A document attached to a message; `value` is its content in base64. */
+/** A document attached to a message; `value` is its content in base64, or empty when this browser no longer has it. */
 export type ThreadDocument = { value: string; mimeType: string; fileName?: string }
 export type ThreadMessage = {
   id: string

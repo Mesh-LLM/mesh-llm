@@ -18,28 +18,57 @@ type StoredChatStateEnvelope = {
   state: ChatState
 }
 
-type StoredChatStateRecord = ChatState | StoredChatStateEnvelope
-
-const mockStore = new Map<string, StoredChatStateRecord>()
+const mockStore = new Map<string, unknown>()
 const putDelays: Promise<void>[] = []
-const putKeys: string[] = []
+/** What the store held after each finished write. */
+const commits: string[] = []
+let filePutAttempts = 0
 let storeLimit = Infinity
+let fileReadsFail = false
 const LIVE_STATE_KEY = 'chat-state:live'
-const LIVE_DOCUMENTS_KEY = 'chat-documents:live'
 const LIVE_LOCAL_STORAGE_KEY = 'mesh-llm.chat-state.live'
+
+/** Like IndexedDB, applies every change of a transaction or, when the store is full, none. */
+function mockTransaction() {
+  const changed = new Map(mockStore)
+  const delays: Promise<void>[] = []
+  return {
+    store: {
+      get: async (key: string) => changed.get(key),
+      getAllKeys: async () => [...changed.keys()],
+      put: async (value: unknown, key: string) => {
+        if (!key.startsWith('chat-state')) filePutAttempts += 1
+        delays.push(...putDelays.splice(0, 1))
+        changed.set(key, value)
+      },
+      delete: async (key: string) => void changed.delete(key)
+    },
+    get done() {
+      return Promise.all(delays).then(() => {
+        const content = JSON.stringify([...changed.values()])
+        if (content.length > storeLimit) throw new DOMException('Quota exceeded', 'QuotaExceededError')
+        mockStore.clear()
+        for (const [key, value] of changed) mockStore.set(key, value)
+        commits.push(content)
+      })
+    }
+  }
+}
 
 vi.mock('idb', () => ({
   openDB: vi.fn(async () => ({
-    get: vi.fn(async (_storeName: string, key: string) => mockStore.get(key)),
-    put: vi.fn(async (_storeName: string, value: StoredChatStateRecord, key: string) => {
-      await putDelays.shift()
-      const stored = JSON.stringify([...new Map(mockStore).set(key, value).values()])
-      if (stored.length > storeLimit) throw new DOMException('Quota exceeded', 'QuotaExceededError')
-      putKeys.push(key)
-      mockStore.set(key, value)
+    transaction: mockTransaction,
+    get: vi.fn(async (_storeName: string, key: string) => {
+      if (fileReadsFail && !key.startsWith('chat-state')) throw new DOMException('Read failed', 'UnknownError')
+      return mockStore.get(key)
+    }),
+    put: vi.fn(async (_storeName: string, value: unknown, key: string) => {
+      const tx = mockTransaction()
+      await Promise.all([tx.store.put(value, key), tx.done])
     }),
     delete: vi.fn(async (_storeName: string, key: string) => {
-      mockStore.delete(key)
+      const tx = mockTransaction()
+      await Promise.all([tx.store.delete(key), tx.done])
     })
   }))
 }))
@@ -83,8 +112,10 @@ describe('chat-storage', () => {
   beforeEach(() => {
     mockStore.clear()
     putDelays.length = 0
-    putKeys.length = 0
+    commits.length = 0
+    filePutAttempts = 0
     storeLimit = Infinity
+    fileReadsFail = false
     localStorage.clear()
   })
 
@@ -354,36 +385,92 @@ describe('chat-storage', () => {
     await expect(loadChatState('live')).resolves.toEqual(liveState)
   })
 
-  it('restores attached documents, keeps them out of the chat records and removes them with their chat', async () => {
+  it('restores attached documents and writes each of them only once', async () => {
     const state = buildDocumentState('round-trip', 'FILECONTENT')
 
     await saveChatState('live', state)
     await saveChatState('live', state)
 
     await expect(loadChatState('live')).resolves.toEqual(state)
+    expect(filePutAttempts).toBe(1)
     expect(JSON.stringify(mockStore.get(LIVE_STATE_KEY))).not.toContain('FILECONTENT')
     expect(localStorage.getItem(LIVE_LOCAL_STORAGE_KEY)).not.toContain('FILECONTENT')
-    expect(putKeys.filter((key) => key === LIVE_DOCUMENTS_KEY)).toHaveLength(1)
-
-    await saveChatState('live', buildState('other', 'Without a file'))
-    expect(JSON.stringify([...mockStore.values()])).not.toContain('FILECONTENT')
   })
 
-  it('saves the chat and says which file is missing when the browser has no room for the file', async () => {
+  it('saves and deletes a chat together with its file, never one without the other', async () => {
+    await saveChatState('live', buildDocumentState('with-file', 'FILECONTENT'))
+    await saveChatState('live', buildState('other', 'Without a file'))
+
+    expect(commits.map((content) => [content.includes('with-file'), content.includes('FILECONTENT')])).toEqual([
+      [true, true],
+      [false, false]
+    ])
+
+    await saveChatState('live', buildDocumentState('with-file', 'FILECONTENT'))
+    await clearChatState('live')
+    expect(mockStore.size).toBe(0)
+  })
+
+  it('writes a file with the next save when the browser had no room for it at first', async () => {
+    const state = buildDocumentState('retried', 'A'.repeat(2_000))
     storeLimit = 1_000
-    await saveChatState('live', buildDocumentState('no-room', 'A'.repeat(2_000)))
+    await saveChatState('live', state)
 
     expect(mockStore.has(LIVE_STATE_KEY)).toBe(true)
-    const [message] = (await loadChatState('live'))?.threads['no-room'] ?? []
-    expect(message?.body).toBe('Summarize this\n\n[report.doc is no longer stored in this browser]')
-    expect(message?.documents).toBeUndefined()
+    const [message] = (await loadChatState('live'))?.threads['retried'] ?? []
+    expect(message).toMatchObject({ body: 'Summarize this', documents: [{ value: '', fileName: 'report.doc' }] })
+
+    storeLimit = Infinity
+    await saveChatState('live', state)
+    await expect(loadChatState('live')).resolves.toEqual(state)
+  })
+
+  it('tries files that do not fit twice, then once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    try {
+      const state = buildDocumentState('full', 'A'.repeat(2_000))
+      storeLimit = 1_000
+      for (let save = 0; save < 5; save += 1) await saveChatState('live', state)
+      expect(filePutAttempts).toBe(2)
+
+      vi.advanceTimersByTime(61_000)
+      await saveChatState('live', state)
+      expect(filePutAttempts).toBe(3)
+
+      storeLimit = Infinity
+      vi.advanceTimersByTime(61_000)
+      await saveChatState('live', state)
+      await expect(loadChatState('live')).resolves.toEqual(state)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the files of other chats when a new file does not fit', async () => {
+    const older = buildDocumentState('older', 'OLDERFILE')
+    const newer = buildDocumentState('newer', 'A'.repeat(2_000))
+    await saveChatState('live', older)
+    storeLimit = 1_500
+    const both = {
+      ...newer,
+      conversations: [...newer.conversations, ...older.conversations],
+      threads: { ...newer.threads, ...older.threads }
+    }
+    await saveChatState('live', both)
+
+    const threads = (await loadChatState('live'))?.threads
+    expect(threads?.['newer']?.[0]?.documents?.[0]?.value).toBe('')
+    expect(threads?.['older']?.[0]?.documents?.[0]?.value).toBe('OLDERFILE')
+
+    storeLimit = Infinity
+    await saveChatState('live', both)
+    await expect(loadChatState('live')).resolves.toEqual(both)
   })
 
   it('gives up stored files when a growing chat needs their room', async () => {
-    storeLimit = 3_000
     const state = buildDocumentState('growing', 'A'.repeat(2_000))
     await saveChatState('live', state)
-    expect(mockStore.has(LIVE_DOCUMENTS_KEY)).toBe(true)
+    storeLimit = 3_000
 
     state.threads['growing']!.push({
       id: 'answer',
@@ -394,6 +481,48 @@ describe('chat-storage', () => {
     await saveChatState('live', state)
 
     expect(JSON.stringify(mockStore.get(LIVE_STATE_KEY))).toContain('B'.repeat(1_500))
+    expect(JSON.stringify([...mockStore.values()])).not.toContain('AAAA')
+
+    storeLimit = Infinity
+    await saveChatState('live', state)
+    await expect(loadChatState('live')).resolves.toEqual(state)
+  })
+
+  it('writes a file again after another tab has saved without it', async () => {
+    const state = buildDocumentState('first-tab', 'FILECONTENT')
+    await saveChatState('live', state)
+
+    vi.resetModules()
+    const otherTab = await import('@/features/chat/api/chat-storage')
+    await otherTab.saveChatState('live', buildState('second-tab', 'Another tab'))
+    expect(JSON.stringify([...mockStore.values()])).not.toContain('FILECONTENT')
+
+    await saveChatState('live', state)
+    await expect(loadChatState('live')).resolves.toEqual(state)
+  })
+
+  it('does not lose a file that could not be read once', async () => {
+    const state = buildDocumentState('unreadable', 'FILECONTENT')
+    await saveChatState('live', state)
+
+    fileReadsFail = true
+    const loaded = await loadChatState('live')
+    expect(loaded?.threads['unreadable']?.[0]).toMatchObject({ body: 'Summarize this', documents: [{ value: '' }] })
+    await saveChatState('live', loaded!)
+
+    fileReadsFail = false
+    await expect(loadChatState('live')).resolves.toEqual(state)
+  })
+
+  it('keeps files when a newer local copy replaces the stored chats', async () => {
+    const state = buildDocumentState('backfilled', 'FILECONTENT')
+    await saveChatState('live', state)
+    const local = JSON.parse(localStorage.getItem(LIVE_LOCAL_STORAGE_KEY)!) as StoredChatStateEnvelope
+    localStorage.setItem(LIVE_LOCAL_STORAGE_KEY, JSON.stringify({ ...local, savedAt: local.savedAt + 1 }))
+
+    await expect(loadChatState('live')).resolves.toEqual(state)
+    await vi.waitFor(() => expect(mockStore.get(LIVE_STATE_KEY)).toMatchObject({ savedAt: local.savedAt + 1 }))
+    await expect(loadChatState('live')).resolves.toEqual(state)
   })
 
   it('keeps the files of the newest chats when all of them together are too large', async () => {
@@ -408,7 +537,7 @@ describe('chat-storage', () => {
 
     const threads = (await loadChatState('live'))?.threads
     expect(threads?.['newest']?.[0]?.documents?.[0]?.value === file).toBe(true)
-    expect(threads?.['older']?.[0]?.body).toContain('[report.doc is no longer stored in this browser]')
+    expect(threads?.['older']?.[0]?.documents?.[0]?.value).toBe('')
   })
 
   it('serializes saves within a scope so older slow writes cannot overwrite newer state', async () => {

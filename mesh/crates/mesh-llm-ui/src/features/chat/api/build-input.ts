@@ -69,6 +69,10 @@ async function partToContentBlock(
     return { type: 'input_audio', audio_url }
   }
   if (part.type === 'document') {
+    const fileName = getPartMetadataFileName(part.metadata)
+    if (!part.source.value) {
+      return { type: 'input_text', text: `[An attached file is no longer available${fileName ? `: ${fileName}` : ''}]` }
+    }
     // Not `url`: the node drops a file sent that way without an error. It converts these with a plugin or refuses them.
     return {
       type: 'input_file',
@@ -76,7 +80,7 @@ async function partToContentBlock(
         ? { file_url: part.source.value }
         : { file_data: `data:${part.source.mimeType};base64,${part.source.value}` }),
       mime_type: part.source.mimeType,
-      filename: getPartMetadataFileName(part.metadata)
+      filename: fileName
     }
   }
   return null
