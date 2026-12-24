@@ -58,9 +58,9 @@ Do not start a second foreground copy on the same ports: load models into the
 running node with `mesh-llm load <model>`, or stop the task with
 `schtasks /End /TN mesh-llm` before switching to foreground operation, and start
 it again with `schtasks /Run /TN mesh-llm`. Ending the task also ends its node.
-Use `schtasks /End` rather than `mesh-llm stop` for this node: `stop` has to
-force-end a node that has no console window, and the task treats that as a
-failure and starts it again.
+`mesh-llm stop` ends the task too when it targets the runtime root the service
+uses, which is the case unless you set `MESH_LLM_RUNTIME_ROOT` for only one of
+them; `schtasks /End` always works.
 
 ## Next step
 

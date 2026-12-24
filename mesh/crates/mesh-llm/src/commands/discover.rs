@@ -1,4 +1,5 @@
 use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
@@ -292,10 +293,20 @@ async fn run_lan_discover(
 /// Stop all mesh-llm instances tracked in the runtime root.
 pub(crate) fn run_stop() -> Result<()> {
     let mut err = mesh_llm_events::console_err();
-    run_stop_with_root(discovery::runtime_root(), &mut err)
+    run_stop_with_root(
+        discovery::runtime_root(),
+        mesh_llm_commands::uninstall::end_background_service_for_root,
+        &mut err,
+    )
 }
 
-fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) -> Result<()> {
+/// `end_service` is the Windows background service step, given the root
+/// `stop` targets.
+fn run_stop_with_root(
+    root: Result<PathBuf>,
+    end_service: impl FnOnce(&Path) -> mesh_llm_commands::uninstall::BackgroundServiceStop,
+    err: &mut impl Write,
+) -> Result<()> {
     const CLIENT_COVERAGE_NOTE: &str =
         "Note: mesh-llm client processes are not covered by this command and keep running.";
     let root = match root {
@@ -308,11 +319,9 @@ fn run_stop_with_root(root: Result<std::path::PathBuf>, err: &mut impl Write) ->
     };
 
     let mut tally = StopTally::default();
-    // First, so the service host cannot restart the node stopped below.
-    writeln_some(
-        err,
-        tally.record_service(mesh_llm_commands::uninstall::end_background_service()),
-    )?;
+    // First, so the service host cannot restart the node stopped below. Only
+    // when its node uses this runtime root (see `end_background_service_for_root`).
+    writeln_some(err, tally.record_service(end_service(&root)))?;
     let targets = discovery::collect_runtime_stop_targets(&root)?;
     for target in targets {
         let outcome = backend::terminate_process_blocking(
@@ -397,6 +406,11 @@ impl StopTally {
         use mesh_llm_commands::uninstall::BackgroundServiceStop;
         match stop {
             BackgroundServiceStop::NotRunning => None,
+            BackgroundServiceStop::LeftRunning(service_root) => Some(format!(
+                "  Left the background service running: its node uses the runtime root {}; end it \
+                 with `schtasks -End -TN mesh-llm`",
+                service_root.display()
+            )),
             BackgroundServiceStop::Ended => {
                 self.stopped += 1;
                 Some(
@@ -461,12 +475,51 @@ mod stop_tests {
     fn unavailable_runtime_root_has_the_same_coverage_as_an_empty_root() {
         let root = tempfile::tempdir().unwrap();
         let mut empty = Vec::new();
-        run_stop_with_root(Ok(root.path().to_owned()), &mut empty).unwrap();
+        run_stop_with_root(
+            Ok(root.path().to_owned()),
+            |_| mesh_llm_commands::uninstall::BackgroundServiceStop::NotRunning,
+            &mut empty,
+        )
+        .unwrap();
         let mut unavailable = Vec::new();
 
-        run_stop_with_root(Err(anyhow::anyhow!("no runtime root")), &mut unavailable).unwrap();
+        run_stop_with_root(
+            Err(anyhow::anyhow!("no runtime root")),
+            |_| panic!("no root, no service step"),
+            &mut unavailable,
+        )
+        .unwrap();
 
         assert_eq!(unavailable, empty);
+    }
+
+    #[test]
+    fn a_service_left_running_for_another_root_is_said_and_not_counted() {
+        let root = tempfile::tempdir().unwrap();
+        let service_root = tempfile::tempdir().unwrap();
+        let mut out = Vec::new();
+
+        run_stop_with_root(
+            Ok(root.path().to_owned()),
+            |asked| {
+                assert_eq!(asked, root.path());
+                mesh_llm_commands::uninstall::BackgroundServiceStop::LeftRunning(
+                    service_root.path().to_owned(),
+                )
+            },
+            &mut out,
+        )
+        .unwrap();
+
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains(&format!(
+                "its node uses the runtime root {}; end it with `schtasks -End -TN mesh-llm`",
+                service_root.path().display()
+            )),
+            "{out}"
+        );
+        assert!(out.contains("Nothing running."), "{out}");
     }
 
     #[test]
