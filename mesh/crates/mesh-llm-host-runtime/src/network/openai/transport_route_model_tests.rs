@@ -916,6 +916,48 @@ fn automatic_reservation_never_restores_all_cooling_placements() {
     }
 }
 
+#[tokio::test]
+async fn a_media_fallback_answers_when_every_roomy_host_cools_during_the_cache_lookup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let affinity = AffinityRouter::with_config(true, true);
+    let roomy = election::InferenceTarget::Local(9001);
+    let small = election::InferenceTarget::Local(9002);
+    let reserve = |media_fallback| {
+        let prepared = PreparedModelCandidates {
+            ranked: RankedCandidates::with_equivalent_prefix(vec![roomy.clone()], 1),
+            ordered_candidates: vec![roomy.clone()],
+            media_fallback,
+        };
+        let policy = ModelCandidatePolicy {
+            local_execution_only: false,
+            strict_health: true,
+            required_tokens: Some(256),
+        };
+        let (node, affinity) = (&node, &affinity);
+        async move {
+            let targets = election::ModelTargets::default();
+            reserve_prepared_route(
+                node, &targets, "qwen", prepared, None, affinity, None, policy,
+            )
+            .await
+            .map(|route| route.ordered)
+        }
+    };
+    // Healthy, the roomy host goes first and the small one stays behind it.
+    assert_eq!(
+        reserve(vec![small.clone()]).await,
+        Some(vec![roomy.clone(), small.clone()])
+    );
+    affinity.record_target_outcome(Some("qwen"), &roomy, TargetHealthOutcome::Timeout);
+    assert_eq!(
+        reserve(vec![small.clone()]).await,
+        Some(vec![small.clone()])
+    );
+    assert_eq!(reserve(Vec::new()).await, None);
+}
+
 #[test]
 fn two_choice_keeps_penalized_and_deprioritized_hosts_as_spillover() {
     // Equal weights: before, the draw ignored health order, so a penalized or

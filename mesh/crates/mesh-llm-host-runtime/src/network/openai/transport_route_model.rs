@@ -391,30 +391,61 @@ async fn plan_model_route(
     policy: ModelCandidatePolicy,
     route_observer: OpenAiRouteObserver<'_>,
 ) -> Result<ReservedModelRoute, ModelRouteRejection> {
-    let PreparedModelCandidates {
-        ranked,
-        ordered_candidates,
-        media_fallback,
-    } = prepare_model_candidates(node, targets, model, request, affinity, policy).await?;
+    let prepared =
+        prepare_model_candidates(node, targets, model, request, affinity, policy).await?;
     route_observer.route_selected(Some(model));
 
     let affinity_body = super::super::workload_routing::affinity_body(request);
+    let ordered_candidates = &prepared.ordered_candidates;
     let cache_target =
-        cache_target_for_request(node, affinity, model, affinity_body, &ordered_candidates).await;
-    let deprioritized = node.deprioritized_peer_ids().await;
-    let mut route = select_and_reserve_model_route_with_health(
+        cache_target_for_request(node, affinity, model, affinity_body, ordered_candidates).await;
+    reserve_prepared_route(
+        node,
         targets,
-        &ranked,
         model,
+        prepared,
         affinity_body,
         affinity,
         cache_target,
-        policy.strict_health,
-        &deprioritized,
+        policy,
     )
-    .ok_or(ModelRouteRejection::NoTarget)?;
-    route.ordered.extend(media_fallback);
-    Ok(route)
+    .await
+    .ok_or(ModelRouteRejection::NoTarget)
+}
+
+/// Reserves a prepared candidate. When every one of them went unhealthy during
+/// the cache lookup, the media fallback hosts are still there to answer.
+#[allow(clippy::too_many_arguments)]
+async fn reserve_prepared_route(
+    node: &mesh::Node,
+    targets: &election::ModelTargets,
+    model: &str,
+    prepared: PreparedModelCandidates,
+    affinity_body: Option<&serde_json::Value>,
+    affinity: &AffinityRouter,
+    cache_target: Option<election::InferenceTarget>,
+    policy: ModelCandidatePolicy,
+) -> Option<ReservedModelRoute> {
+    let deprioritized = node.deprioritized_peer_ids().await;
+    let reserve = |ranked: &RankedCandidates<election::InferenceTarget>, cache_target| {
+        select_and_reserve_model_route_with_health(
+            targets,
+            ranked,
+            model,
+            affinity_body,
+            affinity,
+            cache_target,
+            policy.strict_health,
+            &deprioritized,
+        )
+    };
+    let fallback = prepared.media_fallback;
+    if let Some(mut route) = reserve(&prepared.ranked, cache_target) {
+        route.ordered.extend(fallback);
+        return Some(route);
+    }
+    let ranked = rank_targets_by_context(node, model, policy.required_tokens, &fallback).await;
+    reserve(&ranked, None)
 }
 
 async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDispatchOutcome {
