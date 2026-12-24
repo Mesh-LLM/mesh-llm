@@ -13,6 +13,7 @@ pub enum PluginMeshEvent {
         plugin_id: String,
         generation: u64,
         request: mesh_llm_plugin::operation_binding::BoundOperationRequest,
+        context: super::BoundCallContext,
         response_tx: oneshot::Sender<mesh_llm_plugin::operation_binding::BoundOperationResponse>,
     },
     /// Host-private identity services use the authenticated connection name.

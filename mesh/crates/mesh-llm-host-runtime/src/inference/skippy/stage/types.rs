@@ -2,6 +2,9 @@ use anyhow::Result;
 use skippy_protocol::{FlashAttentionType, LoadMode, StageDevice};
 use tokio::sync::oneshot;
 
+/// Where the answer to a command goes. Closed once nobody waits for it.
+pub(crate) type StageControlReply = oneshot::Sender<Result<StageControlResponse>>;
+
 #[derive(Debug)]
 pub(crate) enum StageControlCommand {
     Execute {
@@ -13,7 +16,7 @@ pub(crate) enum StageControlCommand {
         requester: iroh::EndpointId,
         /// `LocalOnly` for a peer's request when peer model downloads are off.
         source_fetch: crate::inference::skippy::StageSourceFetch,
-        resp: oneshot::Sender<Result<StageControlResponse>>,
+        resp: StageControlReply,
     },
     ValidateLoad {
         load: StageLoadRequest,

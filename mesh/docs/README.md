@@ -58,6 +58,7 @@ Use [SKIPPY_SPLITS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_
 | [design/TRUST_TIERS.md](design/TRUST_TIERS.md) | Request trust policy and tiers. Only `any` and `receipts` are built |
 | [design/EMITTER_HOOKS.md](design/EMITTER_HOOKS.md) | Inventory of hook, callback, and emitter surfaces plus readiness ownership. |
 | [plugins/](plugins/) | Plugin architecture, web UI projection contract, exemplars, and implementation planning |
+| [plugins/inference-evidence.md](plugins/inference-evidence.md) | What the host's inference facts and receipt audits do and do not show. The plugin's half is [evidence guarantees](https://github.com/Mesh-LLM/capsules-plugin/blob/main/docs/EVIDENCE-GUARANTEES.md) |
 | [plans/](plans/) | Narrow implementation plans that are not yet general design docs |
 | [specs/](specs/) | Focused behavior specs for individual features |
 | [specs/inference-audit-conformance.md](specs/inference-audit-conformance.md) | Draft bar for re-checkable behavioural audits: reference identity, scoring setup, thresholds, verdicts, audit corpus, records |

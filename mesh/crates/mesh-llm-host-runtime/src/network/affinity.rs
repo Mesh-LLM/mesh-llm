@@ -221,6 +221,14 @@ impl AffinityRouter {
             .strict_eligible_candidates(model, candidates)
     }
 
+    pub(crate) fn any_route_available(
+        &self,
+        model: &str,
+        candidates: &[election::InferenceTarget],
+    ) -> bool {
+        self.target_health.any_available(model, candidates)
+    }
+
     pub(crate) fn record_target_outcome(
         &self,
         model: Option<&str>,

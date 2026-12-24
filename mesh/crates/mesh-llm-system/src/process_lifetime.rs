@@ -119,6 +119,28 @@ impl ParentProcess {
 }
 
 fn parent_process_id(own_id: u32) -> io::Result<u32> {
+    processes()?
+        .into_iter()
+        .find(|process| process.pid == own_id)
+        .map(|process| process.parent)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "the current process is missing from the process snapshot",
+            )
+        })
+}
+
+/// One process from a snapshot: its id, its parent's id, its file name.
+#[derive(Clone, Debug)]
+pub(crate) struct ProcessEntry {
+    pub(crate) pid: u32,
+    pub(crate) parent: u32,
+    pub(crate) name: String,
+}
+
+/// Every running process, from a ToolHelp snapshot.
+pub(crate) fn processes() -> io::Result<Vec<ProcessEntry>> {
     // SAFETY: a process snapshot takes values only; the invalid return is checked.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -131,24 +153,25 @@ fn parent_process_id(own_id: u32) -> io::Result<u32> {
             .map_err(|_| io::Error::other("PROCESSENTRY32W does not fit in u32"))?,
         ..Default::default()
     };
+    let mut processes = Vec::new();
     // SAFETY: `entry.dwSize` is set and the entry outlives each call.
     let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     while found != 0 {
-        if entry.th32ProcessID == own_id {
-            return Ok(entry.th32ParentProcessID);
-        }
+        let name = entry.szExeFile.split(|&unit| unit == 0).next();
+        processes.push(ProcessEntry {
+            pid: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+            name: String::from_utf16_lossy(name.unwrap_or_default()),
+        });
         // SAFETY: as above.
         found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "the current process is missing from the process snapshot",
-    ))
+    Ok(processes)
 }
 
 /// Creation time in 100-nanosecond ticks, finer than the seconds
 /// `process_started_at_unix` reports.
-fn creation_time(process: HANDLE) -> io::Result<u64> {
+pub(crate) fn creation_time(process: HANDLE) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();

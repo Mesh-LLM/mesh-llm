@@ -29,11 +29,11 @@ const metadataKeys = [
   'clientNonce'
 ] satisfies Array<keyof ThreadMessageMetadata>
 
-/** The client nonce the serving frontend echoes on
- *  its responses, streaming or not (`openai-frontend` router.rs
- *  `frontend_lifecycle_middleware`; the host's `/api/responses` proxy passes
- *  headers through). A response the host writes itself carries none, and
- *  absent stays absent. */
+/** The client nonce on a response, streaming or not. The serving frontend
+ *  echoes it (`openai-frontend` router.rs `frontend_lifecycle_middleware`; the
+ *  host's `/api/responses` proxy passes headers through), and the host repeats
+ *  it on an answer to the request that it writes itself. A relayed response
+ *  whose backend didn't echo it carries none, and absent stays absent. */
 export function clientNonceFromHeaders(headers: Headers): Pick<ChatResponseMetadata, 'clientNonce'> {
   const nonce = headers.get('x-capsule-client-nonce')?.trim()
   return nonce ? { clientNonce: nonce } : {}

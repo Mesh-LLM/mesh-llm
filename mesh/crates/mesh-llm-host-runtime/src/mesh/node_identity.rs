@@ -1,5 +1,7 @@
+use super::state_owner::StateOwner;
 use super::*;
 use mesh_llm_membership::adopted_membership::RequirementAwareMeshState;
+use mesh_llm_membership::identity_persistence::random_mesh_id;
 
 /// Merge the startup-discovered public address into an advertisement set.
 ///
@@ -121,7 +123,11 @@ impl Node {
                     "persisted mesh genesis policy requires signed gossip; keep --require-signed-gossip enabled or use a new node identity to create a different mesh"
                 );
             }
-            let mesh_id = generate_mesh_id(name, nostr_pubkey)?;
+            let mesh_id = if name.is_none() && self.state_owner != StateOwner::NodeKey {
+                random_mesh_id()
+            } else {
+                generate_mesh_id(name, nostr_pubkey)?
+            };
             self.set_mesh_id_force(mesh_id.clone()).await;
             return Ok(mesh_id);
         }
@@ -484,13 +490,14 @@ impl Node {
                 })?;
                 self.reject_join_to_own_identity(&addr).await?;
                 if token_is_expired {
-                    if !self
+                    if self
                         .restore_adopted_mesh_membership(&[invite_token.to_owned()])
                         .await
                     {
+                        tracing::info!("join_token_expired_using_persisted_membership");
+                    } else if !self.is_in_mesh_of(&token).await {
                         anyhow::bail!("join rejected: could not restore adopted mesh membership");
                     }
-                    tracing::info!("join_token_expired_using_persisted_membership");
                 } else {
                     self.install_requirement_aware_mesh_state(
                         token.mesh_id.clone(),

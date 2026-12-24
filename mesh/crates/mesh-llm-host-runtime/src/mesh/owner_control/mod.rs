@@ -1,22 +1,23 @@
-use super::{Node, NodeRole, current_time_unix_ms};
+use super::{Node, NodeRole};
 use crate::crypto::verify_control_plane_target_node;
 use crate::mesh::node_requirements::preflight_pushed_config_for_current_node;
 use crate::mesh::owner_control_response;
 use crate::mesh::owner_lifecycle_cache::OwnerLifecycleResponseReservation;
 use crate::protocol::{
-    ControlFrameError, NODE_PROTOCOL_GENERATION, ValidateControlFrame, ensure_control_frame_size,
-    read_frame, read_len_prefixed, write_len_prefixed,
+    ControlFrameError, NODE_PROTOCOL_GENERATION, ValidateControlFrame, decode_owner_control,
+    read_frame, read_len_prefixed,
 };
 use anyhow::Result;
 use iroh::EndpointId;
 use prost::Message;
-use std::future::Future;
 use std::sync::Arc;
 
 mod commands;
 mod exchange_grants;
+mod operator_answers;
 
 use commands::{OwnedNodeCommand, OwnedNodeCommandDeadline, OwnedNodeCommandExecutionShape};
+use operator_answers::{OperatorAnswers, write_terminal_envelope};
 
 pub(crate) mod plugin_command_approval;
 
@@ -26,8 +27,8 @@ const OWNER_CONTROL_SERVER_HANDSHAKE_TIMEOUT_SECS: u64 = 2;
 /// small limit rather than the general 8 MiB control frame limit.
 pub(crate) const MAX_OWNER_CONTROL_HANDSHAKE_BYTES: usize = 64 * 1024;
 const OWNER_CONTROL_SERVER_REQUEST_TIMEOUT_SECS: u64 = 5;
-const OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS: u64 = 2;
-const OWNER_CONTROL_STREAM_RESET_ERROR_CODE: u32 = 0;
+/// How soon an idle config watch notices that its operator is refused.
+const OWNER_CONTROL_WATCH_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(crate) fn endpoint_id_hex(id: EndpointId) -> String {
     hex::encode(id.as_bytes())
@@ -84,25 +85,6 @@ pub(crate) fn owner_control_rejection_envelope(
     owner_control_error_envelope(code, request_id, None, err.to_string())
 }
 
-fn bound_owner_control_envelope(
-    envelope: crate::proto::node::OwnerControlEnvelope,
-) -> crate::proto::node::OwnerControlEnvelope {
-    if ensure_control_frame_size(&envelope.encode_to_vec()).is_ok() {
-        return envelope;
-    }
-    let request_id = envelope
-        .response
-        .as_ref()
-        .map(|response| response.request_id)
-        .or_else(|| envelope.error.as_ref().and_then(|error| error.request_id));
-    owner_control_error_envelope(
-        crate::proto::node::OwnerControlErrorCode::ControlUnavailable,
-        request_id,
-        None,
-        "owner-control response exceeds the maximum frame size",
-    )
-}
-
 fn owner_control_command_timeout_envelope(
     request_id: u64,
     deadline: OwnedNodeCommandDeadline,
@@ -113,22 +95,6 @@ fn owner_control_command_timeout_envelope(
         None,
         deadline.timeout_message(),
     )
-}
-
-async fn await_owner_control_response_write<F>(future: F) -> anyhow::Result<()>
-where
-    F: Future<Output = anyhow::Result<()>>,
-{
-    tokio::time::timeout(
-        std::time::Duration::from_secs(OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS),
-        future,
-    )
-    .await
-    .map_err(|_| {
-        anyhow::anyhow!(
-            "owner-control response write timed out after {OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS}s"
-        )
-    })?
 }
 
 #[cfg(test)]
@@ -149,6 +115,7 @@ where
         None,
         expected_revision,
         persist,
+        |_| {},
     )
 }
 
@@ -158,6 +125,7 @@ fn apply_owner_control_config_with_persistence_and_raw_toml<F>(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
+    committed: impl FnOnce(&crate::runtime::config_state::ApplyResult),
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
 where
     F: FnOnce(
@@ -187,6 +155,8 @@ where
             let mut state = config_state.blocking_lock();
             state.finish_apply(pending, persistence)
         });
+    // Still under the serialization lock: calls arrive in commit order.
+    committed(&result);
     let state = config_state.blocking_lock();
     let current_revision = state.revision();
     let current_hash = *state.config_hash();
@@ -196,7 +166,7 @@ where
 impl Node {
     /// Put back what an applied snapshot does not carry: redacted telemetry
     /// headers, and the `[private]`, `[request_tiers]`, `[network]`, `[receipts]`,
-    /// and plugin `exclusive_gpu` settings a legacy snapshot has no field for.
+    /// and some plugin settings a legacy snapshot has no field for.
     pub(super) async fn restore_unsent_settings(
         &self,
         mesh_config: &mut crate::plugin::MeshConfig,
@@ -233,37 +203,15 @@ impl Node {
                     // a snapshot without `config_toml` cannot carry the
                     // evidence grant, and must not revoke it
                     plugin.allow_receipt_evidence = existing.allow_receipt_evidence;
+                    // nor the exchange grant: without it, a plugin whose access the
+                    // operator reduced or removed gets its package's grant back
+                    plugin.openai_exchange_grant = existing.openai_exchange_grant.clone();
+                    // nor can it drop a required approval
+                    plugin.approve_operations = existing.approve_operations.clone();
                 }
             }
         }
     }
-}
-
-async fn await_owner_control_terminal_completion<F, E, T>(future: F) -> anyhow::Result<()>
-where
-    F: Future<Output = Result<Option<T>, E>>,
-    E: std::fmt::Display,
-    T: std::fmt::Display,
-{
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS),
-        future,
-    )
-    .await
-    {
-        Ok(Ok(None)) => Ok(()),
-        Ok(Ok(Some(error_code))) => {
-            anyhow::bail!("owner-control terminal stream stopped by peer with code {error_code}")
-        }
-        Ok(Err(error)) => anyhow::bail!("owner-control terminal stream completion failed: {error}"),
-        Err(_) => anyhow::bail!(
-            "owner-control terminal stream completion timed out after {OWNER_CONTROL_SERVER_RESPONSE_WRITE_TIMEOUT_SECS}s"
-        ),
-    }
-}
-
-fn reset_owner_control_send_stream(send: &mut iroh::endpoint::SendStream) {
-    let _ = send.reset(OWNER_CONTROL_STREAM_RESET_ERROR_CODE.into());
 }
 
 impl Node {
@@ -280,8 +228,7 @@ impl Node {
         .await
         {
             Err(_) => {
-                let _ = self
-                    .send_owner_control_terminal_envelope(
+                let _ = write_terminal_envelope(
                         send,
                         owner_control_error_envelope(
                             crate::proto::node::OwnerControlErrorCode::InvalidHandshake,
@@ -315,41 +262,38 @@ impl Node {
                         } else {
                             crate::proto::node::OwnerControlErrorCode::InvalidHandshake
                         };
-                    let _ = self
-                        .send_owner_control_terminal_envelope(
-                            send,
-                            owner_control_error_envelope(code, None, None, error.to_string()),
-                        )
-                        .await;
+                    let _ = write_terminal_envelope(
+                        send,
+                        owner_control_error_envelope(code, None, None, error.to_string()),
+                    )
+                    .await;
                     return Ok(None);
                 }
             };
         if let Err(error) = handshake_envelope.validate_frame() {
-            let _ = self
-                .send_owner_control_terminal_envelope(
-                    send,
-                    owner_control_error_envelope(
-                        crate::proto::node::OwnerControlErrorCode::InvalidHandshake,
-                        None,
-                        None,
-                        error.to_string(),
-                    ),
-                )
-                .await;
+            let _ = write_terminal_envelope(
+                send,
+                owner_control_error_envelope(
+                    crate::proto::node::OwnerControlErrorCode::InvalidHandshake,
+                    None,
+                    None,
+                    error.to_string(),
+                ),
+            )
+            .await;
             return Ok(None);
         }
         let Some(handshake) = handshake_envelope.handshake else {
-            let _ = self
-                .send_owner_control_terminal_envelope(
-                    send,
-                    owner_control_error_envelope(
-                        crate::proto::node::OwnerControlErrorCode::InvalidHandshake,
-                        None,
-                        None,
-                        "first owner-control envelope must be a handshake",
-                    ),
-                )
-                .await;
+            let _ = write_terminal_envelope(
+                send,
+                owner_control_error_envelope(
+                    crate::proto::node::OwnerControlErrorCode::InvalidHandshake,
+                    None,
+                    None,
+                    "first owner-control envelope must be a handshake",
+                ),
+            )
+            .await;
             return Ok(None);
         };
         Ok(Some(handshake))
@@ -357,7 +301,7 @@ impl Node {
 
     pub(crate) async fn read_owner_control_request(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         recv: &mut iroh::endpoint::RecvStream,
     ) -> Result<Option<crate::proto::node::OwnerControlRequest>> {
         let request_bytes = match tokio::time::timeout(
@@ -385,25 +329,23 @@ impl Node {
             Ok(Ok(bytes)) => bytes,
             Ok(Err(_)) => return Ok(None),
         };
-        let envelope =
-            match crate::proto::node::OwnerControlEnvelope::decode(request_bytes.as_slice()) {
-                Ok(envelope) => envelope,
-                Err(error) => {
-                    let code =
-                        if serde_json::from_slice::<serde_json::Value>(&request_bytes).is_ok() {
-                            crate::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported
-                        } else {
-                            crate::proto::node::OwnerControlErrorCode::BadRequest
-                        };
-                    let _ = self
-                        .send_owner_control_terminal_envelope(
-                            send,
-                            owner_control_error_envelope(code, None, None, error.to_string()),
-                        )
-                        .await;
-                    return Ok(None);
-                }
-            };
+        let envelope = match decode_owner_control(&request_bytes) {
+            Ok(envelope) => envelope,
+            Err(error) => {
+                let code = if serde_json::from_slice::<serde_json::Value>(&request_bytes).is_ok() {
+                    crate::proto::node::OwnerControlErrorCode::LegacyJsonUnsupported
+                } else {
+                    crate::proto::node::OwnerControlErrorCode::BadRequest
+                };
+                let _ = self
+                    .send_owner_control_terminal_envelope(
+                        send,
+                        owner_control_error_envelope(code, None, None, error.to_string()),
+                    )
+                    .await;
+                return Ok(None);
+            }
+        };
         if let Err(error) = envelope.validate_frame() {
             let request_id = envelope.request.as_ref().map(|request| request.request_id);
             let _ = self
@@ -444,33 +386,20 @@ impl Node {
             return Ok(());
         };
 
-        let local_owner = self.owner_summary.lock().await.clone();
-        let trust_store = self.trust_store.lock().await.clone();
-        if let Err(error) = crate::crypto::verify_control_plane_peer_ownership(
-            &local_owner,
-            handshake.ownership.as_ref(),
-            remote.as_bytes(),
-            &trust_store,
-            self.trust_policy,
-            current_time_unix_ms(),
-        ) {
-            let _ = self
-                .send_owner_control_terminal_envelope(
-                    send,
-                    self.owner_control_auth_error_envelope(&error),
-                )
-                .await;
-            return Ok(());
-        }
-
-        loop {
-            let Some(request) = self.read_owner_control_request(send, recv).await? else {
+        let mut send = OperatorAnswers::new(send, remote, handshake.ownership);
+        while self.operator_still_admitted(&mut send).await {
+            let Some(request) = self.read_owner_control_request(&mut send, recv).await? else {
                 break;
             };
-            let execution_shape = self
-                .handle_owner_control_request(remote, send, recv, request)
-                .await?;
-            if execution_shape == OwnedNodeCommandExecutionShape::Watch {
+            // Waiting for the request can outlast a revocation.
+            if !self.operator_still_admitted(&mut send).await {
+                break;
+            }
+            let handled = self
+                .handle_owner_control_request(remote, &mut send, recv, request)
+                .await;
+            // Refusing the operator is no failure of the handler.
+            if send.refused() || handled? == OwnedNodeCommandExecutionShape::Watch {
                 break;
             }
         }
@@ -505,39 +434,6 @@ impl Node {
                 state.config(),
             )),
         }
-    }
-
-    pub(crate) async fn send_owner_control_envelope(
-        &self,
-        send: &mut iroh::endpoint::SendStream,
-        envelope: crate::proto::node::OwnerControlEnvelope,
-    ) -> anyhow::Result<()> {
-        let envelope = bound_owner_control_envelope(envelope);
-        let bytes = envelope.encode_to_vec();
-        if let Err(error) =
-            await_owner_control_response_write(write_len_prefixed(send, &bytes)).await
-        {
-            reset_owner_control_send_stream(send);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    pub(crate) async fn send_owner_control_terminal_envelope(
-        &self,
-        send: &mut iroh::endpoint::SendStream,
-        envelope: crate::proto::node::OwnerControlEnvelope,
-    ) -> anyhow::Result<()> {
-        self.send_owner_control_envelope(send, envelope).await?;
-        if let Err(error) = send.finish() {
-            reset_owner_control_send_stream(send);
-            anyhow::bail!("owner-control terminal stream finish failed: {error}");
-        }
-        if let Err(error) = await_owner_control_terminal_completion(send.stopped()).await {
-            reset_owner_control_send_stream(send);
-            return Err(error);
-        }
-        Ok(())
     }
 
     pub(crate) async fn refresh_local_inventory_snapshot(
@@ -630,7 +526,7 @@ impl Node {
 
     pub(crate) async fn send_owner_control_request_id_error(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         verification: Result<(), Box<crate::proto::node::OwnerControlEnvelope>>,
     ) -> Option<anyhow::Result<()>> {
         match verification {
@@ -709,10 +605,10 @@ impl Node {
 
     pub(crate) async fn send_owner_control_watch_update(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         request_id: u64,
-        update: crate::proto::node::OwnerControlConfigUpdate,
     ) -> anyhow::Result<()> {
+        let update = self.current_owner_control_update().await;
         self.send_owner_control_envelope(
             send,
             self.owner_control_watch_envelope(
@@ -725,7 +621,7 @@ impl Node {
 
     pub(crate) async fn handle_owner_control_get_config(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         request_id: u64,
         _get: crate::proto::node::OwnerControlGetConfigRequest,
     ) -> anyhow::Result<()> {
@@ -758,7 +654,7 @@ impl Node {
 
     pub(crate) async fn handle_owner_control_watch_config(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         recv: &mut iroh::endpoint::RecvStream,
         remote: EndpointId,
         request_id: u64,
@@ -776,7 +672,7 @@ impl Node {
 
     pub(crate) async fn send_owner_control_watch_start(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         request_id: u64,
         include_snapshot: bool,
     ) -> anyhow::Result<()> {
@@ -800,27 +696,22 @@ impl Node {
 
     pub(crate) async fn stream_owner_control_watch_updates(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         recv: &mut iroh::endpoint::RecvStream,
         remote: EndpointId,
         request_id: u64,
         rev_rx: &mut tokio::sync::watch::Receiver<u64>,
     ) {
+        let mut recheck = tokio::time::interval(OWNER_CONTROL_WATCH_RECHECK);
         loop {
-            tokio::select! {
+            let config_changed = tokio::select! {
                 changed = rev_rx.changed() => {
                     if changed.is_err() {
                         break;
                     }
-                    let update = self.current_owner_control_update().await;
-                    if self
-                        .send_owner_control_watch_update(send, request_id, update)
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
+                    true
                 }
+                _ = recheck.tick() => false,
                 inbound = read_len_prefixed(recv) => {
                     if inbound.is_ok() {
                         tracing::debug!(
@@ -830,13 +721,23 @@ impl Node {
                     }
                     break;
                 }
+            };
+            let watching = if config_changed {
+                self.send_owner_control_watch_update(send, request_id)
+                    .await
+                    .is_ok()
+            } else {
+                self.operator_still_admitted(send).await
+            };
+            if !watching {
+                break;
             }
         }
     }
 
     pub(crate) async fn handle_owner_control_apply_config(
         &self,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         request_id: u64,
         apply: crate::proto::node::OwnerControlApplyConfigRequest,
     ) -> anyhow::Result<()> {
@@ -899,7 +800,7 @@ impl Node {
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config)?;
+            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins)?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
@@ -1047,7 +948,7 @@ impl Node {
     pub(crate) async fn handle_owner_control_request(
         &self,
         remote: EndpointId,
-        send: &mut iroh::endpoint::SendStream,
+        send: &mut OperatorAnswers<'_>,
         recv: &mut iroh::endpoint::RecvStream,
         request: crate::proto::node::OwnerControlRequest,
     ) -> anyhow::Result<OwnedNodeCommandExecutionShape> {
@@ -1260,46 +1161,5 @@ mod tests {
         );
         assert_eq!(revision, 1);
         std::fs::remove_dir_all(&directory).ok();
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn response_write_timeout_is_bounded() {
-        let result = await_owner_control_response_write(std::future::pending()).await;
-
-        assert_eq!(
-            result
-                .expect_err("pending write should time out")
-                .to_string(),
-            "owner-control response write timed out after 2s"
-        );
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn terminal_completion_timeout_is_bounded() {
-        let result = await_owner_control_terminal_completion(std::future::pending::<
-            Result<Option<u32>, anyhow::Error>,
-        >())
-        .await;
-
-        assert_eq!(
-            result
-                .expect_err("pending terminal completion should time out")
-                .to_string(),
-            "owner-control terminal stream completion timed out after 2s"
-        );
-    }
-
-    #[tokio::test]
-    async fn terminal_completion_reports_peer_stop_code() {
-        let result =
-            await_owner_control_terminal_completion(async { Ok::<_, anyhow::Error>(Some(7u32)) })
-                .await;
-
-        assert_eq!(
-            result
-                .expect_err("peer stop code should be surfaced")
-                .to_string(),
-            "owner-control terminal stream stopped by peer with code 7"
-        );
     }
 }

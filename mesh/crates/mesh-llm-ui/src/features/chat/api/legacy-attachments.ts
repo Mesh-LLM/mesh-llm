@@ -135,23 +135,26 @@ async function buildPdfPart(file: File, deps?: LegacyAttachmentDeps): Promise<Co
   }
 }
 
-async function buildAudioPart(file: File): Promise<ContentPart> {
-  const dataUrl = await readFileAsDataUrl(file)
+async function buildUploadPart(file: File, type: 'audio' | 'document', fallbackType: string): Promise<ContentPart> {
+  const source = dataUrlToSource(await readFileAsDataUrl(file), file.type || fallbackType)
   const metadata: SourceMetadata = { fileName: file.name || undefined }
-  return { type: 'audio', source: dataUrlToSource(dataUrl, file.type || 'audio/wav'), metadata }
+  return { type, source, metadata }
 }
 
-/** Any UTF-8 file counts as text: browsers often report no type for source, log or config files. */
-async function buildTextFilePart(file: File): Promise<ContentPart> {
+/**
+ * Any UTF-8 file counts as text: browsers often report no type for source, log or config files.
+ * Any other file goes to the node, which converts it with a request transform plugin or refuses it with an error.
+ */
+async function buildFilePart(file: File): Promise<ContentPart> {
   const bytes = await file.arrayBuffer()
   let text: string | undefined
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    // Not UTF-8, refused below.
+    // Not UTF-8, sent as a document below.
   }
   if (text === undefined || text.includes('\0')) {
-    throw new Error(`Can't send ${file.name || 'this file'}: attach an image, a PDF, audio or a UTF-8 text file.`)
+    return buildUploadPart(file, 'document', 'application/octet-stream')
   }
   return { type: 'text', content: `${getContentLabel(file, '[Attached text file]')}\n\n${text}` }
 }
@@ -183,11 +186,11 @@ export async function buildComposerMessageContent(
     }
 
     if (isAudioFile(attachment)) {
-      content.push(await buildAudioPart(attachment))
+      content.push(await buildUploadPart(attachment, 'audio', 'audio/wav'))
       continue
     }
 
-    content.push(await buildTextFilePart(attachment))
+    content.push(await buildFilePart(attachment))
   }
 
   return { content }

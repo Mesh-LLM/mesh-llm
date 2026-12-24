@@ -209,6 +209,22 @@ The detector applies the configured response while the host is active:
 No response unloads a model. When the policy resumes, the already-loaded model
 can accept work again.
 
+On Windows, the host is active when any of these holds:
+
+- keyboard or mouse input since the previous poll;
+- a full-screen app in the foreground, or presentation mode;
+- another program using 15 % or more of a GPU's 3D, compute or graphics engine.
+  The node, the processes it started, browsers and animated wallpapers do not
+  count.
+
+A node in session 0, such as one started over SSH or by a third-party service
+wrapper, only sees the GPU signal.
+
+An inference server that the node did not start, such as Ollama or Lemonade
+behind the `openai-endpoint` plugin, counts as another program. A peer's request
+to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
+itself. On such a node, use `reduce_priority` or leave the policy off.
+
 Inspect and temporarily override the detector:
 
 ```bash

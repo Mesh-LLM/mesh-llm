@@ -444,6 +444,16 @@ mesh-llm auth trust add <owner-id>
 mesh-llm auth trust policy allowlist
 ```
 
+Trusted owners and revocations do not need a restart: a running node reads its
+trust store again on every heartbeat, about once a minute, and then drops and
+disconnects each peer its policy no longer accepts. Owners passed with
+`--trust-owner` stay trusted unless they are revoked.
+
+If the file is missing or does not load, a running node keeps the trust it last
+loaded. The next start is different: without the file the node has an empty
+trust store, with no revocations, and no policy (`off`) unless `--trust-policy`
+sets one. With a file that does not load, the node does not start.
+
 Related commands:
 
 ```bash
@@ -484,8 +494,12 @@ Their verification work budgets and peer records remain independent.
   supplied invite token.
 - Mesh connectivity uses managed iroh relay infrastructure by default when
   direct paths are unavailable in Nostr mode.
-- Hidden relay override flags exist for lab/debug deployments, but normal users
-  should not need to run their own relay.
+- Self-hosted relays are set with `network.iroh_relays` and
+  `network.nostr_relays` in `config.toml`, or for one run with the hidden
+  `--relay` and `--nostr-relay` flags. A config named with `--config` or
+  `MESH_LLM_CONFIG` that does not exist stops the node instead of starting
+  it on the managed relays. They are meant for lab and private deployments;
+  normal users should not need to run their own relay.
 - `/v1` request routing and Skippy stage traffic are separate paths. HTTP
   routing is latency-tolerant; stage splits require selected peers with suitable
   topology and latency.
@@ -523,6 +537,24 @@ Switching between unpublished operation and Nostr public discovery (`--auto`,
 direction. The active node key, Nostr key, mesh ID, last-mesh hint, signed
 genesis policy, and adopted membership are cleared. Other node-key namespaces,
 owner-account credentials, and trust-store settings are preserved. Restarts
-within the same discovery mode retain identity; an expired invite cannot restore prior
-membership after crossing this boundary. A supplied fresh invite can still join
-its intended mesh normally.
+within the same discovery mode retain identity; a node's expired invite cannot restore
+the membership it had before it crossed this boundary. A supplied fresh invite can
+still join its intended mesh normally. If a start is stopped while it deletes these
+files, the next start finishes that first, in whichever mode it runs. If a start can't
+delete them and none is gone yet, it refuses to run, and the previous mode still starts
+with the old identity. A node that waits for its network applies this again before each
+try, because another start can change the mode meanwhile.
+
+This applies to nodes that run on their saved key. A node on a throwaway key
+(`MESH_LLM_EPHEMERAL_KEY`, or `mesh-llm client` without `MESH_LLM_NODE_KEY_PATH`)
+never changes or deletes the files listed above, so starting one next to a `serve`
+node does not rotate that node's identity. Its own ownership certificate
+stays in memory. Other state is still shared with that node, such as `peer_blocks.json`
+and `receipt-evidence/`.
+
+- Such a client keeps its last-mesh hint and adopted membership in files of its own
+  (`~/.mesh-llm/client-*`), and forgets them when it crosses the same boundary. While
+  it has no membership file, an expired invite you supply is also accepted if it
+  matches the saved identity's membership, which is where clients kept theirs before.
+- A run with `MESH_LLM_EPHEMERAL_KEY` keeps neither. After its invite expires it can
+  rejoin the mesh it is running in, but once restarted it needs a fresh invite.
