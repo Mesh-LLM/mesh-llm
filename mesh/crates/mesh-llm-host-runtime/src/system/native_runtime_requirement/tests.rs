@@ -236,6 +236,16 @@ fn only_typed_availability_errors_qualify_for_external_fallback() {
 
 #[cfg(feature = "dynamic-native-runtime")]
 #[test]
+fn a_failed_update_does_not_replace_the_load_error() {
+    let error = load_error_after_update(
+        resolution_error(false),
+        Err(anyhow::anyhow!("Failed to restart updated mesh-llm")),
+    );
+    assert!(is_runtime_availability_error(&error), "{error:#}");
+}
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
 fn an_unused_runtime_is_not_an_operator_error() {
     // The typical workstation keeps a runtime cached from an earlier version
     // that this build no longer fits. A provider-only node must start anyway:

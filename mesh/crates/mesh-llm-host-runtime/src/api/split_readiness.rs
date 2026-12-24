@@ -141,7 +141,7 @@ impl MeshApi {
             explicit_model_interests: node.explicit_model_interests().await,
             serving_models: node.serving_models().await,
             hosted_models: node.hosted_models().await,
-            available_models: node.available_models().await,
+            available_models: local_available_models(&node, model_ref).await,
             model_source: None,
             stage_protocol_generation_supported: true,
             artifact_transfer_supported: true,
@@ -187,6 +187,17 @@ impl MeshApi {
             active_stage_count,
         })
     }
+}
+
+/// The models on this node's disk. A hashed local GGUF is listed by its content name only,
+/// but still loads by its path name, so that name counts as well.
+async fn local_available_models(node: &crate::mesh::Node, model_ref: &str) -> Vec<String> {
+    let mut available = node.available_models().await;
+    let listed = crate::models::local::listed_model_ref(model_ref.to_string());
+    if listed != model_ref && available.contains(&listed) {
+        available.push(model_ref.to_string());
+    }
+    available
 }
 
 pub(crate) fn build_split_readiness_report(input: SplitReadinessInput) -> SplitReadinessReport {

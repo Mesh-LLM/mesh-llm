@@ -892,6 +892,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
         peers: vec![PeerAnnouncement {
             endpoint_id: peer_id_bytes.clone(),
             role: NodeRole::Worker as i32,
+            serialized_addr: serde_json::to_vec(&EndpointAddr::new(peer_id)).unwrap(),
             ..Default::default()
         }],
     };
