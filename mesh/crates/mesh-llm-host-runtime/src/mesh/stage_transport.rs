@@ -1110,7 +1110,11 @@ impl Node {
         topology_id: impl Into<String>,
         run_id: impl Into<String>,
         stage_id: impl Into<String>,
-    ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+    ) -> Result<(
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    )> {
         use prost::Message as _;
 
         let open = skippy_protocol::proto::stage::StageTransportOpen {
@@ -1127,7 +1131,7 @@ impl Node {
         send.write_all(&[skippy_protocol::STAGE_STREAM_TRANSPORT])
             .await?;
         write_len_prefixed(&mut send, &open.encode_to_vec()).await?;
-        Ok((send, recv))
+        Ok((conn, send, recv))
     }
 
     pub async fn ensure_stage_transport_bridge(
@@ -1215,14 +1219,20 @@ impl Node {
                 tokio::spawn(async move {
                     if let Err(err) = async {
                         tcp_stream.set_nodelay(true)?;
-                        let (send, recv) = node
+                        let (conn, send, recv) = node
                             .open_stage_transport_stream(peer_id, topology_id, run_id, stage_id)
                             .await?;
                         let (tcp_read, tcp_write) = tokio::io::split(tcp_stream);
-                        crate::network::tunnel::relay_bidirectional(
-                            tcp_read, tcp_write, send, recv, link_delay,
-                        )
-                        .await
+                        tokio::select! {
+                            relayed = crate::network::tunnel::relay_bidirectional(
+                                tcp_read, tcp_write, send, recv, link_delay,
+                            ) => relayed,
+                            () = node.refused_by_owner_policy(peer_id) => {
+                                // Dropping the relay ends the local side, this the peer's.
+                                conn.close(0u32.into(), b"owner-policy");
+                                anyhow::bail!("refused by the owner policy")
+                            }
+                        }
                     }
                     .await
                     {

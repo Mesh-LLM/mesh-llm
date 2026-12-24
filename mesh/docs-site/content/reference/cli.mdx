@@ -1216,6 +1216,10 @@ Subcommands:
   `require-owned` or `allowlist`; `auth status`, `auth trust add` and
   `auth trust list` say when the stored policy leaves them unenforced.
 
+A running node applies changes to trusted owners and revocations within about a
+minute, without a restart, and disconnects the peers it no longer accepts. Only
+a new trust policy waits for the next start.
+
 `auth init` switches:
 
 - `--owner-key <OWNER_KEY>`: keystore path.

@@ -64,6 +64,8 @@ pub(crate) struct ExternalPlugin {
     rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     runtime_data_producer: RuntimeDataProducer,
     restart_lock: Arc<Mutex<()>>,
+    /// Keeps the mesh events in order ([`Self::send_mesh_event`]).
+    mesh_event_order: Mutex<()>,
     stopping: AtomicBool,
     /// Set when a node takes this plugin's manager
     /// ([`Self::expect_mesh_snapshots`]). The node sends every plugin its
@@ -181,6 +183,7 @@ impl ExternalPlugin {
             rpc_bridge,
             runtime_data_producer,
             restart_lock: Arc::new(Mutex::new(())),
+            mesh_event_order: Mutex::new(()),
             stopping: AtomicBool::new(false),
             announce_starts: AtomicBool::new(false),
             next_request_id: AtomicU64::new(1),
@@ -406,6 +409,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
                         mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
+                        mesh_llm_plugin::host_capabilities::WELL_KNOWN.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
                 }),
@@ -903,7 +907,11 @@ impl ExternalPlugin {
         .await
     }
 
+    /// Events take turns. Senders that wait for room in the queue may fill it in
+    /// any order, and a plugin that hears last that a peer came keeps one that
+    /// is gone.
     pub(crate) async fn send_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
+        let _turn = self.mesh_event_order.lock().await;
         self.send_unsolicited(proto::envelope::Payload::MeshEvent(event), "mesh events")
             .await
     }

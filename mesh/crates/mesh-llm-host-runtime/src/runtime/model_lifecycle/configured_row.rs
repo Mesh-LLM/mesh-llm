@@ -7,6 +7,7 @@ use crate::models::{find_model_path, model_ref_for_path};
 use anyhow::Result;
 use mesh_llm_config::{MeshConfig, ModelConfigEntry};
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::content_ref_for_path;
 use skippy_model_ref::package_reference::PackageReference;
 use skippy_model_resolver::{format_huggingface_exact_ref, parse_huggingface_file_ref};
 use std::cell::LazyCell;
@@ -35,7 +36,12 @@ pub(super) fn rows_for_model<'a>(
     }
     // Looking a name up can walk the whole Hugging Face cache, so only do it for a local row.
     let file = LazyCell::new(|| local_file(reference));
-    let names = LazyCell::new(|| file.as_deref().map(local_gguf_names).unwrap_or_default());
+    let names = LazyCell::new(|| {
+        let mut names = file.as_deref().map(local_gguf_names).unwrap_or_default();
+        // Known once a load has hashed the file; this never hashes it.
+        names.extend(file.as_deref().and_then(content_ref_for_path));
+        names
+    });
     let same: Vec<_> = native_rows(config)
         .filter(|row| {
             let path = Path::new(&row.model);

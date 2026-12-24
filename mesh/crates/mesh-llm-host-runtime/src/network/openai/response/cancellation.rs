@@ -25,7 +25,7 @@
 //! `request_dropped`. A STOP_SENDING was already being sent then. If that
 //! signal is arriving and generation continues anyway, the stall is downstream
 //! of here, in the worker's relay teardown (`network/tunnel.rs`): the peer's
-//! `relay_tcp_to_quic` write has to fail, and `finish_relay_pair` then waits
+//! `relay_tcp_to_quic` write has to fail, and `relay_bidirectional` then waits
 //! on the *other* direction before the local TCP stream to the API proxy is
 //! dropped. That defect stays open pending a worker-side check.
 

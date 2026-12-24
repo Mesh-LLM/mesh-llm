@@ -394,6 +394,8 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             trust_store: Arc::new(Mutex::new(trust_store)),
+            // Refreshed with the node's own store.
+            trust_store_source: None,
             trust_policy: TrustPolicy::Allowlist,
             private_nodes: self.private_nodes.clone(),
             request_tier_owners: self.request_tier_owners.clone(),
@@ -510,6 +512,19 @@ impl Node {
             ..TrustStore::default()
         }
         .merged_with_trusted_owners(trusted_owners)
+    }
+
+    /// Gives every membership this node's current revocations.
+    pub(in crate::mesh) async fn refresh_membership_trust(&self) {
+        let memberships = self
+            .memberships
+            .with_each(|_, entry| (entry.node.clone(), entry.config.trusted_owners.clone()))
+            .await;
+        for (node, trusted_owners) in memberships {
+            let trust_store = self.membership_trust_store(&trusted_owners).await;
+            node.replace_trust_store(trust_store).await;
+            node.cut_off_refused_peers().await;
+        }
     }
 
     /// Binds the membership's endpoint on its previous UDP port when it can.

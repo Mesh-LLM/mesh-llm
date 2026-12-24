@@ -74,7 +74,8 @@ impl Node {
         // If this peer was previously dead, immediately gossip to restore their
         // assigned/routable state in our peer list. Without this, models served by the
         // reconnecting peer stay invisible until the next heartbeat (up to 60s).
-        if was_dead {
+        // Where peers are screened, its own first gossip restores it instead.
+        if was_dead && self.may_receive_mesh_data(remote).await {
             self.spawn_reconnect_gossip(conn.clone(), remote);
         }
 
