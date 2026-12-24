@@ -1138,24 +1138,47 @@ fn audio_upload_limits_are_path_scoped() {
 #[tokio::test]
 async fn document_ocr_upload_extracts_model_from_multipart() {
     let body = b"--ocr\r\nContent-Disposition: form-data; name=\"file\"; filename=\"page.png\"\r\n\r\nimage\r\n--ocr\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndatalab/indra-ocr\r\n--ocr--\r\n";
-    let headers = format!(
-        "POST /mesh/v1/documents/ocr HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
-        body.len()
-    )
-    .into_bytes();
-    let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
-    assert_eq!(request.model_name.as_deref(), Some("datalab/indra-ocr"));
-    assert_eq!(request.body_len_bytes, body.len());
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/skippy/v1/documents/ocr",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/similarity",
+        "/mesh/v1/images/depth",
+        "/skippy/v1/images/depth",
+        "/skippy/v1/images/classify",
+    ] {
+        let headers = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
+        assert_eq!(
+            request.model_name.as_deref(),
+            Some("datalab/indra-ocr"),
+            "{path}"
+        );
+        assert_eq!(request.body_len_bytes, body.len(), "{path}");
+    }
 }
 
 #[test]
 fn document_ocr_upload_limits_are_path_scoped() {
-    let limits = body_limits_for_path("/mesh/v1/documents/ocr?trace=1", HTTP_READ_LIMITS);
-    assert_eq!(limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES);
-    assert_eq!(
-        limits.max_chunked_wire_bytes,
-        MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES
-    );
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/classify",
+    ] {
+        let limits = body_limits_for_path(path, HTTP_READ_LIMITS);
+        assert_eq!(
+            limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES,
+            "{path}"
+        );
+        assert_eq!(
+            limits.max_chunked_wire_bytes, MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
