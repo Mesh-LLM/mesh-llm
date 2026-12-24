@@ -119,7 +119,7 @@ async fn automatic_prefers_tool_support_across_models_and_replicas() {
 }
 
 #[tokio::test]
-async fn automatic_checks_context_per_provider_and_keeps_legacy_fallback() {
+async fn generation_checks_context_per_provider_and_keeps_legacy_fallback() {
     for other in ["z-large", "a-small"] {
         let (small, large) = pair().await;
         let mut short = serve(&small, generation_peer(&small, "a-small", true, Some(4096)));
@@ -131,6 +131,11 @@ async fn automatic_checks_context_per_provider_and_keeps_legacy_fallback() {
         let body =
             json!({"model":"auto","messages":[{"role":"user","content":"abc ".repeat(5000)}]});
         expect_route(&client, body.clone(), &mut long, other).await;
+        if other == "a-small" {
+            let mut named = body.clone();
+            named["model"] = json!(other);
+            expect_route(&client, named, &mut long, other).await;
+        }
         let mut with_tools = body;
         with_tools["tools"] = json!([{"type":"function"}]);
         expect_route(&client, with_tools, &mut long, other).await;
@@ -166,6 +171,25 @@ async fn automatic_does_not_send_an_oversized_prompt_or_reject_a_large_output_ce
     .unwrap();
     assert_eq!(reply.status_code, 503);
     assert!(requests.try_recv().is_err());
+    body["model"] = json!("small");
+    let prompt = body.to_string();
+    for (path, eligible) in [
+        (CHAT, false),
+        ("/v1/messages", false),
+        ("/v1/completions", false),
+        ("/v1/responses?trace=1", false),
+        ("/v1/responses/compact", false),
+        ("/v1/messages/count_tokens?trace=1", true),
+        ("/v1/tokenize", true),
+    ] {
+        let request = super::super::dispatch::Request::new(path, &prompt, false).unwrap();
+        assert_eq!(
+            !client.replicas(&request).await.unwrap().is_empty(),
+            eligible,
+            "{path}"
+        );
+    }
+    body["model"] = json!("auto");
     body["messages"][0]["content"] = json!("hi");
     body["max_tokens"] = json!(65536);
     expect_route(&client, body, &mut requests, "small").await;
@@ -323,39 +347,48 @@ async fn image_requires_a_vision_provider_even_for_a_shared_model() {
         let mut right = serve(&vision, frame);
         let client = join(vec![text.addr(), vision.addr()]).await;
         client.models().await.unwrap();
-        let mut body = json!({
-            "model": "mesh",
-            "messages": [{"role":"user", "content":[
-                {"type":"image_url", "image_url":{"url":"data:image/png;base64,AA=="}}
-            ]}]
-        });
-        for requested in ["mesh", model] {
-            body["model"] = json!(requested);
-            let request = body.to_string();
-            let provider = async {
-                tokio::select! {
-                    _ = wrong.recv() => panic!("sent an image to a text-only peer"),
-                    send = receive(&mut right, model) => reply(send, 200, "{}").await,
-                }
-            };
-            let (response, ()) = timeout(Duration::from_secs(5), async {
-                tokio::join!(client.request(CHAT, &request), provider)
-            })
-            .await
-            .unwrap();
-            assert_eq!(response.unwrap().status_code, 200);
-        }
-        body["messages"][0]["content"] =
-            json!([{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}]);
-        assert_eq!(
-            client
-                .request(CHAT, &body.to_string())
+        let url = "data:image/png;base64,AA==";
+        for (path, field, image) in [
+            (
+                CHAT,
+                "messages",
+                json!({"type":"image_url","image_url":{"url":url}}),
+            ),
+            (
+                "/v1/responses",
+                "input",
+                json!({"type":"input_image","image_url":url}),
+            ),
+        ] {
+            let mut body = json!({field: [{"role":"user","content":[image]}]});
+            for requested in ["mesh", model] {
+                body["model"] = json!(requested);
+                let request = body.to_string();
+                let provider = async {
+                    tokio::select! {
+                        _ = wrong.recv() => panic!("{path} sent an image to a text-only peer"),
+                        send = receive(&mut right, model) => reply(send, 200, "{}").await,
+                    }
+                };
+                let (response, ()) = timeout(Duration::from_secs(5), async {
+                    tokio::join!(client.request(path, &request), provider)
+                })
                 .await
-                .unwrap()
-                .status_code,
-            503
-        );
-        assert!(wrong.try_recv().is_err() && right.try_recv().is_err());
+                .unwrap();
+                assert_eq!(response.unwrap().status_code, 200);
+            }
+            body[field][0]["content"] =
+                json!([{"type":"input_audio","input_audio":{"data":"AA==","format":"wav"}}]);
+            assert_eq!(
+                client
+                    .request(path, &body.to_string())
+                    .await
+                    .unwrap()
+                    .status_code,
+                503
+            );
+            assert!(wrong.try_recv().is_err() && right.try_recv().is_err());
+        }
         client.close().await;
     }
 }

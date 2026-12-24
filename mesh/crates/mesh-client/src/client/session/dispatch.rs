@@ -12,7 +12,10 @@ use mesh_llm_routing::{affinity::replica_order_key, context::request_budget_toke
 use mesh_llm_types::{
     models::CapabilityLevel,
     models::discovery::{MeshModelProvider, catalog::AUTOMATIC_MODEL, query::resolve_model},
-    router::{MediaRequirements, classify, media_requirements, model_satisfies_media_requirements},
+    router::{
+        MediaRequirements, classify, media_requirements, model_satisfies_media_requirements,
+        responses_media_requirements,
+    },
 };
 use serde_json::Value;
 
@@ -46,20 +49,23 @@ impl<'a> Request<'a> {
             None => AUTOMATIC_MODEL,
         };
         // Token counting uses the chat capability but does not allocate a generation context.
-        let auto_generation = matches!(model, "auto" | "mesh")
-            && matches!(
-                path_operation(path),
-                Some("chat" | "completions" | "responses")
-            )
+        let operation = path_operation(path);
+        let generation = matches!(operation, Some("chat" | "completions" | "responses"))
             && !matches!(
                 path.split('?').next(),
                 Some("/v1/tokenize" | "/v1/messages/count_tokens")
             );
         Ok(Self {
             path,
-            media: media_requirements(&body),
-            needs_tools: auto_generation && classify(&body).needs_tools,
-            required_tokens: if auto_generation {
+            media: if operation == Some("responses") {
+                responses_media_requirements(&body)
+            } else {
+                media_requirements(&body)
+            },
+            needs_tools: generation
+                && matches!(model, "auto" | "mesh")
+                && classify(&body).needs_tools,
+            required_tokens: if generation {
                 request_budget_tokens(body_len, &body)
             } else {
                 None
