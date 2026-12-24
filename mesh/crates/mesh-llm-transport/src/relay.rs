@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 
 static BYTES_TRANSFERRED: AtomicU64 = AtomicU64::new(0);
 
@@ -16,6 +17,8 @@ static BYTES_TRANSFERRED: AtomicU64 = AtomicU64::new(0);
 /// other to finish. This is required for HTTP tunneling: the request
 /// direction often completes before the response direction, and aborting
 /// the response on request-side EOF would kill the reply.
+///
+/// Dropping the relay stops both directions and closes the TCP stream.
 pub async fn relay_bidirectional(
     tcp_read: tokio::io::ReadHalf<TcpStream>,
     tcp_write: tokio::io::WriteHalf<TcpStream>,
@@ -24,41 +27,26 @@ pub async fn relay_bidirectional(
     first_byte_timeout: Duration,
     link_delay: Option<Duration>,
 ) -> Result<()> {
-    let mut t1 =
-        tokio::spawn(async move { relay_tcp_to_quic(tcp_read, quic_send, link_delay).await });
-    let mut t2 =
-        tokio::spawn(
-            async move { relay_quic_to_tcp(quic_recv, tcp_write, first_byte_timeout).await },
-        );
+    // Unlike a `JoinHandle`, the set aborts its tasks when it is dropped.
+    let mut directions = JoinSet::new();
+    directions.spawn(relay_tcp_to_quic(tcp_read, quic_send, link_delay));
+    directions.spawn(relay_quic_to_tcp(quic_recv, tcp_write, first_byte_timeout));
     // Either direction may finish first:
     //   - tcp→quic finishes when the TCP side closes after responding
     //   - quic→tcp finishes when the QUIC side closes (e.g. request fully delivered)
     // In both cases, wait for the other direction to complete so the full
     // HTTP exchange can finish.
-    tokio::select! {
-        r1 = &mut t1 => finish_relay_pair(r1, t2, "tcp→quic", "quic→tcp").await,
-        r2 = &mut t2 => finish_relay_pair(r2, t1, "quic→tcp", "tcp→quic").await,
+    let mut outcome = Ok(());
+    while let Some(finished) = directions.join_next().await {
+        outcome = outcome.and(join_relay_task(finished));
     }
+    outcome
 }
 
 fn join_relay_task(
     join_result: std::result::Result<Result<()>, tokio::task::JoinError>,
 ) -> Result<()> {
     join_result?
-}
-
-async fn finish_relay_pair(
-    first_result: std::result::Result<Result<()>, tokio::task::JoinError>,
-    remaining_task: tokio::task::JoinHandle<Result<()>>,
-    finished_label: &str,
-    waiting_for_label: &str,
-) -> Result<()> {
-    let first = join_relay_task(first_result);
-    tracing::debug!(
-        "relay_bidirectional: {finished_label} finished, waiting for {waiting_for_label}"
-    );
-    let second = join_relay_task(remaining_task.await);
-    first.and(second)
 }
 
 /// Emulated one-way link delay for stage traffic, from
@@ -310,112 +298,98 @@ fn relay_remaining_chunks_error(total: u64, err: std::io::Error) -> Result<()> {
 mod tests {
     use super::*;
 
-    /// Simulate relay_bidirectional behavior when one direction finishes
-    /// before the other — the scenario that caused the remote proxy bug.
-    ///
-    /// Mimics the inbound HTTP tunnel on the receiving side:
-    ///   - quic→tcp (request): delivers request bytes then hits EOF
-    ///   - tcp→quic (response): backend responds AFTER request is fully delivered
-    ///
-    /// The bug: the old code aborted the response relay when the request
-    /// relay completed, killing the response before it was sent back.
+    async fn quic_endpoint() -> iroh::Endpoint {
+        iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .alpns(vec![b"relay-test".to_vec()])
+            .relay_mode(iroh::endpoint::RelayMode::Disabled)
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+            .await
+            .unwrap()
+    }
+
+    /// A relay between two real streams, over which `remote` has sent "request".
+    struct Lane {
+        relay: tokio::task::JoinHandle<Result<()>>,
+        local: TcpStream,
+        remote: (iroh::endpoint::SendStream, iroh::endpoint::RecvStream),
+        connection: iroh::endpoint::Connection,
+        _endpoints: [iroh::Endpoint; 2],
+    }
+
+    async fn open_lane() -> Lane {
+        let (near, far) = (quic_endpoint().await, quic_endpoint().await);
+        let addr = iroh::EndpointAddr::new(near.id()).with_ip_addr(near.bound_sockets()[0]);
+        let (dialled, accepted) = tokio::join!(far.connect(addr, b"relay-test"), async {
+            near.accept().await.unwrap().await
+        });
+        let (dialled, connection) = (dialled.unwrap(), accepted.unwrap());
+        let mut remote = dialled.open_bi().await.unwrap();
+        remote.0.write_all(b"request").await.unwrap();
+        let (quic_send, quic_recv) = connection.accept_bi().await.unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let local = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (tcp_read, tcp_write) = tokio::io::split(listener.accept().await.unwrap().0);
+        let relay = tokio::spawn(relay_bidirectional(
+            tcp_read,
+            tcp_write,
+            quic_send,
+            quic_recv,
+            Duration::from_secs(30),
+            None,
+        ));
+        Lane {
+            relay,
+            local,
+            remote,
+            connection,
+            _endpoints: [near, far],
+        }
+    }
+
+    /// The request direction of an HTTP tunnel ends before the response starts,
+    /// which must not end the relay.
     #[tokio::test]
     async fn relay_bidirectional_waits_for_response_after_request_eof() {
-        // Simulate QUIC side: request bytes arrive, then EOF (like finish())
-        let (mut quic_write, quic_read) = tokio::io::duplex(4096);
-        // Simulate QUIC response: we'll read what relay writes back
-        let (quic_resp_write, mut quic_resp_read) = tokio::io::duplex(4096);
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut lane = open_lane().await;
+            lane.remote.0.finish().unwrap();
+            let mut request = Vec::new();
+            lane.local.read_to_end(&mut request).await.unwrap();
+            assert_eq!(request, b"request");
 
-        // Simulate TCP side: reads request, delays, sends response
-        let tcp_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let tcp_addr = tcp_listener.local_addr().unwrap();
-
-        // Send the request on the QUIC side and close it (simulating finish())
-        tokio::spawn(async move {
-            quic_write
-                .write_all(b"GET /test HTTP/1.1\r\n\r\n")
-                .await
-                .unwrap();
-            drop(quic_write); // EOF — simulates quic_send.finish()
-        });
-
-        // Simulated backend: accept connection, read request, delay, respond
-        let server = tokio::spawn(async move {
-            let (mut stream, _) = tcp_listener.accept().await.unwrap();
-            let mut buf = vec![0u8; 1024];
-            let n = stream.read(&mut buf).await.unwrap();
-            assert!(n > 0, "should receive request bytes");
-            // Simulate prefill delay — response comes AFTER request EOF
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
-                .await
-                .unwrap();
-            stream.shutdown().await.unwrap();
-        });
-
-        // Run relay_bidirectional as the receiving side would
-        let tcp_stream = TcpStream::connect(tcp_addr).await.unwrap();
-        let (tcp_read, tcp_write) = tokio::io::split(tcp_stream);
-
-        // We can't easily get real QUIC streams in a unit test, so test the
-        // core logic: use the same relay helpers with duplex streams to verify
-        // that both directions complete.
-        let t1 = tokio::spawn(async move {
-            // tcp→quic direction (response): read from TCP, write to quic_resp_write
-            let mut buf = vec![0u8; 4096];
-            let mut total = 0u64;
-            let mut writer = quic_resp_write;
-            let mut reader = tcp_read;
-            loop {
-                let n = reader.read(&mut buf).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                writer.write_all(&buf[..n]).await.unwrap();
-                total += n as u64;
-            }
-            total
-        });
-
-        let t2 = tokio::spawn(async move {
-            // quic→tcp direction (request): read from quic_read, write to TCP
-            let mut buf = vec![0u8; 4096];
-            let mut reader = quic_read;
-            let mut writer = tcp_write;
-            loop {
-                let n = reader.read(&mut buf).await.unwrap();
-                if n == 0 {
-                    break;
-                }
-                writer.write_all(&buf[..n]).await.unwrap();
-            }
-        });
-
-        // The key assertion: both tasks must complete (not abort/hang)
-        let response_bytes = tokio::time::timeout(Duration::from_secs(5), async {
-            // t2 (request direction) will finish first because quic_write was dropped
-            t2.await.unwrap();
-            // t1 (response direction) must NOT be aborted — it should complete
-            t1.await.unwrap()
+            lane.local.write_all(b"response").await.unwrap();
+            lane.local.shutdown().await.unwrap();
+            let response = lane.remote.1.read_to_end(64).await.unwrap();
+            assert_eq!(response, b"response");
+            lane.relay.await.unwrap().unwrap();
         })
         .await
-        .expect("relay should complete within 5s, not hang or abort");
+        .expect("the relay carries both directions to their end");
+    }
 
-        assert!(
-            response_bytes > 0,
-            "response bytes should have been relayed"
-        );
-        server.await.unwrap();
+    /// The local peer must not wait on a relay that its owner gave up, also
+    /// while the QUIC connection is still open.
+    #[tokio::test]
+    async fn dropping_the_relay_closes_the_local_socket() {
+        let mut lane = open_lane().await;
+        let mut request = [0; 7];
+        lane.local.read_exact(&mut request).await.unwrap();
+        assert_eq!(&request, b"request");
 
-        // Verify the response actually made it through
-        let mut response = Vec::new();
-        quic_resp_read.read_to_end(&mut response).await.unwrap();
-        let response_str = String::from_utf8_lossy(&response);
-        assert!(
-            response_str.contains("200 OK"),
-            "response should contain 200 OK, got: {response_str}"
-        );
+        lane.relay.abort();
+
+        let mut rest = Vec::new();
+        tokio::time::timeout(Duration::from_secs(30), lane.local.read_to_end(&mut rest))
+            .await
+            .expect("the local socket closes")
+            .unwrap();
+        assert!(rest.is_empty());
+        assert!(lane.connection.close_reason().is_none());
     }
 
     /// The end of the QUIC stream must reach the local TCP peer while the other

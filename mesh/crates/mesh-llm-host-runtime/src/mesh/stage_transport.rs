@@ -1227,7 +1227,7 @@ impl Node {
                                 tcp_read, tcp_write, send, recv, link_delay,
                             ) => relayed,
                             () = node.refused_by_owner_policy(peer_id) => {
-                                // The relay copies in tasks of its own, which only this stops.
+                                // Dropping the relay ends the local side, this the peer's.
                                 conn.close(0u32.into(), b"owner-policy");
                                 anyhow::bail!("refused by the owner policy")
                             }
