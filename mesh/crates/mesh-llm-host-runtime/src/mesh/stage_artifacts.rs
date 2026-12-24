@@ -15,7 +15,9 @@ use crate::mesh::stage_transport::{
     artifact_transfer_allowed_by_topology, wait_local_stage_control_response,
     write_artifact_transfer_response,
 };
-use crate::protocol::{ValidateControlFrame, read_len_prefixed, write_len_prefixed};
+use crate::protocol::{
+    ValidateControlFrame, decode_stage_request, read_len_prefixed, write_len_prefixed,
+};
 use anyhow::{Context, Result};
 use iroh::EndpointId;
 use prost::Message;
@@ -84,14 +86,13 @@ impl Node {
             );
             e
         })?;
-        let frame = skippy_protocol::proto::stage::StageControlRequest::decode(buf.as_slice())
-            .map_err(|e| {
-                tracing::warn!(
-                    "handle_stage_control: decode failed from {}: {e}",
-                    remote.fmt_short()
-                );
-                anyhow::anyhow!("StageControlRequest decode error: {e}")
-            })?;
+        let frame = decode_stage_request(&buf).map_err(|e| {
+            tracing::warn!(
+                "handle_stage_control: decode failed from {}: {e}",
+                remote.fmt_short()
+            );
+            anyhow::anyhow!("StageControlRequest decode error: {e}")
+        })?;
         skippy_protocol::validate_stage_control_request(&frame).map_err(|e| {
             tracing::warn!(
                 "handle_stage_control: validation failed from {}: {e}",
