@@ -612,6 +612,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(port_rebind)]
     async fn free_ports_pass_and_stay_free_for_the_real_bind() {
         let (holder, port) = held_port().await;
         drop(holder);
@@ -629,11 +630,35 @@ mod tests {
     }
 
     /// Each program that another thread starts holds a copy of every open socket
-    /// for a moment. Binding the port twice then fails now and again.
+    /// for a moment. Binding the port twice then fails now and again. The programs
+    /// start from a process of their own, or they would hold the ports that other
+    /// tests close and open again.
     #[cfg(target_os = "linux")]
     #[tokio::test]
+    #[serial_test::serial(port_rebind)]
     async fn the_console_port_is_kept_while_other_programs_start() {
         use std::sync::atomic::{AtomicBool, Ordering};
+
+        const CHILD: &str = "MESH_LLM_TEST_CONSOLE_PORT_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let test = concat!(
+                module_path!(),
+                "::the_console_port_is_kept_while_other_programs_start"
+            );
+            let test = test.split_once("::").map_or(test, |(_, path)| path);
+            let output = std::process::Command::new(std::env::current_exe().expect("this test"))
+                .args([test, "--exact", "--nocapture", "--test-threads", "1"])
+                .env(CHILD, "1")
+                .output()
+                .expect("start the child process");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("test result: ok. 1 passed"),
+                "`{test}` failed in its child process:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
 
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
@@ -648,17 +673,20 @@ mod tests {
         });
         programs.recv().expect("programs are starting");
         let mut refused = Vec::new();
-        for _ in 0..2000 {
+        // Below the numbers Linux gives out, so no other test gets one of these.
+        // Two runs of this test at once use different ones.
+        let first = 10_000 + (std::process::id() % 10) as u16 * 2_000;
+        for console in first..first + 2_000 {
             // Bound but not listening: it sets the number aside without being
             // in the way of the console.
             let number = tokio::net::TcpSocket::new_v4().expect("a socket");
             number.set_reuseaddr(true).expect("reuse the address");
-            number
-                .bind(([127, 0, 0, 1], 0).into())
-                .expect("a free port");
+            if number.bind(([127, 0, 0, 1], console).into()).is_err() {
+                continue;
+            }
             let options = RuntimeOptions {
                 port: 0,
-                console: number.local_addr().expect("its number").port(),
+                console,
                 ..RuntimeOptions::default()
             };
             match ensure_serving_ports_free(&options).await {
