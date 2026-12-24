@@ -490,6 +490,12 @@ for one message, and up to twice the messages in a long list. The rest of the
 frame still applies, so an honest relay is not cut off for passing such an entry
 on.
 
+The entries of one frame may also take at most 256 MiB together, and so may the
+bodies of its signed node records. This total does count the spare room, and an
+entry that no longer fits is ignored. Nodes list themselves after the peers they
+relay, so relayed peers can use only three quarters of the total, and the rest is
+kept for the sender's own entry and the signed records.
+
 ### PeerAnnouncement
 
 Each `PeerAnnouncement` describes one node's state. Fields:

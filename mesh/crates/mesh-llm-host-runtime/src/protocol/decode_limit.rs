@@ -18,6 +18,11 @@ use prost::{DecodeError, Message};
 /// the messages in a long list: counting it would refuse valid records.
 const MAX_GROWTH: usize = 32;
 
+/// Most memory the entries of one gossip message may take, and again the bodies
+/// of the signed node records in it. This does count the spare room and the
+/// lists of text. A full message from a healthy mesh stays far below it.
+pub(crate) const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
+
 /// A field that holds messages, or leads to a repeated one.
 struct MessageField {
     tag: u32,
@@ -53,8 +58,9 @@ const PEER_ANNOUNCEMENT: &[MessageField] = &[
     field::<wire::PluginKeyWithdrawal>(54, &[]),
 ];
 
+const PEERS: u32 = 2;
 const GOSSIP_FRAME: &[MessageField] = &[
-    field::<wire::PeerAnnouncement>(2, PEER_ANNOUNCEMENT),
+    field::<wire::PeerAnnouncement>(PEERS, PEER_ANNOUNCEMENT),
     field::<wire::SignedNodeRecord>(4, &[]),
     field::<wire::SignedCacheAffinity>(5, &[]),
 ];
@@ -69,21 +75,42 @@ const NODE_RECORD: &[MessageField] = &[
 ];
 
 /// Decodes a gossip frame without the entries that would grow past
-/// [`MAX_GROWTH`]. The rest of the frame still counts, because an honest node
-/// relays entries it got from others: refusing its frames over one of them
-/// would cut it off from the mesh.
-pub(crate) fn decode_gossip(mut buf: &[u8]) -> Result<wire::GossipFrame, DecodeError> {
+/// [`MAX_GROWTH`] or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of the
+/// frame still counts, because an honest node relays entries it got from
+/// others: refusing its frames over one of them would cut it off from the mesh.
+pub(crate) fn decode_gossip(
+    sender: &[u8; 32],
+    buf: &[u8],
+) -> Result<wire::GossipFrame, DecodeError> {
+    decode_gossip_within(MAX_MESSAGE_MEMORY, sender, buf)
+}
+
+fn decode_gossip_within(
+    memory: usize,
+    sender: &[u8; 32],
+    mut buf: &[u8],
+) -> Result<wire::GossipFrame, DecodeError> {
     let mut frame = wire::GossipFrame::default();
+    let mut memory_left = memory;
     let mut left_out = 0usize;
     while !buf.is_empty() {
         let start = buf;
         let (tag, wire_type) = decode_key(&mut buf)?;
         skip_field(wire_type, tag, &mut buf, DecodeContext::default())?;
         let entry = &start[..start.len() - buf.len()];
-        if fits(entry, GOSSIP_FRAME)? {
-            frame.merge(entry)?;
+        // Nodes list themselves after the peers they relay, so relayed peers
+        // leave a quarter for the sender's own entry and the signed records.
+        let reserved = if tag == PEERS && !describes(entry, sender)? {
+            memory / 4
         } else {
-            left_out += 1;
+            0
+        };
+        match size_within_growth(entry, GOSSIP_FRAME)? {
+            Some(size) if size + reserved <= memory_left => {
+                memory_left -= size;
+                frame.merge(entry)?;
+            }
+            _ => left_out += 1,
         }
     }
     if left_out > 0 {
@@ -95,37 +122,82 @@ pub(crate) fn decode_gossip(mut buf: &[u8]) -> Result<wire::GossipFrame, DecodeE
     Ok(frame)
 }
 
-/// Whether the body of a signed node record is well formed and stays within
-/// [`MAX_GROWTH`].
-pub(crate) fn node_record_fits(body: &[u8]) -> bool {
-    fits(body, NODE_RECORD).unwrap_or(false)
+/// Whether a peer entry starts with this id, as the entries of every release do.
+fn describes(mut entry: &[u8], id: &[u8; 32]) -> Result<bool, DecodeError> {
+    decode_key(&mut entry)?;
+    decode_varint(&mut entry)?;
+    Ok(entry
+        .strip_prefix(&[0x0a, 32])
+        .is_some_and(|rest| rest.starts_with(id)))
 }
 
-/// Like [`node_record_fits`], for the body of a signed cache affinity.
+/// Whether the body of a signed node record is well formed, stays within
+/// [`MAX_GROWTH`], and fits in `memory_left`, which it is then taken from.
+pub(crate) fn node_record_fits(body: &[u8], memory_left: &mut usize) -> bool {
+    let Ok(Some(size)) = size_within_growth(body, NODE_RECORD) else {
+        return false;
+    };
+    let fits = size <= *memory_left;
+    if fits {
+        *memory_left -= size;
+    }
+    fits
+}
+
+/// Whether the body of a signed cache affinity is well formed and stays within
+/// [`MAX_GROWTH`]. It needs no total, because these are decoded one at a time.
 pub(crate) fn cache_affinity_fits(body: &[u8]) -> bool {
-    fits(body, CACHE_AFFINITY).unwrap_or(false)
+    matches!(size_within_growth(body, CACHE_AFFINITY), Ok(Some(_)))
 }
 
-fn fits(buf: &[u8], fields: &[MessageField]) -> Result<bool, DecodeError> {
-    Ok(decoded_size(buf, fields)? <= buf.len() * MAX_GROWTH)
+/// The total `buf` takes once decoded, or `None` if it grows past [`MAX_GROWTH`].
+fn size_within_growth(buf: &[u8], fields: &[MessageField]) -> Result<Option<usize>, DecodeError> {
+    let size = decoded_size(buf, fields)?;
+    Ok((size.messages <= buf.len() * MAX_GROWTH).then_some(size.total))
 }
 
-/// What the messages in `buf` take once decoded.
-fn decoded_size(mut buf: &[u8], fields: &[MessageField]) -> Result<usize, DecodeError> {
-    let mut size = 0;
+#[derive(Default)]
+struct DecodedSize {
+    messages: usize,
+    /// The same with the spare room of the lists, and with the lists of text.
+    total: usize,
+}
+
+/// What `buf` takes once decoded.
+fn decoded_size(mut buf: &[u8], fields: &[MessageField]) -> Result<DecodedSize, DecodeError> {
+    let mut size = DecodedSize::default();
+    let mut lengths = vec![0; fields.len()];
     while !buf.is_empty() {
         let (tag, wire_type) = decode_key(&mut buf)?;
         let mut value = buf;
         skip_field(wire_type, tag, &mut buf, DecodeContext::default())?;
         value = &value[..value.len() - buf.len()];
-        if wire_type == WireType::LengthDelimited
-            && let Some(field) = fields.iter().find(|field| field.tag == tag)
-        {
+        if wire_type != WireType::LengthDelimited {
+            continue;
+        }
+        if let Some(index) = fields.iter().position(|field| field.tag == tag) {
             decode_varint(&mut value)?;
-            size += field.size + decoded_size(value, field.fields)?;
+            let field = &fields[index];
+            let nested = decoded_size(value, field.fields)?;
+            size.messages += field.size + nested.messages;
+            size.total += field.size * new_slots(lengths[index]) + nested.total;
+            lengths[index] += 1;
+        } else {
+            // Perhaps a text in a list, the only one in it at worst.
+            size.total += new_slots(0) * size_of::<String>();
         }
     }
     Ok(size)
+}
+
+/// How many slots a list of `length` entries adds to take one more: 4 at first,
+/// and as many as it has whenever it's full.
+fn new_slots(length: usize) -> usize {
+    match length {
+        0 => 4,
+        4.. if length.is_power_of_two() => length,
+        _ => 0,
+    }
 }
 
 #[cfg(test)]

@@ -13,6 +13,10 @@ fn endpoint_id(seed: u16) -> EndpointId {
     SecretKey::from_bytes(&secret).public()
 }
 
+fn sender() -> [u8; 32] {
+    *endpoint_id(0).as_bytes()
+}
+
 /// The entry a healthy node sends for a node that serves `models`, and the body
 /// of that node's signed record.
 fn announced(seed: u16, models: &[String]) -> (wire::PeerAnnouncement, Vec<u8>) {
@@ -107,7 +111,7 @@ fn a_small_frame_never_takes_far_more_memory_than_it_sent() {
         .enumerate()
         .filter_map(|(case, frame)| {
             let bytes = frame.encode_to_vec();
-            let held = held(&decode_gossip(&bytes).unwrap());
+            let held = held(&decode_gossip(&sender(), &bytes).unwrap());
             (held > bytes.len() * MAX_GROWTH)
                 .then(|| format!("case {case}: {} bytes took {held}", bytes.len()))
         })
@@ -133,6 +137,40 @@ fn a_relayed_entry_that_is_too_large_does_not_cost_the_relay_its_frame() {
     assert_eq!(ids, [endpoint_id(0), endpoint_id(1)]);
 }
 
+/// Each entry stays well within [`MAX_GROWTH`], only together they're too much.
+#[test]
+fn entries_past_the_total_are_left_out_but_not_the_senders_own() {
+    const MEMORY: usize = 1024 * 1024;
+    let models = ["Qwen3-8B".to_string()];
+    let (own, body) = announced(0, &models);
+    let relayed: Vec<_> = (1..=400).map(|seed| announced(seed, &models).0).collect();
+    for own_position in [0, relayed.len()] {
+        let mut peers = relayed.clone();
+        peers.insert(own_position, own.clone());
+        let mut frame = frame_of(peers);
+        frame.signed_records.push(wire::SignedNodeRecord {
+            signed: body.clone(),
+            ..Default::default()
+        });
+        let bytes = frame.encode_to_vec();
+        assert!(decode_gossip(&sender(), &bytes).unwrap() == frame);
+
+        let kept = decode_gossip_within(MEMORY, &sender(), &bytes).unwrap();
+        assert!(held(&kept) <= MEMORY, "holds {} bytes", held(&kept));
+        assert!(kept.peers.len() > 10, "kept {}", kept.peers.len());
+        assert!(kept.peers.contains(&own));
+        assert_eq!(kept.signed_records, frame.signed_records);
+    }
+}
+
+#[test]
+fn node_records_past_the_total_do_not_fit() {
+    let (_, body) = announced(1, &["Qwen3-8B".to_string()]);
+    let mut memory_left = 10_000;
+    let fit = (0..10).filter(|_| node_record_fits(&body, &mut memory_left));
+    assert!((1..10).contains(&fit.count()));
+}
+
 #[test]
 fn the_largest_healthy_frame_decodes_unchanged() {
     let one_letter = |count: u8| (0..count).map(|index| char::from(b'0' + index).to_string());
@@ -146,9 +184,10 @@ fn the_largest_healthy_frame_decodes_unchanged() {
     ];
     let mut frame = frame_of(Vec::new());
     let mut size = frame.encoded_len();
+    let mut memory_left = MAX_MESSAGE_MEMORY;
     for seed in 0..MAX_GOSSIP_RECORDS as u16 {
         let (entry, body) = announced(seed, &nodes[usize::from(seed) % nodes.len()]);
-        assert!(node_record_fits(&body));
+        assert!(node_record_fits(&body, &mut memory_left));
         let record = wire::SignedNodeRecord {
             signed: [vec![0; 48], body].concat(),
             signature: vec![0; 64],
@@ -164,7 +203,7 @@ fn the_largest_healthy_frame_decodes_unchanged() {
     }
     let bytes = frame.encode_to_vec();
     assert!(bytes.len() > MAX_CONTROL_FRAME_BYTES / 2);
-    assert!(decode_gossip(&bytes).unwrap() == frame);
+    assert!(decode_gossip(&sender(), &bytes).unwrap() == frame);
 }
 
 #[test]
@@ -173,7 +212,7 @@ fn truncated_and_corrupt_frames_fail_like_the_plain_decoder() {
     let bytes = frame_of(vec![entry]).encode_to_vec();
     for end in 0..=bytes.len() {
         assert_eq!(
-            decode_gossip(&bytes[..end]).ok(),
+            decode_gossip(&sender(), &bytes[..end]).ok(),
             wire::GossipFrame::decode(&bytes[..end]).ok(),
             "first {end} bytes"
         );
@@ -181,9 +220,10 @@ fn truncated_and_corrupt_frames_fail_like_the_plain_decoder() {
     for index in 0..bytes.len() {
         let mut corrupt = bytes.clone();
         corrupt[index] ^= 0xff;
-        let _ = decode_gossip(&corrupt);
+        let _ = decode_gossip(&sender(), &corrupt);
     }
-    assert!(!node_record_fits(&body[..body.len() - 1]));
+    let mut memory_left = MAX_MESSAGE_MEMORY;
+    assert!(!node_record_fits(&body[..body.len() - 1], &mut memory_left));
 }
 
 /// A repeated message missing from the tables could still grow without a limit.

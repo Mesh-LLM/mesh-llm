@@ -4,7 +4,7 @@ use super::verification_cache::VerificationCache;
 use super::{decode_cache_affinity, decode_node_record, log_malformed_record};
 use crate::mesh::Node;
 use crate::proto::node::{NodeRecord, SignedCacheAffinity, SignedNodeRecord};
-use crate::protocol::InboundGossip;
+use crate::protocol::{InboundGossip, MAX_MESSAGE_MEMORY};
 use iroh::EndpointId;
 use mesh_llm_membership::signed_record::{
     CACHE_AFFINITY_RECORD, NODE_RECORD, RecordHeader, VerifiedRecord,
@@ -147,12 +147,16 @@ fn verify_records(
     caches: Vec<SignedCacheAffinity>,
 ) -> PreparedRecords {
     let mut prepared = PreparedRecords::default();
+    // Nodes send their own record first, so it never misses out.
+    let mut memory_left = MAX_MESSAGE_MEMORY;
     for wire in nodes {
         prepared.sender_node_record_present |= RecordHeader::parse(&NODE_RECORD, &wire.signed)
             .is_ok_and(|header| header.endpoint_id == remote);
         let result = verified
             .verify(NODE_RECORD, &wire.signed, &wire.signature)
-            .and_then(|record| decode_node_record(record.body()).map(|body| (record, body)));
+            .and_then(|record| {
+                decode_node_record(record.body(), &mut memory_left).map(|body| (record, body))
+            });
         match result {
             Ok((record, body)) => prepared.nodes.push(PreparedNode {
                 record,

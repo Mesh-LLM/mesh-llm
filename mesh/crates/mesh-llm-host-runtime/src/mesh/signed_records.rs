@@ -339,8 +339,11 @@ fn admit_cache_affinity(
     admitted
 }
 
-fn decode_node_record(body: &[u8]) -> Result<Box<NodeRecord>, RecordError> {
-    if !node_record_fits(body) {
+fn decode_node_record(
+    body: &[u8],
+    memory_left: &mut usize,
+) -> Result<Box<NodeRecord>, RecordError> {
+    if !node_record_fits(body, memory_left) {
         return Err(RecordError::Decode);
     }
     let record = NodeRecord::decode(body).map_err(|_| RecordError::Decode)?;
