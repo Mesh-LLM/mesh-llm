@@ -246,16 +246,28 @@ async fn an_error_worded_for_a_messages_client_repeats_them_too() {
     let sent = format!("{NONCE_HEADER}: {NONCE}\r\nx-request-id: {REQUEST_ID}\r\n");
     let messages = json!({"model": "m", "max_tokens": 5,
         "messages": [{"role": "user", "content": "hi"}]});
+    let line = "POST /v1/messages";
     let mut wrong = Vec::new();
-    for error in ["not JSON", "{}"] {
+    for error in [
+        "not JSON",
+        "{}",
+        r#"{"error":null}"#,
+        r#"{"error":{}}"#,
+        r#"{"error":"text"}"#,
+    ] {
         let backend = error_backend(error.to_owned()).await;
-        let line = "POST /v1/messages";
         let head = answer_head(&node, backend, line, &sent, &messages.to_string()).await;
         if !head.starts_with("HTTP/1.1 400 ") || !repeats_the_request(&head) {
             wrong.push(format!("{error}: {head}"));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    // The backend's own message is relayed, without a nonce it did not repeat.
+    let backend = error_backend(r#"{"error":{"message":"too long"}}"#.to_owned()).await;
+    let head = answer_head(&node, backend, line, &sent, &messages.to_string()).await;
+    assert!(values(&head, NONCE_HEADER).is_empty(), "{head}");
+    assert_eq!(values(&head, "x-request-id"), [REQUEST_ID]);
 }
 
 #[tokio::test]

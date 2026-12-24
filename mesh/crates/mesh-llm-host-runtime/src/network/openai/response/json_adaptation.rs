@@ -156,7 +156,12 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     let mut own_error = false;
     let translated_body = if anthropic {
         let value = match serde_json::from_slice::<serde_json::Value>(body) {
-            Ok(value) if (200..300).contains(&status_code) || value.get("error").is_some() => value,
+            Ok(value) if (200..300).contains(&status_code) => value,
+            Ok(value) if !value["error"].is_null() => {
+                // Without a message to relay, the translator words one.
+                own_error = !value["error"]["message"].is_string();
+                value
+            }
             Ok(_) => {
                 own_error = true;
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without an error envelope")}})
