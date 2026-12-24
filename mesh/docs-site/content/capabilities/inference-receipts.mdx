@@ -124,8 +124,8 @@ rounding profiles from the pinned Skippy runtime.
 |---|---|---|
 | CPU | Yes (pure CPU only) | Covers `f32`, `f16`, `bf16`, `Q8_0`, `Q4_0`, `Q5_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `Q4_1` or `Q5_1`). Recorder does not start if a BLAS accelerator is registered (such as Accelerate on macOS) or if a GPU is present with operation offload enabled. |
 | CUDA | Yes | Covers `f32`, `Q8_0`, `Q4_0`, `Q5_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `f16`, `bf16`, `Q4_1`, or `Q5_1`; `Q4_K` and `Q5_K` output heads are not covered). Requires full layer offload to CUDA GPUs only. |
-| ROCm | Yes | Covers `f32`, `Q8_0`, `Q4_0`, `Q5_0`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `Q2_K`, `f16`, `bf16`, `Q4_1`, or `Q5_1`; `Q4_K` and `Q5_K` output heads are not covered). Requires full layer offload to ROCm GPUs only. |
-| Metal (`MTL0`) | No | No rounding profiles in the current Mesh release; the receipt recorder does not start. Together with macOS CPU Accelerate, Macs do not currently issue receipts. |
+| ROCm | Yes, after 0.81.0 | Covers `f32`, `Q8_0`, `Q4_0`, `Q5_0`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `Q2_K`, `f16`, `bf16`, `Q4_1`, or `Q5_1`; `Q4_K` and `Q5_K` output heads are not covered). Requires full layer offload to ROCm GPUs only. |
+| Metal (`MTL0`) | Yes, after 0.81.0 | Covers `f32`, `f16`, `bf16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (`Q4_0` and `Q4_1` output heads are not covered). Requires full layer offload to the Metal GPU. |
 | Vulkan / SYCL | No | No rounding profiles in the current Mesh release; the receipt recorder does not start. |
 
 A GPU stage must also keep all layers on one audited GPU family: partial GPU
@@ -242,7 +242,7 @@ Mesh writes one log line for every watched turn (`<id>` is the receipt ID or
 
 | Log line | Level | Meaning |
 |---|---|---|
-| `receipt <id> from <peer>: audit passed` | `info` | Every check ran and passed. |
+| `receipt <id> from <peer>: audit passed` | `info` | Every check that ran passed. The response and prompt text checks do not run for every request. |
 | `receipt <id> from <peer>: no audit: <reason>` | `info` | Turn was not drawn (about 9 in 10), or this node could not audit it. Says nothing against the peer. |
 | `peer <peer> does not satisfy the receipts trust tier on this node for 24 h: <reason>` | `warn` | Peer demoted from the `receipts` tier locally after an unauditable receipt (or `7 days` on repeat demotion within 7 days). |
 | `receipt <id> from <peer>: strike N of 3 within 24 h: <reason>` | `warn` | One strike counted against the peer. |
@@ -411,7 +411,7 @@ the Skippy CLI:
   - Models still loading on the local node return `409` under the tier.
 - Serving node does not advertise receipts despite `enabled = true`:
   - Search the serving node's load logs for `[receipts] enabled is set, but`.
-  - Common causes: Metal, Vulkan, or SYCL backend; macOS CPU Accelerate or CPU
+  - Common causes: Vulkan or SYCL backend (on 0.81.0 also Metal or ROCm); macOS CPU Accelerate or CPU
     stage with GPU op offload enabled; partial GPU offload, mixed GPU families,
     or host-memory MoE experts; quantized KV cache default (fix with
     `model_fit.cache_type_k = "f16"` and `cache_type_v = "f16"`); unsupported
@@ -449,12 +449,13 @@ the Skippy CLI:
   With `[receipts] audit = true` and no tier, translated `/v1/messages` and
   `/v1/responses` turns are still audited.
 - Backend, placement, weight, and cache restrictions: only pure CPU (without
-  BLAS accelerators or GPU op offload), full-offload CUDA, and full-offload ROCm
-  are supported in the current Mesh release. Metal, Vulkan, SYCL, macOS CPU
+  BLAS accelerators or GPU op offload) and full-offload CUDA, ROCm, and Metal
+  are supported; ROCm and Metal come after 0.81.0. Vulkan, SYCL, macOS CPU
   Accelerate, partial GPU offload, mixed GPU families, host-memory MoE experts,
   quantized KV caches (`q8_0`, `q4_0`), hybrid recurrent models, `Q4_K`/`Q5_K`
-  output heads on CUDA/ROCm, and unprofiled weight types (`f16`/`bf16` on
-  CUDA/ROCm, `Q2_K` on ROCm, `Q4_1`/`Q5_1` anywhere) are not auditable.
+  output heads on CUDA/ROCm, `Q4_0`/`Q4_1` output heads on Metal, and
+  unprofiled weight types (`f16`/`bf16` on CUDA/ROCm, `Q2_K` on ROCm,
+  `Q4_1`/`Q5_1` except on Metal) are not auditable.
 - Single-node serving and Hugging Face identity: multi-node splits with remote
   stages and local `--gguf` files cannot satisfy the `receipts` tier.
 - Runtime parity: serving and auditing nodes must match on Skippy runtime
