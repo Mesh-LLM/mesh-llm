@@ -150,18 +150,7 @@ pub(super) async fn drain_for_return(
 ) -> bool {
     match drain_and_wait(event_tx, model_ref, reason, timeout).await {
         DrainOutcome::Drained { lifecycle } => {
-            let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck).await;
-            if matches!(rechecked, Ok(true)) {
-                return true;
-            }
-            let _ = lifecycle.lock().await.reopen_after_drain();
-            tracing::info!(
-                model_ref,
-                reason,
-                timed_out = rechecked.is_err(),
-                "split return no longer viable after the drain wait; the local model serves again"
-            );
-            false
+            recheck_or_reopen(&lifecycle, model_ref, reason, recheck).await
         }
         DrainOutcome::NotDraining => {
             tracing::warn!(
@@ -173,6 +162,28 @@ pub(super) async fn drain_for_return(
         }
         DrainOutcome::NoAnswer => false,
     }
+}
+
+/// Whether the return still holds once the local model is drained. If not,
+/// the local model takes requests again.
+async fn recheck_or_reopen(
+    lifecycle: &DrainAckLifecycle,
+    model_ref: &str,
+    reason: &'static str,
+    recheck: impl std::future::Future<Output = bool>,
+) -> bool {
+    let rechecked = tokio::time::timeout(RETURN_RECHECK_LIMIT, recheck).await;
+    if matches!(rechecked, Ok(true)) {
+        return true;
+    }
+    let _ = lifecycle.lock().await.reopen_after_drain();
+    tracing::info!(
+        model_ref,
+        reason,
+        timed_out = rechecked.is_err(),
+        "split return no longer viable after the drain wait; the local model serves again"
+    );
+    false
 }
 
 /// Returns whether the split started; `false` means the runtime loop
