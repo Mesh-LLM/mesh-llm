@@ -24,7 +24,9 @@ use mesh_llm_membership::announcements::{
     RebroadcastAnnouncements, peer_is_idle_transitive_client, version_allowed_for_rebroadcast,
 };
 
+use mesh_llm_membership::state::MembershipState;
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
+use tokio::sync::MutexGuard;
 
 mod admission;
 mod discovery;
@@ -398,8 +400,19 @@ impl Node {
         if policy_accepts_peer(self.trust_policy, owner_summary) {
             return false;
         }
+        let state = self.state.lock().await;
+        self.refuse_peer(state, id, owner_summary).await;
+        true
+    }
 
-        let mut state = self.state.lock().await;
+    /// Takes over the lock, so that a caller can verify the listed certificate
+    /// and refuse the peer before a renewed one is listed.
+    pub(super) async fn refuse_peer(
+        &self,
+        mut state: MutexGuard<'_, MembershipState>,
+        id: EndpointId,
+        owner_summary: &OwnershipSummary,
+    ) {
         let last_status = state.policy_rejected_peers.get(&id).cloned();
         let newly_rejected = last_status.as_ref() != Some(&owner_summary.status);
         if newly_rejected {
@@ -431,7 +444,6 @@ impl Node {
         if let Some(connection) = connection {
             connection.close(0u32.into(), b"owner-policy");
         }
-        true
     }
 
     pub(crate) async fn publish_direct_peer_update(
@@ -460,18 +472,18 @@ impl Node {
         }
     }
 
-    pub(crate) async fn upsert_existing_direct_peer(
+    async fn upsert_existing_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
         now: std::time::Instant,
-    ) -> bool {
-        let mut state = self.state.lock().await;
+    ) {
         let Some(update) = state.upsert_existing_direct_peer(id, addr, ann, owner_summary, now)
         else {
-            return false;
+            return;
         };
         drop(state);
         self.publish_direct_peer_update(
@@ -481,17 +493,16 @@ impl Node {
             update.admitted_count,
         )
         .await;
-        true
     }
 
-    pub(crate) async fn insert_new_direct_peer(
+    async fn insert_new_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
     ) {
-        let mut state = self.state.lock().await;
         tracing::info!(
             "Peer added: {} role={:?} vram={:.1}GB assigned={:?} catalog={:?} (total: {})",
             id.fmt_short(),
@@ -1094,14 +1105,17 @@ impl Node {
             self.remove_disallowed_peer(id).await;
             return false;
         }
+        // Held until the peer is listed: a revocation that comes in between
+        // would check the peers before this one is there.
+        let mut state = self.state.lock().await;
         let owner_summary = self
             .peer_owner_summary(id, ann.owner_attestation.as_ref())
             .await;
-        if self.reject_direct_peer_for_policy(id, &owner_summary).await {
+        if !policy_accepts_peer(self.trust_policy, &owner_summary) {
+            self.refuse_peer(state, id, &owner_summary).await;
             self.capture_peer_rejected(id, &addr, ann, &owner_summary, "direct", None);
             return false;
         }
-        let mut state = self.state.lock().await;
         state.policy_rejected_peers.remove(&id);
         state.requirement_rejected_peers.remove(&id);
         if id == self.endpoint.id() {
@@ -1118,17 +1132,13 @@ impl Node {
                 id.fmt_short()
             ));
         }
-        let peer_exists = state.peers.contains_key(&id);
-        drop(state);
-        if peer_exists
-            && self
-                .upsert_existing_direct_peer(id, addr.clone(), ann, owner_summary.clone(), now)
-                .await
-        {
-            return true;
+        if state.peers.contains_key(&id) {
+            self.upsert_existing_direct_peer(state, id, addr, ann, owner_summary, now)
+                .await;
+        } else {
+            self.insert_new_direct_peer(state, id, addr, ann, owner_summary)
+                .await;
         }
-        self.insert_new_direct_peer(id, addr, ann, owner_summary)
-            .await;
         true
     }
 

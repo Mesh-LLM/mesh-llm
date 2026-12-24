@@ -78,15 +78,19 @@ impl Node {
     }
 
     async fn cut_off_if_refused(&self, id: EndpointId) {
-        let attestation = match self.state.lock().await.peers.get(&id) {
-            Some(peer) => peer.owner_attestation.clone(),
-            None => return,
+        // Held until the verdict is applied, so that it can't hit a peer that
+        // renewed its certificate in between.
+        let mut state = self.state.lock().await;
+        let Some(peer) = state.peers.get_mut(&id) else {
+            return;
         };
-        let owner_summary = self.peer_owner_summary(id, attestation.as_ref()).await;
-        if !self.reject_direct_peer_for_policy(id, &owner_summary).await
-            && let Some(peer) = self.state.lock().await.peers.get_mut(&id)
-        {
+        let owner_summary = self
+            .peer_owner_summary(id, peer.owner_attestation.as_ref())
+            .await;
+        if policy_accepts_peer(self.trust_policy, &owner_summary) {
             peer.owner_summary = owner_summary;
+        } else {
+            self.refuse_peer(state, id, &owner_summary).await;
         }
     }
 

@@ -1,4 +1,5 @@
 use anyhow::Result;
+use iroh::endpoint::ReadError;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -16,7 +17,9 @@ static BYTES_TRANSFERRED: AtomicU64 = AtomicU64::new(0);
 /// When either direction completes (EOF or stream close), we wait for the
 /// other to finish. This is required for HTTP tunneling: the request
 /// direction often completes before the response direction, and aborting
-/// the response on request-side EOF would kill the reply.
+/// the response on request-side EOF would kill the reply. A direction that
+/// fails is no different: a server that answers early may stop reading the
+/// request before its reply is through. Only a lost QUIC connection ends both.
 ///
 /// Dropping the relay stops both directions and closes the TCP stream.
 pub async fn relay_bidirectional(
@@ -38,9 +41,23 @@ pub async fn relay_bidirectional(
     // HTTP exchange can finish.
     let mut outcome = Ok(());
     while let Some(finished) = directions.join_next().await {
-        outcome = outcome.and(join_relay_task(finished));
+        let finished = join_relay_task(finished);
+        if finished.as_ref().is_err_and(is_connection_lost) {
+            directions.abort_all();
+        }
+        outcome = outcome.and(finished);
     }
     outcome
+}
+
+/// Whether reading failed because the QUIC connection is gone. Then the other
+/// direction can't deliver anything either, but it only finds out once the
+/// local peer sends something.
+fn is_connection_lost(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .and_then(|error| error.get_ref()?.downcast_ref())
+        .is_some_and(|error| matches!(error, ReadError::ConnectionLost(_)))
 }
 
 fn join_relay_task(
@@ -121,7 +138,7 @@ async fn relay_tcp_to_quic_delayed(
     delay: Duration,
 ) -> Result<()> {
     let (tx, mut rx) = tokio::sync::mpsc::channel::<(tokio::time::Instant, Vec<u8>)>(1024);
-    let writer = tokio::spawn(async move {
+    let write = async move {
         let mut total: u64 = 0;
         while let Some((release_at, chunk)) = rx.recv().await {
             tokio::time::sleep_until(release_at).await;
@@ -132,23 +149,28 @@ async fn relay_tcp_to_quic_delayed(
         quic_send.finish()?;
         tracing::info!("TCP→QUIC (delayed): {total} bytes");
         Ok::<(), anyhow::Error>(())
-    });
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        let n = tcp_read.read(&mut buf).await?;
-        if n == 0 {
-            break;
+    };
+    let read = async move {
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = tcp_read.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            if tx
+                .send((tokio::time::Instant::now() + delay, buf[..n].to_vec()))
+                .await
+                .is_err()
+            {
+                break;
+            }
         }
-        if tx
-            .send((tokio::time::Instant::now() + delay, buf[..n].to_vec()))
-            .await
-            .is_err()
-        {
-            break;
-        }
-    }
-    drop(tx);
-    writer.await?
+        Ok(())
+    };
+    // One task, so that dropping it stops both. Not `try_join!`: after a read
+    // error the queued chunks still go out.
+    let (read, written) = tokio::join!(read, write);
+    read.and(written)
 }
 
 async fn relay_tcp_to_quic(
@@ -318,7 +340,7 @@ mod tests {
         _endpoints: [iroh::Endpoint; 2],
     }
 
-    async fn open_lane() -> Lane {
+    async fn open_lane(link_delay: Option<Duration>) -> Lane {
         let (near, far) = (quic_endpoint().await, quic_endpoint().await);
         let addr = iroh::EndpointAddr::new(near.id()).with_ip_addr(near.bound_sockets()[0]);
         let (dialled, accepted) = tokio::join!(far.connect(addr, b"relay-test"), async {
@@ -340,7 +362,7 @@ mod tests {
             quic_send,
             quic_recv,
             Duration::from_secs(30),
-            None,
+            link_delay,
         ));
         Lane {
             relay,
@@ -355,8 +377,14 @@ mod tests {
     /// which must not end the relay.
     #[tokio::test]
     async fn relay_bidirectional_waits_for_response_after_request_eof() {
+        for link_delay in [None, Some(Duration::from_millis(20))] {
+            response_after_request_eof(link_delay).await;
+        }
+    }
+
+    async fn response_after_request_eof(link_delay: Option<Duration>) {
         tokio::time::timeout(Duration::from_secs(30), async {
-            let mut lane = open_lane().await;
+            let mut lane = open_lane(link_delay).await;
             lane.remote.0.finish().unwrap();
             let mut request = Vec::new();
             lane.local.read_to_end(&mut request).await.unwrap();
@@ -376,7 +404,7 @@ mod tests {
     /// while the QUIC connection is still open.
     #[tokio::test]
     async fn dropping_the_relay_closes_the_local_socket() {
-        let mut lane = open_lane().await;
+        let mut lane = open_lane(None).await;
         let mut request = [0; 7];
         lane.local.read_exact(&mut request).await.unwrap();
         assert_eq!(&request, b"request");
@@ -390,6 +418,64 @@ mod tests {
             .unwrap();
         assert!(rest.is_empty());
         assert!(lane.connection.close_reason().is_none());
+    }
+
+    /// Chunks that an emulated link delay still holds back must not outlive
+    /// the relay either.
+    #[tokio::test]
+    async fn dropping_a_delayed_relay_ends_its_quic_stream() {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut lane = open_lane(Some(Duration::from_secs(3600))).await;
+            // More than the sockets hold, so the relay has queued some of it.
+            lane.local.write_all(&vec![0; 8 << 20]).await.unwrap();
+
+            lane.relay.abort();
+
+            assert!(lane.remote.1.read_to_end(64).await.unwrap().is_empty());
+        })
+        .await
+        .expect("the QUIC stream ends with the relay");
+    }
+
+    /// Idle stage lanes stay open for reuse, so the local peer may never send
+    /// the byte that would tell the relay its connection is gone.
+    #[tokio::test]
+    async fn a_lost_connection_ends_the_relay_of_a_silent_local_peer() {
+        let lane = open_lane(None).await;
+        lane.connection.close(0u32.into(), b"");
+        tokio::time::timeout(Duration::from_secs(30), lane.relay)
+            .await
+            .expect("the relay ends with its connection")
+            .unwrap()
+            .unwrap_err();
+    }
+
+    /// A server may answer, for example with a 413, before it has read the
+    /// whole request, and stop reading.
+    #[tokio::test]
+    async fn an_early_reply_arrives_after_the_request_direction_failed() {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let mut lane = open_lane(None).await;
+            lane.remote.1.stop(0u32.into()).unwrap();
+            while lane.connection.stats().frame_rx.stop_sending == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+            lane.local.write_all(b"rest of the request").await.unwrap();
+            // Failing to write that, the request direction resets its stream.
+            while lane.connection.stats().frame_tx.reset_stream == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+
+            lane.remote.0.write_all(b", early reply").await.unwrap();
+            lane.remote.0.finish().unwrap();
+
+            let mut received = Vec::new();
+            lane.local.read_to_end(&mut received).await.unwrap();
+            assert_eq!(received, b"request, early reply");
+            lane.relay.await.unwrap().unwrap_err();
+        })
+        .await
+        .expect("the reply arrives and ends the relay");
     }
 
     /// The end of the QUIC stream must reach the local TCP peer while the other
