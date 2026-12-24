@@ -571,27 +571,28 @@ impl Node {
         plugin_id: &str,
         generation: u64,
     ) -> anyhow::Result<()> {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
-        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, generation)), peers)
+        let peers = self
+            .peers_for_mesh_snapshot(plugin_manager, Some(plugin_id))
+            .await;
+        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, Some(generation))), peers)
             .await
     }
 
-    async fn send_mesh_snapshot(
+    /// To every plugin, to one, or to one process of a plugin.
+    pub(super) async fn send_mesh_snapshot(
         &self,
         plugin_manager: &crate::plugin::PluginManager,
-        target: Option<(&str, u64)>,
+        target: Option<(&str, Option<u64>)>,
         peers: Vec<PeerInfo>,
     ) -> anyhow::Result<()> {
         let send = |event| async move {
             match target {
-                Some((plugin_id, generation)) => {
+                Some((plugin_id, Some(generation))) => {
                     plugin_manager
                         .send_mesh_event_to(plugin_id, generation, event)
                         .await
                 }
+                Some((plugin_id, None)) => plugin_manager.send_mesh_event(plugin_id, event).await,
                 None => plugin_manager.broadcast_mesh_event(event).await,
             }
         };

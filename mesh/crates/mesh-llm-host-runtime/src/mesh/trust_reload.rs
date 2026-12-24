@@ -129,7 +129,7 @@ impl Node {
         admitted_stream
     }
 
-    pub(super) async fn admitted(&self, remote: EndpointId) {
+    async fn admitted(&self, remote: EndpointId) {
         let mut peer_changes = self.peer_change_rx.clone();
         loop {
             let admitted = {

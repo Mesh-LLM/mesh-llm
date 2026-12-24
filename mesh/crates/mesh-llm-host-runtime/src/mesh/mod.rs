@@ -101,6 +101,7 @@ mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
 mod peer_state;
 mod plugin_config;
+mod plugin_events;
 pub(crate) mod plugin_keys;
 mod plugin_mesh;
 mod plugin_streams;
