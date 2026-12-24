@@ -364,72 +364,16 @@ fn the_tables_have_every_message_and_list_of_the_schema() {
     );
 }
 
-/// Skippy's schema isn't in this repository. If one of these numbers changes,
-/// check whether the new field belongs in the tables. A new command or reply
-/// already breaks the build where it's handled.
+/// Skippy's schema isn't in this repository, so this asks its decoder.
 #[test]
-fn the_stage_tables_know_every_field_of_skippys_schema() {
-    fn fields<T: Default + std::fmt::Debug>() -> (&'static str, usize) {
-        let name = std::any::type_name::<T>().rsplit("::").next().unwrap();
-        (name, format!("{:?}", T::default()).matches(": ").count())
-    }
+fn the_stage_tables_have_every_message_and_list_of_skippys_schema() {
     assert_eq!(
-        [
-            fields::<stage::StageControlRequest>(),
-            fields::<stage::LoadStage>(),
-            fields::<stage::StageDevice>(),
-            fields::<stage::StagePeer>(),
-            fields::<stage::StageLoadRuntimeSettings>(),
-            fields::<stage::StageTopologyStage>(),
-            fields::<stage::StageDFlashPlan>(),
-            fields::<stage::StageDFlashDraftSource>(),
-            fields::<stage::StageAdmissionDescriptor>(),
-            fields::<stage::StageAdmissionSidecar>(),
-            fields::<stage::StageAdmissionProfile>(),
-            fields::<stage::StopStage>(),
-            fields::<stage::GetStageStatus>(),
-            fields::<stage::GetLayerInventory>(),
-            fields::<stage::ClaimCoordinator>(),
-            fields::<stage::StageControlResponse>(),
-            fields::<stage::StageReady>(),
-            fields::<stage::StageStatusList>(),
-            fields::<stage::StageStatus>(),
-            fields::<stage::ActivationBoundaryDescriptor>(),
-            fields::<stage::ActivationPartDescriptor>(),
-            fields::<stage::StageAdmissionAdmitted>(),
-            fields::<stage::StageDFlashDraftStatus>(),
-            fields::<stage::LayerInventory>(),
-            fields::<stage::LayerRange>(),
-            fields::<stage::CoordinatorClaimAccepted>(),
-        ],
-        [
-            ("StageControlRequest", 5),
-            ("LoadStage", 51),
-            ("StageDevice", 4),
-            ("StagePeer", 3),
-            ("StageLoadRuntimeSettings", 14),
-            ("StageTopologyStage", 5),
-            ("StageDFlashPlan", 6),
-            ("StageDFlashDraftSource", 5),
-            ("StageAdmissionDescriptor", 10),
-            ("StageAdmissionSidecar", 3),
-            ("StageAdmissionProfile", 11),
-            ("StopStage", 5),
-            ("GetStageStatus", 3),
-            ("GetLayerInventory", 6),
-            ("ClaimCoordinator", 10),
-            ("StageControlResponse", 2),
-            ("StageReady", 3),
-            ("StageStatusList", 1),
-            ("StageStatus", 36),
-            ("ActivationBoundaryDescriptor", 3),
-            ("ActivationPartDescriptor", 9),
-            ("StageAdmissionAdmitted", 1),
-            ("StageDFlashDraftStatus", 3),
-            ("LayerInventory", 11),
-            ("LayerRange", 2),
-            ("CoordinatorClaimAccepted", 3),
-        ]
+        listed(STAGE_REQUEST),
+        accepted::<stage::StageControlRequest>(&[])
+    );
+    assert_eq!(
+        listed(STAGE_RESPONSE),
+        accepted::<stage::StageControlResponse>(&[])
     );
 }
 
@@ -688,6 +632,46 @@ fn declared(schema: &str, message: &str) -> Paths {
         };
         let tag = tag.trim_end_matches(';').parse().unwrap();
         add_below(&mut paths, tag, kind, nested);
+    }
+    paths
+}
+
+/// The same as [`declared`] for the message at the path `above` in `T`, from what
+/// is left of two values with the same tag: a list keeps both.
+/// shortcut: a map looks like a message, tell them apart once Skippy has one.
+fn accepted<T: Message + Default>(above: &[u32]) -> Paths {
+    fn field(tag: u32, value: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        prost::encoding::bytes::encode(tag, &value.to_vec(), &mut bytes);
+        bytes
+    }
+    let mut paths = Paths::new();
+    for tag in 1..1000 {
+        let sent = |value: &[u8], times: usize| {
+            let values = field(tag, value).repeat(times);
+            let tags = above.iter().rev();
+            tags.fold(values, |inner, tag| field(*tag, &inner))
+        };
+        let kept = |value: &[u8]| {
+            let message = T::decode(sent(value, 2).as_slice())?;
+            Ok::<_, DecodeError>(message.encode_to_vec())
+        };
+        // A single number has another wire type.
+        let Ok(empty) = kept(&[]) else { continue };
+        let list = empty == sent(&[], 2);
+        let kind = match kept(&[0; 8]) {
+            // Zeros are fine as text or numbers, but no message has a tag 0.
+            Err(_) if list => "messages",
+            Err(_) => "message",
+            Ok(_) if list => "texts",
+            Ok(zeros) if zeros.len() > sent(&[0; 8], 1).len() => "numbers",
+            Ok(_) => continue,
+        };
+        let path = [above, &[tag]].concat();
+        if kind.starts_with("message") {
+            paths.extend(accepted::<T>(&path));
+        }
+        paths.insert(path, kind);
     }
     paths
 }
