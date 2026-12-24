@@ -34,7 +34,8 @@ lint *ARGS:
         pwsh -NoProfile -File scripts/tests/windows-release-zip-test.ps1; \
     fi
     if [ "{{ os() }}" = windows ]; then \
-        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1; \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1 && \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/build-skippy-windows-test.ps1; \
     fi
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
