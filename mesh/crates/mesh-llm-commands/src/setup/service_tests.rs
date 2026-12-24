@@ -10,12 +10,16 @@ use anyhow::{Result, anyhow};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[derive(Default)]
 struct FakeRunner {
     commands: Vec<ServiceCommand>,
     failures: HashMap<String, VecDeque<String>>,
-    outputs: HashMap<String, String>,
+    /// The scheduled task's status line until `schtasks /Run`.
+    task_before_run: String,
+    /// The lines the looks after `/Run` get, in turn. The last one stays.
+    task_after_run: VecDeque<String>,
 }
 
 impl FakeRunner {
@@ -26,9 +30,18 @@ impl FakeRunner {
             .push_back(message.to_string());
     }
 
-    fn respond(&mut self, starts_with: &str, output: &str) {
-        self.outputs
-            .insert(starts_with.to_string(), output.to_string());
+    fn task_status(&mut self) -> String {
+        let run_requested = self
+            .commands
+            .iter()
+            .any(|command| command.display().starts_with("schtasks /Run"));
+        if !run_requested {
+            return self.task_before_run.clone();
+        }
+        if self.task_after_run.len() > 1 {
+            return self.task_after_run.pop_front().unwrap_or_default();
+        }
+        self.task_after_run.front().cloned().unwrap_or_default()
     }
 }
 
@@ -47,13 +60,13 @@ impl ServiceCommandRunner for FakeRunner {
                 return Err(anyhow!(message));
             }
         }
-        Ok(self
-            .outputs
-            .iter()
-            .find(|(prefix, _)| rendered.starts_with(prefix.as_str()))
-            .map(|(_, output)| output.clone())
-            .unwrap_or_default())
+        if rendered.starts_with(TASK_STATUS_QUERY) {
+            return Ok(self.task_status());
+        }
+        Ok(String::new())
     }
+
+    fn pause(&mut self, _duration: Duration) {}
 }
 
 #[test]
@@ -443,19 +456,40 @@ fn schtasks(args: &[&str]) -> ServiceCommand {
 }
 
 /// A `schtasks /Query /FO CSV /NH /V` line, shaped like a real one.
-fn task_csv(last_result: &str) -> String {
+fn task_csv(last_run: &str, last_result: &str) -> String {
     format!(
-        r#""DESKTOP-EXAMPLE","\mesh-llm","N/A","Ready","Interactive only","11/30/1999 12:00:00 AM","{last_result}","N/A","%SystemRoot%\System32\conhost.exe --headless .\mesh-llm.exe service-host","C:\Users\Example\mesh-llm","Mesh LLM user service, installed by mesh-llm setup","Enabled""#
+        r#""DESKTOP-EXAMPLE","\mesh-llm","N/A","Ready","Interactive only","{last_run}","{last_result}","N/A","%SystemRoot%\System32\conhost.exe --headless .\mesh-llm.exe service-host","C:\Users\Example\mesh-llm","Mesh LLM user service, installed by mesh-llm setup","Enabled""#
     ) + "\r\n"
+}
+
+/// The task as registered, before it ever ran.
+fn never_run() -> String {
+    task_csv("11/30/1999 12:00:00 AM", "267011")
+}
+
+/// The task as an earlier run left it.
+fn ran_before(last_result: &str) -> String {
+    task_csv("12/22/2026 8:15:02 AM", last_result)
+}
+
+/// The task in, or after, the run setup started.
+fn runs_now(last_result: &str) -> String {
+    task_csv("12/23/2026 9:30:41 AM", last_result)
 }
 
 const TASK_STATUS_QUERY: &str = "schtasks /Query /TN mesh-llm /FO CSV";
 
+fn runner_with_task(before_run: String, after_run: &[String]) -> FakeRunner {
+    FakeRunner {
+        task_before_run: before_run,
+        task_after_run: after_run.iter().cloned().collect(),
+        ..FakeRunner::default()
+    }
+}
+
 /// A runner whose task is running once started.
 fn runner_with_running_task() -> FakeRunner {
-    let mut runner = FakeRunner::default();
-    runner.respond(TASK_STATUS_QUERY, &task_csv("267009"));
-    runner
+    runner_with_task(never_run(), &[runs_now("267009")])
 }
 
 #[test]
@@ -526,13 +560,15 @@ fn windows_service_install_registers_and_starts_the_task() {
         render_windows_task_xml(TEST_SID, &temp.path().join("bin"), "mesh-llm.exe")
     );
     let definition_arg = definition.to_string_lossy().to_string();
+    let status_query = schtasks(&["/Query", "/TN", "mesh-llm", "/FO", "CSV", "/NH", "/V"]);
+    assert_eq!(runner.commands.last(), Some(&status_query));
+    runner.commands.retain(|command| *command != status_query);
     assert_eq!(
         runner.commands,
         vec![
             schtasks(&["/Query", "/TN", "mesh-llm"]),
             schtasks(&["/Create", "/TN", "mesh-llm", "/XML", &definition_arg, "/F"]),
             schtasks(&["/Run", "/TN", "mesh-llm"]),
-            schtasks(&["/Query", "/TN", "mesh-llm", "/FO", "CSV", "/NH", "/V"]),
         ]
     );
     let log = temp
@@ -578,6 +614,7 @@ fn windows_service_reinstall_ends_the_running_task_first() {
         .commands
         .iter()
         .map(ServiceCommand::display)
+        .filter(|command| !command.starts_with(TASK_STATUS_QUERY))
         .collect();
     assert_eq!(rendered[0], "schtasks /Query /TN mesh-llm");
     assert_eq!(rendered[1], "schtasks /End /TN mesh-llm");
@@ -660,8 +697,7 @@ fn windows_service_refuses_a_binary_name_conhost_cannot_pass() {
 fn windows_service_without_a_desktop_session_starts_at_the_next_logon() {
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let context = windows_context(temp.path(), "mesh-llm.exe", true);
-    let mut runner = FakeRunner::default();
-    runner.respond(TASK_STATUS_QUERY, &task_csv("267011"));
+    let mut runner = runner_with_task(never_run(), &[never_run()]);
 
     let report = install_service(&context, &mut runner).expect("registration still succeeds");
 
@@ -682,13 +718,72 @@ fn windows_service_without_a_desktop_session_starts_at_the_next_logon() {
     );
 }
 
+fn install_status(mut runner: FakeRunner) -> ServiceInstallStatus {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    install_service(&context, &mut runner)
+        .expect("task install should succeed")
+        .status
+}
+
+/// Task Scheduler starts the task asynchronously: the first look may come
+/// before the run it was asked for.
+#[test]
+fn windows_service_that_starts_after_the_first_look_is_reported_started() {
+    let runner = runner_with_task(never_run(), &[never_run(), never_run(), runs_now("267009")]);
+
+    assert_eq!(install_status(runner), ServiceInstallStatus::Started);
+}
+
+/// The host runs for a moment before it refuses `service.env`.
+#[test]
+fn windows_service_host_that_stops_after_the_first_look_is_not_reported_started() {
+    let runner = runner_with_task(never_run(), &[runs_now("267009"), runs_now("1")]);
+
+    assert_eq!(
+        install_status(runner),
+        ServiceInstallStatus::NeedsManualStart
+    );
+}
+
+#[test]
+fn windows_service_reinstall_does_not_read_an_earlier_run_as_this_start() {
+    // 267014: the earlier run was ended, as setup does before it reinstalls.
+    for earlier in ["0", "1", "267014"] {
+        let stays = runner_with_task(ran_before(earlier), &[ran_before(earlier)]);
+        assert_eq!(
+            install_status(stays),
+            ServiceInstallStatus::StartsAtLogon,
+            "the task never ran again after result {earlier}"
+        );
+
+        let starts = runner_with_task(
+            ran_before(earlier),
+            &[ran_before(earlier), runs_now("267009")],
+        );
+        assert_eq!(
+            install_status(starts),
+            ServiceInstallStatus::Started,
+            "the task ran again after result {earlier}"
+        );
+    }
+}
+
+/// The earlier instance goes on, and the task ignores `/Run`: the time of its
+/// last run does not move.
+#[test]
+fn windows_service_whose_running_task_cannot_be_ended_is_reported_started() {
+    let still_running = ran_before("267009");
+    let mut runner = runner_with_task(still_running.clone(), &[still_running]);
+    runner.fail_once("schtasks /End", "ERROR: Access is denied.");
+
+    assert_eq!(install_status(runner), ServiceInstallStatus::Started);
+}
+
 #[test]
 fn schtasks_csv_line_yields_the_last_result() {
-    assert_eq!(
-        windows_task_last_result(&task_csv("267011")),
-        Some("267011")
-    );
-    assert_eq!(windows_task_last_result(&task_csv("0")), Some("0"));
+    assert_eq!(windows_task_last_result(&never_run()), Some("267011"));
+    assert_eq!(windows_task_last_result(&runs_now("0")), Some("0"));
     assert_eq!(windows_task_last_result(""), None);
 }
 
@@ -699,8 +794,7 @@ fn schtasks_csv_line_yields_the_last_result() {
 fn windows_service_host_that_stopped_before_serving_is_not_reported_started() {
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let context = windows_context(temp.path(), "mesh-llm.exe", true);
-    let mut runner = FakeRunner::default();
-    runner.respond(TASK_STATUS_QUERY, &task_csv("1"));
+    let mut runner = runner_with_task(never_run(), &[runs_now("1")]);
 
     let report = install_service(&context, &mut runner).expect("registration still succeeds");
 
@@ -721,8 +815,7 @@ fn windows_service_start_reports_a_stopped_host_with_no_desktop_session() {
     // The host ran and ended cleanly: that is a start, unlike a refusal.
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let context = windows_context(temp.path(), "mesh-llm.exe", true);
-    let mut runner = FakeRunner::default();
-    runner.respond(TASK_STATUS_QUERY, &task_csv("0"));
+    let mut runner = runner_with_task(never_run(), &[runs_now("0")]);
 
     let report = install_service(&context, &mut runner).expect("registration still succeeds");
 

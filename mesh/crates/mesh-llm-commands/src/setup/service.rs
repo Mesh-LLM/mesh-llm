@@ -10,6 +10,7 @@ use super::service_templates::{
 };
 use anyhow::{Context, Result, anyhow, bail};
 use std::fs;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServiceInstallReport {
@@ -344,13 +345,7 @@ fn install_windows_task(
                 ],
             ))
             .with_context(|| format!("register scheduled task {SERVICE_NAME}"))?;
-        runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                ["/Run", "/TN", SERVICE_NAME],
-            ))
-            .with_context(|| format!("start scheduled task {SERVICE_NAME}"))?;
-        Some(windows_task_start(runner))
+        Some(start_windows_task(runner)?)
     } else {
         // Setup did not start the task at all.
         None
@@ -433,10 +428,10 @@ fn install_windows_task(
     })
 }
 
-/// How the task's last result answers the start.
+/// What the registered task did once setup asked it to start.
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum WindowsTaskStart {
-    /// The host is running, or ended cleanly after `serve` did.
+    /// The host is still running, or ended cleanly after `serve` did.
     Started,
     /// The host ran and ended with a failure result: it refused its
     /// configuration or `serve` failed, so a start did not happen.
@@ -446,46 +441,85 @@ pub(crate) enum WindowsTaskStart {
     HasNotRun,
 }
 
-/// `schtasks /Run` succeeds even when the task cannot start, as when setup
-/// runs over SSH and the account has no desktop session: the task's last
-/// result then stays "has not run" (SCHED_S_TASK_HAS_NOT_RUN, 0x41303), and
-/// while the task runs it is "task running" (SCHED_S_TASK_RUNNING, 0x41301).
-/// Those codes, unlike the status column, read the same in every display
-/// language. Any other final result is the host's exit code: a host that
-/// refuses its configuration ends before it starts `serve`.
-fn windows_task_start(runner: &mut dyn ServiceCommandRunner) -> WindowsTaskStart {
-    const TASK_HAS_NOT_RUN: &str = "267011";
-    const TASK_RUNNING: &str = "267009";
+/// How often, and how many times, setup looks at the task it just started.
+const WINDOWS_TASK_LOOK_INTERVAL: Duration = Duration::from_millis(250);
+const WINDOWS_TASK_LOOKS: usize = 8;
+
+/// The last result of a task that runs (SCHED_S_TASK_RUNNING, 0x41301).
+const WINDOWS_TASK_RUNNING: &str = "267009";
+
+/// Starts the registered task and watches it for about two seconds.
+///
+/// `schtasks /Run` succeeds even when the task cannot start, and Task
+/// Scheduler starts the instance asynchronously, so one look proves nothing:
+/// the task may not have begun yet, or may be about to end because the host
+/// refuses its configuration. The last look decides.
+///
+/// Until the new run begins, the task may still show an earlier run's result.
+/// The time of the last run tells them apart: it moves when a run begins. A
+/// task that reads running needs no such check: when setup could not end the
+/// earlier instance, that one goes on and the task ignores `/Run`.
+fn start_windows_task(runner: &mut dyn ServiceCommandRunner) -> Result<WindowsTaskStart> {
     let query = ServiceCommand::new(
         "schtasks",
         ["/Query", "/TN", SERVICE_NAME, "/FO", "CSV", "/NH", "/V"],
     );
-    // Task Scheduler starts the instance asynchronously.
-    for attempt in 0..8 {
-        if attempt > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
-        let Ok(csv) = runner.output(&query) else {
-            return WindowsTaskStart::HasNotRun;
-        };
+    let before = runner.output(&query).unwrap_or_default();
+    let earlier_run = windows_task_last_run_time(&before);
+    runner
+        .run(&ServiceCommand::new(
+            "schtasks",
+            ["/Run", "/TN", SERVICE_NAME],
+        ))
+        .with_context(|| format!("start scheduled task {SERVICE_NAME}"))?;
+
+    let mut start = WindowsTaskStart::HasNotRun;
+    for _ in 0..WINDOWS_TASK_LOOKS {
+        runner.pause(WINDOWS_TASK_LOOK_INTERVAL);
+        let csv = runner.output(&query).unwrap_or_default();
         let Some(result) = windows_task_last_result(&csv) else {
             continue;
         };
-        return match result {
-            TASK_RUNNING | "0" => WindowsTaskStart::Started,
-            TASK_HAS_NOT_RUN => WindowsTaskStart::HasNotRun,
-            _ => WindowsTaskStart::StoppedBeforeServing,
+        let same_run = windows_task_last_run_time(&csv) == earlier_run;
+        start = if same_run && result != WINDOWS_TASK_RUNNING {
+            WindowsTaskStart::HasNotRun
+        } else {
+            classify_windows_task_result(result)
         };
     }
-    WindowsTaskStart::HasNotRun
+    Ok(start)
+}
+
+/// A task that has not run reads "has not run" (SCHED_S_TASK_HAS_NOT_RUN,
+/// 0x41303), and one that runs reads "task running" (SCHED_S_TASK_RUNNING,
+/// 0x41301). Those codes, unlike the status column, read the same in every
+/// display language. Any other result is the host's exit code: a host that
+/// refuses its configuration ends before it starts `serve`.
+fn classify_windows_task_result(result: &str) -> WindowsTaskStart {
+    const TASK_HAS_NOT_RUN: &str = "267011";
+    match result {
+        WINDOWS_TASK_RUNNING | "0" => WindowsTaskStart::Started,
+        TASK_HAS_NOT_RUN => WindowsTaskStart::HasNotRun,
+        _ => WindowsTaskStart::StoppedBeforeServing,
+    }
+}
+
+/// The last-run-time column of `schtasks /Query /FO CSV /NH /V`, in the
+/// display language's format: only good for telling two runs apart.
+fn windows_task_last_run_time(csv: &str) -> Option<&str> {
+    windows_task_column(csv, 5)
 }
 
 /// The last-result column of `schtasks /Query /FO CSV /NH /V`.
 pub(crate) fn windows_task_last_result(csv: &str) -> Option<&str> {
+    windows_task_column(csv, 6)
+}
+
+fn windows_task_column(csv: &str, index: usize) -> Option<&str> {
     csv.lines()
         .next()?
         .trim()
         .trim_matches('"')
         .split("\",\"")
-        .nth(6)
+        .nth(index)
 }

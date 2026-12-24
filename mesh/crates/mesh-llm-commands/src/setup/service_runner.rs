@@ -1,5 +1,6 @@
 use anyhow::{Context, Result, anyhow};
 use std::process::Command;
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ServiceCommand {
@@ -32,6 +33,11 @@ pub(crate) trait ServiceCommandRunner {
     /// Runs `command` and returns its standard output.
     fn output(&mut self, command: &ServiceCommand) -> Result<String> {
         self.run(command).map(|()| String::new())
+    }
+
+    /// Waits before the next look at something a command started.
+    fn pause(&mut self, duration: Duration) {
+        std::thread::sleep(duration);
     }
 }
 
