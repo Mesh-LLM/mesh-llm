@@ -24,6 +24,7 @@ pub struct TranscriptionAudio {
 pub struct TranscriptionEvents {
     output: mpsc::Receiver<RealtimeOutput>,
     terminal: oneshot::Receiver<RealtimeOutput>,
+    backend_closed: watch::Receiver<bool>,
     context: InferenceRequestContext,
     finished: bool,
 }
@@ -36,12 +37,14 @@ impl TranscriptionSession {
     ) -> Self {
         let (events, output) = mpsc::channel(16);
         let (terminal, termination) = oneshot::channel();
+        let (closed, backend_closed) = watch::channel(false);
         tokio::spawn(relay_events(
             session.output,
             events,
             terminal,
             context.clone(),
             lifetime,
+            closed,
         ));
         Self {
             audio: TranscriptionAudio {
@@ -51,6 +54,7 @@ impl TranscriptionSession {
             events: TranscriptionEvents {
                 output,
                 terminal: termination,
+                backend_closed,
                 context,
                 finished: false,
             },
@@ -79,13 +83,18 @@ async fn relay_events(
     terminal: oneshot::Sender<RealtimeOutput>,
     context: InferenceRequestContext,
     lifetime: impl Send + 'static,
+    closed: watch::Sender<bool>,
 ) {
-    let _lifetime = lifetime;
+    let mut admission = BackendAdmission {
+        lifetime: Some(lifetime),
+        closed,
+    };
     let cancellation = context.cancellation_token();
     loop {
+        let backend_closed = admission.observe(&backend);
         let event = tokio::select! {
             biased;
-            _ = cancellation.cancelled() => break,
+            _ = cancellation.cancelled(), if !backend_closed => break,
             _ = events.closed() => break,
             event = backend.recv() => event,
         };
@@ -97,11 +106,7 @@ async fn relay_events(
             let _ = terminal.send(event);
             break;
         }
-        let delivered = tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => false,
-            result = events.send(event) => result.is_ok(),
-        };
+        let delivered = forward_event(event, &backend, &events, &context, &mut admission).await;
         if !delivered {
             break;
         }
@@ -110,6 +115,45 @@ async fn relay_events(
     // Keep the backend receiver and admission alive while an active native
     // pass observes cancellation and releases its resources.
     while backend.recv().await.is_some() {}
+}
+
+struct BackendAdmission<L> {
+    lifetime: Option<L>,
+    closed: watch::Sender<bool>,
+}
+
+impl<L> BackendAdmission<L> {
+    fn observe(&mut self, backend: &mpsc::Receiver<RealtimeOutput>) -> bool {
+        if self.lifetime.is_some() && backend.is_closed() {
+            self.closed.send_replace(true);
+            drop(self.lifetime.take());
+        }
+        *self.closed.borrow()
+    }
+}
+
+async fn forward_event<L: Send>(
+    event: RealtimeOutput,
+    backend: &mpsc::Receiver<RealtimeOutput>,
+    events: &mpsc::Sender<RealtimeOutput>,
+    context: &InferenceRequestContext,
+    admission: &mut BackendAdmission<L>,
+) -> bool {
+    let cancellation = context.cancellation_token();
+    loop {
+        let backend_closed = admission.observe(backend);
+        tokio::select! {
+            biased;
+            _ = cancellation.cancelled(), if !backend_closed => return false,
+            permit = events.reserve() => return match permit {
+                Ok(permit) => { permit.send(event); true },
+                Err(_) => false,
+            },
+            // Receivers have no close-only future. Check closure under backpressure
+            // so retained events do not retain the model's execution lease.
+            _ = tokio::time::sleep(std::time::Duration::from_millis(50)), if !backend_closed => {},
+        }
+    }
 }
 
 impl TranscriptionAudio {
@@ -135,14 +179,20 @@ impl TranscriptionEvents {
             return None;
         }
         let cancellation = self.context.cancellation_token();
-        let output = tokio::select! {
-            biased;
-            output = self.output.recv() => match output {
-                Some(output) => Some(output),
-                None => self.terminal.try_recv().ok(),
-            },
-            terminal = &mut self.terminal => terminal.ok(),
-            _ = cancellation.cancelled() => self.terminal.try_recv().ok(),
+        let output = loop {
+            let backend_closed = *self.backend_closed.borrow();
+            break tokio::select! {
+                biased;
+                output = self.output.recv() => match output {
+                    Some(output) => Some(output),
+                    None => self.terminal.try_recv().ok(),
+                },
+                terminal = &mut self.terminal => terminal.ok(),
+                _ = cancellation.cancelled(), if !backend_closed => {
+                    if *self.backend_closed.borrow() { continue; }
+                    self.terminal.try_recv().ok()
+                },
+            };
         };
         if output.is_none() || matches!(output, Some(RealtimeOutput::Failed { .. })) {
             self.finished = true;
@@ -187,9 +237,10 @@ mod tests {
     use std::time::Duration;
     use tokio::sync::oneshot;
 
-    struct Released(Option<oneshot::Sender<()>>);
+    struct Released(Option<oneshot::Sender<()>>, InferenceRequestContext);
     impl Drop for Released {
         fn drop(&mut self) {
+            self.1.cancel();
             let _ = self.0.take().unwrap().send(());
         }
     }
@@ -203,16 +254,66 @@ mod tests {
         let (backend, input, output) =
             skippy_inference_api::realtime::RealtimeTranscriptionSession::channels();
         let (released, observed) = oneshot::channel();
+        let context = InferenceRequestContext::new();
         (
-            TranscriptionSession::new(
-                backend,
-                InferenceRequestContext::new(),
-                Released(Some(released)),
-            ),
+            TranscriptionSession::new(backend, context.clone(), Released(Some(released), context)),
             input,
             output,
             observed,
         )
+    }
+
+    #[tokio::test]
+    async fn a_closed_backend_releases_admission_before_a_full_queue_is_read() {
+        for failed in [false, true] {
+            let (mut live, _input, output, mut released) = fake();
+            let expected: Vec<_> = (0..32)
+                .map(|turn| RealtimeOutput::Delta {
+                    turn,
+                    text: turn.to_string(),
+                })
+                .collect();
+            for event in &expected {
+                output.send(event.clone()).await.unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while output.capacity() + 15 != output.max_capacity() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(matches!(
+                released.try_recv(),
+                Err(oneshot::error::TryRecvError::Empty)
+            ));
+            if failed {
+                output
+                    .send(RealtimeOutput::Failed {
+                        message: "decode failed".into(),
+                    })
+                    .await
+                    .unwrap();
+            }
+            drop(output);
+            tokio::time::timeout(Duration::from_secs(5), released)
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(live.audio.context.is_cancelled());
+            for event in expected {
+                assert_eq!(live.events.next_output().await, Some(event));
+            }
+            let message = if failed {
+                "decode failed"
+            } else {
+                "backend closed"
+            };
+            assert!(
+                matches!(live.events.next_output().await, Some(RealtimeOutput::Failed { message: actual }) if actual.contains(message))
+            );
+            assert!(live.events.next_output().await.is_none());
+        }
     }
 
     #[tokio::test]
