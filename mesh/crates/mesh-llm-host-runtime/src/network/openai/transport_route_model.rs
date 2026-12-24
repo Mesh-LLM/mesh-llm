@@ -546,14 +546,12 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         .await;
         // A peer that wrote no response head did not serve the caller.
         tcp_stream.drop_host_response_header("x-mesh-served-by");
-        let queue_wait = attempt_started.duration_since(route_started);
-        let attempt_time = attempt_started.elapsed();
         record_route_model_attempt(
             &node,
             model,
             &target,
-            queue_wait,
-            attempt_time,
+            attempt_started.duration_since(route_started),
+            attempt_started.elapsed(),
             &attempt_result,
         );
         affinity.record_target_outcome(
