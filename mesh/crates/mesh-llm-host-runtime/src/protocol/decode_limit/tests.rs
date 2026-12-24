@@ -5,7 +5,7 @@ use crate::protocol::{
     decode_gossip_frame_and_plugin_keys, local_ann_to_proto_ann, proto_ann_to_local,
 };
 use iroh::{EndpointAddr, EndpointId, SecretKey};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 fn endpoint_id(seed: u16) -> EndpointId {
     let mut secret = [7; 32];
@@ -111,7 +111,7 @@ fn a_small_frame_never_takes_far_more_memory_than_it_sent() {
         .enumerate()
         .filter_map(|(case, frame)| {
             let bytes = frame.encode_to_vec();
-            let held = held(&decode_gossip(&sender(), &bytes).unwrap());
+            let held = decode_gossip(&sender(), &bytes).map_or(0, |frame| held(&frame));
             (held > bytes.len() * MAX_GROWTH)
                 .then(|| format!("case {case}: {} bytes took {held}", bytes.len()))
         })
@@ -163,12 +163,137 @@ fn entries_past_the_total_are_left_out_but_not_the_senders_own() {
     }
 }
 
+/// The peer entry `bytes` decode to, and what the total counts for it.
+fn counted(bytes: &[u8]) -> (wire::PeerAnnouncement, usize) {
+    let size = decoded_size(bytes, PEER_ANNOUNCEMENT).unwrap();
+    (wire::PeerAnnouncement::decode(bytes).unwrap(), size.total)
+}
+
 #[test]
-fn node_records_past_the_total_do_not_fit() {
-    let (_, body) = announced(1, &["Qwen3-8B".to_string()]);
-    let mut memory_left = 10_000;
-    let fit = (0..10).filter(|_| node_record_fits(&body, &mut memory_left));
-    assert!((1..10).contains(&fit.count()));
+fn the_total_counts_lists_deep_inside_a_model() {
+    let model = wire::ServedModelDescriptor {
+        topology: Some(wire::ModelTopology {
+            moe: Some(wire::ModelMoeInfo {
+                ranking: vec![1; 50_000],
+                ..Default::default()
+            }),
+        }),
+        metadata: Some(wire::ServedModelMetadata {
+            operations: vec![String::new(); 50_000],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let bytes = wire::PeerAnnouncement {
+        served_model_descriptors: vec![model],
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let (mut entry, counted) = counted(&bytes);
+    let model = entry.served_model_descriptors.remove(0);
+    let ranking = model.topology.unwrap().moe.unwrap().ranking;
+    let operations = model.metadata.unwrap().operations;
+    let held = ranking.capacity() * size_of::<u32>() + operations.capacity() * size_of::<String>();
+    assert!(counted >= held, "counted {counted}, held {held}");
+}
+
+/// The decoder puts the parts of one list together again.
+#[test]
+fn the_total_counts_a_list_that_comes_in_parts() {
+    let part = |gpus: usize| {
+        wire::PeerAnnouncement {
+            hardware: Some(wire::HardwareInfo {
+                gpus: vec![Default::default(); gpus],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+        .encode_to_vec()
+    };
+    let (entry, counted) = counted(&[part(1025), part(3072)].concat());
+    let gpus = entry.hardware.unwrap().gpus;
+    assert_eq!(gpus.len(), 4097);
+    let held = gpus.capacity() * size_of::<wire::GpuInfo>();
+    assert!(counted >= held, "counted {counted}, held {held}");
+}
+
+#[test]
+fn the_total_counts_text_and_maps() {
+    let bytes = wire::PeerAnnouncement {
+        serialized_addr: vec![1; 300_000],
+        catalog_models: vec!["a".to_string(); 1000],
+        available_model_sizes: (0..1000).map(|size| (size.to_string(), size)).collect(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let (entry, counted) = counted(&bytes);
+    let text: usize = entry
+        .catalog_models
+        .iter()
+        .chain(entry.available_model_sizes.keys())
+        .map(String::capacity)
+        .sum();
+    let held = text
+        + entry.serialized_addr.capacity()
+        + entry.catalog_models.capacity() * size_of::<String>()
+        + entry.available_model_sizes.capacity() * size_of::<(String, u64)>();
+    assert!(counted >= held, "counted {counted}, held {held}");
+}
+
+/// Admission refuses a frame with two of them, and has to see both for that.
+#[test]
+fn a_second_entry_of_the_sender_is_never_left_out() {
+    let (own, _) = announced(0, &[]);
+    let mut bloated = own.clone();
+    bloated.served_model_descriptors = vec![Default::default(); 1000];
+    let id_first = bloated.encode_to_vec();
+    // The same entry with the id at its end.
+    let id = wire::PeerAnnouncement {
+        endpoint_id: own.endpoint_id.clone(),
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let id_last = [&id_first[id.len()..], &id[..]].concat();
+    for second in [id_first, id_last] {
+        assert!(wire::PeerAnnouncement::decode(&second[..]).unwrap() == bloated);
+        let mut bytes = frame_of(vec![own.clone()]).encode_to_vec();
+        prost::encoding::bytes::encode(PEERS, &second, &mut bytes);
+        assert_eq!(
+            wire::GossipFrame::decode(&bytes[..]).unwrap().peers.len(),
+            2
+        );
+        assert!(decode_gossip(&sender(), &bytes).is_err());
+    }
+}
+
+/// The receiver goes by how many came, and by whether the sender signs at all.
+#[test]
+fn a_signed_record_is_never_left_out() {
+    const MEMORY: usize = 100_000;
+    let (own, body) = announced(0, &[]);
+    let frame = |records: usize| wire::GossipFrame {
+        signed_records: vec![
+            wire::SignedNodeRecord {
+                signed: body.clone(),
+                ..Default::default()
+            };
+            records
+        ],
+        ..frame_of(vec![own.clone()])
+    };
+    let caches = |records: usize| wire::GossipFrame {
+        signed_cache_affinity: vec![Default::default(); records],
+        ..frame_of(vec![own.clone()])
+    };
+    for (few, many) in [(frame(3), frame(1000)), (caches(3), caches(1000))] {
+        assert!(decode_gossip_within(MEMORY, &sender(), &few.encode_to_vec()).unwrap() == few);
+        assert!(decode_gossip_within(MEMORY, &sender(), &many.encode_to_vec()).is_err());
+    }
+    let bloated = wire::GossipFrame {
+        signed_records: vec![Default::default()],
+        ..frame_of(vec![own.clone()])
+    };
+    assert!(decode_gossip(&sender(), &bloated.encode_to_vec()).is_err());
 }
 
 #[test]
@@ -184,10 +309,10 @@ fn the_largest_healthy_frame_decodes_unchanged() {
     ];
     let mut frame = frame_of(Vec::new());
     let mut size = frame.encoded_len();
-    let mut memory_left = MAX_MESSAGE_MEMORY;
+    let mut records_memory = 0;
     for seed in 0..MAX_GOSSIP_RECORDS as u16 {
         let (entry, body) = announced(seed, &nodes[usize::from(seed) % nodes.len()]);
-        assert!(node_record_fits(&body, &mut memory_left));
+        records_memory += node_record_memory(&body).unwrap();
         let record = wire::SignedNodeRecord {
             signed: [vec![0; 48], body].concat(),
             signature: vec![0; 64],
@@ -204,6 +329,7 @@ fn the_largest_healthy_frame_decodes_unchanged() {
     let bytes = frame.encode_to_vec();
     assert!(bytes.len() > MAX_CONTROL_FRAME_BYTES / 2);
     assert!(decode_gossip(&sender(), &bytes).unwrap() == frame);
+    assert!(records_memory <= MAX_MESSAGE_MEMORY);
 }
 
 #[test]
@@ -222,55 +348,79 @@ fn truncated_and_corrupt_frames_fail_like_the_plain_decoder() {
         corrupt[index] ^= 0xff;
         let _ = decode_gossip(&sender(), &corrupt);
     }
-    let mut memory_left = MAX_MESSAGE_MEMORY;
-    assert!(!node_record_fits(&body[..body.len() - 1], &mut memory_left));
+    assert!(node_record_memory(&body[..body.len() - 1]).is_none());
 }
 
-/// A repeated message missing from the tables could still grow without a limit.
+/// A list missing from the tables could still grow without a limit.
 #[test]
-fn the_tables_list_every_repeated_message_of_the_schema() {
+fn the_tables_have_every_message_and_list_of_the_schema() {
     let schema = include_str!("../../../../mesh-llm-protocol/proto/node.proto");
     assert_eq!(listed(GOSSIP_FRAME), declared(schema, "GossipFrame"));
     assert_eq!(listed(NODE_RECORD), declared(schema, "NodeRecord"));
 }
 
-fn listed(fields: &[MessageField]) -> BTreeSet<Vec<u32>> {
-    fields
-        .iter()
-        .flat_map(|field| with_parent(field.tag, listed(field.fields)))
-        .collect()
-}
+/// The tag paths to all fields that are a message or a list, with their kind.
+type Paths = BTreeMap<Vec<u32>, &'static str>;
 
-/// Tag paths to the fields of `message` that are, or lead to, a repeated message.
-fn declared(schema: &str, message: &str) -> BTreeSet<Vec<u32>> {
-    let is_message = |kind: &str| schema.contains(&format!("\nmessage {kind} {{\n"));
-    let (_, body) = schema
-        .split_once(&format!("\nmessage {message} {{\n"))
-        .unwrap();
-    let (body, _) = body.split_once("\n}").unwrap();
-    let mut paths = BTreeSet::new();
-    for line in body.lines() {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let repeated = words.first() == Some(&"repeated");
-        let labels = usize::from(repeated || words.first() == Some(&"optional"));
-        let [kind, _, "=", tag, ..] = words[labels..] else {
-            continue;
+fn listed(fields: &[Field]) -> Paths {
+    let mut paths = Paths::new();
+    for field in fields {
+        let (kind, nested) = match field.kind {
+            Kind::Message(fields) => ("message", listed(fields)),
+            Kind::Messages(_, fields) => ("messages", listed(fields)),
+            Kind::Values(size) if size == size_of::<String>() => ("texts", Paths::new()),
+            Kind::Values(_) => ("map", Paths::new()),
+            Kind::Numbers => ("numbers", Paths::new()),
         };
-        if !is_message(kind) {
-            continue;
-        }
-        let nested = declared(schema, kind);
-        if repeated || !nested.is_empty() {
-            paths.extend(with_parent(
-                tag.trim_end_matches(';').parse().unwrap(),
-                nested,
-            ));
-        }
+        add_below(&mut paths, field.tag, kind, nested);
     }
     paths
 }
 
-fn with_parent(tag: u32, nested: BTreeSet<Vec<u32>>) -> Vec<Vec<u32>> {
-    let nested = nested.into_iter().map(|path| [vec![tag], path].concat());
-    std::iter::once(vec![tag]).chain(nested).collect()
+fn declared(schema: &str, message: &str) -> Paths {
+    let is_message = |name: &str| schema.contains(&format!("\nmessage {name} {{\n"));
+    let (_, body) = schema
+        .split_once(&format!("\nmessage {message} {{\n"))
+        .unwrap();
+    let (body, _) = body.split_once("\n}").unwrap();
+    let mut paths = Paths::new();
+    for line in body.lines() {
+        let line = line.split("//").next().unwrap().replace(", ", ",");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (label, field) = match words[..] {
+            [] | ["reserved" | "oneof" | "}", ..] => continue,
+            [label @ ("repeated" | "optional"), ref field @ ..] => (label, field),
+            ref field => ("", field),
+        };
+        let [name, _, "=", tag, ..] = *field else {
+            panic!("can't read the field {line:?} of {message}");
+        };
+        let kind = match (label, name) {
+            ("repeated", name) if is_message(name) => "messages",
+            (_, name) if is_message(name) => "message",
+            ("repeated", "string" | "bytes") => "texts",
+            ("repeated", "uint32") => "numbers",
+            ("repeated", _) => panic!("the tables have no kind for {line:?} of {message}"),
+            (_, name) if name.starts_with("map<string,") => "map",
+            (_, name) if name.starts_with("map<") => panic!("the tables have no kind for {line:?}"),
+            _ => continue,
+        };
+        let nested = if is_message(name) {
+            declared(schema, name)
+        } else {
+            Paths::new()
+        };
+        let tag = tag.trim_end_matches(';').parse().unwrap();
+        add_below(&mut paths, tag, kind, nested);
+    }
+    paths
+}
+
+fn add_below(paths: &mut Paths, tag: u32, kind: &'static str, nested: Paths) {
+    paths.insert(vec![tag], kind);
+    paths.extend(
+        nested
+            .into_iter()
+            .map(|(path, kind)| ([vec![tag], path].concat(), kind)),
+    );
 }

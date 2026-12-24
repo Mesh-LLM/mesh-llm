@@ -17,7 +17,7 @@ use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
 };
 use crate::protocol::{
-    InboundGossip, OutboundGossip, cache_affinity_fits, local_ann_to_proto_ann, node_record_fits,
+    InboundGossip, OutboundGossip, cache_affinity_fits, local_ann_to_proto_ann, node_record_memory,
     proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
@@ -343,11 +343,13 @@ fn decode_node_record(
     body: &[u8],
     memory_left: &mut usize,
 ) -> Result<Box<NodeRecord>, RecordError> {
-    if !node_record_fits(body, memory_left) {
-        return Err(RecordError::Decode);
-    }
+    let memory = node_record_memory(body)
+        .filter(|memory| *memory <= *memory_left)
+        .ok_or(RecordError::Decode)?;
     let record = NodeRecord::decode(body).map_err(|_| RecordError::Decode)?;
     mesh_llm_protocol::protocol::validate_node_record(&record).map_err(|_| RecordError::Decode)?;
+    // Only a record that is kept goes on taking memory.
+    *memory_left -= memory;
     Ok(Box::new(record))
 }
 

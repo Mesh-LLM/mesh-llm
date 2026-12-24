@@ -274,6 +274,28 @@ mod tests {
     }
 
     #[test]
+    fn only_a_record_that_is_kept_uses_up_the_memory() {
+        use prost::Message;
+        let body = NodeRecord {
+            version: "0.81.0".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        // Right size, wrong content: the version is no longer valid UTF-8.
+        let mut broken = body.clone();
+        *broken.last_mut().unwrap() = 0xff;
+        let mut memory_left = 20_000;
+        assert!(decode_node_record(&broken, &mut memory_left).is_err());
+        assert_eq!(memory_left, 20_000);
+
+        let kept = (0..100)
+            .take_while(|_| decode_node_record(&body, &mut memory_left).is_ok())
+            .count();
+        assert!((1..100).contains(&kept), "kept {kept}");
+        assert!(kept * size_of::<NodeRecord>() <= 20_000, "kept {kept}");
+    }
+
+    #[test]
     fn a_cache_affinity_body_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
         use crate::proto::node as wire;
         use mesh_llm_membership::signed_record::RecordError;
