@@ -2,8 +2,10 @@
 //! `well_known.v1` has its buffered `GET /.well-known/<name>` binding served at
 //! that path too, so a reader who knows only the origin can fetch it.
 
-use super::super::{MeshApi, http::respond_error};
-use super::plugins::respond_buffered_binding;
+use super::super::{
+    MeshApi,
+    http::{respond_bytes, respond_error},
+};
 use crate::plugin::{PluginManager, proto, stapler};
 use mesh_llm_plugin::host_capabilities::WELL_KNOWN;
 use tokio::net::TcpStream;
@@ -25,7 +27,24 @@ pub(super) async fn handle(
     let Some((plugin, operation)) = claims.pop() else {
         return respond_error(stream, 404, "Not found").await;
     };
-    respond_buffered_binding(stream, &plugin_manager, &plugin, &operation, "{}").await
+    // This path may be public: a failure's detail goes to the log only.
+    let failure = match plugin_manager
+        .invoke_operation(&plugin, &operation, "{}")
+        .await
+    {
+        Ok(result) if !result.is_error && is_json(&result.content_json) => {
+            let body = result.content_json.as_bytes();
+            return respond_bytes(stream, 200, "OK", "application/json", body).await;
+        }
+        Ok(result) => result.content_json,
+        Err(error) => format!("{error:#}"),
+    };
+    tracing::warn!(%plugin, path = path_only, %failure, "Plugin document unavailable");
+    respond_error(stream, 502, "Document unavailable").await
+}
+
+fn is_json(content: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(content).is_ok()
 }
 
 /// The plugins that serve `path`, each with the operation behind it.
@@ -76,7 +95,8 @@ mod tests {
     /// Answers with keys out of order, to show the bytes are not rewritten.
     const DOCUMENT: &str = r#"{"z":1,"a":2}"#;
 
-    struct Bridge;
+    /// Serves the document, or fails with `Some` detail.
+    struct Bridge(Option<&'static str>);
     impl crate::plugin::PluginRpcBridge for Bridge {
         fn handle_request(
             &self,
@@ -85,7 +105,15 @@ mod tests {
             _params: String,
         ) -> crate::plugin::BridgeFuture<Result<crate::plugin::RpcResult, proto::ErrorResponse>>
         {
-            Box::pin(async {
+            let failure = self.0;
+            Box::pin(async move {
+                if let Some(message) = failure {
+                    return Err(proto::ErrorResponse {
+                        code: rmcp::model::ErrorCode::INTERNAL_ERROR.0,
+                        message: message.into(),
+                        data_json: String::new(),
+                    });
+                }
                 let content = rmcp::model::ContentBlock::text(DOCUMENT);
                 let result = rmcp::model::CallToolResult::success(vec![content]);
                 Ok(crate::plugin::RpcResult {
@@ -119,8 +147,16 @@ mod tests {
     }
 
     async fn get(plugins: &[(&str, proto::PluginManifest)], path: &str) -> String {
+        get_from(Bridge(None), plugins, path).await
+    }
+
+    async fn get_from(
+        bridge: Bridge,
+        plugins: &[(&str, proto::PluginManifest)],
+        path: &str,
+    ) -> String {
         let names: Vec<&str> = plugins.iter().map(|(name, _)| *name).collect();
-        let manager = PluginManager::for_test_bridge(&names, Arc::new(Bridge));
+        let manager = PluginManager::for_test_bridge(&names, Arc::new(bridge));
         let manifests = plugins.iter().map(|(n, m)| (n.to_string(), m.clone()));
         manager
             .set_test_manifests(manifests.collect::<BTreeMap<_, _>>())
@@ -144,13 +180,24 @@ mod tests {
     #[tokio::test]
     async fn a_declared_document_is_served_as_the_plugin_wrote_it() {
         // A `.json` name must not be taken for a console asset.
-        for path in ["/.well-known/evidence-manifest", "/.well-known/doc.json"] {
+        for path in ["/.well-known/doc", "/.well-known/doc.json"] {
             let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
-            let response = get(&[("capsules", plugin)], path).await;
+            let response = get(&[("a", plugin)], path).await;
             assert!(response.starts_with("HTTP/1.1 200 OK"), "{response}");
             assert!(response.contains("application/json"), "{response}");
             assert!(response.ends_with(DOCUMENT), "{response}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_failure_keeps_its_detail_off_the_response() {
+        let path = "/.well-known/doc";
+        let plugin = manifest(WELL_KNOWN, proto::HttpMethod::Get, path);
+        let bridge = Bridge(Some("cannot open /private/store"));
+        let response = get_from(bridge, &[("a", plugin)], path).await;
+        assert!(response.starts_with("HTTP/1.1 502"), "{response}");
+        assert!(response.contains("Document unavailable"), "{response}");
+        assert!(!response.contains("/private/store"), "{response}");
     }
 
     #[tokio::test]

@@ -449,19 +449,8 @@ async fn handle_stapled_http(
         }
     };
 
-    respond_buffered_binding(stream, &plugin_manager, plugin_name, operation_name, &args).await
-}
-
-/// Answers with what `operation_name` returns.
-pub(super) async fn respond_buffered_binding(
-    stream: &mut TcpStream,
-    plugin_manager: &crate::plugin::PluginManager,
-    plugin_name: &str,
-    operation_name: &str,
-    args: &str,
-) -> anyhow::Result<()> {
     match plugin_manager
-        .invoke_operation(plugin_name, operation_name, args)
+        .invoke_operation(plugin_name, operation_name, &args)
         .await
     {
         // The plugin's own JSON goes back as it arrived: parsing it into a
@@ -492,6 +481,7 @@ pub(super) async fn respond_buffered_binding(
             respond_error(stream, plugin_failure_status(&err), &err.to_string()).await?;
         }
     }
+
     Ok(())
 }
 
