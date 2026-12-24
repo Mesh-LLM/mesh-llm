@@ -306,6 +306,8 @@ A newly connected peer is quarantined until it sends a valid `GossipFrame` with 
 
 A peer is admitted when its `GossipFrame` decodes successfully and passes validation checks.
 
+A decoded `GossipFrame` can take many times its size in memory, so a node limits how much gossip from peers that aren't admitted it has decoded at once, over all connections and memberships: 2 MiB of frames up to 64 KiB, 8 MiB of larger frames that peers send on their own, and 8 MiB of larger answers to gossip this node asked for. 8 MiB is one frame of the largest size. Others wait for up to 10 seconds and are then refused. A node never waits for a peer while it holds a decoded frame. Admitted peers don't wait. With shared serving, each attached mesh has its own limit.
+
 ## Stream 0x01 — Gossip (`GossipFrame`)
 
 Carries peer announcements. Both sides send a `GossipFrame` and read the other's frame.

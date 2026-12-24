@@ -1,6 +1,11 @@
 //! Authenticate the direct gossip sender before payload or liveness mutations.
 
 use super::{AnnouncedPeerContext, EndpointAddr, EndpointId, Node, PeerAnnouncement, Result};
+use crate::mesh::plugin_keys::Announced;
+use crate::protocol::{
+    ControlProtocol, InboundGossip, NODE_PROTOCOL_GENERATION, decode_gossip_frame_and_plugin_keys,
+};
+use tokio::sync::OwnedSemaphorePermit;
 
 /// Returns the single announcement the authenticated remote made for itself.
 ///
@@ -32,6 +37,37 @@ fn direct_announcement(
 }
 
 impl Node {
+    /// Decodes a gossip message and checks its sender. For a peer that isn't
+    /// admitted this waits for a turn first, and the caller keeps the permit
+    /// until the message and what it made of it are gone.
+    pub(super) async fn decode_direct_gossip(
+        &self,
+        protocol: ControlProtocol,
+        remote: EndpointId,
+        buf: &[u8],
+        answer: bool,
+    ) -> Result<(Option<OwnedSemaphorePermit>, InboundGossip, Announced)> {
+        let admitted = {
+            let state = self.state.lock().await;
+            state
+                .peers
+                .get(&remote)
+                .is_some_and(|peer| peer.is_admitted())
+        };
+        let turn = if admitted {
+            None
+        } else {
+            Some(self.unadmitted_decodes.claim(buf.len(), answer).await?)
+        };
+        let (inbound, plugin_keys) = decode_gossip_frame_and_plugin_keys(protocol, remote, buf)?;
+        self.validate_direct_announcement_before_payload_apply(
+            &inbound.announcements,
+            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
+        )
+        .await?;
+        Ok((turn, inbound, plugin_keys))
+    }
+
     pub(super) async fn validate_direct_announcement_before_payload_apply(
         &self,
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
