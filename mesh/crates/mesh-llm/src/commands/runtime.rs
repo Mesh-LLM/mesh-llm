@@ -5,6 +5,9 @@ use std::path::Path;
 
 use mesh_llm_cli::runtime::RuntimeCommand;
 use mesh_llm_cli::{BinaryFlavor, MeshGuardrailCliMode};
+use mesh_llm_commands::plugin_status::{
+    add_plugin_status, fetch_plugin_status, plugin_status_lines,
+};
 use mesh_llm_commands::runtime_native::NativeRuntimeConfigSelection;
 use mesh_llm_host_runtime::command_support::plugin::load_config;
 use mesh_llm_system::local_http::local_http_client_builder;
@@ -359,17 +362,31 @@ pub(crate) async fn run_status(port: u16, json: bool) -> Result<()> {
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("Invalid runtime process payload"))?;
 
+    let plugins = fetch_plugin_status(&client, port).await;
+
     if json {
         let mut out = mesh_llm_events::machine_out();
-        writeln!(
-            out,
-            "{}",
-            serde_json::to_string_pretty(&status_json_payload(&runtime_body, &processes_body))?
-        )?;
+        let mut payload = status_json_payload(&runtime_body, &processes_body);
+        add_plugin_status(&mut payload, plugins);
+        writeln!(out, "{}", serde_json::to_string_pretty(&payload)?)?;
         return Ok(());
     }
 
-    let mut out = mesh_llm_events::console_out();
+    write_status(
+        &mut mesh_llm_events::console_out(),
+        models,
+        processes,
+        &plugins,
+    )
+}
+
+/// The human `status` output.
+fn write_status(
+    out: &mut impl Write,
+    models: &[serde_json::Value],
+    processes: &[serde_json::Value],
+    plugins: &serde_json::Map<String, serde_json::Value>,
+) -> Result<()> {
     writeln!(out, "⚙️  Runtime")?;
     writeln!(out)?;
 
@@ -377,9 +394,25 @@ pub(crate) async fn run_status(port: u16, json: bool) -> Result<()> {
         writeln!(out, "📦 Models served locally: 0")?;
         writeln!(out)?;
         writeln!(out, "No local models are currently being served.")?;
-        return Ok(());
+    } else {
+        write_local_models(out, models, processes)?;
     }
 
+    let plugin_lines = plugin_status_lines(plugins);
+    if !plugin_lines.is_empty() {
+        writeln!(out)?;
+        for line in plugin_lines {
+            writeln!(out, "{line}")?;
+        }
+    }
+    Ok(())
+}
+
+fn write_local_models(
+    out: &mut impl Write,
+    models: &[serde_json::Value],
+    processes: &[serde_json::Value],
+) -> Result<()> {
     writeln!(out, "📦 Models served locally: {}", models.len())?;
     writeln!(out)?;
 
@@ -670,5 +703,26 @@ mod tests {
         let payload = super::status_json_payload(&runtime, &processes);
         assert_eq!(payload["runtime"], runtime);
         assert_eq!(payload["processes"], processes);
+    }
+
+    #[test]
+    fn status_prints_plugin_snapshots_with_and_without_local_models() {
+        let serde_json::Value::Object(plugins) = serde_json::json!({
+            "wallet": {"state": "ready", "data": {"balance_msat": 7}}
+        }) else {
+            unreachable!("object literal")
+        };
+        let model = serde_json::json!({"name": "m", "instance_id": "i", "pid": 1});
+
+        for models in [vec![], vec![model]] {
+            let mut out = Vec::new();
+            super::write_status(&mut out, &models, &[], &plugins).expect("write status");
+            let out = String::from_utf8(out).expect("utf-8");
+
+            assert!(
+                out.ends_with("\n🔌 Plugins\n\nwallet (ready)\n  balance_msat: 7\n"),
+                "{out}"
+            );
+        }
     }
 }

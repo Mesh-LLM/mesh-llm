@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn byte_formatter_uses_decimal_unit_boundaries() {
+    assert_eq!(format_display_bytes(999), "999B");
+    assert_eq!(format_display_bytes(1_000), "1KB");
+    assert_eq!(format_display_bytes(1_000_000), "1MB");
+    assert_eq!(format_display_bytes(1_000_000_000), "1.0GB");
+}
+
+#[test]
+fn compact_duration_formatter_handles_seconds_minutes_and_hours() {
+    assert_eq!(format_duration_compact(Duration::from_secs(0)), "0s");
+    assert_eq!(format_duration_compact(Duration::from_secs(59)), "59s");
+    assert_eq!(format_duration_compact(Duration::from_secs(61)), "1m01s");
+    assert_eq!(format_duration_compact(Duration::from_secs(3661)), "1h01m");
+}
+
+#[test]
 pub(super) fn layer_package_progress_message_names_artifact_and_package() {
     let message = format_model_download_progress_message(
         "layer package meshllm/demo-layers",

@@ -126,6 +126,7 @@ export function ChatConversationPanel({
             tokens={message.tokens}
             tokPerSec={message.tokPerSec}
             ttft={message.ttft}
+            incompleteReason={message.incompleteReason}
             inspect={
               transparencyTabEnabled && transparencyMessage ? () => onInspectMessage(transparencyMessage) : undefined
             }

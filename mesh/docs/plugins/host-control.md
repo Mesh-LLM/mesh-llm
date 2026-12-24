@@ -112,7 +112,7 @@ replace, so a read-modify-write does not lose them.
 | Proto field | Meaning |
 | --- | --- |
 | `config_json` | The full configuration, not a patch |
-| `expected_revision` | The revision the caller read; `0` skips the check |
+| `expected_revision` | The exact revision returned by `read_config`; `0` matches only the initial revision |
 | `plugin_command_approvals_json` | JSON array as above; empty means none |
 
 The host compares `expected_revision` with the current revision before touching

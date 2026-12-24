@@ -49,12 +49,277 @@ fn cancelling_startup_releases_runtime_and_restarts() {
 
 #[test]
 #[serial_test::serial]
+fn in_memory_configuration_starts_and_restarts_without_config_files() {
+    isolated(
+        "in_memory_configuration_starts_and_restarts_without_config_files",
+        in_memory_configuration_scenario,
+    );
+}
+
+async fn in_memory_configuration_scenario() {
+    let temp = std::path::PathBuf::from(std::env::var_os(CHILD).unwrap());
+    let legacy_toml = r#"
+        [logging]
+        enabled = false
+        [[plugin]]
+        name = "telemetry"
+        enabled = false
+        [[plugin]]
+        name = "blobstore"
+        enabled = false
+    "#;
+    let mut isolated = isolated_config();
+    isolated.admission.owner_required = true;
+    let owner = crate::crypto::OwnerKeypair::generate();
+    crate::crypto::save_keystore(
+        isolated.admission.owner_key.as_ref().unwrap(),
+        &owner,
+        None,
+        false,
+    )
+    .expect("prepare owner identity");
+    isolated.admission.trust_policy = Some(EmbeddedTrustPolicy::RequireOwned);
+    isolated.admission.trusted_owners = vec![owner.owner_id()];
+    let state_dir = temp.join("profile");
+    for parallel in [1, 2] {
+        let mut editor = crate::plugin::ConfigEditor::new(crate::plugin::MeshConfig::default());
+        for plugin in ["telemetry", "blobstore"] {
+            editor.upsert_plugin(plugin).unwrap().enabled(false);
+        }
+        let mut mesh = editor.into_config();
+        mesh.logging.enabled = false;
+        mesh.gpu.parallel = Some(parallel);
+        let mut document = EmbeddedMeshConfigDocument::default();
+        *document.mesh_mut() = mesh;
+        let mut config = document
+            .into_builder()
+            .client()
+            .state_dir(&state_dir)
+            .build();
+        config.http = isolated.http.clone();
+        config.network = isolated.network.clone();
+        config.admission = isolated.admission.clone();
+        let handle = start_embedded_node(config)
+            .await
+            .expect("start from memory");
+        check_in_memory_config(&handle, parallel).await;
+        handle.stop().await.expect("stop the embedded node");
+    }
+    assert!(
+        !state_dir.exists(),
+        "config startup must not create the profile directory"
+    );
+    assert!(!temp.join("config.toml").exists());
+
+    let legacy_path = temp.join("legacy.toml");
+    std::fs::write(&legacy_path, legacy_toml).unwrap();
+    isolated.storage.config_path = Some(legacy_path.clone());
+    let legacy = start_embedded_node(isolated)
+        .await
+        .expect("start with config_path");
+    legacy
+        .status()
+        .await
+        .expect("file-backed node serves requests");
+    legacy.stop().await.expect("stop the file-backed node");
+    assert!(
+        temp.join("home/.mesh-llm/node-ownership.json").exists(),
+        "the certificate belongs in the test home, not the real one"
+    );
+    assert_eq!(std::fs::read_to_string(legacy_path).unwrap(), legacy_toml);
+}
+
+async fn check_in_memory_config(handle: &EmbeddedServeHandle, parallel: usize) {
+    use crate::runtime::config_state::ApplyResult;
+
+    let node = handle.native_node.as_ref().expect("native node is ready");
+    let mut config = {
+        let state = node.config_state.lock().await;
+        assert!(state.is_in_memory());
+        assert_eq!(state.revision(), 0);
+        assert_eq!(state.config().gpu.parallel, Some(parallel));
+        state.config().clone()
+    };
+    config.gpu.parallel = Some(4);
+    let (result, revision, _) = node
+        .apply_runtime_config(config, None, 0)
+        .await
+        .expect("apply the embedded configuration");
+    assert!(
+        matches!(
+            result,
+            ApplyResult::Applied { .. } | ApplyResult::AppliedWithRestartRequired { .. }
+        ),
+        "configuration apply: {result:?}"
+    );
+    assert_eq!(revision, 1);
+    let state = node.config_state.lock().await;
+    assert!(state.is_in_memory());
+    assert_eq!(state.revision(), 1);
+    assert_eq!(state.config().gpu.parallel, Some(4));
+}
+
+#[test]
+#[serial_test::serial]
 #[ignore = "native inference; requires MESH_EMBEDDED_TEST_GGUF and an installed native runtime"]
 fn cancelled_download_can_restart_and_generate() {
     isolated(
         "cancelled_download_can_restart_and_generate",
         inference_scenario,
     );
+}
+
+#[test]
+#[serial_test::serial]
+#[ignore = "native serving; requires MESH_TEST_CHAT_GGUF and MESH_TEST_CLEF_REF"]
+fn clef_loads_on_demand_alongside_chat() {
+    isolated_with_hub(
+        "clef_loads_on_demand_alongside_chat",
+        clef_alongside_chat_scenario,
+        Duration::from_secs(780),
+        TestHub::Configured,
+    );
+}
+
+async fn clef_alongside_chat_scenario() {
+    use super::native::Model;
+    use super::task::{TaskRequest, TaskResponse, TaskRouting};
+    use mesh_llm_config::{PrefixCacheConfig, SpeculativeConfig};
+    use mesh_llm_events::{OutputEvent, OutputSink, set_output_sink};
+    use mesh_llm_types::mesh::ModelWorkloadClass;
+    use serde_json::json;
+
+    struct ModelEvents;
+    impl OutputSink for ModelEvents {
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            match event {
+                OutputEvent::Error { message, .. }
+                | OutputEvent::Fatal { message, .. }
+                | OutputEvent::Warning { message, .. } => eprintln!("{message}"),
+                OutputEvent::ModelReady { model, .. } => eprintln!("Ready {model}"),
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    set_output_sink(std::sync::Arc::new(ModelEvents));
+    let state = tempfile::tempdir().unwrap();
+    let chat = std::env::var("MESH_TEST_CHAT_GGUF").expect("local chat GGUF");
+    let clef = std::env::var("MESH_TEST_CLEF_REF").expect("Clef GGUF reference");
+    let mut document = EmbeddedMeshConfigDocument::default();
+    document
+        .edit_mesh(|mesh| {
+            mesh.upsert_model(&chat, String::new())?
+                .context_size(8192)
+                .parallel(1);
+            mesh.upsert_model(&clef, String::new())?
+                .context_size(2048)
+                .parallel(1);
+            mesh.disable_plugin("telemetry")?
+                .disable_plugin("blobstore")?;
+            Ok(())
+        })
+        .unwrap();
+    let mesh = document.mesh_mut();
+    let defaults = mesh.defaults.get_or_insert_with(Default::default);
+    let fit = defaults.model_fit.get_or_insert_with(Default::default);
+    fit.cache_type_k = Some("q8_0".into());
+    fit.cache_type_v = Some("q8_0".into());
+    fit.prefix_cache = Some(PrefixCacheConfig {
+        enabled: Some(true),
+        ..Default::default()
+    });
+    let speculative = defaults
+        .speculative
+        .get_or_insert_with(SpeculativeConfig::default);
+    speculative.mode = Some("disabled".into());
+    speculative.strategy = Some("disabled".into());
+    speculative.pairing_fault = Some("warn_disable".into());
+    let clef_config = &mut mesh.models[1];
+    clef_config.lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    clef_config.lifecycle.prefetch = false;
+    let api = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let console = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let (api_port, console_port) = (
+        api.local_addr().unwrap().port(),
+        console.local_addr().unwrap().port(),
+    );
+    drop((api, console));
+    let node = start_embedded_node(
+        document
+            .into_builder()
+            .serve()
+            .api_port(api_port)
+            .console_port(console_port)
+            .disable_iroh_relays(true)
+            .state_dir(state.path())
+            .publish(false)
+            .auto_join(false)
+            .build(),
+    )
+    .await
+    .unwrap();
+
+    let models = tokio::time::timeout(Duration::from_secs(360), async {
+        loop {
+            let models = node.models().await.unwrap();
+            if !models.is_empty() {
+                break models;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    let models = match models {
+        Ok(models) => models,
+        Err(error) => panic!("chat model did not become ready: {error}"),
+    };
+    let is_decision = |model: &Model| {
+        model
+            .descriptor
+            .metadata
+            .as_ref()
+            .and_then(|meta| meta.workload_class)
+            == Some(ModelWorkloadClass::Decision)
+    };
+    assert_eq!(models.len(), 1);
+    assert!(!models.iter().any(is_decision));
+    let chat_target = &models[0].target;
+    eprintln!("Chat model is ready, requesting a Clef decision");
+
+    let request = TaskRequest::Decide {
+        input: "I was charged twice for one order and need a refund.".into(),
+        schema: json!({
+            "type":"object",
+            "additionalProperties":false,
+            "required":["team"],
+            "properties":{"team":{"type":"string","enum":["billing","technical"]}}
+        }),
+        steps: None,
+        samples: None,
+        think: None,
+    };
+    let result = tokio::time::timeout(
+        Duration::from_secs(300),
+        node.run_task_with_routing(&clef, request, TaskRouting::LocalOnly),
+    )
+    .await
+    .expect("on-demand Clef decision")
+    .unwrap();
+    let TaskResponse::Decide { value, .. } = result else {
+        panic!("expected a decision response, got {result:?}");
+    };
+    assert_eq!(value, json!({"team":"billing"}));
+    let models = node.models().await.unwrap();
+    assert!(
+        models.iter().any(is_decision),
+        "catalog after Clef decision: {models:?}"
+    );
+    assert!(models.iter().any(|model| &model.target == chat_target));
+    eprintln!("Clef returned {value}; the chat target is still registered");
+    node.stop().await.unwrap();
+    mesh_llm_events::clear_output_sink();
 }
 
 async fn inference_scenario() {
@@ -123,7 +388,22 @@ async fn inference_scenario() {
         .unwrap();
 }
 
+enum TestHub {
+    Fixture,
+    Configured,
+}
+
 fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F) {
+    // The offline scenarios have shorter waits for startup, restart and teardown.
+    isolated_with_hub(name, scenario, Duration::from_secs(150), TestHub::Fixture);
+}
+
+fn isolated_with_hub<F: std::future::Future<Output = ()>>(
+    name: &str,
+    scenario: fn() -> F,
+    timeout: Duration,
+    hub: TestHub,
+) {
     if std::env::var_os(CHILD).is_some() {
         tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -159,11 +439,20 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
         isolated_executable
     };
     let log = std::fs::File::create(temp.path().join("child.log")).unwrap();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let endpoint = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
     let home = temp.path().join("home");
-    let mut child = Command::new(executable)
+    let mut command = Command::new(executable);
+    if matches!(hub, TestHub::Fixture) {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        command
+            .env("HF_ENDPOINT", endpoint)
+            .env("HF_HOME", temp.path().join("hf"))
+            .env("HF_HUB_CACHE", temp.path().join("hf/hub"))
+            .env("HF_XET_CACHE", temp.path().join("hf/xet"))
+            .env_remove("HF_TOKEN")
+            .env_remove("HUGGING_FACE_HUB_TOKEN");
+    }
+    let mut child = command
         .args([
             "--exact",
             &format!("sdk::embedded_lifecycle_tests::{name}"),
@@ -171,14 +460,12 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
             "--nocapture",
         ])
         .env(CHILD, temp.path())
-        // Lifecycle barriers use local fixtures, not the availability of GitHub.
         .env(mesh_llm_config::MESH_LLM_NO_UPDATE_CHECK_ENV, "1")
-        .env("HF_ENDPOINT", endpoint)
         .env("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", runtime_cache)
-        .env("HF_HOME", temp.path().join("hf"))
-        .env("HF_HUB_CACHE", temp.path().join("hf/hub"))
-        .env("HF_XET_CACHE", temp.path().join("hf/xet"))
         .env("MESH_LLM_RUNTIME_ROOT", temp.path().join("runtime"))
+        .env("MESH_LLM_NODE_KEY_PATH", temp.path().join("node.key"))
+        .env("MESH_LLM_DATA_DIR", temp.path().join("data"))
+        .env("CAPSULES_DATA_DIR", temp.path().join("capsules"))
         .env("XDG_CACHE_HOME", temp.path().join("cache"))
         // The node keeps its state under ~/.mesh-llm; keep it out of the real
         // home, which may also be read-only or missing. `dirs::home_dir()`
@@ -186,15 +473,12 @@ fn isolated<F: std::future::Future<Output = ()>>(name: &str, scenario: fn() -> F
         .env("HOME", &home)
         .env("MESH_LLM_TEST_HOME", &home)
         .env("MESH_LLM_NODE_KEY_PATH", home.join(".mesh-llm").join("key"))
-        .env_remove("HF_TOKEN")
-        .env_remove("HUGGING_FACE_HUB_TOKEN")
+        .env_remove("MESH_LLM_EPHEMERAL_KEY")
         .stdout(Stdio::from(log.try_clone().unwrap()))
         .stderr(Stdio::from(log))
         .spawn()
         .unwrap();
-    // Slowest scenario waits sequentially: dial 30s + port release 5s + restart
-    // startup 30s + stop 5s (+ teardown). Individual waits stay bounded above.
-    let deadline = Instant::now() + Duration::from_secs(150);
+    let deadline = Instant::now() + timeout;
     let result = loop {
         if let Some(status) = child.try_wait().unwrap() {
             break Some(status);
@@ -218,6 +502,33 @@ async fn download_scenario() {
 }
 
 async fn cancel_download() -> EmbeddedMeshNodeConfig {
+    use mesh_llm_events::{LogFormat, ModelProgressStatus, OutputEvent, OutputSink};
+
+    struct ProgressSink(Arc<Notify>);
+    impl OutputSink for ProgressSink {
+        fn mode(&self) -> LogFormat {
+            LogFormat::Json
+        }
+
+        fn emit_event(&self, event: OutputEvent) -> std::io::Result<()> {
+            if matches!(
+                event,
+                OutputEvent::ModelDownloadProgress {
+                    file: Some(file),
+                    downloaded_bytes: Some(_),
+                    total_bytes: Some(1_048_576),
+                    status: ModelProgressStatus::Downloading,
+                    ..
+                } if file == "model.gguf"
+            ) {
+                self.0.notify_one();
+            }
+            Ok(())
+        }
+    }
+
+    let progress = Arc::new(Notify::new());
+    mesh_llm_events::set_output_sink(Arc::new(ProgressSink(progress.clone())));
     let server = StalledHub::start().await;
     let mut config = isolated_config();
     config.mode = EmbeddedMeshNodeMode::Serve;
@@ -228,6 +539,9 @@ async fn cancel_download() -> EmbeddedMeshNodeConfig {
     tokio::time::timeout(Duration::from_secs(30), server.downloading.notified())
         .await
         .expect("fixture must observe an active model transfer before cancellation");
+    tokio::time::timeout(Duration::from_secs(10), progress.notified())
+        .await
+        .expect("the embedded output sink receives file progress during the transfer");
     handle
         .status()
         .await

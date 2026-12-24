@@ -51,6 +51,13 @@ pub enum PluginMeshEvent {
     },
     /// `plugin_id` is the host's name for the plugin connection, never an id
     /// the plugin claimed in its envelope.
+    ReceiptEvidence {
+        plugin_id: String,
+        request: proto::ReceiptEvidenceRequest,
+        response_tx: oneshot::Sender<Result<proto::ReceiptEvidenceResponse, proto::ErrorResponse>>,
+    },
+    /// `plugin_id` is the host's name for the plugin connection, never an id
+    /// the plugin claimed in its envelope.
     PluginKey {
         plugin_id: String,
         request: proto::PluginKeyRequest,

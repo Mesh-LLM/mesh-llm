@@ -11,8 +11,8 @@ use mesh_llm_config::{
 use mesh_llm_plugin_manager::{
     InstalledPluginApplyMode, InstalledPluginConfigSchema, InstalledPluginConstraint,
     InstalledPluginMetadata, InstalledPluginPresentationMetadata, InstalledPluginRestartScope,
-    InstalledPluginValueKind, InstalledPluginValueSchema, InstalledPluginVisibility, PluginStore,
-    default_store_root,
+    InstalledPluginSettingSchema, InstalledPluginValueKind, InstalledPluginValueSchema,
+    InstalledPluginVisibility, PluginStore, default_store_root,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -119,6 +119,10 @@ pub struct ConfigSchemaReferenceEntry {
     pub presentation: Option<ConfigPresentationMetadata>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub control_behavior: Option<ConfigControlBehavior>,
+    /// Default value declared by the setting's owner. Absent when no default
+    /// is declared, which is not the same as a declared empty value.
+    #[serde(rename = "default", skip_serializing_if = "Option::is_none")]
+    pub declared_default: Option<serde_json::Value>,
 }
 
 impl From<&AggregatedConfigSchemaEntry> for ConfigSchemaReferenceEntry {
@@ -138,6 +142,7 @@ impl From<&AggregatedConfigSchemaEntry> for ConfigSchemaReferenceEntry {
             description: value.setting.description.clone(),
             presentation: value.setting.presentation.clone(),
             control_behavior: value.setting.control_behavior.clone(),
+            declared_default: value.declared_default.clone(),
         }
     }
 }
@@ -182,6 +187,8 @@ pub struct AggregatedConfigSchemaEntry {
     pub setting: ConfigSettingSchema,
     pub source: AggregatedConfigSchemaSource,
     pub unknown_policy: AggregatedConfigUnknownPolicy,
+    /// Default declared by a plugin manifest (`default_json`), if any.
+    pub declared_default: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -293,6 +300,7 @@ pub fn aggregate_config_schema_sources(
         register_setting(
             &mut settings_by_path,
             setting,
+            None,
             AggregatedConfigSchemaSource::BuiltIn,
             AggregatedConfigUnknownPolicy::Reject,
         )?;
@@ -306,6 +314,7 @@ pub fn aggregate_config_schema_sources(
             register_setting(
                 &mut settings_by_path,
                 setting,
+                None,
                 source.clone(),
                 AggregatedConfigUnknownPolicy::PreserveWithDiagnostics,
             )?;
@@ -331,10 +340,11 @@ pub fn aggregate_config_schema_sources(
             AggregatedConfigUnknownPolicy::Reject
         };
 
-        for setting in plugin_settings_from_installed_schema(schema) {
+        for (setting, declared_default) in plugin_settings_from_installed_schema(schema) {
             register_setting(
                 &mut settings_by_path,
                 setting,
+                declared_default,
                 source.clone(),
                 unknown_policy,
             )?;
@@ -350,6 +360,7 @@ pub fn aggregate_config_schema_sources(
 fn register_setting(
     settings_by_path: &mut BTreeMap<ConfigPath, AggregatedConfigSchemaEntry>,
     mut setting: ConfigSettingSchema,
+    declared_default: Option<serde_json::Value>,
     source: AggregatedConfigSchemaSource,
     unknown_policy: AggregatedConfigUnknownPolicy,
 ) -> Result<(), AggregatedConfigSchemaError> {
@@ -369,6 +380,7 @@ fn register_setting(
             setting,
             source,
             unknown_policy,
+            declared_default,
         },
     );
     Ok(())
@@ -376,42 +388,63 @@ fn register_setting(
 
 fn plugin_settings_from_installed_schema(
     schema: &InstalledPluginConfigSchema,
-) -> Vec<ConfigSettingSchema> {
+) -> Vec<(ConfigSettingSchema, Option<serde_json::Value>)> {
     schema
         .settings
         .iter()
-        .map(|setting| ConfigSettingSchema {
-            path: ConfigPath::from_fields([
-                "plugin",
-                schema.plugin_name.as_str(),
-                "settings",
-                setting.key.as_str(),
-            ]),
-            alias_policy: ConfigAliasPolicy::default(),
-            owner: ConfigSettingOwner::Plugin,
-            value_schema: plugin_value_schema_from_installed(&setting.value_schema),
-            support: ConfigSupportState::Supported,
-            control_surfaces: vec![
-                ConfigControlSurface::ConfigFile,
-                ConfigControlSurface::Api,
-                ConfigControlSurface::PluginManifest,
-            ],
-            apply_mode: plugin_apply_mode_from_installed(setting.apply_mode),
-            restart_scope: plugin_restart_scope_from_installed(setting.restart_scope),
-            visibility: plugin_visibility_from_installed(setting.visibility),
-            constraints: setting
-                .constraints
-                .iter()
-                .map(plugin_constraint_from_installed)
-                .collect(),
-            description: setting.description.clone(),
-            presentation: plugin_presentation_from_installed(setting.presentation.as_ref()),
-            control_behavior: setting
-                .control_behavior
-                .as_ref()
-                .map(plugin_control_behavior_from_installed),
+        .map(|setting| {
+            (
+                plugin_setting_from_installed(schema, setting),
+                plugin_declared_default(setting),
+            )
         })
         .collect()
+}
+
+/// Parses the plugin's `default_json`. A missing or unparsable default stays
+/// unknown (`None`) rather than being reported as an empty value.
+fn plugin_declared_default(setting: &InstalledPluginSettingSchema) -> Option<serde_json::Value> {
+    setting
+        .default_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str(raw).ok())
+}
+
+fn plugin_setting_from_installed(
+    schema: &InstalledPluginConfigSchema,
+    setting: &InstalledPluginSettingSchema,
+) -> ConfigSettingSchema {
+    ConfigSettingSchema {
+        path: ConfigPath::from_fields([
+            "plugin",
+            schema.plugin_name.as_str(),
+            "settings",
+            setting.key.as_str(),
+        ]),
+        alias_policy: ConfigAliasPolicy::default(),
+        owner: ConfigSettingOwner::Plugin,
+        value_schema: plugin_value_schema_from_installed(&setting.value_schema),
+        support: ConfigSupportState::Supported,
+        control_surfaces: vec![
+            ConfigControlSurface::ConfigFile,
+            ConfigControlSurface::Api,
+            ConfigControlSurface::PluginManifest,
+        ],
+        apply_mode: plugin_apply_mode_from_installed(setting.apply_mode),
+        restart_scope: plugin_restart_scope_from_installed(setting.restart_scope),
+        visibility: plugin_visibility_from_installed(setting.visibility),
+        constraints: setting
+            .constraints
+            .iter()
+            .map(plugin_constraint_from_installed)
+            .collect(),
+        description: setting.description.clone(),
+        presentation: plugin_presentation_from_installed(setting.presentation.as_ref()),
+        control_behavior: setting
+            .control_behavior
+            .as_ref()
+            .map(plugin_control_behavior_from_installed),
+    }
 }
 
 fn plugin_presentation_from_installed(
@@ -1314,6 +1347,67 @@ mod tests {
                 .and_then(|behavior| behavior.text_format),
             Some(ConfigTextFormat::Path)
         );
+    }
+
+    #[test]
+    fn schema_export_carries_plugin_declared_default_only_when_declared() {
+        let enum_setting = |key: &str, default_json: Option<&str>| InstalledPluginSettingSchema {
+            key: key.into(),
+            value_schema: InstalledPluginValueSchema {
+                kind: InstalledPluginValueKind::Enum,
+                enum_values: vec!["on".into(), "off".into()],
+                items: None,
+                object_properties: Vec::new(),
+                allow_additional_properties: false,
+            },
+            required: false,
+            default_json: default_json.map(Into::into),
+            constraints: Vec::new(),
+            apply_mode: InstalledPluginApplyMode::DynamicApply,
+            restart_scope: InstalledPluginRestartScope::PluginProcess,
+            visibility: InstalledPluginVisibility::User,
+            description: None,
+            presentation: None,
+            control_behavior: None,
+        };
+        let exported = aggregate_config_schema_sources(
+            Vec::<EngineConfigSchemaDescriptor>::new(),
+            [installed_plugin_metadata(
+                "capsules",
+                vec![
+                    enum_setting("share_standard_history", Some("\"on\"")),
+                    enum_setting("declared_empty", Some("\"\"")),
+                    enum_setting("undeclared", None),
+                    enum_setting("unparsable", Some("not json")),
+                ],
+            )],
+        )
+        .expect("schema aggregation should succeed")
+        .export_reference();
+        let json = serde_json::to_value(&exported).expect("schema reference should serialize");
+        let entry = |key: &str| {
+            let path = format!("plugin.capsules.settings.{key}");
+            json["settings"]
+                .as_array()
+                .and_then(|settings| {
+                    settings
+                        .iter()
+                        .find(|entry| entry["canonical_path"] == path.as_str())
+                })
+                .cloned()
+                .unwrap_or_else(|| panic!("{path} should be exported"))
+        };
+
+        assert_eq!(
+            entry("share_standard_history").get("default"),
+            Some(&serde_json::json!("on"))
+        );
+        assert_eq!(
+            entry("declared_empty").get("default"),
+            Some(&serde_json::json!(""))
+        );
+        assert_eq!(entry("undeclared").get("default"), None);
+        assert_eq!(entry("unparsable").get("default"), None);
     }
 
     fn installed_plugin_metadata(

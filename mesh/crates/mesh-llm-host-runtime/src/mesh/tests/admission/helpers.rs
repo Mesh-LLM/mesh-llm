@@ -1,5 +1,6 @@
 pub(super) fn make_test_peer(id: EndpointId, rtt_ms: Option<u32>, vram_gb: u64) -> PeerInfo {
     PeerInfo {
+        peer_rtt_ms: Default::default(),
         id,
         addr: EndpointAddr {
             id,
@@ -280,6 +281,7 @@ pub(super) fn requirement_peer_announcement(
     direct_admission_proof: Option<crate::DirectNodeAdmissionProof>,
 ) -> super::PeerAnnouncement {
     super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: EndpointAddr {
             id: make_test_endpoint_id(sender_seed),
             addrs: Default::default(),

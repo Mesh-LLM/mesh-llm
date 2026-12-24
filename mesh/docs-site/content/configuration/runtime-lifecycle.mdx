@@ -97,8 +97,6 @@ curl -s -X POST localhost:3131/api/runtime/models \
 curl -s -X DELETE \
   localhost:3131/api/runtime/models/Qwen3-8B-Q4_K_M
 
-curl -s -X DELETE \
-  localhost:3131/api/runtime/instances/<instance-id>
 ```
 
 The legacy `/mesh/load` and `/mesh/drop` paths on the peer-reachable `:9337`
@@ -106,8 +104,8 @@ OpenAI ingress return `410 Gone` and never mutate or route runtime state. Use
 the `:3131` management API for local lifecycle changes and
 the Operator plugin for remote administration.
 
-Model-targeted unload applies to the resolved model. Instance-targeted unload
-selects one exact running instance.
+Model-targeted unload applies to the resolved model. To unload one exact
+instance, use Operator's `model_intent` operation with `instance_id`.
 
 Lifecycle mutation is asynchronous. An accepted response means the reconciler
 accepted the desired intent; it does not mean the model has finished loading or

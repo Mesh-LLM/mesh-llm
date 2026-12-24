@@ -147,17 +147,7 @@ fn quic_bind_addr_uses_explicit_ip_with_ephemeral_port() {
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-fn quic_bind_addr_falls_back_to_localhost_ephemeral_on_windows() {
-    assert_eq!(
-        quic_bind_addr(QuicBindSelection::default()),
-        Some(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "windows"))]
-fn quic_bind_addr_keeps_endpoint_default_on_non_windows() {
+fn quic_bind_addr_keeps_endpoint_default_on_all_platforms() {
     assert_eq!(quic_bind_addr(QuicBindSelection::default()), None);
 }
 
@@ -360,6 +350,9 @@ async fn make_configured_test_node(
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
+        // A test node leaves the home folder alone unless the test says otherwise.
+        state_owner: crate::mesh::state_owner::StateOwner::Nobody,
+        receipt_evidence_dir: None,
         full_model_only: false,
         endpoint,
         endpoint_secret_key,

@@ -66,7 +66,7 @@ jobs:
         run: |
           scripts/ci-pin-skippy.sh "$SKIPPY_SHA"
           cargo metadata --format-version 1 > /dev/null
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: inputs
         if: steps.skippy.outputs.override == 'true'
         with:
@@ -80,7 +80,13 @@ jobs:
   lint:
     needs: skippy
     name: Lint
-    runs-on: ubuntu-24.04
+    # Run pinned main builds on Depot. PRs and manual Skippy overrides use GitHub.
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -103,12 +109,20 @@ jobs:
   test:
     needs: skippy
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.depot_runner || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        include:
+          - { os: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8 }
+          - { os: macos-15, depot_runner: depot-macos-15 }
+          - { os: windows-2022, depot_runner: depot-windows-2022-8 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -129,11 +143,20 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check the installer's notification-area icon steps
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-tray-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
     name: Console
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -173,7 +196,12 @@ jobs:
   website:
     needs: skippy
     name: Public website
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -196,11 +224,16 @@ jobs:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
 
   # Override builds use the same frozen Cargo inputs as lint and tests.
-  # Only smoke builds a native CPU runtime; ordinary runs download the release.
+  # Smoke builds the native CPU runtime from the selected Skippy source.
   smoke:
     needs: skippy
     name: Inference smoke (CPU)
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -219,23 +252,18 @@ jobs:
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
         run: echo "Skippy source = $SKIPPY_REPOSITORY@$SKIPPY_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The pinned Skippy release publishes the runtime; a named ref has
-      # none, so it is built here from that ref's source. Dispatching this
-      # workflow on main with a Skippy ref means you trust that code.
-      - name: Download the CPU runtime of the pinned Skippy release
-        if: needs.skippy.outputs.override != 'true'
-        run: scripts/fetch-skippy-runtime.sh skippy-runtime cpu
-
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: needs.skippy.outputs.override == 'true'
+      # The committed pin tracks Skippy main and normally has no published
+      # runtime, so smoke builds the CPU runtime from the selected source.
+      # Dispatching this workflow with a Skippy ref means you trust that code.
+      - name: Check out the selected Skippy source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: ${{ needs.skippy.outputs.repository }}
           ref: ${{ needs.skippy.outputs.sha }}
           path: .deps/skippy
           persist-credentials: false
 
-      - name: Build the CPU runtime from the named Skippy source
-        if: needs.skippy.outputs.override == 'true'
+      - name: Build the CPU runtime from the selected Skippy source
         env:
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
         run: scripts/ci-skippy-runtime.sh .deps/skippy "$SKIPPY_SHA" skippy-runtime
@@ -293,6 +321,14 @@ jobs:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
         run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
+      # The same split, with the other stage owner killed in the middle of a
+      # streamed answer: the stream must end without looking complete and
+      # the coordinator must serve the model again.
+      - name: Lose a split stage in the middle of a streamed answer
+        env:
+          MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
+        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
+
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked
 
@@ -301,25 +337,31 @@ jobs:
         env:
           SKIPPY_REPOSITORY: ${{ needs.skippy.outputs.repository }}
           SKIPPY_SHA: ${{ needs.skippy.outputs.sha }}
-          OVERRIDE: ${{ needs.skippy.outputs.override }}
         run: |
           {
             echo "Skippy source: $SKIPPY_REPOSITORY@$SKIPPY_SHA"
-            echo "Runtime from:  $([[ "$OVERRIDE" == true ]] && echo "built from that source" || echo "the published release")"
+            echo "Runtime from:  built from that source"
             for manifest in skippy-runtime/*/manifest.json; do
               echo "Runtime:       $(jq -r '.runtime.id' "$manifest") manifest sha256 $(sha256sum "$manifest" | cut -d ' ' -f 1)"
             done
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Exercise the MeshLLM host/runtime boundary with Skippy's published CPU
-  # package on the other desktop platforms. Skippy qualifies its own backend.
+  # Exercise the MeshLLM host/runtime boundary with a CPU runtime built from
+  # the committed Skippy pin on the other desktop platforms. Skippy qualifies
+  # its own backend.
   cpu_smoke_platforms:
     needs: skippy
-    # An arbitrary source ref has no published CPU packages for these platforms.
-    # These install-boundary checks remain mandatory in fresh pinned CI.
+    # Overrides are covered by the Linux smoke job; these install-boundary
+    # checks remain mandatory in fresh pinned CI.
     if: needs.skippy.outputs.override == 'false'
     name: CPU host smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.os == 'macos-15' &&
+        'depot-macos-15' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -351,21 +393,12 @@ jobs:
       - name: Check the test model
         shell: bash
         run: echo "$MODEL_SHA256  smoke-model.gguf" | sha256sum -c -
-      - name: Build MeshLLM host
-        if: matrix.os != 'windows-11-arm'
-        env:
-          MESH_LLM_SKIP_UI: "1"
-        run: just mesh debug
-      - name: Build MeshLLM with its adjacent ARM64 CPU runtime
-        if: matrix.os == 'windows-11-arm'
+      - name: Build MeshLLM with its adjacent CPU runtime
         env:
           MESH_LLM_SKIP_UI: "1"
         run: just build backend=cpu
-      - name: Run ARM64 CPU smoke from the build output
-        if: matrix.os == 'windows-11-arm'
+      - name: Run CPU host smoke from the build output
         run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf --adjacent-runtime
-      - name: Run CPU host smoke
-        run: ${{ matrix.python }} scripts/ci-cpu-host-smoke.py ${{ matrix.binary }} smoke-model.gguf
 
   # The merge rule for main requires these five check names, which the old
   # per-platform workflows used to report. Keep the test-only override guard

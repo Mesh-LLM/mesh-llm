@@ -98,10 +98,13 @@ pub struct RuntimeOptions {
     pub nostr_relay: Vec<String>,
     pub no_console: bool,
     pub config: Option<PathBuf>,
+    /// Whether to look for an invite token beside the resolved config file.
+    pub use_default_join_token_file: bool,
     pub kv_cache_disk: Option<String>,
     pub kv_cache_disk_dir: Option<PathBuf>,
     pub kv_cache_min_free: Option<String>,
     pub no_peer_model_downloads: bool,
+    pub download_source: Option<String>,
     pub owner_key: Option<PathBuf>,
     pub owner_required: bool,
     pub node_label: Option<String>,
@@ -183,10 +186,12 @@ impl Default for RuntimeOptions {
             nostr_relay: Vec::new(),
             no_console: false,
             config: None,
+            use_default_join_token_file: true,
             kv_cache_disk: None,
             kv_cache_disk_dir: None,
             kv_cache_min_free: None,
             no_peer_model_downloads: false,
+            download_source: None,
             owner_key: None,
             owner_required: false,
             node_label: None,
@@ -216,6 +221,7 @@ impl RuntimeOptions {
             &self.join,
             &self.join_files,
             self.config.as_deref(),
+            self.use_default_join_token_file,
         )
         .tokens
     }

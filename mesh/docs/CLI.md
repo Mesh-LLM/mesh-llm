@@ -106,13 +106,13 @@ mesh-llm setup --verbose
 
 Switches:
 
-- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt and skips the GitHub star prompt.
-- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`.
+- `--yes`: automatically answer yes to setup prompts. This accepts the service prompt, skips the GitHub star prompt, and installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
+- `--no-interactive`: run without prompting. When service is not requested, setup prints guidance to rerun with `--service`. Also installs the `recommended` plugin set unless `--skip-plugin-install` is passed.
 - `--service`: install and enable the background service.
 - `--no-service`: skip installing and enabling the background service.
 - `--skip-runtime`: skip downloading or configuring the native runtime.
 - `--plugin-set NAME`: install that catalog plugin set without prompting, instead of offering the `recommended` set.
-- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal install nothing unless `--plugin-set` names a set. Each member is installed from the release the catalog pins for it. The flag does not affect the background-service question.
+- `--skip-plugin-install`: skip the optional plugin step. Without it, setup offers the catalog's `recommended` set (today `capsules` and `openai-endpoint`): an interactive terminal shows a check-list (space toggles, Enter installs, Esc keeps none) and installs the ones you keep, while `--yes`, `--no-interactive`, and a run with no terminal print the same list and install the whole set without a prompt when this plugin store has had no earlier offer or set install (each user has their own); later runs only retry failed installs and announce new plugins, so a plugin you removed stays removed (`mesh-llm plugins sets install recommended` puts it back). `--plugin-set` names a different set instead. Each member is installed from the release the catalog pins for it. The flag does not affect the background-service question.
 - `--verbose`: print detailed service paths, commands, log locations, and setup status.
 
 On Windows, the background service is a per-user scheduled task that starts at
@@ -538,7 +538,40 @@ Use this to inspect local GPU identity and capacity, including per-device VRAM, 
 
 With a dynamically loaded native runtime (`dynamic-native-runtime` is a default feature of `mesh-llm`, so default Linux and macOS release binaries behave the same as Windows), `gpus` first loads the runtime `serve` would select, from bundled and installed runtimes only (it never downloads one), so devices, stable IDs and memory are the ones the node uses. The `download` command and the `models` subcommands that report or resolve a local fit (`search`, `show`, `download`) do the same before sizing models; the other `models` subcommands skip the load. Loading the runtime costs a few seconds (about five with a Vulkan runtime on a laptop; unmeasured with CUDA). When no runtime can be loaded, `gpus` falls back to what the operating system reports and says so on stderr; that fallback can miss memory the runtime does use, such as the shared memory of an integrated GPU.
 
-On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, or the built-in 2 GB when unset), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
+Each GPU's `VRAM` line shows its capacity class and, in parentheses, the exact size reported. Exact sizes in GB are decimal (1 GB = 1,000,000,000 bytes), as for `serve --max-vram`. System RAM is also shown in GiB, because a machine sold with 16 GB of RAM has 16 GiB, which is 17.2 GB.
+
+On an integrated GPU outside Metal, the device memory shown is already capped at its dedicated memory plus the RAM free when the node starts, so it moves with what other programs use at that moment. After the per-device lines, `gpus` prints what this host would advertise to a mesh and where each byte went: the enumerated device memory, the driver reserve, a platform reserve on unified-memory hosts, the configured safety margin (`defaults.hardware.safety_margin_gb`, counted in GiB, or the built-in 2 GiB when unset, shown as 2.1 GB), and the share left for mesh placement. On a host with accelerator memory the local fit plans on that memory only, unless `gpu.host_ram_offload = true` lets it also count system RAM; `gpus` then lists the RAM-backed budget, and otherwise says what the setting would add. Either way that budget feeds the local fit only and is never advertised as accelerator capacity. A CPU-only host keeps its RAM-backed budget regardless. `--json` carries the same figures under `advertised_memory`, with `host_ram_offload` stating the setting. A `serve --max-vram` ceiling is not applied here, so the usable share shown is the uncapped one.
+
+### `config validate`
+
+Use this to validate a mesh-llm config file before starting a node or applying
+the file through owner-control. A `hardware.model_path` that `serve` would
+refuse on this machine (relative, missing, or a symlink) is reported as a
+warning rather than an error, because the file may be applied to a different
+node, where that path can exist.
+
+Usage:
+
+```bash
+mesh-llm config validate
+mesh-llm config validate --config-path ~/.mesh-llm/config.toml
+mesh-llm config validate --config-path ./mesh.toml --json
+mesh-llm config validate --memberships-config ./memberships.toml
+```
+
+Switches:
+
+- `--config-path <CONFIG_PATH>`: config TOML file to validate. If omitted,
+  mesh-llm uses the global `--config` path, then `MESH_LLM_CONFIG`, then
+  `~/.mesh-llm/config.toml`.
+- `--json`: print a machine-readable validation report.
+- `--memberships-config <PATH>`: validate a local memberships manifest instead
+  of the ordinary configuration. Cannot be combined with `--config-path`.
+  Checks schema and limits without reading token/trust files or loading a model.
+
+Validation checks built-in settings and installed plugin config schemas.
+Warning diagnostics are printed but do not make the command fail; error
+diagnostics and TOML load/parse failures exit nonzero.
 
 ### `benchmark tune`
 
@@ -589,6 +622,79 @@ Switches:
 
 Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[].timings`: `setup_ms`, `readiness_ms`, `request_ms`, `shutdown_ms`, `total_ms`, and `readiness_attempts`. The legacy `elapsed_ms` field remains the measured chat-completion request duration used for decode tok/s.
 
+### `config validate`
+
+Validate a mesh-llm configuration file without starting a node. A model path
+that is unavailable on this machine is reported as a warning because the
+configuration may be applied to another node.
+
+Usage:
+
+```bash
+mesh-llm config validate
+mesh-llm config validate --config-path ./mesh.toml --json
+mesh-llm config validate --memberships-config ./memberships.toml
+```
+
+Switches:
+
+- `--config-path <PATH>`: config TOML file; otherwise use the global `--config`
+  path, `MESH_LLM_CONFIG`, or `~/.mesh-llm/config.toml`.
+- `--memberships-config <PATH>`: validate a local memberships manifest instead
+  of the ordinary configuration; conflicts with `--config-path`.
+- `--json`: print a machine-readable validation report.
+
+### `kv-cache`
+
+Inspect and manage the node-local durable prompt cache. See [KV caching](https://meshllm.cloud/docs/capabilities/kv-caching/).
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --model-identity <MODEL_ID> --yes
+```
+
+Switches:
+
+- `--endpoint <URL>` (repeatable): authenticated owner-control endpoint for an owned node.
+- `--port <PORT>`: local console port (default `3131`).
+- `--json`: print machine-readable output.
+- `--target <SIZE>` (`prune` only): target size with an IEC suffix, such as `16GiB`.
+- `--model-identity <ID>` (`prune`, `clear`): exact numerical model identity; display names are not accepted.
+- `--yes` (`prune`, `clear`): skip the interactive confirmation prompt; required when stdin is not a terminal.
+
+`status` reports configured and effective state for a local node. With `--endpoint`,
+text output shows only the remote effective state; use `--json` to see its
+configured state. `prune` evicts least-recently-used
+inactive entries. Without `--target`, it targets 85% of the configured cache budget.
+If the local console has no cache budget (budget is `0`), pruning requires
+an explicit `--target`.
+
+`clear` removes inactive entries for the specified model, or across the
+entire cache root if `--model-identity` is omitted. Inference can then fall
+back to cold prefill.
+
+### `analytics`
+
+Inspect or change anonymous usage reporting to Mesh maintainers. See [Analytics](https://meshllm.cloud/docs/reference/analytics/). This is separate from operator-configured OTLP `[telemetry]` export.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable status.
+
+`enable` and `disable` write `[analytics] enabled` in the configuration.
+
 ### `load`
 
 Use this to load a model into an already-running local mesh-llm runtime.
@@ -617,12 +723,61 @@ Switches:
 
 ### `status`
 
-Use this to inspect model status from a running local runtime.
+Use this to inspect model status from a running local runtime. Status snapshots that plugins publish (`plugins` in `/api/status`) are printed under `Plugins`, each with its state (`ready`, `stale` or `unavailable`), also when no model is served.
 
 Switches:
 
 - `--port <PORT>`: target management/API port (default `3131`).
-- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`.
+- `--json`: print the node's `/api/runtime` and `/api/runtime/processes` payloads as JSON, verbatim under `{"runtime": ..., "processes": ...}`; a `plugins` key is added when plugins have published status.
+
+### `kv-cache`
+
+Use this to inspect and maintain the node-local durable prompt cache of a running local node. The disk tier itself is configured on `serve` with `--kv-cache-disk`, `--kv-cache-disk-dir`, and `--kv-cache-min-free`; [KV caching](../docs-site/content/capabilities/kv-caching.mdx) covers the cache behavior, configuration, and failure modes.
+
+Usage:
+
+```bash
+mesh-llm kv-cache status
+mesh-llm kv-cache status --json
+mesh-llm kv-cache prune --target 16GiB --yes
+mesh-llm kv-cache clear --yes
+```
+
+Subcommands:
+
+- `kv-cache status`: show the configured and effective cache state, root, and used/budget bytes. With `--endpoint`, the human-readable output prints one line per node with its node id and effective state; the root and the used/budget bytes are only in the `--json` response.
+- `kv-cache prune`: evict least-recently-used inactive entries, down to `--target` or, without it, to 85% of the configured disk-cache budget. When the disk cache has no budget, `--target` is required and the request otherwise fails with HTTP 400; use `kv-cache clear` to remove every inactive entry.
+- `kv-cache clear`: remove all inactive entries; inference falls back to cold prefill.
+
+Switches:
+
+- `--target <TARGET>` (`prune` only): target size with an IEC suffix, for example `16GiB`. Optional when the disk cache has a budget (the default target is 85% of it); required when it has none.
+- `--model-identity <ID>` (`prune` and `clear`): limit the operation to one exact numerical model identity. A display name is not rejected: it simply matches no entry, so the command still succeeds and reports `freed 0 bytes`. Do not read that as "nothing to clean" - the per-model inventory in `kv-cache status --json` is where the numerical identity of each model is listed; the human-readable status prints only the state, root and used/budget bytes.
+- `--yes`: skip the interactive confirmation. Required when stdin is not a terminal.
+- `--endpoint <ENDPOINT>`: authenticated owner-control endpoint of an owned node; repeat for several nodes. Without it the command talks to the local node.
+- `--port <PORT>`: management/API port of the controlling node (default `3131`). The CLI always sends through this local loopback API, even with `--endpoint`; it is not the remote target's port.
+- `--json`: print the raw management API response.
+
+`prune` and `clear` only remove inactive entries, so a running inference is never interrupted.
+
+### `analytics`
+
+Use this to inspect or change anonymous usage reporting. The setting is `[analytics] enabled` in the config file, so a change survives restarts and upgrades. [Anonymous analytics](../docs-site/content/reference/analytics.mdx) lists exactly what is sent and every other way to turn reporting off.
+
+Usage:
+
+```bash
+mesh-llm analytics status
+mesh-llm analytics status --json
+mesh-llm analytics enable
+mesh-llm analytics disable
+```
+
+Switches:
+
+- `--json` (`status` only): print machine-readable JSON with the effective setting, the reason, the install ID, the ingestion endpoint, and the config path.
+
+A running node reads the setting at process start, so `analytics disable` does not reach into an already running process; it keeps reporting until it restarts. A restart alone only helps when nothing in the environment overrides the config: a truthy `MESH_LLM_ANALYTICS` takes precedence over `[analytics] enabled = false`, so remove or unset that variable as well. Run `mesh-llm analytics status` with the node's config and environment to see the effective setting and the reason for it.
 
 ### `private`
 
@@ -824,7 +979,8 @@ Subcommands:
 - `plugins delete <NAME>`: remove the installed archive contents and local
   metadata.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
-  status for an installed or configured plugin.
+  status for an installed or configured plugin. When a node is running (on the
+  global `--console` port), also list the operations the plugin publishes there.
 - `plugins sets list`: list the catalog's named plugin sets. Read-only; needs
   no running node.
 - `plugins sets show <NAME>`: show one set's membership, descriptions,

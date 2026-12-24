@@ -946,6 +946,55 @@ fn active_stage_refresh_timeout_retains_cached_stage_status() {
     assert_eq!(status.error, None);
 }
 
+#[tokio::test]
+async fn refreshing_stage_statuses_reports_failed_remote_stages_and_keeps_cached_status()
+-> Result<()> {
+    // A restarted peer refuses a status query for a topology it no longer
+    // knows. The refresh retains the cached Ready status, and reports the
+    // failed stage so the coordinator can count that node unavailable.
+    let node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x44; 32]).public());
+    node.stage_topologies
+        .lock()
+        .await
+        .record_status(test_stage_status(
+            peer_id,
+            "stage-1",
+            1,
+            "127.0.0.1:51234",
+            crate::inference::skippy::StageRuntimeState::Ready,
+        ));
+    node.stage_topologies
+        .lock()
+        .await
+        .record_status(test_stage_status(
+            node.id(),
+            "stage-0",
+            0,
+            "127.0.0.1:51233",
+            crate::inference::skippy::StageRuntimeState::Ready,
+        ));
+
+    let failed = node
+        .refresh_stage_runtime_statuses(std::time::Duration::from_millis(500))
+        .await;
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].node_id, Some(peer_id));
+    assert_eq!(failed[0].stage_id, "stage-1");
+
+    let remote_status = node
+        .stage_runtime_statuses()
+        .await
+        .into_iter()
+        .find(|status| status.node_id == Some(peer_id))
+        .unwrap();
+    assert_eq!(
+        remote_status.state,
+        crate::inference::skippy::StageRuntimeState::Ready
+    );
+    Ok(())
+}
+
 #[test]
 fn passive_streams_are_gated_when_trust_policy_enforces_ownership() {
     // With an enforcing trust policy, only gossip bypasses the quarantine

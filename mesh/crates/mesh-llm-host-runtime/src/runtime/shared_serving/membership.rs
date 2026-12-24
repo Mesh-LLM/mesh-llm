@@ -104,6 +104,7 @@ impl Membership {
             enumerate_host: false,
             owner_config: Some(owner),
             config_path: Some(&config_path),
+            memory_config_state: None,
             local_mesh_requirements: Default::default(),
             identity: Some(ScopedNodeIdentity {
                 key,

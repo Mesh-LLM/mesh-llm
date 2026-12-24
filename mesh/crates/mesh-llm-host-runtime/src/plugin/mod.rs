@@ -14,7 +14,9 @@ mod identity_registration;
 mod identity_registry;
 mod identity_transport;
 pub(crate) mod inference_routing;
-mod model_assets;
+pub(crate) mod model_assets;
+pub(crate) mod model_source;
+pub use model_source::ModelSourceRangeRead;
 pub(crate) mod peer_evidence;
 #[cfg(test)]
 pub(crate) mod selected_attempt_test_support;
@@ -33,6 +35,7 @@ pub(crate) fn installed_plugin_peer_blocks(plugin_id: &str) -> bool {
         .is_some_and(|metadata| installed::installed_peer_blocks(&metadata))
 }
 pub(crate) mod mcp;
+pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
 mod operation_bindings;
 pub(crate) mod operations;
@@ -106,6 +109,7 @@ pub(crate) use self::config::{
     mesh_requirements_config_to_runtime, mesh_requirements_validation_error,
     validate_config_diagnostics_with_installed_plugin_schemas,
     validate_config_diagnostics_with_plugin_command_manifests,
+    validate_config_with_plugin_command_manifests,
 };
 use self::health::EndpointHealthState;
 #[cfg(test)]
@@ -179,6 +183,7 @@ pub(in crate::plugin) struct PluginManagerInner {
     pub(in crate::plugin) shutting_down: AtomicBool,
     pub(in crate::plugin) private_invocations: private_invocations::PrivateInvocations,
     pub(in crate::plugin) tiered_invocations: tiered_invocations::TieredInvocations,
+    nested_exchanges: nested_exchanges::NestedExchanges,
     pub(in crate::plugin) active_gpu_handoffs: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
     #[cfg(test)]
     pub(in crate::plugin) bridged_plugins: BTreeSet<String>,
@@ -295,6 +300,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 #[cfg(test)]
                 bridged_plugins: BTreeSet::new(),
@@ -535,6 +541,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 bridged_plugins: plugin_names
                     .iter()
@@ -575,6 +582,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 bridged_plugins: BTreeSet::new(),
                 test_endpoints: Arc::new(Mutex::new(Vec::new())),
@@ -1044,6 +1052,12 @@ impl PluginManager {
         self.inner.tiered_invocations.begin(plugin_name, tier)
     }
 
+    /// The exchanges this host's virtual-model turns answer, for naming the
+    /// parent of a nested call.
+    pub(crate) fn nested_exchanges(&self) -> &nested_exchanges::NestedExchanges {
+        &self.inner.nested_exchanges
+    }
+
     /// Mark `plugin_name` as holding an `exclusive_gpu` handoff lease until dropped.
     pub(crate) fn begin_exclusive_gpu_handoff(
         &self,
@@ -1408,6 +1422,7 @@ impl PluginManager {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
                 proto::ServiceKind::RequestTransform => "request_transform/invoke",
+                proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
                 }

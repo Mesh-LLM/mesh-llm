@@ -45,6 +45,21 @@ pub const SELF_UPDATE_ATTEMPTED_ENV: &str = "MESH_LLM_SELF_UPDATE_ATTEMPTED";
 /// `mesh-llm-commands` tests that the two agree.
 pub const INTERNAL_HELPER_ENV: &str = "MESH_LLM_INTERNAL_HELPER";
 
+/// Set by a packager at build time, e.g. "Update mesh-llm with pacman.".
+/// The new-version notice shows it, and `mesh-llm update` and
+/// `--auto-update` stand down, as rustup's `no-self-update` does.
+const BUILD_UPDATE_HINT: Option<&str> = option_env!("MESH_LLM_UPDATE_HINT");
+
+/// The packager's hint; an empty one counts as unset.
+fn update_hint() -> Option<&'static str> {
+    non_blank(BUILD_UPDATE_HINT)
+}
+
+fn non_blank(hint: Option<&str>) -> Option<&str> {
+    let hint = hint?.trim();
+    (!hint.is_empty()).then_some(hint)
+}
+
 struct UpdateTarget {
     exe: PathBuf,
     install_dir: PathBuf,
@@ -80,8 +95,10 @@ pub struct UpdateCommandOptions<'a> {
     pub current_version: &'static str,
 }
 
-enum NoticeGuidance {
+enum NoticeGuidance<'a> {
     RunUpdateCommand,
+    PackageManager,
+    Hint(&'a str),
     #[cfg(not(windows))]
     ReinstallScript,
     #[cfg(windows)]
@@ -95,11 +112,21 @@ pub struct UpdateNotice {
     pub message: String,
 }
 
-fn notice_message(current_version: &str, latest_version: &str, guidance: NoticeGuidance) -> String {
+fn notice_message(
+    current_version: &str,
+    latest_version: &str,
+    guidance: NoticeGuidance<'_>,
+) -> String {
     match guidance {
         NoticeGuidance::RunUpdateCommand => format!(
             "✨ New version: v{current_version} -> v{latest_version}. Run 'mesh-llm update'."
         ),
+        NoticeGuidance::PackageManager => format!(
+            "✨ New version: v{current_version} -> v{latest_version}. Update it with your package manager, or as the user who installed it."
+        ),
+        NoticeGuidance::Hint(hint) => {
+            format!("✨ New version: v{current_version} -> v{latest_version}. {hint}")
+        }
         #[cfg(not(windows))]
         NoticeGuidance::ReinstallScript => format!(
             "✨ New version: v{current_version} -> v{latest_version}. Reinstall with: curl -fsSL {} | bash",
@@ -119,17 +146,28 @@ fn notice_message(current_version: &str, latest_version: &str, guidance: NoticeG
 /// are responsible for presenting [`UpdateNotice::message`] through their own
 /// output facility.
 pub async fn check_for_update(current_version: &str) -> Option<UpdateNotice> {
-    if !platform_has_release_assets() {
+    if !release_check_applies(update_hint(), platform_has_release_assets()) {
         return None;
     }
     let release = latest_release_info().await?;
     if !version_newer(&release.version, current_version) {
         return None;
     }
+    let exe = std::env::current_exe().ok();
+    // Before the asset checks: a package manager builds its own binary, so a
+    // release without one for this platform still matters to it.
+    if let Some(notice) = package_manager_notice(
+        update_hint(),
+        exe.as_deref(),
+        current_version,
+        &release.version,
+    ) {
+        return Some(notice);
+    }
     // Determine whether this is a bundle install and, if so, whether the
     // specific installed flavor's asset is present in the new release.
-    let bundle_asset = std::env::current_exe().ok().and_then(|exe| {
-        let (_, flavor) = bundle_install_dir(&exe, None)?;
+    let bundle_asset = exe.as_deref().and_then(|exe| {
+        let (_, flavor) = bundle_install_dir(exe, None)?;
         current_release_target(flavor).and_then(|target| {
             // Presence only: the CUDA bundle order cannot change the answer.
             resolve_release_asset_name(
@@ -165,6 +203,59 @@ pub async fn check_for_update(current_version: &str) -> Option<UpdateNotice> {
     })
 }
 
+/// The notice for a package-managed install: the packager's hint, or, without
+/// one, a generic one for a binary its user can't replace (`mesh-llm update`
+/// would fail there, and the install script would put a second copy beside it).
+fn package_manager_notice(
+    hint: Option<&str>,
+    exe: Option<&Path>,
+    current_version: &str,
+    latest_version: &str,
+) -> Option<UpdateNotice> {
+    let guidance = match hint {
+        Some(hint) => NoticeGuidance::Hint(hint),
+        None if exe.and_then(Path::parent).is_some_and(dir_closed_to_writes) => {
+            NoticeGuidance::PackageManager
+        }
+        None => return None,
+    };
+    Some(UpdateNotice {
+        message: notice_message(current_version, latest_version, guidance),
+    })
+}
+
+/// Whether this user can't write to `dir`, asked without writing to it: a
+/// passive check must not touch the install directory. Windows installs go to
+/// a writable per-user directory, so this only judges Unix.
+#[cfg(unix)]
+fn dir_closed_to_writes(dir: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) != 0 }
+}
+
+#[cfg(not(unix))]
+fn dir_closed_to_writes(_dir: &Path) -> bool {
+    false
+}
+
+/// Whether a release can matter to this build: a packaged build hears about
+/// releases even where none ships a binary, as its package builds its own.
+fn release_check_applies(hint: Option<&str>, platform_has_assets: bool) -> bool {
+    hint.is_some() || platform_has_assets
+}
+
+/// `mesh-llm update` on a packaged build: refuse with the packager's hint.
+fn refuse_packaged_update(hint: Option<&str>) -> Result<()> {
+    match hint {
+        Some(hint) => bail!("This mesh-llm is updated by its package manager. {hint}"),
+        None => Ok(()),
+    }
+}
+
 /// Apply a newer release at node startup, when enabled.
 ///
 /// `plugin_gate` is the plugin compatibility check and repair every host
@@ -177,7 +268,7 @@ pub async fn maybe_auto_update(
     options: AutoUpdateOptions,
     plugin_gate: impl AsyncFnOnce(&str) -> Result<()>,
 ) -> Result<bool> {
-    if !should_attempt_auto_update(options) {
+    if !auto_update_wanted(options, update_hint()) {
         return Ok(false);
     }
     let Some(target) = discover_update_target(options.llama_flavor) else {
@@ -235,6 +326,7 @@ impl PreparedUpdate {
 pub async fn prepare_update_command(
     options: UpdateCommandOptions<'_>,
 ) -> Result<Option<PreparedUpdate>> {
+    refuse_packaged_update(update_hint())?;
     let mut console = mesh_llm_events::console_err();
     let target = require_update_target(options.flavor, options.detect_flavor)?;
     let requested_version = options.requested_version;
@@ -274,7 +366,10 @@ pub async fn prepare_update_command(
         );
     };
     if !target.install_dir_is_writable() {
-        bail!("{} is not writable.", target.install_dir.display());
+        bail!(
+            "{} is not writable. If a package manager installed mesh-llm, update it there.",
+            target.install_dir.display()
+        );
     }
     Ok(Some(PreparedUpdate {
         target,
@@ -338,6 +433,11 @@ pub async fn apply_prepared_update(
     }
 }
 
+/// A packaged build never replaces itself.
+fn auto_update_wanted(options: AutoUpdateOptions, hint: Option<&str>) -> bool {
+    hint.is_none() && should_attempt_auto_update(options)
+}
+
 fn should_attempt_auto_update(options: AutoUpdateOptions) -> bool {
     options.auto_update
         && !options.plugin_requested
@@ -378,7 +478,7 @@ fn require_update_target(
     };
     let Some((install_dir, bundle_flavor)) = bundle_install_dir(&exe, selected_flavor) else {
         bail!(
-            "`mesh-llm update` only works for release-bundle installs. Current executable: {}",
+            "`mesh-llm update` only works for release-bundle installs. If a package manager installed mesh-llm, update it there. Current executable: {}",
             exe.display()
         );
     };
@@ -428,7 +528,7 @@ async fn apply_release_if_newer(
     if !target.install_dir_is_writable() {
         let _ = emit_event(OutputEvent::AutoUpdate {
             message: format!(
-                "⚠️  Auto-update skipped: {} is not writable",
+                "⚠️  Auto-update skipped: {} is not writable. If a package manager installed mesh-llm, update it there.",
                 target.install_dir.display()
             ),
             version: None,
@@ -664,6 +764,132 @@ mod tests {
             notice_message("0.75.2", "1.4.0", NoticeGuidance::DownloadReleases),
             format!("✨ New version: v0.75.2 -> v1.4.0. Download from {RELEASES_URL}")
         );
+    }
+
+    #[test]
+    fn test_notice_message_package_manager() {
+        assert_eq!(
+            notice_message("0.81.0", "0.82.0", NoticeGuidance::PackageManager),
+            "✨ New version: v0.81.0 -> v0.82.0. Update it with your package manager, or as the user who installed it."
+        );
+    }
+
+    #[test]
+    fn test_a_binary_in_a_writable_dir_gets_the_usual_notice() {
+        let dir = temp_dir("notice-writable");
+        let exe = dir.join(mesh_binary_name());
+        let notice = package_manager_notice(None, Some(&exe), "0.81.0", "0.82.0");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(notice.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_a_binary_in_a_dir_that_cannot_be_written_points_at_the_package_manager() {
+        // A missing directory can't be written even by root, unlike a
+        // read-only one.
+        let dir = temp_dir("notice-read-only");
+        let exe = dir.join("missing").join(mesh_binary_name());
+        let notice = package_manager_notice(None, Some(&exe), "0.81.0", "0.82.0");
+        let _ = std::fs::remove_dir_all(&dir);
+        let notice = notice.expect("a read-only install gets the package manager notice");
+        assert_eq!(
+            notice.message,
+            "✨ New version: v0.81.0 -> v0.82.0. Update it with your package manager, or as the user who installed it."
+        );
+    }
+
+    #[test]
+    fn test_the_packagers_hint_wins_wherever_the_binary_is() {
+        let dir = temp_dir("notice-hint");
+        let exe = dir.join(mesh_binary_name());
+        let hint = "Update mesh-llm with pacman.";
+        let writable = package_manager_notice(Some(hint), Some(&exe), "0.81.0", "0.82.0");
+        let unknown = package_manager_notice(Some(hint), None, "0.81.0", "0.82.0");
+        let _ = std::fs::remove_dir_all(&dir);
+        for notice in [writable, unknown] {
+            assert_eq!(
+                notice.expect("a hinted build always gets its hint").message,
+                "✨ New version: v0.81.0 -> v0.82.0. Update mesh-llm with pacman."
+            );
+        }
+    }
+
+    #[test]
+    fn test_a_packaged_build_checks_releases_on_any_platform() {
+        assert!(release_check_applies(None, true));
+        assert!(!release_check_applies(None, false));
+        assert!(release_check_applies(Some("Use apt."), false));
+        assert!(release_check_applies(Some("Use apt."), true));
+    }
+
+    #[test]
+    fn test_a_blank_build_hint_counts_as_unset() {
+        assert_eq!(non_blank(None), None);
+        assert_eq!(non_blank(Some("")), None);
+        assert_eq!(non_blank(Some("  ")), None);
+        assert_eq!(non_blank(Some("Use apt.")), Some("Use apt."));
+        assert_eq!(non_blank(Some(" Use apt.\n")), Some("Use apt."));
+    }
+
+    #[test]
+    fn test_the_build_hint_is_what_the_build_set() {
+        // Holds with or without MESH_LLM_UPDATE_HINT, so packagers can run
+        // the tests in their build.
+        assert_eq!(update_hint(), non_blank(BUILD_UPDATE_HINT));
+        assert_ne!(update_hint(), Some(""));
+    }
+
+    #[test]
+    fn test_a_packaged_build_refuses_to_update_itself() {
+        let error = refuse_packaged_update(Some("Update mesh-llm with pacman."))
+            .expect_err("a hinted build refuses");
+        assert_eq!(
+            error.to_string(),
+            "This mesh-llm is updated by its package manager. Update mesh-llm with pacman."
+        );
+        assert!(refuse_packaged_update(None).is_ok());
+    }
+
+    #[test]
+    #[serial]
+    fn test_a_packaged_build_never_auto_updates() {
+        let _restore = SelfUpdateMarkerGuard::removed();
+        let options = AutoUpdateOptions {
+            auto_update: true,
+            plugin_requested: false,
+            command_is_update: false,
+            llama_flavor: None,
+            current_version: "0.81.0",
+        };
+        assert!(auto_update_wanted(options, None));
+        assert!(!auto_update_wanted(
+            options,
+            Some("Update mesh-llm with pacman.")
+        ));
+    }
+
+    /// Removes `SELF_UPDATE_ATTEMPTED_ENV` for one `#[serial]` test and puts
+    /// the previous value back on drop, even when an assertion fails.
+    struct SelfUpdateMarkerGuard(Option<std::ffi::OsString>);
+
+    impl SelfUpdateMarkerGuard {
+        fn removed() -> Self {
+            let previous = std::env::var_os(SELF_UPDATE_ATTEMPTED_ENV);
+            // SAFETY: the enclosing test contract is `#[serial]`, so this
+            // process environment mutation cannot race another test.
+            unsafe { std::env::remove_var(SELF_UPDATE_ATTEMPTED_ENV) };
+            Self(previous)
+        }
+    }
+
+    impl Drop for SelfUpdateMarkerGuard {
+        fn drop(&mut self) {
+            if let Some(previous) = self.0.take() {
+                // SAFETY: still inside the `#[serial]` test that removed it.
+                unsafe { std::env::set_var(SELF_UPDATE_ATTEMPTED_ENV, previous) };
+            }
+        }
     }
 
     #[test]

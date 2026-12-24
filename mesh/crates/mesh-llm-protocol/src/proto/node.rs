@@ -335,6 +335,11 @@ pub struct PeerAnnouncement {
     /// peer model downloads, which is the legacy behavior.
     #[prost(bool, optional, tag = "55")]
     pub refuses_peer_model_downloads: ::core::option::Option<bool>,
+    /// This node's measured direct round trip to each peer it talks to, keyed by
+    /// the peer's endpoint id in hex (self entry only). Lets a split planner see
+    /// node-to-node latency, not just its own. Additive; older nodes ignore it.
+    #[prost(map = "string, uint32", tag = "56")]
+    pub peer_rtt_ms: ::std::collections::HashMap<::prost::alloc::string::String, u32>,
 }
 /// A public key a plugin on this node signs with, bound to this node by the
 /// node's own key, so a peer's plugin can check what that plugin signed without

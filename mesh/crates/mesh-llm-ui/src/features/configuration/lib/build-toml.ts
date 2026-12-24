@@ -3,8 +3,9 @@ import { isUnifiedMemoryNode } from '@/features/configuration/lib/config-math'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
   evaluateSettingControlState,
-  getSettingBaselineValue,
-  getSettingValue
+  getSettingValue,
+  isKeptStoredValue,
+  isUnwrittenBaselineValue
 } from '@/features/configuration/lib/settings-utils'
 import type {
   ConfigAssign,
@@ -127,8 +128,14 @@ function isBooleanToggleChoice(setting: ConfigurationDefaultsSetting): boolean {
     setting.control.kind === 'choice' &&
     setting.control.presentation === 'toggle' &&
     setting.control.options.length === 2 &&
-    setting.control.options.every((option) => option.value === 'on' || option.value === 'off')
+    setting.control.options.every((option) => option.value === 'on' || option.value === 'off') &&
+    !isStringEnumSchema(setting.valueSchema)
   )
+}
+
+// A plugin may declare a plain string enum such as ["on", "off"]; the backend rejects booleans for it.
+function isStringEnumSchema(schema: ConfigurationSettingValueSchema | undefined): boolean {
+  return hasSchemaKind(schema, 'enum') && !hasSchemaKind(schema, 'boolean')
 }
 
 const boolOrAutoSettingNames = new Set([
@@ -150,6 +157,7 @@ function isBooleanChoiceValue(setting: ConfigurationDefaultsSetting, value: stri
   if (value !== 'on' && value !== 'off') return false
   const optionValues = new Set(setting.control.options.map((option) => option.value))
   if (!optionValues.has('on') || !optionValues.has('off')) return false
+  if (isStringEnumSchema(setting.valueSchema)) return false
   if (hasSchemaKind(setting.valueSchema, 'boolean')) return true
   return 'name' in setting.control && boolOrAutoSettingNames.has(setting.control.name)
 }
@@ -180,6 +188,8 @@ function numericSchemaTomlScalar(setting: ConfigurationDefaultsSetting, value: s
 export function defaultSettingTomlScalar(setting: ConfigurationDefaultsSetting, value: string): string {
   if (isBooleanToggleChoice(setting)) return value === 'on' ? 'true' : 'false'
   if (isBooleanChoiceValue(setting, value)) return value === 'on' ? 'true' : 'false'
+  // A string enum value stays a string, even when it looks like a number ("123").
+  if (setting.control.kind === 'choice' && isStringEnumSchema(setting.valueSchema)) return tomlString(value)
   if (
     setting.canonicalPath?.endsWith('.gpu_layers') ||
     ('name' in setting.control && setting.control.name === 'gpu_layers')
@@ -587,8 +597,8 @@ export function buildTOML(
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
       const value = getSettingValue(setting, defaultsValues)
-      if (value === getSettingBaselineValue(setting)) continue
-      if (shouldOmitDefaultSettingValue(setting, value)) continue
+      if (isUnwrittenBaselineValue(setting, value)) continue
+      if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
       const pluginPath = pluginPathParts(setting)
       if (pluginPath) {

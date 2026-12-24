@@ -60,6 +60,24 @@ stopped nodes throw. The timestamp is the oldest observation in Unix millisecond
 callers choose a freshness policy for long inference. The total pool is not a
 per-request context limit.
 
+## Read live runtime metrics
+
+```kotlin
+for (sample in node.runtimeMetrics("exact-serving-id")) {
+    println(listOf(sample.sharedKvPool, sample.activeRequests,
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs,
+        sample.l2, sample.l3))
+}
+```
+
+Poll for one observation per local instance with available metrics. The result
+can be empty. The KV pool and decode rate each carry their own capture timestamp.
+Unavailable gauges are `null`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Discover advertised models
 
 `node.models` queries the embedded mesh directly, including all advertised
@@ -223,11 +241,17 @@ trust/admission, storage, serving limits and timeout configuration.
 ```kotlin
 val config = Json.parseToJsonElement("""
     {"mode":"client","network":{"enumerate_host":false},
-     "storage":{"isolated_config":true},"startup_timeout":{"secs":30,"nanos":0}}
+     "mesh":{"gpu":{"parallel":2},"plugin":[{"name":"telemetry","enabled":false}]},
+     "startup_timeout":{"secs":30,"nanos":0}}
 """).jsonObject
 val node = Node.fromConfig(config)
 node.start()
+node.stop()
 ```
+
+Use `mesh` for models, workers, plugins, and other Mesh settings. Configuration
+and owner-control revisions stay in memory. Set `storage.state_dir` for
+application state.
 
 The whole object is passed unchanged: keys and enum strings use snake_case,
 omitted fields use native defaults, and unknown keys are rejected by the core.

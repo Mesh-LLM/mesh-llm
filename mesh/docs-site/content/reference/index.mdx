@@ -132,17 +132,13 @@ Representative response:
 }
 ```
 
-### Unload a local model or instance
+### Unload a local model
 
 ```http
 DELETE /api/runtime/models/Qwen3-8B-Q4_K_M
 ```
 
-```http
-DELETE /api/runtime/instances/model-instance-id
-```
-
-Model references and instance IDs in paths must be percent-encoded when they
+Model references in paths must be percent-encoded when they
 contain reserved URL characters.
 
 Representative response:
@@ -154,8 +150,8 @@ Representative response:
 }
 ```
 
-Model targeting resolves the selected model. Instance targeting selects one
-exact runtime instance.
+Model targeting resolves the selected model. Use Operator's `model_intent`
+operation with `instance_id` to unload one exact runtime instance.
 
 ### Observe intents
 

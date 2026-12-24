@@ -476,6 +476,7 @@ impl ConfigEditor {
                     web_ui_primary_tab: None,
                     allow_peer_blocks: None,
                     allow_inference_observation: None,
+                    allow_receipt_evidence: None,
                     exclusive_gpu: None,
                     openai_exchange_grant: None,
                     command: None,
@@ -713,6 +714,11 @@ impl PluginConfigEditor<'_> {
         self
     }
 
+    pub fn allow_receipt_evidence(&mut self, allowed: Option<bool>) -> &mut Self {
+        self.plugin.allow_receipt_evidence = allowed;
+        self
+    }
+
     pub fn exclusive_gpu(&mut self, enabled: Option<bool>) -> &mut Self {
         self.plugin.exclusive_gpu = enabled;
         self
@@ -730,6 +736,16 @@ impl PluginConfigEditor<'_> {
 
     pub fn models(&mut self, models: Option<Vec<String>>) -> &mut Self {
         self.plugin.models = models;
+        self
+    }
+
+    /// Sets a plugin-owned option. The host validates it against the installed schema.
+    pub fn set_setting(
+        &mut self,
+        key: impl Into<String>,
+        value: impl Into<toml::Value>,
+    ) -> &mut Self {
+        self.plugin.settings.insert(key.into(), value.into());
         self
     }
 
@@ -1373,6 +1389,31 @@ ctx_size = 8192
         let deserialized = parse_config_toml(&serialized).expect("should deserialize");
         assert!(!deserialized.plugins[0].peer_blocks_allowed());
         assert!(deserialized.plugins[1].peer_blocks_allowed());
+    }
+
+    #[test]
+    fn plugin_allow_receipt_evidence_is_off_unless_set() {
+        let mut editor = ConfigEditor::new(MeshConfig::default());
+        editor.upsert_plugin("unset").unwrap();
+        editor
+            .upsert_plugin("peer-blocks-only")
+            .unwrap()
+            .allow_peer_blocks(Some(true));
+        editor
+            .upsert_plugin("allowed")
+            .unwrap()
+            .allow_receipt_evidence(Some(true));
+
+        let config = editor.into_config();
+        let serialized = config_to_toml(&config).expect("should serialize");
+        let toml_str = serialized.to_string();
+        assert!(!toml_str.contains("name = \"unset\"\nallow_receipt_evidence"));
+        assert!(toml_str.contains("allow_receipt_evidence = true"));
+
+        let deserialized = parse_config_toml(&serialized).expect("should deserialize");
+        assert!(!deserialized.plugins[0].receipt_evidence_allowed());
+        assert!(!deserialized.plugins[1].receipt_evidence_allowed());
+        assert!(deserialized.plugins[2].receipt_evidence_allowed());
     }
 
     #[test]

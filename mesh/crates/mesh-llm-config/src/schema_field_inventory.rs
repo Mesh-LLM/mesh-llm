@@ -49,13 +49,16 @@ fn canonical_public_field_count() -> usize {
     let sources = [
         source_model,
         source_multimodal,
+        include_str!("model/native_runtime.rs"),
         source_runtime,
         include_str!("model/receipts.rs"),
+        include_str!("model/downloads.rs"),
         include_str!("model/request_tiers.rs"),
     ];
     let occurrences = [
         ("MeshConfig", 1usize),
         ("ReceiptsConfig", 1),
+        ("DownloadsConfig", 1),
         ("GpuConfig", 1),
         ("RuntimeConfig", 1),
         ("NativeRuntimeConfig", 1),
@@ -89,6 +92,7 @@ fn canonical_public_field_count() -> usize {
         "GpuConfig",
         "MeshRequirementsConfig",
         "ReceiptsConfig",
+        "DownloadsConfig",
         "RuntimeConfig",
         "NativeRuntimeConfig",
         "RuntimeKvCacheConfig",

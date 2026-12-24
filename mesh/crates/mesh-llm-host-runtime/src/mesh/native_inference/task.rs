@@ -10,7 +10,7 @@
 use super::*;
 use crate::sdk::task::{
     RankedDocument, TaskError, TaskErrorKind, TaskOperation, TaskRequest, TaskResponse,
-    TranscriptSegment,
+    TaskRouting, TranscriptSegment,
 };
 use serde::{Deserialize, Serialize};
 use skippy_inference_api::{
@@ -74,13 +74,11 @@ struct PreparedNativeTask {
 }
 
 impl Node {
-    /// Run one typed task against `model`, preferring this node.
-    ///
-    /// The provider is never a parameter: the catalog already records who can
-    /// run the operation, so one call reaches a local model or a peer.
+    /// Run one typed task against a compatible provider allowed by `routing`.
     pub(crate) async fn native_run_task(
         &self,
         model: &str,
+        routing: TaskRouting,
         request: TaskRequest,
     ) -> Result<TaskResponse, TaskError> {
         request.validate()?;
@@ -108,7 +106,9 @@ impl Node {
             .get()
             .map(|service| service.execution_model(model))
             .unwrap_or_else(|| model.to_owned());
-        let resolved = self.resolve_task(&execution_model, operation).await?;
+        let resolved = self
+            .resolve_task(&execution_model, operation, routing)
+            .await?;
         if resolved.target.provider_node_id == self.endpoint.id().to_string() {
             let serving_id = resolved.target.serving_id;
             return crate::runtime::native_model_lifecycle::with_request_lease(
@@ -122,13 +122,18 @@ impl Node {
         self.run_remote_task(resolved.target, request).await
     }
 
-    /// Pick the provider that advertises `operation`.
+    /// Pick an eligible provider that advertises `operation`.
     async fn resolve_task(
         &self,
         model: &str,
         operation: TaskOperation,
+        routing: TaskRouting,
     ) -> Result<ResolvedTask, TaskError> {
-        let models = self.native_models().await.map_err(TaskError::from_anyhow)?;
+        let local = self.endpoint.id().to_string();
+        let mut models = self.native_models().await.map_err(TaskError::from_anyhow)?;
+        if routing == TaskRouting::LocalOnly {
+            models.retain(|entry| entry.target.provider_node_id == local);
+        }
         let serving = advertised_serving_ids(&models);
         let descriptors = self.served_model_descriptors().await;
         let requested = crate::network::openai::request_parse::internal_model_for_public_id(
@@ -138,7 +143,6 @@ impl Node {
         )
         .unwrap_or_else(|| model.to_owned());
         let base = requested.split('#').next().unwrap_or_default().to_string();
-        let local = self.endpoint.id().to_string();
         let mut remote: Option<ResolvedTask> = None;
         let mut advertised: Vec<String> = Vec::new();
         for entry in &models {
@@ -165,6 +169,14 @@ impl Node {
         }
         match remote {
             Some(remote) => Ok(remote),
+            None if routing == TaskRouting::LocalOnly => {
+                Err(TaskError::model_unavailable(format!(
+                    "no local provider for '{model}' can run {}",
+                    operation.operation_name()
+                ))
+                .for_model(model)
+                .with_operations(advertised))
+            }
             None if advertised.is_empty() => Err(TaskError::model_unavailable(format!(
                 "no model named '{model}' is loaded or configured on this mesh"
             ))

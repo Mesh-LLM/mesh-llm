@@ -75,7 +75,7 @@ pub enum RuntimeCommand {
     /// Show local model status on a running mesh-llm instance.
     #[command(hide = true)]
     Status {
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
@@ -84,7 +84,7 @@ pub enum RuntimeCommand {
     Load {
         /// Model name/path/url to load
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Context size per lane, in tokens. Default: planned for this node.
@@ -99,7 +99,7 @@ pub enum RuntimeCommand {
     Unload {
         /// Model name to unload
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
@@ -109,7 +109,7 @@ pub enum RuntimeCommand {
         /// Guardrail mode to apply to active Skippy-backed OpenAI surfaces.
         #[arg(long, value_enum)]
         mode: MeshGuardrailCliMode,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print the raw JSON payload.

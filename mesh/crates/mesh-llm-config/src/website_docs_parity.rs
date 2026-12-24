@@ -78,7 +78,7 @@ mod tests {
     /// The built-in schema includes top-level fields with no dot in
     /// their canonical path: the schema-version field and the required
     /// `[[models]]` entry's model reference and managed-provider controls.
-    const DOTLESS_TOP_LEVEL_FIELDS: [&str; 8] = [
+    const DOTLESS_TOP_LEVEL_FIELDS: [&str; 9] = [
         "version",
         "model",
         "provider",
@@ -87,6 +87,7 @@ mod tests {
         "request_defaults",
         "lifecycle",
         "source",
+        "download_sources",
     ];
 
     fn looks_like_config_path(candidate: &str) -> bool {

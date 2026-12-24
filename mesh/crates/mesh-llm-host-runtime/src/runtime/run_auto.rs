@@ -1,9 +1,13 @@
+use super::config_state::ConfigState;
+use super::console_reservation::ConsoleReservation;
 use super::daemon_startup::{check_mode_conflicts, resolve_effective_mode};
 use super::embedded_readiness::EmbeddedReadinessTx;
 use super::failed_node_start::cleanup_failed_node_start;
 use super::join_sources;
 use super::plugin_host_role;
-use super::startup_identity::{emit_private_mesh_name_warning, handle_public_identity_transition};
+use super::startup_identity::{
+    emit_private_mesh_name_warning, handle_public_identity_transition, startup_role,
+};
 use super::status::mesh_guardrail_mode_to_openai;
 use super::{
     AutoRuntimeNodeSetup, DashboardContextUsage, ManagedModelController,
@@ -16,12 +20,11 @@ use super::{
     StartupLocalModelTask, StartupMeshCreationState, StartupModelPlan, StartupModelSpec,
     StartupReadyReporter, bridge_skippy_native_logs, build_serving_list, cli_has_explicit_models,
     configure_skippy_native_logging, configure_startup_lifecycle_log_parser,
-    emit_configuration_ui_read_only_hint, initialize_embedded_runtime_entrypoint,
-    initialize_runtime_entrypoint, kv_disk_config::configure_node_kv_disk_cache,
-    maybe_discover_join_candidates, maybe_select_small_auto_contribution, next_runtime_instance_id,
-    nostr_rediscovery, nostr_relays, openai_guardrail_policy_handle, owner_runtime_config,
-    prepare_runtime_startup, publish_initial_openai_guardrails_status, record_first_joined_mesh_ts,
-    record_runtime_operational_event, resolve_runtime_owner_key_path,
+    emit_configuration_ui_read_only_hint, initialize_runtime_entrypoint,
+    kv_disk_config::configure_node_kv_disk_cache, maybe_select_small_auto_contribution,
+    next_runtime_instance_id, nostr_rediscovery, nostr_relays, openai_guardrail_policy_handle,
+    owner_runtime_config, prepare_runtime_startup, publish_initial_openai_guardrails_status,
+    record_first_joined_mesh_ts, record_runtime_operational_event, resolve_runtime_owner_key_path,
     resolve_startup_mesh_creation_state, run_auto_join_mesh_phase,
     run_auto_runtime_loop_and_shutdown, run_local_model_only, runtime_data_producer_for_console,
     runtime_startup_requirements, save_last_mesh_id_on_change, setup_run_auto_console_state,
@@ -32,7 +35,7 @@ use super::{
 };
 use crate::api;
 use crate::inference::{election, skippy};
-use crate::mesh::{self, NodeRole};
+use crate::mesh;
 use crate::models;
 use crate::network::{
     affinity, discovery as mesh_discovery,
@@ -47,11 +50,10 @@ use crate::runtime::{
 };
 use crate::system::{autoupdate, benchmark, hardware};
 use anyhow::Result;
-use mesh_llm_events::{LogFormat, OutputEvent, emit_event, output_sink};
+use mesh_llm_events::{OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
-use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc,
@@ -70,61 +72,6 @@ pub(super) struct RuntimeUnloadCandidate {
     pub(super) instance_id: String,
     pub(super) model_name: String,
     pub(super) profile: String,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum EmbeddedRuntimeMode {
-    Serve,
-    Client,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum EmbeddedRuntimeDiscoveryMode {
-    Nostr,
-    Mdns,
-}
-
-pub(crate) struct EmbeddedRuntimeOptions {
-    pub(crate) mode: EmbeddedRuntimeMode,
-    pub(crate) models: Vec<String>,
-    pub(crate) join: Vec<String>,
-    pub(crate) auto: bool,
-    pub(crate) api_port: u16,
-    pub(crate) console_port: u16,
-    pub(crate) mesh_name: Option<String>,
-    pub(crate) max_vram_gb: Option<f64>,
-    pub(crate) publish: bool,
-    pub(crate) discovery_mode: EmbeddedRuntimeDiscoveryMode,
-    pub(crate) relay: Vec<String>,
-    pub(crate) relay_auth: Vec<(String, String)>,
-    pub(crate) disable_iroh_relays: bool,
-    pub(crate) nostr_relay: Vec<String>,
-    pub(crate) region: Option<String>,
-    pub(crate) node_name: Option<String>,
-    pub(crate) bind_ip: Option<IpAddr>,
-    pub(crate) bind_port: Option<u16>,
-    pub(crate) listen_all: bool,
-    pub(crate) enumerate_host: bool,
-    pub(crate) owner_key: Option<PathBuf>,
-    pub(crate) owner_required: bool,
-    pub(crate) node_label: Option<String>,
-    pub(crate) trust_policy: Option<crate::crypto::TrustPolicy>,
-    pub(crate) trust_owner: Vec<String>,
-    pub(crate) mesh_requirements: crate::plugin::MeshRequirementsConfig,
-    pub(crate) config_path: Option<PathBuf>,
-    pub(crate) log_format: LogFormat,
-    pub(crate) headless: bool,
-    pub(crate) control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
-    pub(crate) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
-}
-
-impl EmbeddedRuntimeOptions {
-    pub(super) fn runtime_surface(&self) -> RuntimeSurface {
-        match self.mode {
-            EmbeddedRuntimeMode::Serve => RuntimeSurface::Serve,
-            EmbeddedRuntimeMode::Client => RuntimeSurface::Client,
-        }
-    }
 }
 
 pub(super) fn acquire_instance_runtime(
@@ -173,7 +120,7 @@ pub(super) fn write_runtime_owner_metadata(
 
 pub(crate) async fn run() -> Result<()> {
     initialize_runtime_entrypoint()?;
-    run_runtime_cli(RuntimeOptions::default(), None, None, None, None).await
+    run_runtime_cli(RuntimeOptions::default(), None, None, None, None, None).await
 }
 
 pub(crate) async fn run_cli(
@@ -189,73 +136,7 @@ pub(crate) async fn run_cli(
         );
         return super::shared_serving::configured::run(&options).await;
     }
-    run_runtime_cli(options, explicit_surface, legacy_warning, None, None).await
-}
-
-pub(crate) async fn run_embedded_runtime(mut options: EmbeddedRuntimeOptions) -> Result<()> {
-    initialize_embedded_runtime_entrypoint()?;
-    crate::sdk::embedded_logging::initialize_embedded_logging(options.config_path.as_deref())
-        .await?;
-
-    let surface = options.runtime_surface();
-    let control_rx = options.control_rx.take();
-    let embedded_readiness_tx = options.embedded_readiness_tx.take();
-    let options = options_from_embedded_options(options);
-    crate::sdk::embedded_shutdown::stopped_during_startup_is_ok(
-        run_runtime_cli(
-            options,
-            Some(surface),
-            None,
-            control_rx,
-            embedded_readiness_tx,
-        )
-        .await,
-    )
-}
-
-pub(super) fn options_from_embedded_options(embedded: EmbeddedRuntimeOptions) -> RuntimeOptions {
-    RuntimeOptions {
-        log_format: embedded.log_format,
-        client: matches!(embedded.mode, EmbeddedRuntimeMode::Client),
-        model: embedded.models.into_iter().map(PathBuf::from).collect(),
-        join: embedded.join,
-        join_files: Vec::new(),
-        auto: embedded.auto,
-        port: embedded.api_port,
-        console: embedded.console_port,
-        headless: embedded.headless,
-        publish: embedded.publish,
-        mesh_name: embedded.mesh_name,
-        max_vram: embedded.max_vram_gb,
-        mesh_discovery_mode: match embedded.discovery_mode {
-            EmbeddedRuntimeDiscoveryMode::Nostr => mesh_discovery::MeshDiscoveryMode::Nostr,
-            EmbeddedRuntimeDiscoveryMode::Mdns => mesh_discovery::MeshDiscoveryMode::Mdns,
-        },
-        relay: embedded.relay,
-        relay_auth: embedded.relay_auth,
-        disable_iroh_relays: embedded.disable_iroh_relays,
-        nostr_relay: embedded.nostr_relay,
-        region: embedded.region,
-        name: embedded.node_name,
-        bind_ip: embedded.bind_ip,
-        bind_port: embedded.bind_port,
-        listen_all: embedded.listen_all,
-        no_enumerate_host: !embedded.enumerate_host,
-        owner_key: embedded.owner_key,
-        owner_required: embedded.owner_required,
-        node_label: embedded.node_label,
-        trust_policy: embedded.trust_policy,
-        trust_owner: embedded.trust_owner,
-        min_node_version: embedded.mesh_requirements.min_node_version,
-        max_node_version: embedded.mesh_requirements.max_node_version,
-        min_protocol_version: embedded.mesh_requirements.min_protocol_version,
-        max_protocol_version: embedded.mesh_requirements.max_protocol_version,
-        require_release_attestation: embedded.mesh_requirements.require_release_attestation,
-        require_signed_gossip: embedded.mesh_requirements.require_signed_gossip,
-        release_signer_key: embedded.mesh_requirements.release_signer_keys,
-        config: embedded.config_path,
-        ..RuntimeOptions::default()
-    }
+    run_runtime_cli(options, explicit_surface, legacy_warning, None, None, None).await
 }
 
 /// Run the plugin process until it finishes or a termination signal arrives.
@@ -294,6 +175,7 @@ pub(super) async fn run_runtime_cli(
     legacy_warning: Option<String>,
     embedded_control_rx: Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     embedded_readiness_tx: Option<EmbeddedReadinessTx>,
+    memory_config: Option<Box<plugin::MeshConfig>>,
 ) -> Result<()> {
     // Register termination-signal handling before any startup work. Startup
     // publishes readiness well before the serving loops await the signal, so a
@@ -302,6 +184,7 @@ pub(super) async fn run_runtime_cli(
     super::shutdown_signal::install_shutdown_signals()?;
 
     options.validate_discovery_mode_args()?;
+    super::local_synthetic::validate_safety_constraints(&options)?;
 
     if let Some(warning) = legacy_warning {
         let _ = emit_event(OutputEvent::Warning {
@@ -340,7 +223,13 @@ pub(super) async fn run_runtime_cli(
         })
         .await?;
 
-    let mut config = plugin::load_config(options.config.as_deref())?;
+    let (mut config, memory_config_state) = match memory_config {
+        Some(mesh) => {
+            let state = ConfigState::in_memory((*mesh).clone());
+            (*mesh, Some(Box::new(state)))
+        }
+        None => (plugin::load_config(options.config.as_deref())?, None),
+    };
 
     super::startup_update_check::announce_newer_release(&options, checked_updates, &config).await;
 
@@ -364,6 +253,7 @@ pub(super) async fn run_runtime_cli(
     apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
     apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
+    super::local_synthetic::validate_configured_safety_constraints(&options, &config)?;
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
     mesh_llm_system::capacity::set_process_host_ram_offload(
@@ -372,7 +262,7 @@ pub(super) async fn run_runtime_cli(
     join_sources::validate_join_token_sources(&options)?;
     // Before the native runtime, the mesh node and its invite: a port held by
     // a node already running here would otherwise fail only at the late bind.
-    super::serving_ports::ensure_serving_ports_free(&options).await?;
+    let console_reservation = super::serving_ports::ensure_serving_ports_free(&options).await?;
 
     let disk_cache = configure_node_kv_disk_cache(&config, &options)?;
     for warning in &disk_cache.configured.warnings {
@@ -411,17 +301,25 @@ pub(super) async fn run_runtime_cli(
     handle_public_identity_transition(&options)?;
 
     let mut auto_join_candidates: Vec<(String, Option<String>)> = Vec::new();
-    let native_available = skippy_runtime::native_runtime_loaded();
+    let native_available = skippy_runtime::native_runtime_loaded()
+        || super::local_synthetic::options_or_config_use_synthetic(&options, &config);
     if !native_available {
         options.max_vram = Some(0.0);
     }
-    let auto_local_fit_gb = maybe_discover_join_candidates(
+    let discovery = super::auto_join::discover_join_candidates_once_online(
         &mut options,
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
+        super::auto_join::OFFLINE_DISCOVERY_RETRY,
+        async {
+            super::shutdown_signal::wait_for_shutdown_signal().await;
+        },
     )
     .await?;
+    let std::ops::ControlFlow::Continue(auto_local_fit_gb) = discovery else {
+        return Ok(());
+    };
     maybe_select_small_auto_contribution(
         &mut options,
         effective_mode,
@@ -441,6 +339,7 @@ pub(super) async fn run_runtime_cli(
     run_auto(RunAutoContext {
         options,
         config,
+        memory_config_state,
         startup_mesh_creation_state,
         startup_specs,
         requested_model_names,
@@ -449,6 +348,7 @@ pub(super) async fn run_runtime_cli(
         auto_join_candidates,
         embedded_control_rx,
         embedded_readiness_tx,
+        console_reservation,
     })
     .await
 }
@@ -583,6 +483,43 @@ pub fn load_resolved_plugins(options: &RuntimeOptions) -> Result<plugin::Resolve
     resolve_plugins_from_config(&config, options)
 }
 
+/// Resolve only configured plugin entries whose names appear in `plugin_names`
+/// (case-insensitively), so one-shot CLI download commands never fail because
+/// of an unrelated broken or uninstalled plugin in `~/.mesh-llm/config.toml`.
+pub fn load_resolved_plugins_for_names(
+    options: &RuntimeOptions,
+    plugin_names: &[String],
+) -> Result<plugin::ResolvedPlugins> {
+    let mut config = plugin::load_config(options.config.as_deref())?;
+    config.plugins.retain(|entry| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&entry.name))
+    });
+    // Also scope managed-model provider references to the selected plugins so
+    // an unrelated managed model backed by a local-command serving plugin does
+    // not trigger missing-provider validation errors during one-shot downloads.
+    config.models.retain(|model| {
+        model.provider.as_deref().is_none_or(|provider| {
+            plugin_names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(provider))
+        })
+    });
+    let mut resolved = resolve_plugins_from_config(&config, options)?;
+    resolved.externals.retain(|spec| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&spec.name))
+    });
+    resolved.inactive.retain(|summary| {
+        plugin_names
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&summary.name))
+    });
+    Ok(resolved)
+}
+
 pub(super) fn resolve_plugins_from_config(
     config: &plugin::MeshConfig,
     options: &RuntimeOptions,
@@ -650,22 +587,6 @@ pub(super) fn configure_run_auto_process_state(
     runtime: Option<&std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
     config: &plugin::MeshConfig,
 ) {
-    // SAFETY: UNSAFE CONTRACT — callers must invoke this before concurrent
-    // runtime work can access the process environment. The current runtime
-    // startup path does not enforce that boundary; retain the audit TODO.
-    // TODO: Audit that the environment access only happens in single-threaded code.
-    unsafe {
-        if options.local_model_only {
-            // SAFETY: UNSAFE CONTRACT — callers must establish the startup ordering above.
-            // TODO: Audit that the environment access only happens in single-threaded code.
-            std::env::remove_var("MESH_API_PORT");
-        } else {
-            // SAFETY: UNSAFE CONTRACT — callers must establish the startup ordering above.
-            // TODO: Audit that the environment access only happens in single-threaded code.
-            std::env::set_var("MESH_API_PORT", options.console.to_string());
-        }
-    }
-
     let verbose_native_debug = options.debug
         && std::env::var("MESH_LLM_DEBUG_NATIVE_VERBOSE")
             .ok()
@@ -679,6 +600,10 @@ pub(super) fn configure_run_auto_process_state(
 
     let native_log_rx = skippy_runtime::register_filtered_native_logs();
     configure_startup_lifecycle_log_parser(config.runtime.lifecycle_log_parser_selection());
+    crate::models::download_policy::configure_download_policy(
+        config,
+        options.download_source.as_deref(),
+    );
     bridge_skippy_native_logs(native_log_rx);
     skippy::configure_materialized_stage_cache();
     configure_skippy_native_logging(runtime.as_ref().map(|runtime| runtime.dir()));
@@ -799,41 +724,47 @@ pub(super) async fn start_run_auto_node_and_plugins(
     resolved_plugins: &plugin::ResolvedPlugins,
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
-) -> Result<(mesh::Node, mesh::TunnelChannels, plugin::PluginManager)> {
-    let role = if options.client {
-        NodeRole::Client
-    } else {
-        NodeRole::Worker
-    };
+    memory_config_state: Option<Box<ConfigState>>,
+) -> Result<(
+    mesh::Node,
+    mesh::TunnelChannels,
+    plugin::PluginManager,
+    crate::models::download_policy::ActivePluginManagerGuard,
+)> {
+    let role = startup_role(options);
     let owner_config = owner_runtime_config(options, config)?;
     if !options.headless && owner_config.keypair.is_none() {
         emit_configuration_ui_read_only_hint();
     }
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
-    let max_vram = if options.client || !skippy_runtime::native_runtime_loaded() {
+    let runtime_available = skippy_runtime::native_runtime_loaded()
+        || super::local_synthetic::options_or_config_use_synthetic(options, config);
+    let max_vram = if options.client || !runtime_available {
         Some(0.0)
     } else {
         options.max_vram
     };
     let relay_auths: std::collections::HashMap<String, String> =
         options.relay_auth.iter().cloned().collect();
-    let (node, channels) = mesh::Node::start(
+    let (node, channels) = mesh::Node::start_with_spec(mesh::NodeStartupSpec {
         role,
-        mesh::RelayConfig {
+        relay: mesh::RelayConfig {
             urls: &options.relay,
             auths: &relay_auths,
             policy: relay_policy_for_runtime_options(options),
         },
-        mesh::QuicBindSelection {
+        quic_bind: mesh::QuicBindSelection {
             ip: effective_quic_bind_ip(options),
             port: options.bind_port,
         },
-        max_vram,
-        !options.no_enumerate_host,
-        Some(owner_config),
-        options.config.as_deref(),
-        startup_mesh_creation_state.requirements.clone(),
-    )
+        max_vram_gb: max_vram,
+        enumerate_host: !options.no_enumerate_host,
+        owner_config: Some(owner_config),
+        config_path: options.config.as_deref(),
+        memory_config_state,
+        local_mesh_requirements: startup_mesh_creation_state.requirements.clone(),
+        identity: None,
+    })
     .await?;
     node.set_swarm_capture_recorder(swarm_capture);
     release_attestation::attach_to_node(&node, release_attestation::load_for_current_binary())
@@ -857,9 +788,12 @@ pub(super) async fn start_run_auto_node_and_plugins(
         Ok(manager) => manager,
         Err(error) => return Err(cleanup_failed_node_start(&node, error).await),
     };
+    let active_model_source_plugins =
+        crate::models::download_policy::install_active_plugin_manager(plugin_manager.clone());
     if let Err(error) =
         crate::system::native_runtime_requirement::confirm_external_provider(&plugin_manager).await
     {
+        drop(active_model_source_plugins);
         plugin_manager.shutdown().await;
         return Err(cleanup_failed_node_start(&node, error).await);
     }
@@ -869,7 +803,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
         .await?;
     node.start_plugin_channel_forwarder(plugin_mesh_rx);
     node.start_accepting();
-    Ok((node, channels, plugin_manager))
+    Ok((node, channels, plugin_manager, active_model_source_plugins))
 }
 
 pub(super) fn register_pre_accept_local_source_policies(
@@ -1017,7 +951,9 @@ pub(super) fn start_relay_health_monitor_for_discovery_mode(
 }
 
 pub(super) fn run_auto_survey_hardware(is_client: bool) -> hardware::HardwareSurvey {
-    if is_client || !skippy_runtime::native_runtime_loaded() {
+    if is_client
+        || !(skippy_runtime::native_runtime_loaded() || super::local_synthetic::is_active())
+    {
         hardware::HardwareSurvey::default()
     } else {
         hardware::query(&[
@@ -1042,6 +978,7 @@ pub(super) async fn build_run_auto_node_setup(
     bin_dir: &Path,
     swarm_capture: Option<crate::capture::SwarmCaptureRecorder>,
     startup_mesh_creation_state: &StartupMeshCreationState,
+    memory_config_state: Option<Box<ConfigState>>,
 ) -> Result<AutoRuntimeNodeSetup> {
     let console_port = Some(options.console);
     let is_client = options.client;
@@ -1052,14 +989,16 @@ pub(super) async fn build_run_auto_node_setup(
         models::scan_local_models()
     };
     tracing::info!("Local models on disk: {:?}", local_models);
-    let (node, channels, plugin_manager) = start_run_auto_node_and_plugins(
-        options,
-        config,
-        resolved_plugins,
-        swarm_capture,
-        startup_mesh_creation_state,
-    )
-    .await?;
+    let (node, channels, plugin_manager, active_model_source_plugins) =
+        start_run_auto_node_and_plugins(
+            options,
+            config,
+            resolved_plugins,
+            swarm_capture,
+            startup_mesh_creation_state,
+            memory_config_state,
+        )
+        .await?;
     let survey_hardware = run_auto_survey_hardware(is_client);
     let survey_telemetry = survey::SurveyTelemetry::start(
         config,
@@ -1099,6 +1038,7 @@ pub(super) async fn build_run_auto_node_setup(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins: active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     })
@@ -1111,9 +1051,7 @@ pub(super) async fn run_auto_start_new_mesh(
     let nostr_pubkey = if options.publish
         && options.mesh_discovery_mode == mesh_discovery::MeshDiscoveryMode::Nostr
     {
-        nostr::load_or_create_keys()
-            .ok()
-            .map(|k| k.public_key().to_hex())
+        nostr::node_keys(node).ok().map(|k| k.public_key().to_hex())
     } else {
         None
     };
@@ -1127,7 +1065,7 @@ pub(super) async fn run_auto_start_new_mesh(
         )
         .await?;
     record_first_joined_mesh_ts(node).await;
-    mesh::save_last_mesh_id(&mesh_id)?;
+    node.state_owner.save_last_mesh_id(&mesh_id);
     tokio::spawn(save_last_mesh_id_on_change(node.clone(), mesh_id_changes));
     tracing::info!("Mesh ID: {mesh_id}");
     let _ = emit_event(OutputEvent::InviteToken {
@@ -1190,6 +1128,22 @@ pub(super) async fn advertise_run_auto_models(
     node.set_models(all_declared).await;
     super::model_presentation::advertise_startup_sources(node, startup_models).await;
     node.regossip().await;
+}
+
+async fn register_startup_models(
+    node: &mesh::Node,
+    startup_specs: &[StartupModelSpec],
+    requested_model_names: &[String],
+) {
+    // A bare local GGUF has no stable mesh identity until its content scan
+    // completes. Do not advertise its node-local path as temporary demand.
+    let initial_requested_models =
+        initial_run_auto_requested_models(startup_specs, requested_model_names);
+    node.set_requested_models(initial_requested_models).await;
+    // Until they resolve, a request naming one of them gets a retryable 503
+    // rather than a 404.
+    node.set_startup_resolution(startup_resolution(startup_specs, requested_model_names))
+        .await;
 }
 
 fn initial_run_auto_requested_models(
@@ -1504,6 +1458,7 @@ pub(super) fn configure_swarm_capture(
 pub(super) struct RunAutoContext {
     pub(super) options: RuntimeOptions,
     pub(super) config: plugin::MeshConfig,
+    pub(super) memory_config_state: Option<Box<ConfigState>>,
     pub(super) startup_mesh_creation_state: StartupMeshCreationState,
     pub(super) startup_specs: Vec<StartupModelSpec>,
     pub(super) requested_model_names: Vec<String>,
@@ -1513,6 +1468,7 @@ pub(super) struct RunAutoContext {
     pub(super) embedded_control_rx:
         Option<tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>>,
     pub(super) embedded_readiness_tx: Option<EmbeddedReadinessTx>,
+    pub(super) console_reservation: Option<ConsoleReservation>,
 }
 
 /// Installs the mesh-serve path's runtime-event stack -- engine,
@@ -1649,6 +1605,39 @@ pub(super) async fn run_auto(ctx: RunAutoContext) -> Result<()> {
     result
 }
 
+async fn prepare_run_auto_startup_state(
+    options: &RuntimeOptions,
+    config: &plugin::MeshConfig,
+    startup_specs: &[StartupModelSpec],
+    startup_mesh_creation_state: &StartupMeshCreationState,
+    runtime: Option<&std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
+) -> Result<(
+    plugin::ResolvedPlugins,
+    Option<crate::capture::SwarmCaptureRecorder>,
+)> {
+    // Do not create the mesh node or detached role watchers until a slow
+    // termination-signal observer has either registered every required stream
+    // or reported a terminal registration failure.
+    super::shutdown_signal::wait_for_shutdown_signal_installation().await?;
+    super::node_lifecycle_events::emit_node_starting();
+    // Stage-control starts accepting before eager model resolution. Register
+    // every spelling that can become the model's runtime identity now so a
+    // legacy/profile-unaware request cannot bypass local-required policy in
+    // that window. False entries deliberately clear stale in-process policy.
+    register_pre_accept_local_source_policies(config, startup_specs);
+    // Only a node start serves a console; the standalone plugin CLI shares the
+    // resolver and must not be told a default console address.
+    let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
+    resolved_plugins.provide_console_url(options.console);
+    let swarm_capture = configure_swarm_capture(options)?;
+    tracing::debug!(
+        mesh_requirements = ?runtime_startup_requirements(startup_mesh_creation_state),
+        "loaded creation-time mesh requirements into runtime startup state"
+    );
+    configure_run_auto_process_state(options, runtime, config);
+    Ok((resolved_plugins, swarm_capture))
+}
+
 #[expect(
     clippy::cognitive_complexity,
     reason = "run_auto is the top-level runtime orchestration path and preserves startup/shutdown ordering"
@@ -1660,6 +1649,7 @@ async fn run_auto_inner(
     let RunAutoContext {
         mut options,
         config,
+        memory_config_state,
         startup_mesh_creation_state,
         startup_specs,
         requested_model_names,
@@ -1668,25 +1658,17 @@ async fn run_auto_inner(
         auto_join_candidates,
         mut embedded_control_rx,
         embedded_readiness_tx,
+        console_reservation,
     } = ctx;
-    // Do not create the mesh node or detached role watchers until a slow
-    // termination-signal observer has either registered every required stream
-    // or reported a terminal registration failure.
-    super::shutdown_signal::wait_for_shutdown_signal_installation().await?;
-    super::node_lifecycle_events::emit_node_starting();
-    // Stage-control starts accepting before eager model resolution. Register
-    // every spelling that can become the model's runtime identity now so a
-    // legacy/profile-unaware request cannot bypass local-required policy in
-    // that window. False entries deliberately clear stale in-process policy.
-    register_pre_accept_local_source_policies(&config, &startup_specs);
-    let resolved_plugins = resolve_plugins_from_config(&config, &options)?;
-    let swarm_capture = configure_swarm_capture(&options)?;
-    tracing::debug!(
-        mesh_requirements = ?runtime_startup_requirements(&startup_mesh_creation_state),
-        "loaded creation-time mesh requirements into runtime startup state"
-    );
+    let (resolved_plugins, swarm_capture) = prepare_run_auto_startup_state(
+        &options,
+        &config,
+        &startup_specs,
+        &startup_mesh_creation_state,
+        runtime.as_ref(),
+    )
+    .await?;
     let api_port = options.port;
-    configure_run_auto_process_state(&options, runtime.as_ref(), &config);
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
     // Embedded native logs are process-global and are redirected to the runtime log
     // file before model load. We also forward the filtered, aggregated model-loading
@@ -1700,6 +1682,7 @@ async fn run_auto_inner(
         node,
         channels,
         plugin_manager,
+        _active_model_source_plugins,
         survey_telemetry,
         lan_bootstrap_tasks,
     } = build_run_auto_node_setup(
@@ -1709,18 +1692,11 @@ async fn run_auto_inner(
         &bin_dir,
         swarm_capture,
         &startup_mesh_creation_state,
+        memory_config_state,
     )
     .await?;
 
-    // A bare local GGUF has no stable mesh identity until its content scan
-    // completes. Do not advertise its node-local path as temporary demand.
-    let initial_requested_models =
-        initial_run_auto_requested_models(&startup_specs, &requested_model_names);
-    node.set_requested_models(initial_requested_models).await;
-    // Until they resolve, a request naming one of them gets a retryable 503
-    // rather than a 404.
-    node.set_startup_resolution(startup_resolution(&startup_specs, &requested_model_names))
-        .await;
+    register_startup_models(&node, &startup_specs, &requested_model_names).await;
 
     // On cancellation, continue to the lifecycle owner below so it can run
     // the existing ordered cleanup for the node we have already created.
@@ -1828,6 +1804,7 @@ async fn run_auto_inner(
         node: &node,
         api_port,
         console_port,
+        console_reservation,
         is_client,
         target_rx: &target_rx,
         control_tx: &control_tx,
@@ -2043,6 +2020,7 @@ mod tests {
                 web_ui_primary_tab: None,
                 allow_peer_blocks: None,
                 allow_inference_observation: None,
+                allow_receipt_evidence: None,
                 exclusive_gpu: None,
                 openai_exchange_grant: None,
                 command: Some("invalid-blobstore-command".to_owned()),
@@ -2062,6 +2040,7 @@ mod tests {
         let result = run_auto(RunAutoContext {
             options: RuntimeOptions::default(),
             config,
+            memory_config_state: None,
             startup_mesh_creation_state,
             startup_specs: Vec::new(),
             requested_model_names: Vec::new(),
@@ -2070,6 +2049,7 @@ mod tests {
             auto_join_candidates: Vec::new(),
             embedded_control_rx: None,
             embedded_readiness_tx: None,
+            console_reservation: None,
         })
         .await;
 

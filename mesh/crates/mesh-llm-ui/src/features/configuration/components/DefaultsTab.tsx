@@ -35,8 +35,9 @@ import { configurationControlDetailBuckets } from '@/features/configuration/comp
 import { useDefaultsSettingsState } from '@/features/configuration/hooks/useDefaultsSettingsState'
 import {
   evaluateSettingControlState,
-  getSettingBaselineValue,
-  getSettingValue
+  getSettingValue,
+  isKeptStoredValue,
+  isUnwrittenBaselineValue
 } from '@/features/configuration/lib/settings-utils'
 import {
   defaultSettingTomlPlacement,
@@ -162,8 +163,8 @@ function buildDefaultsPreviewLines(
     if (shouldOmitSettingFromGeneratedToml(setting, data.settings, values)) continue
 
     const value = getSettingValue(setting, values)
-    if (value === getSettingBaselineValue(setting)) continue
-    if (shouldOmitDefaultSettingValue(setting, value)) continue
+    if (isUnwrittenBaselineValue(setting, value)) continue
+    if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
     const placement = defaultSettingTomlPlacement(setting, categoryById)
     const line: DefaultsPreviewLine = {

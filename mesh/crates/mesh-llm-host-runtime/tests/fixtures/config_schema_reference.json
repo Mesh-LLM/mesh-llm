@@ -734,7 +734,8 @@
         "setting_order": 20,
         "unit": "days",
         "control_hint": "number"
-      }
+      },
+      "default": 14
     },
     {
       "canonical_path": "runtime.debug",

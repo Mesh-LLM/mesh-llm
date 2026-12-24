@@ -38,4 +38,5 @@ mod split_coverage {
 
 mod model_requirements;
 mod peer_evidence;
+mod plugin_local_channel;
 mod private_scope;

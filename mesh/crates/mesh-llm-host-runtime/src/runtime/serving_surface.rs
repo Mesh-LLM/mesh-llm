@@ -12,6 +12,7 @@ use crate::mesh;
 use crate::network::openai::accept::IngressListener;
 use crate::network::{affinity, discovery as mesh_discovery, nostr};
 use crate::plugin;
+use crate::runtime::console_reservation::ConsoleReservation;
 use crate::runtime::embedded_readiness::{EmbeddedReadinessTx, EmbeddedRuntimeReadiness};
 use crate::runtime::interactive;
 use crate::runtime::survey;
@@ -933,6 +934,7 @@ pub(super) struct RunAutoServingSurfaceContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) api_port: u16,
     pub(super) console_port: Option<u16>,
+    pub(super) console_reservation: Option<ConsoleReservation>,
     pub(super) is_client: bool,
     pub(super) target_rx: &'a tokio::sync::watch::Receiver<election::ModelTargets>,
     pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
@@ -1062,7 +1064,7 @@ pub(super) async fn spawn_run_auto_nostr_publisher(
     node: &mesh::Node,
     console_state: Option<&api::MeshApi>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    match nostr::load_or_create_keys() {
+    match nostr::node_keys(node) {
         Ok(nostr_keys) => {
             let relays = nostr_relays(&options.nostr_relay);
             let pub_node = node.clone();
@@ -1254,8 +1256,13 @@ pub(super) async fn setup_run_auto_serving_surface(
     wait_for_run_auto_first_paint(&ctx).await;
     let api_listener =
         run_auto_api_listener(ctx.options, ctx.api_port, ctx.bootstrap_listener_tx).await?;
-    let console_listener =
-        run_auto_console_listener(ctx.options, ctx.console_port, ctx.console_state).await?;
+    let console_listener = run_auto_console_listener(
+        ctx.options,
+        ctx.console_port,
+        ctx.console_reservation,
+        ctx.console_state,
+    )
+    .await?;
     let (api_ready_url, ready_api_port) = listener_http_endpoint(
         &api_listener.listener,
         ctx.api_port,
@@ -1338,23 +1345,26 @@ pub(super) async fn run_auto_api_listener(
 pub(super) async fn run_auto_console_listener(
     options: &RuntimeOptions,
     console_port: Option<u16>,
+    reservation: Option<ConsoleReservation>,
     console_state: Option<&api::MeshApi>,
-) -> Result<Option<(u16, tokio::net::TcpListener)>> {
-    match (console_port, console_state) {
-        (Some(cport), Some(_)) => Ok(Some((
+) -> Result<Option<(u16, Vec<tokio::net::TcpListener>)>> {
+    match (console_port, console_state, reservation) {
+        (Some(_), Some(_), Some(reservation)) => Ok(Some(reservation.hand_over().await?)),
+        // Port 0 has no reservation: it gets its port here.
+        (Some(cport), Some(_), None) => Ok(Some((
             cport,
-            bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?,
+            vec![bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?],
         ))),
         _ => Ok(None),
     }
 }
 
 pub(super) fn run_auto_ready_console_endpoint(
-    console_listener: &Option<(u16, tokio::net::TcpListener)>,
+    console_listener: &Option<(u16, Vec<tokio::net::TcpListener>)>,
 ) -> (Option<String>, Option<u16>) {
     let ready_console_endpoint = console_listener
         .as_ref()
-        .map(|(port, listener)| listener_http_endpoint(listener, *port, "Web console"));
+        .map(|(port, listeners)| listener_http_endpoint(&listeners[0], *port, "Web console"));
     (
         ready_console_endpoint.as_ref().map(|(url, _)| url.clone()),
         ready_console_endpoint.map(|(_, port)| port),
@@ -1396,11 +1406,11 @@ pub(super) fn spawn_run_auto_api_proxy(
 pub(super) fn spawn_run_auto_console_server(
     options: &RuntimeOptions,
     target_rx: &tokio::sync::watch::Receiver<election::ModelTargets>,
-    console_listener: Option<(u16, tokio::net::TcpListener)>,
+    console_listener: Option<(u16, Vec<tokio::net::TcpListener>)>,
     console_state: Option<&api::MeshApi>,
     model_name_for_console: &str,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let ((cport, listener), cs) = (console_listener?, console_state.cloned()?);
+    let ((cport, listeners), cs) = (console_listener?, console_state.cloned()?);
     let cs2 = cs.clone();
     let console_rx = target_rx.clone();
     let mn = model_name_for_console.to_string();
@@ -1419,8 +1429,7 @@ pub(super) fn spawn_run_auto_console_server(
                 }
             }
         });
-        api::start_with_listener(cport, cs2, adapted_rx, listen_all, headless, Some(listener))
-            .await;
+        api::start_with_listener(cport, cs2, adapted_rx, listen_all, headless, listeners).await;
     }))
 }
 

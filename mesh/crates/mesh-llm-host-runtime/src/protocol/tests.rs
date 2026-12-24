@@ -23,6 +23,7 @@ fn make_valid_gossip_frame() -> GossipFrame {
 
 fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
     PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: EndpointAddr {
             id: peer_id,

@@ -15,6 +15,11 @@ mod unused_gpu;
 
 pub(crate) fn ensure_native_runtime_available() -> Result<()> {
     if !skippy_runtime::native_runtime_loaded() {
+        if crate::runtime::local_synthetic::is_active() {
+            bail!(
+                "Local non-synthetic model loading requires a MeshLLM native runtime, which was skipped because synthetic simulation env vars are active; unset MESH_LLM_SIM_RUNTIME / MESH_LLM_SIM_HARDWARE (or load a sim:// model) and restart this node"
+            );
+        }
         bail!(
             "Local model and split-stage loading require a MeshLLM native runtime; run `mesh-llm runtime install` and restart this node"
         );
@@ -66,6 +71,9 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
     if options.client && !client_audits_receipts(&config.receipts) {
         return Ok(());
     }
+    if crate::runtime::local_synthetic::skips_native_runtime_init(options, &config) {
+        return Ok(());
+    }
     #[cfg(feature = "dynamic-native-runtime")]
     {
         let allow_external = permits_external_startup(options, &config);
@@ -82,12 +90,7 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     libraries = ?runtime.libraries,
                     "Loaded MeshLLM native runtime"
                 );
-                unused_gpu::record(
-                    &runtime_selection,
-                    &mesh_version,
-                    &runtime.release_version,
-                    &runtime.native_runtime_id,
-                );
+                unused_gpu::record(&runtime_selection, &mesh_version, &runtime);
             }
             Ok(None) => {}
             Err(error) if allow_external && is_unavailable_runtime_error(&error, true)? => {

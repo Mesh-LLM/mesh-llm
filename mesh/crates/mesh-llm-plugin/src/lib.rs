@@ -11,6 +11,7 @@ pub mod inference_observation;
 mod internal_rpc;
 mod io;
 mod manifest;
+pub mod model_source;
 pub mod models;
 pub mod openai_exchange;
 pub mod operation_binding;
@@ -116,6 +117,8 @@ pub mod host_capabilities {
     pub const OPENAI_EXCHANGE: &str = crate::openai_exchange::OPENAI_EXCHANGE_CAPABILITY;
     /// The host accepts `PeerBlockRequest`.
     pub const PEER_BLOCKS: &str = "peer_blocks.v1";
+    /// The host accepts `ReceiptEvidenceRequest`.
+    pub const RECEIPT_EVIDENCE: &str = "receipt_evidence.v1";
     /// The host accepts `PluginKeyRequest` and announces the key it binds.
     pub const PLUGIN_KEYS: &str = "plugin_keys.v1";
     /// The host accepts `PublishPluginStatusRequest` and shows the snapshot in
@@ -131,6 +134,8 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host invokes model-source plugins for acquisition and receipt audits.
+    pub const MODEL_SOURCE: &str = crate::model_source::MODEL_SOURCE_CAPABILITY;
     /// The host answers `RuntimeControlRequest`: privileged host operations
     /// (configuration, model inventory and lifecycle, disk prompt cache) on
     /// behalf of a plugin the operator installed. One capability covers the
@@ -199,6 +204,17 @@ pub mod host_capabilities {
             capability: RUNTIME_CONTROL,
             message: "host does not support required runtime_control.v1 operations",
             required: |manifest| declares_capability(manifest, RUNTIME_CONTROL),
+        },
+        Requirement {
+            capability: MODEL_SOURCE,
+            message: "host does not support required model_source.v1 model sources",
+            required: |manifest| {
+                manifest
+                    .model_source
+                    .as_ref()
+                    .map(|declaration| declaration.required)
+                    .unwrap_or_else(|| declares_capability(manifest, MODEL_SOURCE))
+            },
         },
     ];
 

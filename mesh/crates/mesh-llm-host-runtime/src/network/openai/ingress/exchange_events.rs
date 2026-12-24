@@ -40,6 +40,23 @@ pub(super) fn exchange_failure_class(
         proxy::RouteDispatchOutcome::PolicyDenied { status_code: 402 } => Some(PaymentRequired),
         proxy::RouteDispatchOutcome::PolicyDenied { .. }
         | proxy::RouteDispatchOutcome::RequiredHookFailed => Some(Refused),
+        // An OpenAI error envelope delivered under HTTP 200 is a failed
+        // exchange the client was told about; the status alone says success.
+        proxy::RouteDispatchOutcome::RespondedWithUsage {
+            output_digests:
+                crate::plugin::openai_exchange::ExchangeOutputDigests {
+                    error_body: true, ..
+                },
+            status_code: 200..=299,
+            ..
+        }
+        | proxy::RouteDispatchOutcome::RespondedWithDigests {
+            output_digests:
+                crate::plugin::openai_exchange::ExchangeOutputDigests {
+                    error_body: true, ..
+                },
+            status_code: 200..=299,
+        } => Some(UpstreamError),
         proxy::RouteDispatchOutcome::Responded(status)
         | proxy::RouteDispatchOutcome::RespondedWithUsage {
             status_code: status,
@@ -127,8 +144,8 @@ pub(super) async fn serving_provenance_for_model(
 /// Extract the served backend's real token usage from a dispatch outcome, when
 /// it carried one. Only `RespondedWithUsage` — the outcome the host-served
 /// `route_model_request` returns after reading the backend's `usage` object —
-/// yields counts; every other outcome (plugin stub, status-only, error, drop)
-/// yields `None`, so the terminal envelope omits `usage` rather than reporting
+/// yields counts; every other outcome (status-only, error, drop, or a plugin
+/// backend that reported no usage) yields `None`, so the terminal envelope omits `usage` rather than reporting
 /// fabricated zeros.
 pub(super) fn exchange_usage_from_outcome(
     outcome: &proxy::RouteDispatchOutcome,
@@ -136,6 +153,13 @@ pub(super) fn exchange_usage_from_outcome(
     let proxy::RouteDispatchOutcome::RespondedWithUsage { usage, .. } = outcome else {
         return None;
     };
+    exchange_usage(usage)
+}
+
+/// Reported token counts as a terminal event states them.
+pub(super) fn exchange_usage(
+    usage: &mesh_llm_events::logging::events::TokenUsage,
+) -> Option<ExchangeUsage> {
     // All three or none: a backend that reports two counts but not the
     // third has told us something is missing, and this mirrors the
     // invariant `mesh_llm_events::logging::events::TokenUsage::from_counts`
@@ -165,22 +189,23 @@ pub(super) fn exchange_usage_from_outcome(
 /// Whether a dispatch outcome actually means inference ran and a response
 /// body was returned to the client — the only case `ServingProvenance`'s
 /// contract ("what ran, at what fidelity, on whose hardware") can honestly
-/// describe. A 503/`Failed`/`Dropped` outcome served nothing, so attaching
-/// provenance there would be exactly the fabrication the envelope promises
-/// never to do.
+/// describe. A 503/`Failed`/`Dropped` outcome served nothing, nor did a 2xx
+/// whose body is an error envelope, so attaching provenance there would be
+/// exactly the fabrication the envelope promises never to do.
 fn outcome_was_served(outcome: &proxy::RouteDispatchOutcome) -> bool {
-    matches!(
-        outcome,
-        proxy::RouteDispatchOutcome::Responded(200..=299)
-            | proxy::RouteDispatchOutcome::RespondedWithDigests {
-                status_code: 200..=299,
-                ..
-            }
-            | proxy::RouteDispatchOutcome::RespondedWithUsage {
-                status_code: 200..=299,
-                ..
-            }
-    )
+    exchange_failure_class(outcome).is_none()
+        && matches!(
+            outcome,
+            proxy::RouteDispatchOutcome::Responded(200..=299)
+                | proxy::RouteDispatchOutcome::RespondedWithDigests {
+                    status_code: 200..=299,
+                    ..
+                }
+                | proxy::RouteDispatchOutcome::RespondedWithUsage {
+                    status_code: 200..=299,
+                    ..
+                }
+        )
 }
 
 /// The serving provenance a routing node can state for an exchange a peer
@@ -247,9 +272,34 @@ pub(in crate::network::openai) struct RawProxyTerminalFacts<'a> {
     /// The mesh node that asked, from the tunnel's authenticated remote id
     /// ([`IngressRouteContext::requested_by_node_id`]). Goes into the serving
     /// provenance of a host-served exchange, and onto the envelope of a
-    /// raw-proxy exchange that failed (host-served or plugin-served); an
+    /// raw-proxy exchange that failed or that a plugin endpoint served; an
     /// exchange a peer delivered takes `remote_delivered_terminal`, which has none.
     pub(in crate::network::openai) requested_by_node_id: Option<&'a str>,
+    /// The plugin whose inference endpoint the exchange was routed to; `Some`
+    /// only on the plugin-endpoint branch. It lands on the envelope's
+    /// `served_by_plugin` only when the exchange completed.
+    pub(in crate::network::openai) served_by_plugin: Option<&'a str>,
+    /// The virtual-model exchange whose turn made this call
+    /// ([`proxy::BufferedHttpRequest::parent_exchange_id`]).
+    pub(in crate::network::openai) parent_exchange_id: Option<&'a str>,
+}
+
+/// The facts of a plugin-endpoint exchange's terminal event: never this node's
+/// own hardware or weights, the asker from the authenticated tunnel, and the
+/// plugin the exchange was routed to.
+pub(in crate::network::openai) fn plugin_endpoint_terminal_facts<'a>(
+    endpoint: &'a crate::plugin::InferenceEndpointRoute,
+    requested_by_node_id: Option<&'a str>,
+    request_digest: Option<&'a str>,
+    parent_exchange_id: Option<&'a str>,
+) -> RawProxyTerminalFacts<'a> {
+    RawProxyTerminalFacts {
+        served_locally: false,
+        request_digest,
+        requested_by_node_id,
+        served_by_plugin: Some(&endpoint.plugin_name),
+        parent_exchange_id,
+    }
 }
 
 /// Publish the raw-proxy path's terminal event for a served exchange, enriched
@@ -286,6 +336,8 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         served_locally,
         request_digest,
         requested_by_node_id,
+        served_by_plugin,
+        parent_exchange_id,
     } = facts;
     let mut envelope = OpenAiExchangeEnvelope::terminal(
         exchange_id.to_string(),
@@ -293,12 +345,20 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
         model_name,
         plugin_route_status(final_outcome),
     )
+    .with_parent_exchange_id(parent_exchange_id)
     .with_failure_class(exchange_failure_class(final_outcome));
-    // A failed exchange has no serving provenance to name the asker in, so
-    // it is stated here, only for the exchanges that failed: the same value
-    // a served one already gives plugins inside its provenance.
-    if envelope.failure_class.is_some() {
+    // A failed exchange and a plugin-served one have no serving provenance to
+    // name the asker in, so it is stated here for those only: the same value a
+    // host-served exchange already gives plugins inside its provenance.
+    if envelope.failure_class.is_some() || !served_locally {
         envelope = envelope.with_requested_by_node_id(requested_by_node_id);
+    }
+    // Only an exchange that ended in a 2xx was served by the plugin; a failure
+    // may have been refused before the request reached it, and a status the
+    // relay recorded from an informational (1xx) response is not a final
+    // answer, so neither names a server.
+    if outcome_was_served(final_outcome) {
+        envelope = envelope.with_served_by_plugin(served_by_plugin);
     }
     // Nothing was served on a 503 / `Failed` / `Dropped` outcome, so there is
     // no hardware or model identity to report — and no reason to pay the
@@ -312,8 +372,9 @@ pub(in crate::network::openai) async fn publish_raw_proxy_terminal(
     // The host-served (real-weights) branch reaches this via
     // `route_model_request`, whose outcome carries the served backend's own
     // `usage` object. Attach it so a downstream plugin can seal the REAL token
-    // counts of the exchange, not a zeroed stub. A plugin-served exchange has
-    // no such usage on the outcome, so this stays absent for it — never zeroed.
+    // counts of the exchange, not a zeroed stub. A plugin-served exchange
+    // carries it only when its backend reported usage; otherwise this stays
+    // absent — never zeroed.
     if let Some(usage) = exchange_usage_from_outcome(final_outcome) {
         envelope = envelope.with_usage(usage);
     }
@@ -378,11 +439,14 @@ pub(super) async fn derive_and_publish_effective_raw_proxy(
     }
     let exchange_id = request.exchange_id();
     plugin_manager
-        .publish(&OpenAiExchangeEnvelope::effective(
-            exchange_id.clone(),
-            OpenAiExchangeDispatchPath::RawProxy,
-            model_name,
-        ))
+        .publish(
+            &OpenAiExchangeEnvelope::effective(
+                exchange_id.clone(),
+                OpenAiExchangeDispatchPath::RawProxy,
+                model_name,
+            )
+            .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+        )
         .await;
     Some(exchange_id)
 }
@@ -399,6 +463,8 @@ pub(super) struct RemoteDeliveredFacts<'a> {
     /// The served-model headers that peer returned with its response.
     pub(super) peer_served_model: ServedModelHeaders,
     pub(super) request_digest: Option<String>,
+    /// The virtual-model exchange whose turn made this call.
+    pub(super) parent_exchange_id: Option<String>,
 }
 
 /// The terminal envelope for an exchange a peer delivered: `RemoteMesh`,
@@ -416,6 +482,7 @@ pub(super) fn remote_delivered_terminal(
         facts.model_name,
         plugin_route_status(outcome),
     )
+    .with_parent_exchange_id(facts.parent_exchange_id.as_deref())
     .with_failure_class(exchange_failure_class(outcome));
     if let Some(provenance) = serving_provenance_for_remote_mesh(
         facts.target,
@@ -446,6 +513,7 @@ pub(super) fn local_route_delivered_by_peer<'a>(
     peer_hex: String,
     peer_served_model: ServedModelHeaders,
     request_digest: Option<String>,
+    parent_exchange_id: Option<String>,
 ) -> RemoteDeliveredFacts<'a> {
     RemoteDeliveredFacts {
         exchange_id,
@@ -454,6 +522,7 @@ pub(super) fn local_route_delivered_by_peer<'a>(
         observed_served_by_hex: Some(peer_hex),
         peer_served_model,
         request_digest,
+        parent_exchange_id,
     }
 }
 
