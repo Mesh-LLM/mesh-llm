@@ -125,6 +125,18 @@ mod tests {
 
     #[test]
     fn a_misspelled_name_is_refused_with_the_allowed_ones() {
+        // An empty store, whatever the builder's environment names.
+        let store = tempfile::tempdir().unwrap();
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_misspelled_name_is_refused_with_the_allowed_ones"
+            ),
+            "MESH_LLM_PLUGIN_DIR",
+            store.path().to_str().unwrap(),
+        ) {
+            return;
+        }
         let error = check_approval_names(&config("wallet_pya", true)).unwrap_err();
         assert_eq!(
             error.to_string(),
