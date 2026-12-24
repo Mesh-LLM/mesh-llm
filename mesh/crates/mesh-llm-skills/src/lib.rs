@@ -1,6 +1,6 @@
 use std::{
     collections::{BTreeSet, HashSet},
-    fs,
+    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -674,14 +674,31 @@ fn extend_skill_dir(
     };
     // Each is only checked right before it is moved: something may have been
     // put there since, also by the move before.
-    let vacant = additions.iter().copied().filter(is_vacant);
-    let added = vacant.chain([Path::new(MARKER_FILE)]).try_for_each(|path| {
+    let mut vacant = additions.iter().copied().filter(is_vacant);
+    let added = vacant.try_for_each(|path| {
         let destination = destination_dir.join(path);
-        fs::rename(temp_dir.join(path), &destination)
+        add_if_vacant(&temp_dir.join(path), &destination)
             .with_context(|| format!("add {}", destination.display()))
+    });
+    let added = added.and_then(|()| {
+        let marker_path = destination_dir.join(MARKER_FILE);
+        fs::rename(temp_dir.join(MARKER_FILE), &marker_path)
+            .with_context(|| format!("update skill marker {}", marker_path.display()))
     });
     let _ = fs::remove_dir_all(&temp_dir);
     added
+}
+
+/// Put the staged file or folder at `destination`, unless a file was created
+/// there since the last check: a hard link never replaces one, a rename does.
+fn add_if_vacant(staged: &Path, destination: &Path) -> io::Result<()> {
+    match fs::hard_link(staged, destination) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        // shortcut: folders and some file systems have no hard links. On such a
+        // file system, a file created since the check is still replaced.
+        Err(_) => fs::rename(staged, destination),
+        Ok(()) => Ok(()),
+    }
 }
 
 fn replace_skill_dir(
@@ -1052,6 +1069,19 @@ mod tests {
         assert_eq!(content, "own");
         added.unwrap();
         assert!(installed.join("twin").is_file());
+    }
+
+    #[test]
+    fn a_file_created_after_the_last_check_is_kept() {
+        let temp = TempDir::new().unwrap();
+        let path = |name| temp.path().join(name);
+        fs::write(path("staged"), "plugin").unwrap();
+        fs::write(path("own"), "own").unwrap();
+
+        for (name, expected) in [("own", "own"), ("vacant", "plugin")] {
+            add_if_vacant(&path("staged"), &path(name)).unwrap();
+            assert_eq!(fs::read_to_string(path(name)).unwrap(), expected);
+        }
     }
 
     #[test]
