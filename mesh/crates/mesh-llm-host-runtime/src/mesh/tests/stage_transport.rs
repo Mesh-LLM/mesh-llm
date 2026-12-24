@@ -1094,7 +1094,7 @@ async fn wait_for_listener_bytes(
             Ok(None) | Err(_) => break,
         }
     }
-    let reached = seen.as_slice().windows(expected.len()).any(|w| w == expected);
+    let reached = seen.windows(expected.len()).any(|w| w == expected);
     assert!(
         reached,
         "{label}: binary listener never received the probe bytes (saw {seen:?})"
