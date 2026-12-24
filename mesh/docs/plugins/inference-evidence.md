@@ -24,7 +24,7 @@ There are two surfaces. Neither signs its events.
 
 | Fact | Shows | Does not show |
 |---|---|---|
-| `request_digest`, `response_digest` (channel) | SHA-256 of the request and response bodies as canonical JSON, floats turned into strings; a streamed response is the one the host assembled from its chunks | the wire bytes, JSON types (`0.7` and `"0.7"` match), completion, or delivery. A body with an integer beyond 2^53 - 1 has no digest |
+| `request_digest`, `response_digest` (channel) | SHA-256 of the request and response bodies as canonical JSON, floats turned into strings; a streamed response is the one the host assembled from its chunks. For a non-streamed Responses or Anthropic request, the response hashed is the chat completion before it is translated, not the body the client received | the wire bytes, JSON types (`0.7` and `"0.7"` match), completion, or delivery. A body with an integer beyond 2^53 - 1 has no digest |
 | `tool_calls_digest`, `reasoning_digest` (channel) | the same hash of a JSON array of only the tool calls, or only the reasoning texts, the model emitted | anything else in the response; absent when the model emitted none |
 | [Wire commitments](openai-wire-byte-transcripts.md) (lifecycle) | SHA-256 of the exact bytes at the named observation point | that the other end received them |
 | `serving_provenance` of a host-served exchange | what this node says it loaded and runs on | anything a lying node cannot write. `weights_digest` is the node's own hash of a file, so it can catch an honest node's swapped file, not a node that reports a file it did not load. `model_identity_hash` hashes the model's reference string, not its bytes |
@@ -86,7 +86,7 @@ policy requires receipts
 | `not_drawn` | the receipt is usable and the turn was not drawn; nothing was checked about the computation |
 | `not_audited` | the turn was drawn and this node did not complete the audit |
 | `unverified` | no audit of what was asked for was possible, or no verdict reached the event in time, even if the audit would pass |
-| `failed` | a defect that the peer signed, which anyone can recheck, **or** a strike for something only this node saw, such as a missing answer |
+| `failed` | a defect that the peer signed, which anyone can recheck where the evidence was kept ([with limits](README.md#receipt-evidence)), **or** a strike for something only this node saw, such as a missing answer |
 
 `failed` is not proof of cheating: an honest node whose own defaults change the
 sampler or add stop strings can fail too
