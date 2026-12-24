@@ -28,8 +28,14 @@ pub(super) async fn admit_invocation(
     route_observer: OpenAiRouteObserver<'_>,
     caller_is_peer: bool,
 ) -> Result<ClientStream, Box<proxy::RouteDispatchOutcome>> {
+    let exchange_id = dispatch.exchange_id.to_string();
     if let Some(result) = admit(node, dispatch).await {
         let _ = stream.add_response_metadata(result.headers.clone());
+        crate::network::openai::exchange_admission::set_exchange_headers(
+            &mut stream,
+            &exchange_id,
+            None,
+        );
         if let Some(status) = result.error_status() {
             let message = result.deny_message(
                 caller_is_peer,
@@ -109,6 +115,11 @@ mod tests {
             serde_json::from_str(body).expect("a JSON body"),
         );
         node.endpoint.close().await;
+        assert!(
+            result.0.contains("X-Exchange-Id: deny-test"),
+            "{}",
+            result.0
+        );
         result
     }
 

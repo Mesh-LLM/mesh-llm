@@ -184,7 +184,9 @@ async fn apply_selected_route_policy(
         return SelectedRouteAdmission::NextCandidate;
     }
     add_selected_route_metadata(stream, result.headers.clone());
-    set_exchange_headers(stream, &request.exchange_id(), peer.as_deref());
+    // A refused peer was never sent the request, so it served nothing.
+    let served_by = peer.as_deref().filter(|_| result.error_status().is_none());
+    set_exchange_headers(stream, &request.exchange_id(), served_by);
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
@@ -200,7 +202,11 @@ async fn apply_selected_route_policy(
 }
 
 /// Names the exchange a response belongs to and, for a peer, who served it.
-fn set_exchange_headers(stream: &mut ClientStream, exchange_id: &str, peer: Option<&str>) {
+pub(in crate::network::openai) fn set_exchange_headers(
+    stream: &mut ClientStream,
+    exchange_id: &str,
+    peer: Option<&str>,
+) {
     // A continuation's head has already been sent.
     if crate::network::openai::response::stream_resume::continuation().is_some() {
         return;
@@ -415,6 +421,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refused_peer_is_not_named_as_the_server() {
+        use crate::plugin::selected_attempt_test_support::{PolicyDeny, denying_policy_manager};
+        let manager = denying_policy_manager(PolicyDeny::default()).await;
+        let (mut reader, mut writer) = tokio::io::duplex(1024);
+        writer.write_all(b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\n{}").await.unwrap();
+        let request = transport::read_http_request(&mut reader).await.unwrap();
+        let mut event = selected_route_event(
+            &request,
+            Some("model"),
+            "mesh",
+            SelectedRouteTarget::Mesh(&InferenceTarget::Local(1)),
+            None,
+            1,
+        )
+        .unwrap()
+        .unwrap();
+        event["target_peer_id"] = json!("aa");
+        let (mut stream, caller) = client_pair().await;
+        apply_selected_route_policy(&manager, &request, &mut stream, event, false).await;
+        let sent = String::from_utf8(caller_bytes(stream, caller).await).unwrap();
+        assert!(sent.starts_with("HTTP/1.1 403"), "{sent}");
+        let id = format!("X-Exchange-Id: {}\r\n", request.exchange_id());
+        assert!(sent.contains(&id), "{sent}");
+        assert!(!sent.contains("x-mesh-served-by"), "{sent}");
+    }
+
+    #[tokio::test]
     async fn a_continuation_frame_passes_admission_metadata_untouched() {
         use crate::network::openai::response::stream_resume;
         let frame = b"data: {\"choices\":[]}\n\n";
@@ -422,6 +455,7 @@ mod tests {
         stream_resume::with_stream_resume(async {
             begin_continuation();
             add_selected_route_metadata(&mut stream, vec![("x-plugin".into(), "1".into())]);
+            set_exchange_headers(&mut stream, "one", Some("aa"));
             stream.write_all(frame).await.unwrap();
             stream.flush().await.unwrap();
         })
