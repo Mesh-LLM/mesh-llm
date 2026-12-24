@@ -1066,6 +1066,8 @@ Event delivery is allowlist-based:
 - no `events` declaration means no mesh events
 - plugins only receive the event kinds they explicitly declare
 
+The host doesn't wait for a plugin that is slow to take its events. It queues them, and drops them when too many wait. Once the plugin takes events again, it gets `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set, and then `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if it declares that and not `PEER_UP`. So a plugin can get `PEER_UP` for a peer it already knows, and may never hear of one that came and went in between.
+
 The runtime and `stapler` handle:
 
 - schema exposure
