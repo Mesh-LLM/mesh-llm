@@ -405,6 +405,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_head_is_sent_before_any_body_byte() {
+        use tokio::io::AsyncReadExt;
+
+        // The upstream head is just inside the limit; the host's is on top.
+        let start = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Pad: ";
+        let pad = "p".repeat(64 * 1024 - start.len() - 4);
+        let head = format!("{start}{pad}\r\n\r\n");
+        let (mut stream, mut caller) = client_pair().await;
+        set_exchange_headers(&mut stream, "one");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        // No flush and no body: the caller already has the whole head.
+        let mut sent = Vec::new();
+        let wait = std::time::Duration::from_secs(20);
+        while !sent.ends_with(b"\r\n\r\n") {
+            let mut chunk = [0; 4096];
+            let read = tokio::time::timeout(wait, caller.read(&mut chunk));
+            let count = read.await.expect("a head").unwrap();
+            assert_ne!(count, 0);
+            sent.extend_from_slice(&chunk[..count]);
+        }
+        assert!(
+            String::from_utf8(sent)
+                .unwrap()
+                .contains("X-Exchange-Id: one\r\n")
+        );
+        stream.write_all(b"ok").await.unwrap();
+        assert_eq!(caller_bytes(stream, caller).await, b"ok");
+    }
+
+    #[tokio::test]
     async fn a_continuation_frame_passes_admission_metadata_untouched() {
         use crate::network::openai::response::stream_resume;
         let frame = b"data: {\"choices\":[]}\n\n";

@@ -20,6 +20,9 @@ pub(crate) struct ResponseMetadata {
     prefix: Vec<u8>,
     emitted: usize,
     header_complete: bool,
+    /// The head's last byte is not yet reported written, so a `write_all` of a
+    /// head alone comes back and sends it, with any error.
+    owes_last_byte: bool,
     invalid: bool,
 }
 
@@ -35,6 +38,7 @@ impl ResponseMetadata {
             prefix: Vec::new(),
             emitted: 0,
             header_complete: false,
+            owes_last_byte: false,
             invalid,
         }
     }
@@ -85,6 +89,9 @@ impl ResponseMetadata {
         }
         if self.header_complete {
             std::task::ready!(self.poll_emit_prefix(stream, cx))?;
+            if std::mem::take(&mut self.owes_last_byte) {
+                return Poll::Ready(Ok(bytes.len().min(1)));
+            }
             return Pin::new(stream).poll_write(cx, bytes);
         }
         let mut consumed = 0;
@@ -111,10 +118,17 @@ impl ResponseMetadata {
                     self.prefix.extend_from_slice(b"\r\n");
                 }
                 self.prefix.extend_from_slice(b"\r\n");
-                if self.prefix.len() > MAX_HEADER_BYTES {
+                // The host's own headers don't count against the limit.
+                let host: usize = self.host.iter().map(|(n, v)| n.len() + v.len() + 4).sum();
+                if self.prefix.len() > MAX_HEADER_BYTES + host {
                     return self.invalid_framing(stream);
                 }
                 self.header_complete = true;
+                self.owes_last_byte = true;
+                consumed -= 1;
+                if consumed == 0 {
+                    return self.poll_write(stream, cx, bytes);
+                }
                 break;
             }
         }
