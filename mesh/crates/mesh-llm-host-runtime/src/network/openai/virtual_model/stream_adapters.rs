@@ -270,7 +270,7 @@ pub(super) fn chat_completion_to_messages_json(
     chat: &serde_json::Value,
     failed: bool,
 ) -> serde_json::Value {
-    let source = if failed && chat.get("error").is_none() {
+    let source = if failed && chat["error"].is_null() {
         json!({"error": {"message": "virtual model turn failed"}})
     } else {
         chat.clone()
@@ -324,6 +324,18 @@ mod tests {
 
         assert_eq!(translated["type"], "error");
         assert!(translated["error"]["message"].as_str().is_some());
+    }
+
+    #[test]
+    fn messages_json_words_an_error_for_a_failed_turn_with_a_null_error() {
+        let mut answered = chat_completion();
+        answered["error"] = Value::Null;
+        for failed in [answered, json!({"error": null})] {
+            let translated = chat_completion_to_messages_json(&failed, true);
+
+            assert_eq!(translated["type"], "error", "{translated}");
+            assert_eq!(translated["error"]["message"], "virtual model turn failed");
+        }
     }
 
     #[test]

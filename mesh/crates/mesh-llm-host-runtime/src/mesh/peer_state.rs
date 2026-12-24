@@ -123,6 +123,8 @@ pub struct OwnerRuntimeConfig {
     pub control_advertise_addr: Option<std::net::SocketAddr>,
     pub node_label: Option<String>,
     pub trust_store: TrustStore,
+    /// The file `trust_store` was loaded from, read again while the node runs.
+    pub trust_store_source: Option<super::TrustStoreSource>,
     pub trust_policy: TrustPolicy,
     pub activity: mesh_llm_config::RuntimeActivityConfig,
     pub drain_timeout_secs: u64,
@@ -831,10 +833,12 @@ impl Node {
                         return Err(error);
                     }
                 };
-                if let Err(error) = self
-                    .initiate_gossip_inner(conn.clone(), peer_id, false)
-                    .await
-                {
+                let admitted = async {
+                    self.initiate_gossip_inner(conn.clone(), peer_id, false)
+                        .await?;
+                    self.store_admitted_connection(peer_id, &conn).await
+                };
+                if let Err(error) = admitted.await {
                     conn.close(0u32.into(), b"on-demand-gossip-failed");
                     self.finish_pending_connection(
                         owner,
@@ -845,13 +849,6 @@ impl Node {
                         "Failed to complete gossip with {} before opening mesh stream: {error}",
                         peer_id.fmt_short()
                     );
-                }
-                {
-                    let mut state = self.state.lock().await;
-                    state.connections.insert(peer_id, conn.clone());
-                    state
-                        .redial_backoff
-                        .connected(peer_id, std::time::Instant::now());
                 }
                 let node_for_dispatch = self.clone();
                 let conn_for_dispatch = conn.clone();
@@ -865,6 +862,25 @@ impl Node {
                 Ok(conn)
             }
         }
+    }
+
+    /// Fails when the peer lost its admission since it gossiped, for example
+    /// because its owner was revoked.
+    pub(super) async fn store_admitted_connection(
+        &self,
+        peer_id: EndpointId,
+        conn: &Connection,
+    ) -> Result<()> {
+        let mut state = self.state.lock().await;
+        anyhow::ensure!(
+            state.peers.get(&peer_id).is_some_and(PeerInfo::is_admitted),
+            "the peer is not admitted"
+        );
+        state.connections.insert(peer_id, conn.clone());
+        state
+            .redial_backoff
+            .connected(peer_id, std::time::Instant::now());
+        Ok(())
     }
 
     pub(crate) async fn split_stage_path_snapshot(

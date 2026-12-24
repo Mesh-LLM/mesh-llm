@@ -92,15 +92,17 @@ Use a specific model:
 mesh-llm opencode --host 127.0.0.1:9337 --model MiniMax-M2.5-Q4_K_M
 ```
 
-Write a merged persistent OpenCode config to `~/.config/opencode/opencode.json`:
+Write a merged persistent OpenCode config to `~/.config/opencode/opencode.json`
+(`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or
+`$OPENCODE_CONFIG_DIR/opencode.json` when that one is):
 
 ```bash
 mesh-llm opencode --write --host 127.0.0.1:9337
 ```
 
-If only `~/.config/opencode/opencode.jsonc` exists, Mesh LLM stops with a clear error telling you to rename or migrate it to `opencode.json` first.
+If both variables are set, `OPENCODE_CONFIG_DIR` wins; an empty one counts as unset. If only `opencode.jsonc` exists in that directory, Mesh LLM merges into that file instead. Its comments are lost, because the file is rewritten as plain JSON.
 
-Mesh LLM injects a temporary OpenCode config with `OPENCODE_CONFIG_CONTENT` when it launches OpenCode, so it does not edit your persistent OpenCode config files.
+Launching OpenCode without `--write` makes the same change to that file first, because OpenCode reads the mesh provider from there.
 
 OpenCode's provider docs use `@ai-sdk/openai-compatible` for providers that
 serve `/v1/chat/completions`, which is the package Mesh LLM injects. Use

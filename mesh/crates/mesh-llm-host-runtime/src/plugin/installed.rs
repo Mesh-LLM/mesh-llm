@@ -266,7 +266,7 @@ pub(crate) fn installed_exchange_grant(
     metadata: &InstalledPluginMetadata,
 ) -> Option<mesh_llm_config::OpenAiExchangeGrant> {
     let hook = metadata.manifest.as_ref()?.openai_exchange_hook.as_ref()?;
-    Some(mesh_llm_config::OpenAiExchangeGrant {
+    let grant = mesh_llm_config::OpenAiExchangeGrant {
         endpoints: hook.endpoints.clone(),
         phases: hook.phases.clone(),
         request_body: hook.request_body,
@@ -284,7 +284,9 @@ pub(crate) fn installed_exchange_grant(
         max_in_flight: hook.max_in_flight,
         max_delegation_ttl_secs: hook.max_delegation_ttl_secs,
         ..mesh_llm_config::OpenAiExchangeGrant::default()
-    })
+    };
+    // Only the operator can opt out with an empty grant, never the package.
+    (!grant.is_empty()).then_some(grant)
 }
 
 /// Capability bindings an installed package asks for, as grants the binding
