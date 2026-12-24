@@ -36,11 +36,11 @@ async fn claimants(plugin_manager: &PluginManager, path: &str) -> Vec<(String, S
     }
     let mut claims = Vec::new();
     for summary in plugin_manager.list().await {
-        // Asking for a manifest starts a stopped plugin: only ask claimants.
-        if !summary.enabled || !summary.capabilities.iter().any(|c| c == WELL_KNOWN) {
+        // The cached manifest: a lookup by anyone must not start a plugin.
+        if !summary.enabled {
             continue;
         }
-        let Ok(Some(manifest)) = plugin_manager.manifest(&summary.name).await else {
+        let Some(manifest) = plugin_manager.manifest_snapshot(&summary.name).await else {
             continue;
         };
         if let Some(operation) = claimed_operation(&manifest, path) {

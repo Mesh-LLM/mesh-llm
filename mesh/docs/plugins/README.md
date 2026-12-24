@@ -1312,7 +1312,8 @@ Some protocols fix a path at a node's origin, so a reader that knows only the
 origin can fetch a document. A plugin declares the `well_known.v1` capability and
 a buffered `GET` binding whose path is `/.well-known/<name>`, a single segment.
 The host serves it at that path as well as under the plugin's namespace, passes
-no arguments, and returns the plugin's JSON unchanged as `application/json`. If
+no arguments, and returns the plugin's JSON unchanged as `application/json`. It
+is served while the plugin is running: asking never starts one. If
 two plugins claim one path, neither is served and the node logs a warning.
 
 The path is served by the management API, which listens on loopback unless
