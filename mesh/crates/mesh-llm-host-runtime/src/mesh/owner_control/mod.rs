@@ -737,6 +737,14 @@ impl Node {
         }
     }
 
+    /// The approval rules the running plugins still enforce.
+    async fn enforced_plugin_approvals(&self) -> Vec<(String, String)> {
+        self.plugin_manager()
+            .await
+            .map(|manager| manager.enforced_approvals())
+            .unwrap_or_default()
+    }
+
     pub(crate) async fn handle_owner_control_apply_config(
         &self,
         send: &mut OperatorAnswers<'_>,
@@ -799,11 +807,7 @@ impl Node {
         let config_state = Arc::clone(&self.config_state);
         let node = self.clone();
         let runtime = tokio::runtime::Handle::current();
-        let enforced_approvals = node
-            .plugin_manager()
-            .await
-            .map(|manager| manager.enforced_approvals())
-            .unwrap_or_default();
+        let enforced_approvals = node.enforced_plugin_approvals().await;
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
