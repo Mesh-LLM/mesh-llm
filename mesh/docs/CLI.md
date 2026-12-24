@@ -982,7 +982,7 @@ Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--host <HOST|HOST:PORT|URL>`: OpenCode target host or URL (default `127.0.0.1:9337`). Bare host forms assume `http`, default inference port `9337`, and default management port `3131`.
-- `--write`: write a merged `~/.config/opencode/opencode.json` (`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or `$OPENCODE_CONFIG_DIR/opencode.json` when that one is) that preserves unrelated root keys and sibling providers. If only `opencode.jsonc` exists, mesh-llm merges into that file instead; its comments are lost, because the file is rewritten as plain JSON.
+- `--write`: write a merged `~/.config/opencode/opencode.json` (`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or `$OPENCODE_CONFIG_DIR/opencode.json` when that one is) that preserves unrelated root keys and sibling providers. If both variables are set, `OPENCODE_CONFIG_DIR` wins; an empty one counts as unset. If only `opencode.jsonc` exists, mesh-llm merges into that file instead; its comments are lost, because the file is rewritten as plain JSON.
 
 ### `skills`
 
