@@ -16,8 +16,37 @@ pub fn install_terminal_panic_hook() {
             output::force_restore_tui_after_panic();
             let _ = output::emit_fatal_panic(panic_message(info), panic_context(info));
             previous_hook(info);
+            if info
+                .location()
+                .is_some_and(|location| is_tokio_io_driver(location.file()))
+            {
+                abort_without_io_driver();
+            }
         }));
     });
+}
+
+/// Whether a panic location is Tokio's I/O driver, whatever path the build
+/// recorded in front of the crate directory.
+fn is_tokio_io_driver(file: &str) -> bool {
+    file.replace('\\', "/")
+        .strip_suffix("/src/runtime/io/driver.rs")
+        .and_then(|crate_dir| crate_dir.rsplit('/').next())
+        .is_some_and(|name| name == "tokio" || name.starts_with("tokio-"))
+}
+
+/// Once its I/O driver has panicked, Tokio stops running tasks while the
+/// process stays alive with its ports open, so nothing would restart the node.
+/// Tokio aborts here itself, but only when built with debug assertions.
+///
+/// Not `exit`: it runs the exit handlers of the native libraries, which can
+/// block while their other threads are busy.
+fn abort_without_io_driver() -> ! {
+    let _ = output::emit_fatal_panic(
+        "mesh-llm is stopping: Tokio's I/O driver failed, and the node cannot run without it",
+        None,
+    );
+    std::process::abort()
 }
 
 fn panic_message(info: &PanicHookInfo<'_>) -> String {
@@ -37,7 +66,7 @@ fn panic_context(info: &PanicHookInfo<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::install_terminal_panic_hook;
+    use super::{install_terminal_panic_hook, is_tokio_io_driver};
     use std::{
         panic::{self, AssertUnwindSafe},
         sync::{
@@ -86,5 +115,58 @@ mod tests {
             previous_location.lock().expect("location lock").as_deref(),
             Some(file!())
         );
+    }
+
+    #[test]
+    fn tokio_io_driver_is_recognized_whatever_the_recorded_path() {
+        for file in [
+            r"C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.53.1\src\runtime\io\driver.rs",
+            "/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/io/driver.rs",
+            "tokio-1.53.1/src/runtime/io/driver.rs",
+            "vendor/tokio/src/runtime/io/driver.rs",
+        ] {
+            assert!(is_tokio_io_driver(file), "{file}");
+        }
+        for file in [
+            "/registry/tokio-1.53.1/src/runtime/blocking/pool.rs",
+            "/registry/other-1.0.0/src/runtime/io/driver.rs",
+            file!(),
+        ] {
+            assert!(!is_tokio_io_driver(file), "{file}");
+        }
+    }
+
+    // macOS accepts a poll for zero events, so the driver does not fail there.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn process_ends_when_the_tokio_io_driver_panics() {
+        const CHILD_ENV: &str = "MESH_LLM_TUI_IO_DRIVER_PANIC_CHILD";
+        if std::env::var_os(CHILD_ENV).is_some() {
+            install_terminal_panic_hook();
+            let _runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(1)
+                .enable_io()
+                .max_io_events_per_tick(0)
+                .build()
+                .expect("build runtime");
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            std::process::exit(0);
+        }
+
+        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args([
+                "--exact",
+                "tests::process_ends_when_the_tokio_io_driver_panics",
+            ])
+            .arg("--nocapture")
+            .env(CHILD_ENV, "1")
+            .output()
+            .expect("run child process");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+
+        assert!(stderr.contains("polling the I/O driver"), "{stderr}");
+        assert!(!output.status.success(), "still alive after 10 s: {stderr}");
+        // Tokio's debug assertions abort too; this line is the hook's own.
+        assert!(stderr.contains("mesh-llm is stopping"), "{stderr}");
     }
 }
