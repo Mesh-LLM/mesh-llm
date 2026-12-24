@@ -105,6 +105,13 @@ impl ApprovalRegistry {
         self.0.lock().unwrap().disabled.contains(approver)
     }
 
+    /// Runs `send` only while `approver` is enabled, holding the requirements
+    /// so that no disable commits meanwhile.
+    fn send_to_enabled<T>(&self, approver: &str, send: impl FnOnce() -> T) -> Option<T> {
+        let required = self.0.lock().unwrap();
+        (!required.disabled.contains(approver)).then(send)
+    }
+
     #[cfg(test)]
     pub(super) fn require_operation(&self, approver: &str, operation: &str) {
         let mut required = self.0.lock().unwrap();
@@ -210,7 +217,13 @@ impl PluginManager {
         if Instant::now() >= deadline {
             return Err("deadline passed before the request was sent".into());
         }
-        match admission.send().response(deadline).await {
+        // Admission can wait, and a disabled approver gets no payment input.
+        let sent = self
+            .inner
+            .operation_approvals
+            .send_to_enabled(approver, || admission.send())
+            .ok_or("disabled while the request was queued")?;
+        match sent.response(deadline).await {
             BoundOperationResponse::Responded {
                 output_json,
                 is_error,

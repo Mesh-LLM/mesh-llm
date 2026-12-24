@@ -461,6 +461,30 @@ async fn disabling_a_running_approver_refuses_until_restart() {
     host.manager.shutdown().await;
 }
 
+#[tokio::test]
+async fn an_approver_disabled_while_the_request_queues_gets_no_input() {
+    let host = Host::start(&[("rules", Answer::Allow)]).await;
+    host.require(&["rules"]);
+    let pending = host.manager.inner.plugins["rules"]
+        .bound_test_pending()
+        .await;
+    let blocked = pending.lock().await;
+    let paying = host.refusal(BoundCallContext::starting_now());
+    let disable = async {
+        // Let the payment reach the held queue admission.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        host.manager
+            .require_operation_approvals(&requiring(&["rules"], Some(false)));
+        drop(blocked);
+    };
+    let (reason, ()) = tokio::join!(paying, disable);
+    // Give a wrongly sent request time to arrive.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(host.asked.lock().unwrap().is_empty());
+    assert_eq!(reason, "approval refused: rules is unavailable");
+    host.manager.shutdown().await;
+}
+
 #[test]
 fn a_requirement_cannot_be_added_between_the_last_check_and_the_send() {
     let manager = PluginManager::for_test_summaries(Vec::new());

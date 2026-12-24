@@ -217,5 +217,7 @@ mod tests {
         let held = config("wallet_pya", true);
         check_approval_names(&held, &held.plugins).unwrap();
         check_approval_names(&held, &config("wallet_pay", true).plugins).unwrap_err();
+        // The saved copy does not start while the store stays unreadable.
+        check_approval_names(&held, &[]).unwrap_err();
     }
 }
