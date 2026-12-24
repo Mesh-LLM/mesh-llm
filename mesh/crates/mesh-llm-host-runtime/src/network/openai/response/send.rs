@@ -90,6 +90,7 @@ async fn send_json_with_status_and_headers_inner(
     for (name, value) in extra_headers {
         append_safe_header(&mut headers, name, value);
     }
+    headers.push_str(stream.response_headers());
     headers.push_str(&format!("Content-Length: {}\r\n\r\n", body.len()));
     stream.write_all(headers.as_bytes()).await?;
     stream.write_all(body.as_bytes()).await?;
@@ -292,7 +293,8 @@ async fn send_openai_error_with(
         .map(|secs| format!("Retry-After: {secs}\r\n"))
         .unwrap_or_default();
     let resp = format!(
-        "HTTP/1.1 {code} {status}\r\nContent-Type: application/json\r\n{retry_after}Content-Length: {}\r\n\r\n{}",
+        "HTTP/1.1 {code} {status}\r\nContent-Type: application/json\r\n{retry_after}{}Content-Length: {}\r\n\r\n{}",
+        stream.response_headers(),
         body.len(),
         String::from_utf8_lossy(&body)
     );

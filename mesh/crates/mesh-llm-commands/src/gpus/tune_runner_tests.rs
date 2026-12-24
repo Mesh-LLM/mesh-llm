@@ -26,7 +26,7 @@ fn push_string_kv(bytes: &mut Vec<u8>, key: &str, value: &str) {
     push_gguf_string(bytes, value);
 }
 
-fn write_valid_tune_fixture(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn write_valid_tune_fixture(dir: &Path, name: &str) -> PathBuf {
     let path = dir.join(name);
     let mut bytes = Vec::new();
     bytes.extend_from_slice(b"GGUF");

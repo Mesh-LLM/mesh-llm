@@ -5,8 +5,8 @@ use skippy_coordinator::topology::{
     LockedTopologyStage, PairwiseRtt, ThroughputEstimate, TopologyNode, TopologyPlan,
     TopologyPlanningInput, TopologyStagePlan, context_scaled_kv_bytes,
     default_runtime_headroom_bytes, diagnostic_candidate_bytes_per_layer, estimate_plan_throughput,
-    minimum_valid_context, plan_locked_topology, plan_topology, plan_topology_with_stage0,
-    rebalance_topology, repriced_stage_weight_bytes, required_stage_bytes,
+    minimum_valid_context, plan_locked_topology, plan_topology_with_stage0, rebalance_topology,
+    repriced_stage_weight_bytes, required_stage_bytes,
 };
 use std::collections::HashMap;
 
@@ -253,12 +253,6 @@ pub(super) struct PlannedRuntimeSliceTopology {
     pub(super) slots: usize,
 }
 
-pub(super) fn plan_split_topology(input: SplitTopologyPlanInput) -> Result<SplitTopologyPlan> {
-    let plan =
-        plan_topology(&topology_planning_input(input)).context("plan skippy split topology")?;
-    Ok(split_topology_plan(plan))
-}
-
 fn plan_split_topology_with_stage0(
     input: SplitTopologyPlanInput,
     required_stage0: iroh::EndpointId,
@@ -336,26 +330,7 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
     participants: &[SplitParticipant],
     excluded: &[SplitParticipantExclusion],
     resources: SplitTopologyResourceInputs,
-) -> Result<PlannedRuntimeSliceTopology> {
-    plan_runtime_slice_topology_with_resources_and_stage0(
-        topology_id,
-        model_ref,
-        package,
-        participants,
-        excluded,
-        resources,
-        None,
-    )
-}
-
-pub(super) fn plan_runtime_slice_topology_with_resources_and_stage0(
-    topology_id: &str,
-    model_ref: &str,
-    package: &skippy::SkippyPackageIdentity,
-    participants: &[SplitParticipant],
-    excluded: &[SplitParticipantExclusion],
-    resources: SplitTopologyResourceInputs,
-    required_stage0: Option<iroh::EndpointId>,
+    required_stage0: iroh::EndpointId,
 ) -> Result<PlannedRuntimeSliceTopology> {
     tracing::info!(
         topology_id,
@@ -561,13 +536,9 @@ struct SplitPlanAttempt<'a> {
 fn plan_runtime_slice_topology_result(
     attempt: SplitPlanAttempt<'_>,
     plan_input: SplitTopologyPlanInput,
-    required_stage0: Option<iroh::EndpointId>,
+    required_stage0: iroh::EndpointId,
 ) -> Result<SplitTopologyPlan> {
-    let result = match required_stage0 {
-        Some(node_id) => plan_split_topology_with_stage0(plan_input, node_id),
-        None => plan_split_topology(plan_input),
-    };
-    match result {
+    match plan_split_topology_with_stage0(plan_input, required_stage0) {
         Ok(plan) => Ok(plan),
         Err(err) => {
             let reason = split_topology_failure_reason(
@@ -1783,6 +1754,7 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            participants[0].node_id,
         )
         .expect("resource-aware topology");
 
@@ -1830,6 +1802,7 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            participants[0].node_id,
         )
         .expect("four-stage topology");
         let order = plan
@@ -1885,6 +1858,7 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            participants[0].node_id,
         )
         .expect("resource-aware topology with exact layer weights");
 
@@ -1938,6 +1912,8 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            // Smaller id than node 1: equal memory is ordered by id.
+            make_id(2),
         )
         .expect("package-v2 split topology");
         (package, plan)
@@ -2008,6 +1984,7 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            mi300x.node_id,
         )
         .expect("MI300X and smaller accelerator should form a valid topology");
 
@@ -2055,6 +2032,7 @@ mod tests {
                 final_stage_reserve_bytes: 0,
                 final_stage_kv_bytes_per_token: 0,
             },
+            participants[0].node_id,
         )
         .expect("latency-aware runtime topology");
 

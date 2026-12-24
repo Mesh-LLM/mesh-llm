@@ -306,6 +306,8 @@ A newly connected peer is quarantined until it sends a valid `GossipFrame` with 
 
 A peer is admitted when its `GossipFrame` decodes successfully and passes validation checks.
 
+A decoded `GossipFrame` can take many times its size in memory, so a node limits how much gossip from peers that aren't admitted it has decoded at once, over all connections and memberships: 2 MiB of frames up to 64 KiB, 8 MiB of larger frames that peers send on their own, and 8 MiB of larger answers to gossip this node asked for. 8 MiB is one frame of the largest size. Others wait for up to 10 seconds and are then refused. A node never waits for a peer while it holds a decoded frame. Admitted peers don't wait. With shared serving, each attached mesh has its own limit.
+
 ## Stream 0x01 — Gossip (`GossipFrame`)
 
 Carries peer announcements. Both sides send a `GossipFrame` and read the other's frame.
@@ -480,6 +482,27 @@ with a warning so other origins can progress. If the sender's own entries cannot
 fit, heartbeats still treat the local error as deferred, neither a peer failure
 nor proof of recovery. Malformed or oversized inbound frames remain protocol
 errors. Frames already within both limits preserve their existing encoding.
+
+A small entry can decode into a large one, because an empty repeated message
+takes 2 or 3 bytes on the wire. Before decoding, a receiver adds up what the
+messages in each frame entry and in the body of each signed record would take.
+None may take more than 32 times its size. This limit covers the messages, not
+the spare room of the lists that hold them: up to four slots for one message, and
+up to twice the messages in a long list.
+
+The entries of one frame may also take at most 256 MiB together, and so may the
+bodies of its signed node records. This total counts all lists with their spare
+room, and all text. A record that turns out to be invalid gives its share back.
+The receiver converts the entries to its own form, and that copy comes on top of
+the total.
+
+A receiver ignores a peer entry about another node that goes over a limit, and a
+signed record whose body does. The rest of the frame still applies, so an honest
+relay is not cut off for passing such an entry on. Any other entry over a limit
+makes the whole frame invalid: ignoring it would hide a second entry of the
+sender, or how many signed records arrived. Nodes list themselves after the peers
+they relay, so relayed peers can use only three quarters of the total, and the
+rest is kept for the sender's own entry and the signed records.
 
 ### PeerAnnouncement
 

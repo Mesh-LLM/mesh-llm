@@ -379,12 +379,15 @@ async fn make_configured_test_node(
     let live_request_defaults = config_state.live_request_defaults();
     let mut node = Node {
         gossip_verification: Arc::default(),
+        unadmitted_decodes: Arc::default(),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
+        // A test node leaves the home folder alone unless the test says otherwise.
+        state_owner: crate::mesh::state_owner::StateOwner::Nobody,
         receipt_evidence_dir: None,
         full_model_only: false,
         endpoint,
@@ -463,6 +466,7 @@ async fn make_configured_test_node(
         owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
         control_listener: Arc::new(Mutex::new(None)),
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
+        trust_store_source: None,
         trust_policy: TrustPolicy::Off,
         private_nodes: Default::default(),
         request_tier_owners: Default::default(),

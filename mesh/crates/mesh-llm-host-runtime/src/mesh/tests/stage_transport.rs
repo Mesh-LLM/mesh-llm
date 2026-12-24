@@ -942,6 +942,106 @@ async fn non_coordinator_stop_of_absent_stage_preserves_transport_bridge() -> Re
     Ok(())
 }
 
+/// A coordinator gives up on a load that outlives its request and goes back to
+/// the stage the worker already ran. The worker must drop the load, and must not
+/// answer from its cache that a stage its stage-control loop no longer lists is
+/// ready.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[serial]
+async fn a_worker_follows_a_coordinator_that_gives_up_on_a_load() -> Result<()> {
+    use crate::inference::skippy::{
+        StageControlCommand, StageControlRequest, StageControlResponse, StageRuntimeState,
+        StageStatusFilter,
+    };
+    use base64::Engine as _;
+
+    const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+    let coordinator = make_test_node(super::NodeRole::Host { http_port: 9337 }).await?;
+    let worker = make_test_node(super::NodeRole::Worker).await?;
+    for node in [&coordinator, &worker] {
+        node.set_mesh_id("abandoned-load-mesh".to_string()).await;
+        node.start_accepting();
+    }
+    let invite = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(serde_json::to_vec(&coordinator.endpoint.addr())?);
+    worker.join(&invite).await?;
+    wait_for_peer(&worker, coordinator.id()).await;
+    wait_for_peer(&coordinator, worker.id()).await;
+
+    let mut load = identity_test_load_request();
+    load.coordinator_id = Some(coordinator.id());
+    load.topology_stages[0].node_id = coordinator.id();
+    load.topology_stages[1].node_id = worker.id();
+    load.downstream = None;
+    // Not a runtime slice, so the worker looks for no local model file.
+    load.load_mode = skippy_protocol::LoadMode::LayerPackage;
+    let mut older = load.clone();
+    older.run_id = "older-run".to_string();
+    worker.record_stage_load_topology(&older).await;
+    for (stage_id, stage_index) in [("stage-0", 0), ("stage-1", 1)] {
+        let mut ready = stage_status_from_load(&older, StageRuntimeState::Ready);
+        ready.stage_id = stage_id.to_string();
+        ready.stage_index = stage_index;
+        worker.record_stage_status(Some(worker.id()), ready).await;
+    }
+
+    // This stage-control loop runs no stage and never finishes a load.
+    let (control_tx, mut control_rx) = tokio::sync::mpsc::unbounded_channel();
+    worker.set_stage_control_sender(control_tx).await;
+    let (load_tx, load_rx) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let mut load_tx = Some(load_tx);
+        while let Some(command) = control_rx.recv().await {
+            match command {
+                StageControlCommand::ValidateLoad { resp, .. } => {
+                    let _ = resp.send(None);
+                }
+                StageControlCommand::Execute {
+                    request: StageControlRequest::Load(_),
+                    resp,
+                    ..
+                } => {
+                    let _ = load_tx.take().expect("one load").send(resp);
+                }
+                StageControlCommand::Execute { resp, .. } => {
+                    let _ = resp.send(Ok(StageControlResponse::Status(Vec::new())));
+                }
+            }
+        }
+    });
+
+    // Dropping the request is what its timeout does.
+    let mut reply = tokio::select! {
+        answer = coordinator.send_stage_control(worker.id(), StageControlRequest::Load(load)) => {
+            anyhow::bail!("the load must stay unanswered: {answer:?}")
+        }
+        reply = tokio::time::timeout(PATIENCE, load_rx) => reply??,
+    };
+    tokio::time::timeout(PATIENCE, reply.closed())
+        .await
+        .context("the worker still waits for a load its coordinator gave up on")?;
+
+    let filter = StageStatusFilter {
+        topology_id: Some(older.topology_id),
+        run_id: Some(older.run_id),
+        stage_id: None,
+    };
+    let response = coordinator
+        .send_stage_control(worker.id(), StageControlRequest::Status(filter))
+        .await?;
+    let StageControlResponse::Status(mut statuses) = response else {
+        anyhow::bail!("unexpected answer to a status query");
+    };
+    statuses.sort_by_key(|status| status.stage_index);
+    let states = statuses.iter().map(|status| status.state);
+    // Stage 0 runs in the host runtime, so the loop never lists it.
+    assert_eq!(
+        states.collect::<Vec<_>>(),
+        [StageRuntimeState::Ready, StageRuntimeState::Stopped]
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn stage_transport_bridge_cleanup_removes_only_owning_reservation() -> Result<()> {
     let node = make_test_node(super::NodeRole::Worker).await?;
@@ -1094,7 +1194,7 @@ async fn wait_for_listener_bytes(
             Ok(None) | Err(_) => break,
         }
     }
-    let reached = seen.as_slice().windows(expected.len()).any(|w| w == expected);
+    let reached = seen.windows(expected.len()).any(|w| w == expected);
     assert!(
         reached,
         "{label}: binary listener never received the probe bytes (saw {seen:?})"
@@ -1107,7 +1207,7 @@ async fn probe_stage_transport(
     stage_id: &str,
     probe: &[u8],
 ) -> Option<Vec<u8>> {
-    let (mut send, mut recv) = opener
+    let (_conn, mut send, mut recv) = opener
         .open_stage_transport_stream(target, "topology-edge", "run-edge", stage_id)
         .await
         .ok()?;

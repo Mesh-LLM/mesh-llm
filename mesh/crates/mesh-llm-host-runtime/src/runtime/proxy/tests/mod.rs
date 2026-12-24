@@ -665,10 +665,11 @@ fn responses_sse_events(response: &str) -> Vec<serde_json::Value> {
 /// completion. It lets a streamed virtual-model request run end to end without
 /// a worker, a candidate snapshot, or an installed MoA plugin — and without the
 /// automatic directive, which resolves to single-model routing when a client
-/// asks for `stream: true`.
+/// asks for `stream: true`. `headers` are the ones the plugin asks for.
 pub(crate) fn standalone_virtual_model_plugin(
     model_id: &'static str,
     response: serde_json::Value,
+    headers: Vec<(String, String)>,
 ) -> mesh_llm_plugin::SimplePlugin {
     use mesh_llm_plugin as sdk;
 
@@ -686,11 +687,12 @@ pub(crate) fn standalone_virtual_model_plugin(
         ),
         move |_request, _context| {
             let response = response.clone();
+            let headers = headers.clone();
             Box::pin(async move {
                 sdk::structured_tool_result(sdk::VirtualModelResponse {
                     status_code: 200,
                     body: response,
-                    headers: Vec::new(),
+                    headers,
                     event_stream: false,
                 })
             })
@@ -855,7 +857,7 @@ pub(crate) async fn start_standalone_virtual_model_plugin_manager(
     response: serde_json::Value,
 ) -> plugin::PluginManager {
     start_in_process_plugin_manager(
-        standalone_virtual_model_plugin(model_id, response),
+        standalone_virtual_model_plugin(model_id, response, Vec::new()),
         mesh_llm_plugin::MeshVisibility::Private,
     )
     .await

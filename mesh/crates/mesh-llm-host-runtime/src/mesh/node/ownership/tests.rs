@@ -83,6 +83,7 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
             control_advertise_addr: None,
             node_label: None,
             trust_store: TrustStore::default(),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             activity: Default::default(),
             drain_timeout_secs: 30,
@@ -247,4 +248,100 @@ async fn a_failed_save_of_the_renewed_certificate_is_retried_on_the_next_heartbe
     std::fs::remove_file(&ownership_file).expect("remove");
     node.run_heartbeat_cycle(&mut Default::default()).await;
     assert!(!ownership_file.exists());
+}
+
+/// Whatever kind of second node runs on the account, the saved identity's
+/// certificate stays, at startup and at a renewal. Only a node with a key file
+/// of its own saves one, with that identity's state.
+#[tokio::test]
+async fn no_kind_of_second_node_writes_the_default_certificate() {
+    const DAY_MS: u64 = 24 * 60 * 60 * 1000;
+    let directory = tempfile::tempdir().unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::no_kind_of_second_node_writes_the_default_certificate"
+        ),
+        "MESH_LLM_TEST_HOME",
+        directory.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    let home = PathBuf::from(std::env::var_os("MESH_LLM_TEST_HOME").unwrap());
+    let state = home.join(".mesh-llm");
+    let default_path = state.join("node-ownership.json");
+    let own_key = home.join("second.key");
+    let own_path = mesh_llm_membership::node_ownership_path_for(&own_key).unwrap();
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(&default_path, "the saved node's").unwrap();
+
+    for (role, ephemeral, has_own_key) in [
+        (NodeRole::Client, false, false),
+        (NodeRole::Client, true, false),
+        (NodeRole::Client, true, true),
+        (NodeRole::Worker, true, false),
+        (NodeRole::Worker, true, true),
+        (NodeRole::Client, false, true),
+        (NodeRole::Worker, false, true),
+    ] {
+        let case = format!("{role:?}, ephemeral: {ephemeral}, own key: {has_own_key}");
+        // SAFETY: the child runs this one test, on one thread.
+        unsafe {
+            std::env::remove_var("MESH_LLM_EPHEMERAL_KEY");
+            std::env::remove_var("MESH_LLM_NODE_KEY_PATH");
+            if ephemeral {
+                std::env::set_var("MESH_LLM_EPHEMERAL_KEY", "1");
+            }
+            if has_own_key {
+                std::env::set_var("MESH_LLM_NODE_KEY_PATH", &own_key);
+            }
+        }
+        let owner = OwnerRuntimeConfig {
+            keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),
+            control_bind: None,
+            control_advertise_addr: None,
+            node_label: None,
+            trust_store: TrustStore::default(),
+            trust_store_source: None,
+            trust_policy: TrustPolicy::Off,
+            activity: Default::default(),
+            drain_timeout_secs: 30,
+            drain_timeout_max_secs: 30,
+            public_mesh: false,
+            peer_model_downloads: true,
+        };
+        let (node, _channels) = Node::start(
+            role,
+            RelayConfig {
+                urls: &[],
+                auths: &Default::default(),
+                policy: RelayPolicy::Disabled,
+            },
+            QuicBindSelection {
+                ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
+                port: None,
+            },
+            Some(0.0),
+            false,
+            Some(owner),
+            Some(&home.join("config.toml")),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let signed = node.owner_attestation.lock().await.clone().expect("signed");
+        let saved = || crate::crypto::load_node_ownership(&own_path).ok();
+        let saves = has_own_key && !ephemeral;
+        assert_eq!(saved(), saves.then(|| signed.clone()), "{case}: start");
+
+        node.renew_owner_attestation_on_heartbeat(signed.claim.expires_at_unix_ms - DAY_MS)
+            .await;
+        let renewed = node.owner_attestation.lock().await.clone().unwrap();
+        assert_ne!(renewed, signed, "{case}: renewed in memory");
+        assert_eq!(saved(), saves.then_some(renewed), "{case}: renewal");
+        let default = std::fs::read_to_string(&default_path).unwrap();
+        assert_eq!(default, "the saved node's", "{case}");
+        node.close_endpoint().await;
+        let _ = std::fs::remove_file(&own_path);
+    }
 }

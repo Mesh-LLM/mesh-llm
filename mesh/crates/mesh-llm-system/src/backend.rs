@@ -136,33 +136,6 @@ fn amd_backend_ordinal(device: &str) -> Option<&str> {
     (!ordinal.is_empty() && ordinal.chars().all(|ch| ch.is_ascii_digit())).then_some(ordinal)
 }
 
-#[cfg(test)]
-mod backend_device_tests {
-    use super::*;
-
-    #[test]
-    fn rocm_and_hip_device_names_are_numbered_aliases() {
-        assert!(backend_device_names_match("ROCm0", "HIP0"));
-        assert!(backend_device_names_match("hip12", "rocm12"));
-        assert!(!backend_device_names_match("ROCm0", "HIP1"));
-        assert!(!backend_device_names_match("HIPster", "ROCm0"));
-    }
-
-    #[test]
-    fn requested_amd_alias_resolves_to_runtime_emitted_name() {
-        let binary = Path::new("mesh-llm");
-
-        assert_eq!(
-            resolve_requested_device_from_available(&["ROCm0".into()], binary, "HIP0").unwrap(),
-            "ROCm0"
-        );
-        assert_eq!(
-            resolve_requested_device_from_available(&["HIP1".into()], binary, "ROCm1").unwrap(),
-            "HIP1"
-        );
-    }
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ProcessSignal {
     Terminate,
@@ -346,5 +319,32 @@ mod termination_tests {
         assert!(child.try_wait().expect("try_wait").is_none());
         child.kill().expect("kill ping");
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod backend_device_tests {
+    use super::*;
+
+    #[test]
+    fn rocm_and_hip_device_names_are_numbered_aliases() {
+        assert!(backend_device_names_match("ROCm0", "HIP0"));
+        assert!(backend_device_names_match("hip12", "rocm12"));
+        assert!(!backend_device_names_match("ROCm0", "HIP1"));
+        assert!(!backend_device_names_match("HIPster", "ROCm0"));
+    }
+
+    #[test]
+    fn requested_amd_alias_resolves_to_runtime_emitted_name() {
+        let binary = Path::new("mesh-llm");
+
+        assert_eq!(
+            resolve_requested_device_from_available(&["ROCm0".into()], binary, "HIP0").unwrap(),
+            "ROCm0"
+        );
+        assert_eq!(
+            resolve_requested_device_from_available(&["HIP1".into()], binary, "ROCm1").unwrap(),
+            "HIP1"
+        );
     }
 }
