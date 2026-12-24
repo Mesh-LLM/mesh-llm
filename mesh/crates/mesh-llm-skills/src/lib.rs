@@ -223,6 +223,19 @@ struct PlannedCopy {
     linked: bool,
 }
 
+impl PlannedCopy {
+    /// Whether `source` is still a file in the folder it was checked in. Only
+    /// the folder is resolved, so a hard link can't come back as another path.
+    fn is_in_place(&self) -> bool {
+        let is_file = self
+            .source
+            .symlink_metadata()
+            .is_ok_and(|now| now.is_file());
+        let folder = self.source.parent();
+        is_file && folder.is_some_and(|folder| folder.canonicalize().is_ok_and(|now| now == folder))
+    }
+}
+
 impl SkillPlan {
     /// Fails if the skill's own folder or its `SKILL.md` can't be copied.
     fn new(skill: &SkillPackage) -> Result<Self> {
@@ -401,6 +414,12 @@ impl SkillPlan {
                 fs::create_dir_all(&destination)
                     .with_context(|| format!("create directory {}", destination.display()))?;
             } else {
+                // A target is written long after the check, once for each agent.
+                ensure!(
+                    copy.is_in_place(),
+                    "{} changed while the skill was being installed; retry",
+                    copy.source.display()
+                );
                 fs::copy(&copy.source, &destination).with_context(|| {
                     format!(
                         "copy skill file {} to {}",
@@ -582,8 +601,13 @@ fn replace_skill_dir(
         fs::remove_dir_all(&temp_dir)
             .with_context(|| format!("remove stale temporary skill dir {}", temp_dir.display()))?;
     }
-    plan.copy_to(&temp_dir)?;
-    write_marker(&temp_dir, marker)?;
+    let copied = plan
+        .copy_to(&temp_dir)
+        .and_then(|()| write_marker(&temp_dir, marker));
+    if copied.is_err() {
+        let _ = fs::remove_dir_all(&temp_dir);
+        return copied;
+    }
     if destination_dir.exists() {
         fs::remove_dir_all(destination_dir)
             .with_context(|| format!("remove previous skill {}", destination_dir.display()))?;
@@ -878,6 +902,47 @@ mod tests {
         for file in ["folder/notes", "file"] {
             let content = fs::read_to_string(copy.join(file)).unwrap();
             assert_eq!(content, "checked", "{file}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_source_swapped_for_a_link_after_its_check_stops_the_install() {
+        let temp = TempDir::new().unwrap();
+        let outside = temp.path().join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("notes"), "outside").unwrap();
+        let skills_root = temp.path().join("skills");
+        let installed = write_skill(&skills_root, "demo-skill");
+        fs::write(installed.join("SKILL.md"), "edited").unwrap();
+        let marker = ManagedSkillMarker {
+            source_provider: "demo".to_string(),
+            source_skill: "demo-skill".to_string(),
+            provider_version: "v1.0.0".to_string(),
+            links_left_out: BTreeSet::new(),
+        };
+
+        for (swapped, target) in [
+            ("docs", outside.clone()),
+            ("docs/notes", outside.join("notes")),
+        ] {
+            let source_dir = write_skill(&temp.path().join("source"), "demo-skill");
+            fs::create_dir(source_dir.join("docs")).unwrap();
+            fs::write(source_dir.join("docs/notes"), "checked").unwrap();
+            let plan = SkillPlan::new(&skill("demo-skill", source_dir.clone())).unwrap();
+            let swapped = source_dir.join(swapped);
+            fs::rename(&swapped, temp.path().join("moved")).unwrap();
+            std::os::unix::fs::symlink(target, &swapped).unwrap();
+
+            let error = replace_skill_dir(&plan, &installed, &marker).unwrap_err();
+
+            assert!(error.to_string().contains("docs/notes changed"), "{error}");
+            // The copy from before is untouched, and nothing is left beside it.
+            let content = fs::read_to_string(installed.join("SKILL.md")).unwrap();
+            assert_eq!(content, "edited");
+            assert_eq!(fs::read_dir(&skills_root).unwrap().count(), 1);
+            fs::remove_dir_all(source_dir).unwrap();
+            fs::remove_dir_all(temp.path().join("moved")).ok();
         }
     }
 
