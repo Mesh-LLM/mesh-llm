@@ -5,6 +5,9 @@ defines permissioned observation, read-only admission, exact byte commitments,
 and scoped software identity for installed plugins. Its
 [acceptance matrix](openai-exchange-acceptance.md) records validation status.
 
+[Inference evidence](inference-evidence.md) states what the host facts and
+receipt audits do and do not show.
+
 Use this architecture reference to build and review `mesh-llm` plugins.
 
 It describes the target architecture, not just the code as it exists today.
