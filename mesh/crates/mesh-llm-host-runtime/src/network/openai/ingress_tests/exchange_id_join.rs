@@ -59,7 +59,7 @@ async fn backends(contacted: &Arc<AtomicUsize>) -> Vec<u16> {
             }
             let body = r#"{"id":"c1","model":"qwen","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-exchange-id: upstream\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).await.unwrap();
@@ -174,6 +174,12 @@ async fn peer_failover_joins_lifecycle_callbacks_and_channel_events_on_one_id() 
         .unwrap()
         .to_owned();
     assert!(!id.is_empty());
+    // The caller is told the same id, over whatever the backend claimed.
+    let named: Vec<_> = response
+        .lines()
+        .filter(|line| line.to_ascii_lowercase().starts_with("x-exchange-id:"))
+        .collect();
+    assert_eq!(named, [format!("X-Exchange-Id: {id}")], "{response}");
     let selected = phase(&lifecycle, "backend_selected");
     assert_eq!(selected.len(), 2, "one callback per peer attempt");
     assert_eq!(

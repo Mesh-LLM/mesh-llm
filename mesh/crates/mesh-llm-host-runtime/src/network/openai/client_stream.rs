@@ -152,6 +152,26 @@ impl ClientStream {
         *self = original.with_response_metadata(headers);
         Ok(())
     }
+    /// Headers the host itself writes on this response, over any upstream's.
+    pub(crate) fn set_host_response_headers(&mut self, headers: Vec<(&'static str, String)>) {
+        if !matches!(self, Self::Metadata { .. }) {
+            let original = std::mem::replace(self, Self::Null);
+            *self = Self::Metadata {
+                stream: Box::new(original),
+                metadata: Box::new(ResponseMetadata::new(Vec::new())),
+            };
+        }
+        if let Self::Metadata { metadata, .. } = self {
+            metadata.set_host(headers);
+        }
+    }
+    /// Takes back a host header not yet sent. Never starts a header writer:
+    /// bytes already flowing must not be read as a new head.
+    pub(crate) fn drop_host_response_header(&mut self, name: &str) {
+        if let Self::Metadata { metadata, .. } = self {
+            metadata.drop_host(name);
+        }
+    }
     pub(crate) fn with_response_metadata(self, headers: Vec<(String, String)>) -> Self {
         if headers.is_empty() {
             return self;

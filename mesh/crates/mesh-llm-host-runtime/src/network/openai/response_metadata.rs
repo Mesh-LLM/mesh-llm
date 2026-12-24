@@ -15,6 +15,8 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 
 pub(crate) struct ResponseMetadata {
     headers: Vec<(String, String)>,
+    /// The host's own headers, which replace any the response already has.
+    host: Vec<(&'static str, String)>,
     prefix: Vec<u8>,
     emitted: usize,
     header_complete: bool,
@@ -29,12 +31,27 @@ impl ResponseMetadata {
                 .any(|(name, value)| !safe_metadata_header(name, value));
         Self {
             headers,
+            host: Vec::new(),
             prefix: Vec::new(),
             emitted: 0,
             header_complete: false,
             invalid,
         }
     }
+    /// Replaces the host's headers: the last route selected names the
+    /// exchange. A no-op once the response head is committed.
+    pub(super) fn set_host(&mut self, headers: Vec<(&'static str, String)>) {
+        if !self.header_complete {
+            self.host = headers;
+        }
+    }
+
+    pub(super) fn drop_host(&mut self, name: &str) {
+        if !self.header_complete {
+            self.host.retain(|(host, _)| *host != name);
+        }
+    }
+
     pub(super) fn add(&mut self, headers: Vec<(String, String)>) -> io::Result<()> {
         if self.header_complete {
             return Err(io::Error::other(
@@ -85,6 +102,11 @@ impl ResponseMetadata {
             }
             if self.prefix.ends_with(b"\r\n\r\n") {
                 self.prefix.truncate(self.prefix.len() - 2);
+                drop_header_lines(&mut self.prefix, &self.host);
+                for (name, value) in &self.host {
+                    self.prefix
+                        .extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
+                }
                 for (name, value) in &self.headers {
                     if !safe_metadata_header(name, value) {
                         return self.invalid_framing(stream);
@@ -155,6 +177,27 @@ impl ResponseMetadata {
             "invalid or oversized response metadata header",
         )))
     }
+}
+
+/// Removes the header lines of `head` that carry one of `names`.
+fn drop_header_lines(head: &mut Vec<u8>, names: &[(&'static str, String)]) {
+    if names.is_empty() {
+        return;
+    }
+    let replaced = |line: &[u8]| {
+        names.iter().any(|(name, _)| {
+            line.len() > name.len()
+                && line[..name.len()].eq_ignore_ascii_case(name.as_bytes())
+                && line[name.len()] == b':'
+        })
+    };
+    let kept: Vec<u8> = head
+        .split_inclusive(|byte| *byte == b'\n')
+        .filter(|line| !replaced(line))
+        .flatten()
+        .copied()
+        .collect();
+    *head = kept;
 }
 
 fn safe_metadata_header(name: &str, value: &str) -> bool {

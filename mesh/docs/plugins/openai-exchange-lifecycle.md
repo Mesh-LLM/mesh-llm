@@ -141,7 +141,11 @@ field is retained for SDK source compatibility but is not emitted by v1 hosts.
 
 On the typed frontend the `X-Exchange-Id` response header and the request log
 carry the same `exchange_id` as these events, so a receipt keyed by the
-channel's id finds the matching request.
+channel's id finds the matching request. A response the node relays or
+serves through admission carries `X-Exchange-Id` too: the id of the dispatch
+that served, which after a model re-pick is `served_exchange_id`. When that
+dispatch went to a peer it also carries `x-mesh-served-by`, whether or not the
+caller named a node. Both replace a header of the same name from upstream.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence

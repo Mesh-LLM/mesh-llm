@@ -171,6 +171,7 @@ async fn apply_selected_route_policy(
     let receipt_audit_attempt_id = event["receipt_audit_attempt_id"]
         .as_str()
         .and_then(|id| uuid::Uuid::parse_str(id).ok());
+    let peer = event["target_peer_id"].as_str().map(str::to_owned);
     let result = match &request.exchange_observation_id {
         Some(id) => {
             manager
@@ -183,6 +184,7 @@ async fn apply_selected_route_policy(
         return SelectedRouteAdmission::NextCandidate;
     }
     add_selected_route_metadata(stream, result.headers.clone());
+    set_exchange_headers(stream, &request.exchange_id(), peer.as_deref());
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
@@ -195,6 +197,17 @@ async fn apply_selected_route_policy(
             receipt_audit_attempt_id,
         },
     }
+}
+
+/// Names the exchange a response belongs to and, for a peer, who served it.
+fn set_exchange_headers(stream: &mut ClientStream, exchange_id: &str, peer: Option<&str>) {
+    // A continuation's head has already been sent.
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return;
+    }
+    let mut headers = vec![("X-Exchange-Id", exchange_id.to_owned())];
+    headers.extend(peer.map(|peer| ("x-mesh-served-by", peer.to_owned())));
+    stream.set_host_response_headers(headers);
 }
 
 fn selected_route_event(
@@ -373,6 +386,32 @@ mod tests {
             prior_completion_tokens: 2,
             delivered_content: "1\n".into(),
         });
+    }
+
+    #[tokio::test]
+    async fn the_last_route_names_the_exchange_and_who_served() {
+        let head = b"HTTP/1.1 200 OK\r\nx-mesh-served-by: upstream\r\nContent-Length: 0\r\n\r\n";
+        for (last, served_by) in [(Some("bb"), "bb"), (None, "upstream")] {
+            let (mut stream, caller) = client_pair().await;
+            set_exchange_headers(&mut stream, "one", Some("aa"));
+            set_exchange_headers(&mut stream, "two", last);
+            if last.is_none() {
+                set_exchange_headers(&mut stream, "two", Some("aa"));
+                stream.drop_host_response_header("x-mesh-served-by");
+            }
+            stream.write_all(head).await.unwrap();
+            // The head is committed: a later route renames nothing.
+            set_exchange_headers(&mut stream, "three", Some("cc"));
+            stream.flush().await.unwrap();
+            let sent = String::from_utf8(caller_bytes(stream, caller).await).unwrap();
+            assert!(sent.contains("X-Exchange-Id: two\r\n"), "{sent}");
+            assert_eq!(sent.matches("x-mesh-served-by").count(), 1, "{sent}");
+            assert!(
+                sent.contains(&format!("x-mesh-served-by: {served_by}\r\n")),
+                "{sent}"
+            );
+            assert!(!sent.contains("one") && !sent.contains("three"), "{sent}");
+        }
     }
 
     #[tokio::test]
