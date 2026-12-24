@@ -414,7 +414,7 @@ async fn plan_model_route(
 }
 
 /// Reserves a prepared candidate. When every one of them went unhealthy during
-/// the cache lookup, the media fallback hosts are still there to answer.
+/// the cache lookup, the media fallback hosts that can still answer go first.
 #[allow(clippy::too_many_arguments)]
 async fn reserve_prepared_route(
     node: &mesh::Node,
@@ -427,25 +427,32 @@ async fn reserve_prepared_route(
     policy: ModelCandidatePolicy,
 ) -> Option<ReservedModelRoute> {
     let deprioritized = node.deprioritized_peer_ids().await;
-    let reserve = |ranked: &RankedCandidates<election::InferenceTarget>, cache_target| {
-        select_and_reserve_model_route_with_health(
-            targets,
-            ranked,
-            model,
-            affinity_body,
-            affinity,
-            cache_target,
-            policy.strict_health,
-            &deprioritized,
-        )
-    };
-    let fallback = prepared.media_fallback;
-    if let Some(mut route) = reserve(&prepared.ranked, cache_target) {
-        route.ordered.extend(fallback);
-        return Some(route);
+    let (mut ranked, mut last) = (prepared.ranked, prepared.media_fallback);
+    // Chosen before the selection, which counts a request each time it runs.
+    if !affinity.any_route_available(model, &ranked.ordered)
+        && affinity.any_route_available(model, &last)
+    {
+        let fallback = rank_targets_by_context(node, model, policy.required_tokens, &last).await;
+        let cooling = std::mem::replace(&mut ranked, fallback).ordered;
+        last = if policy.strict_health {
+            Vec::new()
+        } else {
+            cooling
+        };
     }
-    let ranked = rank_targets_by_context(node, model, policy.required_tokens, &fallback).await;
-    reserve(&ranked, None)
+    let cache_target = cache_target.filter(|target| ranked.ordered.contains(target));
+    let mut route = select_and_reserve_model_route_with_health(
+        targets,
+        &ranked,
+        model,
+        affinity_body,
+        affinity,
+        cache_target,
+        policy.strict_health,
+        &deprioritized,
+    )?;
+    route.ordered.extend(last);
+    Some(route)
 }
 
 async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDispatchOutcome {
