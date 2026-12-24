@@ -110,7 +110,7 @@ impl LogStore {
                     route = COALESCE(summaries.route, excluded.route), \
                     provider = COALESCE(summaries.provider, excluded.provider), \
                     engine = COALESCE(summaries.engine, excluded.engine), \
-                    exchange_id = COALESCE(excluded.exchange_id, summaries.exchange_id), \
+                    exchange_id = COALESCE(summaries.exchange_id, excluded.exchange_id), \
                     caller_endpoint_id = CASE \
                         WHEN summaries.caller_path_type IN ('remote_quic_http', 'relay') \
                              OR (summaries.caller_endpoint_id IS NOT NULL AND summaries.caller_addr IS NULL AND summaries.caller_path_type IS NULL) \

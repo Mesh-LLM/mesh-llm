@@ -735,7 +735,9 @@ impl LoggingRuntimeState {
     /// Record the exchange id a response names in that request's summary.
     pub(crate) fn record_sent_exchange_id(&self, request_id: &str, exchange_id: &str) {
         if let Some(service) = self.service.as_ref() {
-            service.set_request_exchange_id(request_id, exchange_id);
+            service
+                .registry_ref()
+                .hold_sent_exchange_id(request_id, exchange_id);
         }
     }
 

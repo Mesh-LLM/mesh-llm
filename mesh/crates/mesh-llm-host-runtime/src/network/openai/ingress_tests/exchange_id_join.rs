@@ -476,14 +476,28 @@ async fn request_log_holds_the_exchange_id_the_caller_was_sent() {
         .as_str()
         .expect("request id")
         .to_owned();
-    let service = crate::logging_runtime_state()
-        .and_then(|state| state.service_for_test())
-        .expect("installed logging service");
-    let entry = service
-        .registry_ref()
-        .get_recent(&request_id)
-        .expect("the request is logged");
-    assert_eq!(entry.metadata.exchange_id(), Some(sent));
+    let state = crate::logging_runtime_state().expect("installed logging state");
+    let service = state.service_for_test().expect("logging service");
+    // The frontend reports its own id for the same request, as it does when
+    // its lifecycle is logged.
+    service.merge_request_metadata(
+        mesh_llm_events::logging::identifiers::RequestId::from(
+            request_id.parse::<uuid::Uuid>().expect("request uuid"),
+        ),
+        crate::logging::RequestSummaryMetadata::with_exchange_id_only("frontend-id"),
+    );
+    let store = state.store().expect("metadata store");
+    let found = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            if let Some(found) = store.query_request_by_exchange_id(sent).expect("query") {
+                break found;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the sent id finds the request");
+    assert_eq!(found.request.request_id, request_id);
     server.abort();
 }
 

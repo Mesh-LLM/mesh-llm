@@ -716,15 +716,6 @@ impl LoggingService {
         (guard, event_id)
     }
 
-    /// Set the exchange id the caller was sent. It replaces an earlier one:
-    /// a re-pick names the dispatch that serves.
-    pub(crate) fn set_request_exchange_id(&self, request_id: &str, exchange_id: &str) {
-        let summary = self.registry.set_exchange_id(request_id, exchange_id);
-        if let Some(summary) = summary {
-            self.persist_summary(summary);
-        }
-    }
-
     /// Merge newly available truthful metadata into the request projection.
     /// Evicted or absent requests simply retain no update.
     pub(crate) fn merge_request_metadata(
@@ -738,10 +729,6 @@ impl LoggingService {
         else {
             return;
         };
-        self.persist_summary(summary);
-    }
-
-    fn persist_summary(&self, summary: RequestSummaryEntry) {
         if self.sink.is_some() {
             offer_summary_persistence(
                 &self.delivery,

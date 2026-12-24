@@ -321,28 +321,12 @@ impl RequestRegistry {
         })
     }
 
-    /// Replace the exchange id of an active or recently terminal request.
-    pub(crate) fn set_exchange_id(
-        &self,
-        request_id: &str,
-        exchange_id: &str,
-    ) -> Option<RequestSummaryEntry> {
+    /// Hold the exchange id an active request's response names.
+    pub(crate) fn hold_sent_exchange_id(&self, request_id: &str, exchange_id: &str) {
         let mut active = self.active.lock().expect("registry mutex poisoned");
         if let Some(entry) = active.get_mut(request_id) {
-            return entry
-                .metadata
-                .replace_exchange_id(exchange_id)
-                .then(|| entry.clone());
+            entry.metadata.hold_sent_exchange_id(exchange_id);
         }
-        drop(active);
-
-        let mut recent = self.recent.lock().expect("registry mutex poisoned");
-        recent.get_mut(request_id).and_then(|entry| {
-            entry
-                .metadata
-                .replace_exchange_id(exchange_id)
-                .then(|| entry.clone())
-        })
     }
 
     pub(crate) fn merge_authenticated_remote_caller(
@@ -381,6 +365,7 @@ impl RequestRegistry {
         let before = entry.clone();
         entry.state = state.to_owned();
         entry.terminal_at = Some(terminal_at);
+        entry.metadata.settle_sent_exchange_id();
 
         let mut recent = self.recent.lock().expect("registry mutex poisoned");
         if self.config.max_recent != 0 {
@@ -465,6 +450,34 @@ mod tests {
     use super::*;
     use std::sync::Barrier;
     use std::thread;
+
+    /// The caller's id wins over one a frontend reports, a re-pick replaces
+    /// it, and it is the request's exchange id once the request ends.
+    #[test]
+    fn a_sent_exchange_id_is_settled_when_the_request_ends() {
+        let registry = RequestRegistry::new(RegistryConfig::default());
+        registry.register_active(make_entry("request", 1));
+        registry.hold_sent_exchange_id("request", "first");
+        registry.hold_sent_exchange_id("request", "re-picked");
+        registry.merge_metadata(
+            "request",
+            RequestSummaryMetadata::with_exchange_id_only("frontend"),
+        );
+        assert_eq!(
+            registry
+                .get_active("request")
+                .unwrap()
+                .metadata
+                .exchange_id(),
+            None
+        );
+
+        let (_, ended) = registry
+            .terminalize("request", "completed", "2026-01-01T00:00:00Z".into())
+            .unwrap();
+
+        assert_eq!(ended.metadata.exchange_id(), Some("re-picked"));
+    }
 
     fn make_entry(id: &str, ts: u8) -> RequestSummaryEntry {
         RequestSummaryEntry {

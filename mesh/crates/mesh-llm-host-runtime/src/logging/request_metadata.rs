@@ -43,6 +43,8 @@ pub(crate) struct RequestSummaryMetadata {
     /// exchange-tracked chat/responses path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exchange_id: Option<String>,
+    #[serde(skip)]
+    sent_exchange_id: Option<String>,
 }
 
 impl RequestSummaryMetadata {
@@ -64,6 +66,7 @@ impl RequestSummaryMetadata {
             caller_addr: None,
             caller_path_type: None,
             exchange_id: None,
+            sent_exchange_id: None,
         }
     }
 
@@ -173,14 +176,17 @@ impl RequestSummaryMetadata {
 
     /// Preserve the first truthful value for each field. A later source can
     /// fill a missing classification but cannot overwrite an earlier one.
-    /// Take `exchange_id` in place of any earlier one.
-    pub(crate) fn replace_exchange_id(&mut self, exchange_id: &str) -> bool {
-        let update = bounded_metadata(Some(exchange_id));
-        let changed = update.is_some() && update != self.exchange_id;
-        if changed {
-            self.exchange_id = update;
+    /// Hold the exchange id the caller was sent until the request ends. A
+    /// re-pick replaces it, and nothing else names the request meanwhile.
+    pub(crate) fn hold_sent_exchange_id(&mut self, exchange_id: &str) {
+        self.sent_exchange_id = bounded_metadata(Some(exchange_id));
+    }
+
+    /// The held id becomes the request's exchange id, to be persisted once.
+    pub(crate) fn settle_sent_exchange_id(&mut self) {
+        if let Some(sent) = self.sent_exchange_id.take() {
+            self.exchange_id = Some(sent);
         }
-        changed
     }
 
     pub(crate) fn merge_missing(&mut self, update: Self) -> bool {
@@ -195,6 +201,7 @@ impl RequestSummaryMetadata {
             caller_addr,
             caller_path_type,
             exchange_id,
+            sent_exchange_id: _,
         } = update;
         let mut changed = false;
         changed |= merge_field(&mut self.route, route);
@@ -203,7 +210,9 @@ impl RequestSummaryMetadata {
         changed |= merge_field(&mut self.engine, engine);
         changed |= merge_field(&mut self.source, source);
         changed |= merge_field(&mut self.method, method);
-        changed |= merge_field(&mut self.exchange_id, exchange_id);
+        if self.sent_exchange_id.is_none() {
+            changed |= merge_field(&mut self.exchange_id, exchange_id);
+        }
         changed |= self.merge_missing_caller(caller_endpoint_id, caller_addr, caller_path_type);
         changed
     }
