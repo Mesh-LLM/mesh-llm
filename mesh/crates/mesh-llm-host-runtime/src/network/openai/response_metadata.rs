@@ -12,6 +12,9 @@ use std::{
 use tokio::io::AsyncWrite;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// What the relay may have added to a head that just fitted on arrival. Only
+/// used with no plugin metadata: such a head is passed on, not refused.
+const RELAY_HEADER_ROOM: usize = 4 * 1024;
 
 pub(crate) struct ResponseMetadata {
     headers: Vec<(String, String)>,
@@ -98,16 +101,17 @@ impl ResponseMetadata {
         for byte in bytes {
             self.prefix.push(*byte);
             consumed += 1;
-            if self.prefix.len() > MAX_HEADER_BYTES {
+            let room = if self.headers.is_empty() {
+                RELAY_HEADER_ROOM
+            } else {
+                0
+            };
+            if self.prefix.len() > MAX_HEADER_BYTES + room {
                 return self.invalid_framing(stream);
             }
             if self.prefix.ends_with(b"\r\n\r\n") {
                 self.prefix.truncate(self.prefix.len() - 2);
                 drop_header_lines(&mut self.prefix, &self.host);
-                for (name, value) in &self.host {
-                    self.prefix
-                        .extend_from_slice(format!("{name}: {value}\r\n").as_bytes());
-                }
                 for (name, value) in &self.headers {
                     if !safe_metadata_header(name, value) {
                         return self.invalid_framing(stream);
@@ -117,12 +121,11 @@ impl ResponseMetadata {
                     self.prefix.extend_from_slice(value.as_bytes());
                     self.prefix.extend_from_slice(b"\r\n");
                 }
-                self.prefix.extend_from_slice(b"\r\n");
-                // The host's own headers don't count against the limit.
-                let host: usize = self.host.iter().map(|(n, v)| n.len() + v.len() + 4).sum();
-                if self.prefix.len() > MAX_HEADER_BYTES + host {
+                if !self.headers.is_empty() && self.prefix.len() + 2 > MAX_HEADER_BYTES {
                     return self.invalid_framing(stream);
                 }
+                append_if_it_fits(&mut self.prefix, &self.host);
+                self.prefix.extend_from_slice(b"\r\n");
                 self.header_complete = true;
                 self.owes_last_byte = true;
                 consumed -= 1;
@@ -184,6 +187,18 @@ impl ResponseMetadata {
             io::ErrorKind::InvalidData,
             "invalid or oversized response metadata header",
         )))
+    }
+}
+
+/// Adds the host's headers, unless they would take the head over the limit
+/// the next reader accepts: naming the exchange never fails a response.
+fn append_if_it_fits(head: &mut Vec<u8>, host: &[(&'static str, String)]) {
+    let lines: String = host
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    if head.len() + lines.len() + 2 <= MAX_HEADER_BYTES {
+        head.extend_from_slice(lines.as_bytes());
     }
 }
 

@@ -408,10 +408,7 @@ mod tests {
     async fn a_head_is_sent_before_any_body_byte() {
         use tokio::io::AsyncReadExt;
 
-        // The upstream head is just inside the limit; the host's is on top.
-        let start = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Pad: ";
-        let pad = "p".repeat(64 * 1024 - start.len() - 4);
-        let head = format!("{start}{pad}\r\n\r\n");
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
         let (mut stream, mut caller) = client_pair().await;
         set_exchange_headers(&mut stream, "one");
         stream.write_all(head.as_bytes()).await.unwrap();
@@ -432,6 +429,29 @@ mod tests {
         );
         stream.write_all(b"ok").await.unwrap();
         assert_eq!(caller_bytes(stream, caller).await, b"ok");
+    }
+
+    #[tokio::test]
+    async fn a_head_at_the_limit_is_delivered_without_the_exchange_id() {
+        // Just inside the limit, then as the relay's own headers leave one
+        // that was.
+        for size in [64 * 1024 - 16, 64 * 1024 + 52] {
+            let start = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ";
+            let head = format!("{start}{}\r\n\r\n", "p".repeat(size - start.len() - 4));
+            let (mut stream, caller) = client_pair().await;
+            set_exchange_headers(&mut stream, "one");
+            let read = tokio::spawn(async move {
+                let mut caller = caller;
+                let mut sent = Vec::new();
+                tokio::io::AsyncReadExt::read_to_end(&mut caller, &mut sent)
+                    .await
+                    .unwrap();
+                sent
+            });
+            stream.write_all(head.as_bytes()).await.unwrap();
+            drop(stream);
+            assert_eq!(read.await.unwrap(), head.as_bytes(), "{size}");
+        }
     }
 
     #[tokio::test]
