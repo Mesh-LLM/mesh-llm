@@ -257,6 +257,26 @@ fn load(path: &Path) -> String {
     format!("local-gguf/sha256-{}", package.source_model_sha256)
 }
 
+/// What a load before a restart leaves behind: the recorded digest of `path`, in a process
+/// that never hashed it. Return its content name.
+fn hashed_before_restart(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    use skippy_api::hash_cache::{file_ctime_nanos, file_mtime_nanos};
+
+    let metadata = path.metadata().expect("stat GGUF");
+    let digest = hex::encode(Sha256::digest(std::fs::read(path).expect("read GGUF")));
+    mesh_llm_skippy_adapter::hash_cache::open_default()
+        .expect("digest cache")
+        .store(
+            path,
+            metadata.len(),
+            file_mtime_nanos(&metadata).expect("modification time"),
+            file_ctime_nanos(&metadata),
+            &digest,
+        );
+    format!("local-gguf/sha256-{digest}")
+}
+
 #[test]
 #[serial_test::serial]
 fn a_listed_name_follows_the_content_a_load_has_hashed() {
@@ -368,7 +388,55 @@ async fn a_content_name_never_opens_the_file_that_replaced_the_served_one() {
     assert_eq!(opened(&content).await.unwrap(), copy);
 }
 
-/// No digest is recorded for a set, so only its registration as served finds it.
+/// A config entry can give any name to a file, for example after the file was updated. The
+/// name still describes that file, but only a file with the named content may be opened.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_content_name_never_opens_another_file_that_a_config_entry_gives_it_to() {
+    let fixture = LocalGgufFixture::new();
+    let original = fixture.gguf("original.gguf", 5017);
+    let content = hashed_before_restart(&original);
+    let single = fixture.gguf("other.gguf", 5018);
+    let shards = ["other-00001-of-00002.gguf", "other-00002-of-00002.gguf"]
+        .map(|name| fixture.gguf(name, 5019));
+
+    for other in [&single, &shards[0]] {
+        let mut spec = direct_gguf_startup_spec(other, Some(&content));
+        spec.config_model_id = Some(content.clone());
+        let plan = startup_plan(spec).await;
+        assert_eq!(plan.declared_ref, content);
+        assert_eq!(&plan.resolved_path, other);
+
+        assert_eq!(models::find_model_path(&content), original);
+        assert_eq!(opened(&content).await.unwrap(), original);
+        assert_eq!(&models::served_model_path(&content), other);
+        assert!(models::served_model_metadata_for_model(&content).is_some());
+    }
+
+    std::fs::remove_file(&original).expect("remove original");
+    assert!(!models::find_model_path(&content).exists());
+    assert!(opened(&content).await.is_err());
+}
+
+/// A runtime load registers its file only when it's done.
+#[test]
+#[serial_test::serial]
+fn a_file_replaced_during_its_load_is_not_found_by_its_old_content_name() {
+    let fixture = LocalGgufFixture::new();
+    let single = fixture.gguf("loading.gguf", 5020);
+    let shards = ["loading-00001-of-00002.gguf", "loading-00002-of-00002.gguf"]
+        .map(|name| fixture.gguf(name, 5021));
+
+    for (path, replaced) in [(&single, &single), (&shards[0], &shards[1])] {
+        let content = load(path);
+        assert_eq!(&models::find_model_path(&content), path);
+        replace(replaced, 5022);
+        models::remember_served_model_ref(&content, path);
+        assert!(!models::find_model_path(&content).exists());
+    }
+}
+
+/// No digest is recorded for a set, so only the process that hashed it finds it.
 #[tokio::test]
 #[serial_test::serial]
 async fn a_served_sharded_set_is_found_by_its_content_name_until_a_shard_changes() {
@@ -394,7 +462,7 @@ async fn a_file_outside_the_model_cache_needs_its_path_after_a_restart() {
     let fixture = LocalGgufFixture::new();
     let path = fixture.hub.with_file_name("elsewhere.gguf");
     write_identity_test_gguf(&path, 5016);
-    let content = load(&path);
+    let content = hashed_before_restart(&path);
     assert_eq!(listed(&path), content, "the digest is recorded");
     let path_name = models::model_ref_for_path(&path);
     // This process has seen the path name, which a restart forgets.
@@ -437,7 +505,7 @@ async fn both_names_of_a_local_gguf_load_and_are_served_as_requested() {
     let fixture = LocalGgufFixture::new();
     let path = fixture.gguf("two-names.gguf", 5004);
     let path_name = models::model_ref_for_path(&path);
-    let content_name = load(&path);
+    let content_name = hashed_before_restart(&path);
 
     for requested in [&content_name, &path_name] {
         let on_command_line = direct_gguf_startup_spec(Path::new(requested), None);

@@ -1,8 +1,8 @@
 use super::local::HuggingFaceModelIdentity;
 use super::{DownloadTransferStats, ModelCapabilities};
 use super::{
-    capabilities, catalog, find_model_path, format_size_bytes, huggingface_identity_for_path,
-    remote_catalog, track_model_usage,
+    capabilities, catalog, format_size_bytes, huggingface_identity_for_path, remote_catalog,
+    served_model_path, track_model_usage,
 };
 use crate::models::usage::ModelUsageRecord;
 use anyhow::{Context, Result, bail};
@@ -656,7 +656,7 @@ fn remote_catalog_model_kind(model: &remote_catalog::RemoteCatalogModel) -> &'st
 }
 
 pub fn installed_model_capabilities(model_name: &str) -> ModelCapabilities {
-    let path = find_model_path(model_name);
+    let path = served_model_path(model_name);
     capabilities::infer_local_model_capabilities(model_name, &path)
 }
 

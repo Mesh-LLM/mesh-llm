@@ -394,7 +394,7 @@ pub(super) fn resolved_model_name(path: &Path) -> String {
 }
 
 pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
-    let model_path = models::find_model_path(model_name);
+    let model_path = models::served_model_path(model_name);
     models::find_mmproj_path(model_name, &model_path)
 }
 

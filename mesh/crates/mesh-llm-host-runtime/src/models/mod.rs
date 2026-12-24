@@ -41,7 +41,7 @@ pub use local::{
     layered_package_layer_count_for_path, layered_package_total_bytes_for_path, mesh_llm_cache_dir,
     model_ref_for_path, model_ref_for_request, remember_served_model_ref,
     scan_installed_artifacts_in, scan_installed_models, scan_installed_models_in,
-    scan_local_models,
+    scan_local_models, served_model_path,
 };
 pub use maintenance::{run_update, warn_about_updates_for_paths};
 pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_for_path};

@@ -43,33 +43,35 @@ pub fn content_ref_for_path(path: &Path) -> Option<String> {
 }
 
 /// Size, modification time and change time of each file of a GGUF.
-type FileStates = Vec<(u64, Option<SystemTime>, Option<i128>)>;
+pub(crate) type FileStates = Vec<(u64, Option<SystemTime>, Option<i128>)>;
 
-/// The file each content name is served from, and its state when it was registered.
-static SERVED: Mutex<BTreeMap<String, (PathBuf, Option<FileStates>)>> = Mutex::new(BTreeMap::new());
+/// The files this process hashed, by content name, the last one hashed at the end.
+static HASHED: Mutex<BTreeMap<String, Vec<(PathBuf, FileStates)>>> = Mutex::new(BTreeMap::new());
 
-/// Let the content name `model_ref` find `path` until that file changes. This needs no
-/// recorded digest, which a sharded set or a node without a digest cache doesn't have.
-pub fn remember_served_file(model_ref: &str, path: &Path) {
-    if is_content_ref(model_ref) {
-        let served = (path.to_path_buf(), file_states(path));
-        SERVED
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(model_ref.to_string(), served);
-    }
+/// Let the content name of `sha256` find `path` until that file changes. `states` must be from
+/// before the file was hashed, so that a file changed meanwhile isn't found. This also covers
+/// a sharded set and a node without a digest cache, which have no recorded digest.
+pub(crate) fn remember_hashed_file(sha256: &str, path: &Path, states: FileStates) {
+    let mut hashed = HASHED.lock().unwrap_or_else(PoisonError::into_inner);
+    let files = hashed.entry(content_ref(sha256)).or_default();
+    files.retain(|(known, _)| known != path);
+    files.push((path.to_path_buf(), states));
 }
 
-fn unchanged_served_file(model_ref: &str) -> Option<PathBuf> {
-    let (path, states) = SERVED
+fn unchanged_hashed_file(model_ref: &str) -> Option<PathBuf> {
+    let files = HASHED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(model_ref)?
         .clone();
-    (states.is_some() && file_states(&path) == states).then_some(path)
+    files
+        .into_iter()
+        .rev()
+        .find(|(path, states)| file_states(path).as_ref() == Some(states))
+        .map(|(path, _)| path)
 }
 
-fn file_states(path: &Path) -> Option<FileStates> {
+pub(crate) fn file_states(path: &Path) -> Option<FileStates> {
     let state = |file: &PathBuf| {
         let metadata = file.metadata().ok()?;
         Some((
@@ -85,13 +87,13 @@ fn file_states(path: &Path) -> Option<FileStates> {
         .collect()
 }
 
-/// The unchanged file whose content `model_ref` names: the one served under that name, or
-/// one in the model cache with a recorded digest.
+/// The unchanged file whose content `model_ref` names: one that this process hashed, or one
+/// in the model cache with a recorded digest.
 pub fn path_for_content_ref(model_ref: &str) -> Option<PathBuf> {
     if !is_content_ref(model_ref) {
         return None;
     }
-    if let Some(path) = unchanged_served_file(model_ref) {
+    if let Some(path) = unchanged_hashed_file(model_ref) {
         return Some(path);
     }
     let root = local::huggingface_hub_cache_dir();

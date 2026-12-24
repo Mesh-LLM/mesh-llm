@@ -1323,7 +1323,7 @@ fn direct_gguf_model_id(identity: &skippy::SkippyPackageIdentity) -> String {
     mesh_llm_skippy_adapter::local_gguf::content_ref(&identity.source_model_sha256)
 }
 
-/// Teach `find_model_path` which file a served GGUF ref was loaded from.
+/// Teach `served_model_path` which file a served GGUF ref was loaded from.
 ///
 /// The served ref is often not recoverable from the HF cache: the
 /// content-addressed `local-gguf/sha256-…` id above is derived from the weights

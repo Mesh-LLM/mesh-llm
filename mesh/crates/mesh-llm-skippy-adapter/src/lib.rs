@@ -27,16 +27,20 @@ pub fn mesh_cache_dir() -> std::path::PathBuf {
         .join("mesh-llm")
 }
 
-/// Hash and index a direct GGUF. The digest of a single file is recorded so that
-/// [`local_gguf`] can name it without hashing it again.
+/// Hash and index a direct GGUF, so that [`local_gguf`] finds it by its content name. The
+/// digest of a single file is recorded, so that it can be named without hashing it again.
 pub fn synthetic_direct_gguf_package(
     model_id: &str,
     model_path: &std::path::Path,
 ) -> anyhow::Result<SkippyPackageIdentity> {
     let metadata = std::fs::metadata(model_path);
+    let states = local_gguf::file_states(model_path);
     let identity = skippy_api::source::synthetic_direct_gguf_package(model_id, model_path)?;
     if let (Ok(metadata), [file]) = (metadata, identity.source_files.as_slice()) {
         hash_cache::record_digest(&file.path, &metadata, &file.sha256);
+    }
+    if let Some(states) = states {
+        local_gguf::remember_hashed_file(&identity.source_model_sha256, model_path, states);
     }
     Ok(identity)
 }

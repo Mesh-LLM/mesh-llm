@@ -11,8 +11,8 @@ pub use skippy_model_hf::store::local::{
     scan_installed_models_in,
 };
 
+use mesh_llm_skippy_adapter::local_gguf::content_ref_for_path;
 pub use mesh_llm_skippy_adapter::local_gguf::find_model_path;
-use mesh_llm_skippy_adapter::local_gguf::{content_ref_for_path, remember_served_file};
 pub use mesh_llm_skippy_adapter::mesh_cache_dir as mesh_llm_cache_dir;
 
 /// Scan model directories for GGUF files and return the name each is listed under.
@@ -101,10 +101,18 @@ pub fn remember_served_model_ref(model_ref: &str, path: &Path) {
     // Replace, never prefer: the served alias must describe the file that is
     // loaded under it now, even if an earlier registration used another path.
     replace_model_ref_path(model_ref, path);
-    remember_served_file(model_ref, path);
     if let Ok(mut refs) = served_model_refs().lock() {
         refs.insert(model_ref.to_string());
     }
+}
+
+/// The file to describe `model_ref` by: the one this node serves under that name, even if it
+/// is a content name and the file has other content. To open a file, use [`find_model_path`].
+pub fn served_model_path(model_ref: &str) -> PathBuf {
+    is_served_model_ref(model_ref)
+        .then(|| skippy_model_hf::store::local::find_model_path(model_ref))
+        .filter(|path| path.exists())
+        .unwrap_or_else(|| find_model_path(model_ref))
 }
 
 /// Whether `model_ref` was registered by [`remember_served_model_ref`].
