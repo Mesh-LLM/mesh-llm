@@ -1527,13 +1527,6 @@ impl PluginManager {
         plugin.manifest().await
     }
 
-    /// Non-starting counterpart to [`Self::manifest`]: returns the plugin's
-    /// already-cached manifest without calling `ensure_running`, so a
-    /// delivery-filtering check (declares this channel? subscribes to this
-    /// event?) never lazily starts a stopped plugin or blocks its caller on
-    /// connection/init timeouts. `Plugin::shutdown` clears the cached
-    /// manifest, so this doubles as an "already running" check: a stopped or
-    /// never-started plugin has no cached manifest and returns `None` here.
     /// The process of `plugin_name` that is running now, for
     /// [`Self::invoke_generation`].
     pub(crate) async fn running_generation(&self, plugin_name: &str) -> Option<u64> {
@@ -1572,7 +1565,11 @@ impl PluginManager {
             .admit_bound_operation(generation, operation, "{}", deadline)
             .await
             .map_err(|refused| format!("{refused:?}"))?;
-        match admission.send().response(deadline).await {
+        let (response, refusal) = admission.send().response_with_refusal(deadline).await;
+        if let Some(message) = refusal {
+            return Err(message);
+        }
+        match response {
             Response::Responded {
                 output_json,
                 is_error,
@@ -1585,6 +1582,13 @@ impl PluginManager {
         }
     }
 
+    /// Non-starting counterpart to [`Self::manifest`]: returns the plugin's
+    /// already-cached manifest without calling `ensure_running`, so a
+    /// delivery-filtering check (declares this channel? subscribes to this
+    /// event?) never lazily starts a stopped plugin or blocks its caller on
+    /// connection/init timeouts. `Plugin::shutdown` clears the cached
+    /// manifest, so this doubles as an "already running" check: a stopped or
+    /// never-started plugin has no cached manifest and returns `None` here.
     pub(crate) async fn manifest_snapshot(
         &self,
         plugin_name: &str,

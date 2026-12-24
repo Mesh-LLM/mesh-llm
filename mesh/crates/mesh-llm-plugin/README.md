@@ -30,7 +30,7 @@ stable API and protocol surface that plugin authors can depend on.
 
 ## Documents under `/.well-known/`
 
-A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route.
+A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route. The path also needs the connected process to be the one the host launched: a plugin behind a script that starts a child process answers 502 there.
 
 ## Invocation callbacks
 

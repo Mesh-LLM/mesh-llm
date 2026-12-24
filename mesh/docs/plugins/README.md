@@ -1313,7 +1313,10 @@ origin can fetch a document. A plugin declares the `well_known.v1` capability an
 a buffered `GET` binding whose path is `/.well-known/<name>`, a single segment.
 The host serves it at that path as well as under the plugin's namespace, passes
 no arguments, and returns the plugin's JSON unchanged as `application/json`. It
-is served while the plugin is running: a lookup never starts a stopped one. If
+is served while the plugin is running: a lookup never starts a stopped one. The
+process connected to the host must be the one the host launched, so a plugin
+behind a script that starts a child process answers 502 here (its namespaced
+route still works). If
 two plugins claim one path, neither is served and the node logs a warning. A
 plugin that fails, or gives no answer in 30 seconds, answers 502 without its
 error text, which goes to the node's log.

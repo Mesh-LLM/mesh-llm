@@ -63,7 +63,9 @@ async fn fetch(
     path: &str,
 ) -> Result<String, Option<String>> {
     let generation = plugin_manager.running_generation(plugin).await;
-    let generation = generation.ok_or_else(|| Some("not running".to_string()))?;
+    let generation = generation.ok_or_else(|| {
+        Some("not running, or its process is not the one the host launched".to_string())
+    })?;
     // Read the claim again now that the process to ask is fixed: a restarted
     // plugin may not publish what the one before it did.
     let claim = (plugin.to_string(), operation.to_string());
