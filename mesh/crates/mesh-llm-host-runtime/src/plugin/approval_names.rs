@@ -13,10 +13,13 @@ use std::collections::BTreeSet;
 ///
 /// `in_force` is the running node's current plugin entries, empty at start: a
 /// rule it already holds needs no second lookup when the store can't be read,
-/// so that an unrelated change, a revocation say, still applies.
+/// so that an unrelated change, a revocation say, still applies. `enforced`
+/// holds the `(approver, operation)` pairs it still enforces, those since
+/// dropped from its entries included, so such a rule can be put back.
 pub(crate) fn check_approval_names(
     config: &MeshConfig,
     in_force: &[PluginConfigEntry],
+    enforced: &[(String, String)],
 ) -> Result<()> {
     let mut known: BTreeSet<&String> = BTreeSet::new();
     for grant in config.plugins.iter().flat_map(|e| &e.operation_bindings) {
@@ -44,9 +47,10 @@ pub(crate) fn check_approval_names(
     }
     let held = |approver: &String, name: &String| {
         unread.is_some()
-            && in_force
+            && (in_force
                 .iter()
                 .any(|e| &e.name == approver && e.approve_operations.contains(name))
+                || enforced.iter().any(|(a, n)| a == approver && n == name))
     };
     let unknown = required().find(|(a, name)| !known.contains(name) && !held(a, name));
     if let Some((approver, name)) = unknown {
@@ -85,6 +89,12 @@ fn idle_message(operation: &str) -> String {
 }
 
 impl PluginManager {
+    /// Every `(approver, operation)` rule still enforced. A rule dropped from
+    /// the config stays one until the node restarts.
+    pub(crate) fn enforced_approvals(&self) -> Vec<(String, String)> {
+        self.inner.operation_approvals.required()
+    }
+
     /// The required approvals that no call could trigger now.
     async fn idle_approvals(&self) -> Vec<(String, String)> {
         let mut idle = self.inner.operation_approvals.required();
@@ -156,7 +166,7 @@ mod tests {
         ) {
             return;
         }
-        let error = check_approval_names(&config("wallet_pya", true), &[]).unwrap_err();
+        let error = check_approval_names(&config("wallet_pya", true), &[], &[]).unwrap_err();
         assert_eq!(
             error.to_string(),
             "plugin 'rules': approve_operations names unknown operation 'wallet_pya'; \
@@ -167,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_name_bound_only_by_a_disabled_entry_is_still_known() {
-        check_approval_names(&config("wallet_pay", false), &[]).unwrap();
+        check_approval_names(&config("wallet_pay", false), &[], &[]).unwrap();
     }
 
     #[test]
@@ -197,8 +207,8 @@ mod tests {
             return;
         }
         assert!(installed_plugins().is_err());
-        check_approval_names(&config("wallet_pay", true), &[]).unwrap();
-        let error = check_approval_names(&config("wallet_pya", true), &[])
+        check_approval_names(&config("wallet_pay", true), &[], &[]).unwrap();
+        let error = check_approval_names(&config("wallet_pya", true), &[], &[])
             .unwrap_err()
             .to_string();
         for part in [
@@ -212,12 +222,16 @@ mod tests {
         // No binding in the config is no excuse: an installed payer may load.
         let mut unbound = config("wallet_pay", true);
         unbound.plugins.retain(|entry| entry.name == "rules");
-        check_approval_names(&unbound, &[]).unwrap_err();
+        check_approval_names(&unbound, &[], &[]).unwrap_err();
         // A rule already in force passes; the same name newly listed does not.
         let held = config("wallet_pya", true);
-        check_approval_names(&held, &held.plugins).unwrap();
-        check_approval_names(&held, &config("wallet_pay", true).plugins).unwrap_err();
+        check_approval_names(&held, &held.plugins, &[]).unwrap();
+        check_approval_names(&held, &config("wallet_pay", true).plugins, &[]).unwrap_err();
         // The saved copy does not start while the store stays unreadable.
-        check_approval_names(&held, &[]).unwrap_err();
+        check_approval_names(&held, &[], &[]).unwrap_err();
+        // Enforced but no longer saved: the same approver and name pass.
+        let enforced = |approver: &str| [(approver.to_string(), "wallet_pya".to_string())];
+        check_approval_names(&held, &[], &enforced("rules")).unwrap();
+        check_approval_names(&held, &[], &enforced("other")).unwrap_err();
     }
 }

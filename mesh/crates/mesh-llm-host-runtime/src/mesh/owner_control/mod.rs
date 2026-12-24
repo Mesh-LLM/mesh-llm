@@ -799,10 +799,19 @@ impl Node {
         let config_state = Arc::clone(&self.config_state);
         let node = self.clone();
         let runtime = tokio::runtime::Handle::current();
+        let enforced_approvals = node
+            .plugin_manager()
+            .await
+            .map(|manager| manager.enforced_approvals())
+            .unwrap_or_default();
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins)?;
+            preflight_pushed_config_for_current_node(
+                &mesh_config,
+                &current_plugins,
+                &enforced_approvals,
+            )?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
