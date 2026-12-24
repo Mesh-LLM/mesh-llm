@@ -501,6 +501,7 @@ impl Node {
         &self,
         fail_counts: &mut std::collections::HashMap<EndpointId, u32>,
     ) {
+        self.refresh_trust_on_heartbeat().await;
         // Renewed before gossiping, so this cycle already carries it.
         self.renew_owner_attestation_on_heartbeat(super::current_time_unix_ms())
             .await;
@@ -926,15 +927,8 @@ impl Node {
 
     /// Broadcast that a peer is down to all connected peers.
     pub(crate) async fn broadcast_peer_down(&self, dead_id: EndpointId) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(id, _)| **id != dead_id)
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
+        let mut conns = self.mesh_data_connections().await;
+        conns.retain(|(id, _)| *id != dead_id);
         let dead_bytes = dead_id.as_bytes().to_vec();
         for (peer_id, conn) in conns {
             let bytes = dead_bytes.clone();

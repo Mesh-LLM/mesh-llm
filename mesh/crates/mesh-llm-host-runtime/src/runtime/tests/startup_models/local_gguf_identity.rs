@@ -635,3 +635,99 @@ fn a_content_name_is_its_own_public_id() {
         content_name
     );
 }
+
+/// The name of the entry a configured load of `requested` continues under.
+fn entry_for(entries: &[&String], requested: &str) -> Option<String> {
+    let config = plugin::MeshConfig {
+        models: entries
+            .iter()
+            .map(|model| ModelConfigEntry {
+                model: model.to_string(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    normalize_runtime_model_request_for_config(
+        &config,
+        Some(requested.to_string()),
+        requested.to_string(),
+        String::new(),
+    )
+    .ok()
+    .and_then(|(_, entry, _)| entry)
+}
+
+/// A restart forgets which file a name was seen for.
+fn restart(names: [&String; 2]) {
+    for name in names {
+        models::remember_served_model_ref(name, Path::new("not-seen-yet.gguf"));
+    }
+}
+
+/// A config written before the first load holds the path name, while a listing
+/// shows the content name from then on.
+#[test]
+#[serial_test::serial]
+fn either_name_of_a_local_gguf_finds_the_config_entry_under_the_other() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.gguf("configured.gguf", 5006);
+    let path_name = models::model_ref_for_path(&path);
+    let content_name = load(&path);
+
+    for (entry, requested) in [(&path_name, &content_name), (&content_name, &path_name)] {
+        restart([&path_name, &content_name]);
+        assert_eq!(entry_for(&[entry], requested).as_ref(), Some(entry));
+    }
+}
+
+/// No scan finds a file outside the model cache, so only the load itself can tell
+/// that a config entry is for it.
+#[test]
+#[serial_test::serial]
+fn the_path_of_a_local_gguf_finds_the_config_entry_under_either_name() {
+    let fixture = LocalGgufFixture::new();
+    let path = fixture.hub.with_file_name("elsewhere.gguf");
+    write_identity_test_gguf(&path, 5008);
+    let path_name = models::model_ref_for_path(&path);
+    let requested = path.display().to_string();
+    assert_eq!(
+        entry_for(&[&path_name], &requested),
+        Some(path_name.clone())
+    );
+
+    let content_name = load(&path);
+    for entry in [&path_name, &content_name] {
+        restart([&path_name, &content_name]);
+        assert_eq!(entry_for(&[entry], &requested).as_ref(), Some(entry));
+    }
+}
+
+/// Copies share a content name, and a load of it opens one of them. Only the
+/// entry of that copy may supply the settings.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_shared_content_name_finds_the_entry_of_the_copy_it_opens() {
+    let fixture = LocalGgufFixture::new();
+    let copies = ["a.gguf", "b.gguf"].map(|name| fixture.gguf(name, 5007));
+    let content_names = copies.each_ref().map(|path| load(path));
+    assert_eq!(content_names[0], content_names[1]);
+
+    for served in [None, Some(&copies[0]), Some(&copies[1])] {
+        if let Some(path) = served {
+            models::remember_served_model_ref(&content_names[0], path);
+        }
+        let opened = models::resolve_model_spec(Path::new(&content_names[0]))
+            .await
+            .expect("resolve the content name");
+        for path in &copies {
+            let entry = models::model_ref_for_path(path);
+            let expected = (*path == opened).then(|| entry.clone());
+            assert_eq!(
+                entry_for(&[&entry], &content_names[0]),
+                expected,
+                "served {served:?}, opened {opened:?}, entry of {path:?}"
+            );
+        }
+    }
+}

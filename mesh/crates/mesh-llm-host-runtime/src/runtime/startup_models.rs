@@ -203,6 +203,10 @@ pub(super) fn owner_runtime_config(
             .or(config.owner_control.advertise_addr),
         node_label: options.node_label.clone(),
         trust_store,
+        trust_store_source: Some(mesh::TrustStoreSource {
+            path: trust_store_path,
+            extra_owners: options.trust_owner.clone(),
+        }),
         trust_policy,
         activity: config.runtime.activity.clone(),
         drain_timeout_secs: config.runtime.drain_timeout_secs,

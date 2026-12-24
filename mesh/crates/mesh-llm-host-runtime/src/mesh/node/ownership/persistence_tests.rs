@@ -37,6 +37,7 @@ fn owner_config(name: &str, seed: u8) -> OwnerRuntimeConfig {
         control_advertise_addr: None,
         node_label: Some(name.into()),
         trust_store: TrustStore::default(),
+        trust_store_source: None,
         trust_policy: TrustPolicy::Off,
         activity: Default::default(),
         drain_timeout_secs: 30,

@@ -57,10 +57,7 @@ impl ExchangeGrantRegistry {
                         .and_then(super::installed::installed_exchange_grant);
                     (
                         spec.name.clone(),
-                        GrantState::installed(
-                            spec.openai_exchange_grant.as_deref().cloned(),
-                            installed,
-                        ),
+                        GrantState::installed(spec.exchange_grant().cloned(), installed),
                     )
                 })
                 .collect(),
@@ -151,9 +148,10 @@ impl super::PluginManager {
                 let entry = config.plugins.iter().find(|entry| entry.name == name);
                 let effective = match entry {
                     Some(entry) if entry.enabled == Some(false) => None,
-                    Some(entry) if entry.openai_exchange_grant.is_some() => {
-                        entry.openai_exchange_grant.clone()
-                    }
+                    Some(entry) if entry.openai_exchange_grant.is_some() => entry
+                        .openai_exchange_grant
+                        .clone()
+                        .filter(|grant| !grant.is_empty()),
                     // No stanza, or one that does not name a grant: the
                     // installed package's grant (if any) stands.
                     Some(_) | None => state.installed.clone(),
@@ -292,6 +290,11 @@ mod tests {
         assert_eq!(manager.effective_exchange_grant("pay"), Some(named));
 
         manager
+            .apply_exchange_grants(&entry(Some(OpenAiExchangeGrant::default()), None))
+            .await;
+        assert_eq!(manager.effective_exchange_grant("pay"), None);
+
+        manager
             .apply_exchange_grants(&entry(None, Some(false)))
             .await;
         assert_eq!(manager.effective_exchange_grant("pay"), None);
@@ -380,6 +383,44 @@ mod tests {
         );
         manager.apply_exchange_grants(&MeshConfig::default()).await;
         assert!(!manager.has_exchange_hooks().await);
+        manager.shutdown().await;
+    }
+
+    /// Only the operator's empty grant starts a plugin without the hook that it
+    /// requires. Its other services run, and a later short grant fails closed.
+    #[tokio::test]
+    async fn an_empty_grant_starts_a_plugin_with_its_required_hook_off() {
+        use super::super::selected_attempt_test_support::{
+            config_with_grants, declared_hooks_manager, full_hook_grant,
+        };
+        let short = OpenAiExchangeGrant {
+            admission: false,
+            ..full_hook_grant()
+        };
+        for refused in [None, Some(short.clone())] {
+            let started = declared_hooks_manager(&[("policy", true, refused)]).await;
+            assert!(started.is_err());
+        }
+
+        let empty = Some(OpenAiExchangeGrant::default());
+        let manager = declared_hooks_manager(&[("policy", true, empty)])
+            .await
+            .unwrap();
+        assert_eq!(manager.effective_exchange_grant("policy"), None);
+        assert!(!manager.has_admission_hooks().await);
+        let echoed = manager
+            .invoke_operation("policy", "echo", r#"{"n":7}"#)
+            .await
+            .unwrap();
+        assert!(echoed.content_json.contains('7'), "{}", echoed.content_json);
+
+        manager
+            .apply_exchange_grants(&config_with_grants(&[("policy", &short)]))
+            .await;
+        let preflight = manager
+            .exchange_permissions_preflight("chat_completions")
+            .await;
+        assert_eq!(preflight.error_status(), Some(503));
         manager.shutdown().await;
     }
 

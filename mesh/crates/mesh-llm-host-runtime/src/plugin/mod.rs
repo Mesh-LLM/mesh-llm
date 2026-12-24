@@ -44,6 +44,7 @@ pub(crate) use approval_names::check_approval_names;
 pub use operation_approval::BoundCallContext;
 use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
+mod pinned_invocation;
 pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
@@ -1545,7 +1546,10 @@ impl PluginManager {
     /// connection/init timeouts. `Plugin::shutdown` clears the cached
     /// manifest, so this doubles as an "already running" check: a stopped or
     /// never-started plugin has no cached manifest and returns `None` here.
-    async fn manifest_snapshot(&self, plugin_name: &str) -> Option<proto::PluginManifest> {
+    pub(crate) async fn manifest_snapshot(
+        &self,
+        plugin_name: &str,
+    ) -> Option<proto::PluginManifest> {
         #[cfg(test)]
         if self.is_test_bridge_enabled(plugin_name) {
             return self

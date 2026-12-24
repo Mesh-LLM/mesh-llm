@@ -97,6 +97,8 @@ pub struct Node {
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
+    /// Shared with this node's memberships, because the memory is too.
+    pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -222,6 +224,7 @@ pub struct Node {
     pub(crate) owner_summary: Arc<Mutex<OwnershipSummary>>,
     pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     /// Nodes besides this one that may serve its private requests.
     pub(crate) private_nodes: super::private_nodes::PrivateNodes,
@@ -812,6 +815,7 @@ impl Node {
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -863,6 +867,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             private_nodes: Default::default(),
             request_tier_owners: Default::default(),
@@ -1332,15 +1337,7 @@ impl Node {
     }
 
     async fn regossip_connections(&self) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
-        for (peer_id, conn) in conns {
+        for (peer_id, conn) in self.mesh_data_connections().await {
             let node = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = node.initiate_gossip(conn, peer_id).await {
@@ -1354,15 +1351,7 @@ impl Node {
     /// Used by: (1) passive nodes' periodic 60s heartbeat, (2) background
     /// refresh on tunnel failure so future requests have fresh routing.
     pub async fn gossip_one_peer(&self) {
-        let conn = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .next()
-                .map(|(id, c)| (*id, c.clone()))
-        };
-        if let Some((peer_id, conn)) = conn {
+        if let Some((peer_id, conn)) = self.mesh_data_connections().await.into_iter().next() {
             let _ = self.initiate_gossip_inner(conn, peer_id, false).await;
         }
     }
