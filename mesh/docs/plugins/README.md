@@ -1902,3 +1902,72 @@ new grants require a process restart. A consumer plugin bound to a capability
 provider is the composition this describes; it is not a production-readiness
 claim. Exclusive provider ownership is the v1 binding behaviour; shared or
 read-only providers are not part of this contract.
+
+### Approving bound operations
+
+An operator can require a plugin's approval before a bound operation is
+dispatched, for example before a wallet pays an invoice:
+
+```toml
+[[plugin]]
+name = "spending-rules"
+approve_operations = ["wallet_pay", "wallet_pay_onchain"]
+```
+
+Before it dispatches a listed operation, whichever plugin asked for it, the
+host calls the operation `approve_operation` on every plugin that lists it:
+
+```json
+{ "caller": "pay-lightning", "operation": "wallet_pay",
+  "input_json": "<the input, as the provider would receive it>",
+  "request_id": null, "exchange_id": null }
+```
+
+Each must reply `{"allow": true}`. Anything else refuses the call:
+`{"allow": false, "reason": "…"}`, an error, an unreadable reply, no reply
+within 10 seconds, or an approver that is crashed, failed to start, disabled or
+not installed. The caller gets `not_dispatched` with a reason that starts
+`approval refused: `, and the provider receives nothing. An approver is asked
+once: a crash while it decides is a refusal. With no
+`approve_operations` entry nothing changes. A name added by an owner-control
+config apply applies at once, and disabling an approver that way refuses at
+once; removing a name, or enabling the approver again, applies when the node
+restarts. Editing `config.toml` by hand changes nothing on a running node, so
+payments stay unchecked until it restarts.
+
+List every operation that can pay: naming only `wallet_pay` leaves on-chain
+payments unchecked. A name must be one that a configured `operation_bindings`
+entry or an installed plugin's manifest lists, so set up the paying plugin's
+binding before the rule. Otherwise the node does not start, or refuses the
+config change, with an error that shows the name and the allowed ones: correct
+the name or remove the entry, for example after uninstalling the paying plugin.
+If the installed plugins can't be read, a name that no configured binding lists
+is refused too, since it cannot be looked up. A config change that keeps a rule the node
+already holds is not refused for that rule. The next start still needs the lookup, so
+repair the install before restarting.
+
+A listed name that no enabled binding sends checks nothing right now; the node
+says so in its log, at start and after a config change, and in the approver's
+plugin status.
+
+`wallet_pay` carries the most the payment may cost. `wallet_pay_onchain` carries
+only the amount sent, and the network fee is added on top, so an approver cannot
+cap an on-chain payment's full cost.
+
+The host checks bound operations only. It does not check the operator's own
+calls to a plugin's tools, or a plugin that pays with a wallet of its own.
+
+A caller names the request an operation belongs to with
+`plugin/bound_operation_v2`, available when the host lists
+`operation_approval.v1`:
+
+```json
+{ "request": { "binding": "wallet", "handle": "…", "operation": "wallet_pay",
+               "input_json": "…" },
+  "request_id": "…", "exchange_id": "…" }
+```
+
+Both ids are optional and are what the caller says; the host passes them to the
+approvers and not to the provider. An approving plugin also declares the
+manifest capability `operation_approval.v1`, so that a host which would not ask
+it disables it instead of running it unasked.

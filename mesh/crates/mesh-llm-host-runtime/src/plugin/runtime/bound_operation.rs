@@ -128,6 +128,15 @@ impl BoundDispatched {
 
 #[cfg(test)]
 impl ExternalPlugin {
+    pub(in crate::plugin) async fn drop_authentication_for_test(&self) {
+        self.runtime
+            .lock()
+            .await
+            .as_mut()
+            .unwrap()
+            .authenticated_peer = false;
+    }
+
     pub(in crate::plugin) async fn bound_test_pending(&self) -> super::PendingResponses {
         self.runtime.lock().await.as_ref().unwrap().pending.clone()
     }
