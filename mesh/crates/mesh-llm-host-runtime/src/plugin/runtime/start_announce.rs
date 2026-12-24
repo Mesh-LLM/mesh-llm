@@ -65,7 +65,7 @@ impl ExternalPlugin {
 
     /// Whether the installed process's start finished; `None` when none is
     /// installed.
-    pub(in crate::plugin) async fn runtime_started(&self) -> Option<bool> {
+    pub(super) async fn runtime_started(&self) -> Option<bool> {
         self.runtime
             .lock()
             .await

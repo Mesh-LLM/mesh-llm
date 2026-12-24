@@ -15,6 +15,17 @@ impl ExternalPlugin {
         Some(runtime.generation)
     }
 
+    /// [`Self::bound_generation`] of a process that has also finished
+    /// starting, both read of the same one.
+    pub(in crate::plugin) async fn started_generation(&self) -> Option<u64> {
+        let runtime = self.runtime.lock().await;
+        let runtime = runtime.as_ref()?;
+        if !runtime.started || !runtime.authenticated_peer || self.manifest.lock().await.is_none() {
+            return None;
+        }
+        Some(runtime.generation)
+    }
+
     pub(crate) async fn admit_bound_operation(
         &self,
         generation: u64,

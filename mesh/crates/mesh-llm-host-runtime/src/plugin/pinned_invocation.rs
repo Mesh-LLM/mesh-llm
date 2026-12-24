@@ -11,10 +11,10 @@ use tokio::time::Instant;
 
 /// Calls that may be running in plugins for public readers at once. The
 /// protocol cannot tell a plugin to stop, so a call keeps its place until the
-/// plugin answers, however soon its reader gave up.
+/// plugin answers or disconnects, however soon its reader gave up.
 const PLACES: usize = 8;
-/// How long a call with no answer keeps its place.
-const HELD: Duration = Duration::from_secs(600);
+/// No deadline of its own for a reply: a disconnect ends the wait.
+const UNTIL_DISCONNECT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 
 impl PluginManager {
     /// The process of `plugin_name` that has finished starting, for
@@ -25,10 +25,7 @@ impl PluginManager {
             return Some(0);
         }
         let plugin = self.inner.plugins.get(plugin_name)?;
-        if plugin.runtime_started().await != Some(true) {
-            return None;
-        }
-        plugin.bound_generation().await
+        plugin.started_generation().await
     }
 
     /// Asks that process for an operation, waiting at most `patience`. The
@@ -50,7 +47,16 @@ impl PluginManager {
                 .pinned_call(&plugin, generation, &operation, patience)
                 .await
         };
-        within(PUBLIC_CALLS.clone(), patience, call).await?
+        let plugin = plugin_name.to_string();
+        let late = move |reply: Result<ToolCallResult, String>| {
+            let failure = match reply {
+                Ok(result) if result.is_error => result.content_json,
+                Ok(_) => return,
+                Err(error) => error,
+            };
+            tracing::warn!(%plugin, %failure, "Plugin call failed after its reader left");
+        };
+        within(PUBLIC_CALLS.clone(), patience, call, late).await?
     }
 
     async fn pinned_call(
@@ -72,7 +78,8 @@ impl PluginManager {
             .await
             .map_err(|refused| format!("{refused:?}"))?;
         let sent = admission.send();
-        let (response, refusal) = sent.response_with_refusal(Instant::now() + HELD).await;
+        let deadline = Instant::now() + UNTIL_DISCONNECT;
+        let (response, refusal) = sent.response_with_refusal(deadline).await;
         if let Some(message) = refusal {
             return Err(message);
         }
@@ -91,21 +98,26 @@ impl PluginManager {
 }
 
 /// Runs `call` in one of `places` and waits `patience` for it. A call that
-/// outlasts the wait goes on, still holding its place.
+/// outlasts the wait goes on, still holding its place, and gives what it
+/// returns to `late`.
 async fn within<T: Send + 'static>(
     places: Arc<Semaphore>,
     patience: Duration,
     call: impl Future<Output = T> + Send + 'static,
+    late: impl FnOnce(T) + Send + 'static,
 ) -> Result<T, String> {
     let place = places
         .try_acquire_owned()
         .map_err(|_| "too many calls are still running")?;
-    let running = tokio::spawn(async move {
+    let (reader, reply) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
         let _place = place;
-        call.await
+        if let Err(unread) = reader.send(call.await) {
+            late(unread);
+        }
     });
-    match tokio::time::timeout(patience, running).await {
-        Ok(joined) => joined.map_err(|error| error.to_string()),
+    match tokio::time::timeout(patience, reply).await {
+        Ok(reply) => reply.map_err(|error| error.to_string()),
         Err(_) => Err("no reply in time".into()),
     }
 }
@@ -119,16 +131,21 @@ mod tests {
         let places = Arc::new(Semaphore::new(1));
         let patience = Duration::from_millis(10);
         let (answer, answered) = tokio::sync::oneshot::channel::<()>();
-        let slow = within(places.clone(), patience, answered).await;
+        let (late, lost) = tokio::sync::oneshot::channel();
+        let report = move |reply| late.send(reply).unwrap();
+        let slow = within(places.clone(), patience, answered, report).await;
         assert_eq!(slow.unwrap_err(), "no reply in time");
 
-        let refused = within(places.clone(), patience, async {}).await;
+        let refused = within(places.clone(), patience, async {}, drop).await;
         assert_eq!(refused.unwrap_err(), "too many calls are still running");
 
         answer.send(()).unwrap();
         let freed = tokio::time::timeout(Duration::from_secs(20), places.acquire()).await;
         drop(freed.expect("the answer frees the place").unwrap());
+        lost.await
+            .expect("the late reply is reported")
+            .expect("it answered");
         let wait = Duration::from_secs(20);
-        assert_eq!(within(places, wait, async { 1 }).await, Ok(1));
+        assert_eq!(within(places, wait, async { 1 }, drop).await, Ok(1));
     }
 }
