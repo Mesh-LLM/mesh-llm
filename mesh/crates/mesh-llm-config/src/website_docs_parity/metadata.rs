@@ -137,9 +137,13 @@ fn expected_restart(
     if path.starts_with("request_defaults.") && scope == ConfigRestartScope::None {
         return "request-time";
     }
-    // The host copies the allowlist into the plugin's launch spec when the
-    // node starts, so restarting only the plugin process keeps the old list.
-    if path == "plugin.<name>.models" && scope == ConfigRestartScope::ProcessRestart {
+    // The node holds both lists, so restarting only the plugin process keeps
+    // the old ones.
+    if matches!(
+        path,
+        "plugin.<name>.models" | "plugin.<name>.approve_operations"
+    ) && scope == ConfigRestartScope::ProcessRestart
+    {
         return "Mesh node restart";
     }
     if path.starts_with("plugin.") && scope == ConfigRestartScope::ProcessRestart {

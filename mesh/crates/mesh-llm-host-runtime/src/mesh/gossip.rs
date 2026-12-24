@@ -15,8 +15,7 @@ use crate::mesh::requirements::current_time_unix_ms;
 use crate::mesh::stage_transport::PeerLifecycleCaptureEvent;
 use crate::protocol::{
     ControlProtocol, GossipWithPluginKeys, NODE_PROTOCOL_GENERATION, OutboundGossip, STREAM_GOSSIP,
-    connection_protocol, decode_gossip_frame_and_plugin_keys, read_len_prefixed,
-    write_gossip_payload,
+    connection_protocol, read_len_prefixed, write_gossip_payload,
 };
 use anyhow::Result;
 use iroh::{EndpointAddr, EndpointId, endpoint::Connection};
@@ -25,6 +24,7 @@ use mesh_llm_membership::announcements::{
 };
 
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
+use tokio::sync::OwnedSemaphorePermit;
 
 mod admission;
 mod discovery;
@@ -85,6 +85,8 @@ pub(crate) struct JoinProbeSuccess {
     /// The candidate's verified plugin keys, stored only once it is admitted.
     plugin_keys: Announced,
     rtt_ms: u32,
+    /// Held until the announcements are applied or dropped.
+    turn: Option<OwnedSemaphorePermit>,
     elapsed: std::time::Duration,
 }
 
@@ -110,6 +112,7 @@ impl JoinProbeSuccess {
             announcements,
             plugin_keys: Announced::default(),
             rtt_ms,
+            turn: None,
             elapsed: std::time::Duration::from_millis(0),
         }
     }
@@ -535,7 +538,7 @@ impl Node {
         )
         .await
         {
-            Ok(Ok(((their_announcements, their_plugin_keys), rtt_ms))) => {
+            Ok(Ok((_turn, (their_announcements, their_plugin_keys), rtt_ms))) => {
                 self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, true)
                     .await?;
                 self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
@@ -684,9 +687,9 @@ impl Node {
         let started = std::time::Instant::now();
         let result = tokio::time::timeout(CLIENT_AUTO_JOIN_PROBE_TIMEOUT, async {
             let conn = connect_mesh(&self.endpoint, candidate.addr.clone()).await?;
-            let ((announcements, plugin_keys), rtt_ms) =
+            let (turn, (announcements, plugin_keys), rtt_ms) =
                 self.gossip_round_trip(&conn, peer_id).await?;
-            Ok::<_, anyhow::Error>((conn, announcements, plugin_keys, rtt_ms))
+            Ok::<_, anyhow::Error>((conn, announcements, plugin_keys, rtt_ms, turn))
         })
         .await
         .map_err(|_| {
@@ -703,6 +706,7 @@ impl Node {
             announcements: result.1,
             plugin_keys: result.2,
             rtt_ms: result.3,
+            turn: result.4,
             elapsed: started.elapsed(),
         })
     }
@@ -712,6 +716,7 @@ impl Node {
         success: JoinProbeSuccess,
     ) -> Result<(String, Option<String>)> {
         let JoinProbeSuccess {
+            turn: _turn,
             candidate,
             conn,
             announcements,
@@ -783,7 +788,7 @@ impl Node {
         remote: EndpointId,
         discover_peers: bool,
     ) -> Result<()> {
-        let ((their_announcements, their_plugin_keys), rtt_ms) =
+        let (_turn, (their_announcements, their_plugin_keys), rtt_ms) =
             self.gossip_round_trip(&conn, remote).await?;
         self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, discover_peers)
             .await?;
@@ -802,12 +807,13 @@ impl Node {
     /// One gossip exchange: the remote's announcements and verified plugin
     /// keys, and the round-trip time. Validates the direct sender before
     /// retaining signed records; the caller stores plugin keys only once
-    /// the remote is admitted (`store_plugin_keys_if_admitted`).
+    /// the remote is admitted (`store_plugin_keys_if_admitted`), and keeps
+    /// the permit until it has applied the announcements.
     pub(crate) async fn gossip_round_trip(
         &self,
         conn: &Connection,
         remote: EndpointId,
-    ) -> Result<(GossipWithPluginKeys, u32)> {
+    ) -> Result<(Option<OwnedSemaphorePermit>, GossipWithPluginKeys, u32)> {
         let protocol = connection_protocol(conn);
         let t0 = std::time::Instant::now();
         let (mut send, mut recv) = conn.open_bi().await?;
@@ -828,18 +834,15 @@ impl Node {
 
         let buf = read_len_prefixed(&mut recv).await?;
         let rtt_ms = t0.elapsed().as_millis() as u32;
-        let (inbound, their_plugin_keys) =
-            decode_gossip_frame_and_plugin_keys(protocol, remote, &buf)?;
-        self.validate_direct_announcement_before_payload_apply(
-            &inbound.announcements,
-            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
-        )
-        .await?;
-        let their_announcements = self.resolve_inbound_gossip(remote, inbound).await;
-
+        // Before the decode, so that the decoded message never waits for the remote.
         let _ = recv.read_to_end(0).await;
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        Ok(((their_announcements, their_plugin_keys), rtt_ms))
+
+        let (turn, inbound, their_plugin_keys) = self
+            .decode_direct_gossip(protocol, remote, &buf, true)
+            .await?;
+        let their_announcements = self.resolve_inbound_gossip(remote, inbound).await;
+        Ok((turn, (their_announcements, their_plugin_keys), rtt_ms))
     }
 
     /// Apply peer announcements and refresh observed path latency.
@@ -891,13 +894,10 @@ impl Node {
         mut recv: iroh::endpoint::RecvStream,
     ) -> Result<()> {
         let buf = super::pre_admission::read_pre_admission_frame(&mut recv).await?;
-        let (inbound, their_plugin_keys) =
-            decode_gossip_frame_and_plugin_keys(protocol, remote, &buf)?;
-        self.validate_direct_announcement_before_payload_apply(
-            &inbound.announcements,
-            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
-        )
-        .await?;
+        let (turn, inbound, their_plugin_keys) = self
+            .decode_direct_gossip(protocol, remote, &buf, false)
+            .await?;
+        drop(buf);
         let their_announcements = self.resolve_inbound_gossip(remote, inbound).await;
         let negotiated_protocol_generation = match protocol {
             ControlProtocol::ProtoV1 => Some(NODE_PROTOCOL_GENERATION),
@@ -907,36 +907,44 @@ impl Node {
             .await?;
 
         let outbound = self.collect_gossip_reply(remote).await;
-        write_gossip_payload(
-            &mut send,
-            protocol,
-            &outbound,
-            self.endpoint.id(),
-            &self.plugin_keys.own_announced(),
-            &self.gossip_encoder,
-            remote,
-        )
-        .await?;
-        send.finish()?;
-
-        let _ = recv.read_to_end(0).await;
-
-        self.apply_announced_peers(
-            remote,
-            &their_announcements,
-            None,
-            negotiated_protocol_generation,
-            true,
-        )
-        .await?;
-        self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-            .await;
-        self.refresh_gossip_path_rtt(remote, None).await;
-
-        self.enqueue_inbound_discovery(&their_announcements).await;
-
-        Ok(())
+        let reply = async {
+            write_gossip_payload(
+                &mut send,
+                protocol,
+                &outbound,
+                self.endpoint.id(),
+                &self.plugin_keys.own_announced(),
+                &self.gossip_encoder,
+                remote,
+            )
+            .await?;
+            send.finish()?;
+            let _ = recv.read_to_end(0).await;
+            anyhow::Ok(())
+        };
+        let apply = async move {
+            // Declared first, so that it's released only once the message is gone.
+            let (_turn, their_announcements) = (turn, their_announcements);
+            self.apply_announced_peers(
+                remote,
+                &their_announcements,
+                None,
+                negotiated_protocol_generation,
+                true,
+            )
+            .await?;
+            self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
+                .await;
+            self.refresh_gossip_path_rtt(remote, None).await;
+            self.enqueue_inbound_discovery(&their_announcements).await;
+            anyhow::Ok(())
+        };
+        // Side by side, so that a peer that never takes its reply doesn't keep
+        // its message in memory.
+        let (replied, applied) = tokio::join!(reply, apply);
+        replied.and(applied)
     }
+
     /// Lists a peer's plugin keys only while it is an admitted member. Checked
     /// and written under the state lock, as every removal clears them, so a
     /// peer rejected or removed in between is never listed again.

@@ -232,7 +232,9 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                     );
                                 }
                                 Some(super::proto::envelope::Payload::RpcRequest(request)) => {
-                                    if request.method == mesh_llm_plugin::operation_binding::METHOD {
+                                    if request.method == mesh_llm_plugin::operation_binding::METHOD
+                                        || request.method == mesh_llm_plugin::operation_approval::METHOD
+                                    {
                                         operation_binding::forward(
                                             plugin_name.clone(), request_id, request,
                                             PluginRequestPeer { authenticated: authenticated_peer, runtime: runtime.clone(), generation },

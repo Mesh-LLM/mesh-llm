@@ -67,7 +67,7 @@ fn grant_setting(path: &str, schema: ConfigValueSchema) -> ConfigSettingSchema {
     ];
     setting.apply_mode = ConfigApplyMode::DynamicApply;
     setting.restart_scope = ConfigRestartScope::None;
-    setting.description = Some("Operator-owned OpenAI lifecycle permission; owner apply refreshes grants immediately. Absent grants provide no access.".into());
+    setting.description = Some("Operator-owned OpenAI lifecycle permission; owner apply refreshes grants immediately. Without this table an installed plugin keeps the access it was installed with, and any other plugin has none; an empty table removes all access.".into());
     setting
 }
 
