@@ -644,15 +644,16 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             load_started = record_startup_load_started(&params);
         }
         first_attempt = false;
-        let Some((launch_handles, launch_started)) = launch_startup_local_model_task(
+        let launched = launch_startup_local_model_task(
             &params,
             &mut stop_rx,
             &prepared,
             &return_retry,
             restore_local_on_split_failure,
         )
-        .await
-        else {
+        .await;
+        return_retry.relaunch_settled();
+        let Some((launch_handles, launch_started)) = launched else {
             if let Some(pending) = pending_return.take() {
                 let Some(pending) = pending
                     .wait_to_retry(&params.model_name, &mut stop_rx)

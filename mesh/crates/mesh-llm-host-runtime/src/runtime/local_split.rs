@@ -543,6 +543,12 @@ async fn prepare_split_runtime_start(
             canonical_coordinator,
         )?
     };
+    // The mesh may have changed since the return to this split was decided.
+    anyhow::ensure!(
+        spec.return_retry
+            .relaunch_keeps_layers(&planned_topology.stages, spec.node.id()),
+        "the split would come back with layers its peers have not run"
+    );
     let stage_admissions = realize_split_stage_admissions(
         spec.model_path,
         model_ref,

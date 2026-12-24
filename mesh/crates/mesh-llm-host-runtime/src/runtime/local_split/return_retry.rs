@@ -7,8 +7,11 @@
 //! until a split holds for [`STEADY_SPLIT`].
 //!
 //! Every split start brings its own coordinator, so the model task owns this
-//! state and each coordinator shares it.
+//! state and each coordinator shares it. The relaunch reads it too: it plans
+//! again, and must not end up with layers a peer would have to download.
 
+use super::RuntimeSliceStagePlan;
+use super::coordinator::split_peers_keep_their_layers;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
@@ -29,6 +32,8 @@ struct ReturnState {
     stay: Duration,
     /// Since when it has been possible at every check.
     possible_since: Option<Instant>,
+    /// The stages of the lost split, while a relaunch brings it back.
+    returning_to: Option<Vec<RuntimeSliceStagePlan>>,
 }
 
 impl ReturnRetryGate {
@@ -58,6 +63,32 @@ impl ReturnRetryGate {
         }
     }
 
+    /// Holds the relaunch about to start to the layers the nodes of the lost
+    /// split `ran`, until [`Self::relaunch_settled`].
+    pub(super) fn hold_relaunch_to(&self, ran: &[RuntimeSliceStagePlan]) {
+        self.state().returning_to = Some(ran.to_vec());
+    }
+
+    /// Whether a split start may go ahead with `planned`. Always true unless it
+    /// brings a lost split back.
+    pub(super) fn relaunch_keeps_layers(
+        &self,
+        planned: &[RuntimeSliceStagePlan],
+        local: iroh::EndpointId,
+    ) -> bool {
+        self.state()
+            .returning_to
+            .as_ref()
+            .is_none_or(|ran| split_peers_keep_their_layers(ran, planned, local))
+    }
+
+    /// Frees the next split start, whatever became of the relaunch. When neither
+    /// the split nor the local model came up, a split that downloads is better
+    /// than an offline model.
+    pub(in crate::runtime) fn relaunch_settled(&self) {
+        self.state().returning_to = None;
+    }
+
     fn state(&self) -> MutexGuard<'_, ReturnState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -65,6 +96,7 @@ impl ReturnRetryGate {
 
 #[cfg(test)]
 mod tests {
+    use super::super::test_support::{make_id, stage};
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -88,6 +120,22 @@ mod tests {
         gate.record_loss(STEADY_SPLIT);
         assert!(gate.allows(true));
         assert_eq!(gate.record_return(), FIRST_STAY);
+    }
+
+    #[test]
+    fn a_relaunch_keeps_its_layers_until_it_is_settled() {
+        let gate = ReturnRetryGate::default();
+        let relaunch = gate.clone();
+        let ran = [stage(1, 0, 0, 20), stage(2, 1, 20, 40)];
+        let another_peer = [stage(1, 0, 0, 20), stage(3, 1, 20, 40)];
+        let keeps = |planned| relaunch.relaunch_keeps_layers(planned, make_id(1));
+
+        assert!(keeps(&another_peer), "a first split start is free");
+        gate.hold_relaunch_to(&ran);
+        assert!(keeps(&ran));
+        assert!(!keeps(&another_peer));
+        gate.relaunch_settled();
+        assert!(keeps(&another_peer));
     }
 
     /// Plays a peer that is there for `up`, then away for `down`, over a day,

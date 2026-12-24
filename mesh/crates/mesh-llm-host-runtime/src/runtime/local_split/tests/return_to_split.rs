@@ -86,7 +86,8 @@ fn snapshot(node: &Node, peer: u8) -> SplitParticipantSnapshot {
 }
 
 /// A runtime loop that falls back and relaunches the split when asked. Counts
-/// the relaunches, and checks that `gate` knew of each one when it was asked.
+/// the relaunches, and checks that `gate` knew of each one when it was asked,
+/// and which layers it may bring back.
 fn runtime_loop(
     gate: &ReturnRetryGate,
 ) -> (
@@ -108,6 +109,9 @@ fn runtime_loop(
                 SplitCoordinatorEvent::ReturnToSplit(event) => {
                     relaunches += 1;
                     assert!(!gate.allows(true), "the return is recorded first");
+                    let with_peer = |seed| [stage(1, 0, 0, 20), stage(seed, 1, 20, 40)];
+                    assert!(gate.relaunch_keeps_layers(&with_peer(2), make_id(1)));
+                    assert!(!gate.relaunch_keeps_layers(&with_peer(3), make_id(1)));
                     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
                 }
                 _ => panic!("unexpected event"),
@@ -160,6 +164,66 @@ async fn a_peer_that_never_ran_the_split_does_not_bring_it_back() {
     assert!(split.return_plan_ready("test", &snapshot(&node, 2)));
 }
 
+/// Peer 3 joined since the split was lost. It is closer than peer 2, but too
+/// small for the context the split had. The operator set no context, so a
+/// relaunch would take peer 3 with a shorter one, and peer 3 has never run a
+/// stage: the local model keeps serving until peer 3 is gone.
+#[tokio::test]
+async fn a_closer_peer_a_relaunch_would_take_keeps_the_local_model() {
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let gate = ReturnRetryGate::default();
+    let mut split = split_on(&node, &gate, tokio::sync::mpsc::channel(1).0);
+    split.package.source_model_bytes = 18_000_000_000;
+    split.ctx_size = 131_072;
+    split.topology_resources.native_context_length = 131_072;
+    let peers = [(2, 20, 3), (3, 8, 1)].map(|(seed, gb, rtt)| {
+        let peer = SplitParticipant::new(make_id(seed), gb * 1_000_000_000, None);
+        (peer, rtt)
+    });
+    let with = |peers: &[(SplitParticipant, u32)]| {
+        let mut back = snapshot(&node, 2);
+        back.participants = vec![SplitParticipant::new(node.id(), 24_000_000_000, None)];
+        for (peer, rtt) in peers {
+            back.participants.push(*peer);
+            back.pairwise_rtt
+                .insert(&node.id().to_string(), &peer.node_id.to_string(), *rtt);
+        }
+        if let [(a, _), (b, _)] = peers {
+            back.pairwise_rtt
+                .insert(&a.node_id.to_string(), &b.node_id.to_string(), 3);
+        }
+        back
+    };
+
+    let lost = split.relaunch_stages("test", &with(&peers[..1])).unwrap();
+    split.active.stages = lost;
+    assert!(split.return_plan_ready("test", &with(&peers[..1])));
+
+    let relaunched = split.relaunch_stages("test", &with(&peers)).unwrap();
+    assert_eq!(relaunched[1].node_id, make_id(3));
+    assert!(!split.return_plan_ready("test", &with(&peers)));
+}
+
+/// An operator gave peer 2 only the last ten layers. The relaunch reads the same
+/// assignments, so the split comes back to them, whatever a free plan would be.
+#[tokio::test]
+async fn a_split_with_fixed_assignments_comes_back_to_them() {
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let gate = ReturnRetryGate::default();
+    let mut split = split_on(&node, &gate, tokio::sync::mpsc::channel(1).0);
+    split.active.stages = vec![
+        local_stage(node.id(), 0, 0, 30),
+        local_stage(make_id(2), 1, 30, 40),
+    ];
+    assert!(
+        !split.return_plan_ready("test", &snapshot(&node, 2)),
+        "a free plan gives peer 2 more layers"
+    );
+    split.topology_locked = true;
+    assert!(split.return_plan_ready("test", &snapshot(&node, 2)));
+    assert!(!split.return_plan_ready("test", &snapshot(&node, 3)));
+}
+
 #[test]
 fn a_peer_comes_back_only_to_layers_it_ran() {
     let (local, peer) = (make_id(1), make_id(2));
@@ -186,9 +250,9 @@ fn a_return_that_would_elect_another_coordinator_keeps_the_local_model() {
     let back = SplitParticipant::new(make_id(2), 24_000_000_000, None);
     let refuses_downloads = SplitParticipant::new(make_id(3), 48_000_000_000, None);
 
-    assert_eq!(relaunch_elects_another(local.node_id, &[local, back]), None);
+    assert_eq!(split_elects_another(local.node_id, &[local, back]), None);
     assert_eq!(
-        relaunch_elects_another(local.node_id, &[local, back, refuses_downloads]),
+        split_elects_another(local.node_id, &[local, back, refuses_downloads]),
         Some(refuses_downloads.node_id)
     );
 }
@@ -208,7 +272,7 @@ fn a_larger_node_with_another_copy_of_the_model_does_not_hold_the_return() {
         }];
         let electorate =
             relaunch_electorate(vec![local, back, larger], &excluded, local_source_required);
-        relaunch_elects_another(local.node_id, &electorate)
+        split_elects_another(local.node_id, &electorate)
     };
 
     let mismatch = SplitParticipantExclusionReason::PackageManifestMismatch;

@@ -192,16 +192,13 @@ pub(super) enum SplitReplanDecision {
     Candidate,
 }
 
-/// The coordinator a split relaunch would elect, when it is not `local`.
-/// The relaunch elects from the mesh membership, which can hold a peer the
-/// return check's inventory snapshot left out, such as a node with more VRAM
-/// that refuses downloads. That peer would win, this node would stand by, and
-/// the working local model would go offline for a split that may not form.
-pub(super) fn relaunch_elects_another(
+/// The coordinator `members` elect, by the startup election's rule, when it is
+/// not `local`.
+pub(super) fn split_elects_another(
     local: iroh::EndpointId,
-    membership: &[SplitParticipant],
+    members: &[SplitParticipant],
 ) -> Option<iroh::EndpointId> {
-    super::canonical_split_coordinator(membership).filter(|elected| *elected != local)
+    canonical_split_coordinator(members).filter(|elected| *elected != local)
 }
 
 /// Whether every stage of `planned` that is not on `local` stays within layers
@@ -854,6 +851,7 @@ impl SplitTopologyCoordinator {
         if !go_ahead {
             return true;
         }
+        self.return_retry.hold_relaunch_to(&self.active.stages);
         let requested = request_return_to_split(&self.event_tx, reason).await;
         self.keep_watching_after_return_request(reason, requested)
     }
@@ -893,13 +891,9 @@ impl SplitTopologyCoordinator {
         snapshot: &SplitParticipantSnapshot,
     ) -> bool {
         let possible = self
-            .replan_candidate(reason, snapshot, &[])
-            .is_some_and(|candidate| {
-                split_peers_keep_their_layers(
-                    &self.active.stages,
-                    &candidate.generation.stages,
-                    self.node.id(),
-                )
+            .relaunch_stages(reason, snapshot)
+            .is_some_and(|planned| {
+                split_peers_keep_their_layers(&self.active.stages, &planned, self.node.id())
             });
         let ready = self.return_retry.allows(possible);
         if possible && !ready {
@@ -912,8 +906,60 @@ impl SplitTopologyCoordinator {
         ready
     }
 
-    /// Whether a relaunch would elect another node coordinator; see
-    /// [`relaunch_elects_another`]. Logs the reason the local model stays.
+    /// The stages a relaunch would plan over `snapshot`, from the settings the
+    /// split first started with. The context and lanes the lost split settled on
+    /// can lead to other nodes: the planner prefers a close peer to a longer
+    /// context.
+    pub(super) fn relaunch_stages(
+        &self,
+        reason: &'static str,
+        snapshot: &SplitParticipantSnapshot,
+    ) -> Option<Vec<RuntimeSliceStagePlan>> {
+        if self.topology_locked {
+            // The relaunch reads the same assignments.
+            let is_back = |stage: &RuntimeSliceStagePlan| {
+                snapshot
+                    .participants
+                    .iter()
+                    .any(|participant| participant.node_id == stage.node_id)
+            };
+            let all_back = self.active.stages.iter().all(is_back);
+            return all_back.then(|| self.active.stages.clone());
+        }
+        if !split_participants_meet_minimum(&snapshot.participants) {
+            return None;
+        }
+        let planned = plan_runtime_slice_topology_with_resources(
+            &self.active.topology_id,
+            &self.model_ref,
+            &self.package,
+            &snapshot.participants,
+            &snapshot.excluded,
+            SplitTopologyResourceInputs {
+                pairwise_rtt: Some(snapshot.pairwise_rtt.clone()),
+                ..self.topology_resources.clone()
+            },
+            self.node.id(),
+        );
+        match planned {
+            Ok(planned) => Some(planned.stages).filter(|stages| split_stages_meet_minimum(stages)),
+            Err(err) => {
+                tracing::debug!(
+                    model_ref = self.model_ref,
+                    reason,
+                    error = %err,
+                    "the split cannot come back with the current peers"
+                );
+                None
+            }
+        }
+    }
+
+    /// Whether a relaunch would elect another node coordinator. It elects from
+    /// the mesh membership, which can hold a peer the inventory snapshot left
+    /// out, such as a node with more VRAM that refuses downloads. That peer
+    /// would win, this node would stand by, and the working local model would go
+    /// offline for a split that may not form. Logs why the local model stays.
     async fn relaunch_would_elect_another(
         &self,
         reason: &'static str,
@@ -931,7 +977,7 @@ impl SplitTopologyCoordinator {
             excluded,
             self.local_source_required,
         );
-        let Some(elected) = relaunch_elects_another(self.node.id(), &electorate) else {
+        let Some(elected) = split_elects_another(self.node.id(), &electorate) else {
             return false;
         };
         tracing::info!(
@@ -1263,7 +1309,7 @@ pub(super) fn split_replan_yields_to(
             member.vram_bytes = local_advertised_vram_bytes;
         }
     }
-    canonical_split_coordinator(&members).filter(|elected| *elected != local_node_id)
+    split_elects_another(local_node_id, &members)
 }
 
 /// Smallest predicted bottleneck improvement worth a cutover.
