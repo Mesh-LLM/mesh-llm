@@ -183,7 +183,11 @@ async fn apply_selected_route_policy(
         return SelectedRouteAdmission::NextCandidate;
     }
     add_selected_route_metadata(stream, result.headers.clone());
-    set_exchange_headers(stream, &request.exchange_id());
+    set_exchange_headers(
+        stream,
+        &request.request_id.as_uuid().to_string(),
+        &request.exchange_id(),
+    );
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
@@ -198,16 +202,21 @@ async fn apply_selected_route_policy(
     }
 }
 
-/// Names the exchange a response belongs to.
+/// Names the exchange a response belongs to, to the caller and in the request
+/// log, so the id the caller holds finds its request.
 pub(in crate::network::openai) fn set_exchange_headers(
     stream: &mut ClientStream,
+    request_id: &str,
     exchange_id: &str,
 ) {
     // A continuation's head has already been sent.
     if crate::network::openai::response::stream_resume::continuation().is_some() {
         return;
     }
-    stream.set_host_response_headers(vec![("X-Exchange-Id", exchange_id.to_owned())]);
+    let named = stream.set_host_response_headers(vec![("X-Exchange-Id", exchange_id.to_owned())]);
+    if named && let Some(state) = crate::logging_runtime_state() {
+        state.record_sent_exchange_id(request_id, exchange_id);
+    }
 }
 
 fn selected_route_event(
@@ -392,11 +401,11 @@ mod tests {
     async fn the_last_route_names_the_exchange() {
         let head = b"HTTP/1.1 200 OK\r\nx-exchange-id: upstream\r\nContent-Length: 0\r\n\r\n";
         let (mut stream, caller) = client_pair().await;
-        set_exchange_headers(&mut stream, "one");
-        set_exchange_headers(&mut stream, "two");
+        set_exchange_headers(&mut stream, "request", "one");
+        set_exchange_headers(&mut stream, "request", "two");
         stream.write_all(head).await.unwrap();
         // The head is committed: a later route renames nothing.
-        set_exchange_headers(&mut stream, "three");
+        set_exchange_headers(&mut stream, "request", "three");
         stream.flush().await.unwrap();
         let sent = String::from_utf8(caller_bytes(stream, caller).await).unwrap();
         assert!(sent.contains("X-Exchange-Id: two\r\n"), "{sent}");
@@ -410,7 +419,7 @@ mod tests {
 
         let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
         let (mut stream, mut caller) = client_pair().await;
-        set_exchange_headers(&mut stream, "one");
+        set_exchange_headers(&mut stream, "request", "one");
         stream.write_all(head.as_bytes()).await.unwrap();
         // No flush and no body: the caller already has the whole head.
         let mut sent = Vec::new();
@@ -439,7 +448,7 @@ mod tests {
             let start = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ";
             let head = format!("{start}{}\r\n\r\n", "p".repeat(size - start.len() - 4));
             let (mut stream, caller) = client_pair().await;
-            set_exchange_headers(&mut stream, "one");
+            set_exchange_headers(&mut stream, "request", "one");
             let read = tokio::spawn(async move {
                 let mut caller = caller;
                 let mut sent = Vec::new();
@@ -462,7 +471,7 @@ mod tests {
         stream_resume::with_stream_resume(async {
             begin_continuation();
             add_selected_route_metadata(&mut stream, vec![("x-plugin".into(), "1".into())]);
-            set_exchange_headers(&mut stream, "one");
+            set_exchange_headers(&mut stream, "request", "one");
             stream.write_all(frame).await.unwrap();
             stream.flush().await.unwrap();
         })

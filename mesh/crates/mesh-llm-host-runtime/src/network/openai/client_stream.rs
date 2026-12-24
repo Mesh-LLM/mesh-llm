@@ -153,7 +153,10 @@ impl ClientStream {
         Ok(())
     }
     /// Headers the host itself writes on this response, over any upstream's.
-    pub(crate) fn set_host_response_headers(&mut self, headers: Vec<(&'static str, String)>) {
+    pub(crate) fn set_host_response_headers(
+        &mut self,
+        headers: Vec<(&'static str, String)>,
+    ) -> bool {
         if !matches!(self, Self::Metadata { .. }) {
             let original = std::mem::replace(self, Self::Null);
             *self = Self::Metadata {
@@ -161,8 +164,9 @@ impl ClientStream {
                 metadata: Box::new(ResponseMetadata::new(Vec::new())),
             };
         }
-        if let Self::Metadata { metadata, .. } = self {
-            metadata.set_host(headers);
+        match self {
+            Self::Metadata { metadata, .. } => metadata.set_host(headers),
+            _ => false,
         }
     }
     pub(crate) fn with_response_metadata(self, headers: Vec<(String, String)>) -> Self {

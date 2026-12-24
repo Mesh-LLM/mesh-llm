@@ -46,11 +46,12 @@ impl ResponseMetadata {
         }
     }
     /// Replaces the host's headers: the last route selected names the
-    /// exchange. A no-op once the response head is committed.
-    pub(super) fn set_host(&mut self, headers: Vec<(&'static str, String)>) {
+    /// exchange. A no-op, answering `false`, once the head is committed.
+    pub(super) fn set_host(&mut self, headers: Vec<(&'static str, String)>) -> bool {
         if !self.header_complete {
             self.host = headers;
         }
+        !self.header_complete
     }
 
     pub(super) fn add(&mut self, headers: Vec<(String, String)>) -> io::Result<()> {

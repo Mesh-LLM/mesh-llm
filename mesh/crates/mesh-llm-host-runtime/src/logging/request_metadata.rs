@@ -173,6 +173,16 @@ impl RequestSummaryMetadata {
 
     /// Preserve the first truthful value for each field. A later source can
     /// fill a missing classification but cannot overwrite an earlier one.
+    /// Take `exchange_id` in place of any earlier one.
+    pub(crate) fn replace_exchange_id(&mut self, exchange_id: &str) -> bool {
+        let update = bounded_metadata(Some(exchange_id));
+        let changed = update.is_some() && update != self.exchange_id;
+        if changed {
+            self.exchange_id = update;
+        }
+        changed
+    }
+
     pub(crate) fn merge_missing(&mut self, update: Self) -> bool {
         let Self {
             route,

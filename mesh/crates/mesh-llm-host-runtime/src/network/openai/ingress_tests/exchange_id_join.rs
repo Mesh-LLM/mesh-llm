@@ -452,6 +452,41 @@ async fn typed_chat_joins_lifecycle_callbacks_and_channel_events_on_one_id() {
     server.abort();
 }
 
+/// The ingress and the local frontend each open an exchange for one request.
+/// The request log holds the id the caller was sent.
+#[tokio::test]
+#[serial_test::serial]
+async fn request_log_holds_the_exchange_id_the_caller_was_sent() {
+    let root = tempfile::tempdir().expect("temporary logging root");
+    crate::initialize_logging_foundation(&mesh_llm_config::LoggingConfig {
+        application_state_root: Some(root.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let (probe, _) = attempt_policy_probe(None, false).await;
+    let (base, server, _logged) = typed_server_logged(&probe, false).await;
+    let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
+
+    let response = chat_through_ingress(&probe, &[port]).await;
+    let sent = response
+        .lines()
+        .find_map(|line| line.strip_prefix("X-Exchange-Id: "))
+        .unwrap_or_else(|| panic!("no exchange id header: {response}"));
+    let request_id = probe.lifecycle.lock().unwrap()[0]["request_id"]
+        .as_str()
+        .expect("request id")
+        .to_owned();
+    let service = crate::logging_runtime_state()
+        .and_then(|state| state.service_for_test())
+        .expect("installed logging service");
+    let entry = service
+        .registry_ref()
+        .get_recent(&request_id)
+        .expect("the request is logged");
+    assert_eq!(entry.metadata.exchange_id(), Some(sent));
+    server.abort();
+}
+
 /// A client that drops a streamed typed chat mid-response still gets a
 /// terminal channel event under the exchange's id: the cancellation terminal
 /// runs after the session is gone, so the id cannot be looked up then.

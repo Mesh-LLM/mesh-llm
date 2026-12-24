@@ -321,6 +321,30 @@ impl RequestRegistry {
         })
     }
 
+    /// Replace the exchange id of an active or recently terminal request.
+    pub(crate) fn set_exchange_id(
+        &self,
+        request_id: &str,
+        exchange_id: &str,
+    ) -> Option<RequestSummaryEntry> {
+        let mut active = self.active.lock().expect("registry mutex poisoned");
+        if let Some(entry) = active.get_mut(request_id) {
+            return entry
+                .metadata
+                .replace_exchange_id(exchange_id)
+                .then(|| entry.clone());
+        }
+        drop(active);
+
+        let mut recent = self.recent.lock().expect("registry mutex poisoned");
+        recent.get_mut(request_id).and_then(|entry| {
+            entry
+                .metadata
+                .replace_exchange_id(exchange_id)
+                .then(|| entry.clone())
+        })
+    }
+
     pub(crate) fn merge_authenticated_remote_caller(
         &self,
         request_id: &str,

@@ -389,6 +389,7 @@ async fn begin_exchange(
     // route overwrites the id with that of the dispatch that serves.
     crate::network::openai::exchange_admission::set_exchange_headers(
         &mut stream,
+        &request.request_id.as_uuid().to_string(),
         &request.exchange_id(),
     );
     if let Some(status) = result.error_status() {
