@@ -80,6 +80,8 @@ async fn unavailable_recommended_download_uses_bundled_cpu() {
     assert_eq!(plan.native_runtime_id, "test-cpu");
     assert_eq!(plan.root, cpu.canonicalize().unwrap());
     assert_eq!(plan.source, NativeRuntimePlanSource::LocalDiscovery);
+    let error = plan.download_error.unwrap_or_default();
+    assert!(error.contains("404 Not Found"), "{error:?}");
 }
 
 #[tokio::test]

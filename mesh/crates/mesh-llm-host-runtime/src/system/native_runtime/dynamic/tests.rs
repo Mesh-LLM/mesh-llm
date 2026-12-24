@@ -693,7 +693,7 @@ async fn cache_miss_installs_once_and_loads_post_install_runtime() {
     );
     assert_eq!(recorded_options[0].cache_dir.as_deref(), Some(cache.root()));
     assert_eq!(runtime.native_runtime_id, runtime_id);
-    assert_eq!(runtime.catalog_error.as_deref(), Some("404 Not Found"));
+    assert_eq!(runtime.download_error.as_deref(), Some("404 Not Found"));
     assert_eq!(
         runtime.libraries,
         vec![
