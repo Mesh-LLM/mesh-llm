@@ -27,9 +27,19 @@ pub(super) async fn handle(
     let Some((plugin, operation)) = claims.pop() else {
         return respond_error(stream, 404, "Not found").await;
     };
-    // This path may be public: a failure's detail goes to the log only.
+    serve(stream, &plugin_manager, &plugin, &operation, path_only).await
+}
+
+/// This path may be public: a failure's detail goes to the log only.
+async fn serve(
+    stream: &mut TcpStream,
+    plugin_manager: &PluginManager,
+    plugin: &str,
+    operation: &str,
+    path: &str,
+) -> anyhow::Result<()> {
     let failure = match plugin_manager
-        .invoke_operation(&plugin, &operation, "{}")
+        .invoke_operation(plugin, operation, "{}")
         .await
     {
         Ok(result) if !result.is_error && is_json(&result.content_json) => {
@@ -39,7 +49,7 @@ pub(super) async fn handle(
         Ok(result) => result.content_json,
         Err(error) => format!("{error:#}"),
     };
-    tracing::warn!(%plugin, path = path_only, %failure, "Plugin document unavailable");
+    tracing::warn!(%plugin, path, %failure, "Plugin document unavailable");
     respond_error(stream, 502, "Document unavailable").await
 }
 
