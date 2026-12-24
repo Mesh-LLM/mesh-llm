@@ -415,7 +415,8 @@ the Skippy CLI:
     stage with GPU op offload enabled; partial GPU offload, mixed GPU families,
     or host-memory MoE experts; quantized KV cache default (fix with
     `model_fit.cache_type_k = "f16"` and `cache_type_v = "f16"`); unsupported
-    weight type or `Q4_K`/`Q5_K` output head on GPU; `--gguf <path>` local file;
+    weight type; `Q4_K`/`Q5_K` output head on CUDA or ROCm, or `Q4_0`/`Q4_1` on
+    Metal; `--gguf <path>` local file;
     hybrid recurrent model; or a multi-node split.
 - Honest serving node receives strikes:
   - Remove non-neutral sampling defaults and default stop strings from the
