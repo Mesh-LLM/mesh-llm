@@ -8,6 +8,7 @@ use super::run_auto::relay_policy_for_runtime_options;
 use crate::inference::election;
 use crate::mesh;
 use crate::network::affinity::AffinityRouter;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept::IngressListener;
 use anyhow::{Context, Result};
 use iroh::{EndpointId, SecretKey};
@@ -78,7 +79,7 @@ struct Prepared {
     /// The tokens to dial: the membership's own is left out.
     join_tokens: Vec<String>,
     /// Bound up front when the port is not the replaced membership's own.
-    listener: Option<tokio::net::TcpListener>,
+    listener: Option<LocalListener>,
 }
 
 /// Starts a membership, replacing one of the same name. A replacement that
@@ -231,8 +232,8 @@ fn checked_join_tokens(
     Ok(dialled)
 }
 
-async fn bind_api_port(port: u16) -> Result<tokio::net::TcpListener> {
-    tokio::net::TcpListener::bind(("127.0.0.1", port))
+async fn bind_api_port(port: u16) -> Result<LocalListener> {
+    LocalListener::bind(port, false)
         .await
         .with_context(|| format!("bind membership API port {port}"))
 }

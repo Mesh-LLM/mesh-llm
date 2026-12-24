@@ -12,6 +12,7 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 
 use super::serving_surface::bind_runtime_tcp_listener;
 use crate::api::accept_any;
+use crate::network::local_listener::bind_ipv6_loopback;
 
 /// How long to wait before accepting again after an accept fails.
 const ACCEPT_RETRY: Duration = Duration::from_millis(100);
@@ -40,6 +41,7 @@ impl ConsoleReservation {
         if cfg!(target_os = "macos") && listen_all {
             listeners.push(bind_runtime_tcp_listener(port, false, "Web console").await?);
         }
+        listeners.extend(bind_ipv6_loopback(port).await);
         let (stop, stopped) = oneshot::channel();
         let task = tokio::spawn(close_until_stopped(listeners, stopped));
         Ok(Self { port, stop, task })
@@ -163,13 +165,9 @@ mod tests {
         // have no other address to connect through, so the binds are checked.
         let on_every_address: Vec<bool> = listeners
             .iter()
-            .map(|listener| {
-                listener
-                    .local_addr()
-                    .expect("held address")
-                    .ip()
-                    .is_unspecified()
-            })
+            .map(|listener| listener.local_addr().expect("held address").ip())
+            .filter(std::net::IpAddr::is_ipv4)
+            .map(|ip| ip.is_unspecified())
             .collect();
         let expected: &[bool] = if cfg!(target_os = "macos") {
             &[true, false]
@@ -187,6 +185,28 @@ mod tests {
         let mut answer = [0u8; 2];
         client.read_exact(&mut answer).await.expect("read answer");
         assert_eq!(&answer, b"ok");
+    }
+
+    /// `localhost` resolves to `[::1]` first on Windows, so the console holds
+    /// and serves its port there as well.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_reservation_holds_and_hands_over_ipv6_loopback_on_windows() {
+        for listen_all in [false, true] {
+            let (reservation, port) = reserve_any(listen_all).await;
+            assert!(!can_bind("::1", port).await);
+
+            let (_, listeners) = reservation.hand_over().await.expect("hand over");
+            let connect = TcpStream::connect(("::1", port));
+            let mut turn = 0;
+            let both = async { tokio::try_join!(connect, accept_any(&listeners, &mut turn)) };
+            // Only stops a test that would never end.
+            let (client, _) = tokio::time::timeout(Duration::from_secs(30), both)
+                .await
+                .expect("the connection was never accepted")
+                .expect("connect on [::1]");
+            assert!(client.peer_addr().expect("peer address").is_ipv6());
+        }
     }
 
     #[tokio::test]
