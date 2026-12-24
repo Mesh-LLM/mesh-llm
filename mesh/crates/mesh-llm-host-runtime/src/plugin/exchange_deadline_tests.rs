@@ -98,6 +98,8 @@ async fn concurrent_hooks_keep_their_own_deadlines() {
     event["attempt"] = json!(2);
     let late = manager.exchange_phase(event).await;
     assert_eq!(late.error_status(), Some(503));
+    // Neither may deny, yet a required one just stopped an exchange.
+    assert!(manager.has_admission_hooks().await);
     assert!(late.annotations.contains_key("long.seen"));
     assert!(!late.annotations.contains_key("short.seen"));
     session.finish("completed").await;

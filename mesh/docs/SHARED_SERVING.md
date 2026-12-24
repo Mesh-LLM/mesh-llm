@@ -137,7 +137,9 @@ Its `owner_key` selects an existing owner keystore; the owner signs each
 endpoint separately. Without an
 explicit trust store, the existing `off` trust policy applies. These settings
 are not inherited from the normal single-mesh config, and are not remotely
-synchronized. Once its inputs are loaded, each attachment attempt, including
+synchronized. A running attachment reads the trusted owners and revocations in
+its trust store again on every heartbeat; its policy applies at the next attach.
+Once its inputs are loaded, each attachment attempt, including
 reconnect, reports its name, effective trust policy and explicit store path
 (or `no explicit store`). An
 `Off` policy emits a warning that peer owner trust is not enforced. For example:
