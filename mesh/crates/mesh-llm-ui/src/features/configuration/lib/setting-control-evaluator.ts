@@ -1,5 +1,6 @@
 import type {
   ConfigurationControlAvailabilitySource,
+  ConfigurationControlCondition,
   ConfigurationDefaultsSetting,
   ConfigurationDefaultsValues,
   ConfigurationDisabledWritePolicy,
@@ -8,6 +9,7 @@ import type {
 } from '@/features/app-tabs/types'
 import {
   conditionPathKey,
+  conditionSetting,
   controlConditionReason,
   evaluateControlCondition
 } from '@/features/configuration/lib/setting-control-condition'
@@ -121,11 +123,41 @@ function dependencyDisabledState(
   )
 }
 
+// True when saving leaves the stored key of an emptied plugin setting in the config, because the setting is disabled
+// and its policy doesn't remove the key. If its own rules look back at a setting whose state is being evaluated
+// (dependents), there's no answer without a loop: the key then counts as removed.
+function keepsStoredKeyWhenEmptied(
+  setting: ConfigurationDefaultsSetting,
+  allSettings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues,
+  dependents: readonly string[]
+) {
+  if (setting.storedValue === undefined || !parsePluginCanonicalPath(setting)) return false
+
+  const { enable_when = [], disable_when = [], conflicts = [] } = setting.controlBehavior ?? {}
+  const conditions = [...enable_when, ...[...disable_when, ...conflicts].map((rule) => rule.condition)]
+  const looksBack = conditions.some((condition) => {
+    const source = conditionSetting(condition, allSettings, setting)
+    return source && (source.id === setting.id || dependents.includes(source.id))
+  })
+  if (looksBack) return false
+
+  const evaluation = evaluateSettingControlState(setting, allSettings, values, dependents)
+  return !evaluation.enabled && evaluation.write_policy !== 'omit_when_disabled'
+}
+
+// dependents are the settings whose rules led to this one; callers outside this file leave it out.
 export function evaluateSettingControlState(
   setting: ConfigurationDefaultsSetting,
   allSettings: readonly ConfigurationDefaultsSetting[],
-  values: ConfigurationDefaultsValues
+  values: ConfigurationDefaultsValues,
+  dependents: readonly string[] = []
 ): ConfigurationRuntimeControlStateEntry {
+  const holds = (condition: ConfigurationControlCondition) =>
+    evaluateControlCondition(condition, allSettings, values, setting, (source) =>
+      keepsStoredKeyWhenEmptied(source, allSettings, values, [...dependents, setting.id])
+    )
+
   const staticAvailability = setting.controlBehavior?.availability
   if (staticAvailability && !staticAvailability.enabled) {
     return dependencyDisabledState(
@@ -142,7 +174,7 @@ export function evaluateSettingControlState(
   }
 
   for (const condition of setting.controlBehavior?.enable_when ?? []) {
-    if (evaluateControlCondition(condition, allSettings, values, setting)) continue
+    if (holds(condition)) continue
     return dependencyDisabledState(
       setting,
       'dependency',
@@ -153,7 +185,7 @@ export function evaluateSettingControlState(
   }
 
   for (const disableRule of setting.controlBehavior?.disable_when ?? []) {
-    if (!evaluateControlCondition(disableRule.condition, allSettings, values, setting)) continue
+    if (!holds(disableRule.condition)) continue
     return dependencyDisabledState(
       setting,
       'dependency',
@@ -164,7 +196,7 @@ export function evaluateSettingControlState(
   }
 
   for (const conflictRule of setting.controlBehavior?.conflicts ?? []) {
-    if (!evaluateControlCondition(conflictRule.condition, allSettings, values, setting)) continue
+    if (!holds(conflictRule.condition)) continue
     const preferredPath = conflictRule.preferred_path
       ? conditionPathKey(
           {

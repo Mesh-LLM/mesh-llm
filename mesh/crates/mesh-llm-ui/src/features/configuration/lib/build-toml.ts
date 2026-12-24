@@ -7,6 +7,7 @@ import {
   evaluateSettingControlState,
   getSettingValue,
   isKeptStoredValue,
+  isSettingDisabled,
   isUnwrittenBaselineValue,
   shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
@@ -285,7 +286,9 @@ export function shouldOmitSettingFromGeneratedToml(
 
   const pendingValue = values[setting.id]
   if (pendingValue === undefined) return false
-  return pendingValue !== setting.control.value
+  if (pendingValue !== setting.control.value) return true
+  // Unchanged, but disabled by an edit of another setting: a save then deletes the stored value of a plugin setting.
+  return parsePluginCanonicalPath(setting) !== undefined && !isSettingDisabled(setting, allSettings, {})
 }
 
 function tomlKey(value: string): string {

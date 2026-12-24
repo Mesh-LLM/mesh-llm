@@ -1,6 +1,10 @@
 import { parse } from 'smol-toml'
 import { describe, expect, it } from 'vitest'
-import type { ConfigurationControlCondition, ConfigurationDefaultsValues } from '@/features/app-tabs/types'
+import type {
+  ConfigurationControlCondition,
+  ConfigurationDefaultsValues,
+  ConfigurationDisabledWritePolicy
+} from '@/features/app-tabs/types'
 import {
   createConfigurationDefaultsValuesFromMeshConfig,
   createConfigurationIntegrationsFromSchema,
@@ -307,23 +311,18 @@ const GPU_CONTROL_STATE: RuntimeConfigControlStatePayload = {
   }
 }
 
-// The plugin's settings that are saved and previewed after source was emptied. dependent is stored too, and only
-// enabled while the rule on source holds; otherwise a save deletes it.
-function afterEmptyingSource(source: Partial<RuntimeConfigSchemaEntry>, stored: unknown, rule: Rule) {
-  const schema: RuntimeConfigSchemaReference = {
-    plugin_instances: SCHEMA.plugin_instances,
-    settings: [
-      pluginEntry('source', source),
-      pluginEntry('dependent', { control_behavior: { enable_when: [{ path: { segments: ['source'] }, ...rule }] } })
-    ]
-  }
-  const controlState = source.control_behavior?.options_source ? GPU_CONTROL_STATE : undefined
-  const config: RuntimeControlMeshConfig = {
-    version: 1,
-    plugin: [{ name: 'notes', settings: { source: stored, dependent: 'kept' } }]
-  }
+// The plugin's settings that are saved and previewed after some of the stored ones were edited.
+function afterEditing(
+  entries: readonly RuntimeConfigSchemaEntry[],
+  stored: Record<string, unknown>,
+  edits: Record<string, string>,
+  controlState?: RuntimeConfigControlStatePayload
+) {
+  const schema: RuntimeConfigSchemaReference = { plugin_instances: SCHEMA.plugin_instances, settings: [...entries] }
+  const config: RuntimeControlMeshConfig = { version: 1, plugin: [{ name: 'notes', settings: stored }] }
   const storedValues = createConfigurationDefaultsValuesFromMeshConfig(config, schema, controlState)
-  const values = { ...storedValues, [SOURCE_ID]: '' }
+  const values = { ...storedValues }
+  for (const [key, value] of Object.entries(edits)) values[`plugin.notes.settings.${key}`] = value
   const defaults = overlayDefaultsValues(createConfigurationIntegrationsFromSchema(schema, controlState)!, storedValues)
   const previewed = parse(buildTOML([], [], [], { defaults, defaultsValues: values }))
   return {
@@ -332,12 +331,32 @@ function afterEmptyingSource(source: Partial<RuntimeConfigSchemaEntry>, stored: 
   }
 }
 
+function on(key: string, rule: Rule): ConfigurationControlCondition {
+  return { path: { segments: [key] }, ...rule }
+}
+
+// dependent is stored and only enabled while the rule on source holds; otherwise a save deletes it.
+function dependentOnSource(rule: Rule) {
+  return pluginEntry('dependent', { control_behavior: { enable_when: [on('source', rule)] } })
+}
+
+function afterEmptyingSource(source: Partial<RuntimeConfigSchemaEntry>, stored: unknown, rule: Rule) {
+  return afterEditing(
+    [pluginEntry('source', source), dependentOnSource(rule)],
+    { source: stored, dependent: 'kept' },
+    { source: '' },
+    source.control_behavior?.options_source ? GPU_CONTROL_STATE : undefined
+  )
+}
+
 function both(settings: Record<string, unknown> | undefined) {
   return { saved: settings, previewed: settings }
 }
 
 const INTEGER = { value_schema: { kind: 'integer' } } as const
 const EQUALS_14: Rule = { operator: 'equals', values: [{ kind: 'integer', value: 14 }] }
+const NOT_14: Rule = { ...EQUALS_14, operator: 'not_equals' }
+const EQUALS_30: Rule = { operator: 'equals', values: [{ kind: 'integer', value: 30 }] }
 
 describe('settings that depend on an emptied plugin setting', () => {
   it.each<[string, Partial<RuntimeConfigSchemaEntry>, unknown, Rule]>([
@@ -366,13 +385,11 @@ describe('settings that depend on an emptied plugin setting', () => {
   })
 
   it('are removed when the declared default does not enable them', () => {
-    const rule: Rule = { ...EQUALS_14, operator: 'not_equals' }
-
-    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, rule).saved).toBeUndefined()
+    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, NOT_14)).toEqual(both(undefined))
   })
 
   it('see the key as absent when the rule asks for its presence', () => {
-    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, { operator: 'present' }).saved).toBeUndefined()
+    expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, { operator: 'present' })).toEqual(both(undefined))
     expect(afterEmptyingSource({ ...INTEGER, default: 14 }, 30, { operator: 'absent' })).toEqual(
       both({ dependent: 'kept' })
     )
@@ -380,9 +397,7 @@ describe('settings that depend on an emptied plugin setting', () => {
 
   it('see no value when there is no declared default', () => {
     expect(afterEmptyingSource(INTEGER, 30, EQUALS_14).saved).toBeUndefined()
-    expect(afterEmptyingSource(INTEGER, 30, { ...EQUALS_14, operator: 'not_equals' })).toEqual(
-      both({ dependent: 'kept' })
-    )
+    expect(afterEmptyingSource(INTEGER, 30, NOT_14)).toEqual(both({ dependent: 'kept' }))
   })
 
   it('see the empty string when that is what is saved', () => {
@@ -392,5 +407,75 @@ describe('settings that depend on an emptied plugin setting', () => {
       both({ source: '', dependent: 'kept' })
     )
     expect(afterEmptyingSource({ default: 'safe' }, '', rule)).toEqual(both({ source: '', dependent: 'kept' }))
+  })
+
+  // lock is edited after source was emptied and disables it.
+  function afterLockingSource(write_policy: ConfigurationDisabledWritePolicy, rule: Rule) {
+    const locked: Rule = { operator: 'equals', values: [{ kind: 'string', value: 'on' }] }
+    const disable_when = [{ condition: on('lock', locked), reason: 'Locked', write_policy }]
+    const { saved, previewed } = afterEditing(
+      [
+        pluginEntry('lock', {}),
+        pluginEntry('source', { ...INTEGER, default: 14, control_behavior: { disable_when } }),
+        dependentOnSource(rule)
+      ],
+      { source: 30, dependent: 'kept' },
+      { source: '', lock: 'on' }
+    )
+    return { saved, previewedDependent: previewed?.dependent }
+  }
+
+  it.each<[string, Rule]>([
+    ['not_equals 14', NOT_14],
+    ['equals 30', EQUALS_30],
+    ['present', { operator: 'present' }]
+  ])('see the stored value when a disabled setting keeps it: %s', (_name, rule) => {
+    expect(afterLockingSource('preserve_existing', rule)).toEqual({
+      saved: { lock: 'on', source: 30, dependent: 'kept' },
+      previewedDependent: 'kept'
+    })
+    expect(afterLockingSource('omit_when_disabled', rule).saved).toEqual({ lock: 'on' })
+  })
+
+  it.each<[string, Rule]>([
+    ['equals 14', EQUALS_14],
+    ['absent', { operator: 'absent' }]
+  ])('see the declared default when a disabled setting loses its key: %s', (_name, rule) => {
+    expect(afterLockingSource('omit_when_disabled', rule)).toEqual({
+      saved: { lock: 'on', dependent: 'kept' },
+      previewedDependent: 'kept'
+    })
+    expect(afterLockingSource('preserve_existing', rule).saved).toEqual({ lock: 'on', source: 30 })
+  })
+
+  it('see a setting as emptied when its own rules look back at them', () => {
+    const conflictsWith = (key: string) => ({
+      control_behavior: { conflicts: [{ group: 'pair', condition: on(key, { operator: 'present' }), reason: 'One' }] }
+    })
+    const pair = [pluginEntry('first', conflictsWith('second')), pluginEntry('second', conflictsWith('first'))]
+    const own = pluginEntry('own', {
+      ...INTEGER,
+      default: 14,
+      control_behavior: { enable_when: [on('own', EQUALS_14)] }
+    })
+
+    // Emptying one of the pair leaves room for the other one, even if that one then disables it.
+    expect(afterEditing(pair, { first: 'old' }, { first: '', second: 'new' }).saved).toEqual({
+      first: 'old',
+      second: 'new'
+    })
+    expect(afterEditing(pair, { first: 'old' }, { first: '' })).toEqual(both(undefined))
+    expect(afterEditing([own], { own: 30 }, { own: '' })).toEqual(both(undefined))
+  })
+
+  it('leave the preview only when an edit disabled them', () => {
+    const entries = [pluginEntry('source', { ...INTEGER, default: 14 }), dependentOnSource(NOT_14)]
+
+    expect(afterEditing(entries, { source: 30, dependent: 'kept' }, { source: '14' })).toEqual(both({ source: 14 }))
+    // Without an edit, the preview shows the config as it is stored.
+    expect(afterEditing(entries, { source: 14, dependent: 'kept' }, {}).previewed).toEqual({
+      source: 14,
+      dependent: 'kept'
+    })
   })
 })

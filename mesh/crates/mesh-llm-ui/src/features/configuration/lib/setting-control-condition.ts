@@ -77,8 +77,8 @@ function hasPresentValue(value: string | undefined) {
 
 // A declared default that is only shown (the key is not stored and the value still equals that default, so
 // saving leaves the key out) is still the value the plugin runs with. Only presence checks ask whether the key
-// is in the config, so only they see such a default as not set. An emptied setting whose key is left out runs with
-// its declared default too.
+// is in the config, so only they see such a default as not set. An emptied setting whose key is removed runs with
+// its declared default too. If its stored key stays, every check sees the stored value.
 function isPresenceOperator(operator: ConfigurationControlConditionOperator) {
   return operator === 'present' || operator === 'absent'
 }
@@ -86,7 +86,8 @@ function isPresenceOperator(operator: ConfigurationControlConditionOperator) {
 function getConditionValue(
   setting: ConfigurationDefaultsSetting,
   values: ConfigurationDefaultsValues,
-  operator: ConfigurationControlConditionOperator
+  operator: ConfigurationControlConditionOperator,
+  keepsStoredKey: (setting: ConfigurationDefaultsSetting) => boolean
 ) {
   const value = values[setting.id] ?? setting.control.value
   if (
@@ -97,8 +98,9 @@ function getConditionValue(
   ) {
     return undefined
   }
-  if (!isPresenceOperator(operator) && isEmptiedAndLeftOut(setting, value)) return setting.declaredDefault ?? value
-  return value
+  if (!isEmptiedAndLeftOut(setting, value)) return value
+  if (keepsStoredKey(setting)) return setting.storedValue
+  return isPresenceOperator(operator) ? value : (setting.declaredDefault ?? value)
 }
 
 function valueForComparison(
@@ -131,17 +133,26 @@ export function conditionPathKey(
   return resolveConditionPathKey(rawPath, currentSetting)
 }
 
+export function conditionSetting(
+  condition: ConfigurationControlCondition,
+  allSettings: readonly ConfigurationDefaultsSetting[],
+  currentSetting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'id'>
+) {
+  return findSettingByPath(conditionPathKey(condition, currentSetting), allSettings)
+}
+
+// keepsStoredKey tells whether saving leaves the stored key of an emptied setting in the config.
 export function evaluateControlCondition(
   condition: ConfigurationControlCondition,
   allSettings: readonly ConfigurationDefaultsSetting[],
   values: ConfigurationDefaultsValues,
-  currentSetting?: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'id'>
+  currentSetting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'id'>,
+  keepsStoredKey: (setting: ConfigurationDefaultsSetting) => boolean
 ) {
-  const resolvedPath = conditionPathKey(condition, currentSetting)
-  const referencedSetting = findSettingByPath(resolvedPath, allSettings)
+  const referencedSetting = conditionSetting(condition, allSettings, currentSetting)
   const rawValue = referencedSetting
-    ? getConditionValue(referencedSetting, values, condition.operator)
-    : values[resolvedPath]
+    ? getConditionValue(referencedSetting, values, condition.operator, keepsStoredKey)
+    : values[conditionPathKey(condition, currentSetting)]
   const expectedValues = condition.values ?? []
 
   switch (condition.operator) {
