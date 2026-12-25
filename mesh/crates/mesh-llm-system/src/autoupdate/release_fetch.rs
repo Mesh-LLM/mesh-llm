@@ -14,6 +14,8 @@ mod release_integrity;
 
 #[cfg(windows)]
 mod windows_update;
+#[cfg(windows)]
+pub use windows_update::update_script_left_by;
 
 use release_integrity::{
     ReleaseAsset, github_release_asset_sha256, release_asset, verify_release_asset_bytes,
@@ -533,35 +535,6 @@ fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
         Ok(text) => text.trim().parse::<u32>().map_or(true, running),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
     }
-}
-
-/// The id of the update script that `exe`, running as process `updater_pid`,
-/// left behind when it exited; `None` when it exited for another reason.
-///
-/// A service host asks this about a node that may be a newer version than the
-/// host, so the names this reads have to stay as they are.
-#[cfg(windows)]
-pub fn update_script_left_by(exe: &Path, updater_pid: u32) -> Option<u32> {
-    let (_, workspace) = std::fs::read_dir(exe.parent()?)
-        .ok()?
-        .flatten()
-        .filter_map(|entry| {
-            let (pid, created) = parse_update_workspace_name(entry.file_name().to_str()?)?;
-            (pid == updater_pid).then(|| (created, entry.path()))
-        })
-        .max()?;
-    // The script writes its id again when it starts: the file can be empty or
-    // held for a moment.
-    for _ in 0..20 {
-        let script = std::fs::read_to_string(workspace.join(UPDATE_SCRIPT_PID_FILE))
-            .ok()
-            .and_then(|text| text.trim().parse().ok());
-        if script.is_some() {
-            return script;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
-    None
 }
 
 #[cfg(not(windows))]

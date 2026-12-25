@@ -13,9 +13,11 @@ use super::service_supervisor::{
     ServeExit, ServeLauncher, note, supervise,
 };
 use anyhow::{Context, Result, bail};
-use mesh_llm_system::autoupdate::update_script_left_by;
+use mesh_llm_system::autoupdate::{
+    SERVICE_HOST_ENV, UPDATE_HANDOFF_EXIT_CODE, update_script_left_by,
+};
 use mesh_llm_system::process_lifetime::{
-    LeftProcess, ParentProcess, end_children_with_current_process,
+    ChildJob, LeftProcess, ParentProcess, end_children_with_current_process,
 };
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -270,6 +272,7 @@ impl ServeCommand {
             .arg("serve")
             .args(&self.env.serve_args)
             .envs(self.env.vars.iter().map(|(key, value)| (key, value)))
+            .env(SERVICE_HOST_ENV, "1")
             .current_dir(&self.home);
         serve
     }
@@ -279,12 +282,17 @@ impl ServeLauncher for ServeCommand {
     type Running = ServeOrUpdate;
 
     fn launch(&mut self) -> io::Result<ServeOrUpdate> {
+        let job = ChildJob::new()?;
         let mut serve = self
             .command()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
+        if let Err(error) = job.add(&mut serve) {
+            serve.stop();
+            return Err(error);
+        }
         // Through the host rather than straight into the file, so that the
         // log can be rotated while the node runs.
         if let Some(stdout) = serve.stdout.take() {
@@ -298,6 +306,7 @@ impl ServeLauncher for ServeCommand {
             update: None,
             binary: self.binary.clone(),
             log: self.log.clone(),
+            _job: job,
         })
     }
 }
@@ -305,13 +314,15 @@ impl ServeLauncher for ServeCommand {
 /// `mesh-llm serve`, then the update script it left behind, if any.
 ///
 /// To update itself, `serve` starts a script and exits. The script replaces
-/// the binary, runs the new `serve` and exits with its code. Both are in this
-/// host's job, so the host has to outlive them.
+/// the binary, runs the new `serve` and exits with its code.
 struct ServeOrUpdate {
     serve: Child,
     update: Option<LeftProcess>,
     binary: PathBuf,
     log: ServiceLog,
+    /// Holds all of them. Windows does not end a node with the script that runs
+    /// it: a node left alone would hold its ports against the next start.
+    _job: ChildJob,
 }
 
 impl RunningServe for ServeOrUpdate {
@@ -320,15 +331,14 @@ impl RunningServe for ServeOrUpdate {
             return Ok(update.try_wait()?.map(serve_exit));
         }
         let exit = self.serve.try_exit()?;
-        if exit != Some(ServeExit::Success) {
+        if exit != Some(ServeExit::Failure(Some(UPDATE_HANDOFF_EXIT_CODE))) {
             return Ok(exit);
         }
-        let Some(script) = update_script_left_by(&self.binary, self.serve.id()) else {
-            return Ok(exit);
-        };
-        self.update = LeftProcess::open(script, &self.serve)?;
+        if let Some(script) = update_script_left_by(&self.binary, self.serve.id()) {
+            self.update = LeftProcess::open(script, &self.serve)?;
+        }
         if self.update.is_none() {
-            // The script is gone, and the node it runs with it.
+            // The script has already ended, and with it the node it ran.
             return Ok(Some(ServeExit::Failure(None)));
         }
         note(
@@ -338,7 +348,7 @@ impl RunningServe for ServeOrUpdate {
         Ok(None)
     }
 
-    // The update script and its node end with the job, when this host exits.
+    // The update script and its node end with the job, when this is dropped.
     fn stop(&mut self) {
         self.serve.stop();
     }
@@ -416,7 +426,10 @@ mod tests {
         );
         assert_eq!(
             serve.get_envs().collect::<Vec<_>>(),
-            [(OsStr::new("RUST_LOG"), Some(OsStr::new("info")))]
+            [
+                (OsStr::new(SERVICE_HOST_ENV), Some(OsStr::new("1"))),
+                (OsStr::new("RUST_LOG"), Some(OsStr::new("info"))),
+            ]
         );
         assert_eq!(serve.get_current_dir(), Some(temp.path()));
     }
@@ -473,8 +486,10 @@ mod tests {
             update: None,
             binary: temp.path().join("mesh-llm.exe"),
             log: log.clone(),
+            _job: ChildJob::new().expect("job"),
         };
-        let serve = cmd(&["exit", "0"]);
+        let handoff = UPDATE_HANDOFF_EXIT_CODE.to_string();
+        let serve = cmd(&["exit", &handoff]);
         let mut script = cmd(&["exit", "7"]);
         let workspace = temp
             .path()
@@ -484,7 +499,9 @@ mod tests {
 
         assert_eq!(wait_for_exit(&mut node(serve)), ServeExit::Failure(Some(7)));
         script.wait().expect("reap the script");
-        // A clean exit that left no script is still one.
+        // A new version that failed at once: its script has cleaned up.
+        let updated = cmd(&["exit", &handoff]);
+        assert_eq!(wait_for_exit(&mut node(updated)), ServeExit::Failure(None));
         let stopped = cmd(&["exit", "0"]);
         assert_eq!(wait_for_exit(&mut node(stopped)), ServeExit::Success);
     }
@@ -504,12 +521,13 @@ $workspace = New-Item -ItemType Directory "$PSScriptRoot\.mesh-llm-update-$serve
 $update = "-NoProfile -ExecutionPolicy Bypass -File `"$PSScriptRoot\update.ps1`" $serve"
 $script = Start-Process powershell -NoNewWindow -PassThru -ArgumentList $update
 Set-Content "$workspace\apply-update.pid" $script.Id
+Set-Content "$PSScriptRoot\script.pid" $script.Id
+exit $(if ($env:MESH_LLM_SERVICE_HOST) { 75 } else { 0 })
 "#,
         ),
         (
             "update.ps1",
-            r#"while (Get-Process -Id $args[0] -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 100 }
-Start-Sleep 2
+            r#"while (-not (Select-String -Quiet 'exited to update itself' "$PSScriptRoot\service.log")) { Start-Sleep -Milliseconds 100 }
 Copy-Item "$PSScriptRoot\new.cmd" "$PSScriptRoot\mesh-llm.cmd"
 & "$PSScriptRoot\mesh-llm.cmd" serve
 exit $LASTEXITCODE
@@ -559,22 +577,41 @@ Start-Sleep 120
             .spawn()
             .expect("start the service host");
 
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let node: u32 = loop {
-            let pid = fs::read_to_string(temp.path().join("node.pid"));
-            if let Some(pid) = pid.ok().and_then(|pid| pid.trim().parse().ok()) {
-                break pid;
-            }
-            let ended = task.try_exit().expect("try_exit");
-            let log = || read_log(temp.path(), WINDOWS_SERVICE_LOG_FILE);
-            assert_eq!(ended, None, "the service ended first: {}", log());
-            assert!(Instant::now() < deadline, "no new version: {}", log());
-            std::thread::sleep(Duration::from_millis(100));
+        let read_pid = |file| -> Option<u32> {
+            let pid = fs::read_to_string(temp.path().join(file)).ok()?;
+            pid.trim().parse().ok()
         };
+        let mut started_after = |before: Option<u32>| {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            loop {
+                if let Some(node) = read_pid("node.pid").filter(|node| Some(*node) != before) {
+                    return node;
+                }
+                let ended = task.try_exit().expect("try_exit");
+                let log = || read_log(temp.path(), WINDOWS_SERVICE_LOG_FILE);
+                assert_eq!(ended, None, "the service ended first: {}", log());
+                assert!(Instant::now() < deadline, "no new version: {}", log());
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let running = |node| mesh_llm_system::process::process_name_matches(node, "powershell");
+        let updated = started_after(None);
+
+        // Someone ends the script, which Windows does not take its node with.
+        let script = read_pid("script.pid").expect("the script's id");
+        let killed = Command::new("taskkill")
+            .args(["/f", "/pid", &script.to_string()])
+            .stdout(Stdio::null())
+            .status()
+            .expect("run taskkill");
+        assert!(killed.success(), "taskkill failed: {killed}");
+        let restarted = started_after(Some(updated));
+        assert!(!running(updated), "two nodes run at the same time");
+        assert!(running(restarted));
 
         task.stop();
         let deadline = Instant::now() + Duration::from_secs(10);
-        while mesh_llm_system::process::process_name_matches(node, "powershell") {
+        while running(restarted) {
             assert!(Instant::now() < deadline, "the node outlived its task");
             std::thread::sleep(Duration::from_millis(50));
         }

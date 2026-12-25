@@ -2,10 +2,10 @@
 //!
 //! Windows does not end a process's children when the process ends, and a
 //! scheduled task that is ended only loses its own process. The Windows
-//! background service host uses these two pieces to stop the node with the
+//! background service host uses two pieces to stop the node with the
 //! task: a kill-on-close job that takes its children down when it exits, and
-//! a watch on the console host that started it. A third one follows a process
-//! that a child of its own left behind.
+//! a watch on the console host that started it. Each node it starts also has a
+//! job of its own, and a process that a node left behind can be followed.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
@@ -45,6 +45,35 @@ pub fn end_children_with_current_process() -> io::Result<()> {
     // Left to the process exit to close, as documented above.
     let _ = job.into_raw_handle();
     Ok(())
+}
+
+/// A child and everything it starts, which all end when this is dropped.
+pub struct ChildJob(OwnedHandle);
+
+impl ChildJob {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self(kill_on_close_job()?))
+    }
+
+    /// Adds `child`, and with it whatever `child` starts from now on.
+    pub fn add(&self, child: &mut Child) -> io::Result<()> {
+        // SAFETY: both handles are owned by their borrowed owners.
+        let added = unsafe {
+            AssignProcessToJobObject(
+                self.0.as_raw_handle() as HANDLE,
+                child.as_raw_handle() as HANDLE,
+            )
+        };
+        if added != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // A process that has already exited cannot join a job.
+        match child.try_wait()? {
+            Some(_) => Ok(()),
+            None => Err(error),
+        }
+    }
 }
 
 pub(crate) fn kill_on_close_job() -> io::Result<OwnedHandle> {
