@@ -194,6 +194,16 @@ Service setup is supported for:
 - macOS launchd agents
 - Windows per-user scheduled tasks
 
+On Linux, systemd restarts a failed `serve` after 5 seconds, unless it exits
+with code 78 (`RestartPreventExitStatus=78`): the CPU lacks a feature the
+native runtime was built for, so the next start would fail the same way. After
+`mesh-llm update`, restart the service. Every other failure, such as a missing
+library or a release catalog that can't be reached, keeps code 1 and is tried
+again. So does a node with `--auto-update`, because a later start may install a
+release that runs here. A unit written by an older version gets this line when
+`mesh-llm setup --service` runs again. launchd has no such setting and keeps
+restarting the node.
+
 On Windows, setup registers a scheduled task named `mesh-llm` for the current
 user: a logon trigger, an interactive token, least privilege, and no elevation.
 The task runs `conhost.exe --headless` from the binary's directory with the

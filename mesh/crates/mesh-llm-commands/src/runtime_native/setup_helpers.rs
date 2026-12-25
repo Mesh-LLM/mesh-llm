@@ -356,6 +356,7 @@ mod tests {
                 arch: "x86_64".to_string(),
                 target: None,
                 min_glibc: None,
+                cpu_variants: Vec::new(),
             },
             backend: NativeRuntimeBackend::cpu(),
             rank: 0,

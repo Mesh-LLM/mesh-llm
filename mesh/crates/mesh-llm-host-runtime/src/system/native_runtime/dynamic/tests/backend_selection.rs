@@ -236,6 +236,7 @@ fn candidate_with_backend(
             arch: std::env::consts::ARCH.to_string(),
             target: None,
             min_glibc: None,
+            cpu_variants: Vec::new(),
         },
         backend,
         rank: 0,

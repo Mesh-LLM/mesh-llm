@@ -298,6 +298,13 @@ background and own restart/logging behavior. Starting a second foreground
 daemon against the same ports does not control the service; stop or disable
 the setup-managed service first when switching execution styles.
 
+If this machine's CPU lacks a feature the native runtime was built for,
+`mesh-llm serve` names the feature and exits with code 78. The systemd service
+then stays stopped instead of restarting every 5 seconds. A newer release may
+support the CPU: run `mesh-llm update`, then restart the service. Run
+`mesh-llm setup --service` once to give a service from an older version the
+same behavior.
+
 ## Related guides
 
 - [Config File](/docs/configuration/#runtime)

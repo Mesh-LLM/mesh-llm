@@ -36,6 +36,7 @@ pub use plan::{
 pub use planner::{SetupPlanError, plan_setup};
 pub use prompt::{SetupConfirmPrompt, SetupPromptDefault, SetupPromptKind, SetupPrompter};
 pub use service_host::run_service_host;
+pub use service_templates::NO_RESTART_EXIT_CODE;
 
 #[cfg(test)]
 mod cli_actions_tests;

@@ -3,6 +3,10 @@ use std::path::Path;
 pub(crate) const SERVICE_NAME: &str = "mesh-llm";
 pub(crate) const SERVICE_LABEL: &str = "com.mesh-llm.mesh-llm";
 
+/// Exit code of a node that would fail the same way at every start (EX_CONFIG
+/// in sysexits.h). The systemd unit doesn't restart it then.
+pub const NO_RESTART_EXIT_CODE: i32 = 78;
+
 pub(crate) fn render_service_env_file() -> String {
     [
         "# Optional environment variables for mesh-llm.",
@@ -51,7 +55,7 @@ pub(crate) fn render_systemd_unit(
     );
     let service_env_file = systemd_escape_token(&service_env_file.to_string_lossy());
     format!(
-        "# mesh-llm serve (startup models come from {mesh_config_file})\n[Unit]\nDescription=Mesh LLM user service\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nEnvironmentFile=-{service_env_file}\n\n{exec_line}\nWorkingDirectory=%h\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=default.target\n",
+        "# mesh-llm serve (startup models come from {mesh_config_file})\n[Unit]\nDescription=Mesh LLM user service\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nEnvironmentFile=-{service_env_file}\n\n{exec_line}\nWorkingDirectory=%h\nRestart=on-failure\nRestartSec=5\nRestartPreventExitStatus={NO_RESTART_EXIT_CODE}\n\n[Install]\nWantedBy=default.target\n",
         mesh_config_file = mesh_config_file.display(),
         service_env_file = service_env_file,
         exec_line = exec_line,

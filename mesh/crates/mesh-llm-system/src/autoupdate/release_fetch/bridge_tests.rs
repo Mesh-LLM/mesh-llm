@@ -38,6 +38,7 @@ fn write_product(root: &Path, id: &str, abi: &str, backend: NativeRuntimeBackend
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
                 min_glibc: cfg!(target_os = "linux").then(|| "2.17".to_string()),
+                cpu_variants: Vec::new(),
             },
             backend,
             rank: 0,

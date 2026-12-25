@@ -352,6 +352,7 @@ fn test_runtime_tool_selection_excludes_preferred_legacy_runtime_without_tool() 
                     arch: "x86_64".to_string(),
                     target: None,
                     min_glibc: None,
+                    cpu_variants: Vec::new(),
                 },
                 backend: NativeRuntimeBackend::cuda(12, vec![]),
                 rank,

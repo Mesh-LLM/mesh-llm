@@ -793,6 +793,7 @@ mod tests {
             arch: "x86_64".to_owned(),
             target_triple: None,
             glibc_version: None,
+            cpu_features: None,
             available_flavors: [
                 NativeRuntimeBackendKind::Cpu,
                 NativeRuntimeBackendKind::Rocm,
