@@ -306,7 +306,7 @@ impl ServeLauncher for ServeCommand {
             update: None,
             binary: self.binary.clone(),
             log: self.log.clone(),
-            _job: job,
+            job,
         })
     }
 }
@@ -322,7 +322,7 @@ struct ServeOrUpdate {
     log: ServiceLog,
     /// Holds all of them. Windows does not end a node with the script that runs
     /// it: a node left alone would hold its ports against the next start.
-    _job: ChildJob,
+    job: ChildJob,
 }
 
 impl RunningServe for ServeOrUpdate {
@@ -335,7 +335,7 @@ impl RunningServe for ServeOrUpdate {
             return Ok(exit);
         }
         if let Some(script) = update_script_left_by(&self.binary, self.serve.id()) {
-            self.update = LeftProcess::open(script, &self.serve)?;
+            self.update = self.job.open(script)?;
         }
         if self.update.is_none() {
             // The script has already ended, and with it the node it ran.
@@ -486,19 +486,48 @@ mod tests {
             update: None,
             binary: temp.path().join("mesh-llm.exe"),
             log: log.clone(),
-            _job: ChildJob::new().expect("job"),
+            job: ChildJob::new().expect("job"),
         };
         let handoff = UPDATE_HANDOFF_EXIT_CODE.to_string();
-        let serve = cmd(&["exit", &handoff]);
-        let mut script = cmd(&["exit", "7"]);
-        let workspace = temp
-            .path()
-            .join(format!(".mesh-llm-update-{}-1", serve.id()));
-        fs::create_dir(&workspace).expect("workspace");
-        fs::write(workspace.join("apply-update.pid"), script.id().to_string()).expect("pid file");
+        // Runs until its input closes.
+        let script = || {
+            Command::new("cmd")
+                .args(["/d", "/c", "set /p line= & exit 7"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("spawn the script")
+        };
+        let record = |serve: &Child, script: &Child| {
+            let workspace = temp
+                .path()
+                .join(format!(".mesh-llm-update-{}-1", serve.id()));
+            fs::create_dir(&workspace).expect("workspace");
+            let pid_file = workspace.join("apply-update.pid");
+            fs::write(pid_file, script.id().to_string()).expect("pid file");
+        };
 
-        assert_eq!(wait_for_exit(&mut node(serve)), ServeExit::Failure(Some(7)));
-        script.wait().expect("reap the script");
+        let mut updating = node(cmd(&["exit", &handoff]));
+        let mut update = script();
+        updating.job.add(&mut update).expect("add the script");
+        record(&updating.serve, &update);
+        while updating.update.is_none() {
+            assert_eq!(updating.try_exit().expect("try_exit"), None);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        drop(update.stdin.take());
+        assert_eq!(wait_for_exit(&mut updating), ServeExit::Failure(Some(7)));
+        update.wait().expect("reap the script");
+
+        // The script has ended, and another program got its id.
+        let mut updated = node(cmd(&["exit", &handoff]));
+        let mut other = script();
+        record(&updated.serve, &other);
+        assert_eq!(wait_for_exit(&mut updated), ServeExit::Failure(None));
+        drop(other.stdin.take());
+        other.wait().expect("reap the other program");
+
         // A new version that failed at once: its script has cleaned up.
         let updated = cmd(&["exit", &handoff]);
         assert_eq!(wait_for_exit(&mut node(updated)), ServeExit::Failure(None));

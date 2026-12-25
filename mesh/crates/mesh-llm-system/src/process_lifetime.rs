@@ -19,7 +19,7 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
@@ -73,6 +73,31 @@ impl ChildJob {
             Some(_) => Ok(()),
             None => Err(error),
         }
+    }
+
+    /// Opens process `id`, which this job holds; `None` when it has already
+    /// exited.
+    ///
+    /// An id is reused once its process has exited, so a process outside the job
+    /// is another one.
+    pub fn open(&self, id: u32) -> io::Result<Option<LeftProcess>> {
+        let Some(process) = open_process(id)? else {
+            return Ok(None);
+        };
+        let mut held = 0;
+        // SAFETY: both handles are owned by their borrowed owners and `held`
+        // outlives the call.
+        let asked = unsafe {
+            IsProcessInJob(
+                process.as_raw_handle() as HANDLE,
+                self.0.as_raw_handle() as HANDLE,
+                &mut held,
+            )
+        };
+        if asked == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((held != 0).then_some(LeftProcess(process)))
     }
 }
 
@@ -134,25 +159,11 @@ impl ParentProcess {
     }
 }
 
-/// A process that a child of this one started and left running.
+/// A process that a child of this one started and left running, opened with
+/// [`ChildJob::open`].
 pub struct LeftProcess(OwnedHandle);
 
 impl LeftProcess {
-    /// Opens process `id`, which `child` started; `None` when it has already
-    /// exited.
-    pub fn open(id: u32, child: &Child) -> io::Result<Option<Self>> {
-        let Some(process) = open_process(id)? else {
-            return Ok(None);
-        };
-        // An id is reused once its process has exited, so a process created
-        // before the child is not the one it started.
-        let started = creation_time(process.as_raw_handle() as HANDLE)?;
-        if started < creation_time(child.as_raw_handle() as HANDLE)? {
-            return Ok(None);
-        }
-        Ok(Some(Self(process)))
-    }
-
     /// The exit status, once the process has exited.
     pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
         let process = self.0.as_raw_handle() as HANDLE;
