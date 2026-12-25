@@ -62,7 +62,7 @@ flowchart LR
   Ready -.-> Middle
 ```
 
-When a node of the split is lost and the model fits on the coordinator, the coordinator serves the whole model alone. Once the same nodes are back, it lets running requests finish, up to three minutes, and the model is offline while the split loads again. If the split is lost again within the hour, its nodes must stay connected longer before each new return, from five minutes up to an hour.
+When a node of the split is lost and the model fits on the coordinator, the coordinator serves the whole model alone. Once the same nodes are back, it refuses new requests, lets the running ones finish for up to three minutes, and then loads the split again. The model is offline until the split is ready. If the split is lost again within the hour, its nodes must stay connected longer before each new return, from five minutes up to an hour.
 
 The [architecture hub](/docs/architecture/) explains how Mesh routes requests into Skippy. See the [model package specification](/docs/architecture/model-package-spec/) for the manifest schema, artifact checksums, and stage-selection rules. For package publishing and validation, see [Layer package repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md).
 
