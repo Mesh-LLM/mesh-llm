@@ -415,7 +415,7 @@ fn paths_match(left: &Path, right: &Path) -> bool {
 
 #[cfg(windows)]
 fn schedule_windows_deferred_binary_delete(path: &Path) -> Result<()> {
-    let escaped_path = path.to_string_lossy().replace('\'', "''");
+    let escaped_path = mesh_llm_system::powershell::escape_single_quoted(&path.to_string_lossy());
     let script =
         format!("Start-Sleep -Seconds 1; Remove-Item -LiteralPath '{escaped_path}' -Force");
     Command::new("powershell.exe")
@@ -741,6 +741,28 @@ mod tests {
             binary_path: None,
             json: false,
             verbose: false,
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_deferred_delete_removes_a_binary_under_typographic_quotes() {
+        let temp = tempfile::Builder::new()
+            .prefix("mesh l\u{2019}atelier it's \u{2018}\u{201A}\u{201B} ")
+            .tempdir()
+            .expect("tempdir");
+        let binary = temp.path().join("mesh-llm.exe");
+        fs::write(&binary, "binary").expect("binary should write");
+
+        schedule_windows_deferred_binary_delete(&binary).expect("removal should be scheduled");
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while binary.exists() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the binary was not removed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
 
