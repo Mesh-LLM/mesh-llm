@@ -1,0 +1,274 @@
+//! Puts the request's id and client nonce on the head of its response.
+//!
+//! This sits on the client's own connection, below every relay, adapter, and
+//! local error, so a response can't leave without them and an upstream can't
+//! replace them. Only the head is held back, until its blank line.
+use super::super::client_nonce::is_request_line;
+use crate::network::http_framing::{CRLF, LF};
+use crate::network::openai::request_parse::MAX_HEADER_BYTES;
+use std::{
+    io,
+    pin::Pin,
+    task::{Context, Poll, ready},
+};
+use tokio::io::AsyncWrite;
+
+#[derive(Default)]
+pub(crate) enum ResponseIdentity {
+    /// Everything passes: the head is out, or no request is known yet, as for
+    /// a `100 Continue` and the answer to an unreadable request.
+    #[default]
+    Passed,
+    /// The head is complete and goes out before anything else.
+    Draining { head: Vec<u8>, sent: usize },
+    /// The head so far, and the lines it still has to get.
+    Holding { lines: String, head: Vec<u8> },
+}
+
+impl ResponseIdentity {
+    /// Hold back the next head and put `lines` on it.
+    pub(super) fn holding(lines: String) -> Self {
+        Self::Holding {
+            lines,
+            head: Vec::new(),
+        }
+    }
+
+    pub(super) fn poll_write<W: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut W,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        ready!(self.poll_drain(stream, cx))?;
+        let Self::Holding { lines, head } = self else {
+            return Pin::new(stream).poll_write(cx, bytes);
+        };
+        let held = head.len();
+        // The blank line may have started in an earlier write.
+        let from = held.saturating_sub(3);
+        head.extend_from_slice(bytes);
+        let Some((end, line_ending)) = head_end(&head[from..]) else {
+            // A relayed head is within the limit, and the node adds some lines.
+            if head.len() > 2 * MAX_HEADER_BYTES {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "oversized response head",
+                )));
+            }
+            return Poll::Ready(Ok(bytes.len()));
+        };
+        let end = from + end;
+        let head = identified(&head[..end], line_ending, lines);
+        *self = Self::Draining { head, sent: 0 };
+        // Send the head now, not with the next write: a stream's first event
+        // may be a long way off. What a full connection leaves is kept here.
+        match self.poll_drain(stream, cx) {
+            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
+            _ => Poll::Ready(Ok(end - held)),
+        }
+    }
+
+    pub(super) fn poll_flush<W: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut W,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
+        ready!(self.poll_drain(stream, cx))?;
+        Pin::new(stream).poll_flush(cx)
+    }
+
+    pub(super) fn poll_shutdown<W: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut W,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
+        // A head that never ended goes out as it came, so that nothing is lost.
+        if let Self::Holding { head, .. } = self {
+            let head = std::mem::take(head);
+            *self = Self::Draining { head, sent: 0 };
+        }
+        ready!(self.poll_drain(stream, cx))?;
+        Pin::new(stream).poll_shutdown(cx)
+    }
+
+    fn poll_drain<W: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut W,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<()>> {
+        let Self::Draining { head, sent } = self else {
+            return Poll::Ready(Ok(()));
+        };
+        while *sent < head.len() {
+            match ready!(Pin::new(&mut *stream).poll_write(cx, &head[*sent..]))? {
+                0 => return Poll::Ready(Err(io::ErrorKind::WriteZero.into())),
+                count => *sent += count,
+            }
+        }
+        *self = Self::Passed;
+        Poll::Ready(Ok(()))
+    }
+}
+
+/// Where the first blank line ends, and its line ending. A relayed head may mix
+/// both endings, as the parser that let it through allows.
+fn head_end(bytes: &[u8]) -> Option<(usize, &'static [u8])> {
+    let blank = |line_ending: &'static [u8]| {
+        let len = 1 + line_ending.len();
+        let is_blank = |window: &[u8]| window[0] == b'\n' && &window[1..] == line_ending;
+        let at = bytes.windows(len).position(is_blank)?;
+        Some((at + len, line_ending))
+    };
+    [blank(CRLF), blank(LF)]
+        .into_iter()
+        .flatten()
+        .min_by_key(|(end, _)| *end)
+}
+
+/// `head` with `lines` before its blank line, and no other header that `lines`
+/// replaces, its folded lines included.
+fn identified(head: &[u8], line_ending: &[u8], lines: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(head.len() + lines.len());
+    let mut replaced = false;
+    for line in head[..head.len() - line_ending.len()].split_inclusive(|byte| *byte == b'\n') {
+        if !line.starts_with(b" ") && !line.starts_with(b"\t") {
+            let name = line.split(|byte| *byte == b':').next().unwrap_or(line);
+            replaced = std::str::from_utf8(name).is_ok_and(|name| is_request_line(name.trim()));
+        }
+        if !replaced {
+            out.extend_from_slice(line);
+        }
+    }
+    out.extend_from_slice(lines.as_bytes());
+    out.extend_from_slice(line_ending);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::future::poll_fn;
+
+    const LINES: &str = "x-request-id: mine\r\nx-capsule-client-nonce: mine\r\n";
+
+    /// Writes `chunks` one by one through a connection that takes `room` bytes
+    /// at a time, shuts it down, and returns what arrived.
+    async fn written(chunks: &[&[u8]], room: usize) -> Vec<u8> {
+        use tokio::io::AsyncReadExt;
+        let (mut near, mut far) = tokio::io::duplex(room);
+        let reader = tokio::spawn(async move {
+            let mut out = Vec::new();
+            far.read_to_end(&mut out).await.unwrap();
+            out
+        });
+        let mut identity = ResponseIdentity::holding(LINES.into());
+        for chunk in chunks {
+            let mut chunk = *chunk;
+            while !chunk.is_empty() {
+                let count = poll_fn(|cx| identity.poll_write(&mut near, cx, chunk))
+                    .await
+                    .unwrap();
+                chunk = &chunk[count..];
+            }
+        }
+        poll_fn(|cx| identity.poll_shutdown(&mut near, cx))
+            .await
+            .unwrap();
+        drop(near);
+        reader.await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_requests_own_lines_replace_an_upstreams_however_the_head_is_cut() {
+        let sent = b"HTTP/1.1 200 OK\r\nX-Capsule-Client-Nonce: other\r\n folded\r\nA: 1\r\nx-capsule-nonce-origin: frontend\r\nX-Request-Id : other\r\n\r\nbody\r\n\r\nx-request-id: body";
+        let expected =
+            format!("HTTP/1.1 200 OK\r\nA: 1\r\n{LINES}\r\nbody\r\n\r\nx-request-id: body");
+        for size in [1, 3, 7, sent.len()] {
+            for room in [1, 5, 4096] {
+                let chunks: Vec<&[u8]> = sent.chunks(size).collect();
+                let out = written(&chunks, room).await;
+                assert_eq!(String::from_utf8_lossy(&out), expected, "{size} {room}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_head_with_bare_line_feeds_is_completed_too() {
+        let out = written(&[b"HTTP/1.1 200 OK\nx-request-id: other\n\nbody"], 4096).await;
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            format!("HTTP/1.1 200 OK\n{LINES}\nbody")
+        );
+    }
+
+    /// `httparse` lets such a head through, so a backend's error may have one.
+    #[tokio::test]
+    async fn a_head_that_mixes_line_endings_is_completed_too() {
+        for (sent, expected) in [
+            (
+                "HTTP/1.1 429 X\r\nA: 1\n\r\nbody\n\n",
+                format!("HTTP/1.1 429 X\r\nA: 1\n{LINES}\r\nbody\n\n"),
+            ),
+            (
+                "HTTP/1.1 429 X\r\nA: 1\r\n\nbody\r\n\r\n",
+                format!("HTTP/1.1 429 X\r\nA: 1\r\n{LINES}\nbody\r\n\r\n"),
+            ),
+        ] {
+            for size in [1, sent.len()] {
+                let chunks: Vec<&[u8]> = sent.as_bytes().chunks(size).collect();
+                let out = written(&chunks, 4096).await;
+                assert_eq!(String::from_utf8_lossy(&out), expected);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_head_that_is_cut_off_still_reaches_the_client() {
+        let sent = b"HTTP/1.1 200 OK\r\nA: 1\r\n";
+        assert_eq!(written(&[sent], 4096).await, sent);
+    }
+
+    #[tokio::test]
+    async fn a_head_reaches_the_client_before_any_body_does() {
+        use tokio::io::AsyncReadExt;
+        let (mut near, mut far) = tokio::io::duplex(4096);
+        let mut identity = ResponseIdentity::holding(LINES.into());
+        poll_fn(|cx| identity.poll_write(&mut near, cx, b"HTTP/1.1 200 OK\r\n\r\n"))
+            .await
+            .unwrap();
+        let expected = format!("HTTP/1.1 200 OK\r\n{LINES}\r\n");
+        let mut head = vec![0; expected.len()];
+        far.read_exact(&mut head).await.unwrap();
+        assert_eq!(String::from_utf8(head).unwrap(), expected);
+    }
+
+    /// A head without an end can't grow without bound, and is never sent as is.
+    #[tokio::test]
+    async fn a_head_that_never_ends_is_an_error() {
+        let mut out = Vec::new();
+        let mut identity = ResponseIdentity::holding(LINES.into());
+        let line = [b'a'; 1024];
+        let mut held = 0;
+        let error = loop {
+            match poll_fn(|cx| identity.poll_write(&mut out, cx, &line)).await {
+                Ok(count) => held += count,
+                Err(error) => break error,
+            }
+        };
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(held <= 2 * MAX_HEADER_BYTES);
+        assert!(out.is_empty());
+    }
+
+    #[tokio::test]
+    async fn nothing_changes_before_a_request_is_known() {
+        let mut out = Vec::new();
+        let mut identity = ResponseIdentity::default();
+        let sent = b"HTTP/1.1 100 Continue\r\n\r\n";
+        let count = poll_fn(|cx| identity.poll_write(&mut out, cx, sent))
+            .await
+            .unwrap();
+        assert_eq!((count, out.as_slice()), (sent.len(), sent.as_slice()));
+    }
+}

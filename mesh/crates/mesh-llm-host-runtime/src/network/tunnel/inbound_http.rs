@@ -56,7 +56,8 @@ pub(super) async fn handle_inbound_http_stream(
             .and_then(|state| state.suppress_remote_tunneled_request(request_id))
     });
     if let Some(ingress) = ingress {
-        let stream = ClientStream::from_quic_with_prefix(quic_recv, quic_send, prefix);
+        let stream = ClientStream::from_quic_with_prefix(quic_recv, quic_send, prefix)
+            .with_admitted_peer(node.stage_stream_admitted(remote).await);
         let targets = ingress.targets.borrow().clone();
         crate::network::openai::ingress::handle_remote_http_stream(
             node,

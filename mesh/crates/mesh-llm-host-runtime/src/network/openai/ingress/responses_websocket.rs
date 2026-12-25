@@ -599,9 +599,8 @@ async fn accept_websocket(
         return None;
     };
     let response = format!(
-        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {}\r\n{}\r\n",
-        derive_accept_key(key.as_bytes()),
-        client.response_headers()
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        derive_accept_key(key.as_bytes())
     );
     if client.write_all(response.as_bytes()).await.is_err() {
         return None;

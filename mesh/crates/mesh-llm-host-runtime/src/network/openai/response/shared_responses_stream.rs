@@ -20,8 +20,8 @@ use super::common::{
     parse_token_usage_from_json_body,
 };
 use super::probe::{
-    ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
-    append_mesh_served_by_header, try_parse_response_headers,
+    ResponseProbe, append_mesh_request_id_header, append_mesh_served_by_header,
+    try_parse_response_headers,
 };
 use super::relay::relay_error_response;
 use super::sse_frames::SseFrames;
@@ -180,11 +180,6 @@ async fn write_response_head(
 ) -> Result<()> {
     let mut header = String::from(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);

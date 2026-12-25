@@ -6,11 +6,17 @@ use mesh_llm_plugin::openai_exchange::{
     OpenAiAdmissionDecision, OpenAiExchangeDecision, openai_exchange_hook,
 };
 use mesh_llm_plugin::{PluginMetadata, PluginRuntime, SimplePlugin};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{
+    Arc, Mutex as StdMutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 /// The response header the plugin sets on every deny (its required prefix is
 /// `x-plugin-<hex plugin name>-`).
 pub(crate) const DENY_HEADER: &str = "x-plugin-617474656d70742d706f6c696379-deny";
+
+/// The request headers the plugin is granted, so its events show them.
+const REQUEST_HEADERS: [&str; 2] = ["x-capsule-client-nonce", "x-capsule-nonce-origin"];
 
 /// Targets and attempt numbers of every `backend_selected` event the plugin saw.
 pub(crate) type SeenSelections = Arc<StdMutex<Vec<(String, u64)>>>;
@@ -59,6 +65,19 @@ pub(crate) struct PolicyDeny {
     pub(crate) at_received: bool,
     pub(crate) status: Option<u16>,
     pub(crate) reason: Option<String>,
+    /// Set and true: only the first request that any plugin sharing this
+    /// receives is denied.
+    pub(crate) first_only: Option<Arc<AtomicBool>>,
+}
+
+impl PolicyDeny {
+    fn denies_arrival(&self) -> bool {
+        self.at_received
+            && self
+                .first_only
+                .as_ref()
+                .is_none_or(|first| first.swap(false, Ordering::SeqCst))
+    }
 }
 
 /// A plugin that denies every request, or every dispatch, as `deny` says.
@@ -76,7 +95,15 @@ pub(crate) async fn denying_policy_manager_through(
     policy_probe(deny_through, false, deny).await.0.manager
 }
 
-async fn policy_probe(
+fn granted_headers() -> Vec<String> {
+    std::iter::once(DENY_HEADER)
+        .chain(REQUEST_HEADERS)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// [`attempt_policy_probe`] whose denies say what `deny` says.
+pub(crate) async fn policy_probe(
     deny_through: Option<u64>,
     fail: bool,
     deny: PolicyDeny,
@@ -93,7 +120,7 @@ async fn policy_probe(
         let mut hook = openai_exchange_hook("observe");
         hook.required = true;
         hook.admission = true;
-        hook.headers = vec![DENY_HEADER.into()];
+        hook.headers = granted_headers();
         let metadata = PluginMetadata::new(
             "attempt-policy",
             "1.0.0",
@@ -151,7 +178,9 @@ async fn policy_probe(
                                 OpenAiAdmissionDecision::Allow
                             }
                         }
-                        "request_received" if deny.at_received => OpenAiAdmissionDecision::Deny,
+                        "request_received" if deny.denies_arrival() => {
+                            OpenAiAdmissionDecision::Deny
+                        }
                         "request_received" => OpenAiAdmissionDecision::Allow,
                         "exchange_finished" => {
                             terminal_sink.lock().unwrap().push(event);
@@ -186,7 +215,7 @@ async fn policy_probe(
         ],
         admission: true,
         metadata: true,
-        headers: vec![DENY_HEADER.into()],
+        headers: granted_headers(),
         failure_policy: OpenAiExchangeFailurePolicy::Required,
         deadline_ms: 1_000,
         max_body_bytes: 1_048_576,

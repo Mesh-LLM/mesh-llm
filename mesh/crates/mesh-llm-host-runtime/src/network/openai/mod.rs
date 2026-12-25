@@ -2,6 +2,7 @@ pub(crate) mod accept;
 pub(crate) mod auto_route;
 pub(crate) mod automatic;
 mod automatic_retry;
+pub(crate) mod client_nonce;
 pub(crate) mod client_stream;
 pub(crate) mod compaction_key;
 mod context_budget;

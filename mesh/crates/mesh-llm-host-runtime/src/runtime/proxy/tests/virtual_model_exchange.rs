@@ -127,13 +127,21 @@ fn responses_with_tools(allowed: &str, stream: bool) -> Value {
     })
 }
 
-/// A worker that gives every request the same reply.
-async fn worker(status: &'static str) -> (u16, tokio::task::JoinHandle<()>) {
+/// A worker that gives every request the same reply, and keeps what it was
+/// asked.
+async fn worker(
+    status: &'static str,
+    asked: Arc<StdMutex<Vec<String>>>,
+) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
-            let _ = read_raw_http_request(&mut stream).await;
+            let request = read_raw_http_request(&mut stream).await;
+            asked
+                .lock()
+                .unwrap()
+                .push(String::from_utf8(request).unwrap());
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{WORKER_REPLY}",
                 WORKER_REPLY.len()
@@ -148,6 +156,8 @@ async fn worker(status: &'static str) -> (u16, tokio::task::JoinHandle<()>) {
 struct Harness {
     address: SocketAddr,
     events: Events,
+    /// The requests the workers received.
+    asked: Arc<StdMutex<Vec<String>>>,
     manager: plugin::PluginManager,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -160,7 +170,8 @@ impl Harness {
         answer: Value,
     ) -> Self {
         let events = Events::default();
-        let (port, upstream) = worker(worker_status).await;
+        let asked = Arc::default();
+        let (port, upstream) = worker(worker_status, Arc::clone(&asked)).await;
         let manager = start_in_process_plugin_manager(
             committee(events.clone(), subscribed, rendezvous, answer),
             mesh_llm_plugin::MeshVisibility::Private,
@@ -176,6 +187,7 @@ impl Harness {
         Self {
             address,
             events,
+            asked,
             manager,
             tasks: vec![upstream, proxy],
         }
@@ -604,20 +616,54 @@ async fn a_client_cannot_name_a_parent() {
     assert_nested(&events, &only_outer(&events)["exchange_id"], 2);
 }
 
-/// With no subscriber the turn is not even recorded; a record would outlive
-/// the reply, so an empty registry afterwards means none was made.
+/// With no subscriber nothing is published, and a nested call is told of no
+/// parent exchange. The turn is on record all the same, for its nonce.
 #[tokio::test]
-async fn nothing_is_recorded_or_published_without_a_subscriber() {
-    for (subscribed, recorded) in [(true, 1), (false, 0)] {
-        let harness = Harness::start("200 OK", subscribed, 1, good_answer()).await;
-        let reply = harness
-            .post("/v1/chat/completions", "", &chat("worker-a", false))
-            .await;
-        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
-        assert_eq!(harness.manager.nested_exchanges().recorded(), recorded);
-        if !subscribed {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            assert!(harness.events.lock().unwrap().is_empty());
+async fn nothing_is_published_without_a_subscriber() {
+    let harness = Harness::start("200 OK", false, 1, good_answer()).await;
+    let reply = harness
+        .post("/v1/chat/completions", "", &chat("worker-a", false))
+        .await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert_eq!(harness.manager.nested_exchanges().recorded(), 1);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(harness.events.lock().unwrap().is_empty());
+}
+
+/// A plugin's own calls belong to the request it answers, so they carry its
+/// nonce, and say who minted it, whether or not anyone reads the events.
+#[tokio::test]
+async fn every_nested_call_carries_the_outer_requests_nonce() {
+    const NONCE: &str = "11111111-1111-4111-8111-111111111111";
+    let carried = |head: &str| {
+        ["x-capsule-client-nonce", "x-capsule-nonce-origin"].map(|name| {
+            head.lines()
+                .take_while(|line| !line.is_empty())
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(header, _)| header.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.trim().to_owned())
+                .collect::<Vec<_>>()
+        })
+    };
+    for subscribed in [true, false] {
+        for sent in [Some(NONCE), None] {
+            let harness = Harness::start("200 OK", subscribed, 1, good_answer()).await;
+            let headers = sent.map_or(String::new(), |nonce| {
+                format!("x-capsule-client-nonce: {nonce}\r\n")
+            });
+            let reply = harness
+                .post("/v1/chat/completions", &headers, &chat("worker-a", false))
+                .await;
+            assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+            let outer = carried(&reply);
+            assert_eq!(outer[0].len(), 1, "{reply}");
+            assert!(sent.is_none_or(|nonce| outer[0] == [nonce]), "{reply}");
+            assert_eq!(outer[1].is_empty(), sent.is_some(), "{reply}");
+            let asked = harness.asked.lock().unwrap();
+            assert_eq!(asked.len(), 2);
+            for request in asked.iter() {
+                assert_eq!(carried(request), outer, "{request}");
+            }
         }
     }
 }

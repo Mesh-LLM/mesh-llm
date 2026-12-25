@@ -29,8 +29,6 @@ async fn unbounded_sse_copy_returns_committed_stream_failure_on_upstream_error()
         content_length: None,
         content_type: Some("text/event-stream".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -80,8 +78,6 @@ async fn unbounded_sse_copy_returns_client_disconnected_on_downstream_drop() {
         content_length: None,
         content_type: Some("text/event-stream".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -138,8 +134,6 @@ async fn unbounded_sse_stream_returns_usage_from_final_frame() {
         content_length: None,
         content_type: Some("text/event-stream".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -204,8 +198,6 @@ async fn large_declared_content_length_short_eof_returns_committed_stream_failur
         content_length: Some(declared_len),
         content_type: Some("application/json".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -260,8 +252,6 @@ async fn chunked_response_ignores_conflicting_content_length_per_rfc9112() {
         content_length: Some(999_999),
         content_type: Some("application/json".to_owned()),
         chunked: true,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -319,8 +309,6 @@ async fn shared_raw_relay_reports_backend_error_on_http_200_sse_error_frame() {
         content_length: None,
         content_type: Some("text/event-stream".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {
@@ -394,8 +382,6 @@ where
         content_length: Some(100),
         content_type: Some("application/json".to_owned()),
         chunked: false,
-        client_nonce: None,
-        nonce_origin: None,
         served_model: Default::default(),
     };
     let probe = ResponseProbe {

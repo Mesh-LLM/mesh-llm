@@ -1,4 +1,6 @@
 use super::super::{MeshApi, http::respond_error};
+use crate::network::openai::client_nonce::is_nonce_header;
+use skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -69,10 +71,9 @@ pub(super) async fn handle(
                     )?,
                 ),
             };
-            let rewritten = String::from_utf8_lossy(req)
-                .replacen(path_only, upstream_path, 1)
-                .into_bytes();
-            upstream.write_all(&rewritten).await?;
+            let rewritten = String::from_utf8_lossy(req).replacen(path_only, upstream_path, 1);
+            let rewritten = without_minted_nonce(rewritten);
+            upstream.write_all(rewritten.as_bytes()).await?;
             relay_upstream_response(stream, &mut upstream).await?;
         }
         _ => {
@@ -80,6 +81,26 @@ pub(super) async fn handle(
         }
     }
     Ok(())
+}
+
+/// Leaves out a nonce this server minted when it read `request`: the OpenAI port
+/// would take it for the client's. It mints and marks one itself instead.
+fn without_minted_nonce(request: String) -> String {
+    fn name(line: &str) -> &str {
+        line.split(':').next().unwrap_or(line)
+    }
+    // Reading the request dropped any marker the client sent.
+    let marker = CLIENT_NONCE_ORIGIN_HEADER.as_str();
+    match request.split_once("\r\n\r\n") {
+        Some((head, body)) if head.lines().any(|line| name(line) == marker) => {
+            let kept: Vec<&str> = head
+                .split("\r\n")
+                .filter(|line| !is_nonce_header(name(line)))
+                .collect();
+            format!("{}\r\n\r\n{body}", kept.join("\r\n"))
+        }
+        _ => request,
+    }
 }
 
 /// Relay the upstream response, splicing [`RELAY_SECURITY_HEADERS`] into its

@@ -20,7 +20,7 @@ async fn duplicate_content_type_is_rejected_before_body_routing() {
             RequestTransforms::Skip,
             None,
             None,
-            false,
+            crate::network::openai::client_stream::RequestSender::Client,
         )
         .await
         .unwrap_err();
@@ -155,7 +155,7 @@ async fn oversized_multipart_model_is_rejected_before_audio_routing() {
                 RequestTransforms::Skip,
                 None,
                 None,
-                false,
+                crate::network::openai::client_stream::RequestSender::Client,
             )
             .await
             .unwrap_err();
@@ -198,7 +198,7 @@ async fn duplicate_multipart_model_is_rejected_before_audio_routing() {
             RequestTransforms::Skip,
             None,
             None,
-            false,
+            crate::network::openai::client_stream::RequestSender::Client,
         )
         .await
         .unwrap_err();
