@@ -275,8 +275,20 @@ fn build_encrypted_keystore(
     })
 }
 
+/// The directory that holds `path`. A bare file name has an empty parent,
+/// which Unix cannot open, so it stands for the current directory.
+pub(crate) fn directory_of(path: &Path) -> Option<&Path> {
+    path.parent().map(|parent| {
+        if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        }
+    })
+}
+
 pub fn write_keystore_bytes_atomically(path: &Path, bytes: &[u8]) -> Result<(), CryptoError> {
-    let parent = path.parent().ok_or_else(|| {
+    let parent = directory_of(path).ok_or_else(|| {
         CryptoError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!("keystore path {} has no parent directory", path.display()),
@@ -592,6 +604,28 @@ mod tests {
         assert_eq!(loaded.owner_id(), kp2.owner_id());
 
         fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_bare_file_name_is_saved_in_the_current_directory() {
+        // `mesh-llm auth init --owner-key owner.json` passes the name through
+        // unchanged. On Unix the save used to fail after writing the file.
+        struct Cleanup(PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                fs::remove_file(&self.0).ok();
+            }
+        }
+        let path = PathBuf::from(format!("mesh-owner-bare-{}.json", rand::random::<u64>()));
+        let _cleanup = Cleanup(path.clone());
+        let kp = OwnerKeypair::generate();
+
+        save_keystore(&path, &kp, None, false).unwrap();
+
+        assert_eq!(
+            load_keystore(&path, None).unwrap().owner_id(),
+            kp.owner_id()
+        );
     }
 
     #[test]
