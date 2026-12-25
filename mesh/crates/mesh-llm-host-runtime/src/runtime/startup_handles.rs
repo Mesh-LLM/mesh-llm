@@ -39,11 +39,13 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod return_to_split;
+mod stage_release;
 mod startup_loop;
 use return_to_split::{
     PendingSplitReturn, split_retry_wait, stage_assigned_by, standby_gives_up,
     standby_limit_reached,
 };
+use stage_release::release_split_stage;
 pub(super) use startup_loop::*;
 
 pub(super) type BootstrapProxyStopTx = tokio::sync::mpsc::Sender<

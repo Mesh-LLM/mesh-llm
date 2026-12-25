@@ -231,7 +231,13 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     remove_runtime_local_target(ctx.target_tx, &old_loaded_name, old_port);
     remove_dashboard_context_usage(ctx.dashboard_context_usage, &old_loaded_name, &old_handle)
         .await;
-    old_handle.shutdown().await;
+    release_split_stage(
+        ctx.node,
+        &old_loaded_name,
+        ctx.instance_id,
+        old_handle.shutdown(),
+    )
+    .await;
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
