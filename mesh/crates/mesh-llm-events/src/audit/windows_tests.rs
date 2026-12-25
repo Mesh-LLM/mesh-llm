@@ -1,3 +1,4 @@
+use super::rotation::discard_rotated_file;
 use super::*;
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::process::CommandExt;
@@ -24,6 +25,109 @@ fn refused_rotation_preserves_the_active_name() {
     discard_rotated_file(&path).unwrap();
     std::fs::write(&path, b"next").unwrap();
     assert_eq!(std::fs::read(path).unwrap(), b"next");
+}
+
+/// Opens `path` as a program that reads it and lets others write it, but
+/// not rename it.
+fn hold_against_rename(path: &Path) -> std::fs::File {
+    const FILE_SHARE_READ_WRITE: u32 = 3;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .open(path)
+        .unwrap()
+}
+
+fn emit(sink: &FileAuditSink, action: &str) {
+    sink.emit_audit(&AuditEvent::new(
+        AuditCategory::System,
+        action,
+        AuditOutcome::Success,
+    ))
+    .unwrap();
+}
+
+fn actions(path: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(path).unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str::<AuditEvent>(line).unwrap().action)
+        .collect()
+}
+
+/// A sink with three archives, `.1` to `.3`, that rotates before every
+/// entry but the first.
+fn sink_with_archives(path: &Path) -> FileAuditSink {
+    let sink = FileAuditSink::new(FileAuditSinkConfig {
+        path: path.to_path_buf(),
+        max_file_size: 1,
+        max_files: 4,
+        ..FileAuditSinkConfig::default()
+    })
+    .unwrap();
+    for action in ["three", "two", "one", "active"] {
+        emit(&sink, action);
+    }
+    for (index, action) in [(1, "one"), (2, "two"), (3, "three")] {
+        assert_eq!(actions(&rotated_path(path, index)), [action]);
+    }
+    sink
+}
+
+#[test]
+fn a_reader_of_the_active_file_costs_no_archive_and_no_entry() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("audit.log");
+    let sink = sink_with_archives(&path);
+    let held = hold_against_rename(&path);
+    let refused = || {
+        sink.rotation_refused
+            .load(std::sync::atomic::Ordering::Relaxed)
+    };
+
+    for action in ["a", "b", "c", "d", "e"] {
+        emit(&sink, action);
+        assert!(refused());
+    }
+    assert_eq!(actions(&path), ["active", "a", "b", "c", "d", "e"]);
+    for (index, action) in [(1, "one"), (2, "two"), (3, "three")] {
+        assert_eq!(actions(&rotated_path(&path, index)), [action]);
+    }
+
+    drop(held);
+    emit(&sink, "f");
+    assert!(!refused());
+    assert_eq!(actions(&path), ["f"]);
+    assert_eq!(
+        actions(&rotated_path(&path, 1)),
+        ["active", "a", "b", "c", "d", "e"]
+    );
+    assert_eq!(actions(&rotated_path(&path, 2)), ["one"]);
+    assert_eq!(actions(&rotated_path(&path, 3)), ["two"]);
+}
+
+#[test]
+fn a_reader_of_an_archive_costs_only_the_archive_past_the_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("audit.log");
+    let sink = sink_with_archives(&path);
+    let held = hold_against_rename(&rotated_path(&path, 2));
+
+    for action in ["a", "b", "c"] {
+        emit(&sink, action);
+    }
+    // the full log is the third archive kept, until it can have its name
+    assert_eq!(actions(&path), ["a", "b", "c"]);
+    assert_eq!(actions(&staged_path(&path)), ["active"]);
+    assert_eq!(actions(&rotated_path(&path, 1)), ["one"]);
+    assert_eq!(actions(&rotated_path(&path, 2)), ["two"]);
+
+    drop(held);
+    emit(&sink, "d");
+    assert_eq!(actions(&path), ["d"]);
+    assert_eq!(actions(&rotated_path(&path, 1)), ["a", "b", "c"]);
+    assert_eq!(actions(&rotated_path(&path, 2)), ["active"]);
+    assert_eq!(actions(&rotated_path(&path, 3)), ["one"]);
+    assert!(!staged_path(&path).exists());
 }
 
 #[test]

@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use tracing::debug;
 use uuid::Uuid;
 
+mod rotation;
 mod sanitization;
 
 #[cfg(windows)]
@@ -20,6 +21,7 @@ mod windows_acl;
 #[cfg(all(test, windows))]
 mod windows_tests;
 
+use rotation::{archive_staged, rotate, rotated_path, staged_path};
 use sanitization::redact_secrets;
 pub use sanitization::{SanitizedAuditDetailJson, SanitizedAuditScalar};
 
@@ -302,6 +304,8 @@ pub struct FileAuditSink {
     lock_path: PathBuf,
     // Keep the handle only for stable identity comparison; writes always reopen.
     private_file: std::sync::Mutex<same_file::Handle>,
+    /// The last rotation this sink needed was refused: the operator knows.
+    rotation_refused: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     fail_next_open: std::sync::atomic::AtomicBool,
 }
@@ -322,6 +326,7 @@ impl FileAuditSink {
         }
 
         reject_symlink(&config.path)?;
+        reject_symlink(&staged_path(&config.path))?;
         for index in 1..config.max_files {
             reject_symlink(&rotated_path(&config.path, index))?;
         }
@@ -334,11 +339,15 @@ impl FileAuditSink {
         let lock_path = config.path.with_file_name(lock_name);
         let lock = open_private_append_file(&lock_path)?;
         lock.lock()?;
+        if let Err(error) = archive_staged(&config.path, config.max_files) {
+            debug!("An interrupted audit log rotation is still not finished: {error}");
+        }
         let private_file = same_file::Handle::from_file(open_private_append_file(&config.path)?)?;
         Ok(Self {
             config,
             lock_path,
             private_file: std::sync::Mutex::new(private_file),
+            rotation_refused: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_next_open: std::sync::atomic::AtomicBool::new(false),
         })
@@ -385,28 +394,35 @@ impl FileAuditSink {
         }
 
         drop(file);
+        reject_symlink(&staged_path(&self.config.path))?;
         for index in 1..self.config.max_files {
             reject_symlink(&rotated_path(&self.config.path, index))?;
         }
-        if self.config.max_files > 1 {
-            let oldest = rotated_path(&self.config.path, self.config.max_files - 1);
-            if oldest.try_exists()? {
-                discard_rotated_file(&oldest)?;
-            }
-            for index in (1..self.config.max_files - 1).rev() {
-                let from = rotated_path(&self.config.path, index);
-                if from.try_exists()? {
-                    std::fs::rename(&from, rotated_path(&self.config.path, index + 1))?;
-                }
-            }
-            std::fs::rename(&self.config.path, rotated_path(&self.config.path, 1))?;
-        } else {
-            discard_rotated_file(&self.config.path)?;
-        }
+        // An entry is worth more than the size limit: without a rotation it
+        // goes to the file as it is, and the next one tries again.
+        self.note_rotation(rotate(&self.config.path, self.config.max_files));
         let file = self.open_active_file()?;
         self.harden_replacement(&file, private_file)?;
-        debug!("Rotated audit log file");
         Ok(file)
+    }
+
+    /// Tells the operator once, until a rotation succeeds, that the log
+    /// grows past its limit.
+    fn note_rotation(&self, rotated: io::Result<()>) {
+        let refused = rotated.is_err();
+        let known = self
+            .rotation_refused
+            .swap(refused, std::sync::atomic::Ordering::Relaxed);
+        match rotated {
+            Ok(()) => debug!("Rotated audit log file"),
+            Err(error) => debug!("Audit log rotation refused: {error}"),
+        }
+        if refused && !known {
+            let _ = crate::emit_event(crate::OutputEvent::Warning {
+                message: "The audit log reached its size limit and could not be rotated. Entries are still written, and the file grows until the rotation succeeds. Another program may hold the log or an archive open.".to_owned(),
+                context: None,
+            });
+        }
     }
 }
 
@@ -442,42 +458,6 @@ impl AuditSink for FileAuditSink {
     fn min_level(&self) -> AuditLevel {
         self.config.min_level
     }
-}
-
-fn rotated_path(path: &std::path::Path, index: usize) -> PathBuf {
-    let mut value = path.as_os_str().to_os_string();
-    value.push(format!(".{index}"));
-    PathBuf::from(value)
-}
-
-#[cfg(windows)]
-fn discard_rotated_file(path: &std::path::Path) -> io::Result<()> {
-    let metadata = std::fs::symlink_metadata(path)?;
-    if !metadata.is_file() || is_link_or_reparse_point(&metadata) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "expected a regular audit file for rotation",
-        ));
-    }
-    // Other sinks can still hold this generation's identity handle. Give it a
-    // unique name before requesting removal so classic Windows deletion
-    // leaves the active and numbered names immediately reusable.
-    let retired = path.with_file_name(format!(".mesh-audit-{}.tmp", Uuid::new_v4()));
-    std::fs::rename(path, &retired)?;
-    std::fs::remove_file(&retired).map_err(|error| {
-        io::Error::new(
-            error.kind(),
-            format!(
-                "failed to remove retired audit file {}: {error}",
-                retired.display()
-            ),
-        )
-    })
-}
-
-#[cfg(not(windows))]
-fn discard_rotated_file(path: &std::path::Path) -> io::Result<()> {
-    std::fs::remove_file(path)
 }
 
 fn reject_symlink(path: &std::path::Path) -> io::Result<()> {
