@@ -14,6 +14,8 @@ use mesh_llm_cli::shell;
 use url::Url;
 
 const OPENCODE_PROVIDER_ID: &str = "mesh";
+/// How long a launcher waits between two looks at the models of the mesh.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const OPENCODE_API_KEY_ENV: &str = "OPENAI_API_KEY";
 const OPENCODE_API_KEY_VALUE: &str = "dummy";
 const OPENCODE_INSTALL_HINT: &str = "curl -fsSL https://opencode.ai/install | bash";
@@ -514,25 +516,8 @@ async fn check_mesh(
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
-    let mut models = ModelInventory::default();
-    for attempt in 0..40 {
-        if let Ok(resp) = client.get(&models_url).send().await
-            && let Ok(body) = resp.json::<serde_json::Value>().await
-        {
-            models = ModelInventory::from_response(&body);
-            if !models.names.is_empty() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if attempt % 5 == 4 {
-            writeln!(
-                err,
-                "⏳ Waiting for mesh/models... ({:.0}s)",
-                (attempt + 1) as f64 * 3.0
-            )?;
-        }
-    }
+    let mut models =
+        auto_join_node::wait_for_models(client, &models_url, child.as_mut(), POLL_INTERVAL).await?;
 
     if models.names.is_empty() {
         if let Some(mut child) = child {

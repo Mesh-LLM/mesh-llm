@@ -1,6 +1,10 @@
-use super::{BackgroundNodeOptions, client_args};
+use super::{BackgroundNodeOptions, client_args, spawn, wait_for_models};
 use clap::Parser;
 use mesh_llm_cli::Cli;
+use std::process::{Child, Command};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 /// The child's arguments for a launcher invoked as `argv`.
 fn child_args(argv: &[&str], port: u16, console_port: Option<u16>) -> Vec<String> {
@@ -120,4 +124,77 @@ fn child_reads_the_config_named_on_the_command_line() {
     let child = Cli::parse_from(mesh_llm_cli::normalize_runtime_surface_args(argv).normalized);
     assert!(child.node.client);
     assert_eq!(child.config.as_deref(), Some("my mesh.toml".as_ref()));
+}
+
+#[test]
+fn a_config_the_node_would_refuse_is_reported_before_it_starts() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let missing = dir.path().join("missing.toml");
+    let malformed = dir.path().join("malformed.toml");
+    std::fs::write(&malformed, "[runtime\n").expect("write the config");
+    let cli = Cli::parse_from(["mesh-llm", "claude"]);
+    for config in [&missing, &malformed] {
+        let options = BackgroundNodeOptions {
+            joining: &cli.joining,
+            config: Some(config),
+        };
+        let error = spawn(9337, None, options).expect_err("the config is refused");
+        let name = config.file_name().and_then(|name| name.to_str()).unwrap();
+        assert!(format!("{error:#}").contains(name), "{error:#}");
+    }
+}
+
+/// A node that has already stopped with code 3.
+fn stopped_node() -> Child {
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/c")
+    } else {
+        ("sh", "-c")
+    };
+    let mut node = Command::new(shell)
+        .args([flag, "exit 3"])
+        .spawn()
+        .expect("start a node");
+    node.wait().expect("wait for the node");
+    node
+}
+
+async fn wait_with(listener: Option<TcpListener>, port: u16) -> anyhow::Result<Vec<String>> {
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let mut node = stopped_node();
+    if let Some(listener) = listener {
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.expect("accept");
+                let _ = stream.read(&mut [0; 1024]).await;
+                let body = r#"{"data":[{"id":"org/model"}]}"#;
+                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n", body.len());
+                let reply = format!("{head}connection: close\r\n\r\n{body}");
+                let _ = stream.write_all(reply.as_bytes()).await;
+            }
+        });
+    }
+    let url = format!("http://127.0.0.1:{port}/v1/models");
+    let poll = Duration::from_millis(1);
+    let models = wait_for_models(&client, &url, Some(&mut node), poll).await?;
+    Ok(models.names)
+}
+
+#[tokio::test]
+async fn a_node_that_stopped_is_reported_instead_of_awaited() {
+    let port = TcpListener::bind("127.0.0.1:0")
+        .await
+        .and_then(|listener| listener.local_addr())
+        .expect("a free port")
+        .port();
+    let error = wait_with(None, port).await.expect_err("nothing answers");
+    assert!(error.to_string().contains("has stopped"), "{error}");
+}
+
+#[tokio::test]
+async fn a_stopped_node_does_not_hide_the_one_that_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    let models = wait_with(Some(listener), port).await.expect("models");
+    assert_eq!(models, ["org/model"]);
 }

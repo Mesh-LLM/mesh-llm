@@ -5,10 +5,13 @@
 //! (`--mesh-discovery-mode`, `--join`, `--join-file`) and `--config` are passed
 //! on to it.
 use std::ffi::OsString;
+use std::io::Write;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::Duration;
 
-use anyhow::{Context, Result};
+use super::ModelInventory;
+use anyhow::{Context, Result, bail};
 use mesh_llm_cli::JoiningOptions;
 
 /// The launcher's top-level flags that also apply to the node it starts.
@@ -19,11 +22,15 @@ pub struct BackgroundNodeOptions<'a> {
 }
 
 /// Start the background node with [`client_args`].
+///
+/// Its output is discarded, so a config it would refuse is reported here.
 pub(super) fn spawn(
     port: u16,
     console_port: Option<u16>,
     options: BackgroundNodeOptions<'_>,
 ) -> Result<Child> {
+    mesh_llm_config::ensure_explicit_config_exists(options.config)?;
+    mesh_llm_config::load_config(options.config)?;
     let exe = std::env::current_exe().unwrap_or_else(|_| "mesh-llm".into());
     Command::new(&exe)
         .args(client_args(port, console_port, options))
@@ -31,6 +38,52 @@ pub(super) fn spawn(
         .stderr(Stdio::null())
         .spawn()
         .context("Failed to start mesh-llm node")
+}
+
+/// Look at `models_url` until it lists models, 40 times at most.
+///
+/// Fails early when `node`, the one this launcher started, has stopped and
+/// nothing else answers. Another node can answer: when two launchers start at
+/// the same time, the second node finds its port taken and stops.
+pub(super) async fn wait_for_models(
+    client: &reqwest::Client,
+    models_url: &str,
+    mut node: Option<&mut Child>,
+    poll_interval: Duration,
+) -> Result<ModelInventory> {
+    let mut stopped: Option<ExitStatus> = None;
+    for attempt in 1..=40 {
+        match client.get(models_url).send().await {
+            Ok(response) => {
+                if let Ok(body) = response.json::<serde_json::Value>().await {
+                    let models = ModelInventory::from_response(&body);
+                    if !models.names.is_empty() {
+                        return Ok(models);
+                    }
+                }
+            }
+            Err(_) => {
+                if let Some(status) = stopped {
+                    bail!(
+                        "the mesh-llm node started in the background has stopped ({status}).\n\
+                         Run `mesh-llm client --auto` with the same options to see why."
+                    );
+                }
+            }
+        }
+        if let Some(node) = node.as_deref_mut() {
+            stopped = node.try_wait()?;
+        }
+        tokio::time::sleep(poll_interval).await;
+        if attempt % 5 == 0 {
+            writeln!(
+                mesh_llm_events::console_err(),
+                "⏳ Waiting for mesh/models... ({:.0}s)",
+                (poll_interval * attempt).as_secs_f64()
+            )?;
+        }
+    }
+    Ok(ModelInventory::default())
 }
 
 /// Arguments for the `mesh-llm client` child.
