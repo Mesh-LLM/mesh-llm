@@ -101,6 +101,7 @@ mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
 mod peer_state;
 mod plugin_config;
+mod plugin_events;
 pub(crate) mod plugin_keys;
 mod plugin_mesh;
 mod plugin_streams;
@@ -114,7 +115,9 @@ mod stage_artifacts;
 mod stage_proto;
 mod stage_transport;
 mod stage_transport_bridge;
+pub(crate) mod state_owner;
 mod stun;
+mod trust_reload;
 mod weights_digest;
 
 use connections::*;
@@ -211,6 +214,7 @@ pub use stage_transport::{
     StageAssignment, StageEndpoint, StageRuntimeStatus, StageTopologyInstance, TunnelChannels,
 };
 pub(crate) use stage_transport_bridge::{StageTransportBridge, StageTransportBridgeLabel};
+pub use trust_reload::TrustStoreSource;
 pub(crate) use weights_digest::{file_fingerprint, weights_digest_for_file};
 
 #[cfg(test)]

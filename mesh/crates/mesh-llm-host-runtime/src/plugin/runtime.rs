@@ -64,6 +64,9 @@ pub(crate) struct ExternalPlugin {
     rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     runtime_data_producer: RuntimeDataProducer,
     restart_lock: Arc<Mutex<()>>,
+    /// Keeps the mesh events in order ([`Self::send_mesh_event`]).
+    mesh_event_order: Mutex<()>,
+    pub(super) mesh_events: Arc<super::mesh_event_queue::MeshEventQueue>,
     stopping: AtomicBool,
     /// Set when a node takes this plugin's manager
     /// ([`Self::expect_mesh_snapshots`]). The node sends every plugin its
@@ -124,7 +127,7 @@ impl ExternalPlugin {
         self.installed_artifact_sha256.as_deref()
     }
     pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
-        self.spec.openai_exchange_grant.as_deref()
+        self.spec.exchange_grant()
     }
 
     /// The models the operator allows this plugin's inference endpoints to
@@ -181,6 +184,8 @@ impl ExternalPlugin {
             rpc_bridge,
             runtime_data_producer,
             restart_lock: Arc::new(Mutex::new(())),
+            mesh_event_order: Mutex::new(()),
+            mesh_events: Arc::default(),
             stopping: AtomicBool::new(false),
             announce_starts: AtomicBool::new(false),
             next_request_id: AtomicU64::new(1),
@@ -397,6 +402,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::MODEL_REQUIREMENTS.to_string(),
                         mesh_llm_plugin::models::ASSET_CAPABILITY.to_string(),
                         mesh_llm_plugin::host_capabilities::PEER_BLOCKS.to_string(),
+                        mesh_llm_plugin::host_capabilities::OPERATION_APPROVAL.to_string(),
                         mesh_llm_plugin::host_capabilities::RECEIPT_EVIDENCE.to_string(),
                         mesh_llm_plugin::host_capabilities::OPENAI_EXCHANGE.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_KEYS.to_string(),
@@ -405,6 +411,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
                         mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
+                        mesh_llm_plugin::host_capabilities::WELL_KNOWN.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
                 }),
@@ -496,10 +503,14 @@ impl ExternalPlugin {
                 tracing::warn!(plugin = %self.spec.name,
                     "plugin requests OpenAI prompt or response body access; only explicit host grants authorize observation");
             }
-            mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
-                manifest.openai_exchange_hook.as_deref(),
-                self.spec.openai_exchange_grant.as_deref(),
-            )?;
+            let grant = self.spec.openai_exchange_grant.as_deref();
+            // The operator's empty grant turns off the hook, even a required one.
+            if grant.is_none_or(|grant| !grant.is_empty()) {
+                mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
+                    manifest.openai_exchange_hook.as_deref(),
+                    grant,
+                )?;
+            }
             status_publication::validate_declaration(&self.spec.name, manifest)?;
         }
         Ok(())
@@ -740,6 +751,14 @@ impl ExternalPlugin {
         self.manifest.lock().await.clone()
     }
 
+    /// Makes every reader of this plugin's manifest wait until the guard drops.
+    #[cfg(test)]
+    pub(in crate::plugin) async fn hold_manifest(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, Option<proto::PluginManifest>> {
+        self.manifest.lock().await
+    }
+
     /// How long one operation may take before the host gives up on it: the
     /// deadline the plugin declares for it, `None` when the operation declares
     /// it may run as long as the caller does, or the host default.
@@ -890,7 +909,11 @@ impl ExternalPlugin {
         .await
     }
 
+    /// Events take turns. Senders that wait for room in the queue may fill it in
+    /// any order, and a plugin that hears last that a peer came keeps one that
+    /// is gone.
     pub(crate) async fn send_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
+        let _turn = self.mesh_event_order.lock().await;
         self.send_unsolicited(proto::envelope::Payload::MeshEvent(event), "mesh events")
             .await
     }

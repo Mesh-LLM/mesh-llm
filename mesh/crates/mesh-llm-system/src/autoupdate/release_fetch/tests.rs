@@ -859,6 +859,10 @@ fn commands_run_after_update(release: &ReleaseInfo, install_succeeds: bool) -> V
     )
     .unwrap();
     std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The updater only logs a failed start. Once the script has started here,
+    // it can't be "Text file busy" for the updater any more.
+    crate::text_file_busy::retry(|| Ok(std::process::Command::new(&host).status()?)).unwrap();
+    std::fs::remove_file(&log).unwrap();
 
     tokio::runtime::Builder::new_current_thread()
         .build()

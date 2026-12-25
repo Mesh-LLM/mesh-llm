@@ -91,7 +91,7 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
                             tokio::select! {
                                 biased;
                                 _ = &mut shutdown_rx => break,
-                                result = state.handle(request, requester, source_fetch) => {
+                                result = state.handle(request, requester, source_fetch, &resp) => {
                                     let _ = resp.send(result);
                                 }
                             }
@@ -136,6 +136,7 @@ impl StageControlState {
         request: StageControlRequest,
         requester: iroh::EndpointId,
         source_fetch: StageSourceFetch,
+        reply: &StageControlReply,
     ) -> Result<StageControlResponse> {
         match request {
             StageControlRequest::Claim(claim) => self
@@ -143,12 +144,12 @@ impl StageControlState {
                 .await
                 .map(StageControlResponse::ClaimAccepted),
             StageControlRequest::Load(load) => self
-                .load(load, requester, source_fetch)
+                .load(load, requester, source_fetch, reply)
                 .await
                 .map(StageControlResponse::Ready),
             StageControlRequest::LoadLocal(mut load) => {
                 load.local_source_required = true;
-                self.load(load, requester, source_fetch)
+                self.load(load, requester, source_fetch, reply)
                     .await
                     .map(StageControlResponse::Ready)
             }
@@ -194,7 +195,8 @@ impl StageControlState {
                 supersedes_term: Some(_),
                 claim,
             } => {
-                self.fence_stale_runtime_for_claim(&claim).await?;
+                self.fence_stale_runtime_for_claim(&claim, requester)
+                    .await?;
                 Ok(StageCoordinatorClaimAck {
                     accepted: true,
                     claim,
@@ -320,9 +322,10 @@ impl StageControlState {
 
     async fn load(
         &mut self,
-        mut load: StageLoadRequest,
+        load: StageLoadRequest,
         requester: iroh::EndpointId,
         source_fetch: StageSourceFetch,
+        reply: &StageControlReply,
     ) -> Result<StageReadyResponse> {
         let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
         if let Some(existing) = self.stages.get(&key) {
@@ -379,6 +382,19 @@ impl StageControlState {
                 error: Some(error),
             });
         }
+        super::configure_materialized_stage_cache();
+        self.start_stage(load, source_fetch, reply).await
+    }
+
+    /// Start the stage of an accepted `load`, in place of the ones it replaces.
+    /// Those stop last, just before the new stage starts, so they keep serving
+    /// when its files or its configuration turn out to be unusable.
+    async fn start_stage(
+        &mut self,
+        mut load: StageLoadRequest,
+        source_fetch: StageSourceFetch,
+        reply: &StageControlReply,
+    ) -> Result<StageReadyResponse> {
         let stage_op = runtime_events::StageLoadOperation::begin(
             &load.topology_id,
             &load.stage_id,
@@ -392,7 +408,6 @@ impl StageControlState {
         .context("join verify local-required stage load source task")??;
         let key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
         let mut effective_load = load;
-        super::configure_materialized_stage_cache();
         if let Some(plan) = effective_load.dflash.as_mut() {
             crate::inference::skippy::materialize_split_dflash_draft(plan, source_fetch).await;
         }
@@ -409,17 +424,11 @@ impl StageControlState {
             effective_load.source_model_bytes = package.source_model_bytes;
             resolved_package = Some(package);
         }
-        // Stop a running stage only once its replacement's files are on disk,
-        // so a replacement that cannot resolve (a refused fetch, a network
-        // error) leaves the running stage serving.
-        if let Some(existing) = self.stages.remove(&key) {
-            existing.server.shutdown().await?;
-        }
         let bind_addr = materialize_stage_bind_addr(parse_bind_addr(&effective_load.bind_addr)?)?;
         effective_load.bind_addr = bind_addr.to_string();
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
         let compute_meter = Arc::new(skippy_serving::compute_meter::StageComputeMeter::default());
-        let server = skippy_serving::start_binary_stage(BinaryStageOptions {
+        let options = BinaryStageOptions {
             tuning: Default::default(),
             config,
             topology: None,
@@ -441,7 +450,9 @@ impl StageControlState {
             compute_meter: Some(compute_meter.clone()),
             split_dflash: effective_load.dflash.clone(),
             trace: Default::default(),
-        });
+        };
+        self.stop_replaced_stages(&effective_load, reply).await?;
+        let server = skippy_serving::start_binary_stage(options);
         self.stages.insert(
             key.clone(),
             RunningStage {
@@ -584,7 +595,59 @@ impl StageControlState {
             .map(|error| error.to_string())
     }
 
-    async fn fence_stale_runtime_for_claim(&mut self, claim: &StageCoordinatorClaim) -> Result<()> {
+    /// Stop the stage `load` reloads, if any, and the stages of the model's
+    /// older generations, which a claim of the same coordinator left running.
+    /// Refuses once nobody waits for `reply`: a coordinator that gave up on the
+    /// load, however long its files took, went back to those stages.
+    async fn stop_replaced_stages(
+        &mut self,
+        load: &StageLoadRequest,
+        reply: &StageControlReply,
+    ) -> Result<()> {
+        anyhow::ensure!(
+            !reply.is_closed(),
+            "the coordinator gave up on this load before it could replace a stage"
+        );
+        let reloaded_key = stage_key(&load.topology_id, &load.run_id, &load.stage_id);
+        let replaced_keys = self
+            .stages
+            .iter()
+            .filter_map(|(key, stage)| {
+                (*key == reloaded_key
+                    || (stage.load.model_id == load.model_id
+                        && stage.load.package_ref == load.package_ref
+                        && stage.load.manifest_sha256 == load.manifest_sha256
+                        && stage.load.coordinator_term < load.coordinator_term))
+                    .then_some(key.clone())
+            })
+            .collect::<Vec<_>>();
+        for key in replaced_keys {
+            if let Some(stage) = self.stages.remove(&key)
+                && let Err(error) = stage.server.shutdown().await
+            {
+                // The server had already failed on its own and is gone, which
+                // is no reason to refuse its replacement.
+                tracing::warn!(
+                    topology_id = %stage.load.topology_id,
+                    run_id = %stage.load.run_id,
+                    stage_id = %stage.load.stage_id,
+                    error = %error,
+                    "replaced stage had already failed"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Stop the older stages of the claimed model when another coordinator
+    /// takes it over. The claimant's own older stages keep serving, because its
+    /// new generation may still fail to load: `stop_replaced_stages` stops them
+    /// when the new stage is about to start.
+    async fn fence_stale_runtime_for_claim(
+        &mut self,
+        claim: &StageCoordinatorClaim,
+        claimant: iroh::EndpointId,
+    ) -> Result<()> {
         let stale_keys = self
             .stages
             .iter()
@@ -592,8 +655,9 @@ impl StageControlState {
                 (stage.load.model_id == claim.model_id
                     && stage.load.package_ref == claim.package_ref
                     && stage.load.manifest_sha256 == claim.manifest_sha256
-                    && stage.load.coordinator_term < claim.coordinator_term)
-                    .then_some(key.clone())
+                    && stage.load.coordinator_term < claim.coordinator_term
+                    && stage.load.coordinator_id != Some(claimant))
+                .then_some(key.clone())
             })
             .collect::<Vec<_>>();
         for key in stale_keys {

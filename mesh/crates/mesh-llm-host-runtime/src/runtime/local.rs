@@ -21,6 +21,7 @@ use crate::runtime_data::{
 };
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use skippy_inference_api::InferenceHookPolicy;
 use skippy_protocol::{FlashAttentionType, LoadMode};
 use skippy_serving::serving_hooks::SharedModelServingHooksFactory;
@@ -37,6 +38,7 @@ mod lane_fallback;
 mod model_loaded_analytics;
 mod native_runtime_events;
 pub(super) mod receipts;
+mod reserve_plan;
 
 pub(super) use model_loaded_analytics::{
     LoadedModel, ModelLoadSource, report_loaded_model_analytics, report_model_loaded_analytics,
@@ -393,9 +395,14 @@ pub(super) fn resolved_model_name(path: &Path) -> String {
     router::strip_split_suffix_owned(&stem)
 }
 
-pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
-    let model_path = models::find_model_path(model_name);
-    models::find_mmproj_path(model_name, &model_path)
+/// The projector to load with `model_path`, the file opened for `model_name`.
+pub(super) fn mmproj_path_for_model(model_name: &str, model_path: &Path) -> Option<PathBuf> {
+    // A config entry can give a content name to another file than the one opened here.
+    if is_content_ref(model_name) {
+        return models::find_mmproj_path(model_name, model_path);
+    }
+    // A cached Hugging Face file is opened as a blob, and its projector is in the snapshot.
+    models::find_mmproj_path(model_name, &models::find_model_path(model_name))
 }
 
 /// Device bytes the multimodal projector will hold, as far as plan time can tell.
@@ -417,7 +424,7 @@ pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
 fn planned_projector_bytes(spec: &LocalOpenAiModelStartSpec<'_>, model_name: &str) -> u64 {
     spec.mmproj_override
         .map(PathBuf::from)
-        .or_else(|| mmproj_path_for_model(model_name).filter(|path| path.exists()))
+        .or_else(|| mmproj_path_for_model(model_name, spec.model_path).filter(|path| path.exists()))
         .and_then(|path| std::fs::metadata(path).ok())
         .map(|metadata| metadata.len())
         .unwrap_or(0)
@@ -1162,7 +1169,7 @@ async fn start_local_native_model(
     let plan = if default_dflash_planned {
         plan
     } else {
-        lane_fallback::fewer_lanes_for_measured_fit(plan_input, plan)
+        reserve_plan::plan_beside_reserve(plan_input, plan, my_vram)
     };
     if default_dflash_draft.is_some() && !default_dflash_planned {
         tracing::warn!(
@@ -1222,7 +1229,8 @@ async fn start_local_skippy_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::Direct,
     );
-    let fallback_projector_path = mmproj_path_for_model(&model_name).filter(|path| path.exists());
+    let fallback_projector_path =
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists());
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,
@@ -1465,8 +1473,9 @@ async fn start_local_package_v2_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::PackageV2,
     );
-    let fallback_projector_path = package_projector_path
-        .or_else(|| mmproj_path_for_model(&model_name).filter(|path| path.exists()));
+    let fallback_projector_path = package_projector_path.or_else(|| {
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists())
+    });
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,

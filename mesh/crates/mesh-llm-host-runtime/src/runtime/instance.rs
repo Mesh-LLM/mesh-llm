@@ -120,6 +120,25 @@ pub fn runtime_root() -> Result<PathBuf> {
     runtime_root_with_home(dirs::home_dir())
 }
 
+/// The runtime root of a process started with this one's environment and
+/// `vars` on top, as `mesh-llm service-host` starts `serve`. It reads `vars`
+/// as Windows does: a later entry wins, names ignore case, and an empty value
+/// hides the inherited one.
+pub fn child_runtime_root(vars: &[(String, String)]) -> Result<PathBuf> {
+    let value = |name: &str| {
+        vars.iter()
+            .rfind(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var(name).ok())
+            .map(std::ffi::OsString::from)
+    };
+    runtime_root_from(
+        value("MESH_LLM_RUNTIME_ROOT"),
+        value("XDG_RUNTIME_DIR"),
+        dirs::home_dir(),
+    )
+}
+
 fn runtime_root_with_home(home: Option<PathBuf>) -> Result<PathBuf> {
     // A non-UTF-8 value stays unset, as before.
     runtime_root_from(
@@ -837,6 +856,33 @@ mod tests {
         assert_eq!(
             root.unwrap(),
             PathBuf::from("/run/user/1000/mesh-llm/runtime")
+        );
+    }
+
+    #[test]
+    #[serial]
+    fn a_child_uses_the_runtime_root_of_the_variables_it_is_given() {
+        let _g_mesh = EnvGuard::save_and_set("MESH_LLM_RUNTIME_ROOT", "inherited");
+        let _g_xdg = EnvGuard::save_and_remove("XDG_RUNTIME_DIR");
+        let root = |vars: &[(&str, &str)]| {
+            let vars: Vec<(String, String)> = vars
+                .iter()
+                .map(|&(name, value)| (name.to_string(), value.to_string()))
+                .collect();
+            child_runtime_root(&vars).unwrap()
+        };
+
+        assert_eq!(root(&[("RUST_LOG", "info")]), PathBuf::from("inherited"));
+        assert_eq!(
+            root(&[
+                ("MESH_LLM_RUNTIME_ROOT", "first"),
+                ("mesh_llm_runtime_root", "last"),
+            ]),
+            PathBuf::from("last")
+        );
+        assert_eq!(
+            root(&[("MESH_LLM_RUNTIME_ROOT", ""), ("XDG_RUNTIME_DIR", "xdg")]),
+            PathBuf::from("xdg/mesh-llm/runtime")
         );
     }
 

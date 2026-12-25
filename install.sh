@@ -461,6 +461,92 @@ restore_bundle_install() {
     done < <(find "$backup_dir" -mindepth 1 -maxdepth 1 -print0)
 }
 
+host_libc_info() {
+    if [[ "${MESH_LLM_TEST_HOST_LIBC+x}" == x ]]; then
+        printf '%s\n' "$MESH_LLM_TEST_HOST_LIBC"
+        return 0
+    fi
+    if [[ "$(platform_os)" != "Linux" ]]; then
+        return 0
+    fi
+    local out ver
+    if command -v getconf >/dev/null 2>&1; then
+        out="$(LC_ALL=C getconf GNU_LIBC_VERSION 2>/dev/null || true)"
+        ver="$(sed -nE '1s/^[Gg][Ll][Ii][Bb][Cc][[:space:]]+([0-9]+\.[0-9]+(\.[0-9]+)?).*$/\1/p' <<< "$out")"
+        if [[ -n "$ver" ]]; then
+            printf '%s\n' "$ver"
+            return 0
+        fi
+    fi
+    if command -v ldd >/dev/null 2>&1; then
+        out="$(LC_ALL=C ldd --version 2>&1 || true)"
+        if grep -qi 'musl' <<< "$out"; then
+            printf 'musl\n'
+            return 0
+        fi
+        ver="$(sed -nE '1s/.*[[:space:]]([0-9]+\.[0-9]+(\.[0-9]+)?)[[:space:]]*$/\1/p' <<< "$out")"
+        if [[ -n "$ver" ]]; then
+            printf '%s\n' "$ver"
+            return 0
+        fi
+    fi
+}
+
+highest_missing_glibc() {
+    local error_output="$1"
+    local highest="" ver
+    while IFS= read -r ver; do
+        [[ -n "$ver" ]] || continue
+        if [[ -z "$highest" ]] || ! version_at_least "$highest" "$ver"; then
+            highest="$ver"
+        fi
+    done < <(grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' <<< "$error_output" | sed 's/^GLIBC_//' || true)
+    printf '%s\n' "$highest"
+}
+
+print_linux_container_hint() {
+    echo "       See Linux container and package options (versioned tags such as <version>-ubuntu-amd64-cpu):" >&2
+    echo "       https://meshllm.cloud/docs/getting-started/installing-linux/#native-packages-and-containers" >&2
+}
+
+report_binary_run_failure() {
+    local error_output="$1"
+    local exit_status="${2:-1}"
+    local host_libc required_glibc
+    host_libc="$(host_libc_info)"
+
+    if [[ "$(platform_os)" == "Linux" ]]; then
+        if [[ "$host_libc" == "musl" ]] && {
+            [[ "$error_output" == *GLIBC_* ]] ||
+                grep -qiE 'not found|no such file|relocating' <<< "$error_output"
+        }; then
+            echo "error: this MeshLLM binary requires glibc and cannot run on musl-based Linux." >&2
+            print_linux_container_hint
+            return 0
+        fi
+
+        if [[ "$error_output" == *GLIBC_* && -n "$host_libc" && "$host_libc" != "musl" ]]; then
+            required_glibc="$(highest_missing_glibc "$error_output")"
+            if [[ -n "$required_glibc" ]] && ! version_at_least "$host_libc" "$required_glibc"; then
+                echo "error: this MeshLLM binary requires glibc $required_glibc or newer, but this system has glibc $host_libc." >&2
+                print_linux_container_hint
+                return 0
+            fi
+        fi
+    fi
+
+    if [[ -n "$error_output" ]]; then
+        echo "error: downloaded mesh-llm binary failed to run before install: $error_output" >&2
+    else
+        echo "error: downloaded mesh-llm binary failed to run before install (exit status $exit_status)" >&2
+    fi
+    if [[ "$(platform_os)" == "Linux" ]] && {
+        [[ "$error_output" == *GLIBC_* ]] || grep -qiE 'not found|no such file' <<< "$error_output"
+    }; then
+        print_linux_container_hint
+    fi
+}
+
 validate_bundle() {
     local bundle_dir="$1"
     local binary="$bundle_dir/mesh-llm"
@@ -480,16 +566,19 @@ validate_bundle() {
         echo "error: release archive has an incomplete composed native runtime bundle" >&2
         return 1
     fi
+    local version_output=""
+    local version_status=0
+    version_output="$(export LC_ALL=C MESH_LLM_INTERNAL_HELPER=1; "$binary" --version 2>&1)" || version_status=$?
+    if (( version_status != 0 )); then
+        report_binary_run_failure "$version_output" "$version_status"
+        return 1
+    fi
     if [[ "$has_product_manifest" == 0 ]]; then
         # Pinned/pre-contract release assets remain installable. Their hosts
         # either carry the legacy static runtime or use their own historical
         # runtime-install flow; requiring a v2 product manifest here would make
         # a previously published, checksum-valid release unrecoverable.
-        local version_output legacy_version
-        if ! version_output="$("$binary" --version 2>&1)"; then
-            echo "error: cannot verify legacy release version before install: $version_output" >&2
-            return 1
-        fi
+        local legacy_version
         legacy_version="$(printf '%s\n' "$version_output" | sed -nE 's/^mesh-llm[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.-]+)?).*$/\1/p' | head -n 1)"
         if [[ -z "$legacy_version" ]]; then
             echo "error: release archive omitted the composed runtime bundle and its host version is not parseable" >&2
@@ -509,11 +598,11 @@ version_at_least() {
     local c_major c_minor c_patch f_major f_minor f_patch
     IFS=. read -r c_major c_minor c_patch <<< "$candidate"
     IFS=. read -r f_major f_minor f_patch <<< "$floor"
-    ((10#$c_major > 10#$f_major)) && return 0
-    ((10#$c_major < 10#$f_major)) && return 1
-    ((10#$c_minor > 10#$f_minor)) && return 0
-    ((10#$c_minor < 10#$f_minor)) && return 1
-    ((10#$c_patch >= 10#$f_patch))
+    ((10#${c_major:-0} > 10#${f_major:-0})) && return 0
+    ((10#${c_major:-0} < 10#${f_major:-0})) && return 1
+    ((10#${c_minor:-0} > 10#${f_minor:-0})) && return 0
+    ((10#${c_minor:-0} < 10#${f_minor:-0})) && return 1
+    ((10#${c_patch:-0} >= 10#${f_patch:-0}))
 }
 
 install_bundle() {

@@ -500,10 +500,10 @@ The upgrade checks every installed plugin against the target host version and
 automatically repairs known-incompatible managed plugins from verified catalog
 pins; compatible plugins keep their versions, and an attended upgrade lists
 available updates with `mesh-llm plugins update <NAME>`.
-- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding.
+- `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding. A node whose native runtime does not load also checks before it gives up, at most once an hour, or again after 5 minutes when it could not reach GitHub.
 
 Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
-Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on).
+Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on). Neither turns off `--auto-update`, which is an explicit request, on a normal start or on one whose native runtime does not load.
 
 
 ### `release-attestation inspect`
@@ -575,7 +575,7 @@ diagnostics and TOML load/parse failures exit nonzero.
 
 ### `benchmark tune`
 
-Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s.
+Use this to benchmark model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, then starts isolated trial `mesh-llm serve` children from temporary configs and reports per-candidate decode tok/s. That rate is completion tokens over the whole request, prefill included.
 
 The recommendation is tolerance-aware: benchmark tune reports the raw highest-throughput trial, computes the Pareto frontier for decode tok/s versus `ctx_size`, then recommends the largest context window whose decode throughput is within the configured tolerance of the raw best.
 
@@ -618,9 +618,13 @@ Switches:
 - `--max-tokens <TOKENS>`: generated tokens per measured request, default `128`.
 - `--startup-timeout-secs <SECONDS>` / `--request-timeout-secs <SECONDS>`: per-trial startup and HTTP request limits, both default `600`.
 - `--debug-telemetry`: run each isolated trial with Skippy debug telemetry mirrored into the trial log. Use this to prove speculative decoding activity; MTP summaries appear as `stage.openai_decode` telemetry lines with `llama_stage.native_mtp.*` attributes.
-- `--prompt <TEXT>`: prompt sent during measured chat-completion requests.
+- `--prompt <TEXT>`: prompt sent during measured chat-completion requests. The readiness request puts a warmup marker in front of it, so it doesn't put the measured prompt in the prefix cache.
 
 Benchmark trials keep lifecycle timing stats in JSON under `benchmarks[].trials[].timings`: `setup_ms`, `readiness_ms`, `request_ms`, `shutdown_ms`, `total_ms`, and `readiness_attempts`. The legacy `elapsed_ms` field remains the measured chat-completion request duration used for decode tok/s.
+
+`benchmarks[].trials[].prefill` says how the measured prompt was processed: `cached_tokens` were restored from the prefix cache, `uncached_tokens` were prefilled, and `uncached_ms` is the time that prefill took. Use `uncached_ms` for the prefill time: `ttft_ms` is what the client waited, so it also covers the request and the first generated token, even when `cached_tokens` is `0`. A failed trial has no `prefill`, and neither does one whose response lacked a count or a timing. Missing means unknown, not uncached.
+
+`metrics_schema` says how a report was measured, not that its trials were uncached. In `streaming_v2` the readiness request sends a different prompt, but only a trial with `cached_tokens` `0` is known to be uncached, and the recommendation doesn't check that. In `streaming_v1` the readiness request sent the same prompt, so its prefill may have come from the cache: don't compare the two.
 
 ### `config validate`
 
@@ -938,7 +942,10 @@ Switches:
 - `--region <REGION>`: filter by region.
 - `--auto`: print best invite token (useful for piping).
 - `--relay <RELAY>`: custom Nostr relay URL(s). Only valid with
-  `--mesh-discovery-mode nostr`.
+  `--mesh-discovery-mode nostr`. Without it, `discover` searches
+  `network.nostr_relays` from the config, or the built-in relays when that
+  list is empty; a config that does not load stops the command, and so does
+  a config named with `--config` or `MESH_LLM_CONFIG` that does not exist.
 - `--mesh-discovery-mode <nostr|mdns>` (default: `nostr`): discovery provider
   for this command; overrides a top-level `--mesh-discovery-mode`. Joining an
   mDNS-discovered mesh still needs an invite token — pass top-level
@@ -976,13 +983,13 @@ Switches:
 
 Use this to launch OpenCode already wired to mesh-llm’s OpenAI-compatible endpoint.
 
-It injects a temporary OpenCode config through `OPENCODE_CONFIG_CONTENT` at launch time, so it does not edit persistent OpenCode config files unless you explicitly pass `--write`.
+Before launching, it merges the mesh provider and MCP server into your persistent OpenCode config, the same file that `--write` updates, and OpenCode reads them from there. With `--write`, it does this without launching OpenCode.
 
 Switches:
 
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--host <HOST|HOST:PORT|URL>`: OpenCode target host or URL (default `127.0.0.1:9337`). Bare host forms assume `http`, default inference port `9337`, and default management port `3131`.
-- `--write`: write a merged `~/.config/opencode/opencode.json` that preserves unrelated root keys and sibling providers. If only `opencode.jsonc` exists, mesh-llm errors and tells you to rename or migrate it to `opencode.json` first.
+- `--write`: write a merged `~/.config/opencode/opencode.json` (`$XDG_CONFIG_HOME/opencode/opencode.json` when that variable is set, or `$OPENCODE_CONFIG_DIR/opencode.json` when that one is) that preserves unrelated root keys and sibling providers. If both variables are set, `OPENCODE_CONFIG_DIR` wins; an empty one counts as unset. If only `opencode.jsonc` exists, mesh-llm merges into that file instead; its comments are lost, because the file is rewritten as plain JSON.
 
 ### `skills`
 

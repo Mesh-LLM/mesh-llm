@@ -58,7 +58,8 @@ body copies. The host intersects declaration and grant permissions.
 
 Lifecycle decisions cannot rewrite request or response bytes. Read-only observers
 cannot deny a request. Required plugins must receive every declared permission at
-startup, while resource ceilings use the lower declaration/operator value.
+startup, unless an empty `[plugin.openai_exchange_grant]` table turns their hook off,
+while resource ceilings use the lower declaration/operator value.
 Identity services also require separate permissions and a registered signing
 scope. Software identity and delegation prove key relationships, not hardware
 execution attestation.

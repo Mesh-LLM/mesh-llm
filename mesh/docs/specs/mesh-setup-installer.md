@@ -33,6 +33,8 @@ command instead.
 - warn and continue when a `.sha256` checksum sidecar is missing by default;
   fail closed only when `MESH_LLM_REQUIRE_CHECKSUM=1` is set
 - require the product-v2 manifest and selected `native-runtimes/` tree
+- verify the unpacked `mesh-llm` executable can run (`--version`) before
+  replacing an existing install (`install.sh`)
 - install the `mesh-llm` executable, product manifests, and adjacent runtime
   tree into the selected product directory
 - update or print PATH guidance

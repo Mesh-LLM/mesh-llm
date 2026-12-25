@@ -228,6 +228,8 @@ def clean_node_env(
     home.mkdir(parents=True, exist_ok=True)
     runtime_root = home / "runtime"
     runtime_root.mkdir(parents=True, exist_ok=True)
+    # A config named with MESH_LLM_CONFIG must exist, or the node refuses to start.
+    (home / "config.toml").touch()
     env.update(
         {
             "HOME": str(home),

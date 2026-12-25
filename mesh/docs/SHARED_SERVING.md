@@ -83,8 +83,9 @@ or binding endpoints. Correct schema alone does not prove a mesh will admit it.
 The manifest is limited to 64 KiB and is local-only, separate from `config.toml`, `MeshConfig`, gossip
 and the web config editor. It is read at startup; edit it and restart to change
 membership definitions or host limits. Reconnect re-reads token and trust files.
-`--config` still selects ordinary logging/analytics settings; its model,
-topology and GPU settings do not configure this shared host. Only `--gguf`,
+`--config` still selects ordinary logging/analytics settings and
+`network.iroh_relays`; its model, topology and GPU settings do not configure
+this shared host. Only `--gguf`,
 `--memberships-config`, `--ctx-size`, `--parallel`, `--config`, `--log-format`
 and `--debug` are accepted for this launch. Other explicit runtime flags,
 including `--join`, `--auto`, `--port` and `--console`, fail rather than being
@@ -137,7 +138,9 @@ Its `owner_key` selects an existing owner keystore; the owner signs each
 endpoint separately. Without an
 explicit trust store, the existing `off` trust policy applies. These settings
 are not inherited from the normal single-mesh config, and are not remotely
-synchronized. Once its inputs are loaded, each attachment attempt, including
+synchronized. A running attachment reads the trusted owners and revocations in
+its trust store again on every heartbeat; its policy applies at the next attach.
+Once its inputs are loaded, each attachment attempt, including
 reconnect, reports its name, effective trust policy and explicit store path
 (or `no explicit store`). An
 `Off` policy emits a warning that peer owner trust is not enforced. For example:
@@ -155,6 +158,12 @@ in memory; it does not fall back to the global certificate file.
 
 `lan_only = true` disables public relay and STUN; otherwise the usual
 public relay transport is used, **without publishing the mesh to discovery**.
+Without `lan_only`, every attachment uses `network.iroh_relays` from the mesh
+`config.toml`, or the managed relays when that list is empty. Relays that need
+a token do not work here: `--relay-auth` is refused, and attachments send none.
+A config named with `--config` or `MESH_LLM_CONFIG` must exist; a missing one
+is an error, not the managed relays. With `lan_only = true` the configured
+relays are ignored, as with `--mesh-discovery-mode mdns`.
 Use `bind_ip` to select a local QUIC interface for all attachments, each on
 its own ephemeral port. `lan_only = true` with `bind_ip = "127.0.0.1"` keeps a same-machine
 test entirely on loopback; use an actual LAN address for other machines.

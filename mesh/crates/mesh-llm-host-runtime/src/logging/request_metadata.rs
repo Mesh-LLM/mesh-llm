@@ -110,6 +110,7 @@ impl RequestSummaryMetadata {
             "/v1/audio/speech" => Some("audio_speech"),
             "/v1/audio/transcriptions" => Some("audio_transcriptions"),
             "/v1/audio/translations" => Some("audio_translations"),
+            "/v1/realtime" => Some("realtime"),
             "/v1/chat/completions" => Some("chat_completions"),
             "/v1/completions" => Some("completions"),
             "/v1/responses" => Some("responses"),
@@ -122,9 +123,12 @@ impl RequestSummaryMetadata {
             // arm here records no route at all, so it reads in the logs as an
             // unknown path — exactly what an operator cannot afford when the
             // task itself is the thing they are trying to trace.
-            "/mesh/v1/documents/ocr" => Some("document_ocr"),
-            "/mesh/v1/images/similarity" => Some("image_text_similarity"),
-            "/mesh/v1/images/depth" => Some("depth_estimation"),
+            "/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr" => Some("document_ocr"),
+            "/mesh/v1/images/similarity" | "/skippy/v1/images/similarity" => {
+                Some("image_text_similarity")
+            }
+            "/mesh/v1/images/depth" | "/skippy/v1/images/depth" => Some("depth_estimation"),
+            "/skippy/v1/images/classify" => Some("image_classification"),
             _ => None,
         };
         Self::from_parts(route, None, None, None)
@@ -321,6 +325,7 @@ mod tests {
                 "/v1/audio/translations",
                 InferenceFrontendRoute::AudioTranslations,
             ),
+            ("/v1/realtime", InferenceFrontendRoute::Realtime),
         ] {
             for suffix in ["", "?token=secret"] {
                 let metadata =
@@ -344,6 +349,10 @@ mod tests {
             ("/mesh/v1/documents/ocr", "document_ocr"),
             ("/mesh/v1/images/similarity", "image_text_similarity"),
             ("/mesh/v1/images/depth", "depth_estimation"),
+            ("/skippy/v1/documents/ocr", "document_ocr"),
+            ("/skippy/v1/images/similarity", "image_text_similarity"),
+            ("/skippy/v1/images/depth", "depth_estimation"),
+            ("/skippy/v1/images/classify", "image_classification"),
         ] {
             for suffix in ["", "?trace=1"] {
                 let metadata =
@@ -379,6 +388,7 @@ mod tests {
             "/v1/audio/speech",
             "/v1/audio/transcriptions",
             "/v1/audio/translations",
+            "/v1/realtime",
             "/v1/chat/completions",
             "/v1/completions",
             "/v1/responses",
@@ -390,6 +400,10 @@ mod tests {
             "/mesh/v1/documents/ocr",
             "/mesh/v1/images/similarity",
             "/mesh/v1/images/depth",
+            "/skippy/v1/documents/ocr",
+            "/skippy/v1/images/similarity",
+            "/skippy/v1/images/depth",
+            "/skippy/v1/images/classify",
         ] {
             let label = RequestSummaryMetadata::from_openai_ingress_path(path)
                 .route()

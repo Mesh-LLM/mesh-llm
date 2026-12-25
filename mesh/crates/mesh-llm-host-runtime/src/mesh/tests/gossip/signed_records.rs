@@ -14,6 +14,7 @@ mod compatibility {
 
 #[path = "bounded_exchange.rs"]
 mod bounded_exchange;
+mod unadmitted_decodes;
 
 fn signing_key(seed: u8) -> ed25519_dalek::SigningKey {
     ed25519_dalek::SigningKey::from_bytes(&[seed; 32])
