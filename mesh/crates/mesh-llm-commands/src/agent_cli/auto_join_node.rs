@@ -71,6 +71,7 @@ pub(super) async fn wait_for_models(
     for attempt in 1..=MAX_POLLS {
         match client.get(models_url).send().await {
             Ok(response) => {
+                looks_without_a_node = 0;
                 if let Ok(body) = response.json::<serde_json::Value>().await {
                     let models = ModelInventory::from_response(&body);
                     if !models.names.is_empty() {

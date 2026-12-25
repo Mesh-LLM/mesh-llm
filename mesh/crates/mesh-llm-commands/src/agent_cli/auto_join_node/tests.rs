@@ -4,7 +4,7 @@ use mesh_llm_cli::Cli;
 use std::process::{Child, Command};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 /// The child's arguments for a launcher invoked as `argv`.
 fn child_args(argv: &[&str], port: u16, console_port: Option<u16>) -> Vec<String> {
@@ -165,14 +165,17 @@ async fn listen() -> (TcpListener, u16) {
     (listener, port)
 }
 
+async fn answer(mut stream: TcpStream, body: &str) {
+    let _ = stream.read(&mut [0; 1024]).await;
+    let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n", body.len());
+    let reply = format!("{head}connection: close\r\n\r\n{body}");
+    let _ = stream.write_all(reply.as_bytes()).await;
+}
+
 async fn list_one_model(api: TcpListener) {
     loop {
-        let (mut stream, _) = api.accept().await.expect("accept");
-        let _ = stream.read(&mut [0; 1024]).await;
-        let body = r#"{"data":[{"id":"org/model"}]}"#;
-        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n", body.len());
-        let reply = format!("{head}connection: close\r\n\r\n{body}");
-        let _ = stream.write_all(reply.as_bytes()).await;
+        let (stream, _) = api.accept().await.expect("accept");
+        answer(stream, r#"{"data":[{"id":"org/model"}]}"#).await;
     }
 }
 
@@ -214,6 +217,23 @@ async fn a_stopped_node_does_not_hide_one_that_cannot_be_seen_yet() {
         // The first look comes before the launcher knows that its node stopped.
         for _ in 0..LOOKS_WITHOUT_A_NODE {
             drop(api.accept().await.expect("accept"));
+        }
+        list_one_model(api).await;
+    });
+    let models = wait_on(port, console_port).await.expect("models");
+    assert_eq!(models, ["org/model"]);
+}
+
+/// The other node misses a look now and then, and has no model yet.
+#[tokio::test]
+async fn only_looks_in_a_row_without_a_node_count() {
+    let ((api, port), (console, console_port)) = (listen().await, listen().await);
+    drop(console);
+    tokio::spawn(async move {
+        for _ in 0..=LOOKS_WITHOUT_A_NODE {
+            drop(api.accept().await.expect("accept"));
+            let (stream, _) = api.accept().await.expect("accept");
+            answer(stream, r#"{"data":[]}"#).await;
         }
         list_one_model(api).await;
     });
