@@ -63,6 +63,18 @@ fn windows_handoff_installs_under_a_path_with_typographic_quotes() -> Result<()>
 }
 
 #[test]
+fn windows_handoff_installs_under_a_path_with_brackets() -> Result<()> {
+    // PowerShell reads them as a pattern unless the path is given as literal.
+    let fixture = UpdateFixture::with_prefix("mesh update [atelier] ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
 fn windows_handoff_restarts_with_the_arguments_it_was_given() -> Result<()> {
     let restart_args = [
         "serve",

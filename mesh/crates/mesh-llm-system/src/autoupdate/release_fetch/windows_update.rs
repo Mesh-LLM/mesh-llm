@@ -96,21 +96,21 @@ Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID 
 
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
+    if (-not (Test-Path -LiteralPath $parent)) {{
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }}
 }}
 
 function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
     $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
+    if (-not (Test-Path -LiteralPath $dest)) {{
         return
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
     # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
-    Move-Item -Force $dest $backupPath
+    Move-Item -Force -LiteralPath $dest -Destination $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
