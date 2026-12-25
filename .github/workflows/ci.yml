@@ -157,6 +157,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check that the Windows chat script speaks UTF-8
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-start-chat-test.ps1
       - name: Check the installer's notification-area icon steps
         if: runner.os == 'Windows'
         shell: powershell
