@@ -204,26 +204,6 @@ async fn a_closer_peer_a_relaunch_would_take_keeps_the_local_model() {
     assert!(!split.return_plan_ready("test", &with(&peers)));
 }
 
-/// An operator gave peer 2 only the last ten layers. The relaunch reads the same
-/// assignments, so the split comes back to them, whatever a free plan would be.
-#[tokio::test]
-async fn a_split_with_fixed_assignments_comes_back_to_them() {
-    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
-    let gate = ReturnRetryGate::default();
-    let mut split = split_on(&node, &gate, tokio::sync::mpsc::channel(1).0);
-    split.active.stages = vec![
-        local_stage(node.id(), 0, 0, 30),
-        local_stage(make_id(2), 1, 30, 40),
-    ];
-    assert!(
-        !split.return_plan_ready("test", &snapshot(&node, 2)),
-        "a free plan gives peer 2 more layers"
-    );
-    split.topology_locked = true;
-    assert!(split.return_plan_ready("test", &snapshot(&node, 2)));
-    assert!(!split.return_plan_ready("test", &snapshot(&node, 3)));
-}
-
 #[test]
 fn a_peer_comes_back_only_to_layers_it_ran() {
     let (local, peer) = (make_id(1), make_id(2));

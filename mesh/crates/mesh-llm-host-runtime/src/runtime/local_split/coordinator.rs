@@ -178,7 +178,8 @@ pub(super) struct SplitTopologyCoordinator {
     pub(super) auto_balance: Option<super::auto_balance::AutoBalanceController>,
     /// Set once a stage loss made this node serve the whole model locally.
     /// The coordinator then only watches for enough eligible peers to plan a
-    /// split again, and asks the runtime loop to relaunch it.
+    /// split again, and asks the runtime loop to relaunch it. Never set with a
+    /// locked topology, which is withdrawn instead.
     pub(super) fallen_back: bool,
     /// When the next return may be tried, shared with the coordinators of the
     /// splits before and after this one.
@@ -915,17 +916,6 @@ impl SplitTopologyCoordinator {
         reason: &'static str,
         snapshot: &SplitParticipantSnapshot,
     ) -> Option<Vec<RuntimeSliceStagePlan>> {
-        if self.topology_locked {
-            // The relaunch reads the same assignments.
-            let is_back = |stage: &RuntimeSliceStagePlan| {
-                snapshot
-                    .participants
-                    .iter()
-                    .any(|participant| participant.node_id == stage.node_id)
-            };
-            let all_back = self.active.stages.iter().all(is_back);
-            return all_back.then(|| self.active.stages.clone());
-        }
         if !split_participants_meet_minimum(&snapshot.participants) {
             return None;
         }
