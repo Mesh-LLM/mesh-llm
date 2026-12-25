@@ -151,9 +151,11 @@ request log records the same id. When a re-pick ends in an error no dispatch
 served, so `served_exchange_id` is null and the caller's id, that of the last
 admitted dispatch, is in `attempt_history`. `x-mesh-served-by` replaces an
 upstream value only when the host names a peer; otherwise an upstream value stays
-on the response paths that keep upstream headers. With
-`MESH_LLM_STREAM_RESUME=1` a second peer can finish an answer after its headers
-are sent, so they name only the first.
+on the response paths that keep upstream headers. It names the node that
+answered, not every node that ran layers of a split model, and a response without
+it may still have been served remotely: its absence does not show that the
+request stayed local. With `MESH_LLM_STREAM_RESUME=1` a second peer can finish an
+answer after its headers are sent, so they name only the first.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence
