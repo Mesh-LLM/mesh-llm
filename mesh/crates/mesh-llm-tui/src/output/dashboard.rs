@@ -74,13 +74,31 @@ impl DashboardState {
         if !self.startup_mesh_component_active() {
             return;
         }
-        self.startup_lifecycle.failure = Some(detail.clone());
-        StartupLifecycleState::update_component_failed(
-            &mut self.startup_lifecycle.mesh,
-            Some(detail),
-        );
+        self.startup_lifecycle
+            .record_failure(StartupComponent::Mesh, None, detail.clone(), detail);
         self.startup_lifecycle
             .recompute_phase(self.runtime_ready, self.shutdown_in_progress);
+    }
+
+    fn end_model_failure(&mut self, model: &str) {
+        if !self.shutdown_in_progress && self.startup_lifecycle.end_model_failure(model) {
+            self.startup_lifecycle
+                .recompute_phase(self.runtime_ready, self.shutdown_in_progress);
+        }
+    }
+
+    /// An `Info` line is all the node says when a startup model is unloaded.
+    fn end_failure_of_unloaded_model(&mut self, event: &OutputEvent) {
+        let model = match event {
+            OutputEvent::ModelUnloaded { model } => Some(model.as_str()),
+            OutputEvent::Info { message, .. } => message
+                .strip_prefix("Unloaded managed model '")
+                .and_then(|rest| rest.strip_suffix('\'')),
+            _ => None,
+        };
+        if let Some(model) = model {
+            self.end_model_failure(model);
+        }
     }
 
     pub(in crate::output) fn startup_component_for_truthful_status(
@@ -395,6 +413,12 @@ impl DashboardState {
                 &snapshot.loaded_model_rows,
             );
         }
+        // A model that the user loads later has no ready event of its own.
+        for row in &snapshot.loaded_model_rows {
+            if matches!(row.status, RuntimeStatus::Ready) {
+                self.end_model_failure(&row.name);
+            }
+        }
         self.sync_truthful_startup_statuses();
         self.request_history = DashboardRequestHistoryState::from_snapshot(snapshot);
         self.clamp_all_panel_views();
@@ -666,7 +690,6 @@ impl DashboardState {
                 detail,
                 ..
             } => {
-                self.startup_lifecycle.failure = Some(detail.clone());
                 let llama_detail = match model {
                     Some(model) => {
                         format!("llama-server failed for {model} (port {http_port}): {detail}")
@@ -677,22 +700,23 @@ impl DashboardState {
                     Some(model) => format!("model {model} failed during llama startup: {detail}"),
                     None => format!("model startup blocked by llama-server failure: {detail}"),
                 };
-                StartupLifecycleState::update_component_failed(
-                    &mut self.startup_lifecycle.llama_server,
-                    Some(llama_detail),
+                self.startup_lifecycle.record_failure(
+                    StartupComponent::LlamaServer,
+                    None,
+                    detail.clone(),
+                    llama_detail,
                 );
-                StartupLifecycleState::update_component_failed(
-                    &mut self.startup_lifecycle.model_readiness,
-                    Some(model_detail),
+                self.startup_lifecycle.record_failure(
+                    StartupComponent::ModelReadiness,
+                    model.as_deref(),
+                    detail.clone(),
+                    model_detail,
                 );
                 self.startup_lifecycle
                     .recompute_phase(self.runtime_ready, self.shutdown_in_progress);
             }
             OutputEvent::ModelReady { model, .. } => {
-                StartupLifecycleState::update_component_ready(
-                    &mut self.startup_lifecycle.model_readiness,
-                    Some(format!("model {model} ready")),
-                );
+                self.startup_lifecycle.mark_model_ready(model);
                 self.startup_lifecycle
                     .recompute_phase(self.runtime_ready, self.shutdown_in_progress);
             }
@@ -744,12 +768,18 @@ impl DashboardState {
                     .as_ref()
                     .map(|context| format!("{context}: {message}"))
                     .unwrap_or_else(|| message.clone());
-                self.startup_lifecycle.mark_failure(detail);
+                let model = context
+                    .as_deref()
+                    .and_then(|context| context.strip_prefix("model="));
+                match model {
+                    Some(model) => self.startup_lifecycle.mark_model_failed(model, detail),
+                    None => self.startup_lifecycle.mark_failure(detail),
+                }
             }
             OutputEvent::ShutdownRequested { .. } | OutputEvent::Shutdown { .. } => {
                 self.startup_lifecycle.mark_shutting_down();
             }
-            _ => {}
+            _ => self.end_failure_of_unloaded_model(event),
         }
     }
 
