@@ -2,6 +2,7 @@
 
 use super::download_parts::MultipartDownloadProgress;
 use super::download_transfer::{DownloadTransferStats, DownloadTransferTracker};
+use super::download_turn::outlast_other_downloads;
 use super::track_managed_model_usage;
 use anyhow::{Context, Result};
 use hf_hub::progress::{DownloadEvent, Progress, ProgressEvent, ProgressHandler};
@@ -642,24 +643,33 @@ async fn download_hf_assets_async(
             })
             .into()
         });
-        let cached_before = transfer_tracker.is_some()
-            && api_repo
+        let download = || async {
+            let cached_before = transfer_tracker.is_some()
+                && api_repo
+                    .download_file()
+                    .filename(asset.file.clone())
+                    .revision(asset.revision.clone())
+                    .local_files_only(true)
+                    .send()
+                    .await
+                    .is_ok();
+            let path = api_repo
                 .download_file()
                 .filename(asset.file.clone())
                 .revision(asset.revision.clone())
-                .local_files_only(true)
+                .maybe_progress(progress_handler.clone())
                 .send()
-                .await
-                .is_ok();
-        let path = match api_repo
-            .download_file()
-            .filename(asset.file.clone())
-            .revision(asset.revision.clone())
-            .maybe_progress(progress_handler)
-            .send()
-            .await
-        {
-            Ok(path) => {
+                .await?;
+            Ok((cached_before, path))
+        };
+        let waiting = || {
+            let _ = emit_event(OutputEvent::Info {
+                message: format!("Waiting for another download of {}", asset.file),
+                context: None,
+            });
+        };
+        let (cached_before, path) = match outlast_other_downloads(download, waiting).await {
+            Ok((cached_before, path)) => {
                 if progress {
                     emit_completed_asset_progress(
                         required,
@@ -669,7 +679,7 @@ async fn download_hf_assets_async(
                         visible_tracker.as_ref(),
                     );
                 }
-                path
+                (cached_before, path)
             }
             Err(_) if is_optional_metadata(required, &asset) => {
                 continue;
@@ -948,17 +958,6 @@ pub async fn download_hf_repo_file_with_progress(
 /// Every caller that fetches a model file goes through here, for the exact-ref
 /// paths and for `serve --model <catalog name>` alike.
 pub async fn download_hf_repo_file_with_progress_label(
-    repo: &str,
-    revision: Option<&str>,
-    file: &str,
-    label: &str,
-    progress: bool,
-) -> Result<HfDownload> {
-    let _turn = super::download_turn::download_turn(repo, file).await;
-    fetch_hf_repo_file(repo, revision, file, label, progress).await
-}
-
-async fn fetch_hf_repo_file(
     repo: &str,
     revision: Option<&str>,
     file: &str,
