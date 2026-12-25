@@ -127,7 +127,9 @@ pub use self::in_process::{InProcessPluginRunner, InProcessPlugins};
 use self::runtime::ExternalPlugin;
 pub use self::startup::{PluginStartupOptions, PluginStartupSummary};
 pub(crate) use self::support::{PluginRpcFailure, parse_optional_json};
-use self::support::{format_args_for_log, format_slice_for_log, format_tool_names_for_log};
+use self::support::{
+    describe_error, format_args_for_log, format_slice_for_log, format_tool_names_for_log,
+};
 #[cfg(all(test, unix))]
 use self::transport::unix_socket_path;
 #[cfg(all(test, windows))]
@@ -458,13 +460,12 @@ impl PluginManager {
             in_process,
         )
         .await
-        .map_err(|err| {
+        .inspect_err(|err| {
             tracing::error!(
                 plugin = %spec.name,
-                error = %err,
+                error = %describe_error(err),
                 "Plugin failed to load"
             );
-            err
         })?;
 
         let summary = plugin.summary().await;
@@ -482,7 +483,7 @@ impl PluginManager {
         spec: &ExternalPluginSpec,
         error: &anyhow::Error,
     ) -> PluginSummary {
-        let error_message = crate::logging::policy::redact_urls_in_text(&error.to_string());
+        let error_message = describe_error(error);
         tracing::warn!(
             plugin = %spec.name,
             command = %spec.command,

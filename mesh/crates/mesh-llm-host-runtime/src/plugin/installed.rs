@@ -1,5 +1,6 @@
 use super::config::{ExternalPluginSpec, PluginConfigEntry};
 use super::startup::PluginStartupOptions;
+use super::support::describe_error;
 use super::{PluginSummary, PluginWebUiState, derive_plugin_web_ui_state};
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_store_root};
@@ -385,7 +386,7 @@ fn optional_configured_plugin_summary(
             runtime_unavailable_reason: Some("optional plugin is not loaded"),
         }),
         startup: Some(startup.summary()),
-        error: Some(format!("{NOT_LOADED_PREFIX}{error}")),
+        error: Some(format!("{NOT_LOADED_PREFIX}{}", describe_error(&error))),
     }
 }
 
@@ -468,7 +469,7 @@ fn installed_store_error_summary(error: anyhow::Error) -> PluginSummary {
         manifest: None,
         web_ui: PluginWebUiState::default(),
         startup: None,
-        error: Some(error.to_string()),
+        error: Some(describe_error(&error)),
     }
 }
 

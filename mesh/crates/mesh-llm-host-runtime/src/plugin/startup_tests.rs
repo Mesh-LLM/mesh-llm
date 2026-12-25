@@ -281,6 +281,72 @@ async fn optional_plugin_load_failure_becomes_inactive_summary() {
     assert!(!summaries[0].error.as_deref().unwrap_or_default().is_empty());
 }
 
+/// The host waits for a plugin's process only while that can still connect.
+#[tokio::test]
+async fn a_plugin_that_exits_with_an_error_is_reported_at_once_with_its_code() {
+    let command = super::runtime::tests::exiting_test_command(3);
+    let command = command.as_std();
+    let specs = ResolvedPlugins {
+        externals: vec![ExternalPluginSpec {
+            operation_bindings: Vec::new(),
+            openai_exchange_grant: None,
+            name: "dead".into(),
+            command: command.get_program().to_string_lossy().into_owned(),
+            args: command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect(),
+            #[cfg(test)]
+            test_url: None,
+            env: BTreeMap::new(),
+            settings: Default::default(),
+            startup: PluginStartupOptions {
+                optional: true,
+                connect_timeout: std::time::Duration::from_secs(600),
+                ..PluginStartupOptions::default()
+            },
+            web_ui_enabled: None,
+            web_ui_primary_tab: None,
+            endpoint_models: None,
+            installed_metadata: None,
+        }],
+        inactive: Vec::new(),
+    };
+    let (mesh_tx, _mesh_rx) = mpsc::channel(1);
+
+    let manager = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        PluginManager::start(&specs, private_host_mode(), mesh_tx),
+    )
+    .await
+    .expect("the start must not wait for a process that is gone")
+    .expect("optional plugin failure must not stop manager startup");
+    let summaries = manager.list().await;
+    manager.shutdown().await;
+
+    assert_eq!(summaries[0].status, "error");
+    let error = summaries[0].error.as_deref().unwrap_or_default();
+    assert!(
+        error.contains("'dead' exited before it connected") && error.ends_with(": 3)"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_load_failure_tells_the_whole_story_without_url_secrets() {
+    let error = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        .context("GET https://example.com/a?token=hunter2")
+        .context("Failed to launch plugin 'demo'");
+    let spec = in_process_builtin_spec("demo");
+
+    let summary = PluginManager::plugin_load_failure_summary(&spec, &error);
+
+    let text = summary.error.expect("the failure is reported");
+    assert!(text.contains("Failed to launch plugin 'demo'"), "{text}");
+    assert!(text.contains("permission denied"), "{text}");
+    assert!(!text.contains("hunter2"), "{text}");
+}
+
 #[tokio::test]
 async fn remote_connect_failures_honor_required_and_optional_policy() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve address");

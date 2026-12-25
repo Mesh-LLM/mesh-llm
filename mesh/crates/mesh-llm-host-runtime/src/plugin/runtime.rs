@@ -25,6 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::process::{Child, Command};
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+mod connection_wait;
 mod exchange_request;
 #[cfg(test)]
 mod exchange_request_tests;
@@ -321,13 +322,17 @@ impl ExternalPlugin {
     async fn await_plugin_connection(
         &self,
         listener: LocalListener,
-        child_pid: Option<u32>,
+        child: &mut Child,
     ) -> Result<LocalStream> {
-        let stream = tokio::time::timeout(self.spec.startup.connect_timeout(), listener.accept())
-            .await
-            .with_context(|| format!("Timed out waiting for plugin '{}'", self.spec.name))??;
+        let stream = tokio::time::timeout(
+            self.spec.startup.connect_timeout(),
+            connection_wait::connection_or_exit(&self.spec.name, listener.accept(), child),
+        )
+        .await
+        .with_context(|| format!("Timed out waiting for plugin '{}'", self.spec.name))??;
         if self.spec.openai_exchange_grant.is_some() {
-            socket_auth::authenticate(&stream, child_pid)?;
+            // Read now: a process that has ended no longer owns its ID.
+            socket_auth::authenticate(&stream, child.id())?;
         }
         Ok(stream)
     }
@@ -536,7 +541,7 @@ impl ExternalPlugin {
                 }
                 self.handle_runtime_failure(
                     Some(generation),
-                    format!("Plugin '{}' failed initialize: {err}", self.spec.name),
+                    format!("Plugin '{}' failed initialize: {err:#}", self.spec.name),
                 )
                 .await;
                 Err(err)
@@ -616,7 +621,23 @@ impl ExternalPlugin {
 
         self.authenticated_peer.store(false, Ordering::Release);
         self.publish_starting_summary().await;
+        match self.launch_and_connect().await {
+            Ok((generation, outbound_tx, pending)) => {
+                self.finish_startup(generation, outbound_tx, pending).await
+            }
+            Err(error) => {
+                self.handle_runtime_failure(None, format!("{error:#}"))
+                    .await;
+                Err(error)
+            }
+        }
+    }
 
+    /// Gets a connection to a new process of this plugin. Called under the
+    /// restart lock.
+    async fn launch_and_connect(
+        &self,
+    ) -> Result<(u64, mpsc::Sender<proto::Envelope>, PendingResponses)> {
         #[cfg(test)]
         if let Some(address) = self
             .spec
@@ -625,22 +646,19 @@ impl ExternalPlugin {
             .and_then(|url| url.strip_prefix("test+tcp://"))
         {
             let stream = tokio::net::TcpStream::connect(address).await?;
-            let (generation, outbound_tx, pending) =
-                self.install_runtime(None, LocalStream::Tcp(stream)).await?;
-            return self.finish_startup(generation, outbound_tx, pending).await;
+            return self.install_runtime(None, LocalStream::Tcp(stream)).await;
         }
 
         if let Some(runner) = &self.in_process {
             let stream = super::in_process::start_in_process(&self.spec.name, runner);
-            let (generation, outbound_tx, pending) = self.install_runtime(None, stream).await?;
-            return self.finish_startup(generation, outbound_tx, pending).await;
+            return self.install_runtime(None, stream).await;
         }
 
         #[cfg(test)]
         if let Some(remote_url) = self.spec.test_url.as_deref()
             && url::Url::parse(remote_url).is_ok_and(|url| url.scheme() == "tcp")
         {
-            return super::transport::reject_remote_control(remote_url);
+            super::transport::reject_remote_control(remote_url)?;
         }
 
         let listener = bind_local_listener(&self.instance_id, &self.spec.name).await?;
@@ -648,13 +666,11 @@ impl ExternalPlugin {
         let transport = listener.transport_name();
         self.log_waiting_for_connection(&listener);
 
-        let child = self.spawn_child_process(&endpoint, transport)?;
-        let pid = child.id();
-        self.summary.lock().await.pid = pid;
+        let mut child = self.spawn_child_process(&endpoint, transport)?;
+        self.summary.lock().await.pid = child.id();
 
-        let stream = self.await_plugin_connection(listener, pid).await?;
-        let (generation, outbound_tx, pending) = self.install_runtime(Some(child), stream).await?;
-        self.finish_startup(generation, outbound_tx, pending).await
+        let stream = self.await_plugin_connection(listener, &mut child).await?;
+        self.install_runtime(Some(child), stream).await
     }
 
     async fn finish_startup(
@@ -677,7 +693,7 @@ impl ExternalPlugin {
                     Ok(())
                 }
                 Err(error) => {
-                    self.handle_runtime_failure(Some(generation), error.to_string())
+                    self.handle_runtime_failure(Some(generation), format!("{error:#}"))
                         .await;
                     Err(error)
                 }
@@ -688,7 +704,7 @@ impl ExternalPlugin {
                 }
                 self.handle_runtime_failure(
                     Some(generation),
-                    format!("Plugin '{}' failed startup: {error}", self.spec.name),
+                    format!("Plugin '{}' failed startup: {error:#}", self.spec.name),
                 )
                 .await;
                 Err(error)
