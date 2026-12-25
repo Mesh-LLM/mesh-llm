@@ -442,7 +442,11 @@ impl TargetHealthState {
         entry.penalty = entry.penalty.saturating_add(penalty).min(16);
         entry.recovery_successes = 0;
         entry.last_observed = now;
-        entry.trial_at = earns_trial.then(|| now + cooldown_for_failure(entry.penalty, config));
+        entry.trial_at = match entry.trial_at {
+            // The same failure, seen by a later request: its trial stays.
+            Some(trial_at) if earns_trial && penalty == 0 => Some(trial_at),
+            _ => earns_trial.then(|| now + cooldown_for_failure(entry.penalty, config)),
+        };
         self.touch_key(&key);
         self.prune_over_capacity(config.max_entries);
     }
@@ -1026,6 +1030,26 @@ mod tests {
             health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Success);
         }
         assert!(health.penalized_targets("qwen", &candidates).is_empty());
+    }
+
+    #[test]
+    fn a_later_request_of_the_same_failure_does_not_delay_the_trial() {
+        let health = TargetHealth::new();
+        let fail = |outcome| health.record_outcome(Some("qwen"), &local(9001), outcome);
+        let shift_trial = |shift: Duration| {
+            let mut state = health.inner.lock().unwrap();
+            let entry = state.reputation.values_mut().next().unwrap();
+            entry.trial_at = entry.trial_at.map(|trial_at| trial_at - shift);
+            entry.trial_at
+        };
+        fail(TargetHealthOutcome::Unavailable);
+        // As if the first request had failed 20 seconds ago.
+        let trial_at = shift_trial(Duration::from_secs(20));
+        fail(TargetHealthOutcome::Unavailable);
+        assert_eq!(shift_trial(Duration::ZERO), trial_at);
+
+        fail(TargetHealthOutcome::Timeout);
+        assert_eq!(shift_trial(Duration::ZERO), None);
     }
 
     #[test]
