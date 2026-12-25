@@ -283,13 +283,7 @@ impl ExternalPlugin {
     fn configured_child_command(&self, endpoint: &str, transport: &str) -> Command {
         // A command with a folder is started as written, never resolved: the
         // identity of an installed plugin depends on it.
-        let child_path = self
-            .spec
-            .env
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("PATH"))
-            .map(|(_, value)| std::ffi::OsStr::new(value));
-        let mut child = Command::new(launchable_program(&self.spec.command, child_path));
+        let mut child = Command::new(launchable_program(&self.spec.command));
         child.args(&self.spec.args);
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);

@@ -482,6 +482,7 @@ fn child_env_includes_valid_package_web_ui_asset_root() {
 
 #[cfg(windows)]
 #[test]
+#[serial_test::serial]
 fn a_plugin_command_named_without_a_folder_can_be_a_batch_file() {
     let temp_dir = TempDir::new().expect("temp dir should be created");
     let script = temp_dir.path().join("mesh-test-npm-plugin.cmd");
@@ -492,12 +493,15 @@ fn a_plugin_command_named_without_a_folder_can_be_a_batch_file() {
         InstalledPluginWebUiValidationStatus::Valid,
         None,
     );
-    // The path the plugin itself is given comes first.
-    spec.env
-        .insert("Path".into(), temp_dir.path().display().to_string());
-
+    let path = format!(
+        "{};{}",
+        temp_dir.path().display(),
+        std::env::var("PATH").expect("PATH")
+    );
     spec.command = "mesh-test-npm-plugin".into();
-    let command = plugin_for_spec(spec.clone()).configured_child_command("endpoint", "pipe");
+    let command = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+        plugin_for_spec(spec.clone()).configured_child_command("endpoint", "pipe")
+    });
     assert_eq!(command.as_std().get_program(), script.as_os_str());
 
     // A command with a folder is started as written.

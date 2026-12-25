@@ -1,6 +1,6 @@
 //! Starting a program by its name, the way a shell does.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 
 /// What to give `Command::new` to start `name`.
 ///
@@ -14,40 +14,54 @@ use std::ffi::{OsStr, OsString};
 /// already finds, so the program it starts today stays the same, and a name
 /// with a folder: that file is started, never another one beside it.
 ///
-/// `child_path` is the `PATH` set on the command, when it has its own.
-pub fn launchable_program(name: &str, child_path: Option<&OsStr>) -> OsString {
+/// A `PATH` set on the command itself is not looked at.
+pub fn launchable_program(name: &str) -> OsString {
     #[cfg(windows)]
     if let Some(script) = windows::find_script(
         name,
-        &windows::search_folders(child_path),
+        &windows::search_folders(),
         std::env::var_os("PATHEXT").as_deref(),
     ) {
         return script.into();
     }
-    #[cfg(not(windows))]
-    let _ = child_path;
     name.into()
 }
 
 #[cfg(windows)]
 mod windows {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
+    use std::os::windows::ffi::OsStringExt;
     use std::path::{Path, PathBuf};
+    use windows_sys::Win32::System::SystemInformation::{
+        GetSystemDirectoryW, GetWindowsDirectoryW,
+    };
 
-    /// The folders `Command` searches, in its order: the command's own `PATH`,
-    /// this program's folder, then our `PATH`.
-    pub(super) fn search_folders(child_path: Option<&OsStr>) -> Vec<PathBuf> {
-        let ours = std::env::var_os("PATH");
+    /// The folders `Command` searches, in its order: this program's folder, the
+    /// two Windows folders, then `PATH`.
+    pub(super) fn search_folders() -> Vec<PathBuf> {
         let program = std::env::current_exe().ok();
-        let folders = |paths: &OsStr| std::env::split_paths(paths).collect::<Vec<_>>();
-        child_path
-            .map(folders)
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        program
+            .as_deref()
+            .and_then(Path::parent)
+            .map(PathBuf::from)
             .into_iter()
-            .flatten()
-            .chain(program.as_deref().and_then(Path::parent).map(PathBuf::from))
-            .chain(ours.as_deref().map(folders).into_iter().flatten())
+            .chain(windows_folder(GetSystemDirectoryW))
+            .chain(windows_folder(GetWindowsDirectoryW))
+            .chain(std::env::split_paths(&path))
             .filter(|folder| !folder.as_os_str().is_empty())
             .collect()
+    }
+
+    fn windows_folder(ask: unsafe extern "system" fn(*mut u16, u32) -> u32) -> Option<PathBuf> {
+        let mut folder = vec![0_u16; 32_768];
+        let capacity = u32::try_from(folder.len()).ok()?;
+        // SAFETY: the buffer is writable and holds `capacity` UTF-16 code units.
+        let length = usize::try_from(unsafe { ask(folder.as_mut_ptr(), capacity) }).ok()?;
+        if length == 0 || length >= folder.len() {
+            return None;
+        }
+        Some(OsString::from_wide(&folder[..length]).into())
     }
 
     /// The first `name.cmd`, `name.bat` or `name.com` in `folders`, unless
@@ -99,7 +113,10 @@ mod windows {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::{launchable_program, windows::find_script};
+    use super::{
+        launchable_program,
+        windows::{find_script, search_folders},
+    };
     use std::ffi::OsStr;
     use std::path::PathBuf;
     use std::process::Command;
@@ -131,7 +148,7 @@ mod tests {
             ],
             &[],
         ]);
-        let program = launchable_program("mesh-test-agent", Some(folders[0].as_os_str()));
+        let program = find_script("mesh-test-agent", &folders, None).unwrap();
         let settings = r#"{"env":{"URL":"http://127.0.0.1:9337"},"note":"a & b | c > d %PATH%"}"#;
         let status = Command::new(&program)
             .args(["--settings", settings])
@@ -167,12 +184,27 @@ mod tests {
         );
     }
 
+    /// `Command` finds `where.exe` even when no folder of `PATH` has it, so a
+    /// batch file of that name must not take its place.
+    #[test]
+    fn the_windows_folders_are_searched_like_command_does() {
+        let searched = search_folders();
+        for (folder, program) in [("System32", "where.exe"), ("", "explorer.exe")] {
+            let folder = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(folder);
+            assert!(folder.join(program).is_file());
+            let found = searched
+                .iter()
+                .position(|searched| searched.join(program).is_file());
+            assert!(found.is_some_and(|found| found < 3), "{program}");
+        }
+    }
+
     #[test]
     fn a_name_with_a_folder_is_never_replaced() {
         let (_root, folders) = folders([&[("tool.cmd", "")], &[]]);
         let path = folders[0].join("tool");
         let path = path.to_str().unwrap();
-        assert_eq!(launchable_program(path, None), OsStr::new(path));
+        assert_eq!(launchable_program(path), OsStr::new(path));
         for name in [r".\tool", "./tool", "C:tool", "..", ""] {
             assert_eq!(find_script(name, &folders, None), None, "{name}");
         }

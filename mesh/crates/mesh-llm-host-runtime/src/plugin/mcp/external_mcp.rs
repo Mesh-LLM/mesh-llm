@@ -113,7 +113,7 @@ pub(super) struct ExternalMcpClient {
 
 /// `command` may be a bare name such as `npx`, a batch file on Windows.
 fn stdio_command(command: &str, args: &[String]) -> Command {
-    let mut child = Command::new(launchable_program(command, None));
+    let mut child = Command::new(launchable_program(command));
     child.args(args);
     child
 }
