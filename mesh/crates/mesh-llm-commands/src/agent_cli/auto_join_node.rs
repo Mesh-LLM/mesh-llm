@@ -49,6 +49,11 @@ const DEFAULT_CONSOLE_PORT: u16 = 3131;
 /// How often [`wait_for_models`] looks before it gives up.
 const MAX_POLLS: u32 = 40;
 
+/// How many looks in a row must find no other node before the one that stopped
+/// is reported. A node holds no port in its first moments, and one started with
+/// another `--console` cannot be recognised until its API answers.
+const LOOKS_WITHOUT_A_NODE: u32 = 3;
+
 /// Look at `models_url` until it lists models, [`MAX_POLLS`] times at most.
 ///
 /// Fails early when `node`, the one this launcher started, has stopped and no
@@ -62,6 +67,7 @@ pub(super) async fn wait_for_models(
     poll_interval: Duration,
 ) -> Result<ModelInventory> {
     let mut stopped: Option<ExitStatus> = None;
+    let mut looks_without_a_node = 0;
     for attempt in 1..=MAX_POLLS {
         match client.get(models_url).send().await {
             Ok(response) => {
@@ -73,13 +79,18 @@ pub(super) async fn wait_for_models(
                 }
             }
             Err(_) => {
-                if let Some(status) = stopped
-                    && (attempt == MAX_POLLS || !another_node_starts(console_port).await)
-                {
-                    bail!(
-                        "the mesh-llm node started in the background has stopped ({status}).\n\
-                         Run `mesh-llm client --auto` with the same options to see why."
-                    );
+                if let Some(status) = stopped {
+                    looks_without_a_node = if another_node_starts(console_port).await {
+                        0
+                    } else {
+                        looks_without_a_node + 1
+                    };
+                    if attempt == MAX_POLLS || looks_without_a_node == LOOKS_WITHOUT_A_NODE {
+                        bail!(
+                            "the mesh-llm node started in the background has stopped ({status}).\n\
+                             Run `mesh-llm client --auto` with the same options to see why."
+                        );
+                    }
                 }
             }
         }

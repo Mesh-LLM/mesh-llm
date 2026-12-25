@@ -1,4 +1,4 @@
-use super::{BackgroundNodeOptions, client_args, spawn, wait_for_models};
+use super::{BackgroundNodeOptions, LOOKS_WITHOUT_A_NODE, client_args, spawn, wait_for_models};
 use clap::Parser;
 use mesh_llm_cli::Cli;
 use std::process::{Child, Command};
@@ -201,6 +201,22 @@ async fn a_stopped_node_does_not_hide_the_one_that_answers() {
     let ((api, port), (console, console_port)) = (listen().await, listen().await);
     drop(console);
     tokio::spawn(list_one_model(api));
+    let models = wait_on(port, console_port).await.expect("models");
+    assert_eq!(models, ["org/model"]);
+}
+
+/// The other node holds no port yet, or a console port of its own.
+#[tokio::test]
+async fn a_stopped_node_does_not_hide_one_that_cannot_be_seen_yet() {
+    let ((api, port), (console, console_port)) = (listen().await, listen().await);
+    drop(console);
+    tokio::spawn(async move {
+        // The first look comes before the launcher knows that its node stopped.
+        for _ in 0..LOOKS_WITHOUT_A_NODE {
+            drop(api.accept().await.expect("accept"));
+        }
+        list_one_model(api).await;
+    });
     let models = wait_on(port, console_port).await.expect("models");
     assert_eq!(models, ["org/model"]);
 }
