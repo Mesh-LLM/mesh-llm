@@ -173,6 +173,13 @@ fn print_install_report(report: &SkillInstallReport, dry_run: bool) -> Result<()
 }
 
 fn print_install_summary(report: &SkillInstallReport, dry_run: bool) {
+    let mut err = mesh_llm_events::console_err();
+    let _ = writeln!(err, "{}", install_summary(report, dry_run));
+}
+
+/// The closing line. A conflict means a skill was left out, so it is a warning
+/// and not a success.
+fn install_summary(report: &SkillInstallReport, dry_run: bool) -> String {
     let mut installed = 0;
     let mut updated = 0;
     let mut unchanged = 0;
@@ -199,8 +206,8 @@ fn print_install_summary(report: &SkillInstallReport, dry_run: bool) {
     if conflicts > 0 {
         parts.push(count_label(conflicts, "conflict", "conflicts"));
     }
-    let mut err = mesh_llm_events::console_err();
-    let _ = writeln!(err, "✅ Skill install {verb}: {}", parts.join(", "));
+    let mark = if conflicts > 0 { "⚠️ " } else { "✅" };
+    format!("{mark} Skill install {verb}: {}", parts.join(", "))
 }
 
 /// Name each skill a plugin offers that was left out, and why.
@@ -251,5 +258,49 @@ fn count_label(count: usize, singular: &str, plural: &str) -> String {
         format!("{count} {singular}")
     } else {
         format!("{count} {plural}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mesh_llm_plugin_manager::SkillInstallAction;
+
+    fn report(statuses: &[SkillInstallStatus]) -> SkillInstallReport {
+        SkillInstallReport {
+            available_skills: statuses.len(),
+            targets: Vec::new(),
+            actions: statuses
+                .iter()
+                .map(|status| SkillInstallAction {
+                    agent: SkillAgent::Claude,
+                    skill_name: "demo".to_string(),
+                    provider_name: "plugin".to_string(),
+                    source_dir: "source".into(),
+                    destination_dir: "destination".into(),
+                    status: status.clone(),
+                })
+                .collect(),
+            skipped: Vec::new(),
+            incomplete: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_conflict_is_not_reported_as_a_success() {
+        use SkillInstallStatus::{Installed, SkippedConflict, Unchanged, WouldSkipConflict};
+
+        assert_eq!(
+            install_summary(&report(&[SkippedConflict, SkippedConflict]), false),
+            "⚠️  Skill install complete: 0 installed, 0 updated, 2 conflicts"
+        );
+        assert_eq!(
+            install_summary(&report(&[WouldSkipConflict]), true),
+            "⚠️  Skill install planned: 0 installed, 0 updated, 1 conflict"
+        );
+        assert_eq!(
+            install_summary(&report(&[Installed, Unchanged]), false),
+            "✅ Skill install complete: 1 installed, 0 updated, 1 unchanged"
+        );
     }
 }
