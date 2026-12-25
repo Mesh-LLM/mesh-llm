@@ -673,8 +673,9 @@ mod tests {
         });
         programs.recv().expect("programs are starting");
         let mut refused = Vec::new();
+        let mut checked = 0;
         // Below the numbers Linux gives out, so no other test gets one of these.
-        // Two runs of this test at once use different ones.
+        // Two runs of this test at once usually use different ones.
         let first = 10_000 + (std::process::id() % 10) as u16 * 2_000;
         for console in first..first + 2_000 {
             // Bound but not listening: it sets the number aside without being
@@ -684,6 +685,7 @@ mod tests {
             if number.bind(([127, 0, 0, 1], console).into()).is_err() {
                 continue;
             }
+            checked += 1;
             let options = RuntimeOptions {
                 port: 0,
                 console,
@@ -703,6 +705,7 @@ mod tests {
         starter.join().expect("the thread that starts programs");
 
         assert_ne!(programs.try_iter().count(), 0, "no program started");
+        assert_ne!(checked, 0, "no port was free to check");
         assert_eq!(refused, Vec::<String>::new());
     }
 }
