@@ -1027,6 +1027,11 @@ async fn start_local_native_model(
     tokio::sync::oneshot::Receiver<()>,
 )> {
     let model_name = runtime_model_name.to_string();
+    anyhow::ensure!(
+        !skippy_model_artifact::gguf::is_mtp_companion(spec.model_path),
+        "{} is an MTP companion, which holds only the multi-token prediction blocks of a model; load the model and name this file in its speculative.draft_model",
+        spec.model_path.display()
+    );
     crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let package_ref = spec.model_path.to_string_lossy().to_string();
     let package = if skippy::is_layer_package_ref(&package_ref) {

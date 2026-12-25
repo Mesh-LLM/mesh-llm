@@ -1,5 +1,5 @@
 use super::*;
-use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
+use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config, gguf};
 use serial_test::serial;
 
 const COMPANION: &str = "mtp-startup-BF16.gguf";
@@ -75,6 +75,26 @@ async fn a_start_downloads_its_draft_without_the_load_gate() {
         }
         () = hub.companion_downloaded(COMPANION) => {}
     }
+}
+
+#[tokio::test]
+#[serial]
+async fn a_companion_is_not_served_as_a_model() {
+    let hub = Hub::start(None).await;
+    let companion = hub.write_target();
+    std::fs::write(&companion, gguf(true)).unwrap();
+
+    let started = launch(
+        &Default::default(),
+        &companion,
+        StartupRuntimePlan::Local,
+        &Default::default(),
+    )
+    .await;
+
+    assert!(started.is_none());
+    let messages = hub.messages();
+    assert!(messages.contains("is an MTP companion"), "{messages}");
 }
 
 /// A split that lost a peer loads the model unsplit, and only that load uses

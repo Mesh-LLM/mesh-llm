@@ -849,6 +849,11 @@ pub(super) fn is_known_gguf_sidecar(file: &str) -> bool {
     basename.to_ascii_lowercase().starts_with("mmproj")
 }
 
+fn is_companion_of_a_sibling(file: &str, siblings: &[(String, Option<u64>)]) -> bool {
+    let names = siblings.iter().map(|(name, _)| name.as_str());
+    skippy_model_ref::is_listed_mtp_companion(file, names)
+}
+
 fn split_gguf_shard_info(file: &str) -> Option<(&str, &str, &str)> {
     skippy_model_ref::split_gguf_shard_info(file)
         .map(|shard| (shard.prefix, shard.part, shard.total))
@@ -886,7 +891,7 @@ fn collect_show_gguf_variants_from_siblings(
             if !lower.ends_with(".gguf") {
                 return None;
             }
-            if is_known_gguf_sidecar(file) {
+            if is_known_gguf_sidecar(file) || is_companion_of_a_sibling(file, siblings) {
                 return None;
             }
             if split_gguf_shard_info(file).is_some() && !is_split_gguf_first_shard(file) {
@@ -1018,7 +1023,7 @@ async fn select_default_hf_file_fit_aware(
         if !lower.ends_with(".gguf") {
             continue;
         }
-        if is_known_gguf_sidecar(file) {
+        if is_known_gguf_sidecar(file) || is_companion_of_a_sibling(file, siblings) {
             continue;
         }
         if lower.contains("-000") && !lower.contains("-00001-of-") {
