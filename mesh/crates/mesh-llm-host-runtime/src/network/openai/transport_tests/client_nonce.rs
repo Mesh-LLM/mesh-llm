@@ -2,6 +2,7 @@
 //! it asks, and the client all see the same one, and a node takes the word of
 //! an admitted peer, and of nobody else, that the peer minted it.
 use super::duplicate_alias_repro::duplicate_peer;
+use super::receipt_audits::read_request;
 use super::*;
 use crate::plugin::selected_attempt_test_support::{AttemptProbe, PolicyDeny, policy_probe};
 use serde_json::Value;
@@ -28,14 +29,10 @@ struct Side {
 
 /// Answers a chat request whole, or streams until the caller leaves.
 async fn answer_chat(mut stream: tokio::net::TcpStream, heads: Arc<Mutex<Vec<String>>>) {
-    let mut request = Vec::new();
-    while !request.ends_with(b"}") {
-        if stream.read_buf(&mut request).await.unwrap_or(0) == 0 {
-            return;
-        }
-    }
-    let request = String::from_utf8(request).unwrap();
-    let (head, body) = request.split_once("\r\n\r\n").unwrap();
+    let request = String::from_utf8(read_request(&mut stream).await).unwrap();
+    let Some((head, body)) = request.split_once("\r\n\r\n") else {
+        return;
+    };
     heads.lock().unwrap().push(head.to_owned());
     if !body.contains(r#""stream":true"#) {
         let answer = format!(

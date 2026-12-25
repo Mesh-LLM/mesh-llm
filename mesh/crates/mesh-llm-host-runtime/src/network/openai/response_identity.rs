@@ -19,8 +19,13 @@ pub(crate) enum ResponseIdentity {
     /// a `100 Continue` and the answer to an unreadable request.
     #[default]
     Passed,
-    /// The head is complete and goes out before anything else.
-    Draining { head: Vec<u8>, sent: usize },
+    /// The head is complete and goes out before anything else. The write that
+    /// completed it took `taken` bytes, and ends once all of the head is out.
+    Draining {
+        head: Vec<u8>,
+        sent: usize,
+        taken: usize,
+    },
     /// The head so far, and the lines it still has to get.
     Holding { lines: String, head: Vec<u8> },
 }
@@ -40,33 +45,36 @@ impl ResponseIdentity {
         cx: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        ready!(self.poll_drain(stream, cx))?;
-        let Self::Holding { lines, head } = self else {
-            return Pin::new(stream).poll_write(cx, bytes);
-        };
-        let held = head.len();
-        // The blank line may have started in an earlier write.
-        let from = held.saturating_sub(3);
-        head.extend_from_slice(bytes);
-        let Some((end, line_ending)) = head_end(&head[from..]) else {
-            // A relayed head is within the limit, and the node adds some lines.
-            if head.len() > 2 * MAX_HEADER_BYTES {
-                return Poll::Ready(Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "oversized response head",
-                )));
-            }
-            return Poll::Ready(Ok(bytes.len()));
-        };
-        let end = from + end;
-        let head = identified(&head[..end], line_ending, lines);
-        *self = Self::Draining { head, sent: 0 };
-        // Send the head now, not with the next write: a stream's first event
-        // may be a long way off. What a full connection leaves is kept here.
-        match self.poll_drain(stream, cx) {
-            Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
-            _ => Poll::Ready(Ok(end - held)),
+        if let Self::Holding { lines, head } = self {
+            let held = head.len();
+            // The blank line may have started in an earlier write.
+            let from = held.saturating_sub(3);
+            head.extend_from_slice(bytes);
+            let Some((end, line_ending)) = head_end(&head[from..]) else {
+                // A relayed head is within the limit, and the node adds some lines.
+                if head.len() > 2 * MAX_HEADER_BYTES {
+                    return Poll::Ready(Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "oversized response head",
+                    )));
+                }
+                return Poll::Ready(Ok(bytes.len()));
+            };
+            let end = from + end;
+            *self = Self::Draining {
+                head: identified(&head[..end], line_ending, lines),
+                sent: 0,
+                taken: end - held,
+            };
         }
+        // Send the head now, not with the next write: a stream's first event
+        // may be a long way off.
+        if let Self::Draining { taken, .. } = self {
+            let taken = (*taken).min(bytes.len());
+            ready!(self.poll_drain(stream, cx))?;
+            return Poll::Ready(Ok(taken));
+        }
+        Pin::new(stream).poll_write(cx, bytes)
     }
 
     pub(super) fn poll_flush<W: AsyncWrite + Unpin>(
@@ -86,7 +94,11 @@ impl ResponseIdentity {
         // A head that never ended goes out as it came, so that nothing is lost.
         if let Self::Holding { head, .. } = self {
             let head = std::mem::take(head);
-            *self = Self::Draining { head, sent: 0 };
+            *self = Self::Draining {
+                head,
+                sent: 0,
+                taken: 0,
+            };
         }
         ready!(self.poll_drain(stream, cx))?;
         Pin::new(stream).poll_shutdown(cx)
@@ -97,7 +109,7 @@ impl ResponseIdentity {
         stream: &mut W,
         cx: &mut Context<'_>,
     ) -> Poll<io::Result<()>> {
-        let Self::Draining { head, sent } = self else {
+        let Self::Draining { head, sent, .. } = self else {
             return Poll::Ready(Ok(()));
         };
         while *sent < head.len() {
@@ -229,21 +241,36 @@ mod tests {
         assert_eq!(written(&[sent], 4096).await, sent);
     }
 
+    /// A relay writes a stream's head, and nothing else until its first event.
     #[tokio::test]
-    async fn a_head_reaches_the_client_before_any_body_does() {
+    async fn a_head_reaches_a_slow_client_before_any_body_does() {
         use tokio::io::AsyncReadExt;
-        let (mut near, mut far) = tokio::io::duplex(4096);
-        let mut identity = ResponseIdentity::holding(LINES.into());
-        poll_fn(|cx| identity.poll_write(&mut near, cx, b"HTTP/1.1 200 OK\r\n\r\n"))
-            .await
-            .unwrap();
-        let expected = format!("HTTP/1.1 200 OK\r\n{LINES}\r\n");
-        let mut head = vec![0; expected.len()];
-        far.read_exact(&mut head).await.unwrap();
-        assert_eq!(String::from_utf8(head).unwrap(), expected);
+        for room in [1, 5, 4096] {
+            let (mut near, mut far) = tokio::io::duplex(room);
+            let reader = tokio::spawn(async move {
+                let mut out = String::new();
+                far.read_to_string(&mut out).await.unwrap();
+                out
+            });
+            let mut identity = ResponseIdentity::holding(LINES.into());
+            let mut head = &b"HTTP/1.1 200 OK\r\n\r\n"[..];
+            while !head.is_empty() {
+                let count = poll_fn(|cx| identity.poll_write(&mut near, cx, head))
+                    .await
+                    .unwrap();
+                head = &head[count..];
+            }
+            // Neither flushed nor shut down: this ends with what the writes sent.
+            drop(near);
+            assert_eq!(
+                reader.await.unwrap(),
+                format!("HTTP/1.1 200 OK\r\n{LINES}\r\n"),
+                "{room}"
+            );
+        }
     }
 
-    /// A head without an end can't grow without bound, and is never sent as is.
+    /// A head without an end can't grow without bound.
     #[tokio::test]
     async fn a_head_that_never_ends_is_an_error() {
         let mut out = Vec::new();
