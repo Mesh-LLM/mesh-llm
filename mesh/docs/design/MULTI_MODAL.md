@@ -161,9 +161,12 @@ If we ever want to make that breaking change anyway, it should be an explicit pr
 Accept and preserve OpenAI-style content parts:
 
 - text
-- image URL / data URL
-- audio URL / data URL
+- image data URL (base64)
+- audio data URL (base64)
 - future file-style references
+
+Skippy refuses an `http://` or `https://` media URL, and Mesh does not fetch
+it, so the client has to send the content itself.
 
 Video is not a Phase 1 request shape target. Treat video separately from image/audio until the serving stack can handle it natively.
 
