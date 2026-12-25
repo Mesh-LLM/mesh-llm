@@ -173,6 +173,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/build-skippy-windows-test.ps1
+      - name: Check what the Windows split diagnostics keep
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-split-diagnostics-test.ps1
       - run: just test-rust --locked --no-fail-fast
       - name: Test SDK task routing without local ONNX
         if: runner.os == 'Linux'
