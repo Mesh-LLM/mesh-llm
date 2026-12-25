@@ -1253,6 +1253,7 @@ async fn start_local_skippy_model(
     }
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
     crate::inference::skippy::materialize_default_dflash_draft(&mut resolved).await;
+    skippy::note_draft_use(&resolved);
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1490,6 +1491,7 @@ async fn start_local_package_v2_model(
     // Package loads are staged and never attach the default DFlash draft.
     resolved.speculative.drop_default_dflash();
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    skippy::note_draft_use(&resolved);
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1529,8 +1531,7 @@ async fn start_local_package_v2_model(
         Some(package.source_model_path.to_string_lossy().into_owned());
     runtime_options.config.source_model_sha256 = Some(package.source_model_sha256.clone());
     runtime_options.config.source_model_bytes = Some(package.source_model_bytes);
-    runtime_options.config.model_path =
-        Some(package.source_model_path.to_string_lossy().into_owned());
+    runtime_options.config.model_path = runtime_options.config.source_model_path.clone();
     runtime_options.config.model_part_paths = admitted_model_parts
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())

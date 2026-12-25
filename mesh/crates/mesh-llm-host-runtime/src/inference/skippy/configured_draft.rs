@@ -11,7 +11,13 @@ use super::{
     ResolvedSkippyConfig, SkippyConfigResolveRequest, resolve_skippy_config_for_selector,
     resolver::missing_draft_source,
 };
-use crate::models::{download_policy::is_offline_mode, resolve::download_direct_ref_with_progress};
+use crate::models::{
+    download_policy::{
+        effective_sources_for_target, is_offline_mode, with_scoped_download_sources,
+    },
+    resolve::download_direct_ref_with_progress,
+    track_model_usage,
+};
 
 /// Downloads the draft the config names when it is not cached and the load
 /// fails without it; a load resolves its config from the cache. The download
@@ -53,7 +59,10 @@ pub(crate) async fn fetch_configured_draft(
         ),
         context: None,
     });
-    if let Err(error) = download_direct_ref_with_progress(&reference, true).await {
+    // The model's own `download_sources` go for its draft too.
+    let sources = effective_sources_for_target(config_model_id, Some(&draft));
+    let download = download_direct_ref_with_progress(&reference, true);
+    if let Err(error) = with_scoped_download_sources(sources, download).await {
         warn(format!("Could not download the draft {draft}: {error:#}"));
     }
 }
@@ -108,23 +117,30 @@ pub(crate) fn drop_failed_companion(
     failed
 }
 
-/// Tells the user that a split does not use the companion they configured.
-pub(crate) fn warn_if_split_ignores_companion(resolved: &ResolvedSkippyConfig) {
-    if let Some(warning) = split_companion_warning(resolved) {
+/// Tells the user about a companion that this load leaves out, and marks the
+/// draft it takes as used, for `mesh-llm models cleanup --unused-since`.
+pub(crate) fn note_draft_use(resolved: &ResolvedSkippyConfig) {
+    if let Some(warning) = ignored_companion_warning(resolved) {
         warn(warning);
+    }
+    if let Some(draft) = &resolved.speculative.draft_model_path
+        && let Err(error) = track_model_usage(draft, None, None, None)
+    {
+        tracing::warn!("failed to record the use of {}: {error:#}", draft.display());
     }
 }
 
-fn split_companion_warning(resolved: &ResolvedSkippyConfig) -> Option<String> {
+fn ignored_companion_warning(resolved: &ResolvedSkippyConfig) -> Option<String> {
     let speculative = &resolved.speculative;
-    let companion = speculative.split_ignored_companion.as_ref()?.display();
+    let (companion, reason) = speculative.ignored_companion.as_ref()?;
+    let companion = companion.display();
     let model = &resolved.model_id;
     let outcome = match speculative.decode.effective_strategy.as_str() {
         "disabled" => "runs without speculation".to_string(),
         strategy => format!("drafts with {strategy} instead"),
     };
     Some(format!(
-        "A split does not use an MTP companion: {model} ignores {companion} and {outcome}"
+        "{model} ignores the MTP companion {companion} and {outcome}: {reason}"
     ))
 }
 
@@ -219,19 +235,20 @@ mod tests {
     }
 
     #[test]
-    fn a_split_says_what_it_does_without_the_companion() {
+    fn a_load_says_what_it_does_without_the_companion() {
         let directory = tempfile::tempdir().unwrap();
         let target = directory.path().join("target.gguf");
         std::fs::write(&target, gguf(false)).unwrap();
         let mut resolved = resolve(&Default::default(), &target).unwrap();
-        assert_eq!(split_companion_warning(&resolved), None);
+        assert_eq!(ignored_companion_warning(&resolved), None);
 
-        resolved.speculative.split_ignored_companion = Some("heads.gguf".into());
+        let reason = "a split does not use one".to_string();
+        resolved.speculative.ignored_companion = Some(("heads.gguf".into(), reason));
 
         assert_eq!(
-            split_companion_warning(&resolved).unwrap(),
+            ignored_companion_warning(&resolved).unwrap(),
             format!(
-                "A split does not use an MTP companion: {} ignores heads.gguf and runs without speculation",
+                "{} ignores the MTP companion heads.gguf and runs without speculation: a split does not use one",
                 resolved.model_id
             )
         );
@@ -295,6 +312,100 @@ mod tests {
         assert_eq!(hub.requests(), [""; 0]);
         let messages = hub.messages();
         assert!(messages.contains("HF_HUB_OFFLINE=1"), "{messages}");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_companion_download_goes_on_after_a_restart() {
+        let hub = Hub::start(None).await;
+        let target = hub.write_target();
+        let config = companion_config("mtp", COMPANION);
+        hub.stall(true);
+        tokio::select! {
+            () = fetch_configured_draft(&config, Some(MODEL), &target) => {
+                panic!("gave up: {}", hub.messages())
+            }
+            () = hub.half_arrived(COMPANION) => {}
+        }
+        assert!(resolve(&config, &target).is_err(), "half a companion");
+        hub.requests();
+        hub.stall(false);
+
+        fetch_configured_draft(&config, Some(MODEL), &target).await;
+
+        let requests = hub.requests();
+        let rest = format!("bytes={}-", gguf(true).len() / 2);
+        assert!(
+            requests.iter().any(|request| request.ends_with(&rest)),
+            "{requests:?}"
+        );
+        let companion = hub.companion_path(COMPANION);
+        assert_eq!(std::fs::read(companion).unwrap(), gguf(true));
+        assert!(resolve(&config, &target).is_ok());
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_load_says_why_it_has_no_companion() {
+        let hub = Hub::start(None).await;
+        let target = hub.write_target();
+        let config = companion_config("mtp", test_hub::UNKNOWN);
+
+        fetch_configured_draft(&config, Some(MODEL), &target).await;
+
+        let messages = hub.messages();
+        let draft = format!("owner/companion-GGUF:{}", test_hub::UNKNOWN);
+        let warning = format!("Could not download the draft {draft}");
+        assert!(messages.contains(&warning), "{messages}");
+        let error = resolve(&config, &target).unwrap_err().to_string();
+        assert!(
+            error.ends_with(&format!("the draft {draft} is not on disk")),
+            "{error}"
+        );
+    }
+
+    /// `download_sources` of a model hold for its files, wherever they are.
+    #[tokio::test]
+    #[serial]
+    async fn a_companion_comes_from_the_sources_of_its_model() {
+        let hub = Hub::start(None).await;
+        let _policy = crate::models::download_policy::set_download_policy_for_test(
+            vec!["huggingface".into()],
+            [(MODEL.to_string(), vec!["corp-nas".to_string()])].into(),
+            None,
+            None,
+        );
+        let config = companion_config("mtp", COMPANION);
+
+        fetch_configured_draft(&config, Some(MODEL), &hub.write_target()).await;
+
+        assert_eq!(hub.requests(), [""; 0], "{}", hub.messages());
+        assert!(!hub.has_companion(COMPANION));
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_companion_in_use_is_not_cleaned_up_as_unused() {
+        let hub = Hub::start(None).await;
+        let target = hub.write_target();
+        let config = companion_config("mtp", COMPANION);
+        fetch_configured_draft(&config, Some(MODEL), &target).await;
+        let mut records = std::fs::read_dir(crate::models::model_usage_cache_dir()).unwrap();
+        let record = records.next().unwrap().unwrap().path();
+        let mut usage: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+        usage["last_used_at"] = "2020-01-01T00:00:00Z".into();
+        std::fs::write(&record, usage.to_string()).unwrap();
+        let unused = || {
+            let day = std::time::Duration::from_secs(24 * 60 * 60);
+            let plan = crate::models::plan_model_cleanup(Some(day)).unwrap();
+            plan.candidates.len()
+        };
+        assert_eq!(unused(), 1, "{}", record.display());
+
+        note_draft_use(&resolve(&config, &target).unwrap());
+
+        assert_eq!(unused(), 0);
     }
 
     #[tokio::test]

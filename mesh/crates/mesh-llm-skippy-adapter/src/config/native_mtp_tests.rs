@@ -1114,11 +1114,17 @@ fn write_model(directory: &Path) -> std::path::PathBuf {
 /// Writes the MTP block that would follow the 24 blocks of [`write_model`].
 fn write_companion(path: &Path) {
     let heads = temp_model_file_with_tensor_names(&["blk.24.nextn.eh_proj.weight"], Some(1));
-    let mut bytes = std::fs::read(heads.path()).unwrap();
-    let key = b"llama.block_count";
-    let value = bytes.windows(key.len()).position(|bytes| bytes == key);
-    let value = value.unwrap() + key.len() + 4;
-    bytes[value..value + 4].copy_from_slice(&25u32.to_le_bytes());
+    std::fs::copy(heads.path(), path).unwrap();
+    set_u32(path, "llama.block_count", 25);
+}
+
+fn set_u32(path: &Path, key: &str, value: u32) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(key.len())
+        .position(|bytes| bytes == key.as_bytes());
+    let at = at.unwrap() + key.len() + 4;
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
     std::fs::write(path, bytes).unwrap();
 }
 
@@ -1230,9 +1236,67 @@ fn a_split_ignores_a_configured_companion() {
                 assert_eq!(speculative.decode.native_mtp.enabled, drafts, "{settings}");
                 assert_eq!(speculative.mode, "disabled", "{settings}");
                 assert_eq!(speculative.draft_model_path, None, "{settings}");
-                assert!(speculative.split_ignored_companion.is_some(), "{settings}");
+                assert!(speculative.ignored_companion.is_some(), "{settings}");
             }
         }
+    }
+}
+
+#[test]
+fn a_companion_of_another_hidden_width_does_not_attach() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    let companion = directory.path().join("heads.gguf");
+    write_companion(&companion);
+    set_u32(&companion, "llama.embedding_length", 2048);
+    let resolve = |settings: &str| {
+        let config = parse_config(&format!(
+            "[defaults.speculative]\n{settings}\ndraft_model_path = {}",
+            toml_path(&companion)
+        ));
+        resolve_model(&config, &model, false)
+    };
+    let reason = "target hidden width 4096 does not match companion hidden width 2048";
+
+    for settings in ["", "strategy = \"mtp\""] {
+        let speculative = resolve(settings).unwrap();
+        assert!(!speculative.native_mtp_enabled, "{settings}");
+        assert_eq!(speculative.draft_model_path, None, "{settings}");
+        assert_eq!(
+            speculative.ignored_companion,
+            Some((companion.clone(), reason.to_string())),
+            "{settings}"
+        );
+    }
+    let error = resolve("pairing_fault = \"fail_closed\"").unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
+    let forced = resolve("pairing_fault = \"fail_open\"").unwrap();
+    assert_eq!(forced.draft_model_path, Some(companion.clone()));
+}
+
+#[test]
+fn strategy_mtp_says_what_is_wrong_with_its_draft() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    let missing = "owner/target-GGUF:mtp-target-Q8_0.gguf";
+    for (draft, fault) in [
+        (toml_path(&model), "holds no MTP blocks"),
+        (format!("{missing:?}"), "is not on disk"),
+    ] {
+        let config = parse_config(&format!(
+            "[defaults.speculative]\nstrategy = \"mtp\"\ndraft_model = {draft}"
+        ));
+
+        let error = resolve_model(&config, &model, false)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.contains("requires proven native MTP support"),
+            "{error}"
+        );
+        assert!(error.ends_with(fault), "{error}");
+        assert!(error.contains(draft.trim_matches(['"', '\''])), "{error}");
     }
 }
 

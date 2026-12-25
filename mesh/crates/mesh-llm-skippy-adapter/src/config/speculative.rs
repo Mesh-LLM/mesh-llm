@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
-use skippy_api::speculative::incompatible_draft_pair_reason;
+use skippy_api::speculative::{incompatible_draft_pair_reason, scan_model_metadata};
 use skippy_config::speculative::validate_draft_min_max;
 use skippy_runtime::package::{
     PackageExtensionPolicyInfo, PackageGenerationInfo, PackageSpeculativeDecodingInfo,
@@ -95,7 +95,7 @@ struct NativeMtpChoice {
     strategy: String,
     native_mtp_enabled: bool,
     draft_model_path: Option<PathBuf>,
-    split_ignored_companion: Option<PathBuf>,
+    ignored_companion: Option<(PathBuf, String)>,
     /// The config or the model's directory has a companion that isn't used.
     companion_dropped: bool,
 }
@@ -115,10 +115,11 @@ fn choose_native_mtp(
     );
     let mut draft_model_path =
         choose_draft_model_path(model_config, global_config, model_path, &strategy, split);
-    let split_ignored_companion = split
+    let ignored_companion = split
         .then(|| take_split_companion(&mut draft_model_path, &strategy))
-        .flatten();
-    let split_drops_companion = split_ignored_companion.is_some();
+        .flatten()
+        .map(|companion| (companion, "a split does not use one".to_string()));
+    let split_drops_companion = ignored_companion.is_some();
     let has_mtp_companion = draft_model_path.as_deref().is_some_and(is_mtp_companion);
     let supports_native_mtp = package_generation_supports_native_mtp(package_generation)
         || direct_gguf_supports_native_mtp(model_path)
@@ -142,6 +143,7 @@ fn choose_native_mtp(
         strategy,
         native_mtp_by_default,
         supports_native_mtp,
+        draft_model_path.as_deref(),
         package_generation,
     )?;
     // A companion has no trunk, so it cannot run as an ordinary draft.
@@ -153,7 +155,7 @@ fn choose_native_mtp(
         strategy,
         native_mtp_enabled,
         draft_model_path,
-        split_ignored_companion,
+        ignored_companion,
         companion_dropped,
     })
 }
@@ -174,7 +176,7 @@ fn resolve_speculative(
         strategy,
         mut native_mtp_enabled,
         mut draft_model_path,
-        split_ignored_companion,
+        mut ignored_companion,
         companion_dropped,
     } = choose_native_mtp(
         model_config,
@@ -258,7 +260,7 @@ fn resolve_speculative(
             // The draft travels in the plan; the separate draft runner stays off.
             mode: "disabled".to_string(),
             draft_model_path: None,
-            split_ignored_companion,
+            ignored_companion,
             pairing_fault,
             draft_max_tokens,
             draft_max_tokens_configured: configured_draft_max_tokens > 0,
@@ -292,8 +294,10 @@ fn resolve_speculative(
     validate_draft_min_max(draft_min_tokens, effective_draft_max_tokens)
         .map_err(anyhow::Error::msg)?;
     let native_mtp_sidecar_disabled = if native_mtp_enabled && draft_model_path.is_some() {
-        native_mtp_enabled =
-            resolve_native_mtp_sidecar(&mut draft_model_path, pairing_fault.as_str(), model_path)?;
+        let unfit =
+            take_unfit_companion(&mut draft_model_path, pairing_fault.as_str(), model_path)?;
+        native_mtp_enabled = unfit.is_none();
+        ignored_companion = ignored_companion.or(unfit);
         mode = "disabled".to_string();
         !native_mtp_enabled
     } else if mode == "draft" || (mode == "auto" && draft_model_path.is_some()) {
@@ -342,7 +346,7 @@ fn resolve_speculative(
         native_mtp_enabled,
         mode,
         draft_model_path,
-        split_ignored_companion,
+        ignored_companion,
         pairing_fault,
         draft_max_tokens: effective_draft_max_tokens,
         draft_max_tokens_configured: configured_draft_max_tokens > 0,
@@ -380,13 +384,23 @@ fn resolve_native_mtp_strategy(
     strategy: String,
     native_mtp_by_default: bool,
     supports_native_mtp: bool,
+    draft: Option<&Path>,
     package_generation: Option<&PackageGenerationInfo>,
 ) -> Result<(String, bool)> {
     let native_mtp_enabled = match strategy.as_str() {
         "auto" => native_mtp_by_default,
         "mtp" => {
             if !supports_native_mtp {
-                bail!("skippy speculative.strategy = \"mtp\" requires proven native MTP support");
+                let draft = match draft {
+                    Some(draft) if draft.is_file() => {
+                        format!(": the draft {} holds no MTP blocks", draft.display())
+                    }
+                    Some(draft) => format!(": the draft {} is not on disk", draft.display()),
+                    None => String::new(),
+                };
+                bail!(
+                    "skippy speculative.strategy = \"mtp\" requires proven native MTP support{draft}"
+                );
             }
             true
         }
@@ -1087,26 +1101,37 @@ fn resolve_draft_speculative_mode(
     Ok(())
 }
 
-fn resolve_native_mtp_sidecar(
+/// Takes away a companion made for another model, unless `pairing_fault` lets
+/// it try, and says why.
+fn take_unfit_companion(
     draft_model_path: &mut Option<PathBuf>,
     pairing_fault: &str,
     model_path: &Path,
-) -> Result<bool> {
-    let draft_path = draft_model_path
+) -> Result<Option<(PathBuf, String)>> {
+    let companion = draft_model_path
         .as_ref()
         .expect("native MTP sidecar path is present");
-    let Some(reason) = incompatible_draft_pair_reason(model_path, draft_path) else {
-        return Ok(true);
+    let Some(reason) = incompatible_draft_pair_reason(model_path, companion)
+        .or_else(|| hidden_width_mismatch(model_path, companion))
+    else {
+        return Ok(None);
     };
     match pairing_fault {
-        "warn_disable" => {
-            *draft_model_path = None;
-            Ok(false)
-        }
-        "fail_open" => Ok(true),
+        "warn_disable" => Ok(draft_model_path.take().map(|companion| (companion, reason))),
+        "fail_open" => Ok(None),
         "fail_closed" => bail!("skippy incompatible native MTP sidecar pairing: {reason}"),
         _ => unreachable!(),
     }
+}
+
+/// The runtime attaches such a companion and then fails every request.
+fn hidden_width_mismatch(model_path: &Path, companion: &Path) -> Option<String> {
+    let [target, companion] = [model_path, companion]
+        .map(|path| scan_model_metadata(path).map(|meta| meta.embedding_size));
+    let (target, companion) = (target?, companion?);
+    (target != companion && target > 0 && companion > 0).then(|| {
+        format!("target hidden width {target} does not match companion hidden width {companion}")
+    })
 }
 
 fn package_generation_or_direct_default_supports_native_mtp(

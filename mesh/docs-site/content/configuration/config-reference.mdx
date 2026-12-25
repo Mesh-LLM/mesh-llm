@@ -395,6 +395,11 @@ draft_hf_file = "mtp-model-BF16.gguf"
   only with `strategy = "mtp"`.
 - A split ignores a companion and says so. It drafts with the model's own MTP
   blocks, or not at all.
+- A companion made for another model, going by its architecture and hidden
+  width, is left out with a warning, also with `strategy = "mtp"`.
+  `pairing_fault = "fail_closed"` fails the load instead, and `"fail_open"` tries
+  the companion anyway.
+- The model's `download_sources` apply to its draft too.
 - In `draft_model`, a quantization such as `org/model-GGUF:Q8_0` means the
   model if the repository holds both. Name the companion's file instead.
 

@@ -1019,7 +1019,7 @@ pub(super) async fn split_generation_load_settings_with<'a>(
     )?;
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
     materialize_split_default_dflash(&mut resolved, default_draft).await;
-    skippy::warn_if_split_ignores_companion(&resolved);
+    skippy::note_draft_use(&resolved);
     resolved.model_fit.ctx_size = spec.ctx_size;
     resolved.throughput.parallel = spec.slots;
     if let Some(cache_type_k) = spec.cache_type_k_override {
