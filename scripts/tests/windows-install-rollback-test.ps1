@@ -483,6 +483,7 @@ try {
     $case = "start check"
     $program = Join-Path $temp "start-check.cmd"
     Set-Content -Path $program -Value 'if not "%MESH_LLM_INTERNAL_HELPER%"=="1" exit /b 1'
+    $env:MESH_LLM_INTERNAL_HELPER = $null
     Assert-MeshBinaryStarts -MeshBinary $program
     Assert-That (-not (Test-Path "Env:MESH_LLM_INTERNAL_HELPER")) "${case}: later runs report usage again"
     $env:MESH_LLM_INTERNAL_HELPER = "caller"
