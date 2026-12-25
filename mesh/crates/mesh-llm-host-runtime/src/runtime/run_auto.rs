@@ -1622,7 +1622,7 @@ async fn prepare_run_auto_startup_state(
     register_pre_accept_local_source_policies(config, startup_specs);
     // Only a node start serves a console; the standalone plugin CLI shares the
     // resolver and must not be told a default console address.
-    plugin::check_approval_names(config, &[])?;
+    plugin::check_approval_names(config, &[], &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;

@@ -171,7 +171,9 @@ case "$(uname -s)" in
             # Skippy checks for conflicts between -Target and the environment.
             export CARGO_BUILD_TARGET="$target"
         fi
-        (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 \
+        # Runs Skippy's build-windows.ps1, again if Git Bash itself crashed.
+        wrapper="$(cygpath -w "$REPO_ROOT/scripts/build-skippy-windows.ps1")"
+        (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File "$wrapper" \
             -Backend "$backend" -CudaArch "$cuda_arch" -RocmArch "$rocm_arch" -RuntimeOnly "${target_args[@]}")
         cp -R "$checkout/dist/native-runtimes/." "$out/"
         ;;

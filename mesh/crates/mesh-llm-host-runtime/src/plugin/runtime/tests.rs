@@ -233,6 +233,7 @@ pub(super) fn plugin_for_spec_with_mesh_tx(
         }),
         restart_lock: Arc::new(Mutex::new(())),
         mesh_event_order: Mutex::new(()),
+        mesh_events: Arc::default(),
         stopping: AtomicBool::new(false),
         announce_starts: AtomicBool::new(false),
         next_request_id: AtomicU64::new(1),

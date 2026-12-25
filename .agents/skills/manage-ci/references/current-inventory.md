@@ -23,7 +23,7 @@ workflow.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked`, Node.js 24.20.0 for the SDK tests |
-| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`. Windows also verifies SDK Cargo paths containing spaces with Node.js 24.20.0 and portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
+| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`. Windows also verifies SDK Cargo paths containing spaces with Node.js 24.20.0 and runs Windows PowerShell checks for portable ZIP entry names, tray installation, preserving the previous version after a failed install, and retrying the Skippy build after a Git Bash crash. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` / Depot 4 vCPU | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-website.sh` |

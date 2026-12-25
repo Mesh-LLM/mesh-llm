@@ -81,7 +81,7 @@ produces a clear startup error rather than a partial start.
 | Key path | Type | Allowed values / default (`auto`) | `[defaults]` / `[[models]]` | Restart | Status | CLI equivalent |
 |---|---|---|---|---|---|---|
 | `gpu.assignment` | enum | `auto` (default), `pinned` | node-level | process restart | wired | none |
-| `gpu.parallel` | integer | optional total parallel slot count; unset lets the runtime choose (currently 4) | node-level | process restart | wired | `--parallel` |
+| `gpu.parallel` | integer | optional total parallel slot count; unset lets the runtime choose (currently 4; an integrated GPU outside macOS may get fewer, to keep up to 4096 tokens of context in each); a set value is kept | node-level | process restart | wired | `--parallel` |
 | `gpu.host_ram_offload` | boolean | `false` (default), `true`: lets the local fit and auto-join count system RAM on a GPU host; the advertised capacity never includes RAM | node-level | process restart | wired | none |
 | `mesh_requirements.min_node_version`<br />`mesh_requirements.max_node_version` | string (semver) | optional peer version bounds; unset means no bound | node-level | process restart | wired | none |
 | `mesh_requirements.min_protocol_version`<br />`mesh_requirements.max_protocol_version` | integer | `0` means no bound | node-level | process restart | wired | none |
@@ -264,7 +264,7 @@ Lifecycle settings apply to native and provider model entries. Native policy cha
 | `hardware.main_gpu` | integer | unset (auto); overrides the derived GPU index when `split_mode` resolves to `none` | both | model reload | partial (single-node resolution only; multi-node stages use auto) | none |
 | `hardware.cpu_moe`<br />`hardware.n_cpu_moe` | bool-or-`auto` / integer | routed experts stay on the accelerator (`auto`) | both | model reload | wired (routed experts of the selected blocks load into host memory; `n_cpu_moe` counts blocks from block 0 like llama.cpp `--n-cpu-moe`; `cpu_moe = false` wins over `n_cpu_moe`) | none |
 | `hardware.fit_target_mib` | integer | optional | both | model reload | wired (GPU tuner authors it and Skippy fit planning consumes it) | derived from allocatable memory when unset |
-| `hardware.safety_margin_gb` | float | not a saved key; documented mapping only | both | model reload | wired (feeds `fit_target_mib` derivation) | none |
+| `hardware.safety_margin_gb` | float | not a saved key; documented mapping only | both | model reload | wired (feeds `fit_target_mib` derivation; on an integrated GPU outside macOS, the planner also keeps an automatic context out of the `[defaults]` margin, and only the minimum context, or a plan that already loaded once, may use part of it) | none |
 | `hardware.fit_context` | bool-or-`auto` | unsupported | both | not applicable | rejected | none |
 | `hardware.lora_adapters` | array of string | unsupported | both | not applicable | rejected | none |
 | `hardware.control_vectors` | array of string | unsupported | both | not applicable | rejected | none |

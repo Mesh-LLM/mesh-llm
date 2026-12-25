@@ -82,9 +82,11 @@ serving node can thus give an honest node strikes.
 A node advertises a model with receipts only when all of these are true:
 
 - the loaded runtime issues receipts, because its recorder started. The
-  recorder does not start on a stage with a quantized KV cache, or on a
-  backend other than the CPU and CUDA.
-- the backend of the runtime has rounding profiles: the CPU or CUDA.
+  recorder does not start on a stage with a quantized KV cache, on a
+  backend without rounding profiles, or for weights of a type without one on
+  its backend (such as f16 on CUDA and ROCm).
+- the backend of the runtime has rounding profiles: the CPU, CUDA, ROCm or
+  Metal.
 - the model serves chat completions.
 - every instance of the model issues receipts.
 - the receipts name a file of a Hugging Face repository at a commit.
@@ -212,7 +214,7 @@ of the peer.
 
 | Log line | Level | Meaning |
 |---|---|---|
-| `receipt <id> from <peer>: audit passed` | info | Every check ran and passed |
+| `receipt <id> from <peer>: audit passed` | info | Every check that ran passed. The [response](design/RECEIPTS.md#the-response-check) and prompt checks do not run for every request |
 | `receipt <id> from <peer>: no audit: <reason>` | info | The node did not audit the turn, or was not able to. This says nothing about the peer |
 | `receipt <id> from <peer>: strike N of 3 within 24 h: <reason>` | warn | One strike against the peer |
 | `receipt <id> from <peer>: audit failed: <failures>` | warn | A defect in something that the peer signed |

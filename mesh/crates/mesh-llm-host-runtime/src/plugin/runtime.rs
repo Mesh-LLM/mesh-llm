@@ -66,6 +66,7 @@ pub(crate) struct ExternalPlugin {
     restart_lock: Arc<Mutex<()>>,
     /// Keeps the mesh events in order ([`Self::send_mesh_event`]).
     mesh_event_order: Mutex<()>,
+    pub(super) mesh_events: Arc<super::mesh_event_queue::MeshEventQueue>,
     stopping: AtomicBool,
     /// Set when a node takes this plugin's manager
     /// ([`Self::expect_mesh_snapshots`]). The node sends every plugin its
@@ -184,6 +185,7 @@ impl ExternalPlugin {
             runtime_data_producer,
             restart_lock: Arc::new(Mutex::new(())),
             mesh_event_order: Mutex::new(()),
+            mesh_events: Arc::default(),
             stopping: AtomicBool::new(false),
             announce_starts: AtomicBool::new(false),
             next_request_id: AtomicU64::new(1),

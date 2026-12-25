@@ -185,9 +185,20 @@ Use lifecycle hooks only when the plugin needs them:
 - `health` reports plugin liveness.
 - `on_initialized` runs after the host accepts the manifest.
 - `on_channel_message` handles declared plugin mesh channels.
-- `on_mesh_event` handles declared host events.
+- `on_mesh_event` handles declared host events. See [Mesh events](#mesh-events) for what a slow plugin can miss.
 
 Keep health fast and independent from long-running operations. Plugin health and the health of a registered inference endpoint are separate: an endpoint may restart while the plugin remains healthy.
+
+### Mesh events
+
+The host doesn't wait for a plugin that is slow to take its events. It queues them, and drops them when too many wait. Once the plugin takes events again, it gets:
+
+1. `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set.
+2. `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if the plugin declares that and not `PEER_UP`.
+
+If your plugin keeps a list of peers, declare both `events::peer_up()` and `events::peer_down()`, and handle `PEER_UP` for a peer you already know as an update. A slow plugin may never hear of a peer that came and went in between.
+
+### Large and streaming payloads
 
 For large request bodies, downloads, or streaming responses, declare the mode on the HTTP binding with `.stream_request()`, `.stream_response()`, or `.sse()`. The host then negotiates a side stream so control messages and health checks remain responsive.
 
