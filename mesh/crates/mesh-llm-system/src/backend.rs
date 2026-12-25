@@ -167,6 +167,19 @@ pub fn is_safe_kill_target(pid: u32) -> bool {
     pid > 1 && pid <= i32::MAX as u32
 }
 
+fn wait_for_process_exit(pid: u32) -> bool {
+    if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
+        return true;
+    }
+    for _ in 0..100 {
+        std::thread::sleep(Duration::from_millis(50));
+        if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
+            return true;
+        }
+    }
+    false
+}
+
 pub fn terminate_process_blocking(
     pid: u32,
     expected_comm: &str,
@@ -179,11 +192,8 @@ pub fn terminate_process_blocking(
         ProcessSignal::Terminate,
     ) {
         SignalOutcome::Sent => {
-            for _ in 0..20 {
-                std::thread::sleep(Duration::from_millis(250));
-                if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
-                    return TerminationOutcome::Graceful;
-                }
+            if wait_for_process_exit(pid) {
+                return TerminationOutcome::Graceful;
             }
         }
         SignalOutcome::AlreadyDead => return TerminationOutcome::NotRunning,
@@ -197,7 +207,14 @@ pub fn terminate_process_blocking(
     }
 
     match send_signal_if_matches(pid, expected_comm, expected_start_time, ProcessSignal::Kill) {
-        SignalOutcome::Sent => TerminationOutcome::Killed,
+        SignalOutcome::Sent => {
+            if wait_for_process_exit(pid) {
+                TerminationOutcome::Killed
+            } else {
+                tracing::warn!(pid, "process still alive 5s after forced kill");
+                TerminationOutcome::Failed
+            }
+        }
         SignalOutcome::AlreadyDead => TerminationOutcome::Graceful,
         SignalOutcome::Skipped => TerminationOutcome::NotOurs,
         SignalOutcome::Failed => TerminationOutcome::Failed,
@@ -306,6 +323,10 @@ mod termination_tests {
         let outcome = terminate_process_blocking(child.id(), "PING", Some(started_at_unix));
 
         assert_eq!(outcome, TerminationOutcome::Killed);
+        assert_eq!(
+            crate::process::process_liveness(child.id()),
+            crate::process::Liveness::Dead
+        );
         assert!(!child.wait().expect("wait for ping").success());
     }
 
