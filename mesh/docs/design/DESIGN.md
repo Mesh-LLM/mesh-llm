@@ -260,8 +260,9 @@ Pinned GPU startup is also local-node only:
   configured refs are rejected because the CLI has no profile selector
 - an explicit `--device` is resolved even when `[gpu].assignment = "auto"`
 
-Bare `mesh-llm serve` is the config-owned path. If `[[models]]` is empty, it warns,
-prints help, and exits cleanly. Background services use that path directly.
+Bare `mesh-llm serve` is the config-owned path. If `[[models]]` is empty, it stays up
+as an idle daemon that can load a model later. Background services use that path
+directly.
 
 Creation-time mesh requirement fields live under `[mesh_requirements]` in
 `~/.mesh-llm/config.toml`:

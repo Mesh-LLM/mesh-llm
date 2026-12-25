@@ -111,6 +111,20 @@ mesh_curl -X DELETE \
   localhost:3131/api/runtime/instances/<instance-id>
 ```
 
+In Windows PowerShell:
+
+```powershell
+$runtime = 'http://localhost:3131/api/runtime'
+
+Invoke-RestMethod -Method Post "$runtime/models" -ContentType 'application/json' -Body '{"model":"Qwen3-8B-Q4_K_M"}'
+
+Invoke-RestMethod -Method Post "$runtime/models" -ContentType 'application/json' -Body '{"model":"Qwen3-8B-Q4_K_M","ctx_size":8192,"parallel":1}'
+
+Invoke-RestMethod -Method Delete "$runtime/models/Qwen3-8B-Q4_K_M"
+
+Invoke-RestMethod -Method Delete "$runtime/instances/<instance-id>"
+```
+
 The legacy `/mesh/load` and `/mesh/drop` paths on the peer-reachable `:9337`
 OpenAI ingress return `410 Gone` and never mutate or route runtime state. Use
 the `:3131` management API for local lifecycle changes and the authenticated
@@ -128,6 +142,13 @@ mesh-llm status --port 3131
 curl -s localhost:3131/api/runtime/intents | jq .
 curl -s localhost:3131/api/status | jq '.runtime'
 curl -s localhost:9337/v1/models | jq '.data[].id'
+```
+
+```powershell
+mesh-llm status --port 3131
+Invoke-RestMethod http://localhost:3131/api/runtime/intents | ConvertTo-Json -Depth 8
+(Invoke-RestMethod http://localhost:3131/api/status).runtime | ConvertTo-Json -Depth 8
+(Invoke-RestMethod http://localhost:9337/v1/models).data.id
 ```
 
 Lifecycle states include accepted intent, loading, serving, draining, failed,
@@ -294,6 +315,16 @@ curl -s -X DELETE \
   localhost:3131/api/runtime/activity/override | jq .
 ```
 
+```powershell
+$activity = 'http://localhost:3131/api/runtime/activity'
+
+Invoke-RestMethod $activity
+
+Invoke-RestMethod -Method Put "$activity/override" -ContentType 'application/json' -Body '"active"'
+
+Invoke-RestMethod -Method Delete "$activity/override"
+```
+
 Override modes are `auto`, `active`, and `idle`. `active` forces the configured
 capacity-yielding response; `idle` forces normal admission; `auto` returns to
 detector control. Overrides are in-memory and disappear on restart.
@@ -348,11 +379,13 @@ control plane distinct when exposing ports or debugging policy.
 `mesh-llm serve` runs the daemon in the foreground and keeps the terminal
 attached. It is the clearest mode for development and direct observation.
 
-`mesh-llm setup` can install a launchd service on macOS or a systemd user
-service on Linux. Those service managers start the same logical runtime in the
+`mesh-llm setup` can install a launchd service on macOS, a systemd user
+service on Linux, or a scheduled task that runs at logon on Windows. Those
+service managers start the same logical runtime in the
 background and own restart/logging behavior. Starting a second foreground
 daemon against the same ports does not control the service; stop or disable
-the setup-managed service first when switching execution styles.
+the setup-managed service first when switching execution styles. On Windows, end
+the task with `schtasks /End /TN mesh-llm`.
 
 ## Related guides
 

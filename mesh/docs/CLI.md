@@ -160,7 +160,7 @@ you want the full cleanup plan or exact removed paths.
 
 ### `doctor`
 
-Use this only when troubleshooting a failed install or runtime problem. It gathers local status, runtime diagnostics, and logs.
+Use this only when troubleshooting a failed install or runtime problem. It reports local status and runtime diagnostics, not logs.
 
 Usage:
 
@@ -490,7 +490,7 @@ Use this to update mesh-llm and exit.
 
 Switches:
 - `--version <VERSION>`: install a specific release tag or version, for example `v0.60.0`.
-- `--flavor <FLAVOR>`: install or switch to a specific release bundle flavor (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`).
+- `--flavor <FLAVOR>`: pick the release bundle to download (`cpu`, `cuda`, `rocm`, `vulkan`, or `metal`). It does not add a GPU backend; use `mesh-llm runtime install` for that.
 - `--detect-flavor`: re-detect the best host backend flavor before selecting the release bundle. Cannot be combined with `--flavor`.
 - `--plugin-set <NAME>`: after the upgrade, explicitly install this catalog
   plugin set (see [plugin sets](plugins/README.md#plugin-sets)). Conflicts

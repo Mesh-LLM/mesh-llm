@@ -232,8 +232,8 @@ mesh-llm setup --yes --no-service
 ```
 
 Do not install a service yet unless the user asks. A service runs
-`mesh-llm serve`, which requires startup models in config; proving a foreground
-topology first produces much clearer diagnostics.
+`mesh-llm serve`, which serves no local model until config lists one or one is
+loaded; proving a foreground topology first produces much clearer diagnostics.
 
 ### 3. Survey this machine before choosing models
 
@@ -320,11 +320,11 @@ it fits before starting a large download.
 
 ### 4. Choose the launch path and start the private mesh
 
-Bare `mesh-llm serve` is not an empty mesh creator in current releases: it
-needs at least one configured or explicit startup model. If all machine
-inventories are known, choose the final independent/replica/split topology now
-and start this machine with its final model. Do not load a disposable starter
-first merely to obtain an invite.
+Bare `mesh-llm serve` is valid without a model: it starts an idle node that can
+load one later. This guide still starts with a model, so that the first launch
+proves inference. If all machine inventories are known, choose the final
+independent/replica/split topology now and start this machine with its final
+model. Do not load a disposable starter first merely to obtain an invite.
 
 If inventories are not available, use the chosen starter as a temporary
 bootstrap. Start either model in a supervised foreground terminal and use JSON

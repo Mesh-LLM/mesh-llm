@@ -9,6 +9,14 @@ The shell examples use `curl` and `jq` with the default console port
 (`3131`) and inference port (`9337`). Substitute your ports if you changed
 `--console` or `--port`.
 
+In Windows PowerShell, `curl` is an alias of another command and `jq` isn't
+installed. Use `Invoke-RestMethod` with the same address.
+
+```powershell
+(Invoke-RestMethod http://localhost:9337/v1/models).data.id
+Invoke-RestMethod http://localhost:3131/api/status | ConvertTo-Json -Depth 8
+```
+
 ## Report a problem
 
 Check which native runtime Mesh can use on this machine.
