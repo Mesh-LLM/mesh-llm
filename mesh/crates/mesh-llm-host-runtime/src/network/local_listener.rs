@@ -60,22 +60,44 @@ impl From<TcpListener> for LocalListener {
 /// The `[::1]` listener to serve beside an IPv4 one on `port`, on Windows only.
 ///
 /// `None` when the port is taken there or the host has no IPv6. The node still
-/// serves on IPv4, so this only costs `localhost` clients their time.
+/// serves on IPv4.
 pub(crate) async fn bind_ipv6_loopback(port: u16) -> Option<TcpListener> {
     if !cfg!(windows) {
         return None;
     }
-    bind_exclusive_tcp_listener(&format!("[::1]:{port}"))
-        .await
-        .inspect_err(|error| {
-            tracing::info!(port, %error, "not listening on [::1]; `localhost` clients may connect slowly");
-        })
-        .ok()
+    match bind_exclusive_tcp_listener(&format!("[::1]:{port}")).await {
+        Ok(listener) => Some(listener),
+        Err(error) => {
+            match localhost_warning(port, &error) {
+                Some(warning) => crate::mesh::emit_mesh_warning(warning),
+                None => tracing::debug!(port, %error, "not listening on [::1]"),
+            }
+            None
+        }
+    }
+}
+
+/// What the user has to know when `[::1]:port` gave `error`. A program that
+/// holds it gets the clients of `localhost`, and Windows refuses a port it has
+/// set aside, where they wait. `None` for a host without IPv6.
+fn localhost_warning(port: u16, error: &io::Error) -> Option<String> {
+    matches!(
+        error.kind(),
+        io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+    )
+    .then(|| {
+        format!(
+            "Cannot listen on [::1]:{port} ({error}). http://localhost:{port} may be slow or \
+             reach another program: use http://127.0.0.1:{port} instead."
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::LocalListener;
+    #[cfg(windows)]
+    use super::localhost_warning;
 
     async fn reaches(listener: &LocalListener, host: &str) -> std::net::SocketAddr {
         let port = listener.ipv4().local_addr().unwrap().port();
@@ -103,6 +125,10 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn answers_on_ipv6_loopback_at_the_same_port_on_windows() {
+        if std::net::TcpListener::bind("[::1]:0").is_err() {
+            eprintln!("skipped: this host has no IPv6");
+            return;
+        }
         for listen_all in [false, true] {
             let listener = LocalListener::bind(0, listen_all).await.unwrap();
             assert!(reaches(&listener, "::1").await.is_ipv6());
@@ -112,9 +138,19 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn serves_ipv4_when_another_program_holds_the_ipv6_port() {
-        let foreign = std::net::TcpListener::bind("[::1]:0").unwrap();
+        let Ok(foreign) = std::net::TcpListener::bind("[::1]:0") else {
+            eprintln!("skipped: this host has no IPv6");
+            return;
+        };
         let port = foreign.local_addr().unwrap().port();
         let listener = LocalListener::bind(port, false).await.unwrap();
+        assert!(listener.ipv6_loopback.is_none());
         assert!(reaches(&listener, "127.0.0.1").await.is_ipv4());
+
+        let taken = super::bind_exclusive_tcp_listener(&format!("[::1]:{port}")).await;
+        let warning = localhost_warning(port, &taken.unwrap_err()).expect("a warning");
+        assert!(warning.contains(&format!("use http://127.0.0.1:{port}")));
+        let no_ipv6 = std::io::ErrorKind::AddrNotAvailable.into();
+        assert_eq!(localhost_warning(port, &no_ipv6), None);
     }
 }

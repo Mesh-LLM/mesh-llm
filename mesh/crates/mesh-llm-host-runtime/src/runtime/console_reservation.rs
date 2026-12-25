@@ -192,6 +192,10 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn a_reservation_holds_and_hands_over_ipv6_loopback_on_windows() {
+        if !can_bind("::1", 0).await {
+            eprintln!("skipped: this host has no IPv6");
+            return;
+        }
         for listen_all in [false, true] {
             let (reservation, port) = reserve_any(listen_all).await;
             assert!(!can_bind("::1", port).await);
