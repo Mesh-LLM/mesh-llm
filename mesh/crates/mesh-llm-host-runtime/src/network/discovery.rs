@@ -9,6 +9,7 @@ use subtle::ConstantTimeEq;
 
 pub(crate) use crate::discovery::{DiscoveryScope, MeshDiscoveryMode};
 use crate::network::nostr;
+use crate::network::receipt_audit::printable_text;
 
 pub const LAN_SERVICE_TYPE: &str = "_mesh-llm._tcp.local.";
 pub(crate) const LAN_DETAILS_PATH: &str = "/api/discovery/lan-details";
@@ -817,8 +818,8 @@ fn lan_discovered_mesh(
         scope: MeshDiscoveryMode::Mdns.scope(),
         source: MeshDiscoveryMode::Mdns.source(),
         service_type: LAN_SERVICE_TYPE,
-        instance_name: nostr::printable_text(service.get_fullname()),
-        host: nostr::printable_text(service.get_hostname()),
+        instance_name: printable_text(service.get_fullname()),
+        host: printable_text(service.get_hostname()),
         port: service.get_port(),
         addresses: service
             .get_addresses()
@@ -996,7 +997,7 @@ where
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
-        .map(|value| nostr::printable_text(value).trim().to_string())
+        .map(|value| printable_text(value).trim().to_string())
         .filter(|value| !value.is_empty())
 }
 
@@ -1033,7 +1034,7 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
-        .map(|value| nostr::printable_text(value).trim().to_string())
+        .map(|value| printable_text(value).trim().to_string())
         .filter(|value| !value.is_empty())
         .collect()
 }

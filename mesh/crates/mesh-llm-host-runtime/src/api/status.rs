@@ -5,6 +5,7 @@
 use super::{RuntimeModelPayload, RuntimeProcessPayload};
 use crate::crypto::{OwnershipStatus, OwnershipSummary, ReleaseAttestationSummary};
 use crate::mesh::requirements::{MeshRequirementPolicySummary, MeshRequirementRejectionEvent};
+use crate::network::receipt_audit::printable_label;
 use crate::network::{affinity, metrics};
 use crate::system::hardware::expand_gpu_names;
 pub(crate) use mesh_llm_control_api::status::processes::{
@@ -601,8 +602,9 @@ pub(crate) fn build_ownership_payload(summary: &OwnershipSummary) -> OwnershipPa
         .to_string(),
         verified: summary.verified,
         expires_at_unix_ms: summary.expires_at_unix_ms,
-        node_label: summary.node_label.clone(),
-        hostname_hint: summary.hostname_hint.clone(),
+        // The certificate keeps the text as its owner signed it.
+        node_label: summary.node_label.as_deref().map(printable_label),
+        hostname_hint: summary.hostname_hint.as_deref().map(printable_label),
     }
 }
 

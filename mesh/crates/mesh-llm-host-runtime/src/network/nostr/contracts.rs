@@ -1,5 +1,6 @@
 //! Shared Nostr listing contracts.
 
+use crate::network::receipt_audit::{printable_label, printable_text};
 use serde::{Deserialize, Serialize};
 
 /// NIP-89 "Application Handler" kind — used for service advertisements.
@@ -58,12 +59,16 @@ pub struct MeshListing {
 }
 
 impl MeshListing {
-    /// The listing with [`printable_text`] applied to every text its publisher
-    /// chose. The invite token is left alone: it is decoded before this.
+    /// The listing with only printable text: `discover` and the text output of
+    /// `serve` print it, and anyone can publish one. The invite token is left
+    /// alone: it is decoded before this.
     pub(crate) fn with_printable_text(mut self) -> Self {
-        for text in [&mut self.name, &mut self.region, &mut self.mesh_id]
-            .into_iter()
-            .flatten()
+        for label in [&mut self.name, &mut self.region].into_iter().flatten() {
+            *label = printable_label(label);
+        }
+        for text in self
+            .mesh_id
+            .iter_mut()
             .chain(&mut self.serving)
             .chain(&mut self.wanted)
             .chain(&mut self.on_disk)
@@ -72,15 +77,6 @@ impl MeshListing {
         }
         self
     }
-}
-
-/// Text from another node, without the characters that act on a terminal: a
-/// listing is printed by `discover` and by the text output of `serve`, and
-/// anyone can publish one.
-pub(crate) fn printable_text(text: &str) -> String {
-    text.chars()
-        .filter(|c| !crate::network::receipt_audit::hidden(*c))
-        .collect()
 }
 
 /// Discovered mesh from Nostr.

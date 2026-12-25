@@ -559,6 +559,24 @@ mod listing_identity_tests {
     }
 
     #[test]
+    fn a_discovered_listing_has_a_short_name_and_region() {
+        let mut listing = signed_listing(None).0;
+        listing.name = Some("n".repeat(10_000));
+        listing.region = Some("r".repeat(10_000));
+        let event = EventBuilder::new(
+            Kind::Custom(MESH_SERVICE_KIND),
+            serde_json::to_string(&listing).expect("serialize listing"),
+        )
+        .finalize(&nostr_sdk::prelude::Keys::generate())
+        .expect("sign");
+
+        let mesh = parse_discovered_mesh(&event, 0).expect("the listing is still discovered");
+
+        assert_eq!(mesh.listing.name.as_deref(), Some(&*"n".repeat(240)));
+        assert_eq!(mesh.listing.region.as_deref(), Some(&*"r".repeat(240)));
+    }
+
+    #[test]
     fn legacy_token_listing_keeps_its_self_reported_mesh_id() {
         let mut listing = signed_listing(Some("any-mesh")).0;
         listing.invite_token = integration_tests::fake_invite_token();

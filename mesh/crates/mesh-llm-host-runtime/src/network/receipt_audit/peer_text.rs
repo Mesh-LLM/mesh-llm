@@ -18,8 +18,23 @@ pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            '\u{61c}' | '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         )
+}
+
+/// Text from another node, without its hidden characters: this node prints
+/// it, and whoever wrote it must not get to act on the terminal.
+pub(crate) fn printable_text(text: &str) -> String {
+    text.chars().filter(|c| !hidden(*c)).collect()
+}
+
+/// The name a person or a machine goes by, as [`printable_text`] and short
+/// enough for a line of a list: at most [`SHOWN_CHARS`] characters.
+pub(crate) fn printable_label(text: &str) -> String {
+    text.chars()
+        .filter(|c| !hidden(*c))
+        .take(SHOWN_CHARS)
+        .collect()
 }
 
 /// `text` on one line: control characters, line separators and
@@ -104,13 +119,25 @@ mod tests {
             "r1\\nWARN blocked peer abc\\r\\n\\u{1b}[2K\\u{1b}[1Aaudit passed"
         );
         for hidden in [
-            '\u{2028}', '\u{202e}', '\u{2066}', '\u{0}', '\u{7f}', '\u{85}',
+            '\u{61c}', '\u{2028}', '\u{202e}', '\u{2066}', '\u{0}', '\u{7f}', '\u{85}',
         ] {
             let text = format!("a{hidden}b");
             let shown = super::shown(&text);
             assert!(!shown.contains(hidden), "{hidden:?} in {shown:?}");
         }
         assert_eq!(super::shown("Qwen3-4B Q8_0 é 模型"), "Qwen3-4B Q8_0 é 模型");
+    }
+
+    #[test]
+    fn a_label_is_printable_and_short() {
+        assert_eq!(
+            printable_label("lab\u{1b}[2J\r\n\u{61c}\u{202e}é 模型"),
+            "lab[2Jé 模型"
+        );
+        // hidden characters do not use up the room of the visible ones
+        let long = format!("{}{}", "\u{202e}".repeat(500), "é".repeat(500));
+        assert_eq!(printable_label(&long), "é".repeat(SHOWN_CHARS));
+        assert_eq!(printable_text(&long), "é".repeat(500));
     }
 
     #[test]

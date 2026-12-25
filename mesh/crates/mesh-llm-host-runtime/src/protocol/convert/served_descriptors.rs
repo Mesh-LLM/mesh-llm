@@ -1,7 +1,8 @@
 //! Restore authoritative model descriptors without reviving rejected legacy routes.
 
 use super::{
-    proto_capability_level_to_local, proto_identity_to_local, proto_model_metadata_to_local,
+    can_name_a_model, proto_capability_level_to_local, proto_identity_to_local,
+    proto_model_metadata_to_local,
 };
 use crate::mesh::{PeerAnnouncement, ServedModelDescriptor};
 use crate::proto::node;
@@ -18,7 +19,7 @@ pub(super) fn restore_served_descriptors(
         ann.served_model_descriptors = source
             .served_model_identities
             .iter()
-            .filter(|identity| !identity.model_name.is_empty())
+            .filter(|identity| names_a_model(identity))
             .map(legacy_descriptor_from_identity)
             .collect();
         crate::mesh::backfill_legacy_descriptors(ann);
@@ -30,6 +31,11 @@ pub(super) fn restore_served_descriptors(
             .collect();
     }
     legacy_model_gates::restore(&source.legacy_lightning_offers, ann)
+}
+
+/// Whether an identity names a model this node can list.
+fn names_a_model(identity: &node::ServedModelIdentity) -> bool {
+    !identity.model_name.is_empty() && can_name_a_model(&identity.model_name)
 }
 
 /// Convert a legacy identity without inventing capability or workload metadata.
@@ -54,7 +60,7 @@ fn proto_descriptor_to_local(
     let identity = descriptor
         .identity
         .as_ref()
-        .filter(|id| !id.model_name.is_empty())?;
+        .filter(|identity| names_a_model(identity))?;
     let capabilities = descriptor
         .capabilities
         .as_ref()
@@ -254,6 +260,13 @@ mod tests {
                 identity: Some(node::ServedModelIdentity::default()),
                 ..Default::default()
             },
+            node::ServedModelDescriptor {
+                identity: Some(node::ServedModelIdentity {
+                    model_name: "legacy\u{1b}-model".to_string(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
         ] {
             let source = node::PeerAnnouncement {
                 served_model_descriptors: vec![descriptor],
@@ -262,6 +275,33 @@ mod tests {
             let (_, ann) = proto_ann_to_local(&source).unwrap();
             assert!(ann.served_model_descriptors.is_empty());
         }
+    }
+
+    /// The texts of a public id are left out when they hold a hidden character.
+    /// The descriptor stays, or a gated model would look like a free one.
+    #[test]
+    fn a_descriptor_keeps_its_requirements_when_a_text_is_left_out() {
+        let descriptor = node::ServedModelDescriptor {
+            identity: Some(node::ServedModelIdentity {
+                model_name: "gated".to_string(),
+                canonical_ref: Some("org/gated\u{1b}[2J".to_string()),
+                repository: Some("org/gated\u{202e}".to_string()),
+                revision: Some("main".to_string()),
+                ..Default::default()
+            }),
+            requires: vec![node::ChannelRequirement {
+                channel: "pay".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+
+        let local = proto_descriptor_to_local(&descriptor).expect("the model is kept");
+
+        assert_eq!(local.requires.len(), 1);
+        assert_eq!(local.identity.canonical_ref, None);
+        assert_eq!(local.identity.repository, None);
+        assert_eq!(local.identity.revision.as_deref(), Some("main"));
     }
 
     /// Older identity-aware peers still restore the identities they actually advertise.

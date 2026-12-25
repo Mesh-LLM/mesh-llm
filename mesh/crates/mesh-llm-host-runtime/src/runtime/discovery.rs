@@ -383,7 +383,7 @@ async fn try_rejoin_rediscovery_mesh(node: &mesh::Node, mesh: &nostr::Discovered
                     "Failed to re-join mesh {}",
                     mesh.listing.name.as_deref().unwrap_or("unnamed")
                 ),
-                detail: Some(err.to_string()),
+                detail: Some(super::printable_join_error(&err)),
             });
             false
         }
