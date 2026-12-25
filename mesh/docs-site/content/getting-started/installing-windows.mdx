@@ -78,6 +78,11 @@ replace or delete it. Run `mesh-llm setup --service` once in a PowerShell opened
 as administrator: it registers the task anew, and a normal terminal can replace
 or delete that one.
 
+Windows keeps one task named `mesh-llm` for the whole PC, so only one account
+can have the background service. When another account has it, `setup` and
+`uninstall` leave that task alone and say so: start your own node with
+`mesh-llm serve`.
+
 ## Next step
 
 If setup did not run during install, run `mesh-llm.exe setup` to finish machine setup. See the [CLI guide](/docs/reference/cli/) for the setup flags. Then follow the [Quickstart](/docs/getting-started/) from its step 3.

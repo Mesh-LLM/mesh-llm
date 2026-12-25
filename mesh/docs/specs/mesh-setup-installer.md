@@ -203,6 +203,10 @@ registered, setup therefore replaces it, ends its running instance, deletes it,
 and registers it anew. The replacement comes first, because Windows refuses it
 when the user may not change the task, and the node then keeps running. If the
 instance cannot be ended, setup keeps the replaced task and warns.
+Windows keeps one task of a name for the whole machine. When the registered
+task runs as another account, the service step of setup fails before it writes a
+file or changes the task, and uninstall leaves the task and warns. A task whose
+account cannot be read is treated as the user's own.
 The task runs `conhost.exe --headless` from the binary's directory with the
 hidden `mesh-llm service-host` subcommand, so no console window shows, at task
 priority 4, which gives the node the CPU, I/O and memory priority of a `serve`

@@ -4,6 +4,7 @@ use super::service_files::{
 };
 use super::service_paths::{ServiceInstallContext, ServicePaths};
 use super::service_runner::{ServiceCommand, ServiceCommandRunner};
+use super::service_task_account::{other_task_account, registered_task_definition};
 use super::service_templates::{
     SERVICE_LABEL, SERVICE_NAME, WINDOWS_SERVICE_HOST_COMMAND, render_launchd_plist,
     render_systemd_unit, render_windows_task_xml,
@@ -302,6 +303,7 @@ fn install_windows_task(
             "the background service needs a mesh-llm binary name without spaces or quotes: {binary_file_name}"
         );
     }
+    let already_registered = task_registered_for(&context.user_id, runner)?;
     ensure_service_env_file(&paths.service_env_file)?;
     write_windows_task_definition(
         &paths.windows_task_definition,
@@ -314,7 +316,11 @@ fn install_windows_task(
     );
     let mut warnings = Vec::new();
     let task_start = if context.start_service {
-        warnings.extend(register_windows_task(runner, &definition)?);
+        warnings.extend(register_windows_task(
+            runner,
+            &definition,
+            already_registered,
+        )?);
         Some(start_windows_task(runner)?)
     } else {
         // Setup did not start the task at all.
@@ -398,6 +404,20 @@ fn install_windows_task(
     })
 }
 
+/// Whether the task is already registered. Fails when it runs as another
+/// account than `user_sid`: replacing it would end that account's service.
+fn task_registered_for(user_sid: &str, runner: &mut dyn ServiceCommandRunner) -> Result<bool> {
+    let Ok(definition) = registered_task_definition(runner) else {
+        return Ok(false);
+    };
+    if let Some(account) = other_task_account(&definition, user_sid) {
+        bail!(
+            "the scheduled task {SERVICE_NAME} runs the background service of another account ({account}), and Windows keeps only one task of that name: it was left as it was. Run `mesh-llm setup --no-service` to finish and start your own node with `mesh-llm serve` instead, or first remove that service in a PowerShell opened as administrator: schtasks /End /TN {SERVICE_NAME}, then schtasks /Delete /TN {SERVICE_NAME} /F"
+        );
+    }
+    Ok(true)
+}
+
 /// Registers the task. Returns the warning to show when a part that setup can
 /// do without failed.
 ///
@@ -414,21 +434,18 @@ fn install_windows_task(
 fn register_windows_task(
     runner: &mut dyn ServiceCommandRunner,
     definition: &str,
+    already_registered: bool,
 ) -> Result<Option<String>> {
-    let already_registered = runner
-        .run(&ServiceCommand::new(
-            "schtasks",
-            ["/Query", "/TN", SERVICE_NAME],
-        ))
-        .is_ok();
     let create = ServiceCommand::new(
         "schtasks",
         ["/Create", "/TN", SERVICE_NAME, "/XML", definition, "/F"],
     );
     if !already_registered {
-        runner
-            .run(&create)
-            .with_context(|| format!("register scheduled task {SERVICE_NAME}"))?;
+        runner.run(&create).with_context(|| {
+            format!(
+                "register scheduled task {SERVICE_NAME} (if access was denied, another account of this PC may already have a task of that name)"
+            )
+        })?;
         return Ok(None);
     }
 

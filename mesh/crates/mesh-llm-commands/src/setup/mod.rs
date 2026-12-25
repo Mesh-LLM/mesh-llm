@@ -23,6 +23,7 @@ pub(crate) mod service_runner;
 // Only the Windows service host runs it; its tests run everywhere.
 #[cfg(any(windows, test))]
 mod service_supervisor;
+pub(crate) mod service_task_account;
 mod service_templates;
 pub(crate) mod summary;
 
