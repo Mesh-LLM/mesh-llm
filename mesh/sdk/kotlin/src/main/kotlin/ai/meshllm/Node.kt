@@ -1,5 +1,6 @@
 package ai.meshllm
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -13,6 +14,10 @@ import kotlinx.serialization.json.jsonObject
 import uniffi.mesh_ffi.MeshNodeHandleInterface
 import uniffi.mesh_ffi.OpenAiStreamEventNative
 import uniffi.mesh_ffi.OpenAiStreamListener
+import uniffi.mesh_ffi.TaskCancellationNative
+import uniffi.mesh_ffi.TaskRequestNative
+import uniffi.mesh_ffi.TaskResponseNative
+import uniffi.mesh_ffi.TaskRoutingNative
 import uniffi.mesh_ffi.createNode
 import uniffi.mesh_ffi.createNodeConfigJson
 
@@ -160,6 +165,30 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
     }
 
     suspend fun joinToken(token: String): Unit = withContext(Dispatchers.IO) { handle.joinToken(token) }
+
+    /** Run a typed inference task. Cancelling the coroutine cancels the request. */
+    suspend fun runTask(
+        model: String,
+        request: TaskRequestNative,
+        routing: TaskRoutingNative = TaskRoutingNative.LOCAL_FIRST,
+    ): TaskResponseNative = runTask(model, request, routing, ::TaskCancellationNative)
+
+    internal suspend fun runTask(
+        model: String,
+        request: TaskRequestNative,
+        routing: TaskRoutingNative,
+        createCancellation: () -> TaskCancellationNative,
+    ): TaskResponseNative = withContext(Dispatchers.IO) {
+        val cancellation = createCancellation()
+        try {
+            handle.runTaskNative(model, request, routing, cancellation)
+        } catch (error: CancellationException) {
+            cancellation.cancel()
+            throw error
+        } finally {
+            cancellation.destroy()
+        }
+    }
 
     /** Transcribe in process with a locally loaded speech model. Close the session to cancel inference. */
     suspend fun startLiveTranscription(options: LiveTranscriptionOptions = LiveTranscriptionOptions()): LiveTranscription {

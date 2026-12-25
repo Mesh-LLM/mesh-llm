@@ -26,6 +26,7 @@ import threading
 import itertools
 import traceback
 import typing
+import asyncio
 import platform
 
 
@@ -605,6 +606,8 @@ def _uniffi_check_api_checksums(lib):
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_remove_membership() != 60373:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_run_task_native() != 54817:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity() != 26263:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_metrics() != 7942:
@@ -616,6 +619,10 @@ def _uniffi_check_api_checksums(lib):
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_status() != 3924:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     if lib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_stop() != 25964:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_meshllm_ffi_checksum_method_taskcancellationnative_cancel() != 46646:
+        raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    if lib.uniffi_meshllm_ffi_checksum_constructor_taskcancellationnative_new() != 483:
         raise InternalError("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
 
 # A ctypes library to expose the extern-C FFI definitions.
@@ -721,6 +728,9 @@ _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_openai_stream.resty
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_remove_membership.argtypes = (
 )
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_remove_membership.restype = ctypes.c_uint16
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_run_task_native.argtypes = (
+)
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_run_task_native.restype = ctypes.c_uint16
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity.argtypes = (
 )
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_runtime_capacity.restype = ctypes.c_uint16
@@ -739,6 +749,12 @@ _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_status.restype = ct
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_stop.argtypes = (
 )
 _UniffiLib.uniffi_meshllm_ffi_checksum_method_meshnodehandle_stop.restype = ctypes.c_uint16
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_taskcancellationnative_cancel.argtypes = (
+)
+_UniffiLib.uniffi_meshllm_ffi_checksum_method_taskcancellationnative_cancel.restype = ctypes.c_uint16
+_UniffiLib.uniffi_meshllm_ffi_checksum_constructor_taskcancellationnative_new.argtypes = (
+)
+_UniffiLib.uniffi_meshllm_ffi_checksum_constructor_taskcancellationnative_new.restype = ctypes.c_uint16
 _UniffiLib.uniffi_meshllm_ffi_fn_func_create_node.argtypes = (
     _UniffiRustBuffer,
     _UniffiRustBuffer,
@@ -888,6 +904,14 @@ _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_remove_membership.argtype
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_remove_membership.restype = ctypes.c_int8
+_UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_run_task_native.argtypes = (
+    ctypes.c_uint64,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    _UniffiRustBuffer,
+    ctypes.c_uint64,
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_run_task_native.restype = ctypes.c_uint64
 _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_runtime_capacity.argtypes = (
     ctypes.c_uint64,
     _UniffiRustBuffer,
@@ -921,6 +945,15 @@ _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_stop.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_stop.restype = None
+_UniffiLib.uniffi_meshllm_ffi_fn_method_taskcancellationnative_cancel.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_method_taskcancellationnative_cancel.restype = None
+_UniffiLib.uniffi_meshllm_ffi_fn_constructor_taskcancellationnative_new.argtypes = (
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_constructor_taskcancellationnative_new.restype = ctypes.c_uint64
 _UniffiLib.uniffi_meshllm_ffi_fn_clone_livetranscriptionnative.argtypes = (
     ctypes.c_uint64,
     ctypes.POINTER(_UniffiRustCallStatus),
@@ -941,6 +974,16 @@ _UniffiLib.uniffi_meshllm_ffi_fn_free_meshnodehandle.argtypes = (
     ctypes.POINTER(_UniffiRustCallStatus),
 )
 _UniffiLib.uniffi_meshllm_ffi_fn_free_meshnodehandle.restype = None
+_UniffiLib.uniffi_meshllm_ffi_fn_clone_taskcancellationnative.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_clone_taskcancellationnative.restype = ctypes.c_uint64
+_UniffiLib.uniffi_meshllm_ffi_fn_free_taskcancellationnative.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.uniffi_meshllm_ffi_fn_free_taskcancellationnative.restype = None
 _UNIFFI_CALLBACK_INTERFACE_MESH_FFI_NATIVE_RUNTIME_PROGRESS_LISTENER_METHOD0 = ctypes.CFUNCTYPE(None,ctypes.c_uint64,_UniffiRustBuffer,ctypes.c_void_p,
     ctypes.POINTER(_UniffiRustCallStatus),
 )
@@ -975,11 +1018,303 @@ _UniffiLib.uniffi_meshllm_ffi_fn_init_callback_vtable_openaistreamlistener.argty
     ctypes.POINTER(_UniffiVTableCallbackInterfaceMeshFfiOpenAiStreamListener),
 )
 _UniffiLib.uniffi_meshllm_ffi_fn_init_callback_vtable_openaistreamlistener.restype = None
+_UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK = ctypes.CFUNCTYPE(None,ctypes.c_uint64,ctypes.c_int8,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u8.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u8.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u8.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u8.restype = ctypes.c_uint8
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u8.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i8.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i8.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i8.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i8.restype = ctypes.c_int8
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i8.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i8.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u16.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u16.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u16.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u16.restype = ctypes.c_uint16
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u16.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i16.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i16.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i16.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i16.restype = ctypes.c_int16
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i16.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i16.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u32.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u32.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u32.restype = ctypes.c_uint32
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i32.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i32.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i32.restype = ctypes.c_int32
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u64.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_u64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_u64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u64.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_u64.restype = ctypes.c_uint64
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_u64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i64.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_i64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_i64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i64.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_i64.restype = ctypes.c_int64
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_i64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_f32.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_f32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_f32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_f32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_f32.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_f32.restype = ctypes.c_float
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_f32.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_f32.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_f64.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_f64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_f64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_f64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_f64.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_f64.restype = ctypes.c_double
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_f64.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_f64.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_rust_buffer.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_rust_buffer.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_rust_buffer.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_rust_buffer.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_rust_buffer.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_rust_buffer.restype = _UniffiRustBuffer
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_rust_buffer.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_rust_buffer.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_void.argtypes = (
+    ctypes.c_uint64,
+    _UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK,
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_poll_void.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_void.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_cancel_void.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_void.argtypes = (
+    ctypes.c_uint64,
+    ctypes.POINTER(_UniffiRustCallStatus),
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_complete_void.restype = None
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_void.argtypes = (
+    ctypes.c_uint64,
+)
+_UniffiLib.ffi_meshllm_ffi_rust_future_free_void.restype = None
 
 _uniffi_check_contract_api_version(_UniffiLib)
 # _uniffi_check_api_checksums(_UniffiLib)
 
+# RustFuturePoll values
+_UNIFFI_RUST_FUTURE_POLL_READY = 0
+_UNIFFI_RUST_FUTURE_POLL_WAKE = 1
 
+# Stores futures for _uniffi_continuation_callback
+_UniffiContinuationHandleMap = _UniffiHandleMap()
+
+_UNIFFI_GLOBAL_EVENT_LOOP = None
+
+"""
+Set the event loop to use for async functions
+
+This is needed if some async functions run outside of the eventloop, for example:
+    - A non-eventloop thread is spawned, maybe from `EventLoop.run_in_executor` or maybe from the
+      Rust code spawning its own thread.
+    - The Rust code calls an async callback method from a sync callback function, using something
+      like `pollster` to block on the async call.
+
+In this case, we need an event loop to run the Python async function, but there's no eventloop set
+for the thread.  Use `uniffi_set_event_loop` to force an eventloop to be used in this case.
+"""
+def uniffi_set_event_loop(eventloop: asyncio.BaseEventLoop):
+    global _UNIFFI_GLOBAL_EVENT_LOOP
+    _UNIFFI_GLOBAL_EVENT_LOOP = eventloop
+
+def _uniffi_get_event_loop():
+    if _UNIFFI_GLOBAL_EVENT_LOOP is not None:
+        return _UNIFFI_GLOBAL_EVENT_LOOP
+    else:
+        return asyncio.get_running_loop()
+
+# Continuation callback for async functions
+# lift the return value or error and resolve the future, causing the async function to resume.
+@_UNIFFI_RUST_FUTURE_CONTINUATION_CALLBACK
+def _uniffi_continuation_callback(future_ptr, poll_code):
+    (eventloop, future) = _UniffiContinuationHandleMap.remove(future_ptr)
+    eventloop.call_soon_threadsafe(_uniffi_set_future_result, future, poll_code)
+
+def _uniffi_set_future_result(future, poll_code):
+    if not future.cancelled():
+        future.set_result(poll_code)
+
+async def _uniffi_rust_call_async(rust_future, ffi_poll, ffi_complete, ffi_free, lift_func, error_ffi_converter):
+    try:
+        eventloop = _uniffi_get_event_loop()
+
+        # Loop and poll until we see a _UNIFFI_RUST_FUTURE_POLL_READY value
+        while True:
+            future = eventloop.create_future()
+            ffi_poll(
+                rust_future,
+                _uniffi_continuation_callback,
+                _UniffiContinuationHandleMap.insert((eventloop, future)),
+            )
+            poll_code = await future
+            if poll_code == _UNIFFI_RUST_FUTURE_POLL_READY:
+                break
+
+        return lift_func(
+            _uniffi_rust_call_with_error(error_ffi_converter, ffi_complete, rust_future)
+        )
+    finally:
+        ffi_free(rust_future)
 
 # Public interface members begin here.
 
@@ -1082,6 +1417,19 @@ class _UniffiFfiConverterTypeCacheTierNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalUInt64.write(value.bytes_read, buf)
         _UniffiFfiConverterOptionalUInt64.write(value.bytes_written, buf)
 
+class _UniffiFfiConverterUInt32(_UniffiConverterPrimitiveInt):
+    CLASS_NAME = "u32"
+    VALUE_MIN = 0
+    VALUE_MAX = 2**32
+
+    @staticmethod
+    def read(buf):
+        return buf.read_u32()
+
+    @staticmethod
+    def write(value, buf):
+        buf.write_u32(value)
+
 class _UniffiFfiConverterString:
     @staticmethod
     def check_lower(value):
@@ -1113,6 +1461,74 @@ class _UniffiFfiConverterString:
         with _UniffiRustBuffer.alloc_with_builder() as builder:
             builder.write(value.encode("utf-8"))
             return builder.finalize()
+
+class _UniffiFfiConverterBytes(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        size = buf.read_i32()
+        if size < 0:
+            raise InternalError("Unexpected negative byte string length")
+        return buf.read(size)
+
+    @staticmethod
+    def check_lower(value):
+        try:
+            memoryview(value)
+        except TypeError:
+            raise TypeError("a bytes-like object is required, not {!r}".format(type(value).__name__))
+
+    @staticmethod
+    def write(value, buf):
+        buf.write_i32(len(value))
+        buf.write(value)
+
+@dataclass
+class DepthPreviewNative:
+    def __init__(self, *, width:int, height:int, encoding:str, pixels:bytes):
+        self.width = width
+        self.height = height
+        self.encoding = encoding
+        self.pixels = pixels
+
+
+
+
+    def __str__(self):
+        return "DepthPreviewNative(width={}, height={}, encoding={}, pixels={})".format(self.width, self.height, self.encoding, self.pixels)
+    def __eq__(self, other):
+        if self.width != other.width:
+            return False
+        if self.height != other.height:
+            return False
+        if self.encoding != other.encoding:
+            return False
+        if self.pixels != other.pixels:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeDepthPreviewNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return DepthPreviewNative(
+            width=_UniffiFfiConverterUInt32.read(buf),
+            height=_UniffiFfiConverterUInt32.read(buf),
+            encoding=_UniffiFfiConverterString.read(buf),
+            pixels=_UniffiFfiConverterBytes.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterUInt32.check_lower(value.width)
+        _UniffiFfiConverterUInt32.check_lower(value.height)
+        _UniffiFfiConverterString.check_lower(value.encoding)
+        _UniffiFfiConverterBytes.check_lower(value.pixels)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterUInt32.write(value.width, buf)
+        _UniffiFfiConverterUInt32.write(value.height, buf)
+        _UniffiFfiConverterString.write(value.encoding, buf)
+        _UniffiFfiConverterBytes.write(value.pixels, buf)
 
 class _UniffiFfiConverterOptionalString(_UniffiConverterRustBuffer):
     @classmethod
@@ -1193,18 +1609,50 @@ class _UniffiFfiConverterTypeInstalledNativeRuntimeNative(_UniffiConverterRustBu
         _UniffiFfiConverterString.write(value.path, buf)
         _UniffiFfiConverterOptionalString.write(value.skippy_abi_version, buf)
 
-class _UniffiFfiConverterUInt32(_UniffiConverterPrimitiveInt):
-    CLASS_NAME = "u32"
-    VALUE_MIN = 0
-    VALUE_MAX = 2**32
-
+class _UniffiFfiConverterFloat32(_UniffiConverterPrimitiveFloat):
     @staticmethod
     def read(buf):
-        return buf.read_u32()
+        return buf.read_float()
 
     @staticmethod
     def write(value, buf):
-        buf.write_u32(value)
+        buf.write_float(value)
+
+@dataclass
+class LabelScoreNative:
+    def __init__(self, *, label:str, score:float):
+        self.label = label
+        self.score = score
+
+
+
+
+    def __str__(self):
+        return "LabelScoreNative(label={}, score={})".format(self.label, self.score)
+    def __eq__(self, other):
+        if self.label != other.label:
+            return False
+        if self.score != other.score:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeLabelScoreNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return LabelScoreNative(
+            label=_UniffiFfiConverterString.read(buf),
+            score=_UniffiFfiConverterFloat32.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterString.check_lower(value.label)
+        _UniffiFfiConverterFloat32.check_lower(value.score)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterString.write(value.label, buf)
+        _UniffiFfiConverterFloat32.write(value.score, buf)
 
 class _UniffiFfiConverterOptionalUInt32(_UniffiConverterRustBuffer):
     @classmethod
@@ -1652,6 +2100,48 @@ class _UniffiFfiConverterTypeNodeStatusNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterString.write(value.console_url, buf)
         _UniffiFfiConverterString.write(value.payload_json, buf)
 
+@dataclass
+class OcrPageNative:
+    def __init__(self, *, page:int, text:str, markdown:str):
+        self.page = page
+        self.text = text
+        self.markdown = markdown
+
+
+
+
+    def __str__(self):
+        return "OcrPageNative(page={}, text={}, markdown={})".format(self.page, self.text, self.markdown)
+    def __eq__(self, other):
+        if self.page != other.page:
+            return False
+        if self.text != other.text:
+            return False
+        if self.markdown != other.markdown:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeOcrPageNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return OcrPageNative(
+            page=_UniffiFfiConverterUInt32.read(buf),
+            text=_UniffiFfiConverterString.read(buf),
+            markdown=_UniffiFfiConverterString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterUInt32.check_lower(value.page)
+        _UniffiFfiConverterString.check_lower(value.text)
+        _UniffiFfiConverterString.check_lower(value.markdown)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterUInt32.write(value.page, buf)
+        _UniffiFfiConverterString.write(value.text, buf)
+        _UniffiFfiConverterString.write(value.markdown, buf)
+
 class _UniffiFfiConverterUInt16(_UniffiConverterPrimitiveInt):
     CLASS_NAME = "u16"
     VALUE_MIN = 0
@@ -1706,6 +2196,48 @@ class _UniffiFfiConverterTypeOpenAiResponseNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterUInt16.write(value.status_code, buf)
         _UniffiFfiConverterOptionalString.write(value.content_type, buf)
         _UniffiFfiConverterString.write(value.body, buf)
+
+@dataclass
+class RankedDocumentNative:
+    def __init__(self, *, index:int, relevance_score:float, document:typing.Optional[str]):
+        self.index = index
+        self.relevance_score = relevance_score
+        self.document = document
+
+
+
+
+    def __str__(self):
+        return "RankedDocumentNative(index={}, relevance_score={}, document={})".format(self.index, self.relevance_score, self.document)
+    def __eq__(self, other):
+        if self.index != other.index:
+            return False
+        if self.relevance_score != other.relevance_score:
+            return False
+        if self.document != other.document:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeRankedDocumentNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return RankedDocumentNative(
+            index=_UniffiFfiConverterUInt64.read(buf),
+            relevance_score=_UniffiFfiConverterFloat32.read(buf),
+            document=_UniffiFfiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterUInt64.check_lower(value.index)
+        _UniffiFfiConverterFloat32.check_lower(value.relevance_score)
+        _UniffiFfiConverterOptionalString.check_lower(value.document)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterUInt64.write(value.index, buf)
+        _UniffiFfiConverterFloat32.write(value.relevance_score, buf)
+        _UniffiFfiConverterOptionalString.write(value.document, buf)
 
 @dataclass
 class RuntimeCapacityNative:
@@ -1958,6 +2490,96 @@ class _UniffiFfiConverterTypeRuntimeMetricsNative(_UniffiConverterRustBuffer):
         _UniffiFfiConverterOptionalUInt64.write(value.waiting_requests, buf)
         _UniffiFfiConverterOptionalFloat64.write(value.decode_tokens_per_second, buf)
         _UniffiFfiConverterOptionalUInt64.write(value.decode_captured_at_unix_ms, buf)
+
+@dataclass
+class TaskUploadNative:
+    def __init__(self, *, bytes:bytes, filename:str, content_type:typing.Optional[str]):
+        self.bytes = bytes
+        self.filename = filename
+        self.content_type = content_type
+
+
+
+
+    def __str__(self):
+        return "TaskUploadNative(bytes={}, filename={}, content_type={})".format(self.bytes, self.filename, self.content_type)
+    def __eq__(self, other):
+        if self.bytes != other.bytes:
+            return False
+        if self.filename != other.filename:
+            return False
+        if self.content_type != other.content_type:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeTaskUploadNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return TaskUploadNative(
+            bytes=_UniffiFfiConverterBytes.read(buf),
+            filename=_UniffiFfiConverterString.read(buf),
+            content_type=_UniffiFfiConverterOptionalString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterBytes.check_lower(value.bytes)
+        _UniffiFfiConverterString.check_lower(value.filename)
+        _UniffiFfiConverterOptionalString.check_lower(value.content_type)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterBytes.write(value.bytes, buf)
+        _UniffiFfiConverterString.write(value.filename, buf)
+        _UniffiFfiConverterOptionalString.write(value.content_type, buf)
+
+@dataclass
+class TranscriptSegmentNative:
+    def __init__(self, *, id:int, start:float, end:float, text:str):
+        self.id = id
+        self.start = start
+        self.end = end
+        self.text = text
+
+
+
+
+    def __str__(self):
+        return "TranscriptSegmentNative(id={}, start={}, end={}, text={})".format(self.id, self.start, self.end, self.text)
+    def __eq__(self, other):
+        if self.id != other.id:
+            return False
+        if self.start != other.start:
+            return False
+        if self.end != other.end:
+            return False
+        if self.text != other.text:
+            return False
+        return True
+
+class _UniffiFfiConverterTypeTranscriptSegmentNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        return TranscriptSegmentNative(
+            id=_UniffiFfiConverterUInt32.read(buf),
+            start=_UniffiFfiConverterFloat32.read(buf),
+            end=_UniffiFfiConverterFloat32.read(buf),
+            text=_UniffiFfiConverterString.read(buf),
+        )
+
+    @staticmethod
+    def check_lower(value):
+        _UniffiFfiConverterUInt32.check_lower(value.id)
+        _UniffiFfiConverterFloat32.check_lower(value.start)
+        _UniffiFfiConverterFloat32.check_lower(value.end)
+        _UniffiFfiConverterString.check_lower(value.text)
+
+    @staticmethod
+    def write(value, buf):
+        _UniffiFfiConverterUInt32.write(value.id, buf)
+        _UniffiFfiConverterFloat32.write(value.start, buf)
+        _UniffiFfiConverterFloat32.write(value.end, buf)
+        _UniffiFfiConverterString.write(value.text, buf)
 
 
 
@@ -2522,6 +3144,1485 @@ class _UniffiFfiConverterTypeOpenAiStreamEventNative(_UniffiConverterRustBuffer)
 
 
 
+
+
+
+
+
+class TaskErrorKindNative(enum.Enum):
+
+    INVALID_REQUEST = 0
+
+    UNSUPPORTED = 1
+
+    MODEL_UNAVAILABLE = 2
+
+    CAPACITY = 3
+
+    TIMEOUT = 4
+
+    CANCELLED = 5
+
+    BACKEND = 6
+
+    SCHEMA_VIOLATION = 7
+
+
+
+class _UniffiFfiConverterTypeTaskErrorKindNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return TaskErrorKindNative.INVALID_REQUEST
+        if variant == 2:
+            return TaskErrorKindNative.UNSUPPORTED
+        if variant == 3:
+            return TaskErrorKindNative.MODEL_UNAVAILABLE
+        if variant == 4:
+            return TaskErrorKindNative.CAPACITY
+        if variant == 5:
+            return TaskErrorKindNative.TIMEOUT
+        if variant == 6:
+            return TaskErrorKindNative.CANCELLED
+        if variant == 7:
+            return TaskErrorKindNative.BACKEND
+        if variant == 8:
+            return TaskErrorKindNative.SCHEMA_VIOLATION
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == TaskErrorKindNative.INVALID_REQUEST:
+            return
+        if value == TaskErrorKindNative.UNSUPPORTED:
+            return
+        if value == TaskErrorKindNative.MODEL_UNAVAILABLE:
+            return
+        if value == TaskErrorKindNative.CAPACITY:
+            return
+        if value == TaskErrorKindNative.TIMEOUT:
+            return
+        if value == TaskErrorKindNative.CANCELLED:
+            return
+        if value == TaskErrorKindNative.BACKEND:
+            return
+        if value == TaskErrorKindNative.SCHEMA_VIOLATION:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == TaskErrorKindNative.INVALID_REQUEST:
+            buf.write_i32(1)
+        if value == TaskErrorKindNative.UNSUPPORTED:
+            buf.write_i32(2)
+        if value == TaskErrorKindNative.MODEL_UNAVAILABLE:
+            buf.write_i32(3)
+        if value == TaskErrorKindNative.CAPACITY:
+            buf.write_i32(4)
+        if value == TaskErrorKindNative.TIMEOUT:
+            buf.write_i32(5)
+        if value == TaskErrorKindNative.CANCELLED:
+            buf.write_i32(6)
+        if value == TaskErrorKindNative.BACKEND:
+            buf.write_i32(7)
+        if value == TaskErrorKindNative.SCHEMA_VIOLATION:
+            buf.write_i32(8)
+
+
+
+
+
+# TaskErrorNative
+# We want to define each variant as a nested class that's also a subclass,
+# which is tricky in Python.  To accomplish this we're going to create each
+# class separately, then manually add the child classes to the base class's
+# __dict__.  All of this happens in dummy class to avoid polluting the module
+# namespace.
+class TaskErrorNative(Exception):
+    pass
+
+_UniffiTempTaskErrorNative = TaskErrorNative
+
+class TaskErrorNative:  # type: ignore
+
+    class Failed(_UniffiTempTaskErrorNative):
+
+        def __init__(self, kind, model, operations, detail):
+            super().__init__(", ".join([
+                "kind={!r}".format(kind),
+                "model={!r}".format(model),
+                "operations={!r}".format(operations),
+                "detail={!r}".format(detail),
+            ]))
+            self.kind = kind
+            self.model = model
+            self.operations = operations
+            self.detail = detail
+
+        def __repr__(self):
+            return "TaskErrorNative.Failed({})".format(str(self))
+    _UniffiTempTaskErrorNative.Failed = Failed # type: ignore
+
+TaskErrorNative = _UniffiTempTaskErrorNative # type: ignore
+del _UniffiTempTaskErrorNative
+
+
+class _UniffiFfiConverterTypeTaskErrorNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return TaskErrorNative.Failed(
+                _UniffiFfiConverterTypeTaskErrorKindNative.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+                _UniffiFfiConverterSequenceString.read(buf),
+                _UniffiFfiConverterString.read(buf),
+            )
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if isinstance(value, TaskErrorNative.Failed):
+            _UniffiFfiConverterTypeTaskErrorKindNative.check_lower(value.kind)
+            _UniffiFfiConverterOptionalString.check_lower(value.model)
+            _UniffiFfiConverterSequenceString.check_lower(value.operations)
+            _UniffiFfiConverterString.check_lower(value.detail)
+            return
+
+    @staticmethod
+    def write(value, buf):
+        if isinstance(value, TaskErrorNative.Failed):
+            buf.write_i32(1)
+            _UniffiFfiConverterTypeTaskErrorKindNative.write(value.kind, buf)
+            _UniffiFfiConverterOptionalString.write(value.model, buf)
+            _UniffiFfiConverterSequenceString.write(value.operations, buf)
+            _UniffiFfiConverterString.write(value.detail, buf)
+
+class _UniffiFfiConverterOptionalFloat32(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterFloat32.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterFloat32.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterFloat32.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+class _UniffiFfiConverterUInt8(_UniffiConverterPrimitiveInt):
+    CLASS_NAME = "u8"
+    VALUE_MIN = 0
+    VALUE_MAX = 2**8
+
+    @staticmethod
+    def read(buf):
+        return buf.read_u8()
+
+    @staticmethod
+    def write(value, buf):
+        buf.write_u8(value)
+
+class _UniffiFfiConverterOptionalUInt8(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterUInt8.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterUInt8.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterUInt8.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+
+
+
+
+
+class TaskRequestNative:
+    def __init__(self):
+        raise RuntimeError("TaskRequestNative cannot be instantiated directly")
+
+    # Each enum variant is a nested class of the enum itself.
+    @dataclass
+    class EMBED:
+
+        def __init__(self, input:typing.List[str]):
+            self.input = input
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.EMBED(input={})".format(self.input)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_EMBED():
+                return False
+            if self.input != other.input:
+                return False
+            return True
+
+    @dataclass
+    class RERANK:
+
+        def __init__(self, query:str, documents:typing.List[str], top_n:typing.Optional[int]):
+            self.query = query
+
+
+            self.documents = documents
+
+
+            self.top_n = top_n
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.RERANK(query={}, documents={}, top_n={})".format(self.query, self.documents, self.top_n)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_RERANK():
+                return False
+            if self.query != other.query:
+                return False
+            if self.documents != other.documents:
+                return False
+            if self.top_n != other.top_n:
+                return False
+            return True
+
+    @dataclass
+    class SYNTHESIZE:
+
+        def __init__(self, input:str, voice:str, response_format:typing.Optional[str], speed:typing.Optional[float]):
+            self.input = input
+
+
+            self.voice = voice
+
+
+            self.response_format = response_format
+
+
+            self.speed = speed
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.SYNTHESIZE(input={}, voice={}, response_format={}, speed={})".format(self.input, self.voice, self.response_format, self.speed)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_SYNTHESIZE():
+                return False
+            if self.input != other.input:
+                return False
+            if self.voice != other.voice:
+                return False
+            if self.response_format != other.response_format:
+                return False
+            if self.speed != other.speed:
+                return False
+            return True
+
+    @dataclass
+    class DECIDE:
+
+        def __init__(self, input:str, schema_json:str, steps:typing.Optional[int], samples:typing.Optional[int], think:typing.Optional[int]):
+            self.input = input
+
+
+            self.schema_json = schema_json
+
+
+            self.steps = steps
+
+
+            self.samples = samples
+
+
+            self.think = think
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.DECIDE(input={}, schema_json={}, steps={}, samples={}, think={})".format(self.input, self.schema_json, self.steps, self.samples, self.think)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_DECIDE():
+                return False
+            if self.input != other.input:
+                return False
+            if self.schema_json != other.schema_json:
+                return False
+            if self.steps != other.steps:
+                return False
+            if self.samples != other.samples:
+                return False
+            if self.think != other.think:
+                return False
+            return True
+
+    @dataclass
+    class TRANSCRIBE:
+
+        def __init__(self, audio:TaskUploadNative, language:typing.Optional[str]):
+            self.audio = audio
+
+
+            self.language = language
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.TRANSCRIBE(audio={}, language={})".format(self.audio, self.language)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_TRANSCRIBE():
+                return False
+            if self.audio != other.audio:
+                return False
+            if self.language != other.language:
+                return False
+            return True
+
+    @dataclass
+    class OCR:
+
+        def __init__(self, document:TaskUploadNative, pages:typing.Optional[str], max_pages:typing.Optional[int]):
+            self.document = document
+
+
+            self.pages = pages
+
+
+            self.max_pages = max_pages
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.OCR(document={}, pages={}, max_pages={})".format(self.document, self.pages, self.max_pages)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_OCR():
+                return False
+            if self.document != other.document:
+                return False
+            if self.pages != other.pages:
+                return False
+            if self.max_pages != other.max_pages:
+                return False
+            return True
+
+    @dataclass
+    class IMAGE_SIMILARITY:
+
+        def __init__(self, image:TaskUploadNative, labels:typing.List[str], top_k:typing.Optional[int]):
+            self.image = image
+
+
+            self.labels = labels
+
+
+            self.top_k = top_k
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.IMAGE_SIMILARITY(image={}, labels={}, top_k={})".format(self.image, self.labels, self.top_k)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_IMAGE_SIMILARITY():
+                return False
+            if self.image != other.image:
+                return False
+            if self.labels != other.labels:
+                return False
+            if self.top_k != other.top_k:
+                return False
+            return True
+
+    @dataclass
+    class DEPTH:
+
+        def __init__(self, image:TaskUploadNative, output_resolution:typing.Optional[str], preview:bool):
+            self.image = image
+
+
+            self.output_resolution = output_resolution
+
+
+            self.preview = preview
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.DEPTH(image={}, output_resolution={}, preview={})".format(self.image, self.output_resolution, self.preview)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_DEPTH():
+                return False
+            if self.image != other.image:
+                return False
+            if self.output_resolution != other.output_resolution:
+                return False
+            if self.preview != other.preview:
+                return False
+            return True
+
+    @dataclass
+    class CLASSIFY:
+
+        def __init__(self, image:TaskUploadNative, top_k:typing.Optional[int]):
+            self.image = image
+
+
+            self.top_k = top_k
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskRequestNative.CLASSIFY(image={}, top_k={})".format(self.image, self.top_k)
+        def __eq__(self, other):
+            if not isinstance(other, TaskRequestNative):
+                return NotImplemented
+            if not other.is_CLASSIFY():
+                return False
+            if self.image != other.image:
+                return False
+            if self.top_k != other.top_k:
+                return False
+            return True
+
+
+
+    # For each variant, we have `is_NAME` and `is_name` methods for easily checking
+    # whether an instance is that variant.
+    def is_EMBED(self) -> bool:
+        return isinstance(self, TaskRequestNative.EMBED)
+    def is_embed(self) -> bool:
+        return isinstance(self, TaskRequestNative.EMBED)
+    def is_RERANK(self) -> bool:
+        return isinstance(self, TaskRequestNative.RERANK)
+    def is_rerank(self) -> bool:
+        return isinstance(self, TaskRequestNative.RERANK)
+    def is_SYNTHESIZE(self) -> bool:
+        return isinstance(self, TaskRequestNative.SYNTHESIZE)
+    def is_synthesize(self) -> bool:
+        return isinstance(self, TaskRequestNative.SYNTHESIZE)
+    def is_DECIDE(self) -> bool:
+        return isinstance(self, TaskRequestNative.DECIDE)
+    def is_decide(self) -> bool:
+        return isinstance(self, TaskRequestNative.DECIDE)
+    def is_TRANSCRIBE(self) -> bool:
+        return isinstance(self, TaskRequestNative.TRANSCRIBE)
+    def is_transcribe(self) -> bool:
+        return isinstance(self, TaskRequestNative.TRANSCRIBE)
+    def is_OCR(self) -> bool:
+        return isinstance(self, TaskRequestNative.OCR)
+    def is_ocr(self) -> bool:
+        return isinstance(self, TaskRequestNative.OCR)
+    def is_IMAGE_SIMILARITY(self) -> bool:
+        return isinstance(self, TaskRequestNative.IMAGE_SIMILARITY)
+    def is_image_similarity(self) -> bool:
+        return isinstance(self, TaskRequestNative.IMAGE_SIMILARITY)
+    def is_DEPTH(self) -> bool:
+        return isinstance(self, TaskRequestNative.DEPTH)
+    def is_depth(self) -> bool:
+        return isinstance(self, TaskRequestNative.DEPTH)
+    def is_CLASSIFY(self) -> bool:
+        return isinstance(self, TaskRequestNative.CLASSIFY)
+    def is_classify(self) -> bool:
+        return isinstance(self, TaskRequestNative.CLASSIFY)
+
+
+# Now, a little trick - we make each nested variant class be a subclass of the main
+# enum class, so that method calls and instance checks etc will work intuitively.
+# We might be able to do this a little more neatly with a metaclass, but this'll do.
+TaskRequestNative.EMBED = type("TaskRequestNative.EMBED", (TaskRequestNative.EMBED, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.RERANK = type("TaskRequestNative.RERANK", (TaskRequestNative.RERANK, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.SYNTHESIZE = type("TaskRequestNative.SYNTHESIZE", (TaskRequestNative.SYNTHESIZE, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.DECIDE = type("TaskRequestNative.DECIDE", (TaskRequestNative.DECIDE, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.TRANSCRIBE = type("TaskRequestNative.TRANSCRIBE", (TaskRequestNative.TRANSCRIBE, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.OCR = type("TaskRequestNative.OCR", (TaskRequestNative.OCR, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.IMAGE_SIMILARITY = type("TaskRequestNative.IMAGE_SIMILARITY", (TaskRequestNative.IMAGE_SIMILARITY, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.DEPTH = type("TaskRequestNative.DEPTH", (TaskRequestNative.DEPTH, TaskRequestNative,), {})  # type: ignore
+TaskRequestNative.CLASSIFY = type("TaskRequestNative.CLASSIFY", (TaskRequestNative.CLASSIFY, TaskRequestNative,), {})  # type: ignore
+
+
+
+
+class _UniffiFfiConverterTypeTaskRequestNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return TaskRequestNative.EMBED(
+                _UniffiFfiConverterSequenceString.read(buf),
+            )
+        if variant == 2:
+            return TaskRequestNative.RERANK(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterSequenceString.read(buf),
+                _UniffiFfiConverterOptionalUInt64.read(buf),
+            )
+        if variant == 3:
+            return TaskRequestNative.SYNTHESIZE(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+                _UniffiFfiConverterOptionalFloat32.read(buf),
+            )
+        if variant == 4:
+            return TaskRequestNative.DECIDE(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterOptionalUInt8.read(buf),
+                _UniffiFfiConverterOptionalUInt8.read(buf),
+                _UniffiFfiConverterOptionalUInt32.read(buf),
+            )
+        if variant == 5:
+            return TaskRequestNative.TRANSCRIBE(
+                _UniffiFfiConverterTypeTaskUploadNative.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+            )
+        if variant == 6:
+            return TaskRequestNative.OCR(
+                _UniffiFfiConverterTypeTaskUploadNative.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+                _UniffiFfiConverterOptionalUInt32.read(buf),
+            )
+        if variant == 7:
+            return TaskRequestNative.IMAGE_SIMILARITY(
+                _UniffiFfiConverterTypeTaskUploadNative.read(buf),
+                _UniffiFfiConverterSequenceString.read(buf),
+                _UniffiFfiConverterOptionalUInt64.read(buf),
+            )
+        if variant == 8:
+            return TaskRequestNative.DEPTH(
+                _UniffiFfiConverterTypeTaskUploadNative.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+                _UniffiFfiConverterBoolean.read(buf),
+            )
+        if variant == 9:
+            return TaskRequestNative.CLASSIFY(
+                _UniffiFfiConverterTypeTaskUploadNative.read(buf),
+                _UniffiFfiConverterOptionalUInt64.read(buf),
+            )
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value.is_EMBED():
+            _UniffiFfiConverterSequenceString.check_lower(value.input)
+            return
+        if value.is_RERANK():
+            _UniffiFfiConverterString.check_lower(value.query)
+            _UniffiFfiConverterSequenceString.check_lower(value.documents)
+            _UniffiFfiConverterOptionalUInt64.check_lower(value.top_n)
+            return
+        if value.is_SYNTHESIZE():
+            _UniffiFfiConverterString.check_lower(value.input)
+            _UniffiFfiConverterString.check_lower(value.voice)
+            _UniffiFfiConverterOptionalString.check_lower(value.response_format)
+            _UniffiFfiConverterOptionalFloat32.check_lower(value.speed)
+            return
+        if value.is_DECIDE():
+            _UniffiFfiConverterString.check_lower(value.input)
+            _UniffiFfiConverterString.check_lower(value.schema_json)
+            _UniffiFfiConverterOptionalUInt8.check_lower(value.steps)
+            _UniffiFfiConverterOptionalUInt8.check_lower(value.samples)
+            _UniffiFfiConverterOptionalUInt32.check_lower(value.think)
+            return
+        if value.is_TRANSCRIBE():
+            _UniffiFfiConverterTypeTaskUploadNative.check_lower(value.audio)
+            _UniffiFfiConverterOptionalString.check_lower(value.language)
+            return
+        if value.is_OCR():
+            _UniffiFfiConverterTypeTaskUploadNative.check_lower(value.document)
+            _UniffiFfiConverterOptionalString.check_lower(value.pages)
+            _UniffiFfiConverterOptionalUInt32.check_lower(value.max_pages)
+            return
+        if value.is_IMAGE_SIMILARITY():
+            _UniffiFfiConverterTypeTaskUploadNative.check_lower(value.image)
+            _UniffiFfiConverterSequenceString.check_lower(value.labels)
+            _UniffiFfiConverterOptionalUInt64.check_lower(value.top_k)
+            return
+        if value.is_DEPTH():
+            _UniffiFfiConverterTypeTaskUploadNative.check_lower(value.image)
+            _UniffiFfiConverterOptionalString.check_lower(value.output_resolution)
+            _UniffiFfiConverterBoolean.check_lower(value.preview)
+            return
+        if value.is_CLASSIFY():
+            _UniffiFfiConverterTypeTaskUploadNative.check_lower(value.image)
+            _UniffiFfiConverterOptionalUInt64.check_lower(value.top_k)
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value.is_EMBED():
+            buf.write_i32(1)
+            _UniffiFfiConverterSequenceString.write(value.input, buf)
+        if value.is_RERANK():
+            buf.write_i32(2)
+            _UniffiFfiConverterString.write(value.query, buf)
+            _UniffiFfiConverterSequenceString.write(value.documents, buf)
+            _UniffiFfiConverterOptionalUInt64.write(value.top_n, buf)
+        if value.is_SYNTHESIZE():
+            buf.write_i32(3)
+            _UniffiFfiConverterString.write(value.input, buf)
+            _UniffiFfiConverterString.write(value.voice, buf)
+            _UniffiFfiConverterOptionalString.write(value.response_format, buf)
+            _UniffiFfiConverterOptionalFloat32.write(value.speed, buf)
+        if value.is_DECIDE():
+            buf.write_i32(4)
+            _UniffiFfiConverterString.write(value.input, buf)
+            _UniffiFfiConverterString.write(value.schema_json, buf)
+            _UniffiFfiConverterOptionalUInt8.write(value.steps, buf)
+            _UniffiFfiConverterOptionalUInt8.write(value.samples, buf)
+            _UniffiFfiConverterOptionalUInt32.write(value.think, buf)
+        if value.is_TRANSCRIBE():
+            buf.write_i32(5)
+            _UniffiFfiConverterTypeTaskUploadNative.write(value.audio, buf)
+            _UniffiFfiConverterOptionalString.write(value.language, buf)
+        if value.is_OCR():
+            buf.write_i32(6)
+            _UniffiFfiConverterTypeTaskUploadNative.write(value.document, buf)
+            _UniffiFfiConverterOptionalString.write(value.pages, buf)
+            _UniffiFfiConverterOptionalUInt32.write(value.max_pages, buf)
+        if value.is_IMAGE_SIMILARITY():
+            buf.write_i32(7)
+            _UniffiFfiConverterTypeTaskUploadNative.write(value.image, buf)
+            _UniffiFfiConverterSequenceString.write(value.labels, buf)
+            _UniffiFfiConverterOptionalUInt64.write(value.top_k, buf)
+        if value.is_DEPTH():
+            buf.write_i32(8)
+            _UniffiFfiConverterTypeTaskUploadNative.write(value.image, buf)
+            _UniffiFfiConverterOptionalString.write(value.output_resolution, buf)
+            _UniffiFfiConverterBoolean.write(value.preview, buf)
+        if value.is_CLASSIFY():
+            buf.write_i32(9)
+            _UniffiFfiConverterTypeTaskUploadNative.write(value.image, buf)
+            _UniffiFfiConverterOptionalUInt64.write(value.top_k, buf)
+
+
+
+class _UniffiFfiConverterSequenceFloat32(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterFloat32.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterFloat32.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterFloat32.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterSequenceSequenceFloat32(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterSequenceFloat32.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterSequenceFloat32.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterSequenceFloat32.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterSequenceTypeRankedDocumentNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeRankedDocumentNative.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeRankedDocumentNative.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeRankedDocumentNative.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterMapStringFloat32(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, items):
+        for (key, value) in items.items():
+            _UniffiFfiConverterString.check_lower(key)
+            _UniffiFfiConverterFloat32.check_lower(value)
+
+    @classmethod
+    def write(cls, items, buf):
+        buf.write_i32(len(items))
+        for (key, value) in items.items():
+            _UniffiFfiConverterString.write(key, buf)
+            _UniffiFfiConverterFloat32.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative map size")
+
+        # It would be nice to use a dict comprehension,
+        # but in Python 3.7 and before the evaluation order is not according to spec,
+        # so we we're reading the value before the key.
+        # This loop makes the order explicit: first reading the key, then the value.
+        d = {}
+        for i in range(count):
+            key = _UniffiFfiConverterString.read(buf)
+            val = _UniffiFfiConverterFloat32.read(buf)
+            d[key] = val
+        return d
+
+class _UniffiFfiConverterSequenceTypeTranscriptSegmentNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeTranscriptSegmentNative.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeTranscriptSegmentNative.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeTranscriptSegmentNative.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterSequenceTypeOcrPageNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeOcrPageNative.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeOcrPageNative.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeOcrPageNative.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterSequenceTypeLabelScoreNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        for item in value:
+            _UniffiFfiConverterTypeLabelScoreNative.check_lower(item)
+
+    @classmethod
+    def write(cls, value, buf):
+        items = len(value)
+        buf.write_i32(items)
+        for item in value:
+            _UniffiFfiConverterTypeLabelScoreNative.write(item, buf)
+
+    @classmethod
+    def read(cls, buf):
+        count = buf.read_i32()
+        if count < 0:
+            raise InternalError("Unexpected negative sequence length")
+
+        return [
+            _UniffiFfiConverterTypeLabelScoreNative.read(buf) for i in range(count)
+        ]
+
+class _UniffiFfiConverterOptionalTypeDepthPreviewNative(_UniffiConverterRustBuffer):
+    @classmethod
+    def check_lower(cls, value):
+        if value is not None:
+            _UniffiFfiConverterTypeDepthPreviewNative.check_lower(value)
+
+    @classmethod
+    def write(cls, value, buf):
+        if value is None:
+            buf.write_u8(0)
+            return
+
+        buf.write_u8(1)
+        _UniffiFfiConverterTypeDepthPreviewNative.write(value, buf)
+
+    @classmethod
+    def read(cls, buf):
+        flag = buf.read_u8()
+        if flag == 0:
+            return None
+        elif flag == 1:
+            return _UniffiFfiConverterTypeDepthPreviewNative.read(buf)
+        else:
+            raise InternalError("Unexpected flag byte for optional type")
+
+
+
+
+
+
+class TaskResponseNative:
+    def __init__(self):
+        raise RuntimeError("TaskResponseNative cannot be instantiated directly")
+
+    # Each enum variant is a nested class of the enum itself.
+    @dataclass
+    class EMBED:
+
+        def __init__(self, embeddings:typing.List[typing.List[float]], usage_json:typing.Optional[str]):
+            self.embeddings = embeddings
+
+
+            self.usage_json = usage_json
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.EMBED(embeddings={}, usage_json={})".format(self.embeddings, self.usage_json)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_EMBED():
+                return False
+            if self.embeddings != other.embeddings:
+                return False
+            if self.usage_json != other.usage_json:
+                return False
+            return True
+
+    @dataclass
+    class RERANK:
+
+        def __init__(self, results:typing.List[RankedDocumentNative]):
+            self.results = results
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.RERANK(results={})".format(self.results)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_RERANK():
+                return False
+            if self.results != other.results:
+                return False
+            return True
+
+    @dataclass
+    class SYNTHESIZE:
+
+        def __init__(self, audio:bytes, content_type:str):
+            self.audio = audio
+
+
+            self.content_type = content_type
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.SYNTHESIZE(audio={}, content_type={})".format(self.audio, self.content_type)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_SYNTHESIZE():
+                return False
+            if self.audio != other.audio:
+                return False
+            if self.content_type != other.content_type:
+                return False
+            return True
+
+    @dataclass
+    class DECIDE:
+
+        def __init__(self, value_json:str, confidence:typing.Optional[float], probabilities:dict[str, float]):
+            self.value_json = value_json
+
+
+            self.confidence = confidence
+
+
+            self.probabilities = probabilities
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.DECIDE(value_json={}, confidence={}, probabilities={})".format(self.value_json, self.confidence, self.probabilities)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_DECIDE():
+                return False
+            if self.value_json != other.value_json:
+                return False
+            if self.confidence != other.confidence:
+                return False
+            if self.probabilities != other.probabilities:
+                return False
+            return True
+
+    @dataclass
+    class TRANSCRIBE:
+
+        def __init__(self, text:str, language:typing.Optional[str], segments:typing.List[TranscriptSegmentNative]):
+            self.text = text
+
+
+            self.language = language
+
+
+            self.segments = segments
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.TRANSCRIBE(text={}, language={}, segments={})".format(self.text, self.language, self.segments)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_TRANSCRIBE():
+                return False
+            if self.text != other.text:
+                return False
+            if self.language != other.language:
+                return False
+            if self.segments != other.segments:
+                return False
+            return True
+
+    @dataclass
+    class OCR:
+
+        def __init__(self, text:str, markdown:str, pages:typing.List[OcrPageNative]):
+            self.text = text
+
+
+            self.markdown = markdown
+
+
+            self.pages = pages
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.OCR(text={}, markdown={}, pages={})".format(self.text, self.markdown, self.pages)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_OCR():
+                return False
+            if self.text != other.text:
+                return False
+            if self.markdown != other.markdown:
+                return False
+            if self.pages != other.pages:
+                return False
+            return True
+
+    @dataclass
+    class IMAGE_SIMILARITY:
+
+        def __init__(self, scores:typing.List[LabelScoreNative], score_type:str):
+            self.scores = scores
+
+
+            self.score_type = score_type
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.IMAGE_SIMILARITY(scores={}, score_type={})".format(self.scores, self.score_type)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_IMAGE_SIMILARITY():
+                return False
+            if self.scores != other.scores:
+                return False
+            if self.score_type != other.score_type:
+                return False
+            return True
+
+    @dataclass
+    class DEPTH:
+
+        def __init__(self, width:int, height:int, units:str, values:typing.List[float], preview:typing.Optional[DepthPreviewNative]):
+            self.width = width
+
+
+            self.height = height
+
+
+            self.units = units
+
+
+            self.values = values
+
+
+            self.preview = preview
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.DEPTH(width={}, height={}, units={}, values={}, preview={})".format(self.width, self.height, self.units, self.values, self.preview)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_DEPTH():
+                return False
+            if self.width != other.width:
+                return False
+            if self.height != other.height:
+                return False
+            if self.units != other.units:
+                return False
+            if self.values != other.values:
+                return False
+            if self.preview != other.preview:
+                return False
+            return True
+
+    @dataclass
+    class CLASSIFY:
+
+        def __init__(self, scores:typing.List[LabelScoreNative], score_type:str):
+            self.scores = scores
+
+
+            self.score_type = score_type
+
+
+            pass
+
+
+
+
+
+        def __str__(self):
+            return "TaskResponseNative.CLASSIFY(scores={}, score_type={})".format(self.scores, self.score_type)
+        def __eq__(self, other):
+            if not isinstance(other, TaskResponseNative):
+                return NotImplemented
+            if not other.is_CLASSIFY():
+                return False
+            if self.scores != other.scores:
+                return False
+            if self.score_type != other.score_type:
+                return False
+            return True
+
+
+
+    # For each variant, we have `is_NAME` and `is_name` methods for easily checking
+    # whether an instance is that variant.
+    def is_EMBED(self) -> bool:
+        return isinstance(self, TaskResponseNative.EMBED)
+    def is_embed(self) -> bool:
+        return isinstance(self, TaskResponseNative.EMBED)
+    def is_RERANK(self) -> bool:
+        return isinstance(self, TaskResponseNative.RERANK)
+    def is_rerank(self) -> bool:
+        return isinstance(self, TaskResponseNative.RERANK)
+    def is_SYNTHESIZE(self) -> bool:
+        return isinstance(self, TaskResponseNative.SYNTHESIZE)
+    def is_synthesize(self) -> bool:
+        return isinstance(self, TaskResponseNative.SYNTHESIZE)
+    def is_DECIDE(self) -> bool:
+        return isinstance(self, TaskResponseNative.DECIDE)
+    def is_decide(self) -> bool:
+        return isinstance(self, TaskResponseNative.DECIDE)
+    def is_TRANSCRIBE(self) -> bool:
+        return isinstance(self, TaskResponseNative.TRANSCRIBE)
+    def is_transcribe(self) -> bool:
+        return isinstance(self, TaskResponseNative.TRANSCRIBE)
+    def is_OCR(self) -> bool:
+        return isinstance(self, TaskResponseNative.OCR)
+    def is_ocr(self) -> bool:
+        return isinstance(self, TaskResponseNative.OCR)
+    def is_IMAGE_SIMILARITY(self) -> bool:
+        return isinstance(self, TaskResponseNative.IMAGE_SIMILARITY)
+    def is_image_similarity(self) -> bool:
+        return isinstance(self, TaskResponseNative.IMAGE_SIMILARITY)
+    def is_DEPTH(self) -> bool:
+        return isinstance(self, TaskResponseNative.DEPTH)
+    def is_depth(self) -> bool:
+        return isinstance(self, TaskResponseNative.DEPTH)
+    def is_CLASSIFY(self) -> bool:
+        return isinstance(self, TaskResponseNative.CLASSIFY)
+    def is_classify(self) -> bool:
+        return isinstance(self, TaskResponseNative.CLASSIFY)
+
+
+# Now, a little trick - we make each nested variant class be a subclass of the main
+# enum class, so that method calls and instance checks etc will work intuitively.
+# We might be able to do this a little more neatly with a metaclass, but this'll do.
+TaskResponseNative.EMBED = type("TaskResponseNative.EMBED", (TaskResponseNative.EMBED, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.RERANK = type("TaskResponseNative.RERANK", (TaskResponseNative.RERANK, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.SYNTHESIZE = type("TaskResponseNative.SYNTHESIZE", (TaskResponseNative.SYNTHESIZE, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.DECIDE = type("TaskResponseNative.DECIDE", (TaskResponseNative.DECIDE, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.TRANSCRIBE = type("TaskResponseNative.TRANSCRIBE", (TaskResponseNative.TRANSCRIBE, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.OCR = type("TaskResponseNative.OCR", (TaskResponseNative.OCR, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.IMAGE_SIMILARITY = type("TaskResponseNative.IMAGE_SIMILARITY", (TaskResponseNative.IMAGE_SIMILARITY, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.DEPTH = type("TaskResponseNative.DEPTH", (TaskResponseNative.DEPTH, TaskResponseNative,), {})  # type: ignore
+TaskResponseNative.CLASSIFY = type("TaskResponseNative.CLASSIFY", (TaskResponseNative.CLASSIFY, TaskResponseNative,), {})  # type: ignore
+
+
+
+
+class _UniffiFfiConverterTypeTaskResponseNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return TaskResponseNative.EMBED(
+                _UniffiFfiConverterSequenceSequenceFloat32.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+            )
+        if variant == 2:
+            return TaskResponseNative.RERANK(
+                _UniffiFfiConverterSequenceTypeRankedDocumentNative.read(buf),
+            )
+        if variant == 3:
+            return TaskResponseNative.SYNTHESIZE(
+                _UniffiFfiConverterBytes.read(buf),
+                _UniffiFfiConverterString.read(buf),
+            )
+        if variant == 4:
+            return TaskResponseNative.DECIDE(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterOptionalFloat32.read(buf),
+                _UniffiFfiConverterMapStringFloat32.read(buf),
+            )
+        if variant == 5:
+            return TaskResponseNative.TRANSCRIBE(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterOptionalString.read(buf),
+                _UniffiFfiConverterSequenceTypeTranscriptSegmentNative.read(buf),
+            )
+        if variant == 6:
+            return TaskResponseNative.OCR(
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterSequenceTypeOcrPageNative.read(buf),
+            )
+        if variant == 7:
+            return TaskResponseNative.IMAGE_SIMILARITY(
+                _UniffiFfiConverterSequenceTypeLabelScoreNative.read(buf),
+                _UniffiFfiConverterString.read(buf),
+            )
+        if variant == 8:
+            return TaskResponseNative.DEPTH(
+                _UniffiFfiConverterUInt32.read(buf),
+                _UniffiFfiConverterUInt32.read(buf),
+                _UniffiFfiConverterString.read(buf),
+                _UniffiFfiConverterSequenceFloat32.read(buf),
+                _UniffiFfiConverterOptionalTypeDepthPreviewNative.read(buf),
+            )
+        if variant == 9:
+            return TaskResponseNative.CLASSIFY(
+                _UniffiFfiConverterSequenceTypeLabelScoreNative.read(buf),
+                _UniffiFfiConverterString.read(buf),
+            )
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value.is_EMBED():
+            _UniffiFfiConverterSequenceSequenceFloat32.check_lower(value.embeddings)
+            _UniffiFfiConverterOptionalString.check_lower(value.usage_json)
+            return
+        if value.is_RERANK():
+            _UniffiFfiConverterSequenceTypeRankedDocumentNative.check_lower(value.results)
+            return
+        if value.is_SYNTHESIZE():
+            _UniffiFfiConverterBytes.check_lower(value.audio)
+            _UniffiFfiConverterString.check_lower(value.content_type)
+            return
+        if value.is_DECIDE():
+            _UniffiFfiConverterString.check_lower(value.value_json)
+            _UniffiFfiConverterOptionalFloat32.check_lower(value.confidence)
+            _UniffiFfiConverterMapStringFloat32.check_lower(value.probabilities)
+            return
+        if value.is_TRANSCRIBE():
+            _UniffiFfiConverterString.check_lower(value.text)
+            _UniffiFfiConverterOptionalString.check_lower(value.language)
+            _UniffiFfiConverterSequenceTypeTranscriptSegmentNative.check_lower(value.segments)
+            return
+        if value.is_OCR():
+            _UniffiFfiConverterString.check_lower(value.text)
+            _UniffiFfiConverterString.check_lower(value.markdown)
+            _UniffiFfiConverterSequenceTypeOcrPageNative.check_lower(value.pages)
+            return
+        if value.is_IMAGE_SIMILARITY():
+            _UniffiFfiConverterSequenceTypeLabelScoreNative.check_lower(value.scores)
+            _UniffiFfiConverterString.check_lower(value.score_type)
+            return
+        if value.is_DEPTH():
+            _UniffiFfiConverterUInt32.check_lower(value.width)
+            _UniffiFfiConverterUInt32.check_lower(value.height)
+            _UniffiFfiConverterString.check_lower(value.units)
+            _UniffiFfiConverterSequenceFloat32.check_lower(value.values)
+            _UniffiFfiConverterOptionalTypeDepthPreviewNative.check_lower(value.preview)
+            return
+        if value.is_CLASSIFY():
+            _UniffiFfiConverterSequenceTypeLabelScoreNative.check_lower(value.scores)
+            _UniffiFfiConverterString.check_lower(value.score_type)
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value.is_EMBED():
+            buf.write_i32(1)
+            _UniffiFfiConverterSequenceSequenceFloat32.write(value.embeddings, buf)
+            _UniffiFfiConverterOptionalString.write(value.usage_json, buf)
+        if value.is_RERANK():
+            buf.write_i32(2)
+            _UniffiFfiConverterSequenceTypeRankedDocumentNative.write(value.results, buf)
+        if value.is_SYNTHESIZE():
+            buf.write_i32(3)
+            _UniffiFfiConverterBytes.write(value.audio, buf)
+            _UniffiFfiConverterString.write(value.content_type, buf)
+        if value.is_DECIDE():
+            buf.write_i32(4)
+            _UniffiFfiConverterString.write(value.value_json, buf)
+            _UniffiFfiConverterOptionalFloat32.write(value.confidence, buf)
+            _UniffiFfiConverterMapStringFloat32.write(value.probabilities, buf)
+        if value.is_TRANSCRIBE():
+            buf.write_i32(5)
+            _UniffiFfiConverterString.write(value.text, buf)
+            _UniffiFfiConverterOptionalString.write(value.language, buf)
+            _UniffiFfiConverterSequenceTypeTranscriptSegmentNative.write(value.segments, buf)
+        if value.is_OCR():
+            buf.write_i32(6)
+            _UniffiFfiConverterString.write(value.text, buf)
+            _UniffiFfiConverterString.write(value.markdown, buf)
+            _UniffiFfiConverterSequenceTypeOcrPageNative.write(value.pages, buf)
+        if value.is_IMAGE_SIMILARITY():
+            buf.write_i32(7)
+            _UniffiFfiConverterSequenceTypeLabelScoreNative.write(value.scores, buf)
+            _UniffiFfiConverterString.write(value.score_type, buf)
+        if value.is_DEPTH():
+            buf.write_i32(8)
+            _UniffiFfiConverterUInt32.write(value.width, buf)
+            _UniffiFfiConverterUInt32.write(value.height, buf)
+            _UniffiFfiConverterString.write(value.units, buf)
+            _UniffiFfiConverterSequenceFloat32.write(value.values, buf)
+            _UniffiFfiConverterOptionalTypeDepthPreviewNative.write(value.preview, buf)
+        if value.is_CLASSIFY():
+            buf.write_i32(9)
+            _UniffiFfiConverterSequenceTypeLabelScoreNative.write(value.scores, buf)
+            _UniffiFfiConverterString.write(value.score_type, buf)
+
+
+
+
+
+
+
+
+class TaskRoutingNative(enum.Enum):
+
+    LOCAL_FIRST = 0
+
+    LOCAL_ONLY = 1
+
+
+
+class _UniffiFfiConverterTypeTaskRoutingNative(_UniffiConverterRustBuffer):
+    @staticmethod
+    def read(buf):
+        variant = buf.read_i32()
+        if variant == 1:
+            return TaskRoutingNative.LOCAL_FIRST
+        if variant == 2:
+            return TaskRoutingNative.LOCAL_ONLY
+        raise InternalError("Raw enum value doesn't match any cases")
+
+    @staticmethod
+    def check_lower(value):
+        if value == TaskRoutingNative.LOCAL_FIRST:
+            return
+        if value == TaskRoutingNative.LOCAL_ONLY:
+            return
+        raise ValueError(value)
+
+    @staticmethod
+    def write(value, buf):
+        if value == TaskRoutingNative.LOCAL_FIRST:
+            buf.write_i32(1)
+        if value == TaskRoutingNative.LOCAL_ONLY:
+            buf.write_i32(2)
+
+
+
 class _UniffiFfiConverterInt16(_UniffiConverterPrimitiveInt):
     CLASS_NAME = "i16"
     VALUE_MIN = -2**15
@@ -2556,38 +4657,6 @@ class _UniffiFfiConverterSequenceInt16(_UniffiConverterRustBuffer):
 
         return [
             _UniffiFfiConverterInt16.read(buf) for i in range(count)
-        ]
-
-class _UniffiFfiConverterFloat32(_UniffiConverterPrimitiveFloat):
-    @staticmethod
-    def read(buf):
-        return buf.read_float()
-
-    @staticmethod
-    def write(value, buf):
-        buf.write_float(value)
-
-class _UniffiFfiConverterSequenceFloat32(_UniffiConverterRustBuffer):
-    @classmethod
-    def check_lower(cls, value):
-        for item in value:
-            _UniffiFfiConverterFloat32.check_lower(item)
-
-    @classmethod
-    def write(cls, value, buf):
-        items = len(value)
-        buf.write_i32(items)
-        for item in value:
-            _UniffiFfiConverterFloat32.write(item, buf)
-
-    @classmethod
-    def read(cls, buf):
-        count = buf.read_i32()
-        if count < 0:
-            raise InternalError("Unexpected negative sequence length")
-
-        return [
-            _UniffiFfiConverterFloat32.read(buf) for i in range(count)
         ]
 
 
@@ -2738,26 +4807,6 @@ class _UniffiFfiConverterTypeLiveTranscriptionNative:
     def write(cls, value: LiveTranscriptionNative, buf: _UniffiRustBuffer):
         buf.write_u64(cls.lower(value))
 
-class _UniffiFfiConverterBytes(_UniffiConverterRustBuffer):
-    @staticmethod
-    def read(buf):
-        size = buf.read_i32()
-        if size < 0:
-            raise InternalError("Unexpected negative byte string length")
-        return buf.read(size)
-
-    @staticmethod
-    def check_lower(value):
-        try:
-            memoryview(value)
-        except TypeError:
-            raise TypeError("a bytes-like object is required, not {!r}".format(type(value).__name__))
-
-    @staticmethod
-    def write(value, buf):
-        buf.write_i32(len(value))
-        buf.write(value)
-
 class _UniffiFfiConverterSequenceTypeModelNative(_UniffiConverterRustBuffer):
     @classmethod
     def check_lower(cls, value):
@@ -2831,6 +4880,86 @@ class _UniffiTraitImplOpenAiStreamListenerImpl:
 
 # The _UniffiConverter which transforms the Callbacks in to Handles to pass to Rust.
 _UniffiFfiConverterTypeOpenAiStreamListener = _UniffiCallbackInterfaceFfiConverter()
+
+
+class TaskCancellationNativeProtocol(typing.Protocol):
+
+    def cancel(self, ) -> None:
+        raise NotImplementedError
+
+class TaskCancellationNative(TaskCancellationNativeProtocol):
+
+    _handle: ctypes.c_uint64
+    def __init__(self, ):
+        _uniffi_lowered_args = (
+        )
+        _uniffi_lift_return = _UniffiFfiConverterTypeTaskCancellationNative.lift
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_meshllm_ffi_fn_constructor_taskcancellationnative_new,
+            *_uniffi_lowered_args,
+        )
+        self._handle = _uniffi_ffi_result
+
+    def __del__(self):
+        # In case of partial initialization of instances.
+        handle = getattr(self, "_handle", None)
+        if handle is not None:
+            _uniffi_rust_call(_UniffiLib.uniffi_meshllm_ffi_fn_free_taskcancellationnative, handle)
+
+    def _uniffi_clone_handle(self):
+        return _uniffi_rust_call(_UniffiLib.uniffi_meshllm_ffi_fn_clone_taskcancellationnative, self._handle)
+
+    # Used by alternative constructors or any methods which return this type.
+    @classmethod
+    def _uniffi_make_instance(cls, handle):
+        # Lightly yucky way to bypass the usual __init__ logic
+        # and just create a new instance with the required handle.
+        inst = cls.__new__(cls)
+        inst._handle = handle
+        return inst
+    def cancel(self, ) -> None:
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+        )
+        _uniffi_lift_return = lambda val: None
+        _uniffi_error_converter = None
+        _uniffi_ffi_result = _uniffi_rust_call_with_error(
+            _uniffi_error_converter,
+            _UniffiLib.uniffi_meshllm_ffi_fn_method_taskcancellationnative_cancel,
+            *_uniffi_lowered_args,
+        )
+        return _uniffi_lift_return(_uniffi_ffi_result)
+
+
+
+
+
+class _UniffiFfiConverterTypeTaskCancellationNative:
+    @staticmethod
+    def lift(value: int) -> TaskCancellationNative:
+        return TaskCancellationNative._uniffi_make_instance(value)
+
+    @staticmethod
+    def check_lower(value: TaskCancellationNative):
+        if not isinstance(value, TaskCancellationNative):
+            raise TypeError("Expected TaskCancellationNative instance, {} found".format(type(value).__name__))
+
+    @staticmethod
+    def lower(value: TaskCancellationNative) -> ctypes.c_uint64:
+        return value._uniffi_clone_handle()
+
+    @classmethod
+    def read(cls, buf: _UniffiRustBuffer) -> TaskCancellationNative:
+        ptr = buf.read_u64()
+        if ptr == 0:
+            raise InternalError("Raw handle value was null")
+        return cls.lift(ptr)
+
+    @classmethod
+    def write(cls, value: TaskCancellationNative, buf: _UniffiRustBuffer):
+        buf.write_u64(cls.lower(value))
 
 class _UniffiFfiConverterOptionalTypeRuntimeCapacityNative(_UniffiConverterRustBuffer):
     @classmethod
@@ -2913,6 +5042,8 @@ class MeshNodeHandleProtocol(typing.Protocol):
     def openai_stream(self, path: str,body_json: str,listener: OpenAiStreamListener) -> str:
         raise NotImplementedError
     def remove_membership(self, name: str) -> bool:
+        raise NotImplementedError
+    async def run_task_native(self, model: str,request: TaskRequestNative,routing: TaskRoutingNative,cancellation: TaskCancellationNative) -> TaskResponseNative:
         raise NotImplementedError
     def runtime_capacity(self, model: str) -> typing.Optional[RuntimeCapacityNative]:
         """
@@ -3137,6 +5268,32 @@ class MeshNodeHandle(MeshNodeHandleProtocol):
             *_uniffi_lowered_args,
         )
         return _uniffi_lift_return(_uniffi_ffi_result)
+    async def run_task_native(self, model: str,request: TaskRequestNative,routing: TaskRoutingNative,cancellation: TaskCancellationNative) -> TaskResponseNative:
+
+        _UniffiFfiConverterString.check_lower(model)
+
+        _UniffiFfiConverterTypeTaskRequestNative.check_lower(request)
+
+        _UniffiFfiConverterTypeTaskRoutingNative.check_lower(routing)
+
+        _UniffiFfiConverterTypeTaskCancellationNative.check_lower(cancellation)
+        _uniffi_lowered_args = (
+            self._uniffi_clone_handle(),
+            _UniffiFfiConverterString.lower(model),
+            _UniffiFfiConverterTypeTaskRequestNative.lower(request),
+            _UniffiFfiConverterTypeTaskRoutingNative.lower(routing),
+            _UniffiFfiConverterTypeTaskCancellationNative.lower(cancellation),
+        )
+        _uniffi_lift_return = _UniffiFfiConverterTypeTaskResponseNative.lift
+        _uniffi_error_converter = _UniffiFfiConverterTypeTaskErrorNative
+        return await _uniffi_rust_call_async(
+            _UniffiLib.uniffi_meshllm_ffi_fn_method_meshnodehandle_run_task_native(*_uniffi_lowered_args),
+            _UniffiLib.ffi_meshllm_ffi_rust_future_poll_rust_buffer,
+            _UniffiLib.ffi_meshllm_ffi_rust_future_complete_rust_buffer,
+            _UniffiLib.ffi_meshllm_ffi_rust_future_free_rust_buffer,
+            _uniffi_lift_return,
+            _uniffi_error_converter,
+        )
     def runtime_capacity(self, model: str) -> typing.Optional[RuntimeCapacityNative]:
         """
         Current local capacity for an exact serving ID; unavailable is not zero.
@@ -3502,18 +5659,29 @@ __all__ = [
     "FfiError",
     "NativeRuntimePruneModeNative",
     "OpenAiStreamEventNative",
+    "TaskErrorKindNative",
+    "TaskErrorNative",
+    "TaskRequestNative",
+    "TaskResponseNative",
+    "TaskRoutingNative",
     "CacheTierNative",
+    "DepthPreviewNative",
     "InstalledNativeRuntimeNative",
+    "LabelScoreNative",
     "ModelNative",
     "NativeRuntimeDownloadProgressNative",
     "NativeRuntimeInstallOptionsNative",
     "NativeRuntimeInstallOutcomeNative",
     "NativeRuntimePruneResultNative",
     "NodeStatusNative",
+    "OcrPageNative",
     "OpenAiResponseNative",
+    "RankedDocumentNative",
     "RuntimeCapacityNative",
     "SharedKvPoolNative",
     "RuntimeMetricsNative",
+    "TaskUploadNative",
+    "TranscriptSegmentNative",
     "create_node",
     "create_node_config_json",
     "current_mesh_version",
@@ -3524,6 +5692,8 @@ __all__ = [
     "remove_native_runtime",
     "LiveTranscriptionNative",
     "LiveTranscriptionNativeProtocol",
+    "TaskCancellationNative",
+    "TaskCancellationNativeProtocol",
     "MeshNodeHandle",
     "MeshNodeHandleProtocol",
     "OpenAiStreamListener",

@@ -7,6 +7,7 @@ import sys
 import threading
 import unittest
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import patch
@@ -15,12 +16,20 @@ sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "src"))
 
 from meshllm import (
     LaneCapacity,
+    LiveTranscriptionEvent,
+    LiveTranscriptionOptions,
+    LiveTurnDetection,
     MeshModel,
     MeshModelPage,
     Node,
     OpenAIRequestError,
     OpenAIStreamChunk,
     OpenAIStreamStarted,
+    TaskError,
+    TaskErrorKind,
+    TaskRequest,
+    TaskRouting,
+    TaskUpload,
 )
 from meshllm.client import _EventSink
 
@@ -616,6 +625,373 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
             await anext(stream)
 
         self.assertEqual(handle.cancelled, ["fast-stream"])
+
+
+class TaskInputTests(unittest.TestCase):
+    def test_task_constructors_reject_a_single_string_instead_of_splitting_it(self) -> None:
+        from meshllm import TaskError, TaskErrorKind, TaskRequest, TaskUpload
+
+        requests = (
+            lambda: TaskRequest.embed("abc"),
+            lambda: TaskRequest.rerank("query", "abc"),
+            lambda: TaskRequest.image_similarity(TaskUpload(b"image"), "abc"),
+        )
+        for request in requests:
+            with self.assertRaises(TaskError) as caught:
+                request()
+            self.assertEqual(caught.exception.kind, TaskErrorKind.INVALID_REQUEST)
+
+
+class LiveTranscriptionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_completed_sessions_release_their_reader_thread(self) -> None:
+        for ending in ("eof", "stop"):
+            with self.subTest(ending=ending):
+                reading = asyncio.Event()
+                ended = threading.Event()
+                threads = []
+                loop = asyncio.get_running_loop()
+
+                def next_event() -> None:
+                    threads.append(threading.current_thread())
+                    loop.call_soon_threadsafe(reading.set)
+                    self.assertTrue(ended.wait(timeout=10))
+
+                def stop() -> str:
+                    threads.append(threading.current_thread())
+                    ended.set()
+                    return json.dumps([{"type": "completed", "transcript": "hello"}])
+
+                native = SimpleNamespace(
+                    next_event_json=next_event, stop_json=stop, close_audio=ended.set,
+                )
+                session = await Node(SimpleNamespace(start_live_transcription_json=lambda _: native)).start_live_transcription()
+                reader = asyncio.create_task(session.next_event())
+                try:
+                    await asyncio.wait_for(reading.wait(), 10)
+                    if ending == "stop":
+                        results = await session.stop()
+                        self.assertEqual(results[0].transcript, "hello")
+                    else:
+                        ended.set()
+                    self.assertIsNone(await asyncio.wait_for(reader, 10))
+                    for thread in threads:
+                        await asyncio.to_thread(thread.join, 10)
+                        self.assertFalse(thread.is_alive())
+                    self.assertIsNone(await session.next_event())
+                finally:
+                    await session.close()
+
+    async def test_options_audio_and_events_use_the_native_session(self) -> None:
+        calls = []
+        events = iter([
+            {"type": "speech_started", "item_id": "turn", "audio_start_ms": 0},
+            {"type": "tentative", "item_id": "turn", "text": ""},
+            {"type": "delta", "item_id": "turn", "text": "hello"},
+        ])
+
+        def start(payload: str) -> SimpleNamespace:
+            calls.append(("start", json.loads(payload)))
+            return SimpleNamespace(
+                send_audio=lambda samples: calls.append(("audio", samples)),
+                send_audio_f32=lambda samples: calls.append(("float_audio", samples)),
+                commit=lambda: calls.append(("commit",)),
+                next_event_json=lambda: json.dumps(next(events)),
+                stop_json=lambda: json.dumps([
+                    {"type": "speech_stopped", "item_id": "turn", "audio_end_ms": 100},
+                    {"type": "committed", "item_id": "turn"},
+                    {"type": "completed", "item_id": "turn", "transcript": "hello"},
+                    {"type": "error", "message": "fixture message"},
+                ]),
+                close_audio=lambda: calls.append(("close",)),
+            )
+
+        node = Node(SimpleNamespace(start_live_transcription_json=start))
+        options = LiveTranscriptionOptions(
+            model="whisper", language="en", prompt="Names", sample_rate=48_000,
+            turn_detection=None, step_ms=400, tentative=True,
+        )
+        async with await node.start_live_transcription(options) as session:
+            await session.send_audio((1, -2))
+            await session.send_audio_f32((0.5, -0.5))
+            await session.commit()
+            self.assertEqual(await session.next_event(), LiveTranscriptionEvent(
+                "speech_started", item_id="turn", audio_start_ms=0,
+            ))
+            self.assertEqual((await session.next_event()).text, "")
+            self.assertEqual((await session.next_event()).text, "hello")
+            stopped, committed, completed, error = await session.stop()
+            self.assertEqual(stopped.audio_end_ms, 100)
+            self.assertEqual(committed.type, "committed")
+            self.assertEqual(completed.transcript, "hello")
+            self.assertEqual(error.message, "fixture message")
+        await session.close()
+
+        self.assertEqual(calls, [
+            ("start", {
+                "model": "whisper", "language": "en", "prompt": "Names", "sample_rate": 48_000,
+                "turn_detection": None, "step_ms": 400, "tentative": True,
+            }),
+            ("audio", [1, -2]), ("float_audio", [0.5, -0.5]), ("commit",), ("close",),
+        ])
+
+    async def test_iterator_close_and_defaults(self) -> None:
+        closed = threading.Event()
+
+        def start(payload: str) -> SimpleNamespace:
+            self.assertEqual(json.loads(payload)["turn_detection"], {
+                "threshold": 0.5, "prefix_padding_ms": 300, "silence_duration_ms": 500,
+            })
+            return SimpleNamespace(
+                next_event_json=lambda: '{"type":"delta","item_id":"turn","text":"hello"}',
+                close_audio=closed.set,
+            )
+
+        node = Node(SimpleNamespace(start_live_transcription_json=start))
+        self.assertEqual(LiveTranscriptionOptions().turn_detection, LiveTurnDetection())
+        for read_first in (False, True):
+            with self.subTest(read_first=read_first):
+                closed.clear()
+                session = await node.start_live_transcription()
+                events = session.events()
+                if read_first:
+                    self.assertEqual((await anext(events)).text, "hello")
+                await events.aclose()
+                self.assertTrue(closed.is_set())
+                with self.assertRaises(StopAsyncIteration):
+                    await anext(events)
+
+    async def test_command_cancellation_does_not_wait_for_the_default_executor(self) -> None:
+        from meshllm import LiveTranscription
+
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        busy = asyncio.Event()
+        release_default = threading.Event()
+
+        def unrelated_work() -> None:
+            loop.call_soon_threadsafe(busy.set)
+            release_default.wait(timeout=10)
+
+        unrelated = loop.run_in_executor(None, unrelated_work)
+        try:
+            await asyncio.wait_for(busy.wait(), 2)
+            for method, args in (
+                ("send_audio", ([1],)), ("send_audio_f32", ([0.5],)),
+                ("commit", ()), ("stop", ()),
+            ):
+                with self.subTest(method=method):
+                    entered = asyncio.Event()
+                    closed = threading.Event()
+                    completed = threading.Event()
+
+                    def command(*_args: object) -> str:
+                        loop.call_soon_threadsafe(entered.set)
+                        if not closed.wait(timeout=10):
+                            raise TimeoutError("session did not close")
+                        completed.set()
+                        return "[]"
+
+                    session = LiveTranscription(SimpleNamespace(
+                        send_audio=command, send_audio_f32=command, commit=command,
+                        stop_json=command, close_audio=closed.set,
+                    ))
+                    task = asyncio.create_task(getattr(session, method)(*args))
+                    try:
+                        await asyncio.wait_for(entered.wait(), 2)
+                        task.cancel()
+                        done, _ = await asyncio.wait({task}, timeout=2)
+                        self.assertIn(task, done)
+                        with self.assertRaises(asyncio.CancelledError):
+                            await task
+                        self.assertTrue(completed.is_set())
+                        self.assertFalse(release_default.is_set())
+                    finally:
+                        await session.close()
+                        await asyncio.gather(task, return_exceptions=True)
+        finally:
+            release_default.set()
+            await unrelated
+
+    async def test_iterator_close_waits_for_a_pending_read_to_finish(self) -> None:
+        from meshllm import LiveTranscription
+
+        loop = asyncio.get_running_loop()
+        reading = asyncio.Event()
+        closed = threading.Event()
+
+        def read() -> None:
+            loop.call_soon_threadsafe(reading.set)
+            if not closed.wait(timeout=10):
+                raise TimeoutError("session did not close")
+
+        session = LiveTranscription(SimpleNamespace(
+            next_event_json=read, close_audio=closed.set,
+        ))
+        events = session.events()
+        reader = asyncio.create_task(anext(events))
+        try:
+            await asyncio.wait_for(reading.wait(), 2)
+            await asyncio.wait_for(events.aclose(), 2)
+            self.assertTrue(closed.is_set())
+            with self.assertRaises(StopAsyncIteration):
+                await reader
+        finally:
+            await session.close()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def test_repeated_cancellation_during_start_closes_the_returned_session(self) -> None:
+        entered = threading.Event()
+        release_start = threading.Event()
+        closing = threading.Event()
+        release_close = threading.Event()
+        closed = threading.Event()
+
+        def start(_payload: str) -> SimpleNamespace:
+            entered.set()
+            self.assertTrue(release_start.wait(timeout=10))
+            return SimpleNamespace(close_audio=close)
+
+        def close() -> None:
+            closing.set()
+            self.assertTrue(release_close.wait(timeout=10))
+            closed.set()
+
+        node = Node(SimpleNamespace(start_live_transcription_json=start))
+        task = asyncio.create_task(node.start_live_transcription())
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 10))
+            task.cancel()
+            release_start.set()
+            self.assertTrue(await asyncio.to_thread(closing.wait, 10))
+            task.cancel()
+            self.assertFalse(task.done())
+        finally:
+            release_start.set()
+            release_close.set()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(closed.is_set())
+
+    async def test_live_reader_leaves_the_single_default_worker_free_to_commit(self) -> None:
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        entered = asyncio.Event()
+        committed = threading.Event()
+
+        def next_event() -> str:
+            loop.call_soon_threadsafe(entered.set)
+            if not committed.wait(timeout=5):
+                raise TimeoutError("audio never committed")
+            return '{"type":"delta","item_id":"turn","text":"hello"}'
+
+        from meshllm import LiveTranscription
+
+        session = LiveTranscription(SimpleNamespace(
+            next_event_json=next_event, commit=committed.set, close_audio=committed.set,
+        ))
+        reader = asyncio.create_task(session.next_event())
+        try:
+            await asyncio.wait_for(entered.wait(), 2)
+            await asyncio.wait_for(session.commit(), 2)
+            event = await asyncio.wait_for(reader, 2)
+            self.assertEqual(event.text, "hello")
+        finally:
+            await session.close()
+            await asyncio.gather(reader, return_exceptions=True)
+
+    async def test_cancelled_reader_closes_with_the_default_executor_busy(self) -> None:
+        loop = asyncio.get_running_loop()
+        loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
+        reading = asyncio.Event()
+        closed = threading.Event()
+        finished = threading.Event()
+
+        def next_event() -> None:
+            loop.call_soon_threadsafe(reading.set)
+            self.assertTrue(closed.wait(timeout=10))
+            finished.set()
+
+        native = SimpleNamespace(next_event_json=next_event, close_audio=closed.set)
+        node = Node(SimpleNamespace(start_live_transcription_json=lambda _: native))
+        session = await node.start_live_transcription()
+        reader = asyncio.create_task(session.next_event())
+        try:
+            await asyncio.wait_for(reading.wait(), 10)
+            reader.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await asyncio.wait_for(reader, 10)
+            self.assertTrue(finished.is_set())
+        finally:
+            closed.set()
+
+
+class NativeTaskTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ocr_forwards_binary_fields_and_routing(self) -> None:
+        async def run(model, request, routing, cancellation):
+            self.assertEqual(model, "ocr-model")
+            self.assertEqual(routing, "local-only")
+            self.assertEqual(request["document"], (b"PDF", "scan.pdf", "application/pdf"))
+            self.assertEqual(request["pages"], "2-4")
+            self.assertIsNone(request["max_pages"])
+            return SimpleNamespace(text="report")
+
+        binding = SimpleNamespace(
+            TaskCancellationNative=object,
+            TaskRoutingNative=SimpleNamespace(LOCAL_ONLY="local-only"),
+            TaskRequestNative=SimpleNamespace(OCR=dict),
+            TaskUploadNative=lambda *, bytes, filename, content_type: (bytes, filename, content_type),
+        )
+        with patch("meshllm.tasks.native", return_value=binding):
+            result = await Node(SimpleNamespace(run_task_native=run)).run_task(
+                "ocr-model", TaskRequest.ocr(TaskUpload(b"PDF", "scan.pdf", "application/pdf"), pages="2-4"),
+                routing=TaskRouting.LOCAL_ONLY,
+            )
+        self.assertEqual(result.text, "report")
+
+    async def test_cancel_signals_native_operation(self) -> None:
+        started = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def run(*args):
+            started.set()
+            await asyncio.Future()
+
+        binding = SimpleNamespace(
+            TaskCancellationNative=lambda: SimpleNamespace(cancel=stopped.set),
+            TaskRoutingNative=SimpleNamespace(LOCAL_FIRST="local-first"),
+            TaskRequestNative=SimpleNamespace(EMBED=dict),
+        )
+        with patch("meshllm.tasks.native", return_value=binding):
+            task = asyncio.create_task(Node(SimpleNamespace(run_task_native=run)).run_task(
+                "model", TaskRequest.embed(["query"]),
+            ))
+            await asyncio.wait_for(started.wait(), 2)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertTrue(stopped.is_set())
+
+    async def test_error_retains_kind_and_provider_operations(self) -> None:
+        class NativeFailure(Exception):
+            kind = SimpleNamespace(name="UNSUPPORTED")
+            model = "model"
+            operations = ["ocr"]
+            detail = "no embedding operation"
+
+        async def run(*args):
+            raise NativeFailure()
+
+        binding = SimpleNamespace(
+            TaskCancellationNative=object,
+            TaskRoutingNative=SimpleNamespace(LOCAL_FIRST="local-first"),
+            TaskRequestNative=SimpleNamespace(EMBED=dict),
+            TaskErrorNative=SimpleNamespace(Failed=NativeFailure),
+        )
+        with patch("meshllm.tasks.native", return_value=binding), self.assertRaises(TaskError) as context:
+            await Node(SimpleNamespace(run_task_native=run)).run_task("model", TaskRequest.embed(["query"]))
+        self.assertEqual(context.exception.kind, TaskErrorKind.UNSUPPORTED)
+        self.assertEqual(context.exception.model, "model")
+        self.assertEqual(context.exception.operations, ("ocr",))
 
 
 if __name__ == "__main__":

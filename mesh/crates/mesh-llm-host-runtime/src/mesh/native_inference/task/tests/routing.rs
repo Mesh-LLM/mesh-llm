@@ -28,25 +28,19 @@ async fn a_peer_only_model_requires_peer_routing() {
         .await
         .unwrap();
     assert!(matches!(embedded, TaskResponse::Embed { .. }));
-    #[cfg(feature = "onnx-task-runtime")]
-    {
-        assert_eq!(
-            requester
-                .native_run_task(MODEL, TaskRouting::default(), ocr())
-                .await
-                .unwrap()
-                .operation(),
-            TaskOperation::Ocr
-        );
-    }
+    assert_eq!(
+        requester
+            .native_run_task(MODEL, TaskRouting::default(), ocr())
+            .await
+            .unwrap()
+            .operation(),
+        TaskOperation::Ocr
+    );
 
     // The provider executed the task, and the requester holds no backend of its
     // own.
     assert_eq!(provider_backend.calls(), vec!["embedding"]);
-    #[cfg(feature = "onnx-task-runtime")]
     assert_eq!(provider_media.runs(), vec![TaskOperation::Ocr]);
-    #[cfg(not(feature = "onnx-task-runtime"))]
-    assert!(provider_media.runs().is_empty());
     assert!(
         requester.native_inference.backends.read().await.is_empty(),
         "the requester must not register a backend it does not serve"

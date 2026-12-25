@@ -152,6 +152,80 @@ Package the matching addon under `native/<platform>-<arch>/` and a compatible
 native runtime for applications that serve models. Resolve bundled runtimes
 explicitly and put writable cache data in the application's data directory.
 
+## Run native inference tasks
+
+`node.runTask(model, request, options)` runs a typed task through the embedded
+node. The default routing policy, `local_first`, prefers a compatible local
+provider and can select a peer. Choose `local_only` to require a provider on
+this node. Pass an `AbortSignal` to cancel a queued or active task.
+
+```js
+const { TaskError } = require('@mesh-llm/sdk')
+
+async function embedHere(node, model, texts, signal) {
+  try {
+    const result = await node.runTask(model, { task: 'embed', input: texts }, {
+      routing: 'local_only',
+      signal
+    })
+    return result.embeddings
+  } catch (error) {
+    if (error instanceof TaskError && error.kind === 'model_unavailable') {
+      console.error('No local embedder is available', error.model, error.operations)
+    }
+    throw error
+  }
+}
+```
+
+Use a model ID from native discovery. Configure each model alias for the
+corresponding workload. The audio, PDF, and image inputs are Node Buffers or
+Uint8Arrays.
+
+```js
+const audio = { bytes: wavBytes, filename: 'speech.wav', contentType: 'audio/wav' }
+const document = { bytes: pdfBytes, filename: 'scan.pdf', contentType: 'application/pdf' }
+const image = { bytes: imageBytes, filename: 'photo.png', contentType: 'image/png' }
+const choiceSchema = {
+  type: 'object',
+  properties: { choice: { type: 'string', enum: ['keep', 'discard'] } },
+  required: ['choice'],
+  additionalProperties: false
+}
+const tasks = [
+  ['embedder', { task: 'embed', input: ['mesh inference'] }],
+  ['reranker', { task: 'rerank', query: 'shipping', documents: ['shipping', 'returns'], topN: 1 }],
+  ['tts', { task: 'synthesize', input: 'Hello', voice: 'alloy', responseFormat: 'wav' }],
+  ['decider', { task: 'decide', input: 'Keep the receipt?', schema: choiceSchema }],
+  ['speech-file', { task: 'transcribe', audio, language: 'en' }],
+  ['ocr', { task: 'ocr', document, pages: '1-2' }],
+  ['image-search', { task: 'image_similarity', image, labels: ['cat', 'dog'], topK: 1 }],
+  ['depth', { task: 'depth', image, outputResolution: 'native', preview: true }],
+  ['classifier', { task: 'classify', image, topK: 3 }]
+]
+for (const [model, request] of tasks) {
+  const result = await node.runTask(model, request, { routing: 'local_only' })
+  switch (result.task) {
+    case 'embed': console.log(result.embeddings[0]); break
+    case 'rerank': console.log(result.results[0]?.index); break
+    case 'synthesize': console.log(result.contentType, result.audio.length); break
+    case 'decide': console.log(result.value.choice); break
+    case 'transcribe':
+    case 'ocr': console.log(result.text); break
+    case 'image_similarity':
+    case 'classify': console.log(result.scores[0]?.label); break
+    case 'depth': console.log(result.width, result.height, result.values.length); break
+  }
+}
+```
+
+Responses retain the request's `task` discriminator. Binary fields such as
+synthesized audio and depth-preview pixels are returned as Node Buffers. For
+local OCR, image similarity, depth and classification, build the addon with the
+ONNX task runtime on a supported target using
+`MESH_NODE_ONNX_TASK_RUNTIME=1 npm run build:native`. The default addon build
+keeps that runtime optional.
+
 ## Document OCR
 
 Discover an OCR provider, then submit the PDF or image bytes through Mesh:

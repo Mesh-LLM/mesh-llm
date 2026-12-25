@@ -201,6 +201,22 @@ public final class Node: @unchecked Sendable {
         try await runBlocking { try handle.joinToken(token: token) }
     }
 
+    /// Run a typed inference task. Cancelling the Swift task cancels the request.
+    public func runTask(
+        model: String,
+        request: TaskRequestNative,
+        routing: TaskRoutingNative = .localFirst
+    ) async throws -> TaskResponseNative {
+        let cancellation = TaskCancellationNative()
+        return try await withTaskCancellationHandler {
+            try await handle.runTaskNative(
+                model: model, request: request, routing: routing, cancellation: cancellation
+            )
+        } onCancel: {
+            cancellation.cancel()
+        }
+    }
+
     /// Transcribe in process with a locally loaded speech model. Close the session to cancel inference.
     public func startLiveTranscription(_ options: LiveTranscriptionOptions = LiveTranscriptionOptions()) async throws -> LiveTranscription {
         let handle = self.handle

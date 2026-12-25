@@ -155,6 +155,35 @@ metadata and provider observations are typed. A provider's runtime context limit
 or thinking controls do not describe every replica. Missing metadata remains
 unknown. See [Mesh model discovery](../MODEL_DISCOVERY.md) for complete shapes.
 
+## Run a task on this node only
+
+`run_task` prefers a compatible local model and can select a peer. Use
+`TaskRouting::LocalOnly` to keep a typed task on the embedded node. Start the
+node with `MeshNode::builder().serve()` to load a model and enable SDK inference.
+
+```rust,no_run
+use mesh_llm_sdk::{MeshNode, task::{TaskError, TaskRequest, TaskResponse, TaskRouting}};
+
+async fn embed_here(node: &MeshNode, model: &str) -> Result<Vec<Vec<f32>>, TaskError> {
+    let request = TaskRequest::Embed { input: vec!["text to embed".into()] };
+    let response = node.run_task_with_routing(model, request, TaskRouting::LocalOnly).await?;
+    let TaskResponse::Embed { embeddings, .. } = response else {
+        return Err(TaskError::backend("expected embeddings"));
+    };
+    Ok(embeddings)
+}
+```
+
+Local models configured for on-demand loading are eligible. If this node
+cannot run the requested operation, lookup returns `TaskErrorKind::ModelUnavailable`
+with the local model's advertised operations when available. Local-only ONNX
+media requests, including OCR, return `TaskErrorKind::Unsupported` in builds
+without `onnx-task-runtime`. Runtime and request failures retain their typed errors. `run_task_with_routing_cancellable` also takes
+a future that resolves when the caller cancels the request.
+
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-rust.mdx#run-a-task-on-this-node-only)
+for request variants and result handling.
+
 ## Invoke document OCR
 
 Upload bytes to a model discovered with the `DocumentOcr` workload:

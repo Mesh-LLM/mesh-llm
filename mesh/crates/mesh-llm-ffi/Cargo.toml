@@ -10,6 +10,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
 default = []
+onnx-task-runtime = ["mesh-llm-sdk/onnx-task-runtime"]
 
 [dependencies]
 mesh-llm-sdk = { path = "../mesh-llm-sdk", default-features = false, features = ["serving"] }

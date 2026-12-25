@@ -113,11 +113,12 @@ prompt reuse. This API reads local state in process.
 | Native runtimes | Explicit install with progress, list, resolve/validate, remove/prune and version/ABI queries |
 | Model catalog | Native list/get for every primary-mesh workload, AND filters, bounded pages and provider observations |
 | Compatibility inference | LLM-only model list, lossless requests and SSE streams |
-| Document OCR | Binary upload, exact model ID, format/page options and preserved provider response information |
+| Compatibility OCR | Binary upload, exact model ID, format/page options and preserved provider response information |
+| Native inference tasks | Typed single-result inference, placement policy, cancellation, and structured task errors |
 | Memberships | Add/list/remove additional isolated meshes while sharing already loaded models |
 | Live transcription | Send PCM16 or float samples, commit turns, read events, stop/close |
 
-Inference requests and OCR calls check HTTP success by default in every SDK.
+OpenAI-compatible requests and compatibility OCR check HTTP success by default in every SDK.
 For explicit provider-error handling, Rust exposes `request_raw`, `stream_raw`
 and `document_ocr_raw`; the other SDKs accept `raiseForStatus: false` or Python's
 `raise_for_status=False` where a raw response is requested. Raw responses retain
@@ -133,19 +134,27 @@ graceful stop returning remaining events, and immediate close. Defaults are
 16 kHz mono audio and turn detection with threshold `0.5`, 300 ms prefix padding
 and 500 ms silence. An explicit null turn detector (Python `None`) enables
 push-to-talk. Events preserve speech-start/stop, delta, committed, completed and
-error variants. Rust, Node.js, Swift and Kotlin embedded sessions use typed
-channels directly to a locally loaded speech model; no local HTTP or WebSocket
-connection is opened.
+error variants. Embedded sessions in all five SDKs communicate through typed
+channels directly to a locally loaded speech model.
 Remote-only speech models are rejected before audio is accepted. Rust's explicit
 `LiveTranscription::start` and `OpenAiClient` retain network-based mesh relaying.
 Sample rates remain 8000–96000 Hz, with the same language, prompt, model/profile,
 VAD, cadence and tentative-result options. Dropping either native half, closing
-the session, or stopping the node cancels inference and releases admission.
-Native sessions validate audio rate, cadence and VAD settings before startup
+the session, or stopping the node signals cancellation. Admission remains held
+until the backend session ends. Native sessions validate audio rate, cadence and VAD settings before startup
 returns; invalid options fail before audio is accepted.
 Turn IDs remain opaque and stable within each session.
-The separately versioned Python SDK retains its current transport; its native
-transcription migration is deferred.
+
+Native task inference supports embeddings, reranking, speech synthesis,
+structured decisions, file transcription, OCR, image similarity, depth, and
+image classification. Use local-only routing when inference must stay on the
+current node. Local-first routing can use a compatible peer. Local ONNX media
+execution requires the `onnx-task-runtime` build feature and a target-specific
+ONNX Runtime. The current prebuilt ONNX Runtime set lacks Mac Catalyst and
+the Android `armeabi-v7a` and `x86_64` ABIs. Native local-first tasks on those
+builds can use a compatible peer. Local ONNX execution on those targets also
+needs a runtime built and packaged for the target.
+The language guides show typed requests, results, and cancellation.
 
 ## In-memory node configuration
 

@@ -116,6 +116,25 @@ Use a Python SDK release and native bridge containing these APIs together.
 The public wrapper and generated bindings are maintained in this repository;
 publishing a new Python wheel remains a separate release step.
 
+## Native inference tasks
+
+Use `node.run_task` with a model ID from native discovery. The default routing
+prefers a compatible local provider. Choose `TaskRouting.LOCAL_ONLY` to keep
+execution on this node.
+
+```python
+from meshllm import TaskRequest, TaskRouting
+
+response = await node.run_task("embedder", TaskRequest.embed(["mesh inference"]),
+                               routing=TaskRouting.LOCAL_ONLY)
+print(response.embeddings[:1])
+```
+
+Cancel the awaiting asyncio task to cancel the native request. `TaskError`
+exposes `kind`, `model` when available, and `operations`.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-python.mdx#native-inference-tasks)
+for request constructors and result fields.
+
 ## Invoke document OCR
 
 ```python
@@ -202,18 +221,17 @@ the node's loaded models. `node.models` remains scoped to the primary mesh.
 
 ## Live transcription
 
-> Draft, unshippable guidance. The in-tree Python SDK source checkpoint
-> `0357f19` does not provide this speech API. This example requires a future
-> update to the package wrapper and regenerated bindings for the native API.
+Use a locally loaded speech model that advertises `live_transcription` in
+native discovery. Audio and events pass through in-process native channels.
 
 ```python
 from meshllm import LiveTranscriptionOptions
 
-session = await node.start_live_transcription(LiveTranscriptionOptions(
+options = LiveTranscriptionOptions(
     model="speech-model", sample_rate=16000, turn_detection=None,
     step_ms=400, tentative=True,
-))
-async with session:
+)
+async with await node.start_live_transcription(options) as session:
     await session.send_audio(pcm16_samples)
     await session.commit()
     event = await session.next_event()
@@ -223,9 +241,9 @@ async with session:
 Use signed 16-bit mono PCM for `send_audio`, or floating point samples for
 `send_audio_f32`. Defaults use 16 kHz audio and server-side turn detection;
 `turn_detection=None` ends a turn on explicit `commit`. `events()` provides an
-async event iterator. `stop` returns final remaining events; `close` abandons
-the session. Context exit closes it, including on errors. Session transport
-uses the embedded realtime endpoint.
+async event iterator. `stop` finishes the session and returns its remaining
+events. `close` abandons it. Context exit and cancelling an awaiting session
+operation close the native session.
 
 `step_ms` accepts 200 to 5000 ms; `None` keeps the node's 1000 ms default.
 Shorter steps run more transcription passes. `tentative` defaults to `False`.
