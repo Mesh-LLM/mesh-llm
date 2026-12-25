@@ -68,14 +68,18 @@ fn abort_without_io_driver(error: &str) -> ! {
 
 /// Ends the process after `limit`, whatever the panicking thread is doing. Its
 /// reports block for as long as nobody reads them, for example while text is
-/// selected in a Windows console.
+/// selected in a Windows console. When the thread that bounds them cannot start,
+/// the process ends at once, without them.
 fn abort_after(limit: Duration) {
-    let _ = std::thread::Builder::new()
+    let watchdog = std::thread::Builder::new()
         .name("mesh-abort".to_string())
         .spawn(move || {
             std::thread::sleep(limit);
             std::process::abort()
         });
+    if watchdog.is_err() {
+        std::process::abort();
+    }
 }
 
 fn panic_message(info: &PanicHookInfo<'_>) -> String {
