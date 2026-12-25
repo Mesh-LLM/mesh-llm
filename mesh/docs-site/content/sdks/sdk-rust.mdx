@@ -222,6 +222,10 @@ the node's primary mesh.
 session for sending signed 16-bit mono PCM, committing turns, reading transcript
 events, and stopping. The sample rate can be 8–96 kHz. Defaults use 16 kHz and
 server-side turn detection. Disabling turn detection enables explicit commit.
+Choose a local provider that advertises `live_transcription`. Whisper GGML and
+ONNX models that advertise that operation use the same session API. Embedded
+ONNX model loading requires the `onnx-task-runtime` feature. ONNX Whisper
+supports automatic or explicit language selection and reports untimed text.
 
 Always call `stop`/`shutdown` as the application exits. `status`,
 `api_base_url`, `console_url` and `invite_token` expose node lifecycle details.
