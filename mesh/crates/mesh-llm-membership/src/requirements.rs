@@ -12,10 +12,42 @@ use crate::release_attestation::{ReleaseBuildAttestation, parse_release_signer_p
 /// default `now`; host admission callers re-export it so the host and the
 /// policy evaluate freshness against the same clock.
 pub fn current_time_unix_ms() -> u64 {
-    std::time::SystemTime::now()
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as u64
+        .as_millis() as u64;
+    #[cfg(feature = "test-support")]
+    let now = now.saturating_add_signed(test_clock::offset_ms());
+    now
+}
+
+/// Moves the clock above for the current thread, so a host test can let time
+/// pass or give one node a wrong clock.
+#[cfg(feature = "test-support")]
+pub mod test_clock {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ELAPSED_MS: Cell<i64> = const { Cell::new(0) };
+        static NODE_OFFSET_MS: Cell<i64> = const { Cell::new(0) };
+    }
+
+    pub(super) fn offset_ms() -> i64 {
+        ELAPSED_MS.get() + NODE_OFFSET_MS.get()
+    }
+
+    pub fn advance_ms(by: i64) {
+        ELAPSED_MS.set(ELAPSED_MS.get() + by);
+    }
+
+    pub fn set_node_offset_ms(offset: i64) {
+        NODE_OFFSET_MS.set(offset);
+    }
+
+    pub fn reset() {
+        ELAPSED_MS.set(0);
+        NODE_OFFSET_MS.set(0);
+    }
 }
 
 const MESH_GENESIS_POLICY_VERSION: u32 = 1;

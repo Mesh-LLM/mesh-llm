@@ -22,12 +22,13 @@ use mesh_llm_membership::announcements::{
 
 use mesh_llm_membership::state::MembershipState;
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
-use tokio::sync::{MutexGuard, OwnedSemaphorePermit};
+use tokio::sync::MutexGuard;
 
 mod admission;
 mod discovery;
-mod exchange;
+pub(in crate::mesh) mod exchange;
 pub(super) use discovery::{PendingDiscovery, ReservedDial};
+use exchange::ReceivedGossip;
 pub(super) mod reply_limit;
 
 /// Minimum peer version we accept into the local mesh table and re-broadcast.
@@ -80,12 +81,8 @@ pub(crate) struct JoinProbeCandidate {
 pub(crate) struct JoinProbeSuccess {
     candidate: JoinProbeCandidate,
     conn: Connection,
-    announcements: Vec<(EndpointAddr, PeerAnnouncement)>,
-    /// The candidate's verified plugin keys, stored only once it is admitted.
-    plugin_keys: Announced,
+    reply: ReceivedGossip,
     rtt_ms: u32,
-    /// Held until the announcements are applied or dropped.
-    turn: Option<OwnedSemaphorePermit>,
     elapsed: std::time::Duration,
 }
 
@@ -108,17 +105,15 @@ impl JoinProbeSuccess {
                 addr,
             },
             conn,
-            announcements,
-            plugin_keys: Announced::default(),
+            reply: ReceivedGossip::new_for_tests(announcements),
             rtt_ms,
-            turn: None,
             elapsed: std::time::Duration::from_millis(0),
         }
     }
 
     /// The plugin keys the candidate announced in its gossip.
     pub(super) fn with_plugin_keys(mut self, plugin_keys: impl Into<Announced>) -> Self {
-        self.plugin_keys = plugin_keys.into();
+        self.reply.plugin_keys = plugin_keys.into();
         self
     }
 }
@@ -311,6 +306,17 @@ impl Node {
             direct_peer_requirements_validated: true,
             ..context
         };
+        self.apply_validated_announcements(their_announcements, context)
+            .await
+    }
+
+    /// Applies announcements from a sender whose own entry already passed
+    /// validation, in this frame or an earlier one of the same exchange.
+    async fn apply_validated_announcements(
+        &self,
+        their_announcements: &[(EndpointAddr, PeerAnnouncement)],
+        context: AnnouncedPeerContext,
+    ) -> Result<()> {
         for (addr, ann) in their_announcements {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
@@ -578,11 +584,8 @@ impl Node {
         )
         .await
         {
-            Ok(Ok((_turn, (their_announcements, their_plugin_keys), rtt_ms))) => {
-                self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, true)
-                    .await?;
-                self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-                    .await;
+            Ok(Ok((reply, rtt_ms))) => {
+                self.apply_gossip_reply(remote, reply, rtt_ms, true).await?;
                 if !self.state.lock().await.connections.contains_key(&remote) {
                     self.refresh_gossip_path_rtt_for_connection(remote, &conn, Some(rtt_ms))
                         .await;
@@ -727,9 +730,8 @@ impl Node {
         let started = std::time::Instant::now();
         let result = tokio::time::timeout(CLIENT_AUTO_JOIN_PROBE_TIMEOUT, async {
             let conn = connect_mesh(&self.endpoint, candidate.addr.clone()).await?;
-            let (turn, (announcements, plugin_keys), rtt_ms) =
-                self.gossip_round_trip(&conn, peer_id).await?;
-            Ok::<_, anyhow::Error>((conn, announcements, plugin_keys, rtt_ms, turn))
+            let (reply, rtt_ms) = self.gossip_round_trip(&conn, peer_id).await?;
+            Ok::<_, anyhow::Error>((conn, reply, rtt_ms))
         })
         .await
         .map_err(|_| {
@@ -743,10 +745,8 @@ impl Node {
         Ok(JoinProbeSuccess {
             candidate,
             conn: result.0,
-            announcements: result.1,
-            plugin_keys: result.2,
-            rtt_ms: result.3,
-            turn: result.4,
+            reply: result.1,
+            rtt_ms: result.2,
             elapsed: started.elapsed(),
         })
     }
@@ -756,11 +756,9 @@ impl Node {
         success: JoinProbeSuccess,
     ) -> Result<(String, Option<String>)> {
         let JoinProbeSuccess {
-            turn: _turn,
             candidate,
             conn,
-            announcements,
-            plugin_keys,
+            reply,
             rtt_ms,
             elapsed,
         } = success;
@@ -783,10 +781,7 @@ impl Node {
                 .await;
         });
 
-        if let Err(error) = self
-            .apply_gossip_announcements(peer_id, rtt_ms, &announcements, true)
-            .await
-        {
+        if let Err(error) = self.apply_gossip_reply(peer_id, reply, rtt_ms, true).await {
             // Drop the tracked entry AND close the QUIC connection. The
             // dispatcher task above holds its own `conn` clone, so removing the
             // map entry alone would leave a live, keep-alive'd connection and a
@@ -798,8 +793,6 @@ impl Node {
             record_mesh_operational_event(MeshOperationalEvent::AutoJoinFailed);
             return Err(error);
         }
-        self.store_plugin_keys_if_admitted(peer_id, plugin_keys)
-            .await;
 
         // Match `connect_to_peer`: the probe gossip RTT above likely reflects
         // relay latency, so refresh the selected-path/RTT after holepunch.
@@ -828,12 +821,9 @@ impl Node {
         remote: EndpointId,
         discover_peers: bool,
     ) -> Result<()> {
-        let (_turn, (their_announcements, their_plugin_keys), rtt_ms) =
-            self.gossip_round_trip(&conn, remote).await?;
-        self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, discover_peers)
+        let (reply, rtt_ms) = self.gossip_round_trip(&conn, remote).await?;
+        self.apply_gossip_reply(remote, reply, rtt_ms, discover_peers)
             .await?;
-        self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-            .await;
         if !self.state.lock().await.connections.contains_key(&remote) {
             self.refresh_gossip_path_rtt_for_connection(remote, &conn, Some(rtt_ms))
                 .await;

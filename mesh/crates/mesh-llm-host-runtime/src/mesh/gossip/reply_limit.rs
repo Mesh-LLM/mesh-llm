@@ -9,7 +9,8 @@
 //!
 //! The limit is keyed by endpoint id, so a peer that presents a new key on each
 //! connection still gets the full table every time. It trims a reconnect loop's
-//! egress; it is not a denial-of-service bound.
+//! egress, and the work that the peer index of its first frames causes; it is
+//! not a denial-of-service bound.
 
 use iroh::EndpointId;
 use std::collections::HashMap;

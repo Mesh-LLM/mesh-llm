@@ -14,6 +14,8 @@ mod compatibility {
 
 #[path = "bounded_exchange.rs"]
 mod bounded_exchange;
+#[path = "compact_exchange.rs"]
+mod compact_exchange;
 mod unadmitted_decodes;
 
 fn signing_key(seed: u8) -> ed25519_dalek::SigningKey {
@@ -106,10 +108,12 @@ async fn receive_frame(
     mut frame: InboundGossip,
 ) -> Vec<(EndpointAddr, PeerAnnouncement)> {
     let relay = test_endpoint_id(relay_seed);
-    frame
-        .announcements
-        .push(unsigned_worker(relay_seed, "relay-model"));
-    let resolved = node.resolve_inbound_gossip(relay, frame).await;
+    if frame.announcements.iter().all(|(addr, _)| addr.id != relay) {
+        frame
+            .announcements
+            .push(unsigned_worker(relay_seed, "relay-model"));
+    }
+    let (resolved, _) = node.resolve_inbound_gossip(relay, frame).await;
     node.apply_announced_peers(relay, &resolved, None, None, true)
         .await
         .expect("gossip applies");
@@ -126,6 +130,7 @@ async fn receive(
         node,
         relay_seed,
         InboundGossip {
+            peer_index: None,
             announcements,
             signed_records,
             signed_cache_affinity: Vec::new(),
@@ -368,6 +373,7 @@ async fn signed_cache_affinity_replaces_the_unsigned_copy_and_is_forwarded() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: vec![twin],
             signed_records: vec![signed_worker_record(0x61, 1, "signed-model")],
             signed_cache_affinity: vec![signed.clone()],
@@ -400,6 +406,7 @@ async fn rejected_transitive_version_preserves_fresh_direct_peer_and_signed_reco
         &node,
         bridge_seed,
         InboundGossip {
+            peer_index: None,
             announcements: vec![(addr.clone(), direct.clone())],
             signed_records: vec![signed_worker_record(peer_seed, 1, "direct-model")],
             signed_cache_affinity: vec![signed_cache_affinity(peer_seed, 1, "direct-model", 7)],
@@ -460,6 +467,7 @@ async fn signed_cache_affinity_applies_to_peers_known_only_by_unsigned_entries()
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: vec![unsigned_worker(0x61, "legacy-model")],
             signed_records: Vec::new(),
             signed_cache_affinity: vec![signed_cache_affinity(0x61, 1, "legacy-model", 5)],
@@ -483,6 +491,7 @@ async fn forged_cache_affinity_falls_back_to_the_unsigned_copy() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: vec![twin],
             signed_records: Vec::new(),
             signed_cache_affinity: vec![forged],
@@ -509,6 +518,7 @@ async fn cache_affinity_for_models_the_peer_does_not_route_is_dropped() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: vec![unsigned_worker(0x61, "served-model")],
             signed_records: Vec::new(),
             signed_cache_affinity: vec![signed_cache_affinity(0x61, 1, "other-model", 5)],
@@ -525,6 +535,11 @@ async fn cache_affinity_for_models_the_peer_does_not_route_is_dropped() {
     assert!(advertisement.entries.is_empty());
 }
 
+async fn reply(node: &Node, remote: EndpointId) -> crate::protocol::OutboundGossip {
+    let scope = node.reply_scope(remote).await;
+    node.collect_gossip_reply(remote, scope, None).await
+}
+
 #[tokio::test]
 async fn repeat_inbound_gossip_gets_own_announcement_only_until_the_interval_passes() {
     let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
@@ -538,21 +553,21 @@ async fn repeat_inbound_gossip_gets_own_announcement_only_until_the_interval_pas
     let stranger = test_endpoint_id(0x70);
     let other = test_endpoint_id(0x71);
 
-    let first = node.collect_gossip_reply(stranger).await;
+    let first = reply(&node, stranger).await;
     assert!(first.announcements.len() > 1, "first reply is the full table");
     assert!(first.signed_records.len() > 1);
     // A restart or a retry inside the window still gets the table.
     for _ in 1..3 {
-        let retry = node.collect_gossip_reply(stranger).await;
+        let retry = reply(&node, stranger).await;
         assert!(retry.announcements.len() > 1, "allowance covers retries");
     }
 
-    let repeat = node.collect_gossip_reply(stranger).await;
+    let repeat = reply(&node, stranger).await;
     assert_eq!(repeat.announcements.len(), 1);
     assert_eq!(repeat.announcements[0].addr.id, node.id());
     assert_eq!(repeat.signed_records.len(), 1, "only our own signed record");
 
-    let unrelated = node.collect_gossip_reply(other).await;
+    let unrelated = reply(&node, other).await;
     assert!(unrelated.announcements.len() > 1, "limit is per remote");
 
     // Rewind the recorded reply past the interval instead of sleeping.
@@ -560,6 +575,6 @@ async fn repeat_inbound_gossip_gets_own_announcement_only_until_the_interval_pas
         stranger,
         crate::mesh::gossip::reply_limit::FULL_REPLY_INTERVAL,
     );
-    let after = node.collect_gossip_reply(stranger).await;
+    let after = reply(&node, stranger).await;
     assert!(after.announcements.len() > 1, "full table again after the interval");
 }

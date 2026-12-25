@@ -86,6 +86,7 @@ async fn gossip_verification_work_is_isolated_between_memberships() -> Result<()
         .signed_records
         .remove(0);
     let frame = |records| InboundGossip {
+        peer_index: None,
         announcements: Vec::new(),
         signed_records: records,
         signed_cache_affinity: Vec::new(),

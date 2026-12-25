@@ -452,6 +452,7 @@ mod tests {
             &prost::Message::encode_to_vec(&NodeRecord::default()),
         );
         let mut inbound = InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![SignedNodeRecord {
                 signed: record.signed_bytes().to_vec(),

@@ -18,6 +18,10 @@ pub const PLUGIN_ORIGIN_SIGNATURE_FEATURE: &str = "plugin-origin-signature";
 /// Advertised by nodes that keep a request marked private inside its
 /// private scope (`x-mesh-scope`); private requests go to no other peer.
 pub const PRIVATE_ROUTING_SUBPROTOCOL: &str = "private-routing";
+/// In a node's own signed record: it understands `GossipFrame.peer_index`, so
+/// a gossip exchange with it may start with the index instead of full copies.
+pub const COMPACT_GOSSIP_SUBPROTOCOL: &str = "compact-gossip";
+
 pub const STREAM_GOSSIP: u8 = 0x01;
 pub const STREAM_TUNNEL: u8 = 0x02;
 pub const STREAM_TUNNEL_MAP: u8 = 0x03;

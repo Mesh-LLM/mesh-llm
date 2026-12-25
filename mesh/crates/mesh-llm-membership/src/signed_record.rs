@@ -319,6 +319,12 @@ impl HeldRecords {
             .filter(|record| record.is_fresh_at(now_unix_ms))
     }
 
+    pub fn iter_fresh(&self, now_unix_ms: u64) -> impl Iterator<Item = &VerifiedRecord> {
+        self.peers
+            .values()
+            .filter(move |record| record.is_fresh_at(now_unix_ms))
+    }
+
     pub fn contains(&self, id: &EndpointId) -> bool {
         self.peers.contains_key(id)
     }
