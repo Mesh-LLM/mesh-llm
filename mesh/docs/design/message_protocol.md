@@ -326,6 +326,7 @@ message GossipFrame {
   bytes sender_id = 3;                 // exactly 32 bytes; must match QUIC peer identity
   repeated SignedNodeRecord signed_records = 4; // records signed by the node they describe
   repeated SignedCacheAffinity signed_cache_affinity = 5; // signed cache-affinity evidence
+  optional bytes peer_index = 6;       // which signed records the sender holds; see "Compact exchange"
 }
 ```
 
@@ -423,6 +424,26 @@ Receivers apply these rules to every kind:
    entry for the same node, and accepted cache affinity replaces the unsigned copy.
    The sender's own unsigned entry is always applied, because the connection
    authenticates it and it carries the direct-only data.
+
+### Compact exchange
+
+Two nodes that know `peer_index` exchange 64 bytes per peer instead of full
+copies of peers that both already hold. The index is one flag byte followed by
+entries in strictly ascending id order. Integers are big endian.
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 32 | `id` | The peer's endpoint id |
+| 8 | `seq` | Sequence of the signed node record the sender holds |
+| 8 | `tag` | Bytes 32 to 39 of that record's signature |
+| 8 | `cache_seq` | Sequence of its held cache-affinity record, or 0 if that has no entries |
+| 4 | `rtt_ms` | The sender's own direct measurement, or `0xffffffff` |
+| 4 | `rtt_age_ms` | Age of that measurement |
+
+Flag bit 0 means **complete**: the sender relays no peer with a signed record
+that isn't listed, except the receiver itself. Receivers ignore the other bits.
+A malformed index (an empty field, another length, or ids out of order or
+repeated) counts as no index and doesn't affect the rest of the frame.
 
 ### Signed-gossip enforcement and migration
 
