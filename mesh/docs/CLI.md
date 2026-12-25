@@ -430,7 +430,7 @@ API smoke requests, not only successful HTTP status codes.
 Usage:
 
 ```bash
-mesh-llm models certify hf://meshllm/Qwen3-8B-Q4_K_M-layers --package-only --report-out cert.json
+mesh-llm models certify hf://meshllm/gemma-4-E4B-it-Q4_K_M-layers --package-only --report-out cert.json
 mesh-llm models certify unsloth/Qwen3-8B-GGUF:Q4_K_M --api-base http://127.0.0.1:9337 --json
 ```
 

@@ -231,6 +231,59 @@ mod tests {
         }
     }
 
+    /// The TOML code blocks of a Markdown page, each with its line number.
+    fn toml_blocks(page: &str) -> Vec<(usize, String)> {
+        let mut blocks = Vec::new();
+        let mut lines = page.lines().enumerate();
+        while let Some((index, line)) = lines.next() {
+            if line.trim_end() != "```toml" {
+                continue;
+            }
+            let block: Vec<&str> = lines
+                .by_ref()
+                .map(|(_, line)| line)
+                .take_while(|line| !line.starts_with("```"))
+                .collect();
+            blocks.push((index + 1, block.join("\n")));
+        }
+        blocks
+    }
+
+    /// Readers paste these examples into `config.toml`, and a node refuses to
+    /// start on a config that does not validate.
+    #[test]
+    fn documented_config_examples_validate() {
+        // Other `USAGE.md` examples are fragments or name Unix-only paths.
+        let mut usage = toml_blocks(USAGE_MD);
+        usage.retain(|(_, block)| block.contains("Comprehensive configuration reference"));
+
+        let mut refused = Vec::new();
+        for (file, blocks) in [
+            ("configuration/index.mdx", toml_blocks(CONFIG_TOML_MD)),
+            (
+                "configuration/config-defaults.mdx",
+                toml_blocks(CONFIG_DEFAULTS_MD),
+            ),
+            (
+                "configuration/config-models.mdx",
+                toml_blocks(CONFIG_MODELS_MD),
+            ),
+            ("mesh/docs/USAGE.md", usage),
+        ] {
+            assert!(!blocks.is_empty(), "no TOML example found in {file}");
+            for (line, block) in blocks {
+                if let Err(error) = crate::parse_config_toml(&block) {
+                    refused.push(format!("{file}:{line}: {error:#}"));
+                }
+            }
+        }
+
+        assert!(
+            refused.is_empty(),
+            "documented config examples that mesh-llm refuses: {refused:#?}"
+        );
+    }
+
     #[test]
     fn config_navigation_covers_all_four_stable_routes() {
         for key in CONFIG_PAGE_KEYS {
