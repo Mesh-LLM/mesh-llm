@@ -59,6 +59,7 @@ mod support;
 pub(crate) mod tiered_invocations;
 mod transport;
 mod types;
+mod uninstalled_entries;
 mod web_ui;
 
 pub(crate) use self::types::BridgeFuture;
@@ -134,6 +135,7 @@ use self::transport::windows_pipe_name;
 pub(crate) use self::transport::{
     LocalListener, LocalStream, bind_local_listener, connect_side_stream, make_instance_id,
 };
+pub(crate) use self::uninstalled_entries::warn_about_missing_plugins;
 #[cfg(test)]
 use mesh_llm_plugin::MeshVisibility;
 #[cfg(test)]

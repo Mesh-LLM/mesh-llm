@@ -17,7 +17,7 @@ use crate::models::{
     ModelDownload, download_direct_uri_with_file_details, download_model_ref_with_progress_details,
     download_model_ref_with_progress_details_direct, download_policy, remote_catalog,
 };
-use crate::plugin::{self, PluginHostMode, PluginManager};
+use crate::plugin::{self, PluginHostMode, PluginManager, ResolvedPlugins};
 use crate::runtime::load_resolved_plugins_for_names;
 
 fn canonical_catalog_ref(query: &str) -> String {
@@ -233,6 +233,7 @@ async fn start_scoped_download_plugins(
         }
         Err(err) => return Err(err),
     };
+    report_missing_sources(&resolved, &mut mesh_llm_events::console_err());
     if resolved.externals.is_empty() {
         return Ok(None);
     }
@@ -262,5 +263,57 @@ async fn start_scoped_download_plugins(
             mesh_drain.abort();
             Err(err)
         }
+    }
+}
+
+/// Say why a configured source plugin takes no part in this download: the
+/// source chain that follows only knows that it does not answer.
+fn report_missing_sources(resolved: &ResolvedPlugins, err: &mut impl Write) {
+    for summary in &resolved.inactive {
+        if let Some(error) = summary.error.as_deref() {
+            let _ = writeln!(
+                err,
+                "⚠️  Model source plugin '{}' is not available: {error}",
+                summary.name
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[serial_test::serial]
+    fn a_source_plugin_that_is_not_installed_is_named_with_what_to_do() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = temp.path().join("config.toml");
+        std::fs::write(
+            &config,
+            "[downloads]\nsources = [\"corp-mirror\"]\n\n[[plugin]]\nname = \"corp-mirror\"\n",
+        )
+        .unwrap();
+        let options = RuntimeOptions {
+            config: Some(config),
+            ..RuntimeOptions::default()
+        };
+        let store = temp.path().join("plugins");
+        let resolved = mesh_llm_config::with_env_override_for_test(
+            "MESH_LLM_PLUGIN_DIR",
+            store.to_str().unwrap(),
+            || load_resolved_plugins_for_names(&options, &["corp-mirror".to_string()]),
+        )
+        .expect("the download goes on without the plugin");
+        assert!(resolved.externals.is_empty());
+
+        let mut printed = Vec::new();
+        report_missing_sources(&resolved, &mut printed);
+        let printed = String::from_utf8(printed).unwrap();
+        assert!(printed.contains("'corp-mirror'"), "{printed}");
+        assert!(
+            printed.contains("mesh-llm plugins install corp-mirror"),
+            "{printed}"
+        );
     }
 }

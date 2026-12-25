@@ -6,6 +6,11 @@ use mesh_llm_plugin_manager::{InstalledPluginMetadata, PluginStore, default_stor
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Status of a configured entry whose plugin could not be found at start.
+pub(super) const MISSING_PLUGIN_STATUS: &str = "missing";
+/// What such an entry's `error` puts before the reason.
+pub(super) const NOT_LOADED_PREFIX: &str = "optional plugin not loaded: ";
+
 // The active spec carries every grant; the inactive summary is a few strings.
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum ConfiguredExternalPlugin {
@@ -77,10 +82,15 @@ pub(crate) fn configured_external_plugin_spec(
                 .is_none_or(|command| Path::new(command) == metadata.executable_path())
         });
     // A bare entry (no `command` of its own) runs the store's copy, which the
-    // operator did not choose by path; it starts optional so a broken plugin
-    // install never stops the node. The store's enabled flag
+    // operator did not choose by path; it starts optional so a broken or
+    // deleted plugin install never stops the node, unless the entry grants
+    // access to requests and nothing is installed. The store's enabled flag
     // (`mesh-llm plugins disable`) decides whether it starts at all.
-    if command.is_none() && installed_metadata.is_some() {
+    let grants_access = entry
+        .openai_exchange_grant
+        .as_ref()
+        .is_some_and(|grant| !grant.is_empty());
+    if command.is_none() && (installed_metadata.is_some() || !grants_access) {
         startup.optional = true;
     }
 
@@ -228,7 +238,7 @@ fn installed_plugin_command_for_name(name: &str) -> Result<String> {
         .load_optional(name)?
         .with_context(|| {
             format!(
-                "Plugin '{name}' is external. Run `mesh-llm plugins install {name}` (a name resolves from the plugin catalog; `mesh-llm plugins install OWNER/REPO` installs from a GitHub repository) or set `command` to the plugin binary."
+                "Plugin '{name}' is not installed. Run `mesh-llm plugins install {name}` (a name resolves from the plugin catalog; `mesh-llm plugins install OWNER/REPO` installs from a GitHub repository) or set `command` to the plugin binary."
             )
         })?;
     let command = installed_plugin_command(&metadata);
@@ -357,7 +367,7 @@ fn optional_configured_plugin_summary(
         name: entry.name.clone(),
         kind: "external".to_string(),
         enabled: true,
-        status: "missing".to_string(),
+        status: MISSING_PLUGIN_STATUS.to_string(),
         pid: None,
         version: None,
         capabilities: Vec::new(),
@@ -375,7 +385,7 @@ fn optional_configured_plugin_summary(
             runtime_unavailable_reason: Some("optional plugin is not loaded"),
         }),
         startup: Some(startup.summary()),
-        error: Some(format!("optional plugin not loaded: {error}")),
+        error: Some(format!("{NOT_LOADED_PREFIX}{error}")),
     }
 }
 

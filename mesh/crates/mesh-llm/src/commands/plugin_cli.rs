@@ -174,12 +174,19 @@ fn resolve_configured_cli_plugin(
         }
         let options = plugin_runtime_options_from_cli(cli);
         let resolved = plugin::load_resolved_plugins(&options)?;
+        let reason = resolved
+            .inactive
+            .iter()
+            .find(|summary| summary.name == command)
+            .and_then(|summary| summary.error.as_deref())
+            .map(|error| format!(": {error}"))
+            .unwrap_or_default();
         let spec = resolved
             .externals
             .into_iter()
             .find(|spec| spec.name == command)
             .with_context(|| {
-                format!("Plugin command '{command}' is configured but not runnable")
+                format!("Plugin command '{command}' is configured but not runnable{reason}")
             })?;
         return Ok(Some(spec));
     }
@@ -423,6 +430,28 @@ mod tests {
                 .expect_err("missing executable should be reported");
 
             assert!(err.to_string().contains("installed but not runnable"));
+        });
+    }
+
+    #[test]
+    #[serial]
+    fn a_configured_cli_plugin_that_is_not_installed_says_so() {
+        run_on_application_stack(|| {
+            let temp = TempDir::new().unwrap();
+            let _plugin_dir = EnvGuard::set("MESH_LLM_PLUGIN_DIR", temp.path());
+            let cli = cli_with_missing_config(&temp);
+            std::fs::write(
+                cli.config.as_deref().unwrap(),
+                "[[plugin]]\nname = \"demo\"\n",
+            )
+            .unwrap();
+
+            let error = resolve_required_cli_plugin(&cli, "demo")
+                .expect_err("nothing can run the command")
+                .to_string();
+
+            assert!(error.contains("configured but not runnable"), "{error}");
+            assert!(error.contains("mesh-llm plugins install demo"), "{error}");
         });
     }
 
