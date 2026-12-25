@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use std::{panic::PanicHookInfo, sync::Once};
+use std::{panic::PanicHookInfo, sync::Once, time::Duration};
 
 pub mod output;
 pub mod terminal_progress;
@@ -9,25 +9,43 @@ pub use output::*;
 
 static PANIC_HOOK: Once = Once::new();
 
+/// How Tokio reports that the system refused to poll its I/O driver.
+const IO_DRIVER_POLL_FAILED: &str = "unexpected error when polling the I/O driver";
+
+/// How long the reports of a failed I/O driver may take before the process ends
+/// without them.
+const ABORT_REPORT_LIMIT: Duration = Duration::from_secs(5);
+
 pub fn install_terminal_panic_hook() {
     PANIC_HOOK.call_once(|| {
         let previous_hook = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            output::force_restore_tui_after_panic();
-            let _ = output::emit_fatal_panic(panic_message(info), panic_context(info));
-            previous_hook(info);
-            if info
+            let message = panic_message(info);
+            let io_driver_failed = info
                 .location()
-                .is_some_and(|location| is_tokio_io_driver(location.file()))
-            {
-                abort_without_io_driver();
+                .is_some_and(|location| is_io_driver_failure(&message, location.file()));
+            if io_driver_failed {
+                abort_after(ABORT_REPORT_LIMIT);
+            }
+            output::force_restore_tui_after_panic();
+            let _ = output::emit_fatal_panic(message.clone(), panic_context(info));
+            previous_hook(info);
+            if io_driver_failed {
+                abort_without_io_driver(&message);
             }
         }));
     });
 }
 
-/// Whether a panic location is Tokio's I/O driver, whatever path the build
-/// recorded in front of the crate directory.
+/// Whether a panic says that Tokio could not poll its I/O driver, whatever path
+/// the build recorded in front of the crate directory.
+///
+/// The message matters too: a failed wake-up panics from the same file, in the
+/// task that asked for it, and the driver goes on.
+fn is_io_driver_failure(message: &str, file: &str) -> bool {
+    message.starts_with(IO_DRIVER_POLL_FAILED) && is_tokio_io_driver(file)
+}
+
 fn is_tokio_io_driver(file: &str) -> bool {
     file.replace('\\', "/")
         .strip_suffix("/src/runtime/io/driver.rs")
@@ -35,18 +53,29 @@ fn is_tokio_io_driver(file: &str) -> bool {
         .is_some_and(|name| name == "tokio" || name.starts_with("tokio-"))
 }
 
-/// Once its I/O driver has panicked, Tokio stops running tasks while the
+/// Once polling its I/O driver has panicked, Tokio stops running tasks while the
 /// process stays alive with its ports open, so nothing would restart the node.
 /// Tokio aborts here itself, but only when built with debug assertions.
 ///
 /// Not `exit`: it runs the exit handlers of the native libraries, which can
 /// block while their other threads are busy.
-fn abort_without_io_driver() -> ! {
-    let _ = output::emit_fatal_panic(
-        "mesh-llm is stopping: Tokio's I/O driver failed, and the node cannot run without it",
-        None,
-    );
+fn abort_without_io_driver(error: &str) -> ! {
+    let _ = output::emit_abort_reason(format!(
+        "mesh-llm is stopping, the node cannot run without Tokio's I/O driver: {error}"
+    ));
     std::process::abort()
+}
+
+/// Ends the process after `limit`, whatever the panicking thread is doing. Its
+/// reports block for as long as nobody reads them, for example while text is
+/// selected in a Windows console.
+fn abort_after(limit: Duration) {
+    let _ = std::thread::Builder::new()
+        .name("mesh-abort".to_string())
+        .spawn(move || {
+            std::thread::sleep(limit);
+            std::process::abort()
+        });
 }
 
 fn panic_message(info: &PanicHookInfo<'_>) -> String {
@@ -66,7 +95,7 @@ fn panic_context(info: &PanicHookInfo<'_>) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{install_terminal_panic_hook, is_tokio_io_driver};
+    use super::{install_terminal_panic_hook, is_io_driver_failure};
     use std::{
         panic::{self, AssertUnwindSafe},
         sync::{
@@ -118,55 +147,92 @@ mod tests {
     }
 
     #[test]
-    fn tokio_io_driver_is_recognized_whatever_the_recorded_path() {
+    fn io_driver_failure_is_recognized_whatever_the_recorded_path() {
+        let message = "unexpected error when polling the I/O driver: Os { code: 1450 }";
         for file in [
             r"C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.53.1\src\runtime\io\driver.rs",
             "/root/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/tokio-1.53.1/src/runtime/io/driver.rs",
             "tokio-1.53.1/src/runtime/io/driver.rs",
             "vendor/tokio/src/runtime/io/driver.rs",
         ] {
-            assert!(is_tokio_io_driver(file), "{file}");
+            assert!(is_io_driver_failure(message, file), "{file}");
         }
         for file in [
             "/registry/tokio-1.53.1/src/runtime/blocking/pool.rs",
             "/registry/other-1.0.0/src/runtime/io/driver.rs",
             file!(),
         ] {
-            assert!(!is_tokio_io_driver(file), "{file}");
+            assert!(!is_io_driver_failure(message, file), "{file}");
         }
+        let wake_up = "failed to wake I/O driver: Os { code: 1450 }";
+        assert!(!is_io_driver_failure(
+            wake_up,
+            "/registry/tokio-1.53.1/src/runtime/io/driver.rs"
+        ));
+    }
+
+    /// Set in the child process of the two tests below.
+    #[cfg(any(windows, target_os = "linux"))]
+    const CHILD_ENV: &str = "MESH_LLM_TUI_IO_DRIVER_PANIC_CHILD";
+
+    /// Makes the real driver panic under the real hook, then waits long enough
+    /// to tell a process that ends from one that stays.
+    #[cfg(any(windows, target_os = "linux"))]
+    fn fail_the_tokio_io_driver() -> ! {
+        install_terminal_panic_hook();
+        let _runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_io()
+            .max_io_events_per_tick(0)
+            .build()
+            .expect("build runtime");
+        std::thread::sleep(super::ABORT_REPORT_LIMIT * 2);
+        std::process::exit(0);
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn run_in_child(test: &str) -> std::process::Output {
+        std::process::Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--exact", test, "--nocapture"])
+            .env(CHILD_ENV, "1")
+            .output()
+            .expect("run child process")
     }
 
     // macOS accepts a poll for zero events, so the driver does not fail there.
     #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn process_ends_when_the_tokio_io_driver_panics() {
-        const CHILD_ENV: &str = "MESH_LLM_TUI_IO_DRIVER_PANIC_CHILD";
         if std::env::var_os(CHILD_ENV).is_some() {
-            install_terminal_panic_hook();
-            let _runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(1)
-                .enable_io()
-                .max_io_events_per_tick(0)
-                .build()
-                .expect("build runtime");
-            std::thread::sleep(std::time::Duration::from_secs(10));
-            std::process::exit(0);
+            fail_the_tokio_io_driver();
         }
 
-        let output = std::process::Command::new(std::env::current_exe().expect("test executable"))
-            .args([
-                "--exact",
-                "tests::process_ends_when_the_tokio_io_driver_panics",
-            ])
-            .arg("--nocapture")
-            .env(CHILD_ENV, "1")
-            .output()
-            .expect("run child process");
+        let output = run_in_child("tests::process_ends_when_the_tokio_io_driver_panics");
         let stderr = String::from_utf8_lossy(&output.stderr);
 
-        assert!(stderr.contains("polling the I/O driver"), "{stderr}");
-        assert!(!output.status.success(), "still alive after 10 s: {stderr}");
+        assert!(!output.status.success(), "still alive: {stderr}");
         // Tokio's debug assertions abort too; this line is the hook's own.
-        assert!(stderr.contains("mesh-llm is stopping"), "{stderr}");
+        let reason = stderr
+            .lines()
+            .find(|line| line.contains("mesh-llm is stopping"))
+            .unwrap_or_else(|| panic!("no reason given: {stderr}"));
+        assert!(reason.contains(super::IO_DRIVER_POLL_FAILED), "{reason}");
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn process_ends_when_the_reports_of_the_panic_block() {
+        if std::env::var_os(CHILD_ENV).is_some() {
+            // The hook reports from Tokio's worker, which now waits for this.
+            let _held = std::io::stderr().lock();
+            fail_the_tokio_io_driver();
+        }
+
+        let output = run_in_child("tests::process_ends_when_the_reports_of_the_panic_block");
+
+        assert!(
+            !output.status.success(),
+            "still alive with a blocked stderr"
+        );
     }
 }
