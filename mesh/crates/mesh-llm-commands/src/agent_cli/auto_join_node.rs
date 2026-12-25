@@ -6,6 +6,7 @@
 //! on to it.
 use std::ffi::OsString;
 use std::io::Write;
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::Duration;
@@ -13,6 +14,7 @@ use std::time::Duration;
 use super::ModelInventory;
 use anyhow::{Context, Result, bail};
 use mesh_llm_cli::JoiningOptions;
+use tokio::net::TcpStream;
 
 /// The launcher's top-level flags that also apply to the node it starts.
 #[derive(Clone, Copy)]
@@ -23,7 +25,8 @@ pub struct BackgroundNodeOptions<'a> {
 
 /// Start the background node with [`client_args`].
 ///
-/// Its output is discarded, so a config it would refuse is reported here.
+/// Its output is discarded, so a config it would refuse is reported here. Only
+/// the node itself checks the settings of a plugin against the plugin's schema.
 pub(super) fn spawn(
     port: u16,
     console_port: Option<u16>,
@@ -40,19 +43,26 @@ pub(super) fn spawn(
         .context("Failed to start mesh-llm node")
 }
 
-/// Look at `models_url` until it lists models, 40 times at most.
+/// The console port of a node that is started without `--console`.
+const DEFAULT_CONSOLE_PORT: u16 = 3131;
+
+/// How often [`wait_for_models`] looks before it gives up.
+const MAX_POLLS: u32 = 40;
+
+/// Look at `models_url` until it lists models, [`MAX_POLLS`] times at most.
 ///
-/// Fails early when `node`, the one this launcher started, has stopped and
-/// nothing else answers. Another node can answer: when two launchers start at
-/// the same time, the second node finds its port taken and stops.
+/// Fails early when `node`, the one this launcher started, has stopped and no
+/// other one answers or starts. When two launchers start at the same time, the
+/// second node finds a port taken and stops, and the first one answers later.
 pub(super) async fn wait_for_models(
     client: &reqwest::Client,
     models_url: &str,
+    console_port: Option<u16>,
     mut node: Option<&mut Child>,
     poll_interval: Duration,
 ) -> Result<ModelInventory> {
     let mut stopped: Option<ExitStatus> = None;
-    for attempt in 1..=40 {
+    for attempt in 1..=MAX_POLLS {
         match client.get(models_url).send().await {
             Ok(response) => {
                 if let Ok(body) = response.json::<serde_json::Value>().await {
@@ -63,7 +73,9 @@ pub(super) async fn wait_for_models(
                 }
             }
             Err(_) => {
-                if let Some(status) = stopped {
+                if let Some(status) = stopped
+                    && (attempt == MAX_POLLS || !another_node_starts(console_port).await)
+                {
                     bail!(
                         "the mesh-llm node started in the background has stopped ({status}).\n\
                          Run `mesh-llm client --auto` with the same options to see why."
@@ -84,6 +96,15 @@ pub(super) async fn wait_for_models(
         }
     }
     Ok(ModelInventory::default())
+}
+
+/// Whether something holds the console port of the node that stopped. A node
+/// takes that port first, and its API port only once it is ready.
+async fn another_node_starts(console_port: Option<u16>) -> bool {
+    let port = console_port.unwrap_or(DEFAULT_CONSOLE_PORT);
+    TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .is_ok()
 }
 
 /// Arguments for the `mesh-llm client` child.

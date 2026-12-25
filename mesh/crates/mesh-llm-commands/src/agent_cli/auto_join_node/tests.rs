@@ -159,42 +159,62 @@ fn stopped_node() -> Child {
     node
 }
 
-async fn wait_with(listener: Option<TcpListener>, port: u16) -> anyhow::Result<Vec<String>> {
+async fn listen() -> (TcpListener, u16) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    (listener, port)
+}
+
+async fn list_one_model(api: TcpListener) {
+    loop {
+        let (mut stream, _) = api.accept().await.expect("accept");
+        let _ = stream.read(&mut [0; 1024]).await;
+        let body = r#"{"data":[{"id":"org/model"}]}"#;
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n", body.len());
+        let reply = format!("{head}connection: close\r\n\r\n{body}");
+        let _ = stream.write_all(reply.as_bytes()).await;
+    }
+}
+
+/// Wait with a node that has stopped.
+async fn wait_on(port: u16, console_port: u16) -> anyhow::Result<Vec<String>> {
     let client = reqwest::Client::builder().no_proxy().build()?;
     let mut node = stopped_node();
-    if let Some(listener) = listener {
-        tokio::spawn(async move {
-            loop {
-                let (mut stream, _) = listener.accept().await.expect("accept");
-                let _ = stream.read(&mut [0; 1024]).await;
-                let body = r#"{"data":[{"id":"org/model"}]}"#;
-                let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n", body.len());
-                let reply = format!("{head}connection: close\r\n\r\n{body}");
-                let _ = stream.write_all(reply.as_bytes()).await;
-            }
-        });
-    }
     let url = format!("http://127.0.0.1:{port}/v1/models");
     let poll = Duration::from_millis(1);
-    let models = wait_for_models(&client, &url, Some(&mut node), poll).await?;
+    let models = wait_for_models(&client, &url, Some(console_port), Some(&mut node), poll).await?;
     Ok(models.names)
 }
 
 #[tokio::test]
 async fn a_node_that_stopped_is_reported_instead_of_awaited() {
-    let port = TcpListener::bind("127.0.0.1:0")
+    let ((api, port), (console, console_port)) = (listen().await, listen().await);
+    drop((api, console));
+    let error = wait_on(port, console_port)
         .await
-        .and_then(|listener| listener.local_addr())
-        .expect("a free port")
-        .port();
-    let error = wait_with(None, port).await.expect_err("nothing answers");
+        .expect_err("nothing answers");
     assert!(error.to_string().contains("has stopped"), "{error}");
 }
 
 #[tokio::test]
 async fn a_stopped_node_does_not_hide_the_one_that_answers() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let port = listener.local_addr().expect("address").port();
-    let models = wait_with(Some(listener), port).await.expect("models");
+    let ((api, port), (console, console_port)) = (listen().await, listen().await);
+    drop(console);
+    tokio::spawn(list_one_model(api));
+    let models = wait_on(port, console_port).await.expect("models");
+    assert_eq!(models, ["org/model"]);
+}
+
+#[tokio::test]
+async fn a_stopped_node_does_not_hide_one_that_starts() {
+    let ((api, port), (console, console_port)) = (listen().await, listen().await);
+    drop(api);
+    tokio::spawn(async move {
+        // The launcher asks for the console once its own node has stopped.
+        let _asked = console.accept().await.expect("accept");
+        let api = TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
+        list_one_model(api).await;
+    });
+    let models = wait_on(port, console_port).await.expect("models");
     assert_eq!(models, ["org/model"]);
 }

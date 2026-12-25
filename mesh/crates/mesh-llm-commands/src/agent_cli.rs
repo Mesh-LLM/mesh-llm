@@ -516,8 +516,14 @@ async fn check_mesh(
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
-    let mut models =
-        auto_join_node::wait_for_models(client, &models_url, child.as_mut(), POLL_INTERVAL).await?;
+    let mut models = auto_join_node::wait_for_models(
+        client,
+        &models_url,
+        console_port,
+        child.as_mut(),
+        POLL_INTERVAL,
+    )
+    .await?;
 
     if models.names.is_empty() {
         if let Some(mut child) = child {
