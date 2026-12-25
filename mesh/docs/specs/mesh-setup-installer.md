@@ -302,7 +302,10 @@ Supported flags:
 
 Default uninstall behavior stops tracked `mesh-llm` processes, disables and
 removes the per-user Linux systemd unit or macOS launchd agent when present,
-removes setup-owned service helper files, removes the native-runtime cache, and
+removes setup-owned service helper files, removes the native-runtime cache,
+removes the composed bundle files placed beside the executable
+(`product-manifest.json`, `host-imports.json`, and `native-runtimes/`) while
+leaving the install directory and unrelated files in place, and
 then removes the executable. On Windows it first ends and deletes the per-user
 scheduled task, so its service host does not restart the node being stopped,
 then removes the task definition and the service logs. It preserves `~/.mesh-llm` by default so keys,
