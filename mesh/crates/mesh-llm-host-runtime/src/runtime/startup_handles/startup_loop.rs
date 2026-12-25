@@ -917,6 +917,9 @@ async fn record_startup_task_failure(
         load_started,
     )
     .await;
+    params
+        .startup_ready_reporter
+        .mark_failed_and_maybe_emit(params.readiness_index);
 }
 
 #[expect(

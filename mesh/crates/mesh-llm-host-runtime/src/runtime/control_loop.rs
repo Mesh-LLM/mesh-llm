@@ -218,6 +218,7 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
             .model_target_reconciliation_state
             .is_desired(&model.declared_ref, &model.profile)
     });
+    startup_ready_reporter.expect_models(eligible_startup_models.len());
 
     if !shutdown_requested && let Some(primary) = eligible_startup_models.first() {
         for model in &eligible_startup_models {

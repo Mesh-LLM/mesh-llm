@@ -30,6 +30,7 @@ use crate::runtime::survey;
 use anyhow::Context;
 use mesh_llm_events::{OutputEvent, emit_event, output_sink, schedule_ready_prompt};
 use skippy_protocol::FlashAttentionType;
+use std::collections::BTreeMap;
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::sync::{
@@ -1046,9 +1047,22 @@ pub(super) fn update_startup_target(
     target_tx.send_replace(targets);
 }
 
+enum StartupSlot {
+    Pending,
+    Ready(String),
+    Failed,
+}
+
+fn pending_slots(count: usize) -> BTreeMap<usize, StartupSlot> {
+    (0..count)
+        .map(|index| (index, StartupSlot::Pending))
+        .collect()
+}
+
 #[derive(Clone)]
 pub(super) struct StartupReadyReporter {
-    pub(super) ready_by_model: Arc<Mutex<Vec<Option<String>>>>,
+    /// By readiness index.
+    slots: Arc<Mutex<BTreeMap<usize, StartupSlot>>>,
     pub(super) emitted: Arc<AtomicBool>,
     pub(super) shutdown_requested: Arc<AtomicBool>,
     startup_failure_policy: mesh_llm_config::StartupFailurePolicy,
@@ -1092,9 +1106,8 @@ impl StartupReadyReporter {
         console_port: Option<u16>,
         startup_failure_policy: mesh_llm_config::StartupFailurePolicy,
     ) -> Self {
-        let ready_by_model = vec![None; models.len()];
         Self {
-            ready_by_model: Arc::new(Mutex::new(ready_by_model)),
+            slots: Arc::new(Mutex::new(pending_slots(models.len()))),
             emitted: Arc::new(AtomicBool::new(false)),
             shutdown_requested: Arc::new(AtomicBool::new(false)),
             startup_failure_policy,
@@ -1158,21 +1171,59 @@ impl StartupReadyReporter {
         self.shutdown_requested.store(true, Ordering::SeqCst);
     }
 
+    /// Wait only for the models that will be launched. A startup model that did
+    /// not resolve, or was unloaded first, never reports anything.
+    pub(super) fn expect_models(&self, count: usize) {
+        *self.slots.lock().expect("startup readiness mutex poisoned") = pending_slots(count);
+    }
+
     pub(super) fn mark_ready_and_build_event(
         &self,
         readiness_index: usize,
         loaded_model: &str,
     ) -> Option<OutputEvent> {
+        self.settle_and_build_event(
+            readiness_index,
+            StartupSlot::Ready(loaded_model.to_string()),
+        )
+    }
+
+    /// A model that will not load no longer holds the others back. Under
+    /// fail-fast its slot stays pending: the runtime is about to stop.
+    pub(super) fn mark_failed_and_build_event(
+        &self,
+        readiness_index: usize,
+    ) -> Option<OutputEvent> {
+        if self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast {
+            return None;
+        }
+        self.settle_and_build_event(readiness_index, StartupSlot::Failed)
+    }
+
+    /// The runtime is ready once every slot is settled and a model is loaded.
+    /// A model that nobody waited for counts too: it can be the first to load.
+    fn settle_and_build_event(
+        &self,
+        readiness_index: usize,
+        outcome: StartupSlot,
+    ) -> Option<OutputEvent> {
         let (models_count, primary_model) = {
-            let mut ready_by_model = self
-                .ready_by_model
-                .lock()
-                .expect("startup readiness mutex poisoned");
-            *ready_by_model.get_mut(readiness_index)? = Some(loaded_model.to_string());
-            if ready_by_model.iter().any(Option::is_none) {
+            let mut slots = self.slots.lock().expect("startup readiness mutex poisoned");
+            slots.insert(readiness_index, outcome);
+            if slots
+                .values()
+                .any(|slot| matches!(slot, StartupSlot::Pending))
+            {
                 return None;
             }
-            (ready_by_model.len(), ready_by_model[0].as_ref()?.clone())
+            let loaded = slots
+                .values()
+                .filter_map(|slot| match slot {
+                    StartupSlot::Ready(model) => Some(model),
+                    StartupSlot::Pending | StartupSlot::Failed => None,
+                })
+                .collect::<Vec<_>>();
+            (loaded.len(), (*loaded.first()?).clone())
         };
 
         if self.shutdown_requested.load(Ordering::SeqCst) {
@@ -1204,7 +1255,15 @@ impl StartupReadyReporter {
     }
 
     fn mark_ready_and_maybe_emit(&self, readiness_index: usize, loaded_model: &str) {
-        let Some(event) = self.mark_ready_and_build_event(readiness_index, loaded_model) else {
+        Self::maybe_emit_ready(self.mark_ready_and_build_event(readiness_index, loaded_model));
+    }
+
+    fn mark_failed_and_maybe_emit(&self, readiness_index: usize) {
+        Self::maybe_emit_ready(self.mark_failed_and_build_event(readiness_index));
+    }
+
+    fn maybe_emit_ready(event: Option<OutputEvent>) {
+        let Some(event) = event else {
             return;
         };
         let _ = emit_event(event);
@@ -1223,6 +1282,7 @@ pub(super) async fn record_first_joined_mesh_ts(node: &mesh::Node) {
 mod startup_failure_policy_tests {
     use super::{StartupReadyReporter, run_startup_load_attempt};
     use mesh_llm_config::StartupFailurePolicy;
+    use mesh_llm_events::OutputEvent;
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
@@ -1242,6 +1302,79 @@ mod startup_failure_policy_tests {
         let reporter = reporter(StartupFailurePolicy::BestEffort);
         assert!(!reporter.record_terminal_failure("model-a", "launch failed"));
         assert_eq!(reporter.fail_fast_summary(), None);
+    }
+
+    fn two_model_reporter(policy: StartupFailurePolicy) -> StartupReadyReporter {
+        let reporter = reporter(policy);
+        reporter.expect_models(2);
+        reporter
+    }
+
+    fn assert_ready_with_only(event: Option<OutputEvent>, model: &str) {
+        let Some(OutputEvent::RuntimeReady {
+            models_count,
+            goose_command,
+            ..
+        }) = event
+        else {
+            panic!("the runtime should be ready with {model}, got {event:?}");
+        };
+        assert_eq!(models_count, Some(1));
+        let goose_command = goose_command.expect("goose command");
+        assert!(goose_command.contains(model), "{goose_command}");
+    }
+
+    #[test]
+    fn a_failed_model_does_not_hold_back_the_loaded_one() {
+        let failed_last = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(
+            failed_last
+                .mark_ready_and_build_event(0, "model-a")
+                .is_none()
+        );
+        assert_ready_with_only(failed_last.mark_failed_and_build_event(1), "model-a");
+
+        let failed_first = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(failed_first.mark_failed_and_build_event(0).is_none());
+        assert_ready_with_only(
+            failed_first.mark_ready_and_build_event(1, "model-b"),
+            "model-b",
+        );
+    }
+
+    #[test]
+    fn a_model_that_is_never_launched_does_not_hold_back_the_loaded_one() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        reporter.expect_models(1);
+        assert_ready_with_only(reporter.mark_ready_and_build_event(0, "model-b"), "model-b");
+    }
+
+    #[test]
+    fn a_model_that_nobody_waited_for_can_be_the_first_to_load() {
+        let after_a_failure = reporter(StartupFailurePolicy::BestEffort);
+        assert!(after_a_failure.mark_failed_and_build_event(0).is_none());
+        assert_ready_with_only(
+            after_a_failure.mark_ready_and_build_event(1, "model-b"),
+            "model-b",
+        );
+
+        let alone = reporter(StartupFailurePolicy::BestEffort);
+        alone.expect_models(0);
+        assert_ready_with_only(alone.mark_ready_and_build_event(0, "model-b"), "model-b");
+    }
+
+    #[test]
+    fn the_runtime_is_not_ready_when_every_model_failed() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(reporter.mark_failed_and_build_event(0).is_none());
+        assert!(reporter.mark_failed_and_build_event(1).is_none());
+    }
+
+    #[test]
+    fn a_fail_fast_failure_never_makes_the_runtime_ready() {
+        let reporter = two_model_reporter(StartupFailurePolicy::FailFast);
+        assert!(reporter.mark_ready_and_build_event(0, "model-a").is_none());
+        assert!(reporter.mark_failed_and_build_event(1).is_none());
     }
 
     #[test]
