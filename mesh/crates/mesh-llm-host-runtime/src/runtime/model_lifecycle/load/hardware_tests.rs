@@ -51,6 +51,7 @@ async fn load(config: &str, reference: &Path) -> Result<ResolvedRuntimeModelSour
         openai_guardrail_policy: &state.openai_guardrail_policy,
         model_target_reconciliation_policy: model_target_reconciliation_policy(&config),
         model_target_reconciliation_state: ModelTargetReconciliationState::default(),
+        waiting_startup_models: Default::default(),
     };
     let reference = reference.to_str().unwrap();
     let (entry, profile) = resolve_runtime_model_config(&config, None, reference, "")?;

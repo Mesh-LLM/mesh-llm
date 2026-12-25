@@ -357,7 +357,10 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 ### Startup failure policy
 
 - **`best_effort`** (default): continue starting if a configured model fails to
-  load. The daemon stays alive and degraded; the error is logged.
+  load. The daemon stays alive and degraded; the error is logged. A model that
+  could not be fetched because the network was down is tried again after 15
+  seconds, then less and less often, at least every 5 minutes. The wait ends
+  when you unload that model, or load it yourself.
 - **`fail_fast`**: abort startup if any eager startup model fails to load.
   Applies **only** to eager startup intents. The daemon waits for terminal
   outcomes, then orderly closes listeners and metadata and exits nonzero with a
