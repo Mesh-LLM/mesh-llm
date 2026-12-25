@@ -348,4 +348,4 @@ runtime ownership solely to add logging hooks before that system is implemented.
 
 For the wire and UI contracts behind this guide, see the logging section of
 [the architecture notes](design/DESIGN.md#operator-request-logging) and the
-[logging test playbook](design/TESTING.md#logging-workflow-certification).
+[logging test playbook](design/TESTING.md#0g-logging-workflow-certification).

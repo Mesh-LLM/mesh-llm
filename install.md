@@ -44,8 +44,8 @@ Treat the installed CLI as the authority for its version. Run relevant
 the concepts, but do not assume that a newer document describes an older
 installed binary:
 
-- [Mesh workflows](https://meshllm.cloud/MESHES.md)
-- [Skippy split serving](https://meshllm.cloud/SKIPPY_SPLITS.md)
+- [Mesh workflows](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md)
+- [Skippy split serving](https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md)
 - [Agent harnesses](https://meshllm.cloud/docs/integrations/agents/)
 - [Configuration](https://meshllm.cloud/docs/configuration/config-reference/)
 
@@ -56,7 +56,7 @@ credential or a strong identity/admission policy. Unpublished is not the same
 as access-controlled; the publication status `private` only means unpublished.
 For an untrusted network or controlled membership,
 stop and discuss the owner identity and trust-policy options in
-<https://meshllm.cloud/MESHES.md> before enrolling nodes.
+<https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md> before enrolling nodes.
 
 ### 1. Ask what the user is building
 
@@ -585,7 +585,7 @@ it serves, either use approved SSH or give the user a new exact foreground
 command that restarts it with `serve --join ... --model ...`. Do not imply that
 the coordinator can install or launch arbitrary models remotely.
 
-For a split, read <https://meshllm.cloud/SKIPPY_SPLITS.md>. A layer-package model
+For a split, read <https://github.com/Mesh-LLM/skippy/blob/main/docs/SKIPPY_SPLITS.md>. A layer-package model
 too large for any single node auto-splits once a second eligible node joins;
 `--split` only forces a split of a model that would otherwise fit. Every node
 must request the same package ref. Before downloading, clear three preflight

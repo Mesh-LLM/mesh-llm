@@ -308,11 +308,11 @@ Switches:
 
 ### `models cleanup`
 
-Run this when you want to remove stale managed model-cache entries that are no
-longer usable or referenced.
+Run this when you want to delete downloaded models that mesh-llm manages. The
+default is a preview; `--yes` deletes the files.
 
-Use `mesh-llm models cleanup --help` for the current safety and confirmation
-switches before deleting anything.
+Add `--unused-since 30d` to keep the models used in the last 30 days. Without it,
+`--yes` deletes every managed model, including the ones you use.
 
 ### `models prune`
 
