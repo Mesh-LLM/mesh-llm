@@ -97,6 +97,10 @@ pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
 /// so admission needs the media requirements and only the contract that
 /// declares the task may serve them. A JSON task can still be served by chat
 /// compatibility, as embeddings and speech already are.
+///
+/// Adding a class here also switches its paths from the default 8 MiB JSON
+/// body limit to the 64 MiB upload limit and parses `model` from multipart
+/// form data instead of JSON.
 pub(crate) fn is_binary_task_class(class: ModelWorkloadClass) -> bool {
     matches!(
         class,
