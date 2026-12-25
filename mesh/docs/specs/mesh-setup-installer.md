@@ -34,7 +34,7 @@ command instead.
   fail closed only when `MESH_LLM_REQUIRE_CHECKSUM=1` is set
 - require the product-v2 manifest and selected `native-runtimes/` tree
 - verify the unpacked `mesh-llm` executable can run (`--version`) before
-  replacing an existing install (`install.sh`)
+  replacing an existing install
 - install the `mesh-llm` executable, product manifests, and adjacent runtime
   tree into the selected product directory
 - update or print PATH guidance

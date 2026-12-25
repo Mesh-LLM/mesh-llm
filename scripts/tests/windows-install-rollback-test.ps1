@@ -484,7 +484,20 @@ try {
     $program = Join-Path $temp "start-check.cmd"
     Set-Content -Path $program -Value 'if not "%MESH_LLM_INTERNAL_HELPER%"=="1" exit /b 1'
     Assert-MeshBinaryStarts -MeshBinary $program
-    Assert-That (-not $env:MESH_LLM_INTERNAL_HELPER) "${case}: later runs report usage again"
+    Assert-That (-not (Test-Path "Env:MESH_LLM_INTERNAL_HELPER")) "${case}: later runs report usage again"
+    $env:MESH_LLM_INTERNAL_HELPER = "caller"
+    Assert-MeshBinaryStarts -MeshBinary $program
+    Assert-That ($env:MESH_LLM_INTERNAL_HELPER -eq "caller") "${case}: the caller's value is put back"
+    $env:MESH_LLM_INTERNAL_HELPER = $null
+
+    # A policy that blocks programs in the temporary folder refuses the start too.
+    $case = "executable that Windows refuses to start"
+    $program = Join-Path $temp "refused.exe"
+    [System.IO.File]::WriteAllBytes($program, $curl)
+    icacls.exe $program /deny "*S-1-1-0:(X)" | Out-Null
+    $message = ""
+    try { Assert-MeshBinaryStarts -MeshBinary $program } catch { $message = $_.Exception.Message }
+    Assert-That ($message -like "Nothing was installed: Windows refused to start mesh-llm.exe from the temporary folder $temp*") "${case}: the error says so, got '$message'"
 
     # PING.EXE does not know --version and exits with 1.
     $case = "executable that fails"

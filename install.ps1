@@ -417,8 +417,14 @@ function Get-MissingDll {
     if (-not (Test-Path $list -PathType Leaf)) {
         return
     }
+    # A 32-bit PowerShell finds the 32-bit DLLs under the name System32.
+    $systemDir = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        Join-Path $env:SystemRoot "Sysnative"
+    } else {
+        [Environment]::SystemDirectory
+    }
     (Get-Content $list -Raw | ConvertFrom-Json).imports | Where-Object {
-        $_ -notlike "api-ms-win-*" -and -not (Test-Path (Join-Path ([Environment]::SystemDirectory) $_))
+        $_ -notlike "api-ms-win-*" -and -not (Test-Path (Join-Path $systemDir $_))
     }
 }
 
@@ -430,11 +436,16 @@ function Assert-MeshBinaryStarts {
 
     # As in `mesh-llm update`: a check before the install must not be reported as
     # a run of the new version.
+    $previousHelper = $env:MESH_LLM_INTERNAL_HELPER
     $env:MESH_LLM_INTERNAL_HELPER = "1"
+    # PowerShell 7 can be set to throw when a program fails. The code is read here.
+    $PSNativeCommandUseErrorActionPreference = $false
     try {
         & $MeshBinary --version | Out-Null
+    } catch {
+        throw "Nothing was installed: Windows refused to start mesh-llm.exe from the temporary folder $(Split-Path -Parent $MeshBinary). $($_.Exception.Message)"
     } finally {
-        $env:MESH_LLM_INTERNAL_HELPER = $null
+        $env:MESH_LLM_INTERNAL_HELPER = $previousHelper
     }
     if ($LASTEXITCODE -eq 0) {
         return
