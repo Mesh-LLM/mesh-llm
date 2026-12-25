@@ -16,6 +16,9 @@ mod compatibility {
 mod bounded_exchange;
 #[path = "compact_exchange.rs"]
 mod compact_exchange;
+#[cfg(unix)]
+#[path = "exchange_cost.rs"]
+mod exchange_cost;
 mod unadmitted_decodes;
 
 fn signing_key(seed: u8) -> ed25519_dalek::SigningKey {
