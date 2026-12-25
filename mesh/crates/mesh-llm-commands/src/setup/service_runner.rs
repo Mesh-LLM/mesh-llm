@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use mesh_llm_system::console_output::decode_console_output;
 use std::process::Command;
 use std::time::Duration;
 
@@ -56,11 +57,11 @@ impl ServiceCommandRunner for CliServiceCommandRunner {
             .output()
             .with_context(|| format!("failed to run `{}`", command.display()))?;
         if output.status.success() {
-            return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
+            return Ok(decode_console_output(&output.stdout));
         }
         let said = [&output.stderr, &output.stdout]
             .iter()
-            .map(|stream| String::from_utf8_lossy(stream).trim().to_string())
+            .map(|stream| decode_console_output(stream).trim().to_string())
             .find(|text| !text.is_empty());
         match said {
             Some(said) => Err(anyhow!(

@@ -314,37 +314,7 @@ fn install_windows_task(
     );
     let mut warnings = Vec::new();
     let task_start = if context.start_service {
-        // A running instance would keep the old binary and its ports, and the
-        // task ignores a second start while one runs. Ending the task ends its
-        // service host, which takes the node down with it.
-        if runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                ["/Query", "/TN", SERVICE_NAME],
-            ))
-            .is_ok()
-            && let Err(error) = runner.run(&ServiceCommand::new(
-                "schtasks",
-                ["/End", "/TN", SERVICE_NAME],
-            ))
-        {
-            warnings.push(format!(
-                "warning: could not stop the running scheduled task before reinstalling: {error}"
-            ));
-        }
-        runner
-            .run(&ServiceCommand::new(
-                "schtasks",
-                [
-                    "/Create",
-                    "/TN",
-                    SERVICE_NAME,
-                    "/XML",
-                    definition.as_str(),
-                    "/F",
-                ],
-            ))
-            .with_context(|| format!("register scheduled task {SERVICE_NAME}"))?;
+        warnings.extend(register_windows_task(runner, &definition)?);
         Some(start_windows_task(runner)?)
     } else {
         // Setup did not start the task at all.
@@ -426,6 +396,70 @@ fn install_windows_task(
         env_file: Some(paths.service_env_file),
         runner_file: None,
     })
+}
+
+/// Registers the task. Returns the warning to show when a part that setup can
+/// do without failed.
+///
+/// A task that is already registered is replaced first. Windows refuses that
+/// from the user's own shell when an earlier setup registered the task from an
+/// elevated one, and the running node is then left alone. The running instance
+/// is ended next: it would keep the old binary and its ports, and the task
+/// ignores a second start while one runs. Ending the task ends its service
+/// host, which takes the node down with it.
+///
+/// The task is then deleted and registered anew, because a replaced task keeps
+/// the access rights it had: Windows applies the ones in the definition only to
+/// a new task.
+fn register_windows_task(
+    runner: &mut dyn ServiceCommandRunner,
+    definition: &str,
+) -> Result<Option<String>> {
+    let already_registered = runner
+        .run(&ServiceCommand::new(
+            "schtasks",
+            ["/Query", "/TN", SERVICE_NAME],
+        ))
+        .is_ok();
+    let create = ServiceCommand::new(
+        "schtasks",
+        ["/Create", "/TN", SERVICE_NAME, "/XML", definition, "/F"],
+    );
+    if !already_registered {
+        runner
+            .run(&create)
+            .with_context(|| format!("register scheduled task {SERVICE_NAME}"))?;
+        return Ok(None);
+    }
+
+    runner.run(&create).with_context(|| {
+        format!(
+            "replace scheduled task {SERVICE_NAME} (the installed task was left as it was; if access was denied, setup first ran in a PowerShell opened as administrator: run `mesh-llm setup --service` once in such a PowerShell)"
+        )
+    })?;
+    if let Err(error) = runner.run(&ServiceCommand::new(
+        "schtasks",
+        ["/End", "/TN", SERVICE_NAME],
+    )) {
+        // Not deleted then: no task would be left to end that instance with.
+        return Ok(Some(format!(
+            "warning: could not stop the running scheduled task, so its node keeps the version it started with: {error}"
+        )));
+    }
+    if let Err(error) = runner.run(&ServiceCommand::new(
+        "schtasks",
+        ["/Delete", "/TN", SERVICE_NAME, "/F"],
+    )) {
+        return Ok(Some(format!(
+            "warning: the scheduled task was updated but keeps its earlier access rights, because it could not be deleted and registered anew: {error}"
+        )));
+    }
+    runner.run(&create).with_context(|| {
+        format!(
+            "register scheduled task {SERVICE_NAME} anew (the earlier one was stopped and deleted, so no background service is installed now: run `mesh-llm setup --service` again)"
+        )
+    })?;
+    Ok(None)
 }
 
 /// What the registered task did once setup asked it to start.

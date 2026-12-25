@@ -10,6 +10,7 @@ use crate::setup::service_paths::{
     WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_HOST_ROOT_RECORD, WINDOWS_TASK_DEFINITION_FILE,
     windows_service_log_dir,
 };
+use mesh_llm_system::console_output::decode_console_output;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -283,7 +284,7 @@ pub(super) fn remove_scheduled_task(
             .is_ok_and(|output| output.status.success())
     {
         outcome.warnings.push(format!(
-            "the {SERVICE_NAME} scheduled task is still registered and will fail at the next logon without the binary; delete it with: schtasks /Delete /TN {SERVICE_NAME} /F"
+            "the {SERVICE_NAME} scheduled task is still registered and will fail at the next logon without the binary; delete it with: schtasks /Delete /TN {SERVICE_NAME} /F (from a PowerShell opened as administrator if setup ran in one)"
         ));
     }
 }
@@ -307,14 +308,14 @@ fn scheduled_task_registered() -> Result<bool, String> {
         {
             return Ok(true);
         }
-        let said = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        let said = decode_console_output(&output.stderr).trim().to_string();
         return Err(format!(
             "`schtasks /Query` exited with status {}: {said}",
             output.status
         ));
     }
     Ok(task_listed(
-        &String::from_utf8_lossy(&output.stdout),
+        &decode_console_output(&output.stdout),
         SERVICE_NAME,
     ))
 }

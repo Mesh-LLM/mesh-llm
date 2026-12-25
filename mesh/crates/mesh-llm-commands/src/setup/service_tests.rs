@@ -15,7 +15,8 @@ use std::time::Duration;
 #[derive(Default)]
 struct FakeRunner {
     commands: Vec<ServiceCommand>,
-    failures: HashMap<String, VecDeque<String>>,
+    /// What the next commands with each prefix meet: a failure, or nothing.
+    failures: HashMap<String, VecDeque<Option<String>>>,
     /// The scheduled task's status line until `schtasks /Run`.
     task_before_run: String,
     /// The lines the looks after `/Run` get, in turn. The last one stays.
@@ -27,7 +28,29 @@ impl FakeRunner {
         self.failures
             .entry(starts_with.to_string())
             .or_default()
-            .push_back(message.to_string());
+            .push_back(Some(message.to_string()));
+    }
+
+    fn pass_once(&mut self, starts_with: &str) {
+        self.failures
+            .entry(starts_with.to_string())
+            .or_default()
+            .push_back(None);
+    }
+
+    /// The commands run so far, without the looks at the task's status, and
+    /// with the path of the task definition left out.
+    fn schtasks_steps(&self) -> Vec<String> {
+        self.commands
+            .iter()
+            .filter(|command| !command.display().starts_with(TASK_STATUS_QUERY))
+            .map(|command| match command.args.as_slice() {
+                [create, tn, name, xml, _, force] if xml == "/XML" => {
+                    [create, tn, name, xml, force].map(String::as_str).join(" ")
+                }
+                args => args.join(" "),
+            })
+            .collect()
     }
 
     fn task_status(&mut self) -> String {
@@ -55,7 +78,7 @@ impl ServiceCommandRunner for FakeRunner {
         self.commands.push(command.clone());
         for (prefix, failures) in &mut self.failures {
             if rendered.starts_with(prefix)
-                && let Some(message) = failures.pop_front()
+                && let Some(Some(message)) = failures.pop_front()
             {
                 return Err(anyhow!(message));
             }
@@ -506,6 +529,11 @@ fn windows_task_runs_the_service_host_hidden_from_the_binary_directory() {
             .count(),
         2
     );
+    // Without it, a setup run from an elevated shell leaves the user with
+    // read access only: no later setup or uninstall could touch the task.
+    assert!(rendered.contains(&format!(
+        "<SecurityDescriptor>D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{TEST_SID})</SecurityDescriptor>"
+    )));
     for line in [
         "<Delay>PT10S</Delay>",
         "<LogonType>InteractiveToken</LogonType>",
@@ -602,28 +630,64 @@ fn windows_service_install_registers_and_starts_the_task() {
     }
 }
 
+const CREATE_STEP: &str = "/Create /TN mesh-llm /XML /F";
+
+/// A replaced task keeps its old access rights: only a task registered anew
+/// gets those of the definition.
 #[test]
-fn windows_service_reinstall_ends_the_running_task_first() {
+fn windows_service_reinstall_replaces_ends_and_registers_the_task_anew() {
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let context = windows_context(temp.path(), "mesh-llm.exe", true);
     let mut runner = runner_with_running_task();
 
-    install_service(&context, &mut runner).expect("task reinstall should succeed");
+    let report = install_service(&context, &mut runner).expect("task reinstall should succeed");
 
-    let rendered: Vec<String> = runner
-        .commands
-        .iter()
-        .map(ServiceCommand::display)
-        .filter(|command| !command.starts_with(TASK_STATUS_QUERY))
-        .collect();
-    assert_eq!(rendered[0], "schtasks /Query /TN mesh-llm");
-    assert_eq!(rendered[1], "schtasks /End /TN mesh-llm");
-    assert!(rendered[2].starts_with("schtasks /Create /TN mesh-llm /XML "));
-    assert_eq!(rendered[3], "schtasks /Run /TN mesh-llm");
+    assert_eq!(
+        runner.schtasks_steps(),
+        [
+            "/Query /TN mesh-llm",
+            CREATE_STEP,
+            "/End /TN mesh-llm",
+            "/Delete /TN mesh-llm /F",
+            CREATE_STEP,
+            "/Run /TN mesh-llm",
+        ]
+    );
+    assert_eq!(report.status, ServiceInstallStatus::Started);
+    assert!(
+        !report
+            .messages
+            .iter()
+            .any(|line| line.starts_with("warning:")),
+        "{:#?}",
+        report.messages
+    );
 }
 
+/// A task registered from an elevated shell cannot be replaced from the user's
+/// own one. The node it runs must survive that refusal.
 #[test]
-fn windows_service_reinstall_warns_when_the_running_task_cannot_be_ended() {
+fn windows_service_reinstall_that_is_refused_leaves_the_node_running() {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let mut runner = runner_with_running_task();
+    runner.fail_once("schtasks /Create", "ERROR: Access is denied.");
+
+    let error = install_service(&context, &mut runner).expect_err("the refusal must fail setup");
+
+    assert_eq!(
+        runner.schtasks_steps(),
+        ["/Query /TN mesh-llm", CREATE_STEP]
+    );
+    let shown = format!("{error:#}");
+    assert!(shown.contains("opened as administrator"), "{shown}");
+    assert!(shown.ends_with("ERROR: Access is denied."), "{shown}");
+}
+
+/// Deleting the task under an instance that still runs would leave its node
+/// with no task to end it by.
+#[test]
+fn windows_service_reinstall_keeps_the_task_when_its_instance_cannot_be_ended() {
     let temp = tempfile::tempdir().expect("tempdir should exist");
     let context = windows_context(temp.path(), "mesh-llm.exe", true);
     let mut runner = runner_with_running_task();
@@ -631,10 +695,68 @@ fn windows_service_reinstall_warns_when_the_running_task_cannot_be_ended() {
 
     let report = install_service(&context, &mut runner).expect("a failed end only warns");
 
+    assert_eq!(
+        runner.schtasks_steps()[..4],
+        [
+            "/Query /TN mesh-llm",
+            CREATE_STEP,
+            "/End /TN mesh-llm",
+            "/Run /TN mesh-llm",
+        ]
+    );
     assert_eq!(report.status, ServiceInstallStatus::Started);
     assert!(report.messages.iter().any(|line| {
-        line.starts_with("warning: could not stop the running scheduled task before reinstalling")
+        line.starts_with("warning: could not stop the running scheduled task")
+            && line.ends_with("ERROR: Access is denied.")
     }));
+}
+
+/// The replaced task works, so setup goes on with it.
+#[test]
+fn windows_service_reinstall_goes_on_when_the_task_cannot_be_deleted() {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let mut runner = runner_with_running_task();
+    runner.fail_once("schtasks /Delete", "ERROR: Access is denied.");
+
+    let report = install_service(&context, &mut runner).expect("a failed delete only warns");
+
+    assert_eq!(
+        runner.schtasks_steps()[2..5],
+        [
+            "/End /TN mesh-llm",
+            "/Delete /TN mesh-llm /F",
+            "/Run /TN mesh-llm",
+        ]
+    );
+    assert_eq!(report.status, ServiceInstallStatus::Started);
+    assert!(report.messages.iter().any(|line| {
+        line.contains("keeps its earlier access rights")
+            && line.ends_with("ERROR: Access is denied.")
+    }));
+}
+
+#[test]
+fn windows_service_reinstall_says_when_no_task_is_left() {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let mut runner = runner_with_running_task();
+    runner.pass_once("schtasks /Create");
+    runner.fail_once("schtasks /Create", "ERROR: The service is not available.");
+
+    let error = install_service(&context, &mut runner).expect_err("no task is registered");
+
+    assert_eq!(
+        runner.schtasks_steps().last().map(String::as_str),
+        Some(CREATE_STEP),
+        "no task is left to start"
+    );
+    let shown = format!("{error:#}");
+    assert!(
+        shown.contains("no background service is installed now"),
+        "{shown}"
+    );
+    assert!(shown.ends_with("The service is not available."), "{shown}");
 }
 
 #[test]
