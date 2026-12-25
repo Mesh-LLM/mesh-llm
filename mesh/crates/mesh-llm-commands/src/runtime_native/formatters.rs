@@ -37,6 +37,9 @@ pub(crate) struct NativeRuntimeDoctorReport {
     pub(crate) recommendations: Vec<String>,
     pub(crate) running_mesh_version: String,
     pub(crate) selected_mesh_version: String,
+    /// Whether config names the runtime version. The bundled runtime has its
+    /// own version, so one that differs from MeshLLM's is not a pin by itself.
+    pub(crate) runtime_version_pinned: bool,
     pub(crate) configured_skippy_abi: Option<String>,
     /// The raw `runtime.native_runtime.selection` value from config.
     pub(crate) configured_selection: Option<String>,
@@ -363,7 +366,7 @@ fn print_doctor_human(report: &NativeRuntimeDoctorReport) {
         "  selected runtime version: {}",
         report.selected_mesh_version
     );
-    if report.selected_mesh_version != report.running_mesh_version {
+    if report.runtime_version_pinned {
         let _ = writeln!(
             out,
             "  version pin: native runtime version is pinned by config"

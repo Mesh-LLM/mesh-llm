@@ -457,6 +457,7 @@ pub fn run_native_runtime_doctor(
         recommendations: readiness.recommendations,
         running_mesh_version: CURRENT_MESH_VERSION.to_string(),
         selected_mesh_version: selected_mesh_version.to_string(),
+        runtime_version_pinned: mesh_version.is_some(),
         configured_skippy_abi: skippy_abi_version.map(ToString::to_string),
         configured_selection: configured_selection.map(ToString::to_string),
         effective_selection: effective_selection.map(ToString::to_string),

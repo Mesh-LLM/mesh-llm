@@ -253,6 +253,47 @@ fn load_rejected_by_the_node_exits_one_with_a_single_banner() {
     );
 }
 
+/// The runtime has its own version, so one that differs from mesh-llm's is not
+/// a pin, and a pin may name mesh-llm's version.
+#[test]
+fn doctor_shows_a_runtime_version_pin_only_when_config_sets_one() {
+    let temp = TempDir::new().expect("tempdir should be created");
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).expect("isolated home should be created");
+    let config = temp.path().join("config.toml");
+    let doctor = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_mesh-llm"))
+            .arg("--config")
+            .arg(&config)
+            .arg("doctor")
+            .args(args)
+            .env("HOME", &home)
+            .env("MESH_LLM_DATA_DIR", home.join("data"))
+            .env("MESH_LLM_NATIVE_RUNTIME_CACHE_DIR", home.join("cache"))
+            .env("SKIPPY_NATIVE_RUNTIME_CACHE_DIR", "")
+            .env("MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR", "")
+            .env("SKIPPY_NATIVE_RUNTIME_BUNDLE_DIR", "")
+            .output()
+            .expect("mesh-llm command should run");
+        // Without a runtime installed, doctor prints its report and exits 1.
+        String::from_utf8(output.stdout).expect("stdout should be utf-8")
+    };
+
+    let pin = format!(
+        "[runtime.native_runtime]\nmesh_version = \"{}\"\n",
+        env!("CARGO_PKG_VERSION")
+    );
+    for (toml, pinned) in [("", false), (pin.as_str(), true)] {
+        std::fs::write(&config, toml).expect("config should be written");
+        let report = doctor(&[]);
+        assert!(report.contains("selected runtime version:"), "{report}");
+        assert_eq!(report.contains("version pin:"), pinned, "{report}");
+        let json: serde_json::Value =
+            serde_json::from_str(&doctor(&["--json"])).expect("doctor --json should be JSON");
+        assert_eq!(json["runtime_version_pinned"], pinned, "{json}");
+    }
+}
+
 /// Both runtime bundle variables reach discovery: a directory named by either
 /// one must exist.
 #[test]
