@@ -1075,7 +1075,7 @@ Subcommands:
 - `plugins update <name>`: update an installed plugin to the latest compatible release.
 - `plugins enable <name>`: mark an installed plugin runnable by mesh-llm.
 - `plugins disable <name>`: keep the plugin on disk but prevent host startup from launching it.
-- `plugins delete <name>`: remove the extracted files and local metadata. The config file is not changed: when it still has a `[[plugin]]` entry of that name, the command says so.
+- `plugins delete <name>`: remove the extracted files and local metadata. The config file is not changed: when it still has a `[[plugin]]` entry of that name, the command says so. A name that is not installed is reported as such, and the command still exits with 0.
 - `plugins info <name>`: show source, version, target, path, and latest known status. When a node is running (on the `--console` port), also list the operations the plugin publishes there.
 - `plugins search [query]`: search the plugin catalog.
 - `plugins sets list`, `plugins sets show <name>`, and `plugins sets install <name>`:

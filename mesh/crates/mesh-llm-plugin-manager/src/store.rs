@@ -510,10 +510,12 @@ impl PluginStore {
         Ok(migrated)
     }
 
-    pub fn delete(&self, name: &str) -> Result<()> {
+    /// Remove what the store holds under `name`, also when its record cannot
+    /// be read. `false` when there was nothing to remove.
+    pub fn delete(&self, name: &str) -> Result<bool> {
         validate_plugin_name(name)?;
         if !self.root.exists() {
-            return Ok(());
+            return Ok(false);
         }
         let _lock = self.lock_mutations()?;
         let metadata = self.load(name).ok();
@@ -530,11 +532,15 @@ impl PluginStore {
             crate::placement::discard_installed_tree(&metadata.install_path)?;
         }
         let plugin_dir = self.plugin_dir(name);
-        if plugin_dir.exists() {
+        // `installed` is a valid name too, and holds the files of every plugin.
+        let found = [METADATA_FILE, DEFAULT_OFF_FILE]
+            .iter()
+            .any(|file| plugin_dir.join(file).exists());
+        if found {
             fs::remove_dir_all(&plugin_dir)
                 .with_context(|| format!("delete plugin metadata {}", plugin_dir.display()))?;
         }
-        Ok(())
+        Ok(found)
     }
 
     /// Record whether a default plugin is turned off: while it is, the
@@ -809,7 +815,7 @@ mod tests {
         metadata.install_path = install_path.clone();
         store.save(&metadata).unwrap();
 
-        store.delete("blackboard").unwrap();
+        assert!(store.delete("blackboard").unwrap());
         assert!(store.list().unwrap().is_empty());
         assert!(!install_path.exists());
     }
@@ -920,6 +926,48 @@ mod tests {
 
         assert!(store.list().unwrap().is_empty());
         assert!(!install_root.join("+discarded-leftover").exists());
+    }
+
+    #[test]
+    fn a_delete_that_finds_nothing_says_so() {
+        let temp = TempDir::new().unwrap();
+        // The store is created by the first install.
+        let store = PluginStore::new(temp.path().join("plugins"));
+        assert!(!store.delete("blackbord").unwrap());
+
+        store.save(&metadata("blackboard")).unwrap();
+        assert!(!store.delete("blackbord").unwrap());
+        assert!(store.load("blackboard").is_ok());
+    }
+
+    #[test]
+    fn deleting_the_name_of_the_files_directory_keeps_every_plugin() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        let mut metadata = metadata("blackboard");
+        metadata.install_path = temp.path().join("installed").join("blackboard");
+        std::fs::create_dir_all(&metadata.install_path).unwrap();
+        store.save(&metadata).unwrap();
+
+        assert!(!store.delete("installed").unwrap());
+        assert!(metadata.install_path.exists());
+
+        // A default that is turned off has no record, and can be deleted.
+        store.set_default_turned_off("agents", true).unwrap();
+        assert!(store.delete("agents").unwrap());
+        assert!(!store.default_turned_off("agents"));
+    }
+
+    #[test]
+    fn a_plugin_whose_record_cannot_be_read_can_be_deleted() {
+        let temp = TempDir::new().unwrap();
+        let store = PluginStore::new(temp.path());
+        store.save(&metadata("blackboard")).unwrap();
+        std::fs::write(store.metadata_path("blackboard"), "{").unwrap();
+        assert!(store.load("blackboard").is_err());
+
+        assert!(store.delete("blackboard").unwrap());
+        assert!(!store.plugin_dir("blackboard").exists());
     }
 
     #[test]

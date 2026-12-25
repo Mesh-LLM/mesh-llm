@@ -1085,7 +1085,8 @@ Subcommands:
   startup from launching it.
 - `plugins delete <NAME>`: remove the installed archive contents and local
   metadata. The config file is not changed: when it still has a `[[plugin]]`
-  entry of that name, the command says so.
+  entry of that name, the command says so. A name that is not installed is
+  reported as such, and the command still exits with 0.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin. When a node is running (on the
   global `--console` port), also list the operations the plugin publishes there.
