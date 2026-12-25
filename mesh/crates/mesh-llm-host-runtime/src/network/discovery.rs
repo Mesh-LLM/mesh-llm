@@ -817,8 +817,8 @@ fn lan_discovered_mesh(
         scope: MeshDiscoveryMode::Mdns.scope(),
         source: MeshDiscoveryMode::Mdns.source(),
         service_type: LAN_SERVICE_TYPE,
-        instance_name: service.get_fullname().to_string(),
-        host: service.get_hostname().to_string(),
+        instance_name: nostr::printable_text(service.get_fullname()),
+        host: nostr::printable_text(service.get_hostname()),
         port: service.get_port(),
         addresses: service
             .get_addresses()
@@ -996,9 +996,8 @@ where
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
-        .map(|value| value.trim())
+        .map(|value| nostr::printable_text(value).trim().to_string())
         .filter(|value| !value.is_empty())
-        .map(str::to_string)
 }
 
 fn push_optional_txt(txt: &mut Vec<(String, String)>, key: &str, value: Option<&str>) {
@@ -1034,9 +1033,8 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
-        .map(str::trim)
+        .map(|value| nostr::printable_text(value).trim().to_string())
         .filter(|value| !value.is_empty())
-        .map(str::to_string)
         .collect()
 }
 
@@ -1178,6 +1176,22 @@ mod tests {
             decoded.join_material,
             LanJoinMaterial::RequiresSuppliedToken
         );
+    }
+
+    #[test]
+    fn a_decoded_lan_advertisement_holds_no_terminal_control_characters() {
+        let mut listing = sample_listing("tok");
+        listing.name = Some("lab\u{1b}]0;title\u{7}".to_string());
+        listing.serving = vec!["one\u{1b}[31m".to_string(), "two".to_string()];
+        let txt = LanMeshAdvertisement::from_listing(&listing, Some("tok"), Some("1\r2"), false)
+            .to_txt_properties()
+            .expect("txt should encode");
+
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+
+        assert_eq!(decoded.mesh_name.as_deref(), Some("lab]0;title"));
+        assert_eq!(decoded.serving_summary, ["one[31m", "two"]);
+        assert_eq!(decoded.app_version.as_deref(), Some("12"));
     }
 
     #[test]

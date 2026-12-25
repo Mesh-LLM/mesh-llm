@@ -454,7 +454,7 @@ fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
     }
 
     Some(DiscoveredMesh {
-        listing,
+        listing: listing.with_printable_text(),
         publisher_npub: event.pubkey.to_bech32().unwrap_or_default(),
         published_at: event.created_at.as_secs(),
         expires_at,
@@ -530,6 +530,32 @@ mod listing_identity_tests {
             validate_listing_invite(&listing).expect("matching mesh id is accepted"),
             Some(mesh_id.as_str())
         );
+    }
+
+    #[test]
+    fn a_discovered_listing_holds_no_terminal_control_characters() {
+        let mut listing = signed_listing(None).0;
+        listing.name = Some("lab\u{1b}[2J\r\nfake line".to_string());
+        listing.region = Some("EU\u{202e}".to_string());
+        listing.serving = vec!["Qwen\u{7}3-8B".to_string()];
+        listing.wanted = vec!["a\u{9b}31mb".to_string()];
+        listing.on_disk = vec!["模型\u{2028}-Q4".to_string()];
+        let event = EventBuilder::new(
+            Kind::Custom(MESH_SERVICE_KIND),
+            serde_json::to_string(&listing).expect("serialize listing"),
+        )
+        .finalize(&nostr_sdk::prelude::Keys::generate())
+        .expect("sign");
+
+        let mesh = parse_discovered_mesh(&event, 0).expect("the listing is still discovered");
+
+        assert_eq!(mesh.listing.name.as_deref(), Some("lab[2Jfake line"));
+        assert_eq!(mesh.listing.region.as_deref(), Some("EU"));
+        assert_eq!(mesh.listing.serving, ["Qwen3-8B"]);
+        assert_eq!(mesh.listing.wanted, ["a31mb"]);
+        assert_eq!(mesh.listing.on_disk, ["模型-Q4"]);
+        assert_eq!(mesh.listing.invite_token, listing.invite_token);
+        assert!(!mesh.to_string().contains(char::is_control));
     }
 
     #[test]

@@ -14,7 +14,7 @@ pub(super) const SHOWN_CHARS: usize = 240;
 
 /// Whether a character moves the cursor, ends the line, or changes the
 /// direction text is drawn in.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,

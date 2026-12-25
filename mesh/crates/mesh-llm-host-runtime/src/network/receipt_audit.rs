@@ -88,6 +88,8 @@ mod verdict;
 mod worker;
 mod worker_pool;
 
+pub(crate) use peer_text::hidden;
+
 /// How long the verdict of a watched turn may take from its response: a
 /// drawn turn may wait in the audit queue for the whole challenge window,
 /// and a peer can then hold its audit for a while. This node's own part of

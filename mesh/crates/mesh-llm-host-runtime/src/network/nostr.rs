@@ -12,6 +12,7 @@ mod model_packs;
 mod publish;
 
 pub use auto::{AutoDecision, RankedMesh, is_auto_eligible, rank_meshes, score_mesh, smart_auto};
+pub(crate) use contracts::printable_text;
 pub use contracts::{DEFAULT_RELAYS, DiscoveredMesh, MeshListing};
 pub use discovery::{MeshFilter, RelayHealth, discover, discover_with_health};
 pub(crate) use keys::node_keys;

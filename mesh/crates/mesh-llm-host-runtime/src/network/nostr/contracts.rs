@@ -57,6 +57,32 @@ pub struct MeshListing {
     pub publisher_serves: Option<bool>,
 }
 
+impl MeshListing {
+    /// The listing with [`printable_text`] applied to every text its publisher
+    /// chose. The invite token is left alone: it is decoded before this.
+    pub(crate) fn with_printable_text(mut self) -> Self {
+        for text in [&mut self.name, &mut self.region, &mut self.mesh_id]
+            .into_iter()
+            .flatten()
+            .chain(&mut self.serving)
+            .chain(&mut self.wanted)
+            .chain(&mut self.on_disk)
+        {
+            *text = printable_text(text);
+        }
+        self
+    }
+}
+
+/// Text from another node, without the characters that act on a terminal: a
+/// listing is printed by `discover` and by the text output of `serve`, and
+/// anyone can publish one.
+pub(crate) fn printable_text(text: &str) -> String {
+    text.chars()
+        .filter(|c| !crate::network::receipt_audit::hidden(*c))
+        .collect()
+}
+
 /// Discovered mesh from Nostr.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DiscoveredMesh {
