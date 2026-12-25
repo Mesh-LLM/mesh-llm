@@ -189,14 +189,11 @@ mod tests {
     #[test]
     fn the_windows_folders_are_searched_like_command_does() {
         let searched = search_folders();
-        for (folder, program) in [("System32", "where.exe"), ("", "explorer.exe")] {
-            let folder = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(folder);
-            assert!(folder.join(program).is_file());
-            let found = searched
-                .iter()
-                .position(|searched| searched.join(program).is_file());
-            assert!(found.is_some_and(|found| found < 3), "{program}");
-        }
+        let [_program, system, windows, ..] = searched.as_slice() else {
+            panic!("folders are missing: {searched:?}");
+        };
+        assert!(system.join("where.exe").is_file(), "{searched:?}");
+        assert_eq!(system.parent(), Some(windows.as_path()));
     }
 
     #[test]
