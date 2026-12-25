@@ -122,7 +122,7 @@ impl Node {
                 major: 1,
                 ..Default::default()
             });
-            record.encode_to_vec()
+            body_to_sign(state.node_records.local(), record, now)
         });
         if let Some(gate) = &gate {
             // Judged on the records relayed below, under the same lock, so a
@@ -298,6 +298,27 @@ fn listed_cache_seq(cache: Option<HeldCache>) -> u64 {
 fn direct_latency(ann: &PeerAnnouncement) -> Option<(u32, u32)> {
     let age = u32::try_from(ann.latency_age_ms?).unwrap_or(u32::MAX);
     (ann.latency_source? == LatencySource::Direct).then_some((ann.latency_ms?, age))
+}
+
+/// Throughput changes with every request a node serves. A change to nothing
+/// else waits until the last signature is a minute old, so that the relays'
+/// copies stay equal. Direct peers read it from the unsigned entry at once.
+const THROUGHPUT_SIGNING_INTERVAL_MS: u64 = 60_000;
+
+fn body_to_sign(held: Option<&VerifiedRecord>, record: NodeRecord, now: u64) -> Vec<u8> {
+    if let Some(held) = held
+        // Receivers refuse a record from the future, so that one can't stay.
+        && now
+            .checked_sub(held.header().issued_at_unix_ms)
+            .is_some_and(|age| age < THROUGHPUT_SIGNING_INTERVAL_MS)
+        && let Ok(mut signed) = NodeRecord::decode(held.body())
+    {
+        signed.throughput.clone_from(&record.throughput);
+        if signed == record {
+            return held.body().to_vec();
+        }
+    }
+    record.encode_to_vec()
 }
 
 fn node_record_wire(

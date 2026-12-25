@@ -417,9 +417,10 @@ Receivers apply these rules to every kind:
    connection is still accepted when expired (for example after a restart
    with a slower clock). Every receiver drops records issued further in the
    future than the kind's skew, even from the node itself. Nodes re-sign a
-   record whenever its body changes; an unchanged node record is re-signed
-   every 15 minutes, and cache affinity is re-signed every gossip round
-   because its advertisement time changes.
+   record whenever its body changes, but a node record in which only
+   `throughput` changed at most once a minute. An unchanged node record is
+   re-signed every 15 minutes, and cache affinity is re-signed every gossip
+   round because its advertisement time changes.
 4. In compatibility mode, an accepted node record replaces the frame's unsigned
    entry for the same node, and accepted cache affinity replaces the unsigned copy.
    The sender's own unsigned entry is always applied, because the connection

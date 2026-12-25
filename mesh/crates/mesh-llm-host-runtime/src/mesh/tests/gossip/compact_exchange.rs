@@ -692,6 +692,79 @@ async fn an_older_copy_replaces_news_only_once_the_news_had_time_to_travel() {
     }
 }
 
+/// The throughput in this node's own signed record, and the record's sequence.
+async fn signed_throughput(sim: &SimNode) -> (Vec<u64>, u64) {
+    sim.use_clock();
+    let own = sim.node.collect_own_outbound_gossip().await;
+    let [own] = own.signed_records.as_slice() else {
+        panic!("one record");
+    };
+    let record = VerifiedRecord::verify(NODE_RECORD, &own.signed, &own.signature).unwrap();
+    let body = NodeRecord::decode(record.body()).unwrap();
+    let samples = body.throughput.iter().map(|hint| hint.throughput_samples);
+    (samples.collect(), record.header().seq)
+}
+
+fn serve_request(sim: &SimNode) {
+    use crate::network::metrics::{AttemptOutcome, AttemptTarget};
+    sim.node.routing_metrics.record_attempt(
+        Some("model"),
+        AttemptTarget::Local("127.0.0.1:9337".into()),
+        Duration::from_millis(1),
+        Duration::from_secs(1),
+        AttemptOutcome::Success,
+        Some(100),
+    );
+}
+
+/// Other nodes refuse a record from the future until its time comes.
+#[tokio::test(start_paused = true)]
+async fn a_busy_node_whose_clock_went_back_replaces_its_record_from_the_future() {
+    let mut busy = SimNode::new(1, false).await;
+    busy.node.set_hosted_models(vec!["model".into()]).await;
+    serve_request(&busy);
+    busy.clock_ms = 7_200_000;
+    let (samples, ahead) = signed_throughput(&busy).await;
+    assert_eq!(samples, [1]);
+
+    busy.clock_ms = 0;
+    serve_request(&busy);
+
+    let (samples, seq) = signed_throughput(&busy).await;
+    assert_eq!(samples, [2]);
+    assert!(seq > ahead);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_busy_node_signs_new_throughput_once_a_minute_and_other_changes_at_once() {
+    let nodes = [SimNode::new(1, false).await];
+    let [busy] = &nodes;
+    busy.node.set_hosted_models(vec!["model".into()]).await;
+    serve_request(busy);
+    let (samples, first) = signed_throughput(busy).await;
+    assert_eq!(samples, [1]);
+
+    serve_request(busy);
+    advance(&nodes, Duration::from_secs(50)).await;
+    assert_eq!(signed_throughput(busy).await, (vec![1], first));
+    let unsigned = busy.node.collect_own_outbound_gossip().await.announcements;
+    assert_eq!(
+        unsigned[0].advertised_model_throughput[0].throughput_samples,
+        2
+    );
+
+    advance(&nodes, Duration::from_secs(10)).await;
+    let (samples, second) = signed_throughput(busy).await;
+    assert_eq!(samples, [2]);
+    assert!(second > first);
+
+    serve_request(busy);
+    busy.node.set_serving_models(vec!["other".into()]).await;
+    let (samples, third) = signed_throughput(busy).await;
+    assert_eq!(samples, [3], "a change to anything else is signed at once");
+    assert!(third > second);
+}
+
 async fn acquainted_pair() -> [SimNode; 2] {
     let pair = [SimNode::new(1, false).await, SimNode::new(2, false).await];
     exchange(&pair[0], &pair[1]).await;

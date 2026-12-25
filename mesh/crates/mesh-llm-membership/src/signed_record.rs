@@ -325,6 +325,11 @@ impl HeldRecords {
             .filter(move |record| record.is_fresh_at(now_unix_ms))
     }
 
+    /// This node's own record, as last signed by [`Self::refresh_local`].
+    pub fn local(&self) -> Option<&VerifiedRecord> {
+        self.local.as_ref()
+    }
+
     pub fn contains(&self, id: &EndpointId) -> bool {
         self.peers.contains_key(id)
     }
