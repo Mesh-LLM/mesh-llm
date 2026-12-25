@@ -198,8 +198,8 @@ impl MeshNode {
     /// that no provider can run, or that advertises another operation, fails
     /// with a typed [`crate::task::TaskError`] naming what it does serve.
     ///
-    /// Dropping the future cancels the work: no token is needed, and the
-    /// request's slot, in-flight count and on-demand residency are released.
+    /// Dropping the future signals cancellation. An admitted decision keeps
+    /// its slot, in-flight count and model residency until the backend returns.
     pub async fn run_task(
         &self,
         model: &str,
@@ -212,9 +212,9 @@ impl MeshNode {
     /// Run one typed task until `cancelled` completes.
     ///
     /// Use this to propagate a caller disconnect or a request deadline into
-    /// Mesh. Cancelling stops active inference and releases the resources the
-    /// request held. Dropping the future cancels as well, so a race with
-    /// `tokio::time::timeout` needs no token either.
+    /// Mesh. Cancelling signals active inference to stop. An admitted
+    /// decision keeps its slot, in-flight count and model residency until the
+    /// backend exits. Dropping the future also signals cancellation.
     pub async fn run_task_cancellable(
         &self,
         model: &str,
