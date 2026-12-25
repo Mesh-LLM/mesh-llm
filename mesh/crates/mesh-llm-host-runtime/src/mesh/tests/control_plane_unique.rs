@@ -369,3 +369,94 @@ fn a_rule_still_enforced_can_be_put_back_while_the_store_is_unreadable() {
         preflight(&rule(approver, operation), &manager.enforced_approvals()).unwrap_err();
     }
 }
+
+/// Pushes a config with one approval rule through the owner-control apply
+/// handler of a node whose plugins enforce `enforced`.
+async fn apply_approval_rule(enforced: &crate::plugin::MeshConfig) -> Result<Option<String>> {
+    use crate::proto::node::{
+        NodeConfigSnapshot, OwnerControlApplyConfigRequest, OwnerControlPluginArguments,
+        OwnerControlPluginCommandApproval, OwnerControlRequest,
+    };
+
+    let owner_keypair = test_owner_keypair(0xa7, 0xa8);
+    let tmp = tempfile::tempdir()?;
+    let (server, _secret_key, _config_path) =
+        start_owner_control_test_server(&owner_keypair, tmp.path()).await?;
+    let manager = crate::plugin::PluginManager::for_test_summaries(Vec::new());
+    manager.require_operation_approvals(enforced);
+    server.set_plugin_manager(manager).await;
+
+    let (_endpoint, mut send, mut recv, requester_id) =
+        open_owner_control_stream(&server, &owner_keypair).await?;
+    let config_toml =
+        "[[plugin]]\nname = \"rules\"\ncommand = \"x\"\napprove_operations = [\"wallet_pay\"]\n";
+    write_len_prefixed(
+        &mut send,
+        &crate::proto::node::OwnerControlEnvelope {
+            r#gen: NODE_PROTOCOL_GENERATION,
+            handshake: None,
+            request: Some(OwnerControlRequest {
+                apply_config: Some(OwnerControlApplyConfigRequest {
+                    requester_node_id: requester_id.as_bytes().to_vec(),
+                    target_node_id: server.id().as_bytes().to_vec(),
+                    expected_revision: 0,
+                    config: Some(NodeConfigSnapshot {
+                        version: 1,
+                        gpu: None,
+                        models: vec![],
+                        plugins: vec![],
+                        config_toml: Some(config_toml.to_string()),
+                        mesh_requirements: None,
+                        lifecycle_log_parser: None,
+                    }),
+                    plugin_command_approvals: vec![OwnerControlPluginCommandApproval {
+                        plugin: "rules".to_string(),
+                        command: "x".to_string(),
+                        invocation: Some(OwnerControlPluginArguments { args: vec![] }),
+                    }],
+                }),
+                ..owner_control_request(31)
+            }),
+            response: None,
+            error: None,
+        }
+        .encode_to_vec(),
+    )
+    .await?;
+    let envelope = read_owner_control_envelope(&mut recv).await?;
+    server.shutdown_control_listener().await;
+    if let Some(error) = envelope.error {
+        return Ok(Some(error.message));
+    }
+    let applied = envelope.response.and_then(|response| response.apply_config);
+    assert!(applied.expect("apply should return apply_config").success);
+    Ok(None)
+}
+
+#[test]
+fn the_apply_handler_puts_back_a_rule_the_node_still_enforces() -> Result<()> {
+    let store = tempfile::tempdir()?;
+    let broken = store.path().join("broken");
+    std::fs::create_dir_all(&broken)?;
+    std::fs::write(broken.join("plugin-install.json"), "not json")?;
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::the_apply_handler_puts_back_a_rule_the_node_still_enforces"
+        ),
+        "MESH_LLM_PLUGIN_DIR",
+        store.path().to_str().unwrap(),
+    ) {
+        return Ok(());
+    }
+    let enforced: crate::plugin::MeshConfig = serde_json::from_value(serde_json::json!({"plugin": [
+        {"name": "rules", "command": "x", "approve_operations": ["wallet_pay"]},
+    ]}))?;
+    tokio::runtime::Runtime::new()?.block_on(async {
+        assert_eq!(apply_approval_rule(&enforced).await?, None);
+        let refused = apply_approval_rule(&crate::plugin::MeshConfig::default()).await?;
+        let refused = refused.expect("an unknown name is refused");
+        assert!(refused.contains("wallet_pay"), "{refused}");
+        Ok(())
+    })
+}
