@@ -1,9 +1,10 @@
 use std::path::Path;
 use std::process::Command;
 
-fn auth_policy_command(
+fn auth_command(
     root: &Path,
     config: &Path,
+    args: &[&str],
     trust_store: &Path,
     audit_log: Option<&Path>,
 ) -> Command {
@@ -18,7 +19,9 @@ fn auth_policy_command(
         command.arg("--audit-log-path").arg(path);
     }
     command
-        .args(["auth", "trust", "policy", "allowlist", "--trust-store"])
+        .arg("auth")
+        .args(args)
+        .arg("--trust-store")
         .arg(trust_store)
         .env("HOME", root)
         .env("USERPROFILE", root)
@@ -42,9 +45,15 @@ fn auth_trust_policy_writes_its_record_to_the_configured_audit_file() {
     .unwrap();
     let trust_store = temp.path().join("trusted-owners.json");
 
-    let output = auth_policy_command(temp.path(), &config, &trust_store, None)
-        .output()
-        .expect("mesh-llm command should run");
+    let output = auth_command(
+        temp.path(),
+        &config,
+        &["trust", "policy", "allowlist"],
+        &trust_store,
+        None,
+    )
+    .output()
+    .expect("mesh-llm command should run");
     assert!(
         output.status.success(),
         "command failed: {}",
@@ -76,9 +85,10 @@ fn auth_trust_policy_does_not_change_the_store_when_audit_initialization_fails()
     let blocked_parent = temp.path().join("not-a-directory");
     std::fs::write(&blocked_parent, "occupied").unwrap();
 
-    let output = auth_policy_command(
+    let output = auth_command(
         temp.path(),
         &config,
+        &["trust", "policy", "allowlist"],
         &trust_store,
         Some(&blocked_parent.join("audit.jsonl")),
     )
@@ -95,4 +105,57 @@ fn auth_trust_policy_does_not_change_the_store_when_audit_initialization_fails()
         !trust_store.exists(),
         "audit setup must precede the mutation"
     );
+}
+
+/// Runs `mesh-llm auth <args>` on a trust store in `root` and returns its stderr.
+fn auth_stderr(root: &Path, args: &[&str]) -> String {
+    let config = root.join("config.toml");
+    std::fs::write(&config, "").unwrap();
+    let output = auth_command(
+        root,
+        &config,
+        args,
+        &root.join("trusted-owners.json"),
+        Some(&root.join("audit.jsonl")),
+    )
+    .output()
+    .expect("mesh-llm command should run");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(output.status.success(), "{args:?}: {stderr}");
+    stderr
+}
+
+// The default policy keeps revocations without enforcing them.
+#[test]
+fn auth_revocations_say_when_the_policy_does_not_enforce_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let path = |name: &str| root.join(name).to_str().unwrap().to_owned();
+    let (node_key, owner_key) = (path("key"), path("owner-keystore.json"));
+    let rotate = [
+        "rotate-node",
+        "--node-key",
+        &node_key,
+        "--owner-key",
+        &owner_key,
+    ];
+    // Gives `--revoke-current` a node to revoke.
+    auth_stderr(root, &rotate);
+    let revocations = [
+        vec!["revoke-owner", "owner-a"],
+        vec!["revoke-node", "--cert-id", "cert-a"],
+        [&rotate[..], &["--revoke-current"][..]].concat(),
+    ];
+    let note = "revocations are only enforced under the require-owned or allowlist policy";
+
+    for args in &revocations {
+        let stderr = auth_stderr(root, args);
+        assert!(stderr.contains(note), "{args:?}: {stderr}");
+    }
+
+    auth_stderr(root, &["trust", "policy", "require-owned"]);
+    for args in &revocations {
+        let stderr = auth_stderr(root, args);
+        assert!(!stderr.contains(note), "{args:?}: {stderr}");
+    }
 }
