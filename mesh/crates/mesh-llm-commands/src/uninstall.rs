@@ -438,7 +438,7 @@ fn paths_match(left: &Path, right: &Path) -> bool {
 
 #[cfg(windows)]
 fn schedule_windows_deferred_binary_delete(path: &Path) -> Result<()> {
-    let escaped_path = path.to_string_lossy().replace('\'', "''");
+    let escaped_path = mesh_llm_system::powershell::escape_single_quoted(&path.to_string_lossy());
     let script =
         format!("Start-Sleep -Seconds 1; Remove-Item -LiteralPath '{escaped_path}' -Force");
     Command::new("powershell.exe")
