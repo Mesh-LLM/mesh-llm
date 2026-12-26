@@ -5,6 +5,7 @@ use super::*;
 use mesh_llm_membership::peer_index::PeerEntry;
 use rand::{RngExt, SeedableRng, rngs::StdRng, seq::SliceRandom};
 use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 
 /// As `select_heartbeat_gossip_peers` picks in each cycle.
 const GOSSIP_K: usize = 5;
@@ -322,10 +323,10 @@ impl Mesh {
                 Goal::Forgotten(gone) => self.listing(gone).await == 0,
             };
             let minutes = in_minutes(self.elapsed - started);
+            assert!(minutes <= limit, "not {goal:?} within {limit} minutes");
             if done {
                 return minutes;
             }
-            assert!(minutes < limit, "not {goal:?} after {limit} minutes");
             self.run_cycle(4).await;
         }
     }
@@ -476,8 +477,17 @@ async fn the_real_time_of_a_simulation_is_not_part_of_any_age() {
     assert!(current_time_unix_ms().abs_diff(wall_clock) < real.as_millis() as u64);
 }
 
+#[tokio::test(start_paused = true)]
+#[should_panic(expected = "not EveryoneKnown within 1 minutes")]
+async fn a_goal_reached_after_its_limit_is_too_late() {
+    let mut mesh = Mesh::new(3, Versions::AllNew, false, 0).await;
+    // It takes one cycle, which is 66 seconds.
+    mesh.minutes_until(Goal::EveryoneKnown, 1.0).await;
+}
+
 /// Compares runs with the same seeds. Later by a minute on average is the
-/// limit. If twice the standard error is over a minute, the runs can't tell.
+/// limit. If twice the standard error is over a minute, the runs can't tell,
+/// and a single run never can.
 fn compare(what: &str, old: &[f64], new: &[f64]) -> String {
     let differences: Vec<f64> = new.iter().zip(old).map(|(new, old)| new - old).collect();
     let count = differences.len() as f64;
@@ -486,10 +496,16 @@ fn compare(what: &str, old: &[f64], new: &[f64]) -> String {
     let spread = 2.0 * (squares / (count - 1.0) / count).sqrt();
     let verdict = match mean {
         _ if mean > 1.0 => "WORSE",
-        _ if spread > 1.0 => "UNDECIDED",
-        _ => "passed",
+        _ if spread <= 1.0 => "passed",
+        _ => "UNDECIDED",
     };
     format!("{verdict}: {what}: {mean:.2} +- {spread:.2} minutes, per seed {differences:.2?}")
+}
+
+#[test]
+fn a_single_seed_decides_nothing() {
+    assert!(compare("one seed", &[1.0], &[1.0]).starts_with("UNDECIDED"));
+    assert!(compare("two seeds", &[1.0; 2], &[1.0; 2]).starts_with("passed"));
 }
 
 #[derive(Clone, Copy)]
@@ -554,7 +570,8 @@ fn outcomes(runs: &[Run], threads: usize) -> Vec<Outcome> {
 #[ignore = "simulates hours, which takes minutes even in a release build"]
 fn a_larger_mesh_does_no_worse_than_one_without_the_index() {
     let meshes = std::env::var("MESH_SIM").unwrap_or_else(|_| "12x10,60x2".into());
-    let threads = std::env::var("MESH_SIM_THREADS").map_or(4, |threads| threads.parse().unwrap());
+    let threads = std::env::var("MESH_SIM_THREADS")
+        .map_or(4, |threads| threads.parse::<NonZeroUsize>().unwrap().get());
     let mut failures = Vec::new();
     for mesh in meshes.split(',') {
         let (size, seeds) = mesh.split_once('x').unwrap();
