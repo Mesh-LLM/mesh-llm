@@ -5,6 +5,7 @@ export default {
   "model-sources": "Model sources",
   "plugin-architecture": "Plugin architecture",
   "developing-plugins": "Developing plugins",
+  "lightning-payments": "Paid inference over Lightning",
   "publishing-plugins": "Publish a plugin or set",
   "plugin-reference": "Plugin reference",
 };
