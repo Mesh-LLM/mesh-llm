@@ -408,6 +408,74 @@ function Assert-SafeRelativePath {
     return $Path
 }
 
+# The DLLs mesh-llm.exe loads at start that Windows does not have, from the list
+# in the release archive. api-ms-win-* names are not files.
+function Get-MissingDll {
+    param([string]$MeshBinary)
+
+    $list = Join-Path (Split-Path -Parent $MeshBinary) "host-imports.json"
+    if (-not (Test-Path $list -PathType Leaf)) {
+        return
+    }
+    # A 32-bit PowerShell finds the 32-bit DLLs under the name System32.
+    $systemDir = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        Join-Path $env:SystemRoot "Sysnative"
+    } else {
+        [Environment]::SystemDirectory
+    }
+    (Get-Content $list -Raw | ConvertFrom-Json).imports | Where-Object {
+        $_ -notlike "api-ms-win-*" -and -not (Test-Path (Join-Path $systemDir $_))
+    }
+}
+
+# Fail before anything is replaced when the new mesh-llm.exe cannot run on this
+# PC. Windows ends a program that misses a DLL without printing a word, so every
+# later step would report something else.
+function Assert-MeshBinaryStarts {
+    param([string]$MeshBinary)
+
+    # As in `mesh-llm update`: a check before the install must not be reported as
+    # a run of the new version.
+    $previousHelper = $env:MESH_LLM_INTERNAL_HELPER
+    $env:MESH_LLM_INTERNAL_HELPER = "1"
+    # PowerShell 7 can be set to throw when a program fails. The code is read here.
+    $PSNativeCommandUseErrorActionPreference = $false
+    try {
+        & $MeshBinary --version | Out-Null
+    } catch {
+        throw "Nothing was installed: Windows refused to start mesh-llm.exe from the temporary folder $(Split-Path -Parent $MeshBinary). $($_.Exception.Message)"
+    } finally {
+        $env:MESH_LLM_INTERNAL_HELPER = $previousHelper
+    }
+    if ($LASTEXITCODE -eq 0) {
+        return
+    }
+    $exitCode = "0x{0:X}" -f $LASTEXITCODE
+    $arch = if ((Get-WindowsTarget) -like "aarch64-*") { "arm64" } else { "x64" }
+    $visualCpp = "the Microsoft Visual C++ Redistributable from https://aka.ms/vc14/vc_redist.$arch.exe"
+    switch ($exitCode) {
+        # STATUS_DLL_NOT_FOUND
+        "0xC0000135" {
+            $missing = @(Get-MissingDll -MeshBinary $MeshBinary)
+            $reason = "Windows does not find " + $(if ($missing) { $missing -join ", " } else { "a DLL it needs" })
+            $advice = if ($missing -and -not ($missing -match '^(vcruntime|msvcp)140')) {
+                "This version of Windows may be too old for MeshLLM."
+            } else {
+                "Install $visualCpp, then run this installer again."
+            }
+        }
+        # STATUS_ENTRYPOINT_NOT_FOUND
+        "0xC0000139" {
+            $reason = "a DLL on this PC is too old"
+            $advice = "Install the latest Windows updates and $visualCpp, then run this installer again."
+        }
+        default {
+            throw "Nothing was installed: this mesh-llm.exe does not run on this PC (exit code $exitCode)."
+        }
+    }
+    throw "Nothing was installed: mesh-llm.exe cannot start because $reason (exit code $exitCode). $advice"
+}
+
 function Assert-ProductBundle {
     param([string]$BundleDir)
 
@@ -420,6 +488,7 @@ function Assert-ProductBundle {
         if (-not (Test-Path $legacyHost -PathType Leaf)) {
             throw "legacy release archive did not contain mesh-llm.exe"
         }
+        Assert-MeshBinaryStarts -MeshBinary $legacyHost
         $versionOutput = (& $legacyHost --version 2>&1 | Out-String).Trim()
         if ($LASTEXITCODE -ne 0 -or $versionOutput -notmatch '^mesh-llm\s+(?<version>\d+\.\d+\.\d+)') {
             throw "cannot verify legacy release version before install: $versionOutput"
@@ -491,6 +560,7 @@ function Assert-ProductBundle {
     if ($actualRuntimeSha256 -ne $runtimeSha256) {
         throw "runtime.sha256 mismatch: expected $runtimeSha256, got $actualRuntimeSha256"
     }
+    Assert-MeshBinaryStarts -MeshBinary $hostSource
 
     return [PSCustomObject]@{
         IsLegacy = $false

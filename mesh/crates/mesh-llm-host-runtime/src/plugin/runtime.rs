@@ -15,6 +15,7 @@ use super::{
 use crate::runtime_data::RuntimeDataProducer;
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin::{MeshVisibility, STARTUP_DISABLED_ERROR_CODE};
+use mesh_llm_system::program::launchable_program;
 use rmcp::model::{InitializeRequestParams, ServerConfig};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -282,7 +283,9 @@ impl ExternalPlugin {
     }
 
     fn configured_child_command(&self, endpoint: &str, transport: &str) -> Command {
-        let mut child = Command::new(&self.spec.command);
+        // A command with a folder is started as written, never resolved: the
+        // identity of an installed plugin depends on it.
+        let mut child = Command::new(launchable_program(&self.spec.command));
         child.args(&self.spec.args);
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);

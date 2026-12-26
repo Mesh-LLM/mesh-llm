@@ -102,6 +102,56 @@ function Get-ImageName {
     return Split-Path $name.ToString() -Leaf
 }
 
+# Run the whole installer on a release archive with $Exe as mesh-llm.exe, without
+# the network. $Imports are the DLLs that host-imports.json lists, if any. What
+# it printed goes to $script:output, its error is returned.
+function Invoke-WebRequest {
+    param([string]$Uri, [string]$OutFile, [int]$TimeoutSec)
+    if ($Uri -like "*.sha256") {
+        Set-Content -Path $OutFile -Value (Get-FileHash $releaseZip -Algorithm SHA256).Hash
+    } else {
+        Copy-Item -Path $releaseZip -Destination $OutFile
+    }
+}
+function Invoke-Installer {
+    param([string]$Name, [byte[]]$Exe, [string[]]$Imports)
+    [void](New-Case $Name)
+    $bundle = Join-Path $temp "$Name/mesh-bundle"
+    $runtime = Join-Path $bundle "native-runtimes/runtime"
+    New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+    [System.IO.File]::WriteAllBytes((Join-Path $bundle "mesh-llm.exe"), $Exe)
+    foreach ($file in @("manifest.json", "backend.dll", "lib.dll")) {
+        Set-Content -Path (Join-Path $runtime $file) -Value "new"
+    }
+    if ($Imports) {
+        @{ imports = $Imports } | ConvertTo-Json | Set-Content -Path (Join-Path $bundle "host-imports.json")
+    }
+    $getHash = { param($Path) (Get-FileHash $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+    @{
+        schema_version = 2
+        contract = "mesh-llm-product-v2"
+        mesh_version = "0.0.0"
+        backend = "cpu"
+        host = @{ path = "mesh-llm.exe"; sha256 = & $getHash (Join-Path $bundle "mesh-llm.exe") }
+        runtime = @{
+            id = "runtime"
+            path = "native-runtimes/runtime"
+            sha256 = Get-DeterministicTreeSha256 -Path $runtime
+            manifest_sha256 = & $getHash (Join-Path $runtime "manifest.json")
+        }
+    } | ConvertTo-Json | Set-Content -Path (Join-Path $bundle "product-manifest.json")
+    $releaseZip = Join-Path $temp "$Name/release.zip"
+    Compress-Archive -Path $bundle -DestinationPath $releaseZip
+    $script:output = ""
+    try {
+        & (Resolve-Path $Installer).Path -InstallDir $InstallDir -NoPathUpdate -NoSetup -NoShortcut -NoTray *>&1 |
+            ForEach-Object { $script:output += "$_`n" }
+    } catch {
+        return $_.Exception.Message
+    }
+    return ""
+}
+
 function Lock-File {
     param([string]$Path)
     return [System.IO.File]::Open($Path, "Open", "Read", "Read")
@@ -390,6 +440,75 @@ try {
     Assert-That ((Get-Content (Join-Path $InstallDir "mesh-llm.exe")) -eq "new") "${case}: the next install works"
     Assert-NoBackup "$case, next install"
 
+    # curl.exe comes with Windows and knows --version, so it stands in for
+    # mesh-llm.exe. With the name of a DLL it needs changed, Windows ends it as it
+    # ends mesh-llm.exe on a PC without the Visual C++ Redistributable.
+    $curl = [System.IO.File]::ReadAllBytes((Join-Path $env:SystemRoot "System32/curl.exe"))
+    $latin1 = [System.Text.Encoding]::GetEncoding(28591)
+    $noDll = $latin1.GetBytes(($latin1.GetString($curl) -replace "crypt32\.dll", "missing.dll"))
+
+    $case = "executable that starts"
+    $message = Invoke-Installer "starts" $curl
+    Assert-That ($message -eq "") "${case}: it installs, got '$message'"
+    Assert-That ($script:output -like "*Installed mesh-llm-*") "${case}: it says so, got '$script:output'"
+    Assert-That ((Get-Item (Join-Path $InstallDir "mesh-llm.exe")).Length -eq $curl.Length) "${case}: the new one is in place"
+
+    $windowsDlls = @("KERNEL32.dll", "api-ms-win-crt-heap-l1-1-0.dll")
+    $redist = "https://aka.ms/vc14/vc_redist.*.exe"
+
+    $case = "executable that misses a DLL of the Visual C++ runtime"
+    $message = Invoke-Installer "no-visual-cpp" $noDll ($windowsDlls + "MSVCP140_missing.dll")
+    Assert-That ($message -like "*does not find MSVCP140_missing.dll (exit code 0xC0000135)*$redist*") "${case}: the error says what to do, got '$message'"
+    Assert-That ($script:output -notlike "*Installed*") "${case}: it does not say it is installed, got '$script:output'"
+    Assert-Version "old" $case
+
+    $case = "executable that misses another DLL"
+    $message = Invoke-Installer "no-dll" $noDll ($windowsDlls + "missing.dll")
+    Assert-That ($message -like "*does not find missing.dll (exit code 0xC0000135)*") "${case}: the error names it, got '$message'"
+    Assert-That ($message -notlike "*Visual C++*") "${case}: the error does not blame the Visual C++ runtime, got '$message'"
+    Assert-Version "old" $case
+
+    $case = "executable that misses an unknown DLL"
+    $message = Invoke-Installer "no-list" $noDll
+    Assert-That ($message -like "*does not find a DLL it needs (exit code 0xC0000135)*$redist*") "${case}: the error says what to do, got '$message'"
+    Assert-Version "old" $case
+
+    # The same with the name of a function: the DLL is there, but too old.
+    $case = "executable that needs a newer DLL"
+    $oldDll = $latin1.GetBytes(($latin1.GetString($curl) -replace "CertOpenStore", "CertOpenStorX"))
+    $message = Invoke-Installer "old-dll" $oldDll $windowsDlls
+    Assert-That ($message -like "*too old (exit code 0xC0000139)*$redist*") "${case}: the error says what to do, got '$message'"
+    Assert-Version "old" $case
+
+    $case = "start check"
+    $program = Join-Path $temp "start-check.cmd"
+    Set-Content -Path $program -Value 'if not "%MESH_LLM_INTERNAL_HELPER%"=="1" exit /b 1'
+    $env:MESH_LLM_INTERNAL_HELPER = $null
+    Assert-MeshBinaryStarts -MeshBinary $program
+    Assert-That (-not (Test-Path "Env:MESH_LLM_INTERNAL_HELPER")) "${case}: later runs report usage again"
+    $env:MESH_LLM_INTERNAL_HELPER = "caller"
+    Assert-MeshBinaryStarts -MeshBinary $program
+    Assert-That ($env:MESH_LLM_INTERNAL_HELPER -eq "caller") "${case}: the caller's value is put back"
+    $env:MESH_LLM_INTERNAL_HELPER = $null
+
+    # A policy that blocks programs in the temporary folder refuses the start too.
+    $case = "executable that Windows refuses to start"
+    $program = Join-Path $temp "refused.exe"
+    [System.IO.File]::WriteAllBytes($program, $curl)
+    icacls.exe $program /deny "*S-1-1-0:(X)" | Out-Null
+    $message = ""
+    try { Assert-MeshBinaryStarts -MeshBinary $program } catch { $message = $_.Exception.Message }
+    Assert-That ($message -like "Nothing was installed: Windows refused to start mesh-llm.exe from the temporary folder $temp*") "${case}: the error says so, got '$message'"
+
+    # PING.EXE does not know --version and exits with 1.
+    $case = "executable that fails"
+    $message = Invoke-Installer "fails" ([System.IO.File]::ReadAllBytes((Join-Path $env:SystemRoot "System32/PING.EXE")))
+    Assert-That ($message -like "*does not run on this PC (exit code 0x1)*") "${case}: the error gives the exit code, got '$message'"
+    Assert-That ($script:output -notlike "*Installed*") "${case}: it does not say it is installed, got '$script:output'"
+    Assert-Version "old" $case
+
+    # GitHub Actions ends the step with the code of the last program, PING.EXE here.
+    $global:LASTEXITCODE = 0
     Write-Host "install.ps1 rollback: all cases passed"
 } finally {
     Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue

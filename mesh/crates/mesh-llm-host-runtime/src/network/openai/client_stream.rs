@@ -11,6 +11,7 @@ use tokio::sync::watch;
 mod response_metadata;
 #[path = "response_wire_bytes.rs"]
 pub(crate) mod response_wire_bytes;
+use super::response::is_disconnect_kind;
 use response_metadata::ResponseMetadata;
 use response_wire_bytes::HttpResponseByteTap;
 use skippy_inference_api::wire_bytes::{WireBytesIncomplete, WireBytesObserver};
@@ -154,6 +155,23 @@ impl ClientStream {
         let original = std::mem::replace(self, Self::Null);
         *self = original.with_response_metadata(headers);
         Ok(())
+    }
+    /// Headers the host itself writes on this response, over any upstream's.
+    pub(crate) fn set_host_response_headers(
+        &mut self,
+        headers: Vec<(&'static str, String)>,
+    ) -> bool {
+        if !matches!(self, Self::Metadata { .. }) {
+            let original = std::mem::replace(self, Self::Null);
+            *self = Self::Metadata {
+                stream: Box::new(original),
+                metadata: Box::new(ResponseMetadata::new(Vec::new())),
+            };
+        }
+        match self {
+            Self::Metadata { metadata, .. } => metadata.set_host(headers),
+            _ => false,
+        }
     }
     pub(crate) fn with_response_metadata(self, headers: Vec<(String, String)>) -> Self {
         if headers.is_empty() {
@@ -452,6 +470,14 @@ impl AsyncRead for ClientStream {
     }
 }
 
+fn write_failure(error: &std::io::Error) -> WireBytesIncomplete {
+    if is_disconnect_kind(error.kind()) {
+        WireBytesIncomplete::Cancelled
+    } else {
+        WireBytesIncomplete::TransportError
+    }
+}
+
 impl AsyncWrite for ClientStream {
     fn poll_write(
         self: Pin<&mut Self>,
@@ -464,7 +490,7 @@ impl AsyncWrite for ClientStream {
                 let result = Pin::new(stream.as_mut()).poll_write(cx, buf);
                 match &result {
                     Poll::Ready(Ok(count)) => tap.update(&buf[..*count]),
-                    Poll::Ready(Err(_)) => tap.finish(Some(WireBytesIncomplete::TransportError)),
+                    Poll::Ready(Err(error)) => tap.finish(Some(write_failure(error))),
                     Poll::Pending => {}
                 }
                 result
@@ -487,8 +513,8 @@ impl AsyncWrite for ClientStream {
             }
             Self::Observed { stream, tap } => {
                 let result = Pin::new(stream.as_mut()).poll_flush(cx);
-                if matches!(result, Poll::Ready(Err(_))) {
-                    tap.finish(Some(WireBytesIncomplete::TransportError));
+                if let Poll::Ready(Err(error)) = &result {
+                    tap.finish(Some(write_failure(error)));
                 }
                 result
             }
@@ -507,7 +533,7 @@ impl AsyncWrite for ClientStream {
                 let result = Pin::new(stream.as_mut()).poll_shutdown(cx);
                 match &result {
                     Poll::Ready(Ok(())) => tap.finish(None),
-                    Poll::Ready(Err(_)) => tap.finish(Some(WireBytesIncomplete::TransportError)),
+                    Poll::Ready(Err(error)) => tap.finish(Some(write_failure(error))),
                     Poll::Pending => {}
                 }
                 result

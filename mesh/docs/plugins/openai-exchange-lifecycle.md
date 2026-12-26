@@ -122,10 +122,11 @@ range limits are rejected during validation.
 
 Events include `exchange_id`, `phase`, `endpoint`, `observation_point`, method,
 path, optional model, sanitized headers, and permissioned parsed body data.
-They also carry original/effective request byte commitments and, at termination,
-a response byte commitment. A local observation ID distinguishes observations
-of the same exchange. IDs asserted by a peer provide correlation; they are not
-proof of a global execution claim.
+They also carry original/effective request byte commitments and, on
+`exchange_finished`, a response byte commitment, `response_wire_commitment`. A
+local observation ID distinguishes observations of the same exchange. IDs
+asserted by a peer provide correlation; they are not proof of a global execution
+claim.
 
 Rust authors can call `OpenAiExchangeEvent::parse(&event)` inside the existing
 raw JSON callback. The typed view preserves `request_id` (the request's own id,
@@ -141,7 +142,14 @@ field is retained for SDK source compatibility but is not emitted by v1 hosts.
 
 On the typed frontend the `X-Exchange-Id` response header and the request log
 carry the same `exchange_id` as these events, so a receipt keyed by the
-channel's id finds the matching request.
+channel's id finds the matching request. A response the node relays or
+serves through admission carries `X-Exchange-Id` too: the id of the dispatch
+that served, which after a model re-pick is `served_exchange_id`. It replaces
+an upstream value, and the request log records the same id. When a re-pick ends
+in an error no dispatch served, so `served_exchange_id` is null and the caller's
+id, that of the last admitted dispatch, is in `attempt_history`.
+With `MESH_LLM_STREAM_RESUME=1` the headers are already
+sent when a second peer finishes an answer.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence

@@ -228,10 +228,14 @@ fn opencode_missing_binary_reports_official_install_hint() {
         "GLM-4.7-Flash-Q4_K_M",
         "http://127.0.0.1:9337/v1",
     );
-    let lines =
-        opencode_missing_binary_guidance("GLM-4.7-Flash-Q4_K_M", LOCAL_OPENCODE_HOST, &spec);
+    let lines = opencode_missing_binary_guidance(
+        &std::io::ErrorKind::NotFound.into(),
+        "GLM-4.7-Flash-Q4_K_M",
+        LOCAL_OPENCODE_HOST,
+        &spec,
+    );
 
-    assert_eq!(lines[0], "opencode not found in PATH");
+    assert_eq!(lines[0], "opencode not found in PATH.");
     assert_eq!(lines[1], OPENCODE_INSTALL_HINT);
     assert_eq!(lines[2], "Then rerun through mesh-llm:");
     assert_eq!(
@@ -246,7 +250,8 @@ fn opencode_missing_binary_reports_official_install_hint() {
 
 #[test]
 fn pi_missing_binary_guidance_quotes_model_argument() {
-    let lines = pi_missing_binary_guidance("mesh/Qwen's 3.6 27B");
+    let not_found = std::io::ErrorKind::NotFound.into();
+    let lines = pi_missing_binary_guidance(&not_found, "mesh/Qwen's 3.6 27B");
 
     assert_eq!(lines[0], "pi not found in PATH.");
     assert_eq!(
@@ -255,6 +260,15 @@ fn pi_missing_binary_guidance_quotes_model_argument() {
     );
     assert_eq!(lines[2], "Or run manually:");
     assert_eq!(lines[3], "  pi --model 'mesh/Qwen'\"'\"'s 3.6 27B'");
+}
+
+#[test]
+fn an_agent_that_could_not_start_gives_the_error_and_how_to_install_it() {
+    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Permission denied");
+    let lines = pi_missing_binary_guidance(&denied, "mesh/model");
+
+    assert_eq!(lines[0], "pi could not start: Permission denied");
+    assert!(lines[1].starts_with("Install: "));
 }
 
 #[test]
@@ -1157,6 +1171,29 @@ fn launcher_exit_code_maps_child_outcomes_to_script_exit_codes() {
     // A signal termination reports the shell convention 128 + signal
     // (waitpid encodes a signal as the raw status).
     assert_eq!(launcher_exit_code(&Ok(ExitStatus::from_raw(9))), Some(137));
+}
+
+#[cfg(windows)]
+#[test]
+#[serial_test::serial]
+fn an_agent_installed_by_npm_starts_from_its_batch_file() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("mesh-test-npm-agent.cmd"),
+        "@exit /b 7\r\n",
+    )
+    .unwrap();
+    let path = format!(
+        "{};{}",
+        folder.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+        super::agent_command("mesh-test-npm-agent")
+            .args(["--model", "mesh/auto"])
+            .status()
+    });
+    assert_eq!(launcher_exit_code(&status), Some(7));
 }
 
 #[test]
