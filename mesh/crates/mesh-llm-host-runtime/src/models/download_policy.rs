@@ -188,6 +188,8 @@ pub fn configure_download_policy(config: &MeshConfig, cli_download_source: Optio
     state.per_model_sources = per_model_sources;
     state.per_repo_sources = per_repo_sources;
     state.cli_source_override = normalized_cli;
+    drop(state);
+    crate::models::specialties::configure_model_specialties(config);
 }
 
 /// Update only the config-derived portions of the active download policy
@@ -214,6 +216,8 @@ pub(crate) fn refresh_download_policy_from_config(config: &MeshConfig) {
     state.downloads = config.downloads.clone();
     state.per_model_sources = per_model_sources;
     state.per_repo_sources = per_repo_sources;
+    drop(state);
+    crate::models::specialties::configure_model_specialties(config);
 }
 
 fn lookup_per_model_sources<'a>(

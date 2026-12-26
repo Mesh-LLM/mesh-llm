@@ -268,7 +268,10 @@ pub(crate) async fn reject_legacy_lifecycle_request(
 }
 
 enum AutoModelResolution {
-    Model(Option<String>),
+    Model {
+        effective_model: Option<String>,
+        dual_mesh_pair: Option<(String, String)>,
+    },
     UnsupportedMedia,
     UnsupportedWorkload,
 }
@@ -281,6 +284,7 @@ enum MeshTargetResolution {
 
 struct MeshRequestPlan {
     effective_model: Option<String>,
+    dual_mesh_pair: Option<(String, String)>,
     auto_session_key: Option<u64>,
     target_hosts: Vec<iroh::EndpointId>,
     /// Hosts that might be too small for the inline media, tried last.
@@ -545,7 +549,8 @@ async fn serve_mesh_request(
     // Tokenization remains a direct capability RPC. A plugin's own nested
     // single-model call (one-use capability) must not re-enter the plugin;
     // the bootstrap proxy serves the same port before the full API proxy.
-    let tcp_stream = if super::nested_inference::consume(request.request_id) {
+    let nested_single_model = super::nested_inference::consume(request.request_id);
+    let tcp_stream = if nested_single_model {
         Ok(tcp_stream)
     } else {
         super::virtual_model::route_virtual_model_or_passthrough(
@@ -575,7 +580,8 @@ async fn serve_mesh_request(
         }
     };
 
-    let plan = match build_mesh_request_plan(&node, &mut request, track_demand, &affinity).await {
+    let mut plan = match build_mesh_request_plan(&node, &mut request, track_demand, &affinity).await
+    {
         Ok(plan) => plan,
         Err(failure) => {
             let outcome = terminal_outcome_for_mesh_request_failure(&failure);
@@ -591,6 +597,38 @@ async fn serve_mesh_request(
             return;
         }
     };
+    if nested_single_model || request.trust.requires_receipts() {
+        plan.dual_mesh_pair = None;
+    }
+
+    let mut tcp_stream = tcp_stream;
+    if let Some((general_model, specialist_model)) = plan.dual_mesh_pair.clone() {
+        let descriptors = node.all_served_model_descriptors().await;
+        match Box::pin(
+            super::dual_answer_arbitration::execute_passive_dual_mesh_request(
+                &node,
+                tcp_stream,
+                &request,
+                &descriptors,
+                &general_model,
+                &specialist_model,
+                track_demand,
+                &affinity,
+                lifecycle.route_observer(),
+            ),
+        )
+        .await
+        {
+            Ok((_chosen_model, outcome)) => {
+                lifecycle.terminal(outcome.terminal_outcome());
+                release_request_objects(&node, &request.request_object_request_ids).await;
+                return;
+            }
+            Err(returned_stream) => {
+                tcp_stream = returned_stream;
+            }
+        }
+    }
     let outcome = {
         let route_observer = lifecycle.route_observer();
         route_observer.route_selected(plan.effective_model.as_deref());
@@ -649,7 +687,7 @@ async fn build_mesh_request_plan(
             .is_none_or(crate::network::openai::automatic::is_directive);
     let auto_session_key = auto_session_key_for_request(request, is_auto_request);
     let required_tokens = request_context_budget(request);
-    let effective_model = match resolve_auto_model_request(AutoModelRequestArgs {
+    let (effective_model, dual_mesh_pair) = match resolve_auto_model_request(AutoModelRequestArgs {
         node,
         request,
         served: &served,
@@ -661,7 +699,13 @@ async fn build_mesh_request_plan(
     })
     .await
     {
-        AutoModelResolution::Model(model) => model.or(request.model_name.clone()),
+        AutoModelResolution::Model {
+            effective_model,
+            dual_mesh_pair,
+        } => (
+            effective_model.or(request.model_name.clone()),
+            dual_mesh_pair,
+        ),
         AutoModelResolution::UnsupportedMedia => {
             return Err(MeshRequestFailure::UnsupportedMedia);
         }
@@ -741,6 +785,7 @@ async fn build_mesh_request_plan(
     .await;
     Ok(MeshRequestPlan {
         effective_model,
+        dual_mesh_pair,
         auto_session_key,
         target_hosts,
         media_fallback: remote_hosts(&media_fallback),
@@ -1001,6 +1046,32 @@ async fn route_mesh_request_attempts(
         }
     }
     mesh_route_trust::unserved(node, tcp_stream, plan, &state, affinity)
+}
+
+/// Dispatch a buffered candidate sub-request on the passive/client proxy path
+/// (`transport.rs`), returning `true` when an upstream response was delivered.
+pub(in crate::network::openai) async fn run_subrequest_on_mesh(
+    node: &mesh::Node,
+    tcp_stream: ClientStream,
+    sub_request: &mut BufferedHttpRequest,
+    track_demand: bool,
+    affinity: &AffinityRouter,
+) -> bool {
+    let Ok(plan) = build_mesh_request_plan(node, sub_request, track_demand, affinity).await else {
+        return false;
+    };
+    matches!(
+        route_mesh_request_attempts(
+            node,
+            tcp_stream,
+            sub_request,
+            &plan,
+            affinity,
+            OpenAiRouteObserver::default(),
+        )
+        .await,
+        MeshRouteResult::Finished(RouteAttemptResult::Delivered { .. })
+    )
 }
 
 fn reserve_mesh_request_target(
@@ -1449,14 +1520,22 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
         affinity,
     } = args;
     if !is_auto_request {
-        return AutoModelResolution::Model(None);
+        return AutoModelResolution::Model {
+            effective_model: None,
+            dual_mesh_pair: None,
+        };
     }
+    let requested_mesh_directive =
+        request.model_name.as_deref() == Some(super::automatic::DIRECTIVE);
     request.ensure_body_json();
     if request.body_json.is_none()
         && !workload_routing::is_audio_upload_path(&request.client_path)
         && !workload_routing::is_binary_task_path(&request.client_path)
     {
-        return AutoModelResolution::Model(None);
+        return AutoModelResolution::Model {
+            effective_model: None,
+            dual_mesh_pair: None,
+        };
     }
     let empty_body = serde_json::Value::Null;
     let body_json = request.body_json.as_ref().unwrap_or(&empty_body);
@@ -1481,38 +1560,74 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
         affinity,
     )
     .await;
-    if let Some(model) = lookup_cached_auto_model(
-        node,
-        descriptors,
-        affinity,
-        auto_session_key,
-        &media,
-        &ready_models,
-    )
-    .await
+    let pool = auto_route::pool_for_ready_models(&available, &ready_models);
+    let has_specialists = pool.iter().any(router::RoutingCandidate::is_specialist);
+
+    if !has_specialists
+        && let Some(model) = lookup_cached_auto_model(
+            node,
+            descriptors,
+            affinity,
+            auto_session_key,
+            &media,
+            &ready_models,
+        )
+        .await
     {
         if available.iter().any(|candidate| candidate.name == model) {
-            return AutoModelResolution::Model(Some(model));
+            return AutoModelResolution::Model {
+                effective_model: Some(model),
+                dual_mesh_pair: None,
+            };
         }
         if let Some(key) = auto_session_key {
             affinity.forget_auto_model(key);
         }
     }
 
-    let available = auto_route::pool_for_ready_models(&available, &ready_models);
     let cl = router::classify(body_json);
-    let picked = router::pick_model_classified(&cl, &available).map(str::to_string);
+    let baseline = router::pick_model_classified(&cl, &pool).map(str::to_string);
+    let (picked, dual_mesh_pair) = match baseline {
+        Some(general_model) => {
+            let pre_route = Box::pin(super::specialist_routing::select_specialist_or_general(
+                node,
+                None,
+                request,
+                descriptors,
+                &pool,
+                &general_model,
+                cl.needs_tools,
+                media.has_media,
+            ))
+            .await;
+            let dual_pair = if requested_mesh_directive {
+                pre_route
+                    .dual_candidate_specialist
+                    .filter(|spec| spec != &pre_route.general_model)
+                    .map(|spec| (pre_route.general_model.clone(), spec))
+            } else {
+                None
+            };
+            (Some(pre_route.selected_model), dual_pair)
+        }
+        None => (None, None),
+    };
     if let Some(name) = picked.as_deref() {
         tracing::info!(
             "router: tools={} media={} → {name}",
             cl.needs_tools,
             cl.has_media_inputs
         );
-        if let Some(key) = auto_session_key {
+        // Only pin generalists in session affinity so a single specialist turn
+        // does not force later off-domain turns onto that specialist.
+        if !has_specialists && let Some(key) = auto_session_key {
             affinity.remember_auto_model(key, name);
         }
     }
-    AutoModelResolution::Model(picked)
+    AutoModelResolution::Model {
+        effective_model: picked,
+        dual_mesh_pair,
+    }
 }
 
 async fn lookup_cached_auto_model(

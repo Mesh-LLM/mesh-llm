@@ -18,6 +18,7 @@ pub(crate) fn served_model_metadata_for_path(
         .exists()
         .then(|| crate::models::gguf::scan_gguf_compact_meta(path))
         .flatten();
+    let specialties = crate::models::specialties::resolve_model_specialties(model_name, Some(path));
     let metadata = match compact {
         Some(meta) => {
             // Sum across the whole shard set: `find_model_path` resolves a
@@ -36,6 +37,7 @@ pub(crate) fn served_model_metadata_for_path(
             crate::mesh::ServedModelMetadata {
                 thinking_efforts: None,
                 workload_class: None,
+                specialties,
                 architecture: non_empty(meta.architecture),
                 parameter_size,
                 parameter_count_b,
@@ -56,6 +58,7 @@ pub(crate) fn served_model_metadata_for_path(
             }
         }
         None => crate::mesh::ServedModelMetadata {
+            specialties,
             parameter_size: resolve_parameter_size(model_name, None, None),
             // No GGUF to sum -> no authoritative size. Advertise none
             // rather than a name-guessed count; MoA treats a sizeless

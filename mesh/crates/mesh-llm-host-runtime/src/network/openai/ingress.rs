@@ -94,6 +94,7 @@ use mesh_llm_events::{OutputEvent, emit_event};
 enum AutoRouteResolution {
     Continue {
         effective_model: Option<String>,
+        dual_mesh_pair: Option<(String, String)>,
     },
     MediaUnsupported,
     WorkloadUnsupported(mesh::ModelWorkloadClass),
@@ -142,6 +143,10 @@ struct ProxyConnectionContext<'a> {
 struct AutoRouteDecision {
     effective_model: Option<String>,
     required_tokens: Option<u32>,
+    /// When `model: "mesh"` was explicitly requested (without a virtual-model
+    /// plugin override) and System One pre-routing identified a domain
+    /// specialist alongside a baseline generalist, holds `(general, specialist)`.
+    dual_mesh_pair: Option<(String, String)>,
 }
 
 /// Convert a [`proxy::RouteDispatchOutcome`] to the [`crate::logging::TerminalOutcome`]
@@ -275,6 +280,7 @@ fn explicit_model_route(
     }
     AutoRouteResolution::Continue {
         effective_model: Some(model.to_owned()),
+        dual_mesh_pair: None,
     }
 }
 
@@ -348,11 +354,13 @@ async fn resolve_auto_routed_model(
         return native_residency::named_model_route(node, request, model, descriptors);
     }
 
+    let requested_mesh_directive = request.model_name.as_deref() == Some(automatic::DIRECTIVE);
     request.ensure_body_json();
     let body_json = request.body_json.as_ref();
     if body_json.is_none() && requested_workload.is_none() {
         return AutoRouteResolution::Continue {
             effective_model: None,
+            dual_mesh_pair: None,
         };
     }
 
@@ -375,6 +383,7 @@ async fn resolve_auto_routed_model(
         automatic::ServingMode::PluginOverride if plugin_override_available => {
             return AutoRouteResolution::Continue {
                 effective_model: Some(automatic::DIRECTIVE.to_string()),
+                dual_mesh_pair: None,
             };
         }
         automatic::ServingMode::PluginOverride => tracing::debug!(
@@ -415,12 +424,41 @@ async fn resolve_auto_routed_model(
         router::classify,
     );
 
-    let effective_model = router::pick_model_classified(&classification, &available).map(|name| {
+    let baseline_model = router::pick_model_classified(&classification, &available).map(|name| {
         tracing::info!("router: tools={} → {name}", classification.needs_tools);
         name.to_string()
     });
 
-    AutoRouteResolution::Continue { effective_model }
+    let (effective_model, dual_mesh_pair) = match baseline_model {
+        Some(general_model) => {
+            let pre_route = Box::pin(super::specialist_routing::select_specialist_or_general(
+                node,
+                Some(targets),
+                request,
+                descriptors,
+                &available,
+                &general_model,
+                classification.needs_tools,
+                media.has_media,
+            ))
+            .await;
+            let dual_pair = if requested_mesh_directive {
+                pre_route
+                    .dual_candidate_specialist
+                    .filter(|spec| spec != &pre_route.general_model)
+                    .map(|spec| (pre_route.general_model.clone(), spec))
+            } else {
+                None
+            };
+            (Some(pre_route.selected_model), dual_pair)
+        }
+        None => (None, None),
+    };
+
+    AutoRouteResolution::Continue {
+        effective_model,
+        dual_mesh_pair,
+    }
 }
 
 /// Check workload-aware ingress readiness, including remote and local-startup fallbacks.
@@ -1162,7 +1200,13 @@ async fn prepare_auto_route_decision_with_mode(
     )
     .await
     {
-        AutoRouteResolution::Continue { effective_model } => {
+        AutoRouteResolution::Continue {
+            effective_model,
+            mut dual_mesh_pair,
+        } => {
+            if single_model_only {
+                dual_mesh_pair = None;
+            }
             maybe_enable_auto_route_hooks(request, effective_model.as_deref());
             if let Some(name) = effective_model.as_ref() {
                 ctx.node.record_request(name);
@@ -1170,6 +1214,7 @@ async fn prepare_auto_route_decision_with_mode(
             Ok(AutoRouteDecision {
                 effective_model,
                 required_tokens,
+                dual_mesh_pair,
             })
         }
         AutoRouteResolution::MediaUnsupported => Err(AutoRouteRejection::MediaUnsupported),
@@ -1770,3 +1815,7 @@ mod unknown_path;
 #[cfg(test)]
 #[path = "ingress_tests/exclusive_gpu.rs"]
 mod exclusive_gpu;
+
+#[cfg(test)]
+#[path = "ingress_tests/specialist_routing.rs"]
+mod specialist_routing_tests;

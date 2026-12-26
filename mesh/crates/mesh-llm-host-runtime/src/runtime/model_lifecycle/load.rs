@@ -300,6 +300,11 @@ async fn resolve_runtime_model_source(
     };
     let runtime_model_name =
         super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
+    models::specialties::remember_configured_specialties_for_runtime(
+        model_overrides.map(|m| m.model.as_str()),
+        &runtime_model_name,
+        &model_path,
+    );
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.

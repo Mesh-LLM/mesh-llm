@@ -193,8 +193,35 @@ pub(super) async fn handle_buffered_api_request(
         VirtualModelInterceptResult::NotVirtual(stream) => stream,
     };
 
-    let tcp_stream = tcp_stream;
-    let outcome = {
+    let mut tcp_stream = Some(tcp_stream);
+    let mut dual_outcome = None;
+    if let Some((general_model, specialist_model)) = decision.dual_mesh_pair.as_ref() {
+        let route_observer = lifecycle.route_observer();
+        match Box::pin(try_execute_dual_mesh_route(
+            tcp_stream.take().expect("stream present"),
+            &request,
+            &ctx.route,
+            &descriptors,
+            general_model,
+            specialist_model,
+            decision.required_tokens,
+            route_observer,
+        ))
+        .await
+        {
+            Ok((chosen_model, outcome)) => {
+                routing_model = Some(chosen_model);
+                dual_outcome = Some(outcome);
+            }
+            Err(returned_stream) => {
+                tcp_stream = Some(returned_stream);
+            }
+        }
+    }
+
+    let outcome = if let Some(outcome) = dual_outcome {
+        outcome
+    } else if let Some(tcp_stream) = tcp_stream.take() {
         let route_observer = lifecycle.route_observer();
         if automatic_single_model && routing_model.is_some() {
             automatic_dispatch::dispatch(
@@ -218,11 +245,127 @@ pub(super) async fn handle_buffered_api_request(
             )
             .await
         }
+    } else {
+        proxy::RouteDispatchOutcome::Failed("dual_answer_exhausted")
     };
     audit_model_access(&request, routing_model.as_deref(), outcome);
     proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
     finish_exchange(&mut exchange, outcome).await;
     lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
+}
+
+#[allow(clippy::too_many_arguments, clippy::result_large_err)]
+async fn try_execute_dual_mesh_route(
+    tcp_stream: ClientStream,
+    request: &proxy::BufferedHttpRequest,
+    ctx: &IngressRouteContext<'_>,
+    descriptors: &[crate::mesh::ServedModelDescriptor],
+    general_model: &str,
+    specialist_model: &str,
+    required_tokens: Option<u32>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> Result<(String, proxy::RouteDispatchOutcome), ClientStream> {
+    if request.trust.requires_receipts() {
+        return Err(tcp_stream);
+    }
+    let Some(mut gen_sub) =
+        super::super::dual_answer_arbitration::build_buffered_candidate_subrequest(
+            request,
+            general_model,
+            0,
+        )
+    else {
+        return Err(tcp_stream);
+    };
+    let Some(mut spec_sub) =
+        super::super::dual_answer_arbitration::build_buffered_candidate_subrequest(
+            request,
+            specialist_model,
+            1,
+        )
+    else {
+        return Err(tcp_stream);
+    };
+
+    let (gen_writer, gen_reader) = super::super::dual_answer_arbitration::candidate_capture_pair();
+    let (spec_writer, spec_reader) =
+        super::super::dual_answer_arbitration::candidate_capture_pair();
+
+    let gen_route = IngressRouteContext {
+        automatic_retry: None,
+        requested_by_node_id: ctx.requested_by_node_id.clone(),
+        ..*ctx
+    };
+    let spec_route = IngressRouteContext {
+        automatic_retry: None,
+        requested_by_node_id: ctx.requested_by_node_id.clone(),
+        ..*ctx
+    };
+
+    let ((gen_outcome, gen_cap), (spec_outcome, spec_cap)) = tokio::join!(
+        Box::pin(async {
+            let out = Box::pin(route_request(
+                false,
+                gen_writer,
+                &mut gen_sub,
+                &gen_route,
+                Some(general_model),
+                required_tokens,
+                OpenAiRouteObserver::default(),
+            ))
+            .await;
+            let cap =
+                super::super::dual_answer_arbitration::read_captured_completion(gen_reader).await;
+            (out, cap)
+        }),
+        Box::pin(async {
+            let out = Box::pin(route_request(
+                false,
+                spec_writer,
+                &mut spec_sub,
+                &spec_route,
+                Some(specialist_model),
+                required_tokens,
+                OpenAiRouteObserver::default(),
+            ))
+            .await;
+            let cap =
+                super::super::dual_answer_arbitration::read_captured_completion(spec_reader).await;
+            (out, cap)
+        })
+    );
+
+    let gen_ok = gen_outcome.response_written();
+    let spec_ok = spec_outcome.response_written();
+    let Some((winning_model, winning_cap, combined_usage)) =
+        super::super::dual_answer_arbitration::select_winning_completion(
+            ctx.node,
+            Some(ctx.targets),
+            descriptors,
+            request,
+            general_model,
+            gen_ok.then_some(gen_cap).and_then(Result::ok),
+            specialist_model,
+            spec_ok.then_some(spec_cap).and_then(Result::ok),
+        )
+        .await
+    else {
+        return Err(tcp_stream);
+    };
+
+    route_observer.route_selected(Some(&winning_model));
+    let outcome = super::super::dual_answer_arbitration::deliver_dual_answer_completion(
+        tcp_stream,
+        request,
+        winning_cap,
+        combined_usage,
+        &winning_model,
+        general_model,
+        specialist_model,
+        route_observer,
+    )
+    .await;
+    Ok((winning_model, outcome))
 }
 
 /// Records the routed model's access in the audit log; a tokenize request

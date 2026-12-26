@@ -6,14 +6,14 @@ use tokio::net::TcpStream;
 
 use crate::mesh;
 
-pub(super) struct LocalAttemptUpstream {
-    pub(super) port: u16,
+pub(in crate::network::openai) struct LocalAttemptUpstream {
+    pub(in crate::network::openai) port: u16,
     _residency: Option<crate::runtime::native_model_lifecycle::RequestLease>,
     _instance: Option<crate::runtime::InstanceRequestGuard>,
-    pub(super) stream: TcpStream,
+    pub(in crate::network::openai) stream: TcpStream,
 }
 
-pub(super) async fn acquire_local_attempt_upstream(
+pub(in crate::network::openai) async fn acquire_local_attempt_upstream(
     node: &mesh::Node,
     port: u16,
     model: Option<&str>,

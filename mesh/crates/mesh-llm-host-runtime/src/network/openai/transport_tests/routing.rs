@@ -42,6 +42,7 @@ fn mesh_request_plan_with_equivalents(
         .collect();
     MeshRequestPlan {
         effective_model: Some(model.to_string()),
+        dual_mesh_pair: None,
         auto_session_key: None,
         equivalent_hosts,
         target_hosts,
@@ -830,7 +831,7 @@ async fn auto_model_cache_switches_when_ready_alternate_exists() -> Result<()> {
 
     assert!(matches!(
         resolved,
-        AutoModelResolution::Model(Some(model)) if model == alternate_model
+        AutoModelResolution::Model { effective_model: Some(model), .. } if model == alternate_model
     ));
     assert_eq!(
         affinity.lookup_auto_model(key).as_deref(),

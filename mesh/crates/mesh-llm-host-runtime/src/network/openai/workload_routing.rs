@@ -494,12 +494,18 @@ pub(super) async fn routing_candidates<'a>(
         );
         let placement = placements.get(model.as_str()).cloned().unwrap_or_default();
         let capacity = model_capacity(node, model, &placement).await;
+        let specialties = descriptor
+            .and_then(|descriptor| descriptor.metadata.as_ref())
+            .map(|metadata| metadata.specialties.clone())
+            .filter(|list| !list.is_empty())
+            .unwrap_or_else(|| crate::models::specialties::resolve_model_specialties(model, None));
         candidates.push(crate::network::router::RoutingCandidate {
             name: model,
             caps,
             parameter_count_b: descriptor
                 .and_then(|descriptor| descriptor.metadata.as_ref())
                 .and_then(|metadata| metadata.parameter_count_b),
+            specialties,
             replicas: placement.count(),
             capacity,
         });

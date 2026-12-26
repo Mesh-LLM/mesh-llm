@@ -14,12 +14,82 @@ const MAX_METADATA_KV_COUNT: u64 = 1 << 20;
 const GGUF_TYPE_STRING: u32 = 8;
 const GGUF_TYPE_ARRAY: u32 = 9;
 
+/// Provenance strings carried in a GGUF header (excluding license strings,
+/// which never establish domain expertise on their own).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GgufIdentityHints {
+    pub general_name: Option<String>,
+    pub general_basename: Option<String>,
+    pub base_model_name: Option<String>,
+    pub base_model_repo_url: Option<String>,
+}
+
+impl GgufIdentityHints {
+    pub fn is_empty(&self) -> bool {
+        self.general_name.is_none()
+            && self.general_basename.is_none()
+            && self.base_model_name.is_none()
+            && self.base_model_repo_url.is_none()
+    }
+}
+
+/// Scan lightweight `general.*` identity fields from a GGUF header, skipping
+/// vocabulary and tensor arrays.
+pub fn scan_gguf_identity_hints(path: &Path) -> Option<GgufIdentityHints> {
+    let file = std::fs::File::open(path).ok()?;
+    read_gguf_identity_hints(&mut BufReader::new(file))
+}
+
 /// The chat template a GGUF carries in `tokenizer.chat_template`, or `None`
 /// when the file has none or its metadata cannot be read. Only the metadata
 /// is read: values before the template, the vocabulary included, are skipped.
 pub fn scan_gguf_chat_template(path: &Path) -> Option<String> {
     let file = std::fs::File::open(path).ok()?;
     read_gguf_chat_template(&mut BufReader::new(file))
+}
+
+fn read_gguf_identity_hints<R: Read + Seek>(reader: &mut R) -> Option<GgufIdentityHints> {
+    const MAX_IDENTITY_VALUE_BYTES: u64 = 4096;
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic).ok()?;
+    if &magic != b"GGUF" || !(2..=3).contains(&read_u32(reader)?) {
+        return None;
+    }
+    let _tensor_count = read_u64(reader)?;
+    let kv_count = read_u64(reader)?;
+    if kv_count > MAX_METADATA_KV_COUNT {
+        return None;
+    }
+    let mut hints = GgufIdentityHints::default();
+    let mut remaining = 4u8;
+    for _ in 0..kv_count {
+        let key = read_bytes(reader, MAX_METADATA_KEY_BYTES)?;
+        let value_type = read_u32(reader)?;
+        let target = match key.as_slice() {
+            b"general.name" => Some(&mut hints.general_name),
+            b"general.basename" => Some(&mut hints.general_basename),
+            b"general.base_model.0.name" => Some(&mut hints.base_model_name),
+            b"general.base_model.0.repo_url" => Some(&mut hints.base_model_repo_url),
+            _ => None,
+        };
+        if let Some(slot) = target
+            && value_type == GGUF_TYPE_STRING
+        {
+            if let Ok(text) = String::from_utf8(read_bytes(reader, MAX_IDENTITY_VALUE_BYTES)?) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    *slot = Some(trimmed.to_string());
+                }
+            }
+            remaining = remaining.saturating_sub(1);
+            if remaining == 0 {
+                break;
+            }
+            continue;
+        }
+        skip_value(reader, value_type)?;
+    }
+    (!hints.is_empty()).then_some(hints)
 }
 
 fn read_gguf_chat_template<R: Read + Seek>(reader: &mut R) -> Option<String> {

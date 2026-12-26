@@ -230,6 +230,18 @@ pub(crate) fn validate_model_entry(
     {
         return Err(first_error);
     }
+    if let Some(specialties) = model.specialties.as_deref() {
+        for (index, specialty) in specialties.iter().enumerate() {
+            let item_path = format!("{base_path}.specialties[{index}]");
+            validate_non_empty(&specialty.domain, &format!("{item_path}.domain"))?;
+            if let Some(scope) = &specialty.scope {
+                validate_non_empty(scope, &format!("{item_path}.scope"))?;
+            }
+            if let Some(description) = &specialty.description {
+                validate_non_empty(description, &format!("{item_path}.description"))?;
+            }
+        }
+    }
     if let Some(provider) = &model.provider {
         validate_non_empty(provider, &format!("{base_path}.provider"))?;
         if let Some(variant) = &model.variant {

@@ -16,6 +16,7 @@ pub(super) fn named_model_route(
     {
         AutoRouteResolution::Continue {
             effective_model: Some(model.to_owned()),
+            dual_mesh_pair: None,
         }
     } else {
         explicit_model_route(request, model, descriptors)

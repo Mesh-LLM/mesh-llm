@@ -190,6 +190,7 @@ impl Node {
                     })
                 {
                     model.download_sources = existing.download_sources.clone();
+                    model.specialties = existing.specialties.clone();
                 }
             }
             for plugin in &mut mesh_config.plugins {

@@ -242,6 +242,7 @@ fn mesh_routing_unsupported_dispatch_kind_does_not_flag_virtual_dispatch() {
     let decision = AutoRouteDecision {
         effective_model: Some("mesh".to_owned()),
         required_tokens: None,
+        dual_mesh_pair: None,
     };
     assert_eq!(
         mesh_routing_unsupported_dispatch_kind(
@@ -262,6 +263,7 @@ fn mesh_routing_unsupported_dispatch_kind_flags_model_less_dispatch() {
     let decision = AutoRouteDecision {
         effective_model: None,
         required_tokens: None,
+        dual_mesh_pair: None,
     };
     assert_eq!(
         mesh_routing_unsupported_dispatch_kind(&request, &decision, None),
@@ -280,6 +282,7 @@ fn mesh_routing_unsupported_dispatch_kind_is_none_for_ordinary_dispatch() {
     let decision = AutoRouteDecision {
         effective_model: Some("local/only-model:Q4_K_M".to_owned()),
         required_tokens: None,
+        dual_mesh_pair: None,
     };
     assert_eq!(
         mesh_routing_unsupported_dispatch_kind(
@@ -339,6 +342,7 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
     let decision = AutoRouteDecision {
         effective_model: None,
         required_tokens: None,
+        dual_mesh_pair: None,
     };
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
