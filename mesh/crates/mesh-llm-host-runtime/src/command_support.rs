@@ -52,6 +52,7 @@ pub mod models {
         scan_installed_artifacts_in, scan_installed_models, scan_installed_models_in,
         search_catalog_json_payload, search_catalog_models, search_huggingface,
         search_huggingface_json_payload, show_exact_model, show_model_variants_with_progress,
+        shut_down_runtime,
     };
     pub use crate::models::{capabilities, catalog};
     pub use skippy_model_hf::search::{

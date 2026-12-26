@@ -71,7 +71,7 @@ pub(crate) fn placement_policy_for(
 mod serving_ports;
 mod serving_surface;
 pub mod shared_serving;
-mod shutdown_signal;
+pub(crate) mod shutdown_signal;
 mod shutdown_steps;
 mod split_participant_settle;
 mod split_planning;

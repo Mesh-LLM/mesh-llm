@@ -326,6 +326,30 @@ pub(crate) async fn wait_for_shutdown_signal() -> &'static str {
     }
 }
 
+/// Stop the node as a termination signal does. A console quit is also a runtime
+/// command, but no command is read while a load waits.
+pub(crate) fn request_shutdown(source: &'static str) {
+    if let Some(delivery) = DELIVERY.get() {
+        delivery.sender.send_replace(Some(source));
+    }
+}
+
+/// Wait until a signal, the console, or the embedding application stops the node.
+/// Unlike [`wait_for_shutdown_signal`], this never registers a handler: a one-shot
+/// command such as `models download` leaves ctrl-c to the platform.
+pub(crate) async fn node_stopping() {
+    let signal = async {
+        match DELIVERY.get() {
+            Some(delivery) => delivery.wait().await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        _ = signal => {}
+        () = crate::sdk::embedded_shutdown::cancelled() => {}
+    }
+}
+
 /// Keep observing a late forwarder while the ctrl-c fallback is available.
 async fn wait_for_pending_delivery_or_fallback(delivery: &ShutdownDelivery) -> &'static str {
     wait_for_pending_delivery_or(delivery, async {

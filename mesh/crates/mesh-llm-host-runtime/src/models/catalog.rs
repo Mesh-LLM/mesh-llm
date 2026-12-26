@@ -668,7 +668,9 @@ async fn download_hf_assets_async(
                 context: None,
             });
         };
-        let (cached_before, path) = match outlast_other_downloads(download, waiting).await {
+        let stopping = crate::runtime::shutdown_signal::node_stopping();
+        let (cached_before, path) = match outlast_other_downloads(download, waiting, stopping).await
+        {
             Ok((cached_before, path)) => {
                 if progress {
                     emit_completed_asset_progress(

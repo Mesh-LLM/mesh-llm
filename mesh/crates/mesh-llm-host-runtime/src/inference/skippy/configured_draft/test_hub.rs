@@ -189,6 +189,12 @@ impl Hub {
             .join(file)
     }
 
+    /// The Hub client's lock on the companion that [`companion_config`] names `file`.
+    pub(crate) fn companion_lock(&self, file: &str) -> PathBuf {
+        let locks = "hub/.locks/models--owner--companion-GGUF";
+        self.cache.path().join(format!("{locks}/{file}-blob.lock"))
+    }
+
     /// Whether downloads stop halfway, with the connection still open.
     pub(crate) fn stall(&self, stalls: bool) {
         self.stalls.store(stalls, Ordering::SeqCst);
@@ -225,6 +231,17 @@ impl Hub {
 
     pub(crate) fn requests(&self) -> Vec<String> {
         std::mem::take(&mut self.requests.lock().unwrap())
+    }
+
+    /// Waits until the user sees `message`. The bound only ends a failed test.
+    pub(crate) async fn said(&self, message: &str) {
+        let said = async {
+            while !self.messages().contains(message) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let said = tokio::time::timeout(Duration::from_secs(60), said).await;
+        assert!(said.is_ok(), "{message}: {}", self.messages());
     }
 
     pub(crate) fn messages(&self) -> String {
