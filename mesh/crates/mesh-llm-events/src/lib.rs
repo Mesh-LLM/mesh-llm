@@ -22,6 +22,10 @@ pub use console::{
     ConsoleWriter, ReportedExit, console_err, console_out, disclosure_err, machine_out,
 };
 
+/// Part of the message of a node that waits for a peer because the model is too
+/// large for it alone. `benchmark tune` reads it as a failed trial.
+pub const WAITING_FOR_SPLIT_PEER: &str = "waiting for another node to share it";
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
 pub enum LogFormat {
     #[default]

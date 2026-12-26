@@ -1194,6 +1194,17 @@ fn trial_startup_failure_scans_plain_serve_logs() {
 }
 
 #[test]
+fn a_trial_waiting_for_a_split_peer_is_a_startup_failure() {
+    let line = format!(
+        r#"{{"level":"WARN","message":"Model big needs 20.2 GB but this node plans on 12.9 GB: {}."}}"#,
+        mesh_llm_events::WAITING_FOR_SPLIT_PEER
+    );
+
+    let error = trial_startup_failure_from_log_line(&line).expect("startup error");
+    assert!(error.starts_with("Model big needs 20.2 GB"), "{error}");
+}
+
+#[test]
 fn metrics_schema_default_is_non_streaming_historical() {
     assert_eq!(
         TuneBenchmarkMetricsSchema::default(),

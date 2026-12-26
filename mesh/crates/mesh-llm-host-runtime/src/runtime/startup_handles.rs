@@ -284,6 +284,7 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut asked_for_peers = false;
     let mut standby_since = None;
     let mut standby_coordinator = None;
     // Dropped on every return below, which clears a raised stall warning.
@@ -368,10 +369,15 @@ where
                 match split_start_retry_decision(node, err, &fallback).await {
                     SplitStartRetry::Wait(err_msg) => {
                         standby_stall.lose_coordinator();
+                        asked_for_peers = false;
                         let _ = emit_event(OutputEvent::Info {
                             message: format!("Split waiting to retry: {err_msg}"),
                             context: Some(format!("model={model_name}")),
                         });
+                    }
+                    SplitStartRetry::WaitForPeers(message) => {
+                        standby_stall.lose_coordinator();
+                        ask_for_split_peers(&mut asked_for_peers, message, model_name);
                     }
                     SplitStartRetry::Stop(err) => {
                         let config_model_id = make_start_spec().config_model_id;
@@ -421,6 +427,16 @@ async fn wait_for_split_retry(
         }
         _ = tokio::time::sleep(delay) => true,
         result = stop_rx.changed() => result.is_ok() && !*stop_rx.borrow(),
+    }
+}
+
+/// Say once what to start on another node, however often a lone node retries.
+fn ask_for_split_peers(already_asked: &mut bool, message: String, model_name: &str) {
+    if !std::mem::replace(already_asked, true) {
+        let _ = emit_event(OutputEvent::Warning {
+            message,
+            context: Some(format!("model={model_name}")),
+        });
     }
 }
 
@@ -656,13 +672,16 @@ struct CapacityFallback<'a> {
 enum SplitStartRetry {
     /// Keep waiting: a participant can still appear. Carries the message.
     Wait(String),
+    /// Keep waiting for a first peer. Carries what to start on another node.
+    WaitForPeers(String),
     /// Stop the launch with this error.
     Stop(anyhow::Error),
 }
 
-/// Whether a failed split start keeps waiting. A capacity fallback that
-/// cannot gather a second participant, with no peer connected or joining,
-/// stops with an actionable error; other failures keep their retry policy.
+/// Whether a failed split start keeps waiting. A capacity fallback with no
+/// peer connected or joining says what to start on another node and waits for
+/// it: this node stays up and advertises the model, so a node that joins later
+/// can elect it coordinator. Other failures keep their retry policy.
 async fn split_start_retry_decision(
     node: &mesh::Node,
     err: anyhow::Error,
@@ -677,12 +696,12 @@ async fn split_start_retry_decision(
         connected_peers,
         pending_join_targets,
     ) {
-        return SplitStartRetry::Stop(err.context(no_split_peer_message(
+        return SplitStartRetry::WaitForPeers(no_split_peer_message(
             fallback.model_name,
             fallback.required_bytes,
             fallback.local_capacity_bytes,
             fallback.host_ram_offload_gain_bytes,
-        )));
+        ));
     }
     if is_retryable_split_start_failure(&err_msg) {
         SplitStartRetry::Wait(err_msg)
@@ -734,10 +753,8 @@ pub(super) fn host_ram_offload_hint(
     )
 }
 
-/// A capacity fallback whose split cannot find a second participant only
-/// keeps waiting when a peer can actually appear: one is connected, or a join
-/// target is recorded and being dialled. Otherwise the node would stay up
-/// without ever serving the model it was asked for.
+/// A capacity fallback whose split cannot find a second participant while no
+/// peer is connected and no join target is being dialled.
 pub(super) fn split_fallback_cannot_gather_peers(
     capacity_fallback: bool,
     split_error: &str,
@@ -763,16 +780,17 @@ pub(super) fn no_split_peer_message(
         host_ram_offload_gain_bytes,
     ) {
         format!(
-            ", or set gpu.host_ram_offload = true to run it on this node with {:.1} GB of system RAM (an order of magnitude slower)",
+            ". To run it on this node alone instead, set gpu.host_ram_offload = true in its config and restart it: {:.1} GB of system RAM, an order of magnitude slower",
             host_ram_offload_gain_bytes as f64 / 1e9
         )
     } else {
         String::new()
     };
     format!(
-        "Model {model_name} needs {:.1} GB but this node plans on {:.1} GB, and no peer is connected or joining to take split stages. Start it on a mesh whose peers can (--join or --auto){offload}",
+        "Model {model_name} needs {:.1} GB but this node plans on {:.1} GB: {}. Start the same --model on that node with `mesh-llm serve --join <invite token of this node>`{offload}",
         required_bytes as f64 / 1e9,
         local_capacity_bytes as f64 / 1e9,
+        mesh_llm_events::WAITING_FOR_SPLIT_PEER,
     )
 }
 
@@ -1392,9 +1410,11 @@ mod startup_failure_policy_tests {
 #[cfg(test)]
 mod capacity_fallback_tests {
     use super::{
-        StartupPinnedGpuTarget, host_ram_offload_hint, no_split_peer_message,
-        split_fallback_cannot_gather_peers, startup_local_capacity_bytes,
+        CapacityFallback, SplitStartRetry, StartupPinnedGpuTarget, host_ram_offload_hint,
+        no_split_peer_message, split_fallback_cannot_gather_peers, split_start_retry_decision,
+        startup_local_capacity_bytes,
     };
+    use crate::mesh;
 
     fn pinned_12gb() -> StartupPinnedGpuTarget {
         StartupPinnedGpuTarget {
@@ -1445,7 +1465,7 @@ mod capacity_fallback_tests {
     }
 
     #[test]
-    fn a_capacity_fallback_without_any_reachable_peer_stops_instead_of_waiting() {
+    fn a_capacity_fallback_without_any_reachable_peer_is_told_apart() {
         let quorum = "split runtime needs at least two participating nodes for m; found 1 eligible";
         assert!(split_fallback_cannot_gather_peers(true, quorum, 0, 0));
         // A connected peer or a recorded join target can still bring a stage.
@@ -1461,13 +1481,41 @@ mod capacity_fallback_tests {
         ));
     }
 
+    #[tokio::test]
+    async fn a_model_too_large_for_a_lone_node_waits_for_a_peer() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = CapacityFallback {
+            announced: true,
+            model_name: "Qwen3-32B",
+            required_bytes: 20_240_000_000,
+            local_capacity_bytes: 12_878_610_432,
+            host_ram_offload_gain_bytes: 0,
+        };
+        let quorum = "split runtime needs at least two participating nodes for m; found 1 eligible";
+        match split_start_retry_decision(&node, anyhow::anyhow!(quorum), &fallback).await {
+            SplitStartRetry::WaitForPeers(message) => {
+                assert!(message.contains("--join"), "{message}");
+            }
+            SplitStartRetry::Wait(message) => panic!("waits without saying what to do: {message}"),
+            SplitStartRetry::Stop(error) => {
+                panic!("a node that joins later would wait for this one: {error:#}")
+            }
+        }
+    }
+
     #[test]
-    fn the_no_peer_error_says_what_to_do() {
+    fn the_no_peer_message_says_what_to_do() {
         let message =
             no_split_peer_message("Qwen3-32B", 20_240_000_000, 12_878_610_432, 18_548_836_761);
         assert!(message.contains("needs 20.2 GB"), "{message}");
         assert!(message.contains("plans on 12.9 GB"), "{message}");
-        assert!(message.contains("--join or --auto"), "{message}");
+        assert!(message.contains("serve --join"), "{message}");
+        assert!(
+            message.contains(mesh_llm_events::WAITING_FOR_SPLIT_PEER),
+            "{message}"
+        );
         assert!(message.contains("gpu.host_ram_offload = true"), "{message}");
 
         let cpu_only = no_split_peer_message("Qwen3-32B", 20_240_000_000, 16_000_000_000, 0);
@@ -1476,7 +1524,7 @@ mod capacity_fallback_tests {
         // 31.4 GB with offload still falls short of 40 GB: only peers can help.
         let too_large =
             no_split_peer_message("Llama-70B", 40_000_000_000, 12_878_610_432, 18_548_836_761);
-        assert!(too_large.contains("--join or --auto"), "{too_large}");
+        assert!(too_large.contains("serve --join"), "{too_large}");
         assert!(!too_large.contains("host_ram_offload"), "{too_large}");
     }
 }
