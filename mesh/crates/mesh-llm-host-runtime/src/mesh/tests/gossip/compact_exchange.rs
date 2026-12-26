@@ -192,7 +192,7 @@ async fn exchange_without_push(initiator: &SimNode, responder: &SimNode) -> Fram
 
     initiator.use_clock();
     let (received, theirs) = node
-        .receive_gossip_reply(remote, V1, &initiator.readable(&reply), sent.as_ref())
+        .receive_gossip_reply(remote, V1, &initiator.readable(&reply))
         .await
         .unwrap();
     let push = match (&sent, &theirs) {
@@ -555,12 +555,20 @@ async fn tables_after_an_exchange(
 }
 
 /// Without the index, an older unsigned copy can replace what a node learned
-/// more recently. Keeping the news is the one difference that is allowed.
-fn with_newest_news(expected: &str, actual: &str) -> String {
+/// more recently. Keeping the news is allowed. And where only signed descriptions
+/// count, the initiator's news comes back to it only with a later exchange.
+fn with_allowed_differences(expected: &str, actual: &str, name: &str, case: Case) -> String {
     let news = [("older-at-a", "newer-at-b"), ("older-at-b", "newer-at-a")];
-    match news.into_iter().find(|(_, newer)| actual.contains(newer)) {
-        Some((older, newer)) => expected.replace(older, newer),
-        None => expected.to_string(),
+    let Some((older, newer)) = news.into_iter().find(|(_, newer)| actual.contains(newer)) else {
+        return expected.to_string();
+    };
+    let expected = expected.replace(older, newer);
+    let initiator = if case.swapped { "b" } else { "a" };
+    if case.strict && name == initiator && newer.ends_with(initiator) {
+        // Mentioned 100 seconds ago instead of now.
+        expected.replacen(", 0]", ", 2]", 1)
+    } else {
+        expected
     }
 }
 
@@ -593,7 +601,7 @@ async fn an_exchange_with_the_index_leaves_the_same_tables_as_one_without() {
                     );
                     for (id, expected) in expected {
                         let actual = &actual[id];
-                        let expected = with_newest_news(expected, actual);
+                        let expected = with_allowed_differences(expected, actual, name, case);
                         if &expected != actual {
                             differences += &format!(
                                 "{id} at {name}, {case:?}\nwithout: {expected}\nwith: {actual}\n"
@@ -851,7 +859,7 @@ async fn strict_pair_with_news(old: bool) -> [SimNode; 2] {
 }
 
 /// A record stays stored when its peer is gone. An older entry about that peer is
-/// no mention, because the first frame didn't list it.
+/// no mention.
 #[tokio::test(start_paused = true)]
 async fn an_older_entry_in_a_reply_does_not_bring_a_peer_back() {
     let id = test_endpoint_id(0x20);
@@ -865,9 +873,8 @@ async fn an_older_entry_in_a_reply_does_not_bring_a_peer_back() {
     }
 }
 
-/// In a strict mesh, an older record is no mention, and neither is its entry in a
-/// first frame. So a peer that left expires, even if another node keeps
-/// repeating the entry.
+/// In a strict mesh, an older record is no mention, and neither is its entry. So a
+/// peer that left expires, even if another node keeps repeating the entry.
 #[tokio::test(start_paused = true)]
 async fn an_older_entry_does_not_keep_a_peer_that_left() {
     let id = test_endpoint_id(0x20);
@@ -901,6 +908,24 @@ async fn an_older_entry_does_not_keep_a_peer_that_left() {
         }
         assert!(!a.knows(id).await, "said goodbye: {said_goodbye}");
     }
+}
+
+/// The push can get lost, and the other node may refuse the newer record. So its
+/// older entry counts for nothing until it lists that record itself.
+#[tokio::test(start_paused = true)]
+async fn news_comes_back_as_a_mention_only_once_it_arrived() {
+    let minute = Duration::from_secs(60);
+    let pair = strict_pair_with_news(false).await;
+    let [a, b] = &pair;
+    advance(&pair, minute).await;
+
+    exchange_without_push(a, b).await;
+    assert!(last_mentioned(a, 0x20).await >= minute);
+    exchange(a, b).await;
+    assert!(last_mentioned(a, 0x20).await >= minute);
+
+    exchange(a, b).await;
+    assert!(last_mentioned(a, 0x20).await < Duration::from_secs(50));
 }
 
 #[tokio::test(start_paused = true)]

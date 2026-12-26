@@ -184,17 +184,3 @@ fn an_older_node_reads_a_frame_with_an_index_as_before() {
     let from_old = GossipFrame::decode(old.encode_to_vec().as_slice()).unwrap();
     assert_eq!(from_old.peer_index, None);
 }
-
-#[test]
-fn only_entries_for_older_records_are_raised() {
-    let other = [1, 2, 3, 4].map(|seed| PeerEntry::new(&record(seed, 5, b"new"), 0, None));
-    let of = |record: &VerifiedRecord| PeerEntry::new(record, 9, Some((12, 3_400)));
-    let newer = of(&record(2, 6, b"newer"));
-    let conflicting = of(&record(3, 5, b"other"));
-    let mut index = PeerIndex::partial(vec![of(&record(1, 4, b"older")), newer, conflicting]);
-
-    index.raise_older_to(&PeerIndex::complete(other.to_vec()));
-
-    let raised = of(&record(1, 5, b"new"));
-    assert_eq!(index, PeerIndex::partial(vec![raised, newer, conflicting]));
-}

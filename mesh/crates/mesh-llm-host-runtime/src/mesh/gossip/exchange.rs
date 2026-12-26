@@ -62,9 +62,7 @@ impl Node {
         let _ = recv.read_to_end(0).await;
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
-        let (reply, theirs) = self
-            .receive_gossip_reply(remote, protocol, &buf, sent.as_ref())
-            .await?;
+        let (reply, theirs) = self.receive_gossip_reply(remote, protocol, &buf).await?;
         drop(buf);
         if let Some(sent) = sent {
             self.follow_up(conn, send, remote, &sent, theirs).await;
@@ -73,26 +71,17 @@ impl Node {
     }
 
     /// Validates the responder's reply and admits its records. Nothing else is
-    /// applied yet. `sent` is the index that the first frame had instead of the
-    /// copies. Also returns the reply's index, if it has one.
+    /// applied yet. Also returns the reply's index, if it has one.
     pub(in crate::mesh) async fn receive_gossip_reply(
         &self,
         remote: EndpointId,
         protocol: ControlProtocol,
         buf: &[u8],
-        sent: Option<&PeerIndex>,
     ) -> Result<(ReceivedGossip, Option<PeerIndex>)> {
-        let (turn, mut inbound, plugin_keys) = self
+        let (turn, inbound, plugin_keys) = self
             .decode_direct_gossip(protocol, remote, buf, true)
             .await?;
         let theirs = inbound.peer_index.clone();
-        if let (Some(index), Some(sent)) = (&mut inbound.peer_index, sent)
-            && self.accepts_only_signed_gossip().await
-        {
-            // With copies, the remote would have stored the newer records and
-            // sent them back, which mentions the peers.
-            index.raise_older_to(sent);
-        }
         let reply = self
             .resolve_direct_gossip(remote, turn, inbound, plugin_keys)
             .await;

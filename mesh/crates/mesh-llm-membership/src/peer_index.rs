@@ -155,15 +155,6 @@ impl PeerIndex {
         self.entries.binary_search_by(|entry| entry.id.cmp(id))
     }
 
-    /// Makes each entry that names an older record than `other` lists name that one.
-    pub fn raise_older_to(&mut self, other: &Self) {
-        for entry in &mut self.entries {
-            if let Some(newer) = other.find(entry).filter(|it| it.seq > entry.seq) {
-                (entry.seq, entry.tag) = (newer.seq, newer.tag);
-            }
-        }
-    }
-
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + self.entries.len() * ENTRY_LEN);
         out.push(if self.complete { COMPLETE } else { 0 });

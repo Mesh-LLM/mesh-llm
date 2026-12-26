@@ -497,10 +497,8 @@ earlier clock signs newer content with a lower `seq`. An older entry without a
 copy does nothing, as an older signed record does.
 
 Where only signed descriptions of third parties count, there are no such
-copies. An older entry in a first frame then does nothing. One in a reply
-counts as a mention of the newer record that the initiator listed in its first
-frame: in an exchange without the index, the responder stores the initiator's
-newer records before it replies, and so sends them back.
+copies, and an older entry does nothing. Its sender gets the newer record in the
+same exchange, and mentions the peer once it lists that record.
 
 The copies sent for a peer depend on the other side's index:
 
