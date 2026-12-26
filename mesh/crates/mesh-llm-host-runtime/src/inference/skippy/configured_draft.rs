@@ -36,20 +36,12 @@ pub(crate) async fn fetch_configured_draft(
     let Some(draft) = missing_draft_source(mesh_config, config_model_id) else {
         return;
     };
-    // Anything else is a local path, which only the operator can supply.
-    if !ModelRef::parse(&draft).is_ok_and(|draft| draft.selector.is_some()) {
+    let Some(reference) = draft_download_reference(&draft) else {
         return;
-    }
+    };
     if !takes_draft(model_path) {
         return;
     }
-    // A named file is downloaded as `repo/file`: in `repo:dir/file` the first
-    // `/` would end the repository.
-    let reference = if draft.ends_with(".gguf") {
-        draft.replacen(':', "/", 1)
-    } else {
-        draft.clone()
-    };
     let model = config_model_id.unwrap_or("the model");
     if !load_needs_draft(mesh_config, config_model_id, model_path) {
         return warn(format!(
@@ -72,6 +64,18 @@ pub(crate) async fn fetch_configured_draft(
     let download = download_direct_ref_with_progress(&reference, true);
     if let Err(error) = with_scoped_download_sources(sources, download).await {
         warn(format!("Could not download the draft {draft}: {error:#}"));
+    }
+}
+
+/// A local path has no download command. For a file in a subfolder, the CLI
+/// needs `repo/dir/file.gguf` instead of `repo:dir/file.gguf`.
+fn draft_download_reference(draft: &str) -> Option<String> {
+    let reference = ModelRef::parse(draft).ok()?;
+    let selector = reference.selector.as_deref()?;
+    if selector.ends_with(".gguf") {
+        Some(draft.replacen(':', "/", 1))
+    } else {
+        Some(draft.to_owned())
     }
 }
 
@@ -152,15 +156,27 @@ pub(crate) fn note_draft_use(resolved: &ResolvedSkippyConfig) {
 fn ignored_companion_warning(resolved: &ResolvedSkippyConfig) -> Option<String> {
     let speculative = &resolved.speculative;
     let (companion, reason) = speculative.ignored_companion.as_ref()?;
-    let companion = companion.display();
     let model = &resolved.model_id;
     let outcome = match speculative.decode.effective_strategy.as_str() {
         "disabled" => "runs without speculation".to_string(),
         strategy => format!("drafts with {strategy} instead"),
     };
-    Some(format!(
-        "{model} ignores the MTP companion {companion} and {outcome}: {reason}"
-    ))
+    let mut message = format!(
+        "{model} ignores the MTP companion {} and {outcome}: {reason}",
+        companion.display()
+    );
+    // A split disables required MTP when the model lacks its own MTP blocks.
+    if (speculative.strategy == "disabled" || speculative.pairing_fault == "fail_closed")
+        && !companion.is_file()
+    {
+        message.push_str(". If a peer leaves, this node needs the companion to run alone offline.");
+        if let Some(reference) = companion.to_str().and_then(draft_download_reference) {
+            message.push_str(&format!(
+                " While online, run `mesh-llm models download {reference}` on this node."
+            ));
+        }
+    }
+    Some(message)
 }
 
 #[cfg(test)]
@@ -271,6 +287,40 @@ mod tests {
                 resolved.model_id
             )
         );
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_split_warns_how_to_prepare_for_offline_fallback() {
+        let hub = Hub::start(Some("1")).await;
+        let target = hub.write_target();
+        let config = companion_config("mtp", "MTP/target-BF16.gguf");
+        let split = crate::inference::skippy::resolve_split_skippy_config(
+            SkippyConfigResolveRequest {
+                mesh_config: &config,
+                model_id: MODEL,
+                model_path: &target,
+                model_bytes: 1,
+                allocatable_memory_bytes: None,
+                request_defaults: None,
+                package_generation: None,
+                compact_meta: None,
+            },
+            Some(MODEL),
+            None,
+        )
+        .unwrap();
+
+        note_draft_use(&split);
+
+        let messages = hub.messages();
+        let fallback = "needs the companion to run alone offline";
+        assert!(messages.contains(fallback), "{messages}");
+        let command = "mesh-llm models download owner/companion-GGUF/MTP/target-BF16.gguf";
+        assert!(messages.contains(command), "{messages}");
+        let error = resolve(&config, &target).unwrap_err();
+        assert!(error.to_string().contains("not on disk"), "{error:#}");
+        assert!(hub.requests().is_empty());
     }
 
     #[test]
@@ -409,12 +459,13 @@ mod tests {
         let target = hub.write_target();
         let config = companion_config("mtp", COMPANION);
         fetch_configured_draft(&config, Some(MODEL), &target).await;
-        let mut records = std::fs::read_dir(crate::models::model_usage_cache_dir()).unwrap();
-        let record = records.next().unwrap().unwrap().path();
-        let mut usage: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
-        usage["last_used_at"] = "2020-01-01T00:00:00Z".into();
-        std::fs::write(&record, usage.to_string()).unwrap();
+        let companion = hub.companion_path(COMPANION);
+        let mut usage = crate::models::load_model_usage_record_for_path(&companion).unwrap();
+        let name = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&usage.lookup_key));
+        let record = crate::models::model_usage_cache_dir().join(format!("{name}.json"));
+        assert!(record.is_file(), "{}", record.display());
+        usage.last_used_at = "2020-01-01T00:00:00Z".into();
+        std::fs::write(&record, serde_json::to_vec(&usage).unwrap()).unwrap();
         let unused = || {
             let day = std::time::Duration::from_secs(24 * 60 * 60);
             let plan = crate::models::plan_model_cleanup(Some(day)).unwrap();

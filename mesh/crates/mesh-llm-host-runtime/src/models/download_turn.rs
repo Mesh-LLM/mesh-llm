@@ -191,7 +191,7 @@ mod tests {
         shutdown_signal::install_shutdown_signals().unwrap();
         let hub = Hub::start(None).await;
         let (first, second) = ("first-Q8_0.gguf", "second-Q8_0.gguf");
-        let stalled = "stalled-Q8_0.gguf";
+        let stalled_file = "stalled-Q8_0.gguf";
         let others = [first, second].map(|file| lock(&hub.companion_lock(file)));
         let [other_first, _other_second] = others;
         let download = |file| download_hf_repo_file("owner/companion-GGUF", None, file);
@@ -201,8 +201,8 @@ mod tests {
                 async {
                     let first = download(first).await;
                     hub.stall(true);
-                    let (stalled, ()) = tokio::join!(download(stalled), async {
-                        hub.half_arrived(stalled).await;
+                    let (stalled, ()) = tokio::join!(download(stalled_file), async {
+                        hub.half_arrived(stalled_file).await;
                         shutdown_signal::request_shutdown("test");
                     });
                     (first, stalled)
@@ -231,6 +231,6 @@ mod tests {
         }
         // An application that embeds the node may go on.
         hub.stall(false);
-        assert!(download(stalled).await.unwrap().is_file());
+        assert!(download(stalled_file).await.unwrap().is_file());
     }
 }

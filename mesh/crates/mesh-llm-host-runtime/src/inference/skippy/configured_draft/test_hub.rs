@@ -145,6 +145,7 @@ impl Hub {
         let cache = tempfile::tempdir().unwrap();
         let root = cache.path().to_str().unwrap();
         let env = EnvGuard::set(&[
+            ("MESH_LLM_TEST_USAGE_ROOT", Some(root)),
             ("HF_ENDPOINT", Some(&endpoint)),
             ("HF_HOME", Some(root)),
             ("HF_HUB_CACHE", Some(&format!("{root}/hub"))),
@@ -155,6 +156,10 @@ impl Hub {
             ("HUGGING_FACE_HUB_TOKEN", None),
             ("HF_HUB_OFFLINE", offline),
         ]);
+        assert_eq!(
+            crate::models::model_usage_cache_dir(),
+            cache.path().join("model-usage")
+        );
         let policy = crate::models::download_policy::set_download_policy_for_test(
             vec!["huggingface".into()],
             BTreeMap::new(),
