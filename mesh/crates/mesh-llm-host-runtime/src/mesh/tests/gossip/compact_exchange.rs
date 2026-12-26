@@ -573,6 +573,7 @@ fn with_allowed_differences(expected: &str, actual: &str, name: &str, case: Case
 }
 
 #[tokio::test(start_paused = true)]
+#[serial] // Other tests change MESH_LLM_ARTIFACT_TRANSFER, which a node announces.
 async fn an_exchange_with_the_index_leaves_the_same_tables_as_one_without() {
     let epoch = Instant::now();
     let clocks = [0, -30 * MINUTE_MS, -12 * MINUTE_MS, 120 * MINUTE_MS];
@@ -744,6 +745,7 @@ async fn a_busy_node_whose_clock_went_back_replaces_its_record_from_the_future()
 }
 
 #[tokio::test(start_paused = true)]
+#[serial] // Other tests change MESH_LLM_ARTIFACT_TRANSFER, which a node announces.
 async fn a_busy_node_signs_new_throughput_once_a_minute_and_other_changes_at_once() {
     let nodes = [SimNode::new(1, false).await];
     let [busy] = &nodes;
