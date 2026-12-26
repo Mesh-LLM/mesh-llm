@@ -9,11 +9,14 @@
 use super::exclusive_listener::bind_exclusive_tcp_listener;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use tokio::net::{TcpListener, TcpStream};
 
+/// Clones share the sockets, which close with the last of them.
+#[derive(Clone)]
 pub(crate) struct LocalListener {
-    listener: TcpListener,
-    ipv6_loopback: Option<TcpListener>,
+    listener: Arc<TcpListener>,
+    ipv6_loopback: Option<Arc<TcpListener>>,
 }
 
 impl LocalListener {
@@ -24,8 +27,8 @@ impl LocalListener {
         let listener = bind_exclusive_tcp_listener(&format!("{addr}:{port}")).await?;
         let ipv6_loopback = bind_ipv6_loopback(listener.local_addr()?.port()).await;
         Ok(Self {
-            listener,
-            ipv6_loopback,
+            listener: Arc::new(listener),
+            ipv6_loopback: ipv6_loopback.map(Arc::new),
         })
     }
 
@@ -51,7 +54,7 @@ impl LocalListener {
 impl From<TcpListener> for LocalListener {
     fn from(listener: TcpListener) -> Self {
         Self {
-            listener,
+            listener: Arc::new(listener),
             ipv6_loopback: None,
         }
     }

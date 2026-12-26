@@ -112,7 +112,8 @@ pub(crate) struct ConnectionSlots(Arc<Semaphore>);
 /// When the bootstrap proxy hands its listener to the API proxy, the
 /// connections it is still serving hold slots. The slots travel with the
 /// listener, so those connections keep counting against the limit instead of
-/// the API proxy starting over with a full set.
+/// the API proxy starting over with a full set. A clone shares both.
+#[derive(Clone)]
 pub(crate) struct IngressListener {
     pub(crate) listener: LocalListener,
     pub(crate) slots: ConnectionSlots,
