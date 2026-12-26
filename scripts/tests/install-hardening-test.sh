@@ -69,9 +69,10 @@ if [[ "$got" != "$want" ]]; then
 fi
 
 # 2. Piped execution with full-path bash and login -bash runs main, while sourcing stays inert.
-got="$(env -i PATH="$PATH" HOME="$work/home" "$bash_bin" --norc -s -- --help < "$install" 2>&1)" || got="ERR:$got"
-if [[ "$got" != *"Usage: install.sh"* ]]; then
-    fail "2a: piped $bash_bin --help did not print usage: $got"
+rc=0
+got="$(env -i PATH="$PATH" HOME="$work/home" "$bash_bin" --norc -s -- --help < "$install" 2>&1)" || rc=$?
+if (( rc != 0 )) || [[ "$got" != *"Usage: install.sh"* ]]; then
+    fail "2a: piped $bash_bin --help failed (rc=$rc): $got"
 fi
 
 # The child shell expands positional arguments rather than the parent shell.
@@ -81,18 +82,20 @@ if [[ -n "$got" ]]; then
     fail "2b: sourcing install.sh with \$0=$bash_bin should stay inert, got: $got"
 fi
 
+rc=0
 # The child shell runs exec -a -bash so $0 is -bash on stdin pipe.
 # shellcheck disable=SC2016
 got="$(env -i PATH="$PATH" HOME="$work/home" "$bash_bin" --norc -c 'exec -a -bash "$1" --norc -s -- --help < "$2"' \
-    test "$bash_bin" "$install" 2>&1)" || got="ERR:$got"
-if [[ "$got" != *"Usage: install.sh"* ]]; then
-    fail "2c: piped -bash --help did not print usage: $got"
+    test "$bash_bin" "$install" 2>&1)" || rc=$?
+if (( rc != 0 )) || [[ "$got" != *"Usage: install.sh"* ]]; then
+    fail "2c: piped -bash --help failed (rc=$rc): $got"
 fi
 
 # 3. Unset HOME works with --help and --install-dir, errors cleanly otherwise, and rejects empty --install-dir.
-got="$(env -i PATH="$PATH" bash --norc "$install" --help 2>&1)" || got="ERR:$got"
-if [[ "$got" != *"Usage: install.sh"* ]]; then
-    fail "3a: unset HOME with --help failed: $got"
+rc=0
+got="$(env -i PATH="$PATH" bash --norc "$install" --help 2>&1)" || rc=$?
+if (( rc != 0 )) || [[ "$got" != *"Usage: install.sh"* ]]; then
+    fail "3a: unset HOME with --help failed (rc=$rc): $got"
 fi
 
 # The child shell expands positional arguments rather than the parent shell.
@@ -221,40 +224,42 @@ if [[ ! -d "$partial_inst/replaced-dir/old" || -e "$partial_inst/replaced-dir/ne
     fail "5a: restore_bundle_install did not cleanly restore a replaced directory"
 fi
 
-# 5b. SIGTERM during install_bundle staging cleans up .mesh-llm-stage.* and .mesh-llm-backup.*.
-term_dir="$work/term"
-term_inst="$term_dir/inst"
-term_bundle="$term_dir/bundle"
-term_bin="$term_dir/bin"
-mkdir -p "$term_inst" "$term_bundle/native-runtimes" "$term_bin"
-printf '#!/bin/sh\necho "mesh-llm 0.80.0"\n' > "$term_inst/mesh-llm"
-chmod +x "$term_inst/mesh-llm"
-printf '#!/bin/sh\necho "mesh-llm 0.81.0"\n' > "$term_bundle/mesh-llm"
-chmod +x "$term_bundle/mesh-llm"
-printf '{}\n' > "$term_bundle/product-manifest.json"
+# 5b. SIGTERM and SIGHUP during install_bundle staging clean up .mesh-llm-stage.* and .mesh-llm-backup.*.
+for sig in TERM HUP; do
+    term_dir="$work/sig-$sig"
+    term_inst="$term_dir/inst"
+    term_bundle="$term_dir/bundle"
+    term_bin="$term_dir/bin"
+    mkdir -p "$term_inst" "$term_bundle/native-runtimes" "$term_bin"
+    printf '#!/bin/sh\necho "mesh-llm 0.80.0"\n' > "$term_inst/mesh-llm"
+    chmod +x "$term_inst/mesh-llm"
+    printf '#!/bin/sh\necho "mesh-llm 0.81.0"\n' > "$term_bundle/mesh-llm"
+    chmod +x "$term_bundle/mesh-llm"
+    printf '{}\n' > "$term_bundle/product-manifest.json"
 
-cat > "$term_bin/cp" <<'EOF'
+    cat > "$term_bin/cp" <<EOF
 #!/bin/sh
-kill -TERM "$PPID"
+kill -$sig "\$PPID"
 exit 143
 EOF
-chmod +x "$term_bin/cp"
+    chmod +x "$term_bin/cp"
 
-rc=0
-# The child shell expands positional arguments rather than the parent shell.
-# shellcheck disable=SC2016
-env -i PATH="$term_bin:$PATH" HOME="$work/home" MESH_LLM_INSTALL_DIR="$term_inst" \
-    "$bash_bin" --norc -c 'source "$1" && install_bundle "$2"' test "$install" "$term_bundle" >/dev/null 2>&1 || rc=$?
-if (( rc != 130 )); then
-    fail "5b: SIGTERM during staging expected exit 130 from cleanup trap, got rc=$rc"
-fi
-leftovers="$(find "$term_inst" -maxdepth 1 \( -name '.mesh-llm-stage.*' -o -name '.mesh-llm-backup.*' \))"
-if [[ -n "$leftovers" ]]; then
-    fail "5b: SIGTERM during staging left temp directories behind: $leftovers"
-fi
-if [[ "$("$term_inst/mesh-llm")" != "mesh-llm 0.80.0" ]]; then
-    fail "5b: existing binary was altered during aborted staging"
-fi
+    rc=0
+    # The child shell expands positional arguments rather than the parent shell.
+    # shellcheck disable=SC2016
+    env -i PATH="$term_bin:$PATH" HOME="$work/home" MESH_LLM_INSTALL_DIR="$term_inst" \
+        "$bash_bin" --norc -c 'source "$1" && install_bundle "$2"' test "$install" "$term_bundle" >/dev/null 2>&1 || rc=$?
+    if (( rc != 130 )); then
+        fail "5b: SIG$sig during staging expected exit 130 from cleanup trap, got rc=$rc"
+    fi
+    leftovers="$(find "$term_inst" -maxdepth 1 \( -name '.mesh-llm-stage.*' -o -name '.mesh-llm-backup.*' \))"
+    if [[ -n "$leftovers" ]]; then
+        fail "5b: SIG$sig during staging left temp directories behind: $leftovers"
+    fi
+    if [[ "$("$term_inst/mesh-llm")" != "mesh-llm 0.80.0" ]]; then
+        fail "5b: existing binary was altered during SIG$sig aborted staging"
+    fi
+done
 
 # 5c. install_bundle and restore_bundle_install work without find and preserve dotfiles (dotglob).
 nofind_inst="$work/nofind-inst"

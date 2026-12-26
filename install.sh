@@ -498,7 +498,7 @@ restore_bundle_install() {
     local backup_name
     local target
     for backup_item in ${backup_items[@]+"${backup_items[@]}"}; do
-        backup_name="$(basename "$backup_item")"
+        backup_name="${backup_item##*/}"
         target="$INSTALL_DIR/$backup_name"
         if [[ -e "$target" || -L "$target" ]]; then
             # Either this entry was never replaced (e.g. a cross-filesystem backup
@@ -673,7 +673,7 @@ install_bundle() {
     local backup_dir=""
     local -a installed_names=()
     trap '
-        trap "" INT TERM
+        trap "" INT TERM HUP
         keep_backup=0
         if [[ -n "${backup_dir:-}" && -d "$backup_dir" ]]; then
             if ! restore_bundle_install "$backup_dir" ${installed_names[@]+"${installed_names[@]}"}; then
@@ -686,29 +686,29 @@ install_bundle() {
         if (( keep_backup == 0 )) && [[ -n "${backup_dir:-}" ]]; then
             rm -rf -- "$backup_dir"
         fi
-        trap - INT TERM
+        trap - INT TERM HUP
         exit 130
-    ' INT TERM
+    ' INT TERM HUP
     if ! staging_dir="$(mktemp -d "$INSTALL_DIR/.mesh-llm-stage.XXXXXX")"; then
-        trap - INT TERM
+        trap - INT TERM HUP
         return 1
     fi
     if ! backup_dir="$(mktemp -d "$INSTALL_DIR/.mesh-llm-backup.XXXXXX")"; then
-        trap '' INT TERM
+        trap '' INT TERM HUP
         rm -rf -- "$staging_dir"
-        trap - INT TERM
+        trap - INT TERM HUP
         return 1
     fi
     if ! cp -R "$bundle_dir/." "$staging_dir/"; then
-        trap '' INT TERM
+        trap '' INT TERM HUP
         rm -rf -- "$staging_dir" "$backup_dir"
-        trap - INT TERM
+        trap - INT TERM HUP
         return 1
     fi
     if ! validate_bundle "$staging_dir"; then
-        trap '' INT TERM
+        trap '' INT TERM HUP
         rm -rf -- "$staging_dir" "$backup_dir"
-        trap - INT TERM
+        trap - INT TERM HUP
         return 1
     fi
 
@@ -716,9 +716,9 @@ install_bundle() {
     local -a staged_items=(${DIR_ENTRIES[@]+"${DIR_ENTRIES[@]}"})
     if (( ${#staged_items[@]} == 0 )); then
         echo "error: staged release bundle is empty" >&2
-        trap '' INT TERM
+        trap '' INT TERM HUP
         rm -rf -- "$staging_dir" "$backup_dir"
-        trap - INT TERM
+        trap - INT TERM HUP
         return 1
     fi
 
@@ -726,11 +726,11 @@ install_bundle() {
     local item_name
     local destination
     for staged_item in ${staged_items[@]+"${staged_items[@]}"}; do
-        item_name="$(basename "$staged_item")"
+        item_name="${staged_item##*/}"
         destination="$INSTALL_DIR/$item_name"
         if [[ -e "$destination" || -L "$destination" ]]; then
             if ! mv "$destination" "$backup_dir/$item_name"; then
-                trap '' INT TERM
+                trap '' INT TERM HUP
                 if restore_bundle_install \
                     "$backup_dir" \
                     ${installed_names[@]+"${installed_names[@]}"}; then
@@ -738,13 +738,13 @@ install_bundle() {
                 else
                     rm -rf -- "$staging_dir"
                 fi
-                trap - INT TERM
+                trap - INT TERM HUP
                 return 1
             fi
         fi
         installed_names+=("$item_name")
         if ! mv "$staged_item" "$destination"; then
-            trap '' INT TERM
+            trap '' INT TERM HUP
             if restore_bundle_install \
                 "$backup_dir" \
                 ${installed_names[@]+"${installed_names[@]}"}; then
@@ -752,13 +752,14 @@ install_bundle() {
             else
                 rm -rf -- "$staging_dir"
             fi
-            trap - INT TERM
+            trap - INT TERM HUP
             return 1
         fi
     done
 
-    trap - INT TERM
+    trap '' INT TERM HUP
     rm -rf -- "$staging_dir" "$backup_dir"
+    trap - INT TERM HUP
     remove_stale_binaries
 }
 
