@@ -305,6 +305,7 @@ pub(super) async fn run_runtime_cli(
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
+        has_startup_models && native_available,
         super::auto_join::OFFLINE_DISCOVERY_RETRY,
         async {
             super::shutdown_signal::wait_for_shutdown_signal().await;

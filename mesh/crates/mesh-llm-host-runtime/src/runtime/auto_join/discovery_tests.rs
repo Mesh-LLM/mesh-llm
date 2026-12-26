@@ -163,6 +163,7 @@ async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
         true,
         &mut candidates,
         false,
+        false,
         Duration::ZERO,
         std::future::pending(),
     )
@@ -206,6 +207,7 @@ async fn a_node_that_waited_for_a_relay_starts_with_a_public_identity() {
             true,
             &mut Vec::new(),
             false,
+            false,
             Duration::ZERO,
             meanwhile,
         )
@@ -235,6 +237,7 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
         true,
         &mut candidates,
         false,
+        false,
         hour,
         std::future::ready(()),
     )
@@ -251,6 +254,7 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
                 true,
                 &mut candidates,
                 false,
+                false,
                 hour,
                 std::future::pending(),
             ),
@@ -258,6 +262,27 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
         .await
         .unwrap_err();
     assert!(error.is::<NoRelayAnswered>(), "{error:#}");
+}
+
+#[test]
+fn a_node_that_waits_for_its_network_says_how_to_use_its_own_model() {
+    let mut options = options("ws://127.0.0.1:1".to_string(), false);
+    let message = |options: &RuntimeOptions, serves_alone| {
+        waiting_for_network_message(options, serves_alone, OFFLINE_DISCOVERY_RETRY)
+    };
+    let identity = ". The node then gets a new identity";
+    assert!(!message(&options, false).contains("your model"));
+    assert!(message(&options, true).ends_with(&format!("start without --auto{identity}")));
+
+    options.discover = Some("home".into());
+    let both = format!("start without --auto and --discover{identity}");
+    assert!(message(&options, true).ends_with(&both));
+
+    options.auto = false;
+    assert!(message(&options, true).ends_with(&format!("start without --discover{identity}")));
+
+    options.publish = true;
+    assert!(message(&options, true).ends_with("start without --discover"));
 }
 
 /// The hardware survey runs external tools: a night offline must not repeat it
@@ -311,6 +336,7 @@ async fn a_stop_ends_a_round_that_a_silent_relay_holds() {
         &mut options,
         true,
         &mut candidates,
+        false,
         false,
         Duration::from_secs(3600),
         async { asked = Some(stopped.await.unwrap()) },
