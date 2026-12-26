@@ -441,11 +441,11 @@ typed frontend.
 
 ### Client nonce
 
-`x-capsule-client-nonce` names one logical request. The node that receives the
-request settles its value once, when it has read the head: the one valid UUIDv4
-the client sent, or a new one if the client sent none, two, or something else.
-It then adds `x-capsule-nonce-origin: frontend`. The value and its origin travel
-with the request from there on. Nothing reads them back from the headers.
+`x-capsule-client-nonce` names one logical request. When the node reads the
+request headers, it keeps the nonce if it received exactly one valid UUIDv4.
+Otherwise it mints a nonce and adds `x-capsule-nonce-origin: frontend`. The node
+also preserves a valid origin marker from an admitted peer. The nonce and its
+origin travel with the request from then on, without another header lookup.
 
 A plugin that is granted the two headers reads them from
 `request.headers` in every callback. The `openai.exchange.v1` envelope doesn't
