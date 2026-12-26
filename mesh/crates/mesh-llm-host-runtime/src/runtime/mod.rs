@@ -21,7 +21,7 @@ pub(crate) mod live_request_defaults;
 mod local;
 pub(crate) use local::unix_nanos_to_unix_ms;
 mod local_clef;
-mod local_decision;
+pub(crate) mod local_decision;
 mod local_dflash_plan;
 mod local_laya;
 mod local_memory_plan;

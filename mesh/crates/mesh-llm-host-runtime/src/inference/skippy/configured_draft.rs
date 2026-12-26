@@ -5,6 +5,7 @@ use std::path::Path;
 use mesh_llm_config::MeshConfig;
 use mesh_llm_events::{OutputEvent, emit_event};
 use skippy_model_ref::ModelRef;
+use skippy_runtime::SpeechModelHeader;
 use skippy_serving::NativeMtpDraftAttachFailed;
 
 use super::{
@@ -18,6 +19,7 @@ use crate::models::{
     resolve::download_direct_ref_with_progress,
     track_model_usage,
 };
+use crate::runtime::{local_decision::is_decision_model, local_onnx};
 
 /// Downloads the draft the config names when it is not cached and the load
 /// fails without it; a load resolves its config from the cache. The download
@@ -33,6 +35,9 @@ pub(crate) async fn fetch_configured_draft(
     };
     // Anything else is a local path, which only the operator can supply.
     if !ModelRef::parse(&draft).is_ok_and(|draft| draft.selector.is_some()) {
+        return;
+    }
+    if !takes_draft(model_path) {
         return;
     }
     // A named file is downloaded as `repo/file`: in `repo:dir/file` the first
@@ -72,6 +77,17 @@ fn warn(message: String) {
         message,
         context: None,
     });
+}
+
+/// Whether the model runs on Skippy's LLM engine, the only one that uses a draft.
+/// The load chooses its engine by the same checks.
+fn takes_draft(model_path: &Path) -> bool {
+    // An error fails the load.
+    let is_onnx = !matches!(local_onnx::bundle_bytes(model_path), Ok(None));
+    // A layer package is a directory.
+    let is_speech =
+        model_path.is_file() && !matches!(SpeechModelHeader::read(model_path), Ok(None));
+    !(is_onnx || is_speech || is_decision_model(model_path))
 }
 
 /// Whether the load fails while its draft is missing, as with
@@ -151,7 +167,7 @@ pub(crate) mod test_hub;
 mod tests {
     use super::*;
     use serial_test::serial;
-    use test_hub::{Hub, MODEL, companion_config, gguf};
+    use test_hub::{Hub, MODEL, companion_config, gguf, gguf_of};
 
     const COMPANION: &str = "mtp-target-BF16.gguf";
 
@@ -430,6 +446,37 @@ mod tests {
 
         fetch_configured_draft(&config, None, &target).await;
         assert_eq!(hub.requests(), [""; 0], "a cached companion needs no Hub");
+    }
+
+    /// The defaults of a config also hold for models that no draft can speed up.
+    #[tokio::test]
+    #[serial]
+    async fn a_model_of_another_engine_downloads_no_draft() {
+        let hub = Hub::start(None).await;
+        let directory = hub.write_target().parent().unwrap().join("models");
+        std::fs::create_dir_all(directory.join("onnx")).unwrap();
+        for sidecar in ["config.json", "tokenizer.json"] {
+            std::fs::write(directory.join(sidecar), b"{}").unwrap();
+        }
+        let whisper = [0x6767_6d6c_u32, 51_865, 1500, 384, 6, 4, 448, 384, 6, 4, 80];
+        let config = toml::from_str(
+            "[defaults.speculative]\nstrategy = \"mtp\"\ndraft_model = \"owner/companion-GGUF:Q8_0\"",
+        )
+        .unwrap();
+        for (file, content) in [
+            ("onnx/model.onnx", b"fixture".to_vec()),
+            ("ggml-tiny.bin", whisper.map(u32::to_le_bytes).concat()),
+            ("clef.gguf", gguf_of("clef", false)),
+            ("laya.gguf", gguf_of("laya", false)),
+        ] {
+            let model = directory.join(file);
+            std::fs::write(&model, content).unwrap();
+
+            fetch_configured_draft(&config, None, &model).await;
+
+            assert_eq!(hub.requests(), [""; 0], "{file}");
+            assert_eq!(hub.messages(), "[]", "{file}");
+        }
     }
 
     #[tokio::test]

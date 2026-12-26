@@ -21,15 +21,19 @@ const COMMIT: &str = "0123456789012345678901234567890123456789";
 
 /// The GGUF header of a 24-block model, or of the MTP companion made for it.
 pub(crate) fn gguf(companion: bool) -> Vec<u8> {
+    gguf_of("llama", companion)
+}
+
+pub(crate) fn gguf_of(architecture: &str, companion: bool) -> Vec<u8> {
     let string = |value: &str| [&(value.len() as u64).to_le_bytes(), value.as_bytes()].concat();
     let values = [
-        ("llama.context_length", 8192),
-        ("llama.embedding_length", 4096),
-        ("llama.block_count", 24 + u32::from(companion)),
-        ("llama.attention.head_count", 32),
+        ("context_length", 8192),
+        ("embedding_length", 4096),
+        ("block_count", 24 + u32::from(companion)),
+        ("attention.head_count", 32),
     ]
     .into_iter()
-    .chain(companion.then_some(("llama.nextn_predict_layers", 1)))
+    .chain(companion.then_some(("nextn_predict_layers", 1)))
     .collect::<Vec<_>>();
     let tensor = if companion {
         "blk.24.nextn.eh_proj.weight"
@@ -42,9 +46,9 @@ pub(crate) fn gguf(companion: bool) -> Vec<u8> {
     bytes.extend((1 + values.len() as u64).to_le_bytes());
     bytes.extend(string("general.architecture"));
     bytes.extend(8u32.to_le_bytes());
-    bytes.extend(string("llama"));
+    bytes.extend(string(architecture));
     for (key, value) in values {
-        bytes.extend(string(key));
+        bytes.extend(string(&format!("{architecture}.{key}")));
         bytes.extend(4u32.to_le_bytes());
         bytes.extend(value.to_le_bytes());
     }
