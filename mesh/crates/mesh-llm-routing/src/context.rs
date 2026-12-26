@@ -15,6 +15,16 @@ fn ceil_div_u32(value: u32, divisor: u32) -> u32 {
     value.saturating_add(divisor - 1) / divisor
 }
 
+/// Explain a context admission failure consistently across host and client routes.
+pub fn no_context_eligible_target_reason(model: &str, required_tokens: Option<u32>) -> String {
+    match required_tokens {
+        Some(tokens) => format!(
+            "no context-compatible target for model '{model}' can fit approximately {tokens} tokens"
+        ),
+        None => format!("no eligible target for model '{model}'"),
+    }
+}
+
 /// Read the completion ceiling from an OpenAI-compatible request.
 pub fn request_budget_tokens(body_len_bytes: usize, body: &serde_json::Value) -> Option<u32> {
     let completion_tokens = [

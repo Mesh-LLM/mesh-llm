@@ -1,6 +1,6 @@
 use super::{
     ClientSession, DISCOVERY_TIMEOUT, Directory, MAX_CONCURRENT_PROBES, REFRESH_AFTER,
-    dispatch::{Replica, Request},
+    dispatch::{Replicas, Request},
     gossip::{Observation, PeerLink, observe},
 };
 use anyhow::{Result, anyhow, ensure};
@@ -29,7 +29,7 @@ struct Discovery {
 }
 
 impl ClientSession {
-    pub(super) async fn replicas(&self, request: &Request<'_>) -> Result<Vec<Replica>> {
+    pub(super) async fn replicas(&self, request: &Request<'_>) -> Result<Replicas> {
         ensure!(!self.endpoint.is_closed(), "node is not running");
         let directory = self.directory.lock().await;
         // A newly joined seed may have no tool support. Give discovery a

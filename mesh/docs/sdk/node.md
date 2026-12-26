@@ -51,7 +51,9 @@ try {
 
 The client reads model advertisements over native mesh gossip and opens inference streams directly to an available provider. Hugging Face model IDs include the exact GGUF filename when the provider advertises it. A quant-only ID such as `org/model:Q4_K_M` also works when it identifies a single artifact. For automatic chat requests, it selects an available advertised LLM and sends its concrete model ID. An invitation may point to a node that does not serve the model. Use `joinToken(token)` on a running client to add an invitation for the same mesh. Signed invitations enforce the mesh's admission policy. Meshes requiring owner credentials or a certified release build need the embedded SDK.
 
-For automatic chat routing (`mesh` or `auto`), the client skips providers whose advertised context is too small for the estimated request budget. It prefers providers advertising tool support for tool requests, falling back to other eligible providers if none advertise support. A specific model ID keeps the request on that model.
+For generation requests, the client checks the estimated token budget against each provider's advertised context window. This applies to both named models and automatic routing (`mesh` or `auto`). Providers that omit their context size remain eligible. With a specific model ID, the client stays on that model. If every otherwise eligible replica has too little context, the client returns HTTP 503 with the model ID and the estimated number of tokens needed.
+
+For automatic routing with tools, the client prefers providers that advertise tool support and falls back to other eligible providers if none do.
 
 The client rejects serving and console configuration. Use the embedded SDK for private routing, automatic discovery and membership management. Set `MESH_NODE_ONNX_TASK_RUNTIME=1` when running `npm run build:native` to include the embedded ONNX task runtime. The flag has no effect on `build:client`.
 

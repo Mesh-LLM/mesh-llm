@@ -12,7 +12,7 @@ use mesh_llm_routing::{
     affinity::replica_order_key,
     context::{
         media::{counted_body_bytes, preferred_context_budget},
-        request_budget_tokens,
+        no_context_eligible_target_reason, request_budget_tokens,
     },
 };
 use mesh_llm_types::{
@@ -67,6 +67,19 @@ pub(super) struct Replica {
     target: String,
 }
 
+#[derive(Default)]
+pub(super) struct Replicas {
+    pub targets: Vec<Replica>,
+    pub context_error: Option<String>,
+}
+
+impl Replicas {
+    // A context miss may still be satisfied by a peer discovered on the next probe.
+    pub fn is_empty(&self) -> bool {
+        self.targets.is_empty()
+    }
+}
+
 impl<'a> Request<'a> {
     pub fn new(path: &'a str, body: &str, stream: bool) -> Result<Self> {
         let body_len = body.len();
@@ -101,11 +114,10 @@ impl<'a> Request<'a> {
         })
     }
 
-    fn eligible(&self, provider: &MeshModelProvider) -> bool {
+    fn supports_request(&self, provider: &MeshModelProvider) -> bool {
         provider.available
             && !provider.local
             && supports_path(provider, self.path)
-            && fits_context(provider, self.required_tokens)
             && (!self.media.requires_runtime_modality()
                 || provider
                     .capabilities
@@ -118,7 +130,7 @@ impl<'a> Request<'a> {
         origin: EndpointId,
         directory: &Directory,
         allow_fallback: bool,
-    ) -> Vec<Replica> {
+    ) -> Replicas {
         let name = self
             .body
             .get("model")
@@ -129,7 +141,7 @@ impl<'a> Request<'a> {
             || name.ends_with("@incognito")
             || (automatic && path_operation(self.path).is_none())
         {
-            return Vec::new();
+            return Replicas::default();
         }
         let models = catalog::snapshot(&origin.to_string(), directory.peers.values());
         let requested = resolve_model(&models, name);
@@ -137,12 +149,14 @@ impl<'a> Request<'a> {
         // different model IDs. Older peers may not advertise it at all.
         let prefer_tools = self.needs_tools
             && (!allow_fallback
-                || models
-                    .iter()
-                    .flat_map(|m| &m.providers)
-                    .any(|p| self.eligible(p) && supports_tools(p)));
-        let eligible =
-            |p: &MeshModelProvider| self.eligible(p) && (!prefer_tools || supports_tools(p));
+                || models.iter().flat_map(|m| &m.providers).any(|p| {
+                    self.supports_request(p)
+                        && fits_context(p, self.required_tokens)
+                        && supports_tools(p)
+                }));
+        let supports = |p: &MeshModelProvider| {
+            self.supports_request(p) && (!prefer_tools || supports_tools(p))
+        };
         let pairs =
             mesh_llm_types::mesh::model_names::quant_replicas(models.iter().map(|m| m.id.as_str()));
         // For automatic selection visit a mixed group once, even if the
@@ -158,18 +172,32 @@ impl<'a> Request<'a> {
             let replica = pairs
                 .get(model.id.as_str())
                 .and_then(|file| resolve_model(&models, file));
+            let mut context_blocked = false;
             let mut peers: Vec<_> = std::iter::once(model)
                 .chain(replica)
                 .flat_map(|m| m.providers.iter().map(move |p| (m.id.as_str(), p)))
-                .filter(|(_, provider)| eligible(provider))
+                .filter(|(_, provider)| supports(provider))
                 .filter_map(|(id, p)| {
-                    directory
+                    let peer = directory
                         .peers
-                        .get(&p.provider_id.parse::<EndpointId>().ok()?)
-                        .map(|peer| (id, peer, !fits_context(p, self.preferred_tokens)))
+                        .get(&p.provider_id.parse::<EndpointId>().ok()?)?;
+                    if !fits_context(p, self.required_tokens) {
+                        context_blocked = true;
+                        return None;
+                    }
+                    Some((id, peer, !fits_context(p, self.preferred_tokens)))
                 })
                 .collect();
             if peers.is_empty() {
+                if !automatic && context_blocked {
+                    return Replicas {
+                        targets: Vec::new(),
+                        context_error: Some(no_context_eligible_target_reason(
+                            name,
+                            self.required_tokens,
+                        )),
+                    };
+                }
                 continue;
             }
             // Keep smaller replicas as a fallback: only the projector knows the actual cost.
@@ -187,17 +215,23 @@ impl<'a> Request<'a> {
             // A peer may appear in both context groups. Send to it at most once.
             let mut seen = std::collections::BTreeSet::new();
             peers.retain(|(_, peer, _)| seen.insert(peer.link.connection.remote_id()));
-            return peers
+            let targets = peers
                 .into_iter()
                 .map(|(id, peer, fallback)| Replica {
                     connection: peer.link.connection.clone(),
                     target: catalog::wire_id(&peer.announcement, &peer.descriptors, id, |p| {
-                        eligible(p) && (fallback || fits_context(p, self.preferred_tokens))
+                        supports(p)
+                            && fits_context(p, self.required_tokens)
+                            && (fallback || fits_context(p, self.preferred_tokens))
                     }),
                 })
                 .collect();
+            return Replicas {
+                targets,
+                context_error: None,
+            };
         }
-        Vec::new()
+        Replicas::default()
     }
 
     pub async fn send_next(

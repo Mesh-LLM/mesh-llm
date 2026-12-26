@@ -157,6 +157,82 @@ async fn generation_checks_context_per_provider_and_keeps_legacy_fallback() {
 }
 
 #[tokio::test]
+async fn named_model_reports_context_shortfall_before_dispatch() {
+    let (first, second) = pair().await;
+    let mut small = serve(&first, generation_peer(&first, "acme/m", false, Some(4096)));
+    let mut larger = serve(
+        &second,
+        generation_peer(&second, "acme/m", false, Some(8192)),
+    );
+    let client = join(vec![first.addr(), second.addr()]).await;
+    let body =
+        json!({"model":"acme/m","messages":[{"role":"user","content":"abc ".repeat(10000)}]});
+    let prompt = body.to_string();
+    let tokens = mesh_llm_routing::context::request_budget_tokens(prompt.len(), &body).unwrap();
+    assert!(tokens > 8192);
+    let message = format!(
+        "no context-compatible target for model 'acme/m' can fit approximately {tokens} tokens"
+    );
+    timeout(Duration::from_secs(5), async {
+        let response = client.request(CHAT, &prompt).await.unwrap();
+        assert_eq!(response.status_code, 503);
+        let error = &serde_json::from_str::<Value>(&response.body).unwrap()["error"];
+        assert_eq!(error["message"], message);
+        assert_eq!(error["code"], "service_unavailable");
+        assert_eq!(error["type"], "server_error");
+
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        client
+            .stream(CHAT, &prompt, "ctx", &tunnel::Events(tx))
+            .await
+            .unwrap();
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            OpenAiStreamEvent::Failed { status_code: Some(503), error, body: Some(body), .. }
+                if error == message && body == response.body
+        ));
+        assert!(rx.try_recv().is_err());
+    })
+    .await
+    .expect("oversized request was dispatched");
+    assert!(small.try_recv().is_err());
+    assert!(larger.try_recv().is_err());
+    client.close().await;
+}
+
+#[tokio::test]
+async fn context_shortfall_requires_an_otherwise_eligible_named_provider() {
+    let peer = endpoint().await;
+    let mut requests = serve(&peer, generation_peer(&peer, "text", false, Some(4096)));
+    let client = join(vec![peer.addr()]).await;
+    let text = json!({"type":"text","text":"abc ".repeat(5000)});
+    let image = json!({"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}});
+    for (model, content) in [
+        ("missing", json!([text])),
+        ("auto", json!([text])),
+        ("text", json!([text, image])),
+    ] {
+        let body = json!({"model":model,"messages":[{"role":"user","content":content}]});
+        let response = timeout(
+            Duration::from_secs(5),
+            client.request(CHAT, &body.to_string()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(response.status_code, 503);
+        let error = &serde_json::from_str::<Value>(&response.body).unwrap()["error"];
+        assert_eq!(error["code"], "model_unavailable", "{model}");
+        assert_eq!(
+            error["message"],
+            "no available mesh provider for this model"
+        );
+    }
+    assert!(requests.try_recv().is_err());
+    client.close().await;
+}
+
+#[tokio::test]
 async fn automatic_does_not_send_an_oversized_prompt_or_reject_a_large_output_ceiling() {
     let small = endpoint().await;
     let mut requests = serve(&small, generation_peer(&small, "small", false, Some(4096)));
@@ -210,7 +286,7 @@ async fn closed_after_selection_opens_the_next_replica_before_writing() {
     let mut selected = Vec::new();
     for stream in [false, true] {
         let request = super::super::dispatch::Request::new(CHAT, AUTO, stream).unwrap();
-        let replicas = client.replicas(&request).await.unwrap().into_iter();
+        let replicas = client.replicas(&request).await.unwrap().targets.into_iter();
         assert_eq!(replicas.len(), 2);
         selected.push((request, replicas));
     }

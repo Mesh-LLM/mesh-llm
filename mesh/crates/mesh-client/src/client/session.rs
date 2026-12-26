@@ -175,7 +175,8 @@ impl ClientSession {
 
     pub async fn request(&self, path: &str, body: &str) -> Result<OpenAiResponse> {
         let mut request = dispatch::Request::new(path, body, false)?;
-        let mut replicas = self.replicas(&request).await?.into_iter();
+        let selection = self.replicas(&request).await?;
+        let mut replicas = selection.targets.into_iter();
         while let Some(mut recv) = request.send_next(&mut replicas).await? {
             let bytes = recv.read_to_end(MAX_MESH_RESPONSE_BYTES).await?;
             let response = parse_openai_response(&bytes).map_err(|error| anyhow!(error))?;
@@ -183,7 +184,7 @@ impl ClientSession {
                 return Ok(response);
             }
         }
-        Ok(model_unavailable())
+        Ok(model_unavailable(selection.context_error.as_deref()))
     }
 
     /// The caller owns cancellation: dropping this future drops the QUIC stream.
@@ -195,7 +196,8 @@ impl ClientSession {
         listener: &dyn OpenAiStreamListener,
     ) -> Result<()> {
         let mut request = dispatch::Request::new(path, body, true)?;
-        let mut replicas = self.replicas(&request).await?.into_iter();
+        let selection = self.replicas(&request).await?;
+        let mut replicas = selection.targets.into_iter();
         while let Some(mut recv) = request.send_next(&mut replicas).await? {
             let event = match openai_stream::read_events(&mut recv, id, listener, || false).await {
                 Ok(()) => OpenAiStreamEvent::Completed {
@@ -221,11 +223,13 @@ impl ClientSession {
             listener.on_event(event);
             return Ok(());
         }
-        let response = model_unavailable();
+        let response = model_unavailable(selection.context_error.as_deref());
         listener.on_event(OpenAiStreamEvent::Failed {
             request_id: id.into(),
             status_code: Some(response.status_code),
-            error: "model unavailable".into(),
+            error: selection
+                .context_error
+                .unwrap_or_else(|| "model unavailable".into()),
             body: Some(response.body),
         });
         Ok(())
@@ -266,9 +270,20 @@ fn path_operation(path: &str) -> Option<&'static str> {
     })
 }
 
-fn model_unavailable() -> OpenAiResponse {
-    OpenAiResponse { status_code: 503, content_type: Some("application/json".into()),
-        body: json!({"error":{"type":"service_unavailable","message":"no available mesh provider for this model","code":"model_unavailable"}}).to_string() }
+fn model_unavailable(context_error: Option<&str>) -> OpenAiResponse {
+    let (kind, code, message) = match context_error {
+        Some(reason) => ("server_error", "service_unavailable", reason),
+        None => (
+            "service_unavailable",
+            "model_unavailable",
+            "no available mesh provider for this model",
+        ),
+    };
+    OpenAiResponse {
+        status_code: 503,
+        content_type: Some("application/json".into()),
+        body: json!({"error": {"type": kind, "message": message, "code": code}}).to_string(),
+    }
 }
 
 #[cfg(test)]
