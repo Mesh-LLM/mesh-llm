@@ -75,7 +75,7 @@ async fn run_split_doctor(
     json_output: bool,
     output_dir: Option<&Path>,
 ) -> Result<()> {
-    let report = fetch_split_readiness_report(model_ref, port).await?;
+    let report = fetch_split_doctor_report(model_ref, port).await?;
     let captured_files = match output_dir {
         Some(output_dir) => write_split_doctor_bundle(output_dir, port, &report).await?,
         None => Vec::new(),
@@ -97,6 +97,20 @@ async fn run_split_doctor(
         }
     }
     Ok(())
+}
+
+/// The report on the model the node serves from the file or folder `model_ref` names here, else
+/// on `model_ref` as typed. The first request takes the whole path, which the node then replaces
+/// with the model's name. If it doesn't, the path stays out of the report.
+async fn fetch_split_doctor_report(model_ref: &str, port: u16) -> Result<Value> {
+    if let Ok(path) = Path::new(model_ref).canonicalize() {
+        let path = path.to_string_lossy();
+        let report = fetch_split_readiness_report(&path, port).await?;
+        if report["model_ref"] != *path {
+            return Ok(report);
+        }
+    }
+    fetch_split_readiness_report(model_ref, port).await
 }
 
 async fn fetch_split_readiness_report(model_ref: &str, port: u16) -> Result<serde_json::Value> {
@@ -443,8 +457,9 @@ fn split_readiness_short_node_list(items: &[Value]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        SKIPPY_DIAGNOSTIC_ENDPOINTS, capture_skippy_native_log, select_runtime_instance,
-        serving_strategy_lines, split_readiness_lines, write_split_readiness_report,
+        SKIPPY_DIAGNOSTIC_ENDPOINTS, capture_skippy_native_log, fetch_split_doctor_report,
+        select_runtime_instance, serving_strategy_lines, split_readiness_lines,
+        write_split_readiness_report,
     };
     use mesh_llm_host_runtime::command_support::runtime_instances::LocalInstanceSnapshot;
     use serde_json::{Value, json};
@@ -487,6 +502,38 @@ mod tests {
         .join("\n");
         assert!(rendered.contains("Serving strategy: balanced"));
         assert!(rendered.contains("composed nothing"));
+    }
+
+    #[tokio::test]
+    async fn a_model_file_is_diagnosed_by_the_name_it_is_served_under() {
+        use axum::{Json, Router, extract::Query, routing::get};
+        use std::collections::HashMap;
+
+        // Tests run in the crate's folder. This node serves its Cargo.toml.
+        let served = PathBuf::from("Cargo.toml").canonicalize().unwrap();
+        let answer = move |Query(query): Query<HashMap<String, String>>| {
+            let served = served.to_string_lossy().into_owned();
+            async move {
+                let asked = query["model_ref"].clone();
+                let name = if asked == served { "served" } else { asked.as_str() };
+                Json(json!({ "model_ref": name }))
+            }
+        };
+        let app = Router::new().route("/api/diagnostics/split-readiness", get(answer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        for (typed, name) in [
+            ("Cargo.toml", "served"),
+            ("src/../Cargo.toml", "served"),
+            ("src", "src"),
+            ("org/model:Q4_K_M", "org/model:Q4_K_M"),
+        ] {
+            let report = fetch_split_doctor_report(typed, port).await.unwrap();
+            assert_eq!(report["model_ref"], name);
+        }
+        server.abort();
     }
 
     #[test]
