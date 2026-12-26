@@ -2,7 +2,6 @@
 
 use std::io::Write;
 use std::sync::Arc;
-use std::time::Duration;
 use std::{ffi::OsString, path::PathBuf};
 
 use clap::{CommandFactory, Parser};
@@ -48,6 +47,59 @@ pub fn run_build_contract_if_requested() -> Option<i32> {
     })
 }
 
+/// Print a shell completion script and exit, before any process-wide
+/// bootstrap.
+///
+/// A shell profile sources the completion script on every shell startup, so
+/// the request must not prepare model download directories, configure the
+/// Metal pipeline cache, or set up logging and reporting the way ordinary
+/// commands do. `main` calls this before its bootstrap steps; the same
+/// dispatch stays in `run_cli_entrypoint` for callers that enter through
+/// `run_main` directly.
+pub fn run_completions_if_requested() -> Option<i32> {
+    let shell = requested_completions(std::env::args_os().collect())?;
+    Some(match commands::print_shell_completions(shell) {
+        Ok(()) => 0,
+        Err(error) => {
+            let _ = writeln!(mesh_llm_events::console_err(), "{error:#}");
+            1
+        }
+    })
+}
+
+/// The shell whose completion script `args` asks for, when the request is one
+/// the normal entrypoint would answer with a script.
+///
+/// Anything else stays with `run_cli_entrypoint`: a command line clap or the
+/// launch surface rejects must keep producing its error, and any command line
+/// the help prescan answers (`-h`, `--help`, `--help-advanced`, and the
+/// runtime surface help forms) must keep printing help. The checks mirror that
+/// entrypoint, so this early return never accepts an argument list it would
+/// reject or replaces a template it would print.
+fn requested_completions(args: Vec<OsString>) -> Option<clap_complete::Shell> {
+    // Every invocation passes through here, so the cheap token check comes
+    // first: answering the help question builds the clap command tree.
+    if !args.iter().any(|arg| arg == "completions") {
+        return None;
+    }
+    // Whatever the help prescan answers must stay with the normal entrypoint,
+    // so ask it instead of repeating part of its rule here. It matches raw
+    // tokens: an argument that takes hyphenated values (`--plugin-arg -h`)
+    // consumes one as its value, and the normal path still prints help.
+    if help_prescan::claims_help_request(&args) {
+        return None;
+    }
+    let normalized = mesh_llm_cli::normalize_runtime_surface_args(args);
+    let cli = mesh_llm_cli::Cli::try_parse_from(normalized.normalized.clone()).ok()?;
+    if mesh_llm_cli::memberships::validate_launch(&cli, &normalized).is_err() {
+        return None;
+    }
+    match cli.command {
+        Some(mesh_llm_cli::Command::Completions { shell }) => Some(shell),
+        _ => None,
+    }
+}
+
 pub async fn run_main() -> i32 {
     match run_cli_entrypoint().await {
         Ok(()) => 0,
@@ -55,11 +107,17 @@ pub async fn run_main() -> i32 {
             if let Some(exit) = err.downcast_ref::<mesh_llm_events::ReportedExit>() {
                 return exit.0;
             }
-            let _ = mesh_llm_tui::emit_fatal_error(&err);
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            report_fatal_error(&err).await;
             1
         }
     }
+}
+
+/// Shows the error that ends the process. The output surface writes it in the
+/// background, so wait until it has.
+async fn report_fatal_error(err: &anyhow::Error) {
+    let _ = mesh_llm_tui::emit_fatal_error(err);
+    let _ = mesh_llm_events::flush_output().await;
 }
 
 async fn run_cli_entrypoint() -> anyhow::Result<()> {
@@ -100,6 +158,13 @@ async fn run_cli_entrypoint() -> anyhow::Result<()> {
     };
     if cli.print_build_contract {
         return mesh_llm_commands::runtime_native::print_build_contract();
+    }
+    // Sourced from a shell profile on every startup, so it must not set up
+    // durable logging or report usage the way the one-shot commands below do.
+    // `main` already answered this before the process bootstrap; this arm
+    // covers callers that enter through `run_main` without one.
+    if let Some(mesh_llm_cli::Command::Completions { shell }) = cli.command.as_ref() {
+        return commands::print_shell_completions(*shell);
     }
     mesh_llm_commands::usage_reporting::init_for_cli(&cli);
     let warning = mesh_llm_cli::legacy_runtime_surface_warning(
@@ -404,10 +469,12 @@ fn runtime_options_from_cli(cli: mesh_llm_cli::Cli) -> mesh_llm_host_runtime::Ru
         nostr_relay: cli.network.nostr_relay,
         no_console: cli.network.no_console,
         config: cli.config,
+        use_default_join_token_file: true,
         kv_cache_disk: cli.kv_cache.kv_cache_disk,
         kv_cache_disk_dir: cli.kv_cache.kv_cache_disk_dir,
         kv_cache_min_free: cli.kv_cache.kv_cache_min_free,
         no_peer_model_downloads: cli.no_peer_model_downloads,
+        download_source: cli.download_source,
         owner_key: cli.owner.owner_key,
         control_bind: cli.owner.control_bind,
         control_advertise_addr: cli.owner.control_advertise_addr,
@@ -750,5 +817,156 @@ mod cli_entrypoint_tests {
         let cli = parse(&["--draft", "drafts/small.gguf"]);
         let config = super::speculative_overrides_from_cli(&cli).expect("override");
         assert_eq!(config.draft_max_tokens, None);
+    }
+}
+
+#[cfg(test)]
+mod fatal_error_tests {
+    use mesh_llm_events::{OutputEvent, OutputSink, OutputSinkFuture};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    /// An output surface on a busy machine: writing takes it a while.
+    #[derive(Default)]
+    struct SlowSurface {
+        written: AtomicBool,
+    }
+
+    impl OutputSink for SlowSurface {
+        fn emit_event(&self, _event: OutputEvent) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn flush(&self) -> OutputSinkFuture<'_, ()> {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                self.written.store(true, Ordering::Release);
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn a_fatal_error_is_written_before_the_process_ends() {
+        let surface = Arc::new(SlowSurface::default());
+        mesh_llm_events::set_output_sink(surface.clone());
+        super::report_fatal_error(&anyhow::anyhow!("does not load")).await;
+        mesh_llm_events::clear_output_sink();
+        assert!(surface.written.load(Ordering::Acquire));
+    }
+}
+
+#[cfg(test)]
+mod completions_prescan_tests {
+    use super::requested_completions;
+    use std::ffi::OsString;
+
+    fn args(values: &[&str]) -> Vec<OsString> {
+        values.iter().map(OsString::from).collect()
+    }
+
+    #[test]
+    fn an_ordinary_completion_request_names_its_shell() {
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "bash"])),
+            Some(clap_complete::Shell::Bash)
+        );
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions", "zsh"])),
+            Some(clap_complete::Shell::Zsh)
+        );
+    }
+
+    #[test]
+    fn other_commands_stay_with_the_normal_entrypoint() {
+        assert_eq!(requested_completions(args(&["mesh-llm", "gpus"])), None);
+        assert_eq!(
+            requested_completions(args(&["mesh-llm", "completions"])),
+            None,
+            "a missing shell is a parse error, not a script"
+        );
+    }
+
+    /// The help prescan answers this before clap parses anything, so the early
+    /// return must not claim it.
+    #[test]
+    fn advanced_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// `--plugin-arg` takes hyphenated values, so that raw token can be a value
+    /// rather than the flag: the parsed `help_advanced` is false, and the help
+    /// prescan still answers advanced help.
+    #[test]
+    fn advanced_help_wins_when_a_value_variant_consumes_the_token() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
+                "--help-advanced",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// The help prescan also claims raw `-h`/`--help` on the runtime surfaces,
+    /// including one that a value-taking option consumes as its value. The
+    /// early return must defer there too, or the same command line prints a
+    /// script from a shell profile and help from a terminal.
+    #[test]
+    fn runtime_surface_help_wins_over_a_completion_request() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--help",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "serve",
+                "--plugin",
+                "blobstore",
+                "--plugin-arg",
+                "-h",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
+    }
+
+    /// `--memberships-config` requires the explicit `serve` surface; the early
+    /// return must let the normal entrypoint keep rejecting it.
+    #[test]
+    fn a_rejected_launch_surface_stays_with_the_normal_entrypoint() {
+        assert_eq!(
+            requested_completions(args(&[
+                "mesh-llm",
+                "--memberships-config",
+                "memberships.toml",
+                "completions",
+                "bash"
+            ])),
+            None
+        );
     }
 }

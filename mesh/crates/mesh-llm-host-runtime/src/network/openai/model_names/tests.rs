@@ -94,7 +94,7 @@ fn served_refs_registered_against_a_real_gguf_keep_their_listed_id() {
 
         // The file now resolves by name, which is what the metadata scan
         // needs, and would otherwise be re-derived into a path-hash ref.
-        assert_eq!(crate::models::find_model_path(model_ref), gguf);
+        assert_eq!(crate::models::served_model_path(model_ref), gguf);
         assert!(crate::models::model_ref_for_path(&gguf).starts_with("local-gguf/sha256-"));
 
         let descriptor = mesh::ServedModelDescriptor {

@@ -23,7 +23,7 @@ use std::sync::{
     Arc, OnceLock, RwLock,
     atomic::{AtomicBool, Ordering},
 };
-use tokio::time::{self, Instant, MissedTickBehavior};
+use tokio::time::{self, Duration, Instant, MissedTickBehavior};
 
 /// A free function rather than an inline match arm: `json_fields` sits one line
 /// under clippy's `too_many_lines` bound, so any arm with a body pushes it over.
@@ -249,7 +249,7 @@ impl OutputEventPresentation for OutputEvent {
     fn model_loaded_summary(model: &str, bytes: Option<u64>) -> String {
         let mut line = format!("📦 Model loaded: {model}");
         if let Some(bytes) = bytes {
-            line.push_str(&format!(" ({})", format_model_size(bytes)));
+            line.push_str(&format!(" ({})", format_display_bytes(bytes)));
         }
         line
     }
@@ -611,18 +611,6 @@ pub(super) fn append_models_on_disk(line: &mut String, models_on_disk: Option<&[
     };
     if !models_on_disk.is_empty() {
         line.push_str(&format!(" models={}", models_on_disk.join(", ")));
-    }
-}
-
-pub(super) fn format_model_size(bytes: u64) -> String {
-    if bytes >= 1_000_000_000 {
-        format!("{:.1}GB", bytes as f64 / 1e9)
-    } else if bytes >= 1_000_000 {
-        format!("{:.0}MB", bytes as f64 / 1e6)
-    } else if bytes >= 1_000 {
-        format!("{:.0}KB", bytes as f64 / 1e3)
-    } else {
-        format!("{bytes}B")
     }
 }
 
@@ -1112,7 +1100,7 @@ impl OutputSink for OutputManagerSink {
 pub(super) enum OutputCommand {
     Event(OutputEvent),
     ActivateReadyPrompt,
-    Flush(tokio::sync::oneshot::Sender<io::Result<()>>),
+    Flush(std::sync::mpsc::SyncSender<io::Result<()>>),
     EnterTui(tokio::sync::oneshot::Sender<io::Result<()>>),
     ExitTui(tokio::sync::oneshot::Sender<io::Result<()>>),
     TuiEvent {
@@ -1124,6 +1112,8 @@ pub(super) enum OutputCommand {
 }
 
 pub(crate) static GLOBAL_OUTPUT_MANAGER: OnceLock<OutputManager> = OnceLock::new();
+
+const FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl OutputManager {
     pub fn init_global(
@@ -1338,8 +1328,11 @@ impl OutputManager {
             .unwrap_or(false)
     }
 
+    /// Waits until everything emitted so far is written, for up to
+    /// `FLUSH_TIMEOUT`: callers flush right before they end the process, which
+    /// a stuck worker must not hold up.
     pub async fn flush(&self) -> io::Result<()> {
-        let (response_tx, response_rx) = tokio::sync::oneshot::channel();
+        let (response_tx, response_rx) = std::sync::mpsc::sync_channel(1);
         self.command_tx()?
             .send(OutputCommand::Flush(response_tx))
             .map_err(|_| {
@@ -1348,12 +1341,11 @@ impl OutputManager {
                     "output manager worker unavailable",
                 )
             })?;
-        response_rx.await.map_err(|_| {
-            io::Error::new(
-                io::ErrorKind::BrokenPipe,
-                "output manager worker unavailable",
-            )
-        })?
+        // Not a Tokio timer: a write that blocks the runtime's only worker, as
+        // on a machine with one CPU, also stops its timers.
+        tokio::task::spawn_blocking(move || response_rx.recv_timeout(FLUSH_TIMEOUT))
+            .await?
+            .map_err(io::Error::other)?
     }
 
     pub fn mode(&self) -> LogFormat {

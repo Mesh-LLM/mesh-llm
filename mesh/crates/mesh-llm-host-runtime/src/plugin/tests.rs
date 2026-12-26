@@ -116,6 +116,41 @@ fn resolves_default_builtin_plugins() {
     assert!(resolved.inactive.is_empty());
 }
 
+// The standalone plugin CLI loads plugins through `load_resolved_plugins`
+// without serving a console, so it must not be told a default console address;
+// only the node start adds one.
+#[test]
+#[serial_test::serial]
+fn standalone_plugin_loading_does_not_name_a_console() {
+    // Runs in a child with every config override variable removed, so a builder
+    // that exports one cannot make `load_config` reject its own value here.
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::standalone_plugin_loading_does_not_name_a_console"
+        ),
+        "MESH_LLM_NO_UPDATE_CHECK",
+        "0",
+    ) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "").unwrap();
+    let options = crate::runtime::RuntimeOptions {
+        config: Some(path),
+        ..crate::runtime::RuntimeOptions::default()
+    };
+    let resolved = crate::runtime::load_resolved_plugins(&options).unwrap();
+    assert!(!resolved.externals.is_empty());
+    assert!(
+        resolved
+            .externals
+            .iter()
+            .all(|spec| !spec.env.contains_key(super::config::CONSOLE_URL_ENV))
+    );
+}
+
 #[test]
 fn builtin_plugin_arguments_follow_the_plugin_flag() {
     let spec = super::config::builtin_plugin_spec(
@@ -151,12 +186,14 @@ fn external_capability_plugin_is_an_ordinary_plugin() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "vault-provider".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/vault-provider".into()),
@@ -180,12 +217,14 @@ fn external_plugin_can_be_configured() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "demo".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-demo".into()),
@@ -237,9 +276,11 @@ fn wallet_entry(enabled: Option<bool>) -> PluginConfigEntry {
         web_ui_primary_tab: None,
         allow_peer_blocks: None,
         allow_inference_observation: None,
+        allow_receipt_evidence: None,
         exclusive_gpu: None,
         openai_exchange_grant: None,
         operation_bindings: Vec::new(),
+        approve_operations: Vec::new(),
         command: None,
         args: Vec::new(),
         models: None,
@@ -301,12 +342,14 @@ fn blobstore_can_be_disabled() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: BLOBSTORE_PLUGIN_ID.into(),
             enabled: Some(false),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
@@ -329,12 +372,14 @@ fn external_plugin_receives_declared_settings() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("endpoint-plugin".into()),
@@ -365,12 +410,14 @@ fn external_plugin_can_be_enabled_with_command_args() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/opt/plugins/endpoint-plugin".into()),
@@ -397,12 +444,14 @@ fn external_plugin_ignores_disabled_entry_without_install() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "endpoint-plugin".into(),
             enabled: Some(false),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
@@ -443,12 +492,14 @@ fn resolves_external_plugin() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "demo".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
             exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("/tmp/demo".into()),

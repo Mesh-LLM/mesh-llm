@@ -8,15 +8,30 @@ use tokio::sync::{
 };
 
 pub(in crate::runtime) mod sources;
-type LoadResult = Option<Result<(), String>>;
 
+use super::model_reconciliation::ModelLoadFailure;
 use super::{IntentSource, ModelIntent, UnloadOptions, UnloadTarget};
+
+type LoadResult = Option<Result<(), ModelLoadFailure>>;
 use crate::{
     inference::election::{InferenceTarget, ModelTargets},
     mesh::Node,
 };
 
 const LOAD_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// The admission failure a load reports when a pool has no room, for tests that
+/// need the real capacity answer without running a load.
+#[cfg(test)]
+pub(crate) fn capacity_load_failure_for_test(model: &str) -> anyhow::Error {
+    anyhow::Error::new(super::capacity::RuntimeCapacityError {
+        model_name: model.to_owned(),
+        pool: super::capacity::RuntimeCapacityPool::HostRam,
+        capacity_bytes: 6_000_000_000,
+        reserved_bytes: 0,
+        required_bytes: 20_000_000_000,
+    })
+}
 
 pub(crate) struct NativeModelLifecycle {
     models: BTreeMap<String, Arc<Residency>>,
@@ -141,6 +156,24 @@ impl NativeModelLifecycle {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(tx);
         rx
+    }
+
+    /// Test hook: whether a request lease currently holds this model's gate.
+    ///
+    /// A lease is an owned read guard, so a successful write attempt is
+    /// evidence that no request, task included, is still holding residency.
+    #[cfg(test)]
+    pub(crate) fn gate_is_held(&self, model: &str) -> bool {
+        let Some((_, residency)) = self.residency(model) else {
+            return false;
+        };
+        match residency.gate.try_write() {
+            Ok(guard) => {
+                drop(guard);
+                false
+            }
+            Err(_) => true,
+        }
     }
 
     #[cfg(test)]
@@ -558,7 +591,7 @@ impl NativeModelLifecycle {
                     let loaded = lifecycle
                         .load(&model, &residency, operation)
                         .await
-                        .map_err(|e| format!("{e:#}"));
+                        .map_err(ModelLoadFailure::detect);
                     sender.send_replace(Some(loaded));
                 });
                 result
@@ -567,7 +600,7 @@ impl NativeModelLifecycle {
         drop(slot);
         loop {
             if let Some(loaded) = result.borrow_and_update().clone() {
-                return loaded.map_err(anyhow::Error::msg);
+                return loaded.map_err(anyhow::Error::new);
             }
             result
                 .changed()
@@ -778,6 +811,10 @@ pub(super) async fn install(
         return Ok(());
     };
     let models = configured_residencies(config);
+    if !models.is_empty() {
+        sources::keep_listed_names(models.values().map(|residency| &residency.names));
+        crate::runtime::model_presentation::relist_available_models(node).await;
+    }
     let lifecycle = Arc::new(NativeModelLifecycle {
         models,
         targets,

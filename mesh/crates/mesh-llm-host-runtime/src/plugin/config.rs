@@ -5,7 +5,7 @@ use super::installed::{
 use super::schema_validation::{
     strict_plugin_schema_availability, strict_plugin_schema_availability_for_config,
 };
-use super::{BLOBSTORE_PLUGIN_ID, MOA_PLUGIN_ID, PluginStartupOptions, PluginSummary};
+use super::{BLOBSTORE_PLUGIN_ID, PluginStartupOptions, PluginSummary};
 use crate::{
     MeshRequirementRejectReason, MeshRequirements, NodeVersionBounds, ProtocolGenerationBounds,
     ReleaseAttestationRequirement,
@@ -322,6 +322,29 @@ pub struct ResolvedPlugins {
     pub inactive: Vec<PluginSummary>,
 }
 
+impl ResolvedPlugins {
+    /// Tell each plugin process where this node's console is, so a plugin that
+    /// reads the node's own `/api/*` (such as `plugin_keys.v1`) does not poll a
+    /// default address that may belong to another node on the machine.
+    ///
+    /// The value is the loopback URL of the configured console port, also with
+    /// `--listen-all`. A port of 0 has no address until the listener binds,
+    /// after plugins start, so nothing is added. The value replaces one the
+    /// node process inherited from its own environment.
+    pub fn provide_console_url(&mut self, console_port: u16) {
+        if console_port == 0 {
+            return;
+        }
+        let url = format!("http://127.0.0.1:{console_port}");
+        for spec in &mut self.externals {
+            spec.env.insert(CONSOLE_URL_ENV.to_string(), url.clone());
+        }
+    }
+}
+
+/// Environment variable naming this node's console base URL for a plugin.
+pub const CONSOLE_URL_ENV: &str = "MESH_LLM_CONSOLE_URL";
+
 #[derive(Clone, Debug)]
 pub struct ExternalPluginSpec {
     pub operation_bindings: Vec<mesh_llm_config::PluginOperationBinding>,
@@ -355,6 +378,14 @@ impl ExternalPluginSpec {
     pub fn serves_models_itself(&self) -> bool {
         self.name != BLOBSTORE_PLUGIN_ID && !self.command.trim().is_empty()
     }
+
+    /// The exchange access this plugin starts with. The operator's empty grant
+    /// is kept in the spec, because it differs from no grant at startup.
+    pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
+        self.openai_exchange_grant
+            .as_deref()
+            .filter(|grant| !grant.is_empty())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -368,7 +399,6 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
     let mut inactive = Vec::new();
     let mut names = BTreeMap::<String, ()>::new();
     let mut blobstore_enabled = true;
-    let mut moa_enabled = false;
     for entry in &config.plugins {
         if names.insert(entry.name.clone(), ()).is_some() {
             bail!("Duplicate plugin entry '{}'", entry.name);
@@ -377,19 +407,6 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
         if entry.name == BLOBSTORE_PLUGIN_ID {
             ensure_builtin_entry_only_toggles_enabled(entry)?;
             blobstore_enabled = enabled;
-            continue;
-        }
-        if entry.name == MOA_PLUGIN_ID {
-            ensure_builtin_entry_only_toggles_enabled(entry)?;
-            // The committee runs with the host's own grants; bindings here
-            // would be dropped without effect, so refuse them.
-            if !entry.operation_bindings.is_empty() {
-                bail!(
-                    "Plugin '{}' is served by mesh-llm itself; only `enabled` may be set",
-                    entry.name
-                );
-            }
-            moa_enabled = enabled;
             continue;
         }
         if !enabled {
@@ -408,14 +425,6 @@ pub fn resolve_plugins(config: &MeshConfig, _host_mode: PluginHostMode) -> Resul
 
     if blobstore_enabled {
         externals.push(builtin_plugin_spec(BLOBSTORE_PLUGIN_ID, &[])?);
-    }
-    if moa_enabled {
-        // The Mixture-of-Agents committee is compiled in but off by default:
-        // `model: "mesh"` stays a single-model directive unless the operator
-        // lists this entry. The runtime attaches the in-process runner.
-        let mut spec = in_process_builtin_spec(MOA_PLUGIN_ID);
-        spec.startup.optional = false;
-        externals.push(spec);
     }
     for spec in &mut externals {
         let models = config

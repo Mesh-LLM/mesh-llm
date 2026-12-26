@@ -403,6 +403,7 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
         enumerate_host: false,
         owner_config: None,
         config_path: Some(&config_path),
+        memory_config_state: None,
         local_mesh_requirements: crate::MeshRequirements::unrestricted(),
         identity: Some(ScopedNodeIdentity {
             key: SecretKey::generate(),
@@ -443,5 +444,25 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
 
     node.close_memberships().await;
     node.close_endpoint().await;
+    Ok(())
+}
+
+/// A revocation made on the node reaches the meshes it serves without a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_membership_drops_a_peer_the_running_node_revokes() -> Result<()> {
+    let me = test_owner_keypair(0x51, 0x52);
+    let team = test_owner_keypair(0x61, 0x62);
+    let node = owned_node(&me, &[&me]).await?;
+    let membership = membership_of(&node, &[&team]).await?;
+    let teammate = owned_node(&team, &[&team, &me]).await?;
+    teammate.join(&membership.invite_token().await).await?;
+    wait_for_peer(&membership, teammate.id()).await;
+
+    node.trust_store
+        .lock()
+        .await
+        .revoke_owner(team.owner_id(), None);
+    node.run_heartbeat_cycle(&mut HashMap::new()).await;
+    assert!(peer_ids(&membership).await.is_empty());
     Ok(())
 }

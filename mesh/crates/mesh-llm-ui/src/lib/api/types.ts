@@ -311,9 +311,10 @@ export interface ResponsesInputAudioBlock {
 
 export interface ResponsesInputFileBlock {
   type: 'input_file'
-  url: string
+  file_data?: string
+  file_url?: string
   mime_type?: string
-  file_name?: string
+  filename?: string
 }
 
 export type ResponsesInputContentBlock =
@@ -362,13 +363,15 @@ export interface ChatTimings {
 }
 
 export interface ChatSSECompletedEvent {
-  type: 'response.completed'
+  // `response.incomplete` ends an answer that was cut, e.g. by the output limit
+  type: 'response.completed' | 'response.incomplete'
   response: {
     id?: string
     model?: string
     usage: ChatUsage
     timings?: ChatTimings
     served_by?: string
+    incomplete_details?: { reason?: string } | null
   }
 }
 

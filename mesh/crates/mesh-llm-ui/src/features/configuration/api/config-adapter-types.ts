@@ -81,6 +81,8 @@ export type RuntimeConfigSchemaEntry = {
   description?: string
   presentation?: RuntimeConfigPresentation
   control_behavior?: ConfigurationSettingControlBehavior
+  // Default declared by the setting's owner. Absent means no default was declared.
+  default?: unknown
 }
 
 export type RuntimeConfigPresentation = {
@@ -158,6 +160,8 @@ export type RuntimeControlApplyInput = {
   assigns: ConfigAssign[]
   catalog: ConfigModel[]
   modelPlacementPaths?: ConfigurationModelPlacementPaths
+  // The revision the values were edited from. The host refuses the save if its config has changed since.
+  expectedRevision?: number
 }
 
 export type ConfigurationDefaultsSchemaPathEntry = {

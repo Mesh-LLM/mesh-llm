@@ -28,7 +28,16 @@ impl Node {
                     u64::from(skippy_protocol::STAGE_PROTOCOL_GENERATION),
                 ),
         );
-        self.dispatch_stage_streams(conn, remote).await;
+        tokio::select! {
+            () = self.dispatch_stage_streams(conn.clone(), remote) => {}
+            () = self.refused_by_owner_policy(remote) => {
+                tracing::warn!(
+                    "Closing skippy stage connection from {}: refused by the owner policy",
+                    remote.fmt_short()
+                );
+                conn.close(0u32.into(), b"owner-policy");
+            }
+        }
         true
     }
 }

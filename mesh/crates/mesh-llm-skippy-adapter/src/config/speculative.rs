@@ -171,8 +171,11 @@ fn resolve_speculative(
             model_path,
         },
     )? {
-        let draft_max_tokens =
-            dflash_max_draft_tokens(configured_draft_max_tokens, default_dflash.as_ref());
+        let draft_max_tokens = dflash_max_draft_tokens(
+            configured_draft_max_tokens,
+            default_dflash.as_ref(),
+            &dflash_draft,
+        );
         let base = resolve_decode_config(DecodeResolutionInput {
             requested_strategy: "disabled",
             native_mtp_enabled: false,
@@ -495,8 +498,8 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
         let kind = match ngram_proposer.as_deref() {
             Some("cache") => NgramProposerKind::Cache,
             Some("suffix") => NgramProposerKind::Suffix,
-            None => existing.map_or_else(
-                || match input.requested_strategy {
+            None => existing.map_or(
+                match input.requested_strategy {
                     "ngram-suffix" => NgramProposerKind::Suffix,
                     _ => NgramProposerKind::Cache,
                 },

@@ -389,6 +389,10 @@ mod tests {
             downloaded_asset_name: "blackboard.tar.gz".to_string(),
             install_path: PathBuf::from("/tmp/blackboard"),
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
+
             manifest: Some(InstalledPluginManifestMetadata {
                 openai_exchange_hook: None,
                 config_schema: Some(InstalledPluginConfigSchema {
@@ -639,6 +643,9 @@ mod tests {
                 downloaded_asset_name: "demo.tar.gz".to_string(),
                 install_path: shadowed_install,
                 enabled: true,
+                default_managed: false,
+                host_compatibility: None,
+                allowed_surfaces: None,
                 manifest: None,
                 last_protocol_version: None,
                 last_status: None,

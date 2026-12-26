@@ -1,3 +1,4 @@
+mod approval_names;
 mod capability_registration;
 mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;
@@ -14,7 +15,9 @@ mod identity_registration;
 mod identity_registry;
 mod identity_transport;
 pub(crate) mod inference_routing;
-mod model_assets;
+pub(crate) mod model_assets;
+pub(crate) mod model_source;
+pub use model_source::ModelSourceRangeRead;
 pub(crate) mod peer_evidence;
 #[cfg(test)]
 pub(crate) mod selected_attempt_test_support;
@@ -23,6 +26,7 @@ pub(crate) mod identity_services;
 mod in_process;
 pub(crate) mod inference_observation;
 mod installed;
+pub(crate) mod mesh_event_queue;
 
 /// Whether the installed package named `plugin_id` asked for peer-block
 /// permission (granted at install; a config entry's `allow_peer_blocks` wins).
@@ -33,9 +37,15 @@ pub(crate) fn installed_plugin_peer_blocks(plugin_id: &str) -> bool {
         .is_some_and(|metadata| installed::installed_peer_blocks(&metadata))
 }
 pub(crate) mod mcp;
+pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
+mod operation_approval;
 mod operation_bindings;
+pub(crate) use approval_names::check_approval_names;
+pub use operation_approval::BoundCallContext;
+use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
+mod pinned_invocation;
 pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
@@ -108,6 +118,7 @@ pub(crate) use self::config::{
     mesh_requirements_config_from_runtime, mesh_requirements_config_to_runtime,
     mesh_requirements_validation_error, validate_config_diagnostics_with_installed_plugin_schemas,
     validate_config_diagnostics_with_plugin_command_manifests,
+    validate_config_with_plugin_command_manifests,
 };
 use self::health::EndpointHealthState;
 #[cfg(test)]
@@ -130,7 +141,6 @@ use mesh_llm_plugin::MeshVisibility;
 use mesh_llm_plugin_manager::store::InstalledPluginWebUiValidationStatus;
 
 pub const BLOBSTORE_PLUGIN_ID: &str = "blobstore";
-pub const MOA_PLUGIN_ID: &str = mesh_llm_moa_plugin::PLUGIN_ID;
 pub(crate) const PROTOCOL_VERSION: u32 = mesh_llm_plugin::PROTOCOL_VERSION;
 const REQUEST_TIMEOUT_SECS: u64 = 30;
 #[cfg(test)]
@@ -166,6 +176,7 @@ pub struct PluginManager {
 pub(in crate::plugin) struct PluginManagerInner {
     peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
+    operation_approvals: operation_approval::ApprovalRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
     pub(in crate::plugin) exchange_grants: exchange_grants::ExchangeGrantRegistry,
@@ -182,6 +193,7 @@ pub(in crate::plugin) struct PluginManagerInner {
     pub(in crate::plugin) shutting_down: AtomicBool,
     pub(in crate::plugin) private_invocations: private_invocations::PrivateInvocations,
     pub(in crate::plugin) tiered_invocations: tiered_invocations::TieredInvocations,
+    nested_exchanges: nested_exchanges::NestedExchanges,
     pub(in crate::plugin) active_gpu_handoffs: Arc<std::sync::Mutex<BTreeMap<String, usize>>>,
     #[cfg(test)]
     pub(in crate::plugin) bridged_plugins: BTreeSet<String>,
@@ -280,6 +292,7 @@ impl PluginManager {
             inner: Arc::new(PluginManagerInner {
                 peer_evidence,
                 operation_bindings,
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 exchange_grants,
@@ -298,6 +311,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 #[cfg(test)]
                 bridged_plugins: BTreeSet::new(),
@@ -519,6 +533,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -538,6 +553,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 bridged_plugins: plugin_names
                     .iter()
@@ -556,6 +572,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -578,6 +595,7 @@ impl PluginManager {
                 shutting_down: AtomicBool::new(false),
                 private_invocations: Default::default(),
                 tiered_invocations: Default::default(),
+                nested_exchanges: Default::default(),
                 active_gpu_handoffs: Arc::default(),
                 bridged_plugins: BTreeSet::new(),
                 test_endpoints: Arc::new(Mutex::new(Vec::new())),
@@ -682,6 +700,7 @@ impl PluginManager {
         let mut summaries = self.inner.runtime_data.plugins_snapshot().plugins;
         if !summaries.is_empty() {
             self.project_exchange_status(&mut summaries).await;
+            self.project_approval_status(&mut summaries).await;
             summaries.sort_by(|a, b| a.name.cmp(&b.name));
             return summaries;
         }
@@ -692,6 +711,7 @@ impl PluginManager {
         }
         summaries.extend(self.inner.inactive.values().cloned());
         self.project_exchange_status(&mut summaries).await;
+        self.project_approval_status(&mut summaries).await;
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
         summaries
     }
@@ -1045,6 +1065,12 @@ impl PluginManager {
         tier: crate::mesh::request_tier::InferenceRequestTier,
     ) -> Option<tiered_invocations::TieredInvocationGuard> {
         self.inner.tiered_invocations.begin(plugin_name, tier)
+    }
+
+    /// The exchanges this host's virtual-model turns answer, for naming the
+    /// parent of a nested call.
+    pub(crate) fn nested_exchanges(&self) -> &nested_exchanges::NestedExchanges {
+        &self.inner.nested_exchanges
     }
 
     /// Mark `plugin_name` as holding an `exclusive_gpu` handoff lease until dropped.
@@ -1414,6 +1440,7 @@ impl PluginManager {
                 proto::ServiceKind::StageSession => {
                     bail!("Stage session services have no MCP projection")
                 }
+                proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
                 }
@@ -1524,7 +1551,10 @@ impl PluginManager {
     /// connection/init timeouts. `Plugin::shutdown` clears the cached
     /// manifest, so this doubles as an "already running" check: a stopped or
     /// never-started plugin has no cached manifest and returns `None` here.
-    async fn manifest_snapshot(&self, plugin_name: &str) -> Option<proto::PluginManifest> {
+    pub(crate) async fn manifest_snapshot(
+        &self,
+        plugin_name: &str,
+    ) -> Option<proto::PluginManifest> {
         #[cfg(test)]
         if self.is_test_bridge_enabled(plugin_name) {
             return self
@@ -1627,11 +1657,8 @@ impl PluginManager {
     /// returned once all were tried.
     pub async fn broadcast_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
         let mut result = Ok(());
-        for (name, plugin) in &self.inner.plugins {
-            if !self.plugin_subscribes_mesh_event(name, event.kind).await {
-                continue;
-            }
-            if let Err(error) = plugin.send_mesh_event(event.clone()).await {
+        for name in self.inner.plugins.keys() {
+            if let Err(error) = self.send_mesh_event(name, event.clone()).await {
                 tracing::debug!(plugin = %name, "Plugin did not take a mesh event: {error:#}");
                 result = result.and(Err(error));
             }

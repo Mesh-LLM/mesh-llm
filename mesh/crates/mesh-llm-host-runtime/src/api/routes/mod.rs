@@ -22,6 +22,10 @@ mod runtime_control_state_sources;
 pub(crate) mod runtime_events;
 mod runtime_load_request;
 mod search;
+#[cfg(feature = "synthetic-runtime")]
+mod sim;
+
+mod well_known;
 
 use super::MeshApi;
 use std::future::Future;
@@ -55,6 +59,16 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 }
                 ("GET", "/health") => {
                     health::handle(stream, state).await?;
+                    Ok(true)
+                }
+                #[cfg(feature = "synthetic-runtime")]
+                ("GET", "/api/sim/state") => {
+                    sim::handle_state(stream).await?;
+                    Ok(true)
+                }
+                #[cfg(feature = "synthetic-runtime")]
+                ("POST", "/api/sim/fault") => {
+                    sim::handle_fault(stream, body).await?;
                     Ok(true)
                 }
                 ("POST", p) if p == crate::network::discovery::LAN_DETAILS_PATH => {
@@ -193,6 +207,10 @@ pub(super) const DISPATCH_REQUEST: DispatchRequestFn =
                 {
                     plugins::handle(stream, state, method, path, path_only, body, raw_request)
                         .await?;
+                    Ok(true)
+                }
+                ("GET", p) if p.starts_with(well_known::PREFIX) => {
+                    well_known::handle(stream, state, p).await?;
                     Ok(true)
                 }
                 // Mesh hook callbacks from the serving runtime

@@ -5,7 +5,7 @@ use super::*;
 /// serves without model execution. The coverage test below requires every
 /// entry to be workload-classified, System One, or explicitly exempt — a new
 /// route fails CI until it is classified.
-const ROUTER_INFERENCES_PATHS: [&str; 20] = [
+const ROUTER_INFERENCES_PATHS: [&str; 24] = [
     "/v1/chat/completions",
     "/v1/completions",
     "/v1/responses",
@@ -26,19 +26,36 @@ const ROUTER_INFERENCES_PATHS: [&str; 20] = [
     "/mesh/v1/documents/ocr",
     "/mesh/v1/images/similarity",
     "/mesh/v1/images/depth",
+    "/skippy/v1/documents/ocr",
+    "/skippy/v1/images/similarity",
+    "/skippy/v1/images/depth",
+    "/skippy/v1/images/classify",
 ];
 
 #[test]
-fn document_ocr_uses_only_the_mesh_namespace() {
-    for path in ["/mesh/v1/documents/ocr", "/mesh/v1/documents/ocr?trace=1"] {
-        assert!(is_document_ocr_path(path));
+fn document_ocr_uses_the_mesh_and_skippy_namespaces() {
+    for path in ["/mesh/v1/documents/ocr?trace=1", "/skippy/v1/documents/ocr"] {
+        assert!(is_binary_task_path(path));
         assert_eq!(
             request_workload_class(path),
             Some(ModelWorkloadClass::DocumentOcr)
         );
     }
-    assert!(!is_document_ocr_path("/v1/documents/ocr"));
+    assert!(!is_binary_task_path("/v1/documents/ocr"));
     assert_eq!(request_workload_class("/v1/documents/ocr"), None);
+}
+
+#[test]
+fn audio_upload_paths_ignore_query_parameters() {
+    for path in [
+        "/v1/audio/transcriptions",
+        "/v1/audio/transcriptions?trace=1",
+        "/v1/audio/translations",
+        "/v1/audio/translations?trace=1",
+    ] {
+        assert!(is_audio_upload_path(path), "{path}");
+    }
+    assert!(!is_audio_upload_path("/v1/audio/speech"));
 }
 
 #[test]
@@ -56,6 +73,41 @@ fn router_inference_paths_are_all_classified() {
         assert!(
             classified || exempt,
             "inference path {path} is unclassified and unexempt: it would be admitted without workload filtering"
+        );
+    }
+}
+
+#[test]
+/// Every classified route must also carry a request-log label that the
+/// presentation vocabulary keeps: without one it is admitted and served, but
+/// reads in the logs as an unknown path.
+fn classified_router_paths_all_have_a_log_label() {
+    for path in ROUTER_INFERENCES_PATHS {
+        if required_request_workload(path).is_none() {
+            continue;
+        }
+        let metadata = crate::logging::RequestSummaryMetadata::from_openai_ingress_path(path);
+        let label = metadata
+            .route()
+            .unwrap_or_else(|| panic!("classified path {path} has no request-log label"));
+        let presented =
+            mesh_llm_events::logging::envelope::CanonicalPresentationContext::from_parts(
+                Some(label),
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+        assert_eq!(
+            presented.route(),
+            Some(label),
+            "{path}: the presentation vocabulary drops '{label}'"
+        );
+        assert_ne!(
+            presented.request_kind(),
+            "unknown",
+            "{path}: no request kind claims '{label}'"
         );
     }
 }
@@ -254,6 +306,46 @@ fn decision_models_are_excluded_from_every_classed_endpoint() {
 }
 
 #[test]
+/// The task table covers every task endpoint on both mounts, and only the
+/// uploaded-document ones carry a binary body.
+fn task_table_covers_every_task_endpoint_and_marks_only_uploaded_ones() {
+    use crate::mesh::ModelWorkloadClass as Class;
+    for (path, class, binary) in [
+        ("/v1/embeddings", Class::Embedding, false),
+        ("/v1/rerank", Class::Rerank, false),
+        ("/v1/audio/speech", Class::SpeechSynthesis, false),
+        ("/v1/realtime", Class::SpeechRecognition, false),
+        ("/v1/audio/transcriptions", Class::CausalGeneration, false),
+        ("/v1/decisions?trace=1", Class::Decision, false),
+        ("/v1/systemone", Class::Decision, false),
+        ("/mesh/v1/documents/ocr", Class::DocumentOcr, true),
+        ("/skippy/v1/documents/ocr", Class::DocumentOcr, true),
+        (
+            "/mesh/v1/images/similarity",
+            Class::ImageTextSimilarity,
+            true,
+        ),
+        (
+            "/skippy/v1/images/similarity",
+            Class::ImageTextSimilarity,
+            true,
+        ),
+        ("/mesh/v1/images/depth", Class::DepthEstimation, true),
+        ("/skippy/v1/images/depth", Class::DepthEstimation, true),
+        (
+            "/skippy/v1/images/classify",
+            Class::ImageClassification,
+            true,
+        ),
+    ] {
+        assert_eq!(task_workload_class(path), Some(class), "{path}");
+        assert_eq!(is_binary_task_path(path), binary, "{path}");
+    }
+    assert_eq!(task_workload_class("/v1/models"), None);
+    assert_eq!(task_workload_class("/health"), None);
+}
+
+#[test]
 /// Admit System One by its runtime capability, not by workload or architecture.
 fn system_one_requires_its_own_advertised_capability() {
     for workload in [
@@ -367,6 +459,30 @@ fn unknown_class_peers_never_receive_audio() {
     ] {
         assert!(
             !model_satisfies_request("whisper", path, &descriptors),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn onnx_whisper_is_eligible_for_file_transcription_only() {
+    let mut descriptor =
+        descriptor_with_workload("whisper-onnx", ModelWorkloadClass::Transcription);
+    descriptor.capabilities_known = true;
+    descriptor.capabilities.audio = crate::models::CapabilityLevel::Supported;
+    let descriptors = [descriptor];
+    assert!(model_satisfies_request(
+        "whisper-onnx",
+        "/v1/audio/transcriptions",
+        &descriptors
+    ));
+    for path in [
+        "/v1/audio/translations",
+        "/v1/realtime",
+        "/v1/chat/completions",
+    ] {
+        assert!(
+            !model_satisfies_request("whisper-onnx", path, &descriptors),
             "{path}"
         );
     }

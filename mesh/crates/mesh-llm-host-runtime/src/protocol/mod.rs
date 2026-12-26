@@ -9,20 +9,27 @@ use crate::mesh::PeerAnnouncement;
 pub(crate) mod config_diagnostic;
 pub(crate) mod config_redaction;
 pub(crate) mod convert;
+mod decode_limit;
 pub(crate) mod node_record;
 use anyhow::Result;
 pub(crate) use convert::*;
+pub(crate) use decode_limit::{
+    MAX_MESSAGE_MEMORY, cache_affinity_fits, decode_owner_control, decode_stage_request,
+    decode_stage_response, decode_tunnel_map, node_record_memory,
+};
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
 pub use mesh_llm_protocol::protocol::STREAM_TUNNEL_HTTP;
 pub(crate) use mesh_llm_protocol::protocol::{
     ControlFrameError, MAX_CONTROL_FRAME_BYTES, STREAM_DIRECT_PATH_REQUEST, STREAM_GOSSIP,
-    STREAM_NATIVE_CHAT, STREAM_PEER_DOWN, STREAM_PEER_LEAVING, STREAM_PLUGIN_BULK_TRANSFER,
-    STREAM_PLUGIN_CHANNEL, STREAM_PLUGIN_MESH_STREAM, STREAM_ROUTE_REQUEST, STREAM_SUBPROTOCOL,
-    STREAM_TUNNEL, STREAM_TUNNEL_MAP, ValidateControlFrame, read_len_prefixed,
+    STREAM_NATIVE_CHAT, STREAM_NATIVE_TASK, STREAM_PEER_DOWN, STREAM_PEER_LEAVING,
+    STREAM_PLUGIN_BULK_TRANSFER, STREAM_PLUGIN_CHANNEL, STREAM_PLUGIN_MESH_STREAM,
+    STREAM_ROUTE_REQUEST, STREAM_SUBPROTOCOL, STREAM_TUNNEL, STREAM_TUNNEL_MAP,
+    ValidateControlFrame, read_len_prefixed,
 };
 #[cfg(test)]
 pub(crate) use mesh_llm_protocol::protocol::{STREAM_CONFIG_PUSH, STREAM_CONFIG_SUBSCRIBE};
+#[cfg(test)]
 use prost::Message;
 
 #[cfg(test)]
@@ -187,7 +194,7 @@ pub(crate) fn decode_gossip_frame_and_plugin_keys(
 ) -> Result<(InboundGossip, crate::mesh::plugin_keys::Announced)> {
     let inbound = decode_gossip_frame(protocol, remote, buf)?;
     // The frame decoded and validated above; read the sender's own entry again.
-    let frame = crate::proto::node::GossipFrame::decode(buf)
+    let frame = decode_limit::decode_gossip(remote.as_bytes(), buf)
         .map_err(|e| anyhow::anyhow!("gossip decode from {}: {e}", remote.fmt_short()))?;
     let announced = frame
         .peers
@@ -210,7 +217,7 @@ pub(crate) fn decode_gossip_frame(
     buf: &[u8],
 ) -> Result<InboundGossip> {
     let _ = protocol;
-    let frame = crate::proto::node::GossipFrame::decode(buf)
+    let frame = decode_limit::decode_gossip(remote.as_bytes(), buf)
         .map_err(|e| anyhow::anyhow!("gossip decode from {}: {e}", remote.fmt_short()))?;
     frame
         .validate_frame()

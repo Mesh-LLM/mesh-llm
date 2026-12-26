@@ -4,6 +4,7 @@ use super::startup::*;
 use super::*;
 use crate::mesh::private_nodes::PrivateNodes;
 use crate::mesh::request_tier::RequestTierOwners;
+use crate::mesh::state_owner::StateOwner;
 
 pub(crate) struct ScopedNodeIdentity {
     pub key: SecretKey,
@@ -18,6 +19,7 @@ pub(crate) struct NodeStartupSpec<'a> {
     pub enumerate_host: bool,
     pub owner_config: Option<OwnerRuntimeConfig>,
     pub config_path: Option<&'a std::path::Path>,
+    pub memory_config_state: Option<Box<crate::runtime::config_state::ConfigState>>,
     pub local_mesh_requirements: crate::MeshRequirements,
     pub identity: Option<ScopedNodeIdentity>,
 }
@@ -37,9 +39,10 @@ impl Node {
         }
     }
 
+    #[cfg(test)]
     #[expect(
         clippy::too_many_arguments,
-        reason = "preserve the existing public constructor while scoped startup uses NodeStartupSpec"
+        reason = "preserve the ordinary node constructor for transport fixtures"
     )]
     /// Start an ordinary node with the process-default identity and storage.
     /// Returns transport receivers for the caller to wire into runtime services.
@@ -61,6 +64,7 @@ impl Node {
             enumerate_host,
             owner_config,
             config_path,
+            memory_config_state: None,
             local_mesh_requirements,
             identity: None,
         })
@@ -82,14 +86,16 @@ impl Node {
             enumerate_host,
             owner_config,
             config_path,
+            memory_config_state,
             local_mesh_requirements,
             identity,
         } = spec;
-        let secret_key = match identity.as_ref() {
-            Some(identity) => identity.key.clone(),
-            None => startup_secret_key(&role).await?,
+        let startup = node_startup_key(identity.as_ref(), &role).await?;
+        let secret_key = startup.key;
+        let config_state_init = match memory_config_state {
+            Some(state) => *state,
+            None => super::startup::load_config_state(config_path)?,
         };
-        let config_state_init = super::startup::load_config_state(config_path)?;
         let dns_fallback = config_state_init.config().network.effective_dns_fallback();
         let (endpoint, public_addr) =
             bind_discoverable_endpoint(secret_key.clone(), relay, quic_bind, dns_fallback).await?;
@@ -101,7 +107,7 @@ impl Node {
 
         super::startup::end_if_stopping(&endpoint).await?;
         let config = config_state_init.config();
-        let reload = identity.is_none();
+        let reload = identity.is_none() && !config_state_init.is_in_memory();
         let hardware = hardware_for_identity(config, &role, max_vram_gb, identity.as_ref());
         let state_dir = identity.as_ref().map(|id| id.state_dir.as_path());
         let owner_runtime = init_owner_runtime(
@@ -109,6 +115,7 @@ impl Node {
             endpoint.id(),
             hardware.hostname.clone(),
             state_dir,
+            startup.ephemeral,
         )?;
         let owner_summary = verify_node_ownership(
             owner_runtime.owner_attestation.as_ref(),
@@ -139,6 +146,7 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             plugin_message_history: Default::default(),
             direct_rescue_endpoints: super::direct_rescue::DirectRescueEndpoints::default(),
+            state_owner: StateOwner::for_role(&role),
             role: Arc::new(Mutex::new(role)),
             host_role_claims: Arc::new(Mutex::new(HostRoleClaims::default())),
             models: Arc::new(Mutex::new(Vec::new())),
@@ -157,29 +165,27 @@ impl Node {
             explicit_model_interests: Arc::new(Mutex::new(Vec::new())),
             model_demand: Arc::new(std::sync::Mutex::new(HashMap::new())),
             requirement_mesh_state: Arc::new(Mutex::new(None)),
-            adopted_membership_file: identity
-                .as_ref()
-                .map(|identity| identity.state_dir.join("adopted_membership.json")),
-            identity_state_dir: identity.as_ref().map(|identity| identity.state_dir.clone()),
+            adopted_membership_file: state_dir.map(|dir| dir.join("adopted_membership.json")),
+            identity_state_dir: state_dir.map(std::path::Path::to_path_buf),
+            receipt_evidence_dir: receipt_evidence_dir(identity.as_ref()),
             full_model_only: identity.is_some(),
             mesh_id: Arc::new(Mutex::new(None)),
             mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
             bootstrap_token: Arc::new(Mutex::new(None)),
             join_targets: Arc::new(Mutex::new(Vec::new())),
             first_joined_mesh_ts: Arc::new(Mutex::new(None)),
-            accepting: Arc::new((
-                tokio::sync::Notify::new(),
-                std::sync::atomic::AtomicBool::new(false),
-            )),
+            accepting: Arc::default(),
             vram_bytes: hardware.vram_bytes,
             local_runtime_capacity_bytes: hardware.local_runtime_capacity_bytes,
             host_ram_capacity_bytes: hardware.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: hardware.cpu_onnx_capacity_bytes,
             host_ram_offload_gain_bytes: hardware.host_ram_offload_gain_bytes,
             peer_change_tx,
             peer_change_rx,
@@ -214,6 +220,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(owner_runtime.trust_store)),
+            trust_store_source: owner_runtime.trust_store_source,
             trust_policy: owner_runtime.trust_policy,
             private_nodes: PrivateNodes::kept_current(config, config_path, reload),
             request_tier_owners: RequestTierOwners::kept_current(config, config_path, reload),
@@ -249,7 +256,7 @@ impl Node {
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
-            owner_attestation_path: saved_owner_attestation_path(state_dir),
+            owner_attestation_path: saved_owner_attestation_path(state_dir, startup.ephemeral),
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
@@ -280,6 +287,50 @@ impl Node {
 }
 
 /// Scoped full-model attachments must not offer capacity to split scheduling.
+/// Where a node keeps failed-audit evidence. A scoped identity keeps it in its
+/// own state directory; an ordinary node (no scoped identity) in the process
+/// default identity state directory, which is where its `peer_blocks.json` is.
+/// A directory that cannot be resolved, or is relative to the working
+/// directory, keeps no evidence: the cause is logged here, once, and each
+/// failed audit then says its evidence was not kept.
+fn receipt_evidence_dir(identity: Option<&ScopedNodeIdentity>) -> Option<std::path::PathBuf> {
+    let directory = match identity {
+        Some(identity) => identity.state_dir.clone(),
+        None => match crate::mesh::identity_state_dir() {
+            Ok(directory) => directory,
+            Err(error) => {
+                tracing::warn!(
+                    "receipt evidence: no state directory ({error}); failed-audit evidence will not be kept"
+                );
+                return None;
+            }
+        },
+    };
+    if !directory.is_absolute() {
+        tracing::warn!(
+            "receipt evidence: the state directory {} is not absolute; failed-audit evidence will not be kept",
+            directory.display()
+        );
+        return None;
+    }
+    Some(directory)
+}
+
+/// The key a node starts with: a scoped identity's own, which is never a
+/// throwaway one, or else the key chosen at startup.
+async fn node_startup_key(
+    identity: Option<&ScopedNodeIdentity>,
+    role: &NodeRole,
+) -> Result<StartupKey> {
+    match identity {
+        Some(identity) => Ok(StartupKey {
+            key: identity.key.clone(),
+            ephemeral: false,
+        }),
+        None => startup_secret_key(role).await,
+    }
+}
+
 fn hardware_for_identity(
     config: &crate::plugin::MeshConfig,
     role: &NodeRole,
@@ -291,6 +342,7 @@ fn hardware_for_identity(
         hardware.vram_bytes = 0;
         hardware.local_runtime_capacity_bytes = 0;
         hardware.host_ram_capacity_bytes = 0;
+        hardware.cpu_onnx_capacity_bytes = 0;
         hardware.host_ram_offload_gain_bytes = 0;
     }
     hardware
@@ -360,4 +412,75 @@ fn routing_runtime_data_producer(
         plugin_data_key: None,
         plugin_endpoint_key: None,
     })
+}
+
+#[cfg(test)]
+mod receipt_evidence_dir_tests {
+    use super::receipt_evidence_dir;
+    use mesh_llm_config::env_override_in_child_for_test;
+
+    /// An ordinary node keeps evidence where its `peer_blocks.json` is: the
+    /// process default state directory (which `identity_state_dir` itself
+    /// moves under `identities/` for a custom key; that is its own logic and
+    /// tests, and this resolver adds none).
+    #[test]
+    fn an_ordinary_node_resolves_the_default_state_directory() {
+        let home = tempfile::tempdir().expect("home");
+        if !env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::an_ordinary_node_resolves_the_default_state_directory"
+            ),
+            "MESH_LLM_TEST_HOME",
+            home.path().to_str().expect("utf-8 path"),
+        ) {
+            return;
+        }
+        let resolved = receipt_evidence_dir(None).expect("a state directory");
+        assert_eq!(
+            Some(resolved.clone()),
+            crate::mesh::identity_state_dir().ok()
+        );
+        // the child made its own `home`: the directory it was given is in the environment
+        let given = std::env::var_os("MESH_LLM_TEST_HOME").expect("the child's home");
+        assert!(resolved.starts_with(&given), "{}", resolved.display());
+    }
+
+    /// A home relative to the working directory keeps no evidence: it would
+    /// be written wherever the process happens to run.
+    #[test]
+    fn a_relative_state_directory_keeps_no_evidence() {
+        if !env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_relative_state_directory_keeps_no_evidence"
+            ),
+            "MESH_LLM_TEST_HOME",
+            "relative-home",
+        ) {
+            return;
+        }
+        assert_eq!(receipt_evidence_dir(None), None);
+    }
+
+    #[test]
+    fn a_scoped_identity_with_a_relative_state_directory_keeps_no_evidence() {
+        let identity = super::ScopedNodeIdentity {
+            key: iroh::SecretKey::generate(),
+            state_dir: std::path::PathBuf::from("relative/state"),
+        };
+        assert_eq!(receipt_evidence_dir(Some(&identity)), None);
+    }
+
+    #[test]
+    fn a_scoped_identity_keeps_its_own_state_directory() {
+        // a temporary directory's path is absolute on every platform
+        let temp = tempfile::tempdir().expect("state directory");
+        let state = temp.path().join("scoped");
+        let identity = super::ScopedNodeIdentity {
+            key: iroh::SecretKey::generate(),
+            state_dir: state.clone(),
+        };
+        assert_eq!(receipt_evidence_dir(Some(&identity)), Some(state));
+    }
 }

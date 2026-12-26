@@ -5,11 +5,16 @@ use super::{
     RemovePurpose, SERVICE_NAME, UninstallEnvironment, UninstallOutcome, UninstallStep,
     run_best_effort,
 };
-use crate::setup::service_host::parse_service_host_record;
+use crate::setup::service_host::{parse_service_host_record, parse_service_root_record};
 use crate::setup::service_paths::{
-    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_TASK_DEFINITION_FILE, windows_service_log_dir,
+    WINDOWS_SERVICE_HOST_RECORD, WINDOWS_SERVICE_HOST_ROOT_RECORD, WINDOWS_TASK_DEFINITION_FILE,
+    windows_service_log_dir,
 };
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// The step that ends and deletes the task. It runs first: ending the task
 /// stops its service host, which would otherwise restart the node that the
@@ -37,6 +42,114 @@ pub(super) fn start_menu_step(env: &UninstallEnvironment) -> UninstallStep {
     UninstallStep::RemoveStartMenuEntry {
         launcher: install_dir.join(CONSOLE_LAUNCHER),
     }
+}
+
+/// The notification-area icon `install.ps1` installs: the record it writes
+/// beside the binary naming the icon's path. Without this step the icon would
+/// outlive the binary and still start at sign-in.
+pub(super) fn tray_step(env: &UninstallEnvironment) -> UninstallStep {
+    let binary = std::path::absolute(&env.binary_path).unwrap_or_else(|_| env.binary_path.clone());
+    let install_dir = binary.parent().map(Path::to_path_buf).unwrap_or_default();
+    UninstallStep::RemoveTray {
+        record: install_dir.join(TRAY_RECORD),
+    }
+}
+
+/// The record `install.ps1` writes, and the icon's file name.
+const TRAY_RECORD: &str = "mesh-llm-tray.path";
+const TRAY_EXE: &str = "mesh-llm-tray.exe";
+
+/// The variable that hands the icon's path to [`STOP_TRAY_SCRIPT`], so the
+/// path is never quoted into the script.
+const TRAY_PATH_ENV: &str = "MESH_LLM_UNINSTALL_TRAY_PATH";
+
+/// Stops the icon running from the path in [`TRAY_PATH_ENV`], then deletes the
+/// `MeshLLM tray` value its Start with Windows sets under the user's Run key
+/// when that value starts this copy. PowerShell reads the value as a string,
+/// which `reg query` output in the console code page would not give for a
+/// non-ASCII profile path.
+const STOP_TRAY_SCRIPT: &str = r#"$tray = $env:MESH_LLM_UNINSTALL_TRAY_PATH
+Get-Process -Name mesh-llm-tray -ErrorAction SilentlyContinue | Where-Object { $_.Path -ieq $tray } | Stop-Process -Force
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$runValue = (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).'MeshLLM tray'
+if ($runValue -and $runValue.Trim().Trim('"') -ieq $tray) { Remove-ItemProperty -LiteralPath $runKey -Name 'MeshLLM tray' }"#;
+
+/// Remove the icon this installation's record names: stop it, drop its Start
+/// with Windows value when that value starts it, then delete it, its folder
+/// once empty, and the record. A record that names anything but an absolute
+/// `mesh-llm-tray.exe` is left alone.
+pub(super) fn remove_tray(record: &Path, outcome: &mut UninstallOutcome) -> std::io::Result<()> {
+    let contents = match fs::read_to_string(record) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            outcome.already_absent.push(record.to_path_buf());
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let tray = PathBuf::from(contents.trim_start_matches('\u{feff}').trim());
+    let names_the_icon = tray
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(TRAY_EXE));
+    if !tray.is_absolute() || !names_the_icon {
+        outcome.warnings.push(format!(
+            "leaving {}: it does not name the MeshLLM icon",
+            record.display()
+        ));
+        return Ok(());
+    }
+    if cfg!(windows) {
+        stop_tray(&tray, outcome);
+    }
+    remove_released_file(&tray, outcome)?;
+    if let Some(dir) = tray.parent()
+        && fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
+        && fs::remove_dir(dir).is_ok()
+    {
+        outcome.removed.push(dir.to_path_buf());
+    }
+    fs::remove_file(record)?;
+    outcome.removed.push(record.to_path_buf());
+    Ok(())
+}
+
+/// Stop the icon running from `tray`, and drop its Start with Windows value
+/// when that value starts it. Another copy, and a value that starts another
+/// copy, are left.
+fn stop_tray(tray: &Path, outcome: &mut UninstallOutcome) {
+    run_best_effort(
+        Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                STOP_TRAY_SCRIPT,
+            ])
+            .env(TRAY_PATH_ENV, tray),
+        outcome,
+    );
+}
+
+/// Delete `path`, retrying briefly while a process that was just stopped
+/// still holds it.
+fn remove_released_file(path: &Path, outcome: &mut UninstallOutcome) -> std::io::Result<()> {
+    for attempt in 0..20 {
+        match fs::remove_file(path) {
+            Ok(()) => {
+                outcome.removed.push(path.to_path_buf());
+                return Ok(());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                outcome.already_absent.push(path.to_path_buf());
+                return Ok(());
+            }
+            Err(error) if attempt < 19 && error.kind() == std::io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
 }
 
 /// The name `install.ps1` gives the launcher, and the line in it that records
@@ -224,6 +337,15 @@ fn stop_recorded_service_host(record: &Path, binary_name: &str, outcome: &mut Un
     else {
         return;
     };
+    stop_service_host(pid, started_at_unix, binary_name, outcome);
+}
+
+fn stop_service_host(
+    pid: u32,
+    started_at_unix: i64,
+    binary_name: &str,
+    outcome: &mut UninstallOutcome,
+) {
     if !mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix) {
         return;
     }
@@ -238,6 +360,9 @@ fn stop_recorded_service_host(record: &Path, binary_name: &str, outcome: &mut Un
 pub enum BackgroundServiceStop {
     /// No service host is recorded, or the recorded one no longer runs.
     NotRunning,
+    /// The service host recorded that its node uses this other runtime root,
+    /// so it was left running.
+    LeftRunning(PathBuf),
     /// The service host ended, and its node with it.
     Ended,
     /// The service host still runs; what ending it reported.
@@ -250,7 +375,13 @@ pub enum BackgroundServiceStop {
 /// End the scheduled task instead, then the host itself if it outlived its
 /// task, as uninstall does; the host's job takes the node down with it. The
 /// task stays registered and starts again at the next logon.
-pub fn end_background_service() -> BackgroundServiceStop {
+///
+/// Only when the node uses `root`, as the running host recorded at its start:
+/// a `stop` aimed at another root (`MESH_LLM_RUNTIME_ROOT`, as tests set it)
+/// leaves the machine's node alone. The host's own record, not the saved
+/// environment, since the host keeps the environment it started with. A host
+/// whose root is not known is ended, as before the check.
+pub fn end_background_service_for_root(root: &Path) -> BackgroundServiceStop {
     // Only Windows installs this service; `stop` calls this on every platform.
     if !cfg!(windows) {
         return BackgroundServiceStop::NotRunning;
@@ -258,7 +389,7 @@ pub fn end_background_service() -> BackgroundServiceStop {
     let Some(local_data_root) = dirs::data_local_dir() else {
         return BackgroundServiceStop::NotRunning;
     };
-    let record = windows_service_log_dir(&local_data_root).join(WINDOWS_SERVICE_HOST_RECORD);
+    let log_dir = windows_service_log_dir(&local_data_root);
     let binary_name = std::env::current_exe()
         .ok()
         .and_then(|path| {
@@ -266,16 +397,24 @@ pub fn end_background_service() -> BackgroundServiceStop {
                 .map(|stem| stem.to_string_lossy().into_owned())
         })
         .unwrap_or_else(|| SERVICE_NAME.to_string());
-    end_recorded_service(&record, &binary_name, || {
-        let _ = Command::new("schtasks")
-            .args(["/End", "/TN", SERVICE_NAME])
-            .output();
-    })
+    end_recorded_service(
+        &log_dir.join(WINDOWS_SERVICE_HOST_RECORD),
+        &log_dir.join(WINDOWS_SERVICE_HOST_ROOT_RECORD),
+        &binary_name,
+        root,
+        || {
+            let _ = Command::new("schtasks")
+                .args(["/End", "/TN", SERVICE_NAME])
+                .output();
+        },
+    )
 }
 
 fn end_recorded_service(
     record: &Path,
+    root_record: &Path,
     binary_name: &str,
+    root: &Path,
     end_task: impl FnOnce(),
 ) -> BackgroundServiceStop {
     let Some((pid, started_at_unix)) = fs::read_to_string(record)
@@ -286,6 +425,11 @@ fn end_recorded_service(
     };
     if !mesh_llm_system::process::validate_pid_matches(pid, binary_name, started_at_unix) {
         return BackgroundServiceStop::NotRunning;
+    }
+    if let Some(service_root) = recorded_service_root(root_record, (pid, started_at_unix))
+        && !same_root(&service_root, root)
+    {
+        return BackgroundServiceStop::LeftRunning(service_root);
     }
     end_task();
     if ends_within_five_seconds(pid) {
@@ -298,12 +442,56 @@ fn end_recorded_service(
         already_absent: Vec::new(),
         warnings: Vec::new(),
     };
-    stop_recorded_service_host(record, binary_name, &mut outcome);
+    // This host, not whichever one the record names by now.
+    stop_service_host(pid, started_at_unix, binary_name, &mut outcome);
     if ends_within_five_seconds(pid) {
         BackgroundServiceStop::Ended
     } else {
         BackgroundServiceStop::StillRunning(outcome.warnings)
     }
+}
+
+/// The runtime root that the running host `host` recorded; `None` when it
+/// recorded none, or the record is another host's.
+fn recorded_service_root(root_record: &Path, host: (u32, i64)) -> Option<PathBuf> {
+    let (pid, started_at_unix, root) = fs::read_to_string(root_record)
+        .ok()
+        .and_then(|record| parse_service_root_record(&record))?;
+    ((pid, started_at_unix) == host).then_some(root)
+}
+
+/// Whether two runtime roots are one directory, however they are spelled. One
+/// that cannot be resolved, such as a root the node has not created yet or one
+/// that was deleted, is compared as it is written.
+fn same_root(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    match (fs::canonicalize(left), fs::canonicalize(right)) {
+        (Ok(left), Ok(right)) => left == right,
+        _ => same_spelling(left, right),
+    }
+}
+
+/// Whether two paths name one place without asking the file system. `.` and
+/// repeated separators make no difference, nor on Windows do `..` and the case
+/// of ASCII letters.
+fn same_spelling(left: &Path, right: &Path) -> bool {
+    let (Ok(left), Ok(right)) = (std::path::absolute(left), std::path::absolute(right)) else {
+        return false;
+    };
+    let same_case = |left: &std::ffi::OsStr, right: &std::ffi::OsStr| {
+        if cfg!(windows) {
+            left.eq_ignore_ascii_case(right)
+        } else {
+            left == right
+        }
+    };
+    left.components().count() == right.components().count()
+        && left
+            .components()
+            .zip(right.components())
+            .all(|(left, right)| same_case(left.as_os_str(), right.as_os_str()))
 }
 
 fn ends_within_five_seconds(pid: u32) -> bool {
@@ -401,6 +589,74 @@ mod tests {
                     .any(|step| matches!(step, UninstallStep::RemoveStartMenuEntry { .. }))
             );
         }
+    }
+
+    #[test]
+    fn windows_plan_removes_the_recorded_tray_icon() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let windows = env(temp.path(), UninstallPlatform::Windows);
+        let plan = plan_uninstall(&options(), &windows);
+        let install_dir = windows
+            .binary_path
+            .parent()
+            .expect("binary has a directory");
+        assert!(plan.steps.contains(&UninstallStep::RemoveTray {
+            record: install_dir.join("mesh-llm-tray.path"),
+        }));
+        for platform in [UninstallPlatform::Linux, UninstallPlatform::MacOs] {
+            let plan = plan_uninstall(&options(), &env(temp.path(), platform));
+            assert!(
+                !plan
+                    .steps
+                    .iter()
+                    .any(|step| matches!(step, UninstallStep::RemoveTray { .. }))
+            );
+        }
+    }
+
+    #[test]
+    fn the_recorded_icon_its_empty_folder_and_the_record_are_removed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let tray_dir = temp.path().join("MeshLLM Tray");
+        fs::create_dir_all(&tray_dir).unwrap();
+        let tray = tray_dir.join("mesh-llm-tray.exe");
+        fs::write(&tray, b"icon").unwrap();
+        let record = temp.path().join("mesh-llm-tray.path");
+        // As install.ps1 writes it, with a byte-order mark the reader drops.
+        fs::write(&record, format!("\u{feff}{}\r\n", tray.display())).unwrap();
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert!(!tray.exists() && !tray_dir.exists() && !record.exists());
+        assert!(outcome.removed.contains(&tray));
+        assert!(outcome.removed.contains(&record));
+    }
+
+    #[test]
+    fn a_record_naming_another_file_is_left_alone() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let other = temp.path().join("notes.txt");
+        fs::write(&other, b"keep me").unwrap();
+        let record = temp.path().join("mesh-llm-tray.path");
+        fs::write(&record, other.display().to_string()).unwrap();
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert!(other.exists() && record.exists());
+        assert_eq!(outcome.warnings.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_record_means_no_icon_was_installed() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let record = temp.path().join("mesh-llm-tray.path");
+        let mut outcome = outcome();
+
+        remove_tray(&record, &mut outcome).unwrap();
+
+        assert_eq!(outcome.already_absent, vec![record]);
     }
 
     /// A launcher as `install.ps1` writes it, recording `shortcut`.
@@ -636,7 +892,13 @@ mod tests {
 
         // The test never touches a real task: ending it does nothing here, so
         // the host outlives it and has to be ended directly.
-        let stop = end_recorded_service(&record, "PING", || task_ended += 1);
+        let stop = end_recorded_service(
+            &record,
+            &temp.path().join("service-host.root"),
+            "PING",
+            temp.path(),
+            || task_ended += 1,
+        );
 
         assert_eq!(stop, BackgroundServiceStop::Ended);
         assert_eq!(task_ended, 1);
@@ -649,11 +911,13 @@ mod tests {
     fn stop_leaves_the_task_alone_without_a_running_recorded_host() {
         let temp = tempfile::tempdir().expect("tempdir");
         let record = temp.path().join("service-host.pid");
-        let mut task_ended = 0;
-        assert_eq!(
-            end_recorded_service(&record, "PING", || task_ended += 1),
-            BackgroundServiceStop::NotRunning
-        );
+        let root_record = temp.path().join("service-host.root");
+        let stop = || {
+            end_recorded_service(&record, &root_record, "PING", temp.path(), || {
+                panic!("no running host, so the task is left alone")
+            })
+        };
+        assert_eq!(stop(), BackgroundServiceStop::NotRunning);
 
         let (mut child, started_at_unix) = long_running_child();
         fs::write(
@@ -664,16 +928,154 @@ mod tests {
             ),
         )
         .expect("write record");
-        assert_eq!(
-            end_recorded_service(&record, "PING", || task_ended += 1),
-            BackgroundServiceStop::NotRunning
-        );
-        assert_eq!(task_ended, 0);
+        assert_eq!(stop(), BackgroundServiceStop::NotRunning);
         assert!(
             child.try_wait().expect("try_wait").is_none(),
             "a reused id must not be killed"
         );
         child.kill().expect("kill ping");
         let _ = child.wait();
+    }
+
+    /// The host `child`, recorded as the service host, whose node uses
+    /// `service_root` per a root record written by the host started at
+    /// `root_started_at_unix`.
+    #[cfg(windows)]
+    fn record_host_with_root(
+        dir: &Path,
+        child: &std::process::Child,
+        started_at_unix: i64,
+        root_started_at_unix: i64,
+        service_root: &Path,
+    ) -> (PathBuf, PathBuf) {
+        let record = dir.join("service-host.pid");
+        let root_record = dir.join("service-host.root");
+        fs::write(
+            &record,
+            crate::setup::service_host::render_service_host_record(child.id(), started_at_unix),
+        )
+        .expect("write record");
+        fs::write(
+            &root_record,
+            crate::setup::service_host::render_service_root_record(
+                child.id(),
+                root_started_at_unix,
+                service_root,
+                dir,
+            )
+            .expect("unicode root"),
+        )
+        .expect("write root record");
+        (record, root_record)
+    }
+
+    /// What `cargo test -p mesh-llm` did on a machine with the service
+    /// installed: its stop test aims MESH_LLM_RUNTIME_ROOT at a temporary
+    /// directory, and `stop` ended the machine's real node.
+    #[cfg(windows)]
+    #[test]
+    fn a_host_whose_node_uses_another_root_is_left_running() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let service_root = tempfile::tempdir().expect("service root");
+        let stopped_root = tempfile::tempdir().expect("stopped root");
+        let (mut child, started_at_unix) = long_running_child();
+        let (record, root_record) = record_host_with_root(
+            temp.path(),
+            &child,
+            started_at_unix,
+            started_at_unix,
+            service_root.path(),
+        );
+        let mut task_ended = 0;
+
+        let stop = end_recorded_service(&record, &root_record, "PING", stopped_root.path(), || {
+            task_ended += 1
+        });
+
+        assert_eq!(
+            stop,
+            BackgroundServiceStop::LeftRunning(service_root.path().to_owned())
+        );
+        assert_eq!(task_ended, 0);
+        assert!(
+            child.try_wait().expect("try_wait").is_none(),
+            "a host serving another root must keep running"
+        );
+        child.kill().expect("kill ping");
+        let _ = child.wait();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_host_whose_node_uses_this_root_is_ended() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let root = tempfile::tempdir().expect("root");
+        let (mut child, started_at_unix) = long_running_child();
+        let (record, root_record) = record_host_with_root(
+            temp.path(),
+            &child,
+            started_at_unix,
+            started_at_unix,
+            root.path(),
+        );
+        let mut task_ended = 0;
+
+        let stop = end_recorded_service(&record, &root_record, "PING", root.path(), || {
+            task_ended += 1
+        });
+
+        assert_eq!(stop, BackgroundServiceStop::Ended);
+        assert_eq!(task_ended, 1);
+        let status = child.wait().expect("wait for ping");
+        assert!(!status.success(), "ping was killed, not finished: {status}");
+    }
+
+    /// Unknown is not "elsewhere". A root record that an earlier host left
+    /// (the running one could not write its own) says nothing about the
+    /// running host, whose environment may have changed since; neither does
+    /// a missing record, as a host started by an earlier release leaves. Both
+    /// end the host, as `stop` did before it looked at roots.
+    #[cfg(windows)]
+    #[test]
+    fn a_host_whose_root_is_not_known_is_ended() {
+        for stale in [true, false] {
+            let temp = tempfile::tempdir().expect("tempdir");
+            let earlier_root = tempfile::tempdir().expect("earlier root");
+            let stopped_root = tempfile::tempdir().expect("stopped root");
+            let (mut child, started_at_unix) = long_running_child();
+            let (record, root_record) = record_host_with_root(
+                temp.path(),
+                &child,
+                started_at_unix,
+                started_at_unix - 3600,
+                earlier_root.path(),
+            );
+            if !stale {
+                fs::remove_file(&root_record).expect("remove root record");
+            }
+
+            let stop =
+                end_recorded_service(&record, &root_record, "PING", stopped_root.path(), || {});
+
+            assert_eq!(stop, BackgroundServiceStop::Ended, "stale record: {stale}");
+            let status = child.wait().expect("wait for ping");
+            assert!(!status.success(), "ping was killed, not finished: {status}");
+        }
+    }
+
+    #[test]
+    fn roots_that_do_not_exist_are_compared_as_written() {
+        let directory = tempfile::tempdir().expect("temp dir");
+        let root = directory.path().join("not-created").join("runtime");
+        let dotted = directory.path().join("not-created/./runtime/");
+        assert!(same_root(&root, &dotted));
+        assert!(!same_root(&root, &directory.path().join("elsewhere")));
+        assert!(!same_root(&root, &root.join("deeper")));
+        assert!(!same_root(&root, directory.path()));
+
+        let upper = PathBuf::from(root.to_str().expect("UTF-8 path").to_ascii_uppercase());
+        let parent = directory.path().join("other/../not-created/runtime");
+        assert_eq!(same_root(&root, &upper), cfg!(windows));
+        assert_eq!(same_root(&root, &parent), cfg!(windows));
     }
 }

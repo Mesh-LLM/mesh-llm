@@ -1,10 +1,11 @@
 use super::EmbeddedMeshNodeMode;
 use anyhow::Result;
+#[cfg(any(feature = "dynamic-native-runtime", test))]
 use std::path::Path;
 
 pub(super) fn prepare_embedded_native_runtime(
     mode: &EmbeddedMeshNodeMode,
-    config_path: Option<&Path>,
+    native_runtime_config: impl FnOnce() -> Result<mesh_llm_config::NativeRuntimeConfig>,
 ) -> Result<()> {
     #[cfg(feature = "dynamic-native-runtime")]
     {
@@ -18,9 +19,8 @@ pub(super) fn prepare_embedded_native_runtime(
             skippy_abi: &skippy_abi,
             cache_root: cache.root(),
         };
-        let config = crate::plugin::load_config(config_path)?;
         let selection = crate::system::native_runtime::NativeRuntimeStartupSelection::from_config(
-            config.runtime.native_runtime.clone(),
+            native_runtime_config()?,
             None,
         )?;
         let loaded = crate::system::native_runtime::load_local_native_runtime_for_embedded_serving(
@@ -32,7 +32,7 @@ pub(super) fn prepare_embedded_native_runtime(
     }
     #[cfg(not(feature = "dynamic-native-runtime"))]
     {
-        let _ = (mode, config_path);
+        let _ = (mode, native_runtime_config);
     }
     Ok(())
 }

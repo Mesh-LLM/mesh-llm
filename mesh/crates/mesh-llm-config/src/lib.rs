@@ -66,12 +66,13 @@ pub use plugin_validation::{
 };
 pub use private_file::{
     create_private_file_if_absent, read_private_file, replace_file_keeping_access,
-    restrict_private_directory,
+    restrict_private_directory, verify_private_file_path,
 };
 pub use size::{IecSizeParseError, parse_iec_size};
 pub use store::{
-    ConfigFileLock, ConfigStore, config_lock_path, config_path, config_to_toml, load_config,
-    lock_config_file, parse_config_toml, parse_config_toml_structural,
+    ConfigFileLock, ConfigStore, config_lock_path, config_path, config_to_toml,
+    ensure_explicit_config_exists, load_config, lock_config_file, parse_config_toml,
+    parse_config_toml_structural,
 };
 pub use validate::{
     ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource, ConfigDiagnosticSeverity,
@@ -321,9 +322,8 @@ selection = "cuda12"
     }
 
     #[test]
-    fn native_runtime_download_is_on_unless_the_config_turns_it_off() {
+    fn native_runtime_download_setting_round_trips() {
         let parse = |toml: &str| parse_config_toml(toml).unwrap();
-        assert!(parse("").runtime.native_runtime.download_enabled());
         assert!(
             parse("[runtime.native_runtime]\ndownload = true\n")
                 .runtime
@@ -967,12 +967,20 @@ gpu_id = "pci:0000:65:00.0"
                 vec!["plugin.<plugin-name>.operation_bindings"],
             ),
             (
+                "PluginConfigEditor::approve_operations",
+                vec!["plugin.<plugin-name>.approve_operations"],
+            ),
+            (
                 "PluginConfigEditor::allow_peer_blocks",
                 vec!["plugin.<plugin-name>.allow_peer_blocks"],
             ),
             (
                 "PluginConfigEditor::allow_inference_observation",
                 vec!["plugin.<plugin-name>.allow_inference_observation"],
+            ),
+            (
+                "PluginConfigEditor::allow_receipt_evidence",
+                vec!["plugin.<plugin-name>.allow_receipt_evidence"],
             ),
             (
                 "PluginConfigEditor::exclusive_gpu",
@@ -1034,11 +1042,14 @@ gpu_id = "pci:0000:65:00.0"
             "ModelConfigEditor::derived_profile",
             "PluginConfigEditor::name",
         ]);
+        // Installed plugin manifests own the keys written by these mutators.
+        let plugin_schema_mutators = ["PluginConfigEditor::set_setting"];
         let actual = authoring_public_methods();
         let expected = tracked
             .keys()
             .map(|name| (*name).to_string())
             .chain(ignored.iter().map(|name| (*name).to_string()))
+            .chain(plugin_schema_mutators.into_iter().map(str::to_string))
             .collect::<BTreeSet<_>>();
 
         assert_eq!(

@@ -54,17 +54,25 @@ pub(crate) use outcome_detail::{NoAuditReason, PeerAction};
 mod answer_limits;
 mod auditability;
 mod chat_request;
+#[cfg(test)]
+pub(crate) mod claimed_models;
+#[cfg(not(test))]
 mod claimed_models;
 mod collector;
 mod commit_budget;
+mod plugin_audit;
 #[cfg(test)]
 pub(crate) use collector::probe::CollectorProbe;
 mod drawn_turn;
 mod enforcement;
+mod evidence_serving;
 mod evidence_store;
+pub(crate) use evidence_serving::serve_receipt_evidence;
 mod http_answer;
 mod intake;
 mod opener;
+#[cfg(test)]
+mod ordinary_node_evidence_tests;
 mod outcome_detail;
 mod peer_text;
 #[cfg(test)]

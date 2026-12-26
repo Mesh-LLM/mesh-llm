@@ -5,6 +5,8 @@ mod default_collector;
 #[cfg(any(feature = "skippy-devices", test))]
 mod enrichers;
 mod parsers;
+#[cfg(feature = "synthetic-runtime")]
+pub mod simulated;
 #[cfg(feature = "skippy-devices")]
 mod skippy_devices;
 #[cfg(test)]
@@ -328,7 +330,7 @@ fn read_system_ram_bytes() -> u64 {
 
 #[cfg(all(
     any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    any(feature = "skippy-devices", test)
+    any(feature = "skippy-devices", feature = "synthetic-runtime", test)
 ))]
 fn apply_cpu_only_runtime_budget(
     survey: &mut HardwareSurvey,
@@ -360,27 +362,61 @@ fn try_tegrastats_ram() -> Option<u64> {
     parse_tegrastats_ram(std::str::from_utf8(&output).ok()?)
 }
 
-#[cfg(target_os = "windows")]
+/// Windows PowerShell from the system directory, not from `PATH`: a node
+/// started as a service or a scheduled task can run with a `PATH` that does
+/// not reach System32, and a bare `powershell` then fails to start.
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
+fn windows_powershell_path() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
+
+    let mut directory = vec![0u16; 32_768];
+    let capacity = u32::try_from(directory.len()).ok()?;
+    // SAFETY: the buffer is writable and holds `capacity` UTF-16 code units.
+    let length = unsafe { GetSystemDirectoryW(directory.as_mut_ptr(), capacity) };
+    let length = usize::try_from(length).ok()?;
+    if length == 0 || length >= directory.len() {
+        return None;
+    }
+    let directory = std::ffi::OsString::from_wide(&directory[..length]);
+    Some(
+        std::path::PathBuf::from(directory)
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe"),
+    )
+}
+
+#[cfg(all(
+    target_os = "windows",
+    any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")
+))]
 fn powershell_output(script: &str) -> Option<String> {
-    let output =
-        skippy_hardware_profile::probe::output(std::process::Command::new("powershell").args([
+    let output = skippy_hardware_profile::probe::output(
+        std::process::Command::new(windows_powershell_path()?).args([
             "-NoProfile",
             "-Command",
             script,
-        ]))
-        .ok()?;
+        ]),
+    )
+    .ok()?;
     if !output.status.success() {
         return None;
     }
     String::from_utf8(output.stdout).ok()
 }
 
+/// Physical memory the OS can use, the same figure CIM reports as
+/// `Win32_ComputerSystem.TotalPhysicalMemory`, read without starting a
+/// process.
 #[cfg(target_os = "windows")]
 fn read_windows_total_ram_bytes() -> Option<u64> {
-    let output = powershell_output(
-        "Get-CimInstance Win32_ComputerSystem | Select-Object -ExpandProperty TotalPhysicalMemory",
-    )?;
-    parse_windows_total_physical_memory(&output)
+    windows_memory_status()
+        .map(|status| status.ullTotalPhys)
+        .filter(|bytes| *bytes > 0)
 }
 
 /// Per-GPU VRAM in adapter order.
@@ -696,7 +732,7 @@ fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
     total
 }
 
-#[cfg(all(target_os = "windows", any(feature = "skippy-devices", test)))]
+#[cfg(target_os = "windows")]
 fn windows_memory_status() -> Option<windows_sys::Win32::System::SystemInformation::MEMORYSTATUSEX>
 {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -749,7 +785,7 @@ fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
 /// for a unified-memory survey outside Metal that requests VramBytes or
 /// GpuFacts: it caps the budget and each integrated GPU's facts there (see the
 /// comment at its use).
-#[cfg(any(feature = "skippy-devices", test))]
+#[cfg(any(feature = "skippy-devices", feature = "synthetic-runtime", test))]
 fn apply_gpu_probe_outcome_to_survey<E>(
     survey: &mut HardwareSurvey,
     metrics: &[Metric],
@@ -851,7 +887,7 @@ fn apply_gpu_probe_outcome_to_survey<E>(
 /// Whether the runtime reached this GPU through Metal, judged from the
 /// backend device name rather than the target OS: MoltenVK on macOS stamps
 /// non-MTL names.
-#[cfg(any(feature = "skippy-devices", test))]
+#[cfg(any(feature = "skippy-devices", feature = "synthetic-runtime", test))]
 fn is_metal_device(gpu: &GpuFacts) -> bool {
     gpu.backend_device
         .as_deref()
@@ -974,8 +1010,17 @@ fn detect_collector_impl() -> Box<dyn Collector> {
     Box::new(DefaultCollector)
 }
 
+fn detect_collector_with_origin() -> (Box<dyn Collector>, bool) {
+    #[cfg(feature = "synthetic-runtime")]
+    if let Some(simulated_collector) = simulated::collector() {
+        return (simulated_collector, true);
+    }
+    (detect_collector_impl(), false)
+}
+
+#[cfg(test)]
 fn detect_collector() -> Box<dyn Collector> {
-    detect_collector_impl()
+    detect_collector_with_origin().0
 }
 
 #[cfg(any(
@@ -1349,15 +1394,17 @@ fn hydrate_gpu_facts_with_identities(
 
 /// Collect only the requested hardware metrics.
 pub fn query(metrics: &[Metric]) -> HardwareSurvey {
-    let collector = detect_collector();
+    let (collector, is_simulated) = detect_collector_with_origin();
     let mut survey = collector.collect(metrics);
-    if metrics.contains(&Metric::Hostname) {
+    if metrics.contains(&Metric::Hostname) && survey.hostname.is_none() {
         survey.hostname = detect_hostname();
     }
     #[cfg(any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime"))]
-    if metrics.contains(&Metric::GpuFacts) && survey.gpus.is_empty() {
+    if metrics.contains(&Metric::GpuFacts) && survey.gpus.is_empty() && !is_simulated {
         hydrate_gpu_facts(&mut survey, metrics);
     }
+    #[cfg(not(any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")))]
+    let _ = is_simulated;
     survey.ram_offload_bytes = ram_offload_bytes(&survey);
     survey
 }

@@ -56,10 +56,12 @@ pub(crate) enum ClientStream {
     Tcp {
         stream: TcpStream,
         anthropic: bool,
+        response_headers: String,
     },
     Quic {
         stream: QuicBiStream,
         anthropic: bool,
+        response_headers: String,
         prefix: std::io::Cursor<Vec<u8>>,
     },
     /// Bounded in-process response capture used by persistent ingress
@@ -108,6 +110,7 @@ impl From<TcpStream> for ClientStream {
         Self::Tcp {
             stream,
             anthropic: false,
+            response_headers: String::new(),
         }
     }
 }
@@ -226,16 +229,31 @@ impl ClientStream {
         }
     }
 
-    pub(crate) fn set_client_path(&mut self, path: &str) {
+    /// Keep what the client's request decides about a response this node builds
+    /// itself: its dialect, and the header lines it repeats
+    /// ([`Self::response_headers`]).
+    pub(crate) fn set_client_request(&mut self, path: &str, headers: String) {
         let messages = matches!(
             path.split('?').next(),
             Some("/v1/messages" | "/v1/messages/count_tokens")
         );
         match self {
-            Self::Metadata { stream, .. } => stream.set_client_path(path),
-            Self::Observed { stream, .. } => stream.set_client_path(path),
-            Self::Prefixed { stream, .. } => stream.set_client_path(path),
-            Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic = messages,
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.set_client_request(path, headers),
+            Self::Tcp {
+                anthropic,
+                response_headers,
+                ..
+            }
+            | Self::Quic {
+                anthropic,
+                response_headers,
+                ..
+            } => {
+                *anthropic = messages;
+                *response_headers = headers;
+            }
             // The discard sink answers no client, so it has no response
             // dialect to switch.
             Self::Capture { .. } | Self::Null => {}
@@ -249,6 +267,24 @@ impl ClientStream {
             Self::Prefixed { stream, .. } => stream.is_anthropic(),
             Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic,
             Self::Capture { .. } | Self::Null => false,
+        }
+    }
+
+    /// The header lines, each with its CRLF, that every response head this
+    /// node builds itself must include: the request's client nonce and id. A
+    /// relayed response repeats the nonce only if its upstream did.
+    pub(crate) fn response_headers(&self) -> &str {
+        match self {
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.response_headers(),
+            Self::Tcp {
+                response_headers, ..
+            }
+            | Self::Quic {
+                response_headers, ..
+            } => response_headers,
+            Self::Capture { .. } | Self::Null => "",
         }
     }
 
@@ -272,6 +308,7 @@ impl ClientStream {
         Self::Quic {
             stream: tokio::io::join(recv, send),
             anthropic: false,
+            response_headers: String::new(),
             prefix: std::io::Cursor::new(prefix),
         }
     }

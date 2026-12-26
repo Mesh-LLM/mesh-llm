@@ -265,6 +265,22 @@ impl TargetHealth {
         }
     }
 
+    /// Whether one of `candidates` can be tried now. Counts nothing.
+    pub(crate) fn any_available(&self, model: &str, candidates: &[InferenceTarget]) -> bool {
+        let Some(model) = normalized_model(Some(model)) else {
+            return has_routable_candidate(candidates);
+        };
+        let now = Instant::now();
+        let state = self.inner.lock().unwrap();
+        candidates.iter().any(|target| {
+            let key = TargetKey {
+                model: model.clone(),
+                target: target.clone(),
+            };
+            !matches!(target, InferenceTarget::None) && !state.is_cooling(&key, now)
+        })
+    }
+
     /// The `candidates` that currently carry a reputation penalty for `model`.
     pub(crate) fn penalized_targets(
         &self,

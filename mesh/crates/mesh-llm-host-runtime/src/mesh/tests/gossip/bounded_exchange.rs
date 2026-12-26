@@ -1,6 +1,14 @@
 use super::*;
 
-const ORIGIN_COUNT: u8 = 90;
+/// Enough for three exchanges, so the receiver also replies from an oversized snapshot.
+const ORIGIN_COUNT: u8 = 30;
+
+async fn snapshot_is_oversized(node: &Node) -> bool {
+    let outbound = node.collect_outbound_gossip().await;
+    let mut frame = crate::protocol::build_gossip_frame(&outbound.announcements, node.id());
+    frame.signed_records = outbound.signed_records;
+    frame.encoded_len() > crate::protocol::MAX_CONTROL_FRAME_BYTES
+}
 
 #[tokio::test]
 async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
@@ -32,15 +40,7 @@ async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
         })
         .collect();
     receive(&sender, 0xf0, Vec::new(), records).await;
-    let outbound = sender.collect_outbound_gossip().await;
-    assert!(
-        outbound
-            .signed_records
-            .iter()
-            .map(prost::Message::encoded_len)
-            .sum::<usize>()
-            > 8 * 1024 * 1024
-    );
+    assert!(snapshot_is_oversized(&sender).await);
     // Unit-test nodes do not start background accept loops automatically.
     let mut listeners = Vec::new();
     for node in [&sender, &receiver] {
@@ -70,7 +70,9 @@ async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
     // exchange to make progress; at least one new origin per exchange bounds
     // the round count without assuming a particular encoded record size.
     let mut progress = Vec::new();
+    let mut oversized_reply = false;
     for _ in 0..ORIGIN_COUNT {
+        oversized_reply |= snapshot_is_oversized(&receiver).await;
         // Each page is a full reply; the responder spaces those by the
         // reply interval (#3070), so rewind it instead of sleeping.
         for (responder, remote) in [(&receiver, &sender), (&sender, &receiver)] {
@@ -79,8 +81,9 @@ async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
                 crate::mesh::gossip::reply_limit::FULL_REPLY_INTERVAL,
             );
         }
+        // Only stops a hang: a debug build on a busy machine can need over 10 seconds.
         tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            std::time::Duration::from_secs(60),
             sender.initiate_gossip_inner(connection.clone(), receiver.id(), false),
         )
         .await
@@ -99,6 +102,10 @@ async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
             break;
         }
     }
+    assert!(
+        oversized_reply,
+        "the receiver must reply from an oversized snapshot too; received origin counts: {progress:?}"
+    );
     let state = receiver.state.lock().await;
     for seed in 1..=ORIGIN_COUNT {
         assert!(
@@ -147,7 +154,7 @@ async fn inbound_gossip_repeats_get_own_announcement_only_over_real_quic() {
     .unwrap();
     let mut replies = Vec::new();
     for _ in 0..4 {
-        let ((announcements, _), _) = tokio::time::timeout(
+        let (_, (announcements, _), _) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             sender.gossip_round_trip(&connection, receiver.id()),
         )

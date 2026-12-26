@@ -154,6 +154,8 @@ pub fn command_family(command: &Command) -> CliCommandFamily {
         | Command::Status { .. }
         | Command::Stop
         | Command::ServiceHost => CliCommandFamily::Runtime,
+        // CLI meta-surface: no product subsystem owns completion generation.
+        Command::Completions { .. } => CliCommandFamily::Unknown,
         Command::Config { .. } | Command::Analytics { .. } | Command::Private { .. } => {
             CliCommandFamily::Configuration
         }
@@ -314,6 +316,8 @@ mod tests {
         let command = Command::Download {
             name: Some("private/model?token=private-token".to_string()),
             draft: true,
+            download_source: None,
+            file: None,
         };
         let result: Result<()> = Err(anyhow!(
             "download failed for https://private.example/model?token=private-token"

@@ -4,7 +4,9 @@ param(
     [string]$Flavor,
     [switch]$NoPathUpdate,
     [switch]$NoSetup,
+    [switch]$SkipPluginInstall,
     [switch]$NoShortcut,
+    [switch]$NoTray,
     [switch]$Help
 )
 
@@ -33,6 +35,19 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_SHORTCUT) {
     $NoShortcut = $true
 }
 
+if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
+    $NoTray = $true
+}
+
+# The icon release this installer runs, pinned with the SHA-256 of its exe so
+# that every icon update is a reviewed change to this script. The digest is
+# the one GitHub's release metadata gives for the asset.
+$TrayRepo = "Mesh-LLM/mesh-llm-tray"
+$TrayVersion = "v0.2.2"
+$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayExeName = "mesh-llm-tray.exe"
+$TrayRecordName = "mesh-llm-tray.path"
+
 $RequireChecksum = Test-Truthy $env:MESH_LLM_REQUIRE_CHECKSUM
 
 if (-not $Flavor -and $env:MESH_LLM_INSTALL_FLAVOR) {
@@ -46,15 +61,17 @@ if (-not $InstallDir) {
 
 function Show-Usage {
     @"
-Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-NoShortcut]
+Usage: install.ps1 [-PreRelease] [-InstallDir <DIR>] [-Flavor <FLAVOR>] [-NoPathUpdate] [-NoSetup] [-SkipPluginInstall] [-NoShortcut] [-NoTray]
 
 Options:
   -PreRelease             Install the latest published GitHub prerelease instead of the latest stable release.
   -InstallDir <DIR>       Install directory. Defaults to %LOCALAPPDATA%\mesh-llm\bin.
   -Flavor <FLAVOR>        Legacy compatibility flag. The installer installs the matching Windows product bundle, including its packaged runtime; ``mesh-llm.exe setup`` may select another compatible runtime.
   -NoPathUpdate           Do not add the install directory to the user Path.
-  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead.
+  -NoSetup                Do not run ``mesh-llm.exe setup``; print the exact command instead. Setup offers the plugin catalog's recommended set (capsules, openai-endpoint) once the host is installed.
+  -SkipPluginInstall      Pass --skip-plugin-install to ``mesh-llm.exe setup``, so it installs no optional plugins.
   -NoShortcut             Do not add the MeshLLM Start menu shortcut, which opens the console and starts the node when it is not running.
+  -NoTray                 Do not install the MeshLLM notification-area icon (Mesh-LLM/mesh-llm-tray), which shows the node's state and opens, starts and stops it.
   -Help                   Show this help text.
 
 Environment overrides:
@@ -65,6 +82,7 @@ Environment overrides:
   MESH_LLM_REQUIRE_CHECKSUM=1
   MESH_LLM_INSTALL_NO_SHORTCUT=1
   MESH_LLM_INSTALL_START_MENU_DIR (folder for the shortcut; defaults to the user's Start menu Programs folder)
+  MESH_LLM_INSTALL_NO_TRAY=1
 "@
 }
 
@@ -188,13 +206,14 @@ function Assert-DownloadedFileChecksum {
     param(
         [string]$Path,
         [string]$Url,
-        [bool]$RequireSidecar = $RequireChecksum
+        [bool]$RequireSidecar = $RequireChecksum,
+        [int]$TimeoutSec = 0
     )
 
     $checksumPath = "$Path.sha256"
     $checksumUrl = Get-ChecksumUrl $Url
     try {
-        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath
+        Invoke-WebRequest -Uri $checksumUrl -OutFile $checksumPath -TimeoutSec $TimeoutSec
     } catch {
         if (Test-Path $checksumPath) {
             Remove-Item $checksumPath -Force
@@ -491,6 +510,32 @@ function Remove-InstallStagingPath {
     }
 }
 
+# Move an entry whole, or leave it where it was. When something holds a file of
+# a directory, Move-Item goes on file by file and stops half way, with the
+# directory split between the two places.
+function Move-InstallEntry {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+
+    $isNew = -not (Test-Path $Destination)
+    try {
+        Move-Item -Path $Source -Destination $Destination -Force
+    } catch {
+        if ($isNew -and (Test-Path $Destination -PathType Container)) {
+            $root = (Get-Item $Destination -Force).FullName
+            foreach ($file in @(Get-ChildItem $root -Recurse -File -Force)) {
+                $back = Join-Path $Source $file.FullName.Substring($root.Length + 1)
+                New-Item -ItemType Directory -Path (Split-Path $back -Parent) -Force | Out-Null
+                Move-Item -LiteralPath $file.FullName -Destination $back -Force
+            }
+            Remove-Item $root -Recurse -Force
+        }
+        throw
+    }
+}
+
 function Move-IfExists {
     param(
         [string]$Source,
@@ -498,144 +543,176 @@ function Move-IfExists {
     )
 
     if (Test-Path $Source) {
-        Move-Item -Path $Source -Destination $Destination -Force
+        Move-InstallEntry -Source $Source -Destination $Destination
         return $true
     }
     return $false
 }
 
+# Put the previous version back. Only what the failed install replaced is
+# touched: an entry with a backup gets it back, and one it added goes away. What
+# was in place is set aside, and returns if the backup cannot be moved.
+#
+# The new manifest goes out first and the old one comes back last, so if
+# something holds a part and this stops half way, the next install sees the
+# missing manifest and finishes the repair.
 function Restore-InstallBackup {
-    param([object]$Paths)
+    param(
+        [string]$StagingDir,
+        [string]$BackupDir,
+        [string[]]$Installed
+    )
 
-    Remove-InstallStagingPath -Path $Paths.MeshBinaryDestination
-    Remove-InstallStagingPath -Path $Paths.RuntimeDestination
-    Remove-InstallStagingPath -Path $Paths.ProductManifestDestination
-    Remove-InstallStagingPath -Path $Paths.HostImportsDestination
-    if (Test-Path $Paths.MeshBinaryBackup) {
-        Move-Item -Path $Paths.MeshBinaryBackup -Destination $Paths.MeshBinaryDestination -Force
+    if (Test-Path (Join-Path $BackupDir "product-manifest.json")) {
+        Remove-InstallStagingPath -Path (Join-Path $InstallDir "product-manifest.json")
     }
-    if (Test-Path $Paths.RuntimeBackup) {
-        Move-Item -Path $Paths.RuntimeBackup -Destination $Paths.RuntimeDestination -Force
+    New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
+    foreach ($entry in @("host-imports.json", "native-runtimes", "mesh-llm.exe", "product-manifest.json")) {
+        $destination = Join-Path $InstallDir $entry
+        $backup = Join-Path $BackupDir $entry
+        $aside = Join-Path $StagingDir $entry
+        if (-not (Test-Path $backup) -and $Installed -notcontains $entry) {
+            continue
+        }
+        $hasCurrent = Test-Path $destination
+        if ($hasCurrent) {
+            Remove-InstallStagingPath -Path $aside
+            Move-InstallEntry -Source $destination -Destination $aside
+        }
+        try {
+            [void](Move-IfExists -Source $backup -Destination $destination)
+        } catch {
+            if ($hasCurrent) {
+                Move-InstallEntry -Source $aside -Destination $destination
+            }
+            throw
+        }
     }
-    if (Test-Path $Paths.ProductManifestBackup) {
-        Move-Item -Path $Paths.ProductManifestBackup -Destination $Paths.ProductManifestDestination -Force
-    }
-    if (Test-Path $Paths.HostImportsBackup) {
-        Move-Item -Path $Paths.HostImportsBackup -Destination $Paths.HostImportsDestination -Force
-    }
+    Remove-InstallStagingPath -Path $BackupDir
 }
 
-function Remove-InstallBackups {
-    param([object]$Paths)
+# An install that was cut short can leave the only copy of an entry in its
+# backup. Put the previous version back, whole, before anything else can fail.
+# Every version has an executable, a runtime and a manifest, so one of them that
+# is only in its backup shows the cut. host-imports.json is optional: without
+# it, nothing tells a cut from a version that has none, so the manifest is
+# published after it.
+function Restore-InterruptedInstall {
+    param(
+        [string]$StagingDir,
+        [string]$BackupDir
+    )
 
-    Remove-InstallStagingPath -Path $Paths.MeshBinaryBackup
-    Remove-InstallStagingPath -Path $Paths.RuntimeBackup
-    Remove-InstallStagingPath -Path $Paths.ProductManifestBackup
-    Remove-InstallStagingPath -Path $Paths.HostImportsBackup
+    try {
+        # Earlier installers kept each backup beside its entry. A node may still
+        # run from mesh-llm.exe.backup: the move gives it its name back. It moves
+        # first, so while it is there, the directory only holds older backups.
+        if (Test-Path (Join-Path $InstallDir "mesh-llm.exe.backup")) {
+            Remove-InstallStagingPath -Path $BackupDir
+        }
+        foreach ($entry in @("mesh-llm.exe", "native-runtimes", "product-manifest.json", "host-imports.json")) {
+            $earlier = Join-Path $InstallDir "$entry.backup"
+            if (Test-Path $earlier) {
+                New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+                Move-InstallEntry -Source $earlier -Destination (Join-Path $BackupDir $entry)
+            }
+        }
+        foreach ($entry in @("mesh-llm.exe", "native-runtimes", "product-manifest.json")) {
+            if ((Test-Path (Join-Path $BackupDir $entry)) -and -not (Test-Path (Join-Path $InstallDir $entry))) {
+                Restore-InstallBackup -StagingDir $StagingDir -BackupDir $BackupDir
+                return
+            }
+        }
+    } catch {
+        throw "Could not clean up after an earlier install in $InstallDir. If MeshLLM is running, stop it and try again. $($_.Exception.Message)"
+    }
 }
 
 function Stage-IncomingBundle {
     param(
         [object]$Bundle,
-        [object]$Paths
+        [string]$StagingDir
     )
 
-    try {
-        Copy-Item -Path $Bundle.HostSource -Destination $Paths.MeshBinaryStaging -Force
-        New-Item -ItemType Directory -Path $Paths.RuntimeStaging -Force | Out-Null
-        Copy-Item -Path $Bundle.RuntimeSource -Destination (Join-Path $Paths.RuntimeStaging $Bundle.RuntimeId) -Recurse -Force
-        Copy-Item -Path $Bundle.ProductManifestSource -Destination $Paths.ProductManifestStaging -Force
-        if (Test-Path $Bundle.HostImportsSource -PathType Leaf) {
-            Copy-Item -Path $Bundle.HostImportsSource -Destination $Paths.HostImportsStaging -Force
-        }
-    } catch {
-        Remove-InstallStagingPath -Path $Paths.MeshBinaryStaging
-        Remove-InstallStagingPath -Path $Paths.RuntimeStaging
-        Remove-InstallStagingPath -Path $Paths.ProductManifestStaging
-        Remove-InstallStagingPath -Path $Paths.HostImportsStaging
-        throw
+    Copy-Item -Path $Bundle.HostSource -Destination (Join-Path $StagingDir "mesh-llm.exe") -Force
+    if ($Bundle.IsLegacy) {
+        return
+    }
+    $runtimeStaging = Join-Path $StagingDir "native-runtimes"
+    New-Item -ItemType Directory -Path $runtimeStaging -Force | Out-Null
+    Copy-Item -Path $Bundle.RuntimeSource -Destination (Join-Path $runtimeStaging $Bundle.RuntimeId) -Recurse -Force
+    Copy-Item -Path $Bundle.ProductManifestSource -Destination (Join-Path $StagingDir "product-manifest.json") -Force
+    if (Test-Path $Bundle.HostImportsSource -PathType Leaf) {
+        Copy-Item -Path $Bundle.HostImportsSource -Destination (Join-Path $StagingDir "host-imports.json") -Force
     }
 }
 
 function Install-MeshBinary {
     param([string]$BundleDir)
 
+    # Files keep their names in here: `mesh-llm stop` knows a running node by the
+    # name of its executable, and that name follows a rename.
+    $stagingDir = Join-Path $InstallDir ".mesh-llm-stage"
+    $backupDir = Join-Path $InstallDir ".mesh-llm-backup"
+    Restore-InterruptedInstall -StagingDir $stagingDir -BackupDir $backupDir
+
     $bundle = Assert-ProductBundle -BundleDir $BundleDir
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
-    if ($bundle.IsLegacy) {
-        $incoming = Join-Path $InstallDir "mesh-llm.exe.incoming"
-        $destination = Join-Path $InstallDir "mesh-llm.exe"
-        $backup = Join-Path $InstallDir "mesh-llm.exe.backup"
-        Remove-InstallStagingPath -Path $incoming
-        Copy-Item -Path $bundle.HostSource -Destination $incoming -Force
-        try {
-            [void](Move-IfExists -Source $destination -Destination $backup)
-            Move-Item -Path $incoming -Destination $destination -Force
-            Remove-InstallStagingPath -Path $backup
-        } catch {
-            Remove-InstallStagingPath -Path $destination
-            [void](Move-IfExists -Source $backup -Destination $destination)
-            throw
-        } finally {
-            Remove-InstallStagingPath -Path $incoming
-        }
-        return
-    }
-    $paths = [PSCustomObject]@{
-        MeshBinaryDestination = Join-Path $InstallDir "mesh-llm.exe"
-        RuntimeDestination = Join-Path $InstallDir "native-runtimes"
-        ProductManifestDestination = Join-Path $InstallDir "product-manifest.json"
-        HostImportsDestination = Join-Path $InstallDir "host-imports.json"
-        MeshBinaryStaging = Join-Path $InstallDir "mesh-llm.exe.incoming"
-        RuntimeStaging = Join-Path $InstallDir "native-runtimes.incoming"
-        ProductManifestStaging = Join-Path $InstallDir "product-manifest.json.incoming"
-        HostImportsStaging = Join-Path $InstallDir "host-imports.json.incoming"
-        MeshBinaryBackup = Join-Path $InstallDir "mesh-llm.exe.backup"
-        RuntimeBackup = Join-Path $InstallDir "native-runtimes.backup"
-        ProductManifestBackup = Join-Path $InstallDir "product-manifest.json.backup"
-        HostImportsBackup = Join-Path $InstallDir "host-imports.json.backup"
-    }
-
-    Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
-    Remove-InstallStagingPath -Path $paths.RuntimeStaging
-    Remove-InstallStagingPath -Path $paths.ProductManifestStaging
-    Remove-InstallStagingPath -Path $paths.HostImportsStaging
-    Remove-InstallBackups -Paths $paths
-
-    Stage-IncomingBundle -Bundle $bundle -Paths $paths
-
-    $hostImportsDestination = $paths.HostImportsDestination
+    # The process of the previous version holds its backup until it stops.
     try {
-        [void](Move-IfExists -Source $paths.MeshBinaryDestination -Destination $paths.MeshBinaryBackup)
-        [void](Move-IfExists -Source $paths.RuntimeDestination -Destination $paths.RuntimeBackup)
-        [void](Move-IfExists -Source $paths.ProductManifestDestination -Destination $paths.ProductManifestBackup)
-        [void](Move-IfExists -Source $paths.HostImportsDestination -Destination $paths.HostImportsBackup)
+        Remove-InstallStagingPath -Path $stagingDir
+        Remove-InstallStagingPath -Path $backupDir
+    } catch {
+        throw "Could not install to $InstallDir. If MeshLLM is running, stop it and try again. $($_.Exception.Message)"
+    }
 
-        Move-Item -Path $paths.MeshBinaryStaging -Destination $paths.MeshBinaryDestination -Force
-        Move-Item -Path $paths.RuntimeStaging -Destination $paths.RuntimeDestination -Force
-        if ((Test-Truthy $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS) -and (Test-Truthy $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE)) {
-            throw "test requested failure after runtime replacement"
+    $entries = @("mesh-llm.exe")
+    if (-not $bundle.IsLegacy) {
+        # The manifest goes last: until it is there, the next install sees a cut.
+        $entries += @("native-runtimes", "host-imports.json", "product-manifest.json")
+    }
+    $installed = @()
+    try {
+        New-Item -ItemType Directory -Path $stagingDir, $backupDir -Force | Out-Null
+        Stage-IncomingBundle -Bundle $bundle -StagingDir $stagingDir
+        foreach ($entry in $entries) {
+            [void](Move-IfExists -Source (Join-Path $InstallDir $entry) -Destination (Join-Path $backupDir $entry))
         }
-        Move-Item -Path $paths.ProductManifestStaging -Destination $paths.ProductManifestDestination -Force
-        if (Test-Path $paths.HostImportsStaging) {
-            Move-Item -Path $paths.HostImportsStaging -Destination $paths.HostImportsDestination -Force
-        } else {
-            if (Test-Path $paths.HostImportsDestination) {
-                Remove-Item $hostImportsDestination -Force
+        foreach ($entry in $entries) {
+            if (Move-IfExists -Source (Join-Path $stagingDir $entry) -Destination (Join-Path $InstallDir $entry)) {
+                $installed += $entry
+            }
+            if ($entry -eq "native-runtimes" -and (Test-Truthy $env:MESH_LLM_INSTALL_TEST_ALLOW_NONWINDOWS) -and (Test-Truthy $env:MESH_LLM_INSTALL_TEST_FAIL_AFTER_RUNTIME_REPLACE)) {
+                throw "test requested failure after runtime replacement"
             }
         }
-        Remove-InstallBackups -Paths $paths
     } catch {
-        Restore-InstallBackup -Paths $paths
-        throw
+        $failure = $_.Exception.Message
+        try {
+            Restore-InstallBackup -StagingDir $stagingDir -BackupDir $backupDir -Installed $installed
+        } catch {
+            Write-Warning "Could not put the previous version back whole; run the installer again to repair it. $($_.Exception.Message)"
+        }
+        throw "Could not install to $InstallDir. If MeshLLM is running, stop it and try again. $failure"
     } finally {
-        Remove-InstallStagingPath -Path $paths.MeshBinaryStaging
-        Remove-InstallStagingPath -Path $paths.RuntimeStaging
-        Remove-InstallStagingPath -Path $paths.ProductManifestStaging
-        Remove-InstallStagingPath -Path $paths.HostImportsStaging
+        # No version uses what is left here, so it must not fail the install.
+        try {
+            Remove-InstallStagingPath -Path $stagingDir
+        } catch {
+            Write-Warning "Could not remove $stagingDir; the next install will. $($_.Exception.Message)"
+        }
     }
-    Remove-StaleBinaries
+    # The new version is in place: a backup that cannot be removed, because a
+    # scanner or the old process holds it, must not undo the install.
+    try {
+        Remove-InstallStagingPath -Path $backupDir
+    } catch {
+        Write-Warning "Could not remove the previous version; the next install will. If MeshLLM is running, restart it to use the new version. $($_.Exception.Message)"
+    }
+    if (-not $bundle.IsLegacy) {
+        Remove-StaleBinaries
+    }
 }
 
 function Add-InstallDirToPath {
@@ -800,6 +877,191 @@ function Install-StartMenuShortcut {
     return $shortcutPath
 }
 
+function Get-TrayDir {
+    $localAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
+    # The folder the icon's own "Start with Windows" copies itself to, so
+    # ticking it there starts this copy instead of making another, and the
+    # recorded icon is the one that starts at sign-in. It is not
+    # configurable for that reason.
+    return Join-Path $localAppData "Programs\MeshLLM Tray"
+}
+
+# Whether `mesh-llm uninstall` of this binary removes the icon, as its plan
+# shows. The binary is asked rather than its version read, so the answer holds
+# whichever release is the first to carry the step.
+function Test-TrayUninstallSupported {
+    param([string]$MeshBinary)
+
+    # Native stderr must not turn into a terminating error here.
+    $ErrorActionPreference = 'Continue'
+    $plan = & $MeshBinary uninstall --dry-run --json 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        return $false
+    }
+    return Test-UninstallPlanRemovesTray -PlanJson ($plan -join "`n")
+}
+
+# Whether an `uninstall --dry-run --json` plan has the step that removes the icon.
+function Test-UninstallPlanRemovesTray {
+    param([string]$PlanJson)
+
+    try {
+        $plan = $PlanJson | ConvertFrom-Json
+    } catch {
+        return $false
+    }
+    return [bool]($plan.steps | Where-Object { $_.kind -eq 'remove_tray' })
+}
+
+function Get-RunningTray {
+    param([string]$Target)
+
+    Get-Process -Name ([System.IO.Path]::GetFileNameWithoutExtension($TrayExeName)) -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and ($_.Path -ieq $Target) }
+}
+
+# Stop the icon running from $Target; another copy is left running.
+function Stop-RunningTray {
+    param([string]$Target)
+
+    Get-RunningTray -Target $Target | ForEach-Object {
+        Stop-Process -InputObject $_ -Force
+        if (-not $_.WaitForExit(5000)) {
+            throw "Timed out stopping the MeshLLM icon at $Target"
+        }
+    }
+}
+
+function Remove-RecordedTray {
+    $record = Join-Path $InstallDir $TrayRecordName
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf)) {
+        return
+    }
+    $target = [System.IO.Path]::GetFullPath((Join-Path (Get-TrayDir) $TrayExeName))
+    if ([System.IO.File]::ReadAllText($record).Trim() -ine $target) {
+        return
+    }
+
+    Stop-RunningTray -Target $target
+
+    $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $runName = 'MeshLLM tray'
+    # Get-ItemPropertyValue can throw for a missing value on Windows
+    # PowerShell 5.1, and a missing value is the usual case: Start with
+    # Windows is opt-in.
+    $runValue = (Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue).$runName
+    if ($runValue -and $runValue.Trim().Trim('"') -ieq $target) {
+        Remove-ItemProperty -LiteralPath $runKey -Name $runName
+    }
+    if (Test-Path -LiteralPath $target -PathType Leaf) {
+        Remove-Item -LiteralPath $target -Force
+    }
+    Remove-Item -LiteralPath $record -Force
+}
+
+# The MeshLLM notification-area icon from the pinned Mesh-LLM/mesh-llm-tray
+# release: the node's state, and opening the console, starting and stopping
+# the node without a terminal. Returns the path to start, or $null when there
+# is none to start.
+function Install-Tray {
+    param([string]$DownloadDir, [string]$MeshBinary)
+
+    # `mesh-llm uninstall` has to be able to remove the icon, as it does the
+    # Start menu shortcut. A binary that cannot also takes down an icon an
+    # earlier install left, since its uninstall would leave that one too.
+    if (-not (Test-TrayUninstallSupported -MeshBinary $MeshBinary)) {
+        Remove-RecordedTray
+        if (-not $NoTray) {
+            Write-Host "Skipping the MeshLLM icon: this mesh-llm cannot remove it on uninstall."
+        }
+        return $null
+    }
+    if ($NoTray) {
+        return $null
+    }
+    $url = "https://github.com/$TrayRepo/releases/download/$TrayVersion/$TrayExeName"
+    $download = Join-Path $DownloadDir $TrayExeName
+    Write-Host "Downloading $url"
+    Invoke-WebRequest -Uri $url -OutFile $download -TimeoutSec 30
+    # The icon is started, so only the pinned build is ever run.
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $download).Hash
+    if ($actual -ine $TraySha256) {
+        throw "the downloaded icon does not match the SHA-256 pinned for $TrayVersion (got $actual)"
+    }
+
+    $trayDir = Get-TrayDir
+    New-Item -ItemType Directory -Path $trayDir -Force | Out-Null
+    $target = Join-Path (Resolve-Path -LiteralPath $trayDir).ProviderPath $TrayExeName
+    # A running icon holds its file open. In an interactive session it is
+    # stopped here, replaced, and started again after setup. Otherwise
+    # nothing would start it again, so that copy stays as it is.
+    if (Get-RunningTray -Target $target) {
+        if (-not (Test-InteractiveSession)) {
+            Write-Host "The MeshLLM icon is running from $target; keeping that copy."
+            Write-TrayRecord -TrayPath $target
+            return $null
+        }
+        Stop-RunningTray -Target $target
+    }
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    $recordExisted = Test-Path -LiteralPath $record -PathType Leaf
+    $recordWritten = $false
+    $pending = "$target.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        Copy-Item -LiteralPath $download -Destination $pending
+        # Publish ownership first so a record failure cannot leave an untracked
+        # executable. The executable replacement itself is atomic.
+        Write-TrayRecord -TrayPath $target
+        $recordWritten = $true
+        Set-TrayFileAtomically -Pending $pending -Destination $target
+    } catch {
+        if ($recordWritten -and -not $recordExisted -and -not (Test-Path -LiteralPath $target -PathType Leaf)) {
+            Remove-Item -LiteralPath $record -Force -ErrorAction SilentlyContinue
+        }
+        throw
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+    return $target
+}
+
+function Set-TrayFileAtomically {
+    param([string]$Pending, [string]$Destination)
+
+    if ([System.IO.File]::Exists($Destination)) {
+        [System.IO.File]::Replace($Pending, $Destination, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [System.IO.File]::Move($Pending, $Destination)
+    }
+}
+
+# Beside the binary, the path of the icon this installer put in place, so
+# `mesh-llm uninstall` removes that icon and nothing else.
+function Write-TrayRecord {
+    param([string]$TrayPath)
+
+    $record = Join-Path (Resolve-Path -LiteralPath $InstallDir).ProviderPath $TrayRecordName
+    # Written beside it, then moved over it, so a failed write keeps the
+    # earlier record whole.
+    $pending = "$record.$([System.Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        [System.IO.File]::WriteAllText($pending, $TrayPath)
+        Set-TrayFileAtomically -Pending $pending -Destination $record
+    } finally {
+        Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Start-Tray {
+    param([string]$TrayPath)
+
+    if (-not $TrayPath -or -not (Test-InteractiveSession)) {
+        return
+    }
+    Start-Process -FilePath $TrayPath -WorkingDirectory (Split-Path -Parent $TrayPath)
+    Write-Host "Started the MeshLLM icon. Windows 11 may put it behind the ^ arrow of the taskbar; tick Start with Windows in its menu to keep it."
+}
+
 function Test-InteractiveSession {
     if ($env:MESH_LLM_INSTALL_INTERACTIVE) {
         return Test-Truthy $env:MESH_LLM_INSTALL_INTERACTIVE
@@ -812,15 +1074,32 @@ function Test-InteractiveSession {
     return -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 }
 
-function Format-SetupCommand {
+# This script can be newer than the release it installs. A mesh-llm whose
+# `setup --help` does not list --skip-plugin-install rejects the flag, and its
+# setup installs no plugins, so there is nothing to skip. If the help cannot be
+# read, the flag stays: never drop an opt-out on a guess.
+function Test-PassSkipPluginInstall {
     param([string]$MeshBinary)
+    if (-not $SkipPluginInstall) {
+        return $false
+    }
+    $help = & $MeshBinary setup --help | Out-String
+    return ($LASTEXITCODE -ne 0) -or $help.Contains("--skip-plugin-install")
+}
+
+function Format-SetupCommand {
+    param([string]$MeshBinary, [bool]$Skip)
+    if ($Skip) {
+        return "& `"$MeshBinary`" setup --skip-plugin-install"
+    }
     return "& `"$MeshBinary`" setup"
 }
 
 function Invoke-SetupOrPrint {
     param([string]$MeshBinary)
 
-    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary
+    $skip = Test-PassSkipPluginInstall -MeshBinary $MeshBinary
+    $setupCommand = Format-SetupCommand -MeshBinary $MeshBinary -Skip $skip
     if ($NoSetup -or -not (Test-InteractiveSession)) {
         Write-Host "Run this next:"
         Write-Host $setupCommand
@@ -828,7 +1107,11 @@ function Invoke-SetupOrPrint {
     }
 
     Write-Host "Running: $setupCommand"
-    & $MeshBinary setup
+    if ($skip) {
+        & $MeshBinary setup --skip-plugin-install
+    } else {
+        & $MeshBinary setup
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "mesh-llm.exe setup exited with code $LASTEXITCODE"
     }
@@ -891,7 +1174,26 @@ try {
         }
     }
 
+    # The icon is a convenience too: a failure to add it must not stop setup.
+    $trayPath = $null
+    try {
+        $trayPath = Install-Tray -DownloadDir $tmpRoot -MeshBinary $meshBinary
+        if ($trayPath) {
+            Write-Host "Installed the MeshLLM notification-area icon to $trayPath"
+        }
+    } catch {
+        Write-Warning "Could not install the MeshLLM notification-area icon: $($_.Exception.Message)"
+        $trayPath = $null
+    }
+
     Invoke-SetupOrPrint -MeshBinary $meshBinary
+
+    # Started after setup, so it shows the node setup just started.
+    try {
+        Start-Tray -TrayPath $trayPath
+    } catch {
+        Write-Warning "Could not start the MeshLLM notification-area icon: $($_.Exception.Message)"
+    }
 } finally {
     if (Test-Path $tmpRoot) {
         Remove-Item $tmpRoot -Recurse -Force

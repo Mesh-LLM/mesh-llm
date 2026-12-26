@@ -12,8 +12,7 @@ name = "mesh_llm_nodejs"
 crate-type = ["cdylib"]
 
 [features]
-default = ["embedded-runtime"]
-embedded-runtime = []
+default = []
 
 [dependencies]
 mesh-llm-sdk = { path = "../mesh-llm-sdk", version = "0.81.0", default-features = false, features = ["serving"] }

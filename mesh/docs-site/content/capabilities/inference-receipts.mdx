@@ -1,0 +1,516 @@
+---
+title: "Inference Receipts"
+description: "Verify which model a Mesh peer served using signed inference receipts and the receipts trust tier."
+---
+
+# Inference Receipts
+
+Inference receipts let a Mesh node check which model, quantization, and sampling
+settings a peer ran for a chat completion without keeping a full local copy of
+the model weights.
+
+When receipts are enabled on a serving node, its Skippy runtime commits to the
+turn's tokens, intermediate layer activations, and sampling parameters, then signs
+that commitment with the node's Ed25519 mesh identity key. An auditing node or
+client challenges a random sample of turns and replays a sample of layers,
+positions, attention rows, and output tokens on its own CPU against weight byte
+ranges fetched from Hugging Face.
+
+Receipts are experimental and off by default. They verify model integrity on
+untrusted or public peers, not privacy: the serving node still sees the prompt
+and response. For the underlying commitment protocol, rounding profiles, and CLI
+audit mechanics, see
+[Skippy's inference receipts documentation](https://skippy.sh/inference-receipts/).
+
+## Quickstart
+
+### 1. Enable receipts on the serving node
+
+Add `[receipts]` to `~/.mesh-llm/config.toml` on the node serving the model:
+
+```toml
+[receipts]
+enabled = true
+```
+
+Validate the configuration (`mesh-llm config validate` reports unknown keys and
+out-of-range values under `[receipts]`), then restart the node. `enabled` is
+read when a model's runtime starts.
+
+```sh
+mesh-llm config validate
+mesh-llm serve --model 'unsloth/Qwen3-4B-GGUF@<commit>/Qwen3-4B-Q8_0.gguf'
+```
+
+Serve the model by a Hugging Face reference rather than `--gguf <path>` so an
+auditor can fetch the claimed weights by range.
+
+### 2. Enable auditing on the client node
+
+On the node sending requests for local clients, turn on peer auditing in
+`~/.mesh-llm/config.toml`:
+
+```toml
+[receipts]
+audit = true      # audit receipted turns served by peers
+audit_one_in = 1  # optional: audit every turn while testing (default is 10)
+require = false   # set true to route chat completions only to receipted runtimes
+```
+
+Setting `audit_one_in = 1` is useful for a first test because at the default
+rate of `10`, about nine turns in ten log `no audit: the VRF did not draw the
+turn`.
+
+Validate the configuration, then start or restart the client node before Step 3
+so it loads the updated `config.toml` and initializes the native runtime used to
+replay audits (a `mesh-llm client` started with both `audit` and `require` off
+skips loading that runtime):
+
+```sh
+mesh-llm config validate
+mesh-llm client --auto
+```
+
+### 3. Discover the advertised model ID and send a receipted request
+
+Look up the model `id` and peer `provider_id` from the client node's discovery
+endpoint:
+
+```sh
+curl -fsS http://127.0.0.1:9337/mesh/v1/models | jq '
+  .data[] | {id, providers: [.providers[] | .provider_id]}'
+```
+
+Use the exact `id` reported above (`repo@commit:selector` when served from a
+pinned commit) and require receipts with `x-mesh-trust: receipts`. Mesh does not
+expose a separate `receipts` flag on `/mesh/v1/models`, so passing
+`x-mesh-target` with a peer's 64-character hex `provider_id` also confirms that
+peer advertises auditable receipts:
+
+```sh
+MODEL='<id from the output above>'
+PROVIDER='<provider_id from the output above>'
+
+curl -sS http://127.0.0.1:9337/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -H 'x-mesh-trust: receipts' \
+  -H "x-mesh-target: $PROVIDER" \
+  --data "$(jq -nc --arg model "$MODEL" '{
+    model: $model,
+    messages: [{role: "user", content: "Reply with a short greeting."}]
+  }')"
+```
+
+What you should see:
+
+- HTTP `200` with a top-level `"receipt"` object in the JSON response (or final
+  SSE chunk), followed in the client node's logs by
+  `receipt <id> from <peer>: audit passed` when the turn is drawn.
+- HTTP `409` with `code: "trust_policy_unsatisfied"` if the peer does not
+  advertise receipts for the model, your node cannot audit it (for example
+  because `offline = true`, no native runtime is loaded, or the model name
+  cannot be tied to a Hugging Face file), or the targeted peer is absent or
+  locally blocked. Because `x-mesh-trust: receipts` is checked on unavailable
+  targets too, inspect `GET /mesh/v1/models` and
+  `GET http://127.0.0.1:3131/api/peer-blocks` to check whether the peer is
+  missing or locally blocked.
+
+## Supported backends and serving requirements
+
+An auditor checks each stage's matrix products against measured per-backend
+rounding profiles from the pinned Skippy runtime.
+
+| Backend | Supported in Mesh | Weight types and placement notes |
+|---|---|---|
+| CPU | Yes (pure CPU only) | Covers `f32`, `f16`, `bf16`, `Q8_0`, `Q4_0`, `Q5_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `Q4_1` or `Q5_1`). Recorder does not start if a BLAS accelerator is registered (such as Accelerate on macOS) or if a GPU is present with operation offload enabled. |
+| CUDA | Yes | Covers `f32`, `Q8_0`, `Q4_0`, `Q5_0`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `f16`, `bf16`, `Q4_1`, or `Q5_1`; `Q4_K` and `Q5_K` output heads are not covered). Requires full layer offload to CUDA GPUs only. |
+| ROCm | Yes, after 0.81.0 | Covers `f32`, `Q8_0`, `Q4_0`, `Q5_0`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (not `Q2_K`, `f16`, `bf16`, `Q4_1`, or `Q5_1`; `Q4_K` and `Q5_K` output heads are not covered). Requires full layer offload to ROCm GPUs only. |
+| Metal (`MTL0`) | Yes, after 0.81.0 | Covers `f32`, `f16`, `bf16`, `Q8_0`, `Q4_0`, `Q4_1`, `Q5_0`, `Q5_1`, `Q2_K`, `Q3_K`, `Q4_K`, `Q5_K`, `Q6_K`, `IQ4_NL`, and `IQ4_XS` (`Q4_0` and `Q4_1` output heads are not covered). Requires full layer offload to the Metal GPU. |
+| Vulkan / SYCL | No | No rounding profiles in the current Mesh release; the receipt recorder does not start. |
+
+A GPU stage must also keep all layers on one audited GPU family: partial GPU
+offload, mixed GPU families, and routed MoE experts kept in host memory prevent
+the receipt recorder from starting.
+
+### When a serving node advertises receipts
+
+Setting `[receipts] enabled = true` asks the node to issue receipts, but Mesh
+advertises the `receipts` flag for a model only when all of these hold:
+
+- The receipt recorder started on an auditable backend and placement with
+  covered weight types, a covered output head, and an unquantized KV cache
+  (`f16` or `f32`). Quantized KV caches (`q8_0`, `q4_0`) are not auditable. If a
+  layer package defaults to a quantized cache, Mesh logs a warning telling you
+  to set `model_fit.cache_type_k = "f16"` and `model_fit.cache_type_v = "f16"`
+  in its `[[models]]` entry.
+- The runtime issues receipts on every turn. Hybrid models with recurrent state
+  (such as Qwen3.5) do not issue receipts on turns that continue a cached
+  prefix, so Mesh does not advertise them with receipts.
+- The model serves chat completions. Embedding, reranking, and other non-chat
+  workloads are never advertised with receipts.
+- Every loaded local instance backing the model ID issues receipts.
+- The receipts name a pinned Hugging Face file (`repo@commit/file`, or the first
+  shard of a split GGUF) and clients route the model by a name that can be tied
+  to a Hugging Face file. A model served via `--gguf <path>` routes as
+  `local-gguf/sha256-...` and is never advertised with receipts, even when the
+  path points inside a Hugging Face cache. To serve a pre-downloaded file with
+  receipts, place it in the standard Hugging Face cache layout under a `hub`
+  directory (`models--<owner>--<repo>/blobs/<sha256>`,
+  `snapshots/<commit>/<file>`, and `refs/main`), point `HF_HUB_CACHE` at that
+  `hub` directory, and serve it by Hugging Face reference.
+- Every stage runs on the serving node. A split with any stage on another node
+  does not advertise receipts and does not satisfy `x-mesh-trust: receipts`. On
+  a local-only split, every local stage must issue receipts for every turn.
+
+If `[receipts] enabled = true` is set and a loaded model cannot be advertised
+with receipts, the serving node logs a load-time warning starting with
+`[receipts] enabled is set, but ...` stating the reason (two warnings when a
+layer package also defaults to a quantized KV cache).
+
+### Keep serving defaults neutral
+
+An auditing peer compares the receipt's sampler statement with the request it
+sent, and compares the returned text with the sampled tokens. Serving-node
+defaults that change sampling or truncate output will cause strikes against an
+honest node:
+
+- Do not configure default repetition, presence, or frequency penalties, logit
+  biases, `ignore_eos`, dynamic temperature, or custom sampler chains that
+  override plain requests.
+- Do not configure default stop strings, which cut response text and fail the
+  auditor's response check.
+
+## How Mesh audits peers
+
+When `[receipts] audit = true`, `[receipts] require = true`, or a request carries
+`x-mesh-trust: receipts` (and `[receipts] offline` is `false`), Mesh watches
+chat completions forwarded to peers for local clients, unless the client
+supplied its own `x-receipt-client-key`.
+
+Anthropic `/v1/messages` and OpenAI `/v1/responses` requests translated to peer
+chat completions are watched only when `[receipts] audit = true` without the
+`receipts` trust tier. Under `[receipts] require = true` or
+`x-mesh-trust: receipts`, any other inference endpoint is refused with HTTP
+`409 trust_policy_unsatisfied` before translation (`GET /v1/models`,
+`POST /v1/receipts/open`, and `POST /v1/receipts/rows` remain available).
+
+For each watched turn, Mesh runs four steps:
+
+1. Request binding: Mesh strips any client-sent `x-receipt-id` and injects a
+   fresh VRF public key (`x-receipt-client-key`), a per-attempt `x-receipt-id`,
+   and a random `x-receipt-seed` when neither the request body nor a valid
+   `x-receipt-seed` header fixes a seed.
+2. Every-turn intake check: as the response streams back (JSON or SSE), Mesh
+   verifies on the request path that a peer advertising receipts returned one,
+   signed by the peer's own Ed25519 identity key, bound to the request's VRF key
+   and ID, and matching the requested model.
+3. VRF draw: a verifiable random function over the signed turn root draws 1 in
+   `audit_one_in` turns (1 in 10 by default). Because the peer signs the turn
+   root before the VRF output is known, it cannot tell which turns will be
+   audited.
+4. Off-path verification: drawn turns run on background worker threads
+   (`audit_threads`, default 2; each worker audits one turn at a time with a
+   queue of 8 and keeps up to 2 claimed models open for 10 minutes of idle
+   time). The worker opens the challenge over the mesh (`POST /v1/receipts/open`
+   and `POST /v1/receipts/rows`), fetches the required weight byte ranges from
+   Hugging Face (cached under `~/.cache/skippy/receipts/claimed/` on Linux), and
+   verifies the opening on the CPU.
+
+### Model names that can be audited
+
+Mesh never trusts a receipt's model string on its own. It audits only when it
+can tie the request's `model` field to a Hugging Face file (any `#profile`
+suffix is ignored on all forms):
+
+| Request `model` form | Example | Auditable? |
+|---|---|---|
+| Explicit file reference | `unsloth/Qwen3-4B-GGUF@<commit>/Qwen3-4B-Q8_0.gguf` | Yes (pinned bytes when revision is a commit) |
+| Repo with selector | `unsloth/Qwen3-4B-GGUF:Q8_0` or `unsloth/Qwen3-4B-GGUF@<commit>:Q8_0` | Yes |
+| Loaded catalog entry | `Qwen3-4B-Q4_K_M` (when listed in this node's loaded catalog) | Yes |
+| Local file ID, alias, bare repo, or URL | `local-gguf/sha256-...`, `my-model`, `unsloth/Qwen3-4B-GGUF` | No (`no audit`, or `409` under `receipts` tier) |
+
+When the request does not pin a commit (for example `owner/repo:Q8_0` or a
+branch name), Mesh checks that the commit named in the receipt belongs to the
+history of that branch (`main` by default) before fetching weights. A commit not
+on the branch counts as a strike. To prevent cold-fetch exhaustion, Mesh fetches
+at most 2 new commits per peer and requested model every 24 hours.
+
+### Verdicts, strikes, demotions, and blocks
+
+Mesh writes one log line for every watched turn (`<id>` is the receipt ID or
+`(none)`; `<peer>` is the peer's short ID):
+
+| Log line | Level | Meaning |
+|---|---|---|
+| `receipt <id> from <peer>: audit passed` | `info` | Every check that ran passed. The response and prompt text checks do not run for every request. |
+| `receipt <id> from <peer>: no audit: <reason>` | `info` | Turn was not drawn (about 9 in 10), or this node could not audit it. Says nothing against the peer. |
+| `peer <peer> does not satisfy the receipts trust tier on this node for 24 h: <reason>` | `warn` | Peer demoted from the `receipts` tier locally after an unauditable receipt (or `7 days` on repeat demotion within 7 days). |
+| `receipt <id> from <peer>: strike N of 3 within 24 h: <reason>` | `warn` | One strike counted against the peer. |
+| `receipt <id> from <peer>: audit failed: <failures>` | `warn` | Provable defect in something the peer signed. |
+| `blocked peer <peer> for seven days: <reason>` | `warn` | Peer blocked locally after a failed audit or its third strike in 24 hours. |
+
+Enforcement rules:
+
+- Audit failure (immediate 7-day block): a provable defect in a signed receipt
+  or opening blocks the peer locally for 7 days. When the node runs with an
+  explicit absolute identity state directory (a scoped identity), it also saves
+  compact JSON evidence under
+  `<identity-state-dir>/receipt-evidence/<time-ms>-<digest>.json` (mode
+  `0700`/`0600` on Unix; capped at 64 files, 1 GiB total, and 384 MiB per file,
+  oldest pruned first). An ordinary node started without a scoped identity
+  still blocks the peer, logs
+  `evidence not kept: this node has no state directory of its own`, and does
+  not write an evidence file. Evidence files contain the turn's prompt token
+  IDs and layer activations, so review them before sharing a file for external
+  rechecking.
+- Strikes (3 in 24 hours block for 7 days): strikes live in memory (cleared on
+  restart) and expire only by age after 24 hours; passing turns do not clear
+  existing strikes. A peer advertising receipts receives a strike for missing or
+  oversized (>16 MiB) receipts, wrong signer key, invalid signature or binding,
+  wrong receipt ID, unanswered `/v1/receipts/open` or `/v1/receipts/rows`
+  challenges, contradictory answer shapes, off-branch or missing-file commits,
+  or failed local-only checks (response text, prompt tokens, sampler statement,
+  or head-key logits). Any peer, advertised or not, receives a strike if a
+  commit-pinned request returns a receipt for a different model.
+- Tier demotion for unauditable receipts: if a peer returns a receipt this node
+  cannot audit for a reason stated in the receipt (unsupported version, backend,
+  cache type, runtime identity, weight type, or unpinned/non-HF model), the peer
+  is removed from the `receipts` tier locally for 24 hours, or 7 days if demoted
+  again within 7 days. Ordinary routing is unaffected. If this node already
+  audited that peer for the same model within the last 24 hours and it switches
+  to an unauditable receipt, it also receives a strike.
+- Exchange plugins and payments: blocks stay local and are never gossiped. Mesh
+  itself does not withhold payments; instead, it reports the audit outcome
+  (`passed`, `not_drawn`, `not_audited`, `unverified`, or `failed`), additive
+  digests, and `receipt_no_audit_reason` to exchange lifecycle plugins such as
+  `pay-lightning`. For turns a plugin waits on, a peer must pass consecutive
+  drawn turns (9 at 1-in-10, capped at 16) before sampling applies.
+
+### Inspecting and lifting a block
+
+Peer blocks are managed on the loopback-only console API (port `3131` by
+default). Receipt blocks carry `"requested_by": "receipts"` and a
+`receipt_audit` reason with either the failure details and evidence path or the
+list of strikes:
+
+```sh
+# List active blocks
+curl -s http://127.0.0.1:3131/api/peer-blocks | jq
+
+# Lift a block using the peer's full 64-character hex endpoint ID
+curl -s -X POST http://127.0.0.1:3131/api/peer-blocks/unblock \
+  -H 'Content-Type: application/json' \
+  --data '{"peer": "<64-hex endpoint id>"}'
+```
+
+## Receipt location, opening, and verification
+
+### Where receipts appear in responses
+
+A serving node signs a receipt whenever `[receipts] enabled = true` and the
+request includes a valid 64-character hex `x-receipt-client-key` header (either
+injected by the auditing Mesh node, or sent directly by a client when
+`[receipts] require = false`):
+
+- Non-streaming (`stream: false`): in the top-level `"receipt"` field of the
+  JSON response body.
+- Streaming (`stream: true`): in the top-level `"receipt"` field of the final
+  SSE data event before `data: [DONE]`.
+
+### Opening a receipt
+
+A bound receipt opens once, and only with a VRF proof generated under the
+`x-receipt-client-key` that requested it. On turns watched by Mesh, the auditing
+Mesh node holds that key, so the local client cannot open the receipt itself. A
+client that wants to open and verify its own receipts must send its own 64-hex
+`x-receipt-client-key` header (allowed only when `[receipts] require = false`).
+
+Mesh does not run a separate receipts server port. Clients open a receipt on the
+node's OpenAI endpoint (`http://127.0.0.1:9337` by default) with
+`POST /v1/receipts/open` (and `POST /v1/receipts/rows` for attention-row
+checks):
+
+- Include `"model"` in the JSON challenge body so Mesh routes the request to the
+  serving runtime.
+- Include `x-mesh-target: <64-hex-provider-id>` when opening a receipt on a
+  specific remote peer.
+- The serving node returns the opening JSON signed with its Ed25519 key in the
+  `x-receipt-opening-signature` response header.
+
+The challenge window is 10 minutes (`600 s`) from the receipt. A serving stage
+guarantees keeping replay state for 12 seconds after commit and retains it up to
+10 minutes while space permits; Mesh uses an 8-second prompt window only to
+decide whether a "turn gone" response (`404`, `409`, or `410`) counts as a peer
+strike (within 8 seconds) or `no audit` (after 8 seconds). Attention rows stay
+pinned for 30 seconds after an opening. If a stage answers `503` with
+`Retry-After`, Mesh retries for up to 10 seconds on `/v1/receipts/open` and
+within the pin window on `/v1/receipts/rows`.
+
+### Receipt format (summary)
+
+Mesh uses Skippy receipt wire version `7`. At a high level, a receipt JSON
+object contains:
+
+| Field | Purpose |
+|---|---|
+| `version` | Wire format version (`7`). |
+| `receipt_id` | Turn identifier used in `/v1/receipts/open` challenges (from `x-receipt-id`, or `x-request-id` for older peers). |
+| `model` | Claimed model identifier (`owner/repo@commit/file.gguf` for Hugging Face models). |
+| `position_start`, `position_end`, `generation_start` | Sequence range computed in this turn and where sampled generation began. |
+| `tokens`, `final_token` | Token IDs across the turn's positions and the final sampled token. |
+| `stages` | Per-stage BLAKE3 Merkle `root`, `layer_start`..`layer_end`, `leaf_count`, `backend`, `cache_types`, `ubatches`, and optional `prefix` / `recurrent_state` commitments. |
+| `binding` | `client_key` (VRF public key), optional `parent` turn root, `runtime` identity, `sampler` statement, serving `node_key`, `turn_root`, and Ed25519 `signature`. |
+
+For the complete wire schema, VRF challenge derivation, and layer-check rules,
+see [Skippy's inference receipts documentation](https://skippy.sh/inference-receipts/).
+
+### Manual verification with Skippy
+
+You can also audit live turns or recheck saved failure evidence directly with
+the Skippy CLI:
+
+- Audit a live turn (requires `[receipts] require = false` on the Mesh node so
+  the CLI can supply its own `x-receipt-client-key`):
+
+  ```sh
+  skippy audit-receipt \
+    --api http://127.0.0.1:9337 \
+    --model '<id from /mesh/v1/models>' \
+    --claimed-model 'unsloth/Qwen3-4B-GGUF@<commit>/Qwen3-4B-Q8_0.gguf'
+  ```
+
+  See [Skippy's auditing guide](https://skippy.sh/inference-receipts/auditing/)
+  for the full set of flags and examples.
+
+- Recheck saved failure evidence (on nodes running with a scoped identity
+  state directory that persisted evidence) using the exact `evidence` file path
+  from the block reason in `GET /api/peer-blocks`:
+
+  ```sh
+  skippy recheck-receipt --evidence '/path/to/receipt-evidence/file.json'
+  ```
+
+  Files containing `{"refused_receipt": ...}` record a signed receipt that Mesh
+  refused before sending a challenge; `skippy recheck-receipt` does not read
+  that format.
+
+## Common issues and limitations
+
+### Troubleshooting
+
+- HTTP `409` with `trust_policy_unsatisfied`:
+  - Confirm `[receipts] offline` is `false` on the client node.
+  - On a `mesh-llm client` node, the native Skippy runtime needed to replay
+    audits loads at startup only when `[receipts] audit = true` or
+    `require = true` is set in config. Starting a client without either flag and
+    later sending `x-mesh-trust: receipts` fails closed with `409`.
+  - Check that the request hits `/v1/chat/completions` (Anthropic `/v1/messages`,
+    `/v1/responses`, `/v1/embeddings`, `/v1/realtime`, virtual models,
+    pipelines, and plugin endpoints always return `409` under the `receipts`
+    tier) and that the `model` string can be tied to a Hugging Face file.
+  - Models still loading on the local node return `409` under the tier.
+- Serving node does not advertise receipts despite `enabled = true`:
+  - Search the serving node's load logs for `[receipts] enabled is set, but`.
+  - Common causes: Vulkan or SYCL backend (on 0.81.0 also Metal or ROCm); macOS CPU Accelerate or CPU
+    stage with GPU op offload enabled; partial GPU offload, mixed GPU families,
+    or host-memory MoE experts; quantized KV cache default (fix with
+    `model_fit.cache_type_k = "f16"` and `cache_type_v = "f16"`); unsupported
+    weight type; `Q4_K`/`Q5_K` output head on CUDA or ROCm, or `Q4_0`/`Q4_1` on
+    Metal; `--gguf <path>` local file;
+    hybrid recurrent model; or a multi-node split.
+- Honest serving node receives strikes:
+  - Remove non-neutral sampling defaults and default stop strings from the
+    serving node's configuration.
+  - A serving runtime that answers HTTP `200` with an `error` key and no receipt
+    (for example after a mid-stream failure) counts as a missing receipt and
+    adds a strike.
+- Peer demoted after an upgrade (`does not satisfy the receipts trust tier`):
+  - A Skippy runtime mismatch (`the node ran ... and this verifier runs ...`) is
+    not a harmless `no audit`: it demotes the peer from the `receipts` tier for
+    24 hours, and counts as a strike if this node audited that peer for the same
+    model within the last 24 hours. Upgrade serving and auditing nodes together.
+- Frequent `no audit` lines in logs:
+  - About 9 in 10 turns log `the VRF did not draw the turn` at the default
+    `audit_one_in = 10`, which is expected.
+  - `every audit worker is busy`: raise `[receipts] audit_threads` (up to `16`)
+    or increase `audit_one_in`.
+  - `this node could not open the claimed model: ...` (plugin reason code
+    `claimed_model_not_opened`): check network access to Hugging Face (or
+    `HF_ENDPOINT`) and free space under `~/.cache/skippy/receipts/claimed/`.
+
+### Current limitations
+
+- Sampled integrity, no privacy: by default Mesh audits about 1 in 10 turns and
+  checks a sampled subset of layers, positions, and tokens per turn. A pass does
+  not mean every turn or every layer was checked, and receipts do not hide
+  prompts or responses from the serving node.
+- Chat completions only: `/v1/messages`, `/v1/responses`, `/v1/embeddings`,
+  `/v1/realtime`, `/v1/completions`, virtual models, pipelines, and plugin
+  endpoints cannot satisfy the `receipts` tier (`409 trust_policy_unsatisfied`).
+  With `[receipts] audit = true` and no tier, translated `/v1/messages` and
+  `/v1/responses` turns are still audited.
+- Backend, placement, weight, and cache restrictions: only pure CPU (without
+  BLAS accelerators or GPU op offload) and full-offload CUDA, ROCm, and Metal
+  are supported; ROCm and Metal come after 0.81.0. Vulkan, SYCL, macOS CPU
+  Accelerate, partial GPU offload, mixed GPU families, host-memory MoE experts,
+  quantized KV caches (`q8_0`, `q4_0`), hybrid recurrent models, `Q4_K`/`Q5_K`
+  output heads on CUDA/ROCm, `Q4_0`/`Q4_1` output heads on Metal, and
+  unprofiled weight types (`f16`/`bf16` on CUDA/ROCm, `Q2_K` on ROCm,
+  `Q4_1`/`Q5_1` except on Metal) are not auditable.
+- Single-node serving and Hugging Face identity: multi-node splits with remote
+  stages and local `--gguf` files cannot satisfy the `receipts` tier.
+- Runtime parity: serving and auditing nodes must match on Skippy runtime
+  identity; mixed releases demote peers from the `receipts` tier.
+- Response and prompt text check bounds: the response text check is skipped for
+  requests using stop strings, tools, structured response formats, `n > 1`,
+  logprobs, `echo`, non-text media, assistant prefills, unsupported reasoning
+  formats, unknown control markers, or responses over 4 MiB. The prompt text
+  check applies only to plain ASCII user prompts.
+- Local enforcement only: blocks stay local to the auditing node and are not
+  gossiped; Mesh itself does not withhold payments.
+
+## Options, headers, and endpoints
+
+### `[receipts]` configuration
+
+All `[receipts]` keys live in `~/.mesh-llm/config.toml` and default to off or
+unset. See the [Config Reference](/docs/configuration/config-reference/) for
+full schema details.
+
+| Setting | Type | Default | Reload | Effect |
+|---|---|---|---|---|
+| `receipts.enabled` | boolean | `false` | Process restart | Issue signed receipts for served models and accept `/v1/receipts/open` challenges. |
+| `receipts.audit` | boolean | `false` | Dynamic (owner control) / restart (TOML edit) | Attach VRF keys to forwarded peer chat completions and audit drawn turns. |
+| `receipts.require` | boolean | `false` | Dynamic / restart | Make `receipts` the node's default trust policy for local client chat completions and audit peer turns even when `audit = false`. |
+| `receipts.offline` | boolean | `false` | Dynamic / restart | Disable all peer auditing and Hugging Face fetches for receipts; only local runtimes can satisfy `receipts`. |
+| `receipts.audit_one_in` | integer (`1`–`10000`) | `10` | Dynamic / restart | Audit 1 in `N` watched peer turns via VRF (`1` audits every turn). |
+| `receipts.audit_threads` | integer (`1`–`16`) | `2` | Dynamic / restart | Background worker threads auditing drawn turns. |
+
+### Request and response headers
+
+| Header | Direction | Description |
+|---|---|---|
+| `x-mesh-trust` | Client -> Mesh | `any` or `receipts` (comma-separated). Narrows the node's policy; cannot weaken `require = true`. `trusted`, `measured`, `tee`, and unknown values return HTTP `400`. Stripped before forwarding. |
+| `x-mesh-target` | Client -> Mesh | Full 64-character hex provider ID to pin a chat completion or `/v1/receipts/open` call to a specific peer. |
+| `x-receipt-client-key` | Client -> Mesh / Peer | 64-character hex VRF public key. Rejected with HTTP `400` when `[receipts] require = true` or if malformed or repeated. |
+| `x-receipt-seed` | Client / Mesh -> Peer | Positive 32-bit integer sampling seed. A valid client-sent value is kept; otherwise Mesh injects a random seed when the request body sets none. |
+| `x-receipt-id` | Mesh -> Peer | Per-attempt UUID injected by the auditor (client-supplied values are stripped). |
+| `x-receipt-parent` | Client -> Peer | Optional hex `turn_root` of an earlier turn to chain multi-turn receipts. |
+| `x-receipt-opening-signature` | Peer -> Client | Hex Ed25519 signature of the `/v1/receipts/open` or `/v1/receipts/rows` response bytes. |
+
+### HTTP endpoints
+
+| Endpoint | Port (default) | Purpose |
+|---|---|---|
+| `POST /v1/chat/completions` | `9337` | Serves chat completions and returns `"receipt"` in the JSON body or final SSE chunk. |
+| `POST /v1/receipts/open` | `9337` | Opens a VRF challenge for a receipted turn (include `"model"` in the JSON body). |
+| `POST /v1/receipts/rows` | `9337` | Returns signed attention rows for an opened turn. |
+| `GET /api/peer-blocks` | `3131` (loopback) | Lists active local peer blocks, including `"requested_by": "receipts"` blocks. |
+| `POST /api/peer-blocks/unblock` | `3131` (loopback) | Lifts a local block by posting `{"peer": "<64-hex endpoint id>"}`. |
+
+## Further reading
+
+- [Skippy inference receipts](https://skippy.sh/inference-receipts/) — commitment protocol, rounding profiles, and CLI auditing
+- [Configuration](/docs/configuration/) — `[receipts]` setup alongside other node settings
+- [Config Reference](/docs/configuration/config-reference/) — authoritative table of every config setting
+- [OpenAI-Compatible API](/docs/capabilities/) — local inference endpoint and request conventions

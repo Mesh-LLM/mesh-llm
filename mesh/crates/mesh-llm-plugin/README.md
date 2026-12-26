@@ -34,6 +34,14 @@ Use [`stage_session`](src/stage_session.rs) to authorize split inference and
 record completed work per stage. See the [plugin contract](../../docs/plugins/stage-sessions.md)
 and [test fixture](examples/stage-session.rs).
 
+## Mesh events
+
+A plugin gets the event kinds it declares, in order. The host doesn't wait for a slow plugin: it queues the events, and drops them when too many wait. Once the plugin takes events again, it gets `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set, and then `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if it declares that and not `PEER_UP`. Handle `PEER_UP` for a peer you already know as an update, and don't expect to hear of every peer that came and went.
+
+## Documents under `/.well-known/`
+
+A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route. The path also needs the connected process to be the one the host launched: a plugin behind a script that starts a child process answers 502 there.
+
 ## Invocation callbacks
 
 Hosts and SDK runtimes negotiate `invocation_callbacks.v1` during initialization.
@@ -48,6 +56,35 @@ Callbacks already running may finish, but cannot keep a completed invocation ope
 for new callbacks. Legacy plugins retain per-plugin serialization. The new proto3
 fields are optional, and the protocol version and existing field numbers stay
 unchanged.
+
+## Model sources
+
+A plugin declares `model_source()` in its manifest and registers a handler with
+`SimplePlugin::with_model_source` to acquire model files from alternate
+transports — private corporate registries, S3/GCS/R2, local NAS, CDNs,
+BitTorrent, or IPFS — while the host keeps every policy boundary: source
+ordering (`[downloads].sources` and per-model `download_sources`), SHA-256
+verification, atomic cache commits, offline enforcement, and peer stage-fetch
+isolation. The handler serves the eight `model_source.v1` operations
+(`availability`, `resolve`, `search`, `describe`, `fetch`, `cancel`,
+`read_range`, `notify_cached`) as typed `ModelSourceRequest`/`ModelSourceResponse`
+values; the service is host-private (`SERVICE_KIND_MODEL_SOURCE`) and never
+projected as MCP or plugin HTTP. The declaration defaults to `required(true)`,
+so the plugin fails to initialize on a host that does not list the
+`model_source.v1` host capability; set `required(false)` to degrade instead.
+See [`mesh/docs/plugins/model-source.md`](../../docs/plugins/model-source.md)
+for the full contract and trust model.
+
+## Approving bound operations
+
+An operator can make the host ask your plugin before it dispatches a bound
+operation (`approve_operations`). Declare
+`capability(host_capabilities::OPERATION_APPROVAL)` and an operation named
+`operation_approval::OPERATION` taking `OperationApprovalRequest` and returning
+`OperationApprovalDecision`. A caller that knows which request an operation is
+for sends `operation_approval::METHOD` with a `BoundOperationRequestV2` when the
+host lists that capability. The rules are in the
+[plugin guide](../../docs/plugins/README.md#approving-bound-operations).
 
 ## Peer evidence verification
 

@@ -8,10 +8,15 @@ use std::{
     collections::HashMap,
     sync::{Mutex, OnceLock},
 };
-static LOCAL_SOURCE_POLICIES: OnceLock<Mutex<HashMap<String, HashMap<String, bool>>>> =
-    OnceLock::new();
-fn local_source_policy_registry() -> &'static Mutex<HashMap<String, HashMap<String, bool>>> {
-    LOCAL_SOURCE_POLICIES.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct LocalSourcePolicies {
+    models: HashMap<String, HashMap<String, bool>>,
+    aliases: HashMap<String, HashMap<String, String>>,
+}
+
+static LOCAL_SOURCE_POLICIES: OnceLock<Mutex<LocalSourcePolicies>> = OnceLock::new();
+fn local_source_policy_registry() -> &'static Mutex<LocalSourcePolicies> {
+    LOCAL_SOURCE_POLICIES.get_or_init(|| Mutex::new(LocalSourcePolicies::default()))
 }
 
 /// Record the current local source policy for a logical model profile.
@@ -29,9 +34,27 @@ pub(crate) fn register_local_source_policy(
     if model_id.is_empty() {
         return;
     }
-    if let Ok(mut models) = local_source_policy_registry().lock() {
-        let profiles = models.entry(model_id.to_string()).or_default();
+    if let Ok(mut policies) = local_source_policy_registry().lock() {
+        let profiles = policies.models.entry(model_id.to_string()).or_default();
         profiles.insert(runtime_profile.to_string(), local_source_required);
+    }
+}
+
+/// A configured spelling follows its public model's policy, including on
+/// unload and on a later cold load of the same model.
+pub(crate) fn register_local_source_policy_alias(
+    alias: &str,
+    model_id: &str,
+    runtime_profile: &str,
+) {
+    if alias != model_id
+        && let Ok(mut policies) = local_source_policy_registry().lock()
+    {
+        policies
+            .aliases
+            .entry(alias.to_owned())
+            .or_default()
+            .insert(runtime_profile.to_owned(), model_id.to_owned());
     }
 }
 
@@ -42,17 +65,17 @@ pub(crate) fn register_local_source_policy(
 /// fail closed forever. Callers must keep the entry registered while another
 /// runtime with the same model/profile pair is still active.
 pub(crate) fn unregister_local_source_policy(model_id: &str, runtime_profile: &str) {
-    let Ok(mut models) = local_source_policy_registry().lock() else {
+    let Ok(mut policies) = local_source_policy_registry().lock() else {
         return;
     };
-    let remove_model = if let Some(profiles) = models.get_mut(model_id) {
+    let remove_model = if let Some(profiles) = policies.models.get_mut(model_id) {
         profiles.remove(runtime_profile);
         profiles.is_empty()
     } else {
         false
     };
     if remove_model {
-        models.remove(model_id);
+        policies.models.remove(model_id);
     }
 }
 
@@ -60,21 +83,31 @@ pub(crate) fn local_source_required_for_model(
     model_id: &str,
     runtime_profile: Option<&str>,
 ) -> bool {
-    let Ok(models) = local_source_policy_registry().lock() else {
+    let Ok(policies) = local_source_policy_registry().lock() else {
         return true;
     };
-    let Some(profiles) = models.get(model_id) else {
-        return false;
-    };
-    if let Some(runtime_profile) = runtime_profile
-        && let Some(required) = profiles.get(runtime_profile)
-    {
-        return *required;
+    let profiles = policies.models.get(model_id);
+    let aliases = policies.aliases.get(model_id);
+    let alias_policy =
+        |profile: &str, target: &str| policies.models.get(target)?.get(profile).copied();
+    if let Some(profile) = runtime_profile {
+        let direct = profiles.and_then(|profiles| profiles.get(profile).copied());
+        let aliased = aliases
+            .and_then(|aliases| aliases.get(profile))
+            .and_then(|target| alias_policy(profile, target));
+        if direct.is_some() || aliased.is_some() {
+            return direct == Some(true) || aliased == Some(true);
+        }
     }
     // A legacy or unknown profile cannot safely select between local policies.
     // If any known profile is strict, fail closed until the sender provides an
     // exact profile that has been registered as fallback.
-    profiles.values().any(|required| *required)
+    profiles.is_some_and(|profiles| profiles.values().any(|required| *required))
+        || aliases.is_some_and(|aliases| {
+            aliases
+                .iter()
+                .any(|(profile, target)| alias_policy(profile, target) == Some(true))
+        })
 }
 
 pub(crate) fn effective_local_source_required(

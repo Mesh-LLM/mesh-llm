@@ -82,9 +82,11 @@ serving node can thus give an honest node strikes.
 A node advertises a model with receipts only when all of these are true:
 
 - the loaded runtime issues receipts, because its recorder started. The
-  recorder does not start on a stage with a quantized KV cache, or on a
-  backend other than the CPU and CUDA.
-- the backend of the runtime has rounding profiles: the CPU or CUDA.
+  recorder does not start on a stage with a quantized KV cache, on a
+  backend without rounding profiles, or for weights of a type without one on
+  its backend (such as f16 on CUDA and ROCm).
+- the backend of the runtime has rounding profiles: the CPU, CUDA, ROCm or
+  Metal.
 - the model serves chat completions.
 - every instance of the model issues receipts.
 - the receipts name a file of a Hugging Face repository at a commit.
@@ -212,7 +214,7 @@ of the peer.
 
 | Log line | Level | Meaning |
 |---|---|---|
-| `receipt <id> from <peer>: audit passed` | info | Every check ran and passed |
+| `receipt <id> from <peer>: audit passed` | info | Every check that ran passed. The [response](design/RECEIPTS.md#the-response-check) and prompt checks do not run for every request |
 | `receipt <id> from <peer>: no audit: <reason>` | info | The node did not audit the turn, or was not able to. This says nothing about the peer |
 | `receipt <id> from <peer>: strike N of 3 within 24 h: <reason>` | warn | One strike against the peer |
 | `receipt <id> from <peer>: audit failed: <failures>` | warn | A defect in something that the peer signed |
@@ -282,7 +284,10 @@ plugin reads in `receipt_no_audit_reason` (see the
 | `the response did not end whole`, `the response had no body`, `the response had no status`, `this node did not read the whole response`, `the peer answered with status` | `response_not_whole` | The response was not a whole turn. A plugin gets a reason only for a response that completed with a 2xx status, so a refused or failed response carries no code |
 
 **Evidence.** After a failure, the node keeps the evidence under
-`receipt-evidence/` in its identity state directory.
+`receipt-evidence/` in its identity state directory: for a node started in the
+ordinary way, the directory that holds its `peer_blocks.json` (`~/.mesh-llm`,
+or `~/.mesh-llm/identities/<digest>` when `MESH_LLM_NODE_KEY_PATH` names
+another key).
 
 - The file name is `<20-digit time in ms>-<32 hex digits>.json`. The log
   line and the block reason give the path.
@@ -294,6 +299,11 @@ plugin reads in `receipt_no_audit_reason` (see the
 - A file with `{"refused_receipt": ...}` holds a signed receipt that the
   audit refused before a challenge. `skippy recheck-receipt` does not read
   that form.
+- A plugin the operator granted can fetch a kept file by the
+  `receipt_evidence_digest` of its `exchange_finished` event; see
+  [Receipt evidence](plugins/README.md#receipt-evidence). Only a failed audit
+  that kept a file has a digest: a strike, a node without a state directory
+  and a failed write keep nothing, and their events carry none.
 
 **The workers.** If an audit worker ends unexpectedly, the node logs an
 error and starts it again, at most three times. Then the log has `receipt

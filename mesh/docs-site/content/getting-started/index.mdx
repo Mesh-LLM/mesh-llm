@@ -69,12 +69,7 @@ The discovery name is not an access-control credential. See
 
 If setup's summary shows the service running, a node already holds the ports
 below and the `serve` command fails because they are in use. Before running it,
-stop the service: on macOS and Linux with `mesh-llm stop`; on Windows by ending
-its scheduled task, which also ends its node:
-
-```powershell
-schtasks /End /TN mesh-llm
-```
+stop the service with `mesh-llm stop`.
 
 Or skip `serve` and load the model into the running node with
 `mesh-llm load unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL`. That node keeps
@@ -108,12 +103,9 @@ If the model does not load, stop Mesh and use the [model picker](/docs/running-m
 mesh-llm stop
 ```
 
-On Windows, if you loaded the model into the background service, end its task
-instead: `mesh-llm stop` ends that node, but the service starts it again.
-
-```powershell
-schtasks /End /TN mesh-llm
-```
+On Windows, this also ends the background service until your next logon. If the
+service uses another runtime root (`MESH_LLM_RUNTIME_ROOT`), end its task with
+`schtasks /End /TN mesh-llm`.
 
 ## 4. Chat in the console
 

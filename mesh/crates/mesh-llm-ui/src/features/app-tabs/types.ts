@@ -179,6 +179,8 @@ export type OutboundTransparencyMessage = {
   route: string[]
 }
 export type TransparencyMessage = InboundTransparencyMessage | OutboundTransparencyMessage
+/** A document attached to a message; `value` is its content in base64, or empty when this browser no longer has it. */
+export type ThreadDocument = { value: string; mimeType: string; fileName?: string }
 export type ThreadMessage = {
   id: string
   messageRole: MessageRole
@@ -190,6 +192,9 @@ export type ThreadMessage = {
   tokens?: string
   tokPerSec?: string
   ttft?: string
+  /** Why the server ended the answer early, e.g. `max_output_tokens`. */
+  incompleteReason?: string
+  documents?: ThreadDocument[]
   /** The per-request client nonce the serving frontend echoed
    *  (`x-capsule-client-nonce`); absent when the response carried none. */
   clientNonce?: string
@@ -472,6 +477,8 @@ export type ConfigurationDefaultsSetting = {
   canonicalPath?: string
   tomlSection?: string
   tomlKey?: string
+  // The plugin whose `[[plugin]]` entry holds the setting. Names may contain dots, so paths can't supply it.
+  pluginName?: string
   rendererId?: string
   controlHint?: string
   displayUnits?: readonly ConfigurationDisplayUnit[]
@@ -484,6 +491,14 @@ export type ConfigurationDefaultsSetting = {
   valueSchema?: ConfigurationSettingValueSchema
   control: ConfigurationDefaultsControl
   baselineValue?: string
+  // Default declared by the setting's owner, shown while the key is not in the config. It is never written for
+  // the operator, and control conditions do not count it as a configured value.
+  declaredDefault?: string
+  // Value of the key in the loaded config; undefined when the key is absent.
+  storedValue?: string
+  // A stored value is written back even when it equals the baseline (plugin-owned settings: dropping the key
+  // can make a required setting missing, or move the setting to whatever the plugin's fallback becomes).
+  keepsStoredValue?: boolean
   visibility?: 'standard' | 'advanced'
   mutability?: 'runtime' | 'restart-required'
   applyMode?: 'static_on_load' | 'dynamic_validation_only' | 'dynamic_apply'

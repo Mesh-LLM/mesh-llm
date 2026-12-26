@@ -56,8 +56,9 @@ mesh-llm serve --auto
 
 `--auto` discovers published meshes, chooses the best candidate, joins it, and
 starts serving if this machine has usable hardware. With no configured model, a
-node with 1–8 GB of local model-fit capacity offers the small-node default,
-including when it joins an existing mesh. The current default is the CPU-default
+node with 1 GB to 8 GiB of local model-fit capacity (an 8 GB card counts,
+unless `gpu.host_ram_offload` raises its fit budget past that) offers the
+small-node default, including when it joins an existing mesh. The current default is the CPU-default
 `meshllm/laya-multilingual-F16-GGUF`, which serves typed `/systemone` decisions
 rather than chat completions. Larger nodes starting a new mesh keep the
 chat-model tiers; an explicit `--model` or configured model takes precedence.
@@ -235,9 +236,19 @@ that file exists — an operator who created it gets a startup error if it is
 empty or unreadable, rather than a node that quietly serves standalone.
 
 `mesh-llm setup --service` installs a unit that runs a bare `serve` and loads
-`~/.config/mesh-llm/service.env`, so writing the token to
+`~/.config/mesh-llm/service.env` (`%APPDATA%\mesh-llm\service.env` on Windows,
+read by the service host when the task starts, where
+`MESH_LLM_SERVE_ARGS=--auto --model "C:\path with spaces\model.gguf"` adds
+flags to `serve`, quotes keeping a path with spaces whole), so writing the token to
 `~/.mesh-llm/invite.token` is enough to run a node joining that mesh as a service
-with no unit edits and no env line at all;
+with no unit edits and no env line at all, as long as the service started after
+the token was written: a node that starts before `invite.token` exists runs
+standalone and never looks for one later, so the first token needs a restart —
+`schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm` on Windows,
+`systemctl --user restart mesh-llm.service` on Linux, or
+`launchctl kickstart -k gui/$(id -u)/com.mesh-llm.mesh-llm` on macOS. Once the
+node has a token, the file is re-read on every rejoin, and a rotation is just
+replacing its contents.
 `MESH_LLM_JOIN_FILE=/path/to/invite.token` remains available when the token
 lives somewhere else. `MESH_LLM_JOIN` that is set but blank is an error, not a
 silent skip. Keeping the token out of argv and out of the unit file also keeps
@@ -346,8 +357,10 @@ nothing matched and no relay reached EOSE below the requested event limit,
 so scripts can tell an unreachable or incomplete search from an empty one.
 Listings received before interruption or truncation remain usable, but cannot
 prove an unlisted mesh is absent. `serve --auto` refuses to start a new mesh
-unless a relay completed a query below the requested event limit. Partial
-results can still supply join candidates. `client --auto` reports discovery
+unless a relay completed a query below the requested event limit. When no relay
+answers at all, it waits and asks again every 15 seconds, so a node started
+before its network is up joins once it is. Partial results can still supply
+join candidates. `client --auto` reports discovery
 outages but starts its local API and continues discovery instead of exiting.
 When using `--mesh-discovery-mode mdns`, discovery is LAN-scoped: mDNS TXT
 records advertise bounded capacity/model summaries and a token fingerprint.
@@ -431,6 +444,16 @@ mesh-llm auth trust add <owner-id>
 mesh-llm auth trust policy allowlist
 ```
 
+Trusted owners and revocations do not need a restart: a running node reads its
+trust store again on every heartbeat, about once a minute, and then drops and
+disconnects each peer its policy no longer accepts. Owners passed with
+`--trust-owner` stay trusted unless they are revoked.
+
+If the file is missing or does not load, a running node keeps the trust it last
+loaded. The next start is different: without the file the node has an empty
+trust store, with no revocations, and no policy (`off`) unless `--trust-policy`
+sets one. With a file that does not load, the node does not start.
+
 Related commands:
 
 ```bash
@@ -471,8 +494,12 @@ Their verification work budgets and peer records remain independent.
   supplied invite token.
 - Mesh connectivity uses managed iroh relay infrastructure by default when
   direct paths are unavailable in Nostr mode.
-- Hidden relay override flags exist for lab/debug deployments, but normal users
-  should not need to run their own relay.
+- Self-hosted relays are set with `network.iroh_relays` and
+  `network.nostr_relays` in `config.toml`, or for one run with the hidden
+  `--relay` and `--nostr-relay` flags. A config named with `--config` or
+  `MESH_LLM_CONFIG` that does not exist stops the node instead of starting
+  it on the managed relays. They are meant for lab and private deployments;
+  normal users should not need to run their own relay.
 - `/v1` request routing and Skippy stage traffic are separate paths. HTTP
   routing is latency-tolerant; stage splits require selected peers with suitable
   topology and latency.
@@ -510,6 +537,24 @@ Switching between unpublished operation and Nostr public discovery (`--auto`,
 direction. The active node key, Nostr key, mesh ID, last-mesh hint, signed
 genesis policy, and adopted membership are cleared. Other node-key namespaces,
 owner-account credentials, and trust-store settings are preserved. Restarts
-within the same discovery mode retain identity; an expired invite cannot restore prior
-membership after crossing this boundary. A supplied fresh invite can still join
-its intended mesh normally.
+within the same discovery mode retain identity; a node's expired invite cannot restore
+the membership it had before it crossed this boundary. A supplied fresh invite can
+still join its intended mesh normally. If a start is stopped while it deletes these
+files, the next start finishes that first, in whichever mode it runs. If a start can't
+delete them and none is gone yet, it refuses to run, and the previous mode still starts
+with the old identity. A node that waits for its network applies this again before each
+try, because another start can change the mode meanwhile.
+
+This applies to nodes that run on their saved key. A node on a throwaway key
+(`MESH_LLM_EPHEMERAL_KEY`, or `mesh-llm client` without `MESH_LLM_NODE_KEY_PATH`)
+never changes or deletes the files listed above, so starting one next to a `serve`
+node does not rotate that node's identity. Its own ownership certificate
+stays in memory. Other state is still shared with that node, such as `peer_blocks.json`
+and `receipt-evidence/`.
+
+- Such a client keeps its last-mesh hint and adopted membership in files of its own
+  (`~/.mesh-llm/client-*`), and forgets them when it crosses the same boundary. While
+  it has no membership file, an expired invite you supply is also accepted if it
+  matches the saved identity's membership, which is where clients kept theirs before.
+- A run with `MESH_LLM_EPHEMERAL_KEY` keeps neither. After its invite expires it can
+  rejoin the mesh it is running in, but once restarted it needs a fresh invite.

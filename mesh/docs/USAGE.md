@@ -36,6 +36,21 @@ the service, otherwise with `mesh-llm serve` in the background. Set
 `MESH_LLM_INSTALL_NO_SHORTCUT=1` (or pass `-NoShortcut` to a saved copy of the
 script) to skip it.
 
+It also installs the MeshLLM notification-area icon from the
+[Mesh-LLM/mesh-llm-tray](https://github.com/Mesh-LLM/mesh-llm-tray) release
+pinned in the script, into `%LOCALAPPDATA%\Programs\MeshLLM Tray`, only when
+the download matches the SHA-256 pinned with it, and starts it after `setup`
+in an interactive session. The icon shows
+whether the node is up and opens the console. Starting the node from the icon
+requires the scheduled task created when you opt into the background service
+during `setup`. The icon can also stop the node. Tick
+**Start with Windows** in its menu to keep it. In an interactive session a
+copy that is already running is stopped, replaced and started again; otherwise
+it is kept. `mesh-llm uninstall` stops and removes the icon it installed, with
+its Start with Windows entry, so the installer adds it only when the installed
+`mesh-llm uninstall --dry-run` plans that step. Set `MESH_LLM_INSTALL_NO_TRAY=1` (or
+pass `-NoTray`) to skip it.
+
 If you set `MESH_LLM_VULKAN_AVAILABLE=1` on 0.80.0 because `vulkaninfo` is
 unavailable, use `SKIPPY_VULKAN_AVAILABLE=1` in your shell or service
 environment before restarting the upgraded host.
@@ -94,7 +109,7 @@ Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/con
 
 `mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs under `target/gpu-tune/`.
 
-Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates.
+Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates. Decode tok/s here is completion tokens over the whole request, prefill included. The readiness request sends a different prompt, so it doesn't put the measured one in the cache. A trial's `prefill` counts show how many prompt tokens were cached anyway and how long the rest took. They're missing when the trial failed or the server didn't report them all, and missing means unknown, not uncached.
 
 ```bash
 mesh-llm benchmark tune --model /models/qwen3-8b.gguf
@@ -258,7 +273,13 @@ Strict local-source behavior has these operator-visible invariants:
   inode remain unchanged; otherwise they rehash.
   The persistent cache at `~/.mesh-llm/cache/hashes` (or
   `MESH_LLM_HASH_CACHE_DIR`) remains limited to legacy path-local identities in
-  `fallback` mode. The registered path is only a node-local locator.
+  `fallback` mode, and to the name an already hashed local GGUF is listed
+  under. That name finds the file only while the cache holds its digest and the
+  file is unchanged. After the file changes, or the cache is emptied or moved,
+  load the file once by its path. A changed file then has a new name.
+  Names are looked up only in the Hugging Face cache folder. After a restart,
+  a file elsewhere needs its path, or `hardware.model_path` in its config
+  entry. The registered path is only a node-local locator.
 - Strict inventory and load never consult the model catalog or Hugging Face
   and never use peer artifact transfer. A missing file, incomplete shard set,
   or SHA-256 mismatch excludes that node or fails startup instead of fetching
@@ -409,11 +430,34 @@ the daemon detects host activity and adapts inference admission:
   - `private_coarse_state`: emit the enum only when public-discovery mode is off; use
     known-empty availability publicly.
 
-**Platform support**: unsupported or headless platforms report `Unknown` and
-never infer idle. Manual override (`Auto`/`Active`/`Idle`) is session-only and
-not persisted in config. `reduce_priority` is best-effort: it captures the
-original process state, applies only through a safe platform capability, and
-restores on idle/shutdown.
+**Platform support**: unsupported platforms report `Unknown` and never infer
+idle. So do headless ones, except on Windows (see below). Manual override
+(`Auto`/`Active`/`Idle`) is session-only and not persisted in config.
+`reduce_priority` is best-effort: it captures the original process state,
+applies only through a safe platform capability, and restores on
+idle/shutdown.
+
+**On Windows**, the host is active when any of these holds:
+
+- keyboard or mouse input since the previous poll;
+- a full-screen app in the foreground (a video too), or presentation mode;
+- another program using 15 % or more of one 3D, Compute, Cuda or Graphics
+  engine of a GPU, on average since the previous poll. Video and copy engines
+  do not count. Neither do the node, the processes it started, the desktop
+  compositor, browsers (Chrome, Edge, Firefox, Brave, Opera) and animated
+  wallpapers (Wallpaper Engine, Lively).
+
+A node in session 0, such as one started over SSH or by a third-party service
+wrapper, only sees the GPU signal. The service that `mesh-llm setup` installs
+runs in your own session and sees all three.
+
+An inference server that the node did not start, such as Ollama or Lemonade
+behind the `openai-endpoint` plugin, counts as another program. So does an
+engine that a plugin started and left running when it exited. A peer's request
+to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
+itself. It resumes once the host has been idle for `idle_after_secs` plus
+`resume_debounce_secs`, 330 seconds by default. On such a node, use
+`reduce_priority` or leave the activity policy off.
 
 **Privacy**: no raw owner payloads, input events, app/window names, usernames,
 idle durations, timestamps, or detector errors appear in gossip, public status,
@@ -527,7 +571,17 @@ max_bytes            = 0         # 0 = no explicit byte cap
 min_tokens           = 64
 shared_stride_tokens = 32        # stride for shared-prefix record matching
 shared_record_limit  = 4         # max retained shared-prefix records
-
+# Durable L3 (disk) KV cache policy, all optional. Leave every key unset to use
+# Skippy's defaults. A key left out takes its default whatever other keys are
+# set, so each key changes only itself:
+# turn_persistence             = "idle-only"        # (default) | turn-end | off
+# record_format                = "append-only-delta"  # (default) | full-snapshot
+# shutdown_flush               = true              # off by default: write prefixes still in
+#                                                    # memory to disk when the model stops
+# shutdown_flush_budget_bytes  = 1073741824        # 1 GiB once the flush is on
+# shutdown_flush_timeout_ms    = 5000              # 5 s once the flush is on
+# model_disk_budget_bytes      = 5368709120        # e.g. a 5 GiB cap for this model
+# model_disk_low_water_percent = 75                # requires model_disk_budget_bytes
 # Schema-reserved fields (accepted but not yet wired to runtime):
 # keep_tokens          = 256     # session prompt retention
 # context_shift        = "auto"  # long-context shift
@@ -610,6 +664,14 @@ prefill_chunking                = "fixed"   # fixed schedule none
 prefill_chunk_size              = 512       # tokens per prefill chunk
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
+# generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
+#                                           # prefill budget, which helps hosts slower than 64 tok/s.
+#                                           # 0 = no lane-wait limit; the prefill budget still applies.
+#                                           # A request served by another node still has to send its
+#                                           # first byte within the routing node's own 5 min limit.
+#                                           # A local request is also cut after 10 min without a first
+#                                           # byte unless MESH_OPENAI_BACKEND_TIMEOUT_SECS is raised
+#                                           # (the local proxy follows it).
 
 # Staged-only / manual topology (set by planner; override carefully)
 # stage_model_path       = "/packages/stage-0.pkg"
@@ -1221,7 +1283,10 @@ draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15
-elsewhere, held to the draft's trained block. Block length adapts to the
+elsewhere, held to the draft's trained block. On Metal a draft you configure
+that was trained on a block of 2 to 8 tokens, with the anchor at block
+position 0, drafts its whole block: cap block - 1. A DSpark draft that drafts
+from the anchor keeps the cap of 6. Block length adapts to the
 measured verify cost and acceptance of each request, up to the cap;
 `SKIPPY_DFLASH_ADAPTIVE=0` is an off switch that pins blocks at the cap.
 
@@ -1339,7 +1404,7 @@ mesh-llm plugins install openai-endpoint
 You can also install directly from GitHub:
 
 ```bash
-mesh-llm plugins install Mesh-LLM/openai-endpoint
+mesh-llm plugins install Mesh-LLM/openai-endpoint-plugin
 ```
 
 Then enable the plugin in `~/.mesh-llm/config.toml`:
@@ -1411,6 +1476,8 @@ curl http://localhost:9337/v1/chat/completions \
 Notes:
 
 - mesh-llm does not start or supervise Lemonade; run it separately with the Desktop app or CLI.
+- On Windows, that makes Lemonade another program on the GPU: read
+  [Host activity policy](#host-activity-policy) before enabling `runtime.activity`.
 - Use the exact model ID returned by Lemonade's `/api/v1/models`.
 - The plugin reads the URL from its validated settings at initialization.
 - Plugin-process health and Lemonade endpoint health are separate; verify both
@@ -1443,10 +1510,24 @@ mesh silently collapses to one node and no peer ever appears. If you run a
 second `mesh-llm serve` on the same machine, give it its own identity first:
 
 - `MESH_LLM_NODE_KEY_PATH=/path/to/second.key` — stable dedicated identity for
-  the second node (recommended; the key file is created on first start).
+  the second node (recommended; the key file is created on first start). Its
+  state, ownership certificate included, is kept apart from the default node's
+  under `~/.mesh-llm/identities/`. Set the same variable for `mesh-llm auth`
+  commands about that node.
 - `MESH_LLM_EPHEMERAL_KEY=1` — throwaway in-memory identity for the process's
   lifetime; the node gets a fresh id on every restart, which discards owner
   attestation and node certificates.
+
+A client (`mesh-llm client`) starts with an ephemeral key by default. Set
+`MESH_LLM_NODE_KEY_PATH` to give it a stable identity instead, for example a
+client that buys inference through a payment plugin: the seller binds each
+open paid request to the buyer's node id, so a restart with a new id strands
+it. `MESH_LLM_EPHEMERAL_KEY` still wins over the key path. Give the client its
+own path, not the one a `serve` on the same machine uses, or both processes
+present the same node id. Moving that client between a public mesh (`--auto`,
+`--publish`, `--discover`) and a private one still rotates the key, in either
+direction, to keep the two identities apart: settle open paid requests before
+switching, because the new id cannot claim them.
 
 `mesh-llm serve --join` now rejects an invite token that names the joiner's
 own node id with an explicit error, instead of failing silently.

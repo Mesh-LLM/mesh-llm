@@ -125,6 +125,20 @@ pub fn local_ram_share_bytes(
     )
 }
 
+/// Budget a CPU-only task runtime fits against, independent of
+/// `host_ram_offload`: it executes in system RAM, never in device memory, so
+/// its budget is the host's RAM share, capped by `max_vram_gb` like every
+/// other RAM-backed budget. Zero where the local fit budget already answers
+/// for it instead: a unified-memory host (the device memory is the system
+/// memory) and a host without accelerator memory (its RAM is the whole fit
+/// budget).
+pub fn cpu_onnx_capacity_bytes(hw: &HardwareSurvey, max_vram_gb: Option<f64>) -> u64 {
+    if hw.is_soc || mesh_capacity_bytes(hw) == 0 {
+        return 0;
+    }
+    capped_capacity_bytes(hw.ram_offload_bytes, max_vram_gb)
+}
+
 /// What turning `host_ram_offload` on would add to the local fit budget.
 /// Zero when it is already on, and on hosts where the setting changes
 /// nothing: without accelerator memory, or with unified memory.
@@ -628,6 +642,43 @@ mod tests {
             ..HardwareSurvey::default()
         };
         assert_eq!(host_ram_offload_gain_bytes(&unified, None, false), 0);
+    }
+
+    #[test]
+    fn a_cpu_task_runtime_budgets_the_capped_host_ram_not_the_device() {
+        // A discrete host: the CPU runtime can only use the RAM share, so
+        // `--max-vram` bounds that share, not the device memory it cannot
+        // reach. The setting that moves the local fit budget does not apply.
+        let discrete = HardwareSurvey {
+            vram_bytes: 31_427_447_193,
+            gpu_vram: vec![12_878_610_432],
+            gpu_reserved: vec![None],
+            gpus: vec![gpu(12_878_610_432, None, false)],
+            system_ram_bytes: Some(33_488_429_056),
+            ram_offload_bytes: 18_548_836_761,
+            ..HardwareSurvey::default()
+        };
+        assert_eq!(cpu_onnx_capacity_bytes(&discrete, None), 18_548_836_761);
+        assert_eq!(cpu_onnx_capacity_bytes(&discrete, Some(6.0)), 6_000_000_000);
+
+        // A CPU-only host and a unified-memory host already answer with the
+        // local fit budget, which is the whole of the memory they serve from.
+        let cpu_only = HardwareSurvey {
+            vram_bytes: 24_000_000_000,
+            ram_offload_bytes: 24_000_000_000,
+            ..HardwareSurvey::default()
+        };
+        assert_eq!(cpu_onnx_capacity_bytes(&cpu_only, None), 0);
+
+        let unified = HardwareSurvey {
+            vram_bytes: 96_000_000_000,
+            is_soc: true,
+            gpu_vram: vec![96_000_000_000],
+            gpu_reserved: vec![None],
+            gpus: vec![gpu(96_000_000_000, None, true)],
+            ..HardwareSurvey::default()
+        };
+        assert_eq!(cpu_onnx_capacity_bytes(&unified, None), 0);
     }
 
     fn assert_breakdown_adds_up(memory: &AdvertisedMemory) {

@@ -157,6 +157,11 @@ pub(in crate::network::openai::response) fn insert_header_before_body(
     inserted as isize - removed as isize
 }
 
+/// How long an upstream may stay silent in the middle of a body that is read
+/// whole before anything goes to the client.
+pub(in crate::network::openai::response) const RESPONSE_BODY_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(30);
+
 #[derive(Clone, Copy)]
 pub(in crate::network::openai::response) struct ResponseBodyReadLimits {
     pub(in crate::network::openai::response) max_body_bytes: usize,
@@ -312,8 +317,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
 }
 
 /// Read the next chunk of HTTP response data without any timeout.
-/// Used by relay paths whose own body limits provide the lifetime bound.
-pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRead + Unpin>(
+async fn read_response_chunk<R: AsyncRead + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
 ) -> Result<usize> {
@@ -329,7 +333,9 @@ pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRe
     Ok(read_result)
 }
 
-async fn read_response_chunk_with_timeout<R: AsyncRead + Unpin>(
+pub(in crate::network::openai::response) async fn read_response_chunk_with_timeout<
+    R: AsyncRead + Unpin,
+>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     timeout: Duration,
@@ -551,6 +557,14 @@ pub(in crate::network::openai::response) async fn probe_http_response_with_timeo
     let mut buffered = Vec::with_capacity(8192);
     let parsed = loop {
         if let Some(parsed) = try_parse_response_headers(&buffered)? {
+            // Interim 1xx heads (100 Continue, 103 Early Hints, ...) precede
+            // the final response and carry no body: drop them and keep
+            // reading under the same budget. 101 Switching Protocols is the
+            // final response of an upgrade, so it is not skipped.
+            if (100..200).contains(&parsed.status_code) && parsed.status_code != 101 {
+                buffered.drain(..parsed.header_end);
+                continue;
+            }
             break parsed;
         }
         let first_read = buffered.is_empty();
@@ -859,6 +873,56 @@ mod tests {
             elapsed < Duration::from_millis(300),
             "partial bytes extended the overall header budget: {elapsed:?}"
         );
+    }
+
+    async fn probe_bytes(bytes: &'static [u8]) -> ResponseProbe {
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        writer.write_all(bytes).await.unwrap();
+        probe_http_response_with_timeout(&mut reader, Duration::from_secs(1))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn probe_skips_103_early_hints_and_reports_final_status() {
+        let probe = probe_bytes(
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\nHTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(probe.status_code, 500);
+        assert!(probe.buffered.starts_with(b"HTTP/1.1 500"));
+    }
+
+    #[tokio::test]
+    async fn probe_skips_100_continue_and_reports_final_status() {
+        let probe = probe_bytes(
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(probe.status_code, 200);
+    }
+
+    #[tokio::test]
+    async fn probe_treats_101_switching_protocols_as_final() {
+        let probe =
+            probe_bytes(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n").await;
+        assert_eq!(probe.status_code, 101);
+    }
+
+    #[tokio::test]
+    async fn probe_interim_response_shares_one_timeout_budget() {
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        writer
+            .write_all(b"HTTP/1.1 103 Early Hints\r\n\r\n")
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            probe_http_response_with_timeout(&mut reader, Duration::from_millis(100)),
+        )
+        .await
+        .expect("must time out before the outer guard");
+        assert!(is_timeout_error(&result.err().expect("must fail")));
     }
 
     #[tokio::test(start_paused = true)]

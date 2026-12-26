@@ -22,7 +22,7 @@ impl Node {
         }
         if let Some(manager) = self.plugin_manager().await {
             anyhow::ensure!(
-                !manager.has_exchange_hooks().await,
+                !manager.has_admission_hooks().await,
                 "live transcription is unavailable on a node with exchange admission plugins"
             );
         }
@@ -281,8 +281,15 @@ mod tests {
         )));
         node.register_runtime_instance_lifecycle(9, lifecycle);
         let backend = Arc::new(SpeechBackend::default());
-        node.register_native_backend("speech", "speech-instance", 9, Some(backend.clone()), None)
-            .await;
+        node.register_native_backend(
+            "speech",
+            "speech-instance",
+            9,
+            Some(backend.clone()),
+            None,
+            None,
+        )
+        .await;
         let options = RealtimeTranscriptionConfig {
             model: "speech#fast".into(),
             input_sample_rate: 48_000,
@@ -420,7 +427,7 @@ prefetch = false
         let backend: Arc<dyn InferenceBackend> = Arc::new(DropTrackingSpeechBackend {
             dropped: dropped.clone(),
         });
-        node.register_native_backend("speech", "speech-instance", 9, Some(backend), None)
+        node.register_native_backend("speech", "speech-instance", 9, Some(backend), None, None)
             .await;
 
         // Hold an active lease so the exclusive_gpu handoff queues its writer first.

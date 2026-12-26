@@ -126,6 +126,7 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| kv_disk_presentation(rendered))
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
+        .or_else(|| network_setting_presentation(rendered))
         .or_else(|| runtime_policy_presentation(rendered))
         .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
@@ -225,6 +226,30 @@ fn gpu_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     }
 }
 
+fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "network.dns_fallback" => Some(sp(
+            "DNS fallback mode",
+            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
+            MESHLLM_CATEGORY,
+            50,
+        )),
+        "network.iroh_relays" => Some(sp(
+            "iroh relays",
+            "iroh relay URLs (http, https, ws or wss) this node uses to reach peers behind NAT. Empty keeps the built-in relays. `--relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            51,
+        )),
+        "network.nostr_relays" => Some(sp(
+            "Nostr relays",
+            "Nostr relay URLs (ws:// or wss://) used to discover and publish meshes. Empty keeps the built-in relays. `--nostr-relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            52,
+        )),
+        _ => None,
+    }
+}
+
 fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "analytics.enabled" => Some(sp(
@@ -241,12 +266,6 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
             40,
         )
         .hint("toggle")),
-        "network.dns_fallback" => Some(sp(
-            "DNS fallback mode",
-            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
-            MESHLLM_CATEGORY,
-            50,
-        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
@@ -802,6 +821,14 @@ fn skippy_multimodal_presentation(rendered: &str) -> Option<SettingPresentation>
         )
         .unit("tokens")
         .hint("range")),
+        "defaults.skippy.generation_admission_timeout_secs" => Some(sp(
+            "Generation admission timeout",
+            "Set how long a request may wait for a free generation lane. Skippy adds it to the prefill budget, so slow hosts can raise it to finish long prompts. 0 removes the lane-wait limit; the prefill budget still applies.",
+            SKIPPY_CATEGORY,
+            65,
+        )
+        .unit("s")
+        .hint("range")),
         "defaults.skippy.prefill_chunk_schedule" => Some(sp(
             "Prefill chunk schedule",
             "Provide a comma-separated schedule for scheduled prefill chunking.",
@@ -886,6 +913,24 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .renderer("model-placement-model"),
         ),
+        "downloads.sources" => Some(sp(
+            "Model download sources",
+            "Ordered list of model download sources (default [\"huggingface\"]). Any other entry names an installed model_source.v1 plugin.",
+            RUNTIME_POLICY_CATEGORY,
+            35,
+        )),
+        "downloads.allow_full_audit_downloads" => Some(sp(
+            "Allow full audit downloads via plugins",
+            "Allow receipt audits to download full model shards through a model_source.v1 plugin when sparse range reads or verified local caches are unavailable (default false).",
+            RUNTIME_POLICY_CATEGORY,
+            36,
+        )),
+        "models.<model-ref>.download_sources" => Some(sp(
+            "Download sources",
+            "Per-model override for the ordered list of model download sources.",
+            RUNTIME_CATEGORY,
+            15,
+        )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(
                 "Context window size",
@@ -958,6 +1003,15 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
                 "Let the plugin follow what this node executes: requests, timing and token counts, never prompts or answers. Off unless turned on.",
                 PLUGIN_HOST_CATEGORY,
                 18,
+            )
+            .hint("toggle"),
+        ),
+        "plugin.<plugin-name>.allow_receipt_evidence" => Some(
+            sp(
+                "Receipt evidence",
+                "Let the plugin fetch the kept evidence of a failed receipt audit by its digest. Evidence holds the turn's prompt token ids and activations. Off unless turned on.",
+                PLUGIN_HOST_CATEGORY,
+                20,
             )
             .hint("toggle"),
         ),
@@ -1184,6 +1238,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     if rendered.starts_with("receipts.") {
         return Some(RECEIPTS_CATEGORY);
     }
+    if rendered.starts_with("downloads.") {
+        return Some(RUNTIME_POLICY_CATEGORY);
+    }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);
     }
@@ -1258,6 +1315,7 @@ fn unit_for_path(rendered: &str) -> Option<&'static str> {
         "safety_margin_gb" => Some("GB"),
         "cache_ram_mib" | "fit_target_mib" => Some("MiB"),
         "lifecycle_startup_timeout_ms" | "lifecycle_health_interval_ms" => Some("ms"),
+        "generation_admission_timeout_secs" => Some("s"),
         _ => None,
     }
 }

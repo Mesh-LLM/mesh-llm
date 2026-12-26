@@ -10,14 +10,11 @@ import {
   evaluateSettingControlState,
   getSettingBaselineValue,
   getSettingDisabledReason,
-  getSettingWriteDisposition
+  getSettingWriteDisposition,
+  shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
-import {
-  isPluginModelAllowlist,
-  parsePluginModelAllowlist,
-  serializePluginModelAllowlist
-} from '@/features/configuration/lib/plugin-model-allowlist'
+import { isPluginModelAllowlist, parsePluginModelAllowlist } from '@/features/configuration/lib/plugin-model-allowlist'
 import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 import {
   createConfigurationAuditSettingsFromSchema,
@@ -32,6 +29,7 @@ import {
   DEFAULT_MODEL_PLACEMENT_PATHS
 } from './config-adapter-schema'
 import { modelEntries, modelNameFromEntry } from './config-adapter-status'
+import { serializeDefaultSettingValue } from './config-adapter-setting-value'
 import {
   deletePath,
   modelEntryPathSegments,
@@ -74,10 +72,9 @@ function hasSchemaKind(
   return false
 }
 
-function normalizedChoiceValue(value: string) {
-  if (value === 'true') return 'on'
-  if (value === 'false') return 'off'
-  return value
+// A plugin may declare a plain string enum such as ["on", "off"]; the backend rejects booleans for it.
+function isStringEnumSchema(schema: ConfigurationSettingValueSchema | undefined): boolean {
+  return schema !== undefined && hasSchemaKind(schema, 'enum') && !hasSchemaKind(schema, 'boolean')
 }
 
 function splitCommaList(value: string): string[] {
@@ -85,33 +82,6 @@ function splitCommaList(value: string): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean)
-}
-
-function serializeDefaultSettingValue(setting: ConfigurationDefaultsSetting, value: unknown): string | undefined {
-  if (value == null) return undefined
-  if (typeof value === 'boolean' && setting.control.kind === 'choice') {
-    const optionValues = new Set(setting.control.options.map((option) => option.value))
-    if (optionValues.has('on') && optionValues.has('off')) return value ? 'on' : 'off'
-  }
-  if (typeof value === 'string' && setting.control.kind === 'choice') return normalizedChoiceValue(value)
-  if (Array.isArray(value) && setting.control.kind === 'text') {
-    if (objectArrayItemSchema(setting.valueSchema)) return JSON.stringify(value)
-    if (isPluginModelAllowlist(setting)) return serializePluginModelAllowlist(value)
-    return value.join(',')
-  }
-  if (value && typeof value === 'object' && setting.control.kind === 'text') {
-    if (
-      setting.canonicalPath === 'telemetry.headers' &&
-      !Array.isArray(value) &&
-      Object.keys(value as Record<string, unknown>).length === 0
-    )
-      return ''
-    return JSON.stringify(value)
-  }
-  if (typeof value === 'string') return value
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  if (setting.control.kind === 'choice') return String(value)
-  return undefined
 }
 
 function parseArrayItemValue(schema: ConfigurationSettingValueSchema, value: string): unknown {
@@ -133,6 +103,7 @@ function parseArrayItemValue(schema: ConfigurationSettingValueSchema, value: str
 function parseDefaultSettingValue(setting: ConfigurationDefaultsSetting, value: string): unknown {
   if (setting.control.kind === 'choice') {
     const optionValues = new Set(setting.control.options.map((option) => option.value))
+    if (isStringEnumSchema(setting.valueSchema)) return value
     if (optionValues.has('on') && optionValues.has('off')) {
       if (value === 'on') return true
       if (value === 'off') return false
@@ -192,7 +163,7 @@ function pluginEntryByName(
 
 function readPluginConfigPath(
   config: RuntimeControlMeshConfig,
-  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'tomlSection' | 'tomlKey'>
+  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'pluginName'>
 ): unknown {
   const parsed = parsePluginCanonicalPath(setting)
   if (!parsed) return undefined
@@ -243,20 +214,28 @@ function mergeConfigurationPluginSettingsIntoMeshConfig(
   if (!integrations) return []
   const instances = schema ? pluginInstanceByName(schema) : new Map<string, RuntimeConfigPluginInstance>()
   const diagnostics: RuntimeControlDiagnostic[] = []
+  // Read what the config holds before any write, so every decision below sees the same stored values.
+  const settings = integrations.settings.map((setting) => ({
+    ...setting,
+    storedValue: serializeDefaultSettingValue(setting, readPluginConfigPath(config, setting))
+  }))
 
-  for (const setting of integrations.settings) {
+  const shownNumbers = shownNumbersToWrite(settings, values)
+
+  for (const setting of settings) {
     const parsed = parsePluginCanonicalPath(setting)
     if (!parsed) continue
 
     const instance = instances.get(parsed.pluginName)
-    const nextValue = values[setting.id]
+    const writesShownNumber = shownNumbers.has(setting.id)
+    const nextValue = writesShownNumber ? getSettingBaselineValue(setting) : values[setting.id]
     const currentPlugin = pluginEntryByName(config, parsed.pluginName)
-    const currentValue = serializeDefaultSettingValue(setting, readPluginConfigPath(config, setting))
-    const writeDisposition = settingWriteDisposition(setting, integrations.settings, values)
+    const currentValue = setting.storedValue
+    const writeDisposition = writesShownNumber ? 'write' : settingWriteDisposition(setting, settings, values)
 
     if (writeDisposition === 'reject') {
-      if (shouldPreserveRejectedDisabledWrite(currentValue, nextValue)) continue
-      diagnostics.push(disabledWriteRejectedDiagnostic(setting, integrations.settings, values))
+      if (shouldPreserveRejectedPluginWrite(setting, currentValue, nextValue)) continue
+      diagnostics.push(disabledWriteRejectedDiagnostic(setting, settings, values))
       continue
     }
 
@@ -378,6 +357,20 @@ function disabledWriteRejectedDiagnostic(
 
 function shouldPreserveRejectedDisabledWrite(currentValue: string | undefined, nextValue: string | undefined): boolean {
   return nextValue == null || currentValue === nextValue
+}
+
+// A disabled plugin setting is only rejected when saving would change the config. An unset setting that still
+// shows its baseline, such as a declared default, writes nothing, so it does not block the save.
+function shouldPreserveRejectedPluginWrite(
+  setting: ConfigurationDefaultsSetting,
+  currentValue: string | undefined,
+  nextValue: string | undefined
+): boolean {
+  if (shouldPreserveRejectedDisabledWrite(currentValue, nextValue)) return true
+  if (currentValue !== undefined || nextValue == null) return false
+  return (
+    nextValue === getSettingBaselineValue(setting) || (setting.control.kind === 'text' && nextValue.trim().length === 0)
+  )
 }
 
 function currentBuiltInSettingValue(

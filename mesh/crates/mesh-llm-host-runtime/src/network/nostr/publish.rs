@@ -7,9 +7,10 @@ use super::discovery::{
 };
 #[cfg(test)]
 use super::discovery::{RelayFetchResult, merge_relay_fetch_results};
-use super::keys::load_or_create_keys;
+use super::keys::node_keys;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use nostr_sdk::prelude::*;
 use std::time::Duration;
 
@@ -53,7 +54,7 @@ pub struct Publisher {
 
 impl Publisher {
     pub async fn new(keys: Keys, relays: &[String]) -> Result<Self> {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        super::install_default_tls_provider();
         let client = Client::new();
         for relay in relays {
             client.add_relay(relay).await?;
@@ -234,7 +235,7 @@ pub async fn publish_watchdog(
         let _ = emit_event(OutputEvent::NostrPublishing {
             message: "📡 Taking over Nostr publishing for the mesh".to_string(),
         });
-        let Some(keys) = load_watchdog_publish_keys(check_interval_secs).await else {
+        let Some(keys) = load_watchdog_publish_keys(&node, check_interval_secs).await else {
             continue;
         };
         publish_loop(
@@ -508,8 +509,11 @@ fn listing_presence_after_backoff(
     listing_presence(meshes, health, current_mesh_id, served)
 }
 
-async fn load_watchdog_publish_keys(check_interval_secs: u64) -> Option<Keys> {
-    match load_or_create_keys() {
+async fn load_watchdog_publish_keys(
+    node: &crate::mesh::Node,
+    check_interval_secs: u64,
+) -> Option<Keys> {
+    match node_keys(node) {
         Ok(keys) => Some(keys),
         Err(err) => {
             tracing::warn!("Failed to load Nostr keys for publish takeover: {err}");
@@ -683,7 +687,9 @@ async fn collect_wanted_models(
     wanted
 }
 
-async fn collect_available_models(
+/// The models on disk that a listing names besides the served ones. The content
+/// name of a local GGUF is left out: it tells everyone which file this is.
+pub(crate) async fn collect_available_models(
     node: &crate::mesh::Node,
     peers: &[crate::mesh::PeerInfo],
     served_set: &std::collections::HashSet<&str>,
@@ -693,6 +699,7 @@ async fn collect_available_models(
     for peer in peers {
         extend_unique_filtered(&mut available, peer.available_models.clone(), served_set);
     }
+    available.retain(|model| !is_content_ref(model));
     available
 }
 

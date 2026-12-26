@@ -6,6 +6,7 @@ use super::*;
 fn owner_fields_roundtrip_through_proto_announcement() {
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xAB; 32]).public());
     let ann = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -107,8 +108,12 @@ fn owner_fields_roundtrip_through_proto_announcement() {
             .iter()
             .any(|feature| feature == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST)
     );
-    assert!(skippy.features.iter().any(|feature| feature
-        == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19));
+    assert!(
+        skippy
+            .features
+            .iter()
+            .any(|feature| feature == skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION)
+    );
     assert_eq!(
         proto_pa
             .owner_attestation
@@ -199,6 +204,7 @@ fn advertised_model_throughput_roundtrips_through_proto_announcement() {
     let salt = [0xC3; mesh_llm_routing::cache_inventory::CACHE_AFFINITY_SALT_BYTES];
     let prefix_hash = 0xfeed_beef;
     let ann = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -432,6 +438,7 @@ fn inference_admission_state_roundtrips_through_proto_announcement() {
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xAD; 32]).public());
     let expected_state = crate::proto::node::InferenceAdmissionState::RemotePaused;
     let ann = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -527,13 +534,13 @@ fn proto_announcement_without_required_generation_bundle_is_not_stage_compatible
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xD0; 32]).public());
     for missing in [
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
-        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
+        skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
     ] {
         let features = [
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL,
-            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19,
+            skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION,
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STATUS_LIST,
             skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_LOCAL_GGUF_CONTENT_ID_V1,
         ]
@@ -619,8 +626,7 @@ fn partial_duplicate_stage_records_do_not_form_a_generation_bundle() {
                 major: skippy_protocol::STAGE_SUBPROTOCOL_MAJOR,
                 features: vec![
                     skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
-                    skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_PROTOCOL_GENERATION_V19
-                        .to_string(),
+                    skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_GENERATION.to_string(),
                 ],
             },
             crate::proto::node::MeshSubprotocol {
@@ -744,6 +750,7 @@ fn unknown_stage_feature_does_not_enable_local_gguf_content_id_support() {
 fn test_proto_round_trip_with_bandwidth_and_tflops() {
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xBC; 32]).public());
     let ann = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -1156,6 +1163,7 @@ fn claimed_log_head_test_announcement(
     claimed_log_head: Option<crate::mesh::ClaimedLogHead>,
 ) -> super::super::PeerAnnouncement {
     super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -1274,6 +1282,7 @@ fn proto_announcement_without_claimed_log_head_decodes_as_absent() {
     let peer_id = EndpointId::from(SecretKey::from_bytes(&[0xD0; 32]).public());
     // Build a local announcement with no claimed_log_head.
     let ann = super::super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: iroh::EndpointAddr {
             id: peer_id,
             addrs: Default::default(),

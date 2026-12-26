@@ -40,6 +40,23 @@ mesh-llm gpus detect --json | jq .
 - In the shipped Skippy-enabled binary, platform tools alone are not enough: if the embedded backend does not enumerate a GPU, the node should report CPU-only rather than advertising probe-visible GPU capacity
 - `--json` emits machine-readable inventory and benchmark payloads suitable for automation
 
+### 0-sim. Synthetic runtime and virtual hardware personas (no Skippy / weights required)
+
+For fast local verification of hardware tiers, capacity budgets, multi-node QUIC routing, OpenAI tool-calling/streaming, and fault injection without compiling a Skippy native runtime or downloading model weights:
+
+```bash
+just build-sim
+just test-sim
+```
+
+- Hardware personas (`MESH_LLM_SIM_HARDWARE`): `cpu-only-16gb`, `8gb-rtx4060`, `24gb-rtx4090`, `2x24gb-3090`, `mac-64gb-unified`, `mac-128gb-unified`, `rocm-gfx1151`, `mi300x-192gb`, inline JSON, or `@path.json`.
+- Virtual models (`--model sim://...`): `sim://small-1b`, `sim://qwen3-8b`, `sim://vision-7b`, `sim://coder-32b`, `sim://llama-70b`, `sim://moe-120b`, `sim://embed-small`, or parameterized `sim://name?size_gb=12&ctx=16384&vision=true&reasoning=true`.
+- Interactive isolated clusters: `just sim-cluster --preset hetero-2node --hold` (presets: `single`, `host-client`, `hetero-2node`, `failover-2host`, or custom `--node name=...,role=serve|client,persona=...,model=sim://...,join=...`).
+- Live fault injection (loopback management API, `Content-Type: application/json`):
+  - `GET http://127.0.0.1:<console>/api/sim/state`
+  - `POST http://127.0.0.1:<console>/api/sim/fault` (`fail_load_error`, `fail_next_requests`, `fail_error_kind`, `fail_mid_stream_after_tokens`, `stall_after_tokens`, `stall_ms`, `ttft_ms`, `token_delay_ms`, `override_reply`, `force_tool_call`, `reset`).
+- Safety guardrails: compiled only under `--features synthetic-runtime` (never in default or release builds) and hard-refuses `--publish`, `--auto`, and `--discover`.
+
 ### 0a. Startup config smoke
 
 Create `~/.mesh-llm/config.toml`:
@@ -885,6 +902,8 @@ implementation gate.
 - Kill a node, restart it with `--join <token>`
 - Rejoin loop (60s) reconnects to bootstrap if connection drops
 - Inbound reconnection clears dead_peers entry
+- The first connection back after losing all of them, in either direction, clears
+  every dead_peers entry, so a node that was itself offline finds the whole mesh again
 - Model goes warm again, cross-model routing resumes
 
 ### 13. Gossip stability

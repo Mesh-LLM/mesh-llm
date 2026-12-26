@@ -75,6 +75,7 @@ fn make_test_state_endpoint_id(seed: u8) -> iroh::EndpointId {
 fn make_test_state_peer(seed: u8, role: mesh::NodeRole) -> mesh::PeerInfo {
     let id = make_test_state_endpoint_id(seed);
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id,
         addr: iroh::EndpointAddr {
             id,

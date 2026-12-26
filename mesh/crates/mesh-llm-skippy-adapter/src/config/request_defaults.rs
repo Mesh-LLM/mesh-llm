@@ -1,5 +1,4 @@
 use anyhow::{Result, bail};
-use skippy_inference_api::ReasoningEffort;
 use skippy_serving::{EmbeddedReasoningBudget, EmbeddedReasoningEnabled, EmbeddedReasoningFormat};
 
 use super::support::string_list_value;
@@ -205,11 +204,11 @@ pub(super) fn resolve_reasoning_budget(value: &ReasoningBudget) -> Option<Embedd
     match value {
         ReasoningBudget::Integer(tokens) => Some(EmbeddedReasoningBudget::Tokens(*tokens)),
         ReasoningBudget::String(value) => match value.as_str() {
-            "auto" => Some(EmbeddedReasoningBudget::Auto),
             "unrestricted" => Some(EmbeddedReasoningBudget::Unrestricted),
-            "low" => Some(EmbeddedReasoningBudget::Effort(ReasoningEffort::Low)),
-            "medium" => Some(EmbeddedReasoningBudget::Effort(ReasoningEffort::Medium)),
-            "high" => Some(EmbeddedReasoningBudget::Effort(ReasoningEffort::High)),
+            // Retain the caps from Skippy's old effort-based operator budgets.
+            "low" => Some(EmbeddedReasoningBudget::Tokens(1_024)),
+            "medium" => Some(EmbeddedReasoningBudget::Tokens(4_096)),
+            "high" => Some(EmbeddedReasoningBudget::Tokens(8_192)),
             _ => None,
         },
     }

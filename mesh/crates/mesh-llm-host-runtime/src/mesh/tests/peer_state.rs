@@ -1,6 +1,7 @@
 /// Builds a minimal peer announcement for peer-state tests.
 fn peer_state_test_announcement(addr: EndpointAddr) -> super::PeerAnnouncement {
     super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr,
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -519,6 +520,7 @@ fn gossip_frame_roundtrip_preserves_scanned_model_metadata() {
     };
 
     let local_ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -890,6 +892,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
         peers: vec![PeerAnnouncement {
             endpoint_id: peer_id_bytes.clone(),
             role: NodeRole::Worker as i32,
+            serialized_addr: serde_json::to_vec(&EndpointAddr::new(peer_id)).unwrap(),
             ..Default::default()
         }],
     };
@@ -967,6 +970,7 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -1070,6 +1074,7 @@ fn transitive_peer_merge_preserves_richer_direct_address() {
         addrs: weak_addrs,
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: weak_addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -1145,6 +1150,7 @@ fn transitive_peer_merge_preserves_richer_direct_address() {
         addrs: richer_addrs,
     };
     let ann2 = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: richer_addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,

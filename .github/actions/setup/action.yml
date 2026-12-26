@@ -38,3 +38,9 @@ runs:
     - name: Turn on the GitHub sccache backend
       shell: bash
       run: echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+    # ONNX Runtime's build script writes its dynamic library into the profile
+    # directory and the `examples`/`deps` directories beneath it, and fails
+    # when one is missing. Every build entry point goes through this action.
+    - name: Prepare the ONNX Runtime build directories
+      shell: bash
+      run: scripts/prepare-ort-build-dirs.sh

@@ -361,12 +361,13 @@ impl Node {
                 plugin_id,
                 generation,
                 request,
+                context,
                 response_tx,
             } => {
                 if let Some(manager) = self.plugin_manager().await {
                     tokio::spawn(async move {
                         let result = manager
-                            .bound_operation(&plugin_id, generation, request)
+                            .bound_operation(&plugin_id, generation, request, context)
                             .await;
                         let _ = response_tx.send(result);
                     });
@@ -421,6 +422,28 @@ impl Node {
                     crate::network::peer_blocks::apply_plugin_request(self, plugin_id, request)
                         .await;
                 let _ = response_tx.send(response);
+                Ok(())
+            }
+            crate::plugin::PluginMeshEvent::ReceiptEvidence {
+                plugin_id,
+                request,
+                response_tx,
+            } => {
+                // The transfer can take minutes and a slow plugin must not
+                // hold up the events behind it, so it runs on its own task.
+                let node = self.clone();
+                tokio::spawn(async move {
+                    let mut response_tx = response_tx;
+                    // Nobody waits for the answer once the forwarder gave up
+                    // (its own timeout, or the plugin connection ended).
+                    let response = tokio::select! {
+                        response = crate::network::receipt_audit::serve_receipt_evidence(
+                            &node, plugin_id, request,
+                        ) => response,
+                        () = response_tx.closed() => return,
+                    };
+                    let _ = response_tx.send(response);
+                });
                 Ok(())
             }
             crate::plugin::PluginMeshEvent::ModelRequirementsWithdraw { plugin_id } => {
@@ -548,27 +571,28 @@ impl Node {
         plugin_id: &str,
         generation: u64,
     ) -> anyhow::Result<()> {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
-        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, generation)), peers)
+        let peers = self
+            .peers_for_mesh_snapshot(plugin_manager, Some(plugin_id))
+            .await;
+        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, Some(generation))), peers)
             .await
     }
 
-    async fn send_mesh_snapshot(
+    /// To every plugin, to one that missed events, or to one process of a plugin.
+    pub(super) async fn send_mesh_snapshot(
         &self,
         plugin_manager: &crate::plugin::PluginManager,
-        target: Option<(&str, u64)>,
+        target: Option<(&str, Option<u64>)>,
         peers: Vec<PeerInfo>,
     ) -> anyhow::Result<()> {
         let send = |event| async move {
             match target {
-                Some((plugin_id, generation)) => {
+                Some((plugin_id, Some(generation))) => {
                     plugin_manager
                         .send_mesh_event_to(plugin_id, generation, event)
                         .await
                 }
+                Some((plugin_id, None)) => plugin_manager.send_mesh_event(plugin_id, event).await,
                 None => plugin_manager.broadcast_mesh_event(event).await,
             }
         };
@@ -590,10 +614,14 @@ impl Node {
                 .await,
             );
         }
+        let peer_kind = match target {
+            Some((plugin_id, None)) => plugin_manager.missed_peer_kind(plugin_id).await,
+            _ => crate::plugin::proto::mesh_event::Kind::PeerUp,
+        };
         for peer in peers {
             if let Err(err) = send(
                 self.build_mesh_event(
-                    crate::plugin::proto::mesh_event::Kind::PeerUp,
+                    peer_kind,
                     Some(peer_info_to_mesh_peer(&peer)),
                     String::new(),
                 )
@@ -852,26 +880,21 @@ impl Node {
         signed: bool,
         skip_peer: Option<EndpointId>,
     ) -> Vec<(EndpointId, Connection)> {
-        {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(peer_id, _)| {
-                    plugin_frame_recipient(
-                        **peer_id,
-                        skip_peer,
-                        target,
-                        signed,
-                        state
-                            .peers
-                            .get(*peer_id)
-                            .is_some_and(|peer| peer.plugin_origin_signature_supported),
-                    )
-                })
-                .map(|(peer_id, conn)| (*peer_id, conn.clone()))
-                .collect()
-        }
+        let mut conns = self.mesh_data_connections().await;
+        let state = self.state.lock().await;
+        conns.retain(|(peer_id, _)| {
+            plugin_frame_recipient(
+                *peer_id,
+                skip_peer,
+                target,
+                signed,
+                state
+                    .peers
+                    .get(peer_id)
+                    .is_some_and(|peer| peer.plugin_origin_signature_supported),
+            )
+        });
+        conns
     }
 
     pub(crate) async fn broadcast_plugin_bulk_frame(

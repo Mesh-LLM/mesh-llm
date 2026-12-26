@@ -32,6 +32,9 @@ serving = [
 identity = ["dep:mesh-llm-identity"]
 # Install plugin archives into the local plugin store.
 plugin-install = ["dep:mesh-llm-plugin-manager"]
+# ONNX task families (OCR, image similarity, depth, classification) served by a
+# local ONNX model. Off by default: it links the ONNX runtime.
+onnx-task-runtime = ["mesh-llm-embedded-runtime?/onnx-task-runtime"]
 
 [lints]
 workspace = true
@@ -49,7 +52,7 @@ serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio = { version = "1", optional = true, features = ["rt", "sync", "time"] }
 tokio-tungstenite = { workspace = true, optional = true, features = ["rustls-tls-native-roots"] }
-rustls = { version = "0.23", optional = true, default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 rustls-native-certs = { version = "0.8", optional = true }
 futures-util = { version = "0.3", optional = true, default-features = false, features = ["sink"] }
 

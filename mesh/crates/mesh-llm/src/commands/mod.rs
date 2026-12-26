@@ -119,9 +119,11 @@ async fn load_installed_native_runtime(cli: &Cli) {
 /// same local fit budget as `serve`, so they honour `gpu.host_ram_offload`
 /// from the config. An absent config leaves the default, off; an unreadable or
 /// invalid one fails the command, as it fails `serve`, rather than selecting
-/// against a budget the owner did not ask for.
+/// against a budget the owner did not ask for. Only `[gpu]` is read, so the
+/// config is not checked against plugin manifests: that check runs every
+/// configured plugin's executable, which these commands have no reason to start.
 fn apply_config_host_ram_offload(config_path: Option<&std::path::Path>) -> Result<()> {
-    let config = mesh_llm_host_runtime::command_support::plugin::load_config(config_path)?;
+    let config = mesh_llm_config::load_config(config_path)?;
     mesh_llm_system::capacity::set_process_host_ram_offload(
         config.gpu.host_ram_offload.unwrap_or(false),
     );
@@ -169,13 +171,28 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             if models_command_reads_fit_budget(command) {
                 load_installed_native_runtime(cli).await;
             }
-            dispatch_models_command(command).await?;
+            dispatch_models_command(cli, command).await?;
             Ok(())
         }
-        Command::Download { name, draft } => {
+        Command::Download {
+            name,
+            draft,
+            download_source,
+            file,
+        } => {
             apply_config_host_ram_offload(cli.config.as_deref())?;
             load_installed_native_runtime(cli).await;
-            dispatch_download_command(name.as_deref(), *draft).await
+            let effective_source = download_source
+                .as_deref()
+                .or(cli.download_source.as_deref());
+            dispatch_download_command(
+                cli,
+                name.as_deref(),
+                *draft,
+                effective_source,
+                file.as_deref(),
+            )
+            .await
         }
         Command::Update { .. } => mesh_llm_commands::update::run_update(cli).await,
         Command::Gpus { json, command } => dispatch_gpus(cli, *json, command.as_ref()).await,
@@ -238,7 +255,9 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Unload { name, port } => run_drop(name, *port).await,
         Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
-        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
+        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(
+            mesh_llm_host_runtime::command_support::discovery::child_runtime_root,
+        ),
         Command::Discover(DiscoverArgs {
             name,
             model,
@@ -259,6 +278,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
                 region: region.clone(),
                 auto_join: *auto,
                 relays: relay.clone(),
+                config_path: cli.config.clone(),
                 discovery_mode: cli.effective_mesh_discovery_mode(),
                 supplied_join_tokens: cli.joining.join.clone(),
             })
@@ -282,6 +302,70 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         | Command::Hermes(_)
         | Command::Openclaw(_) => unreachable!("handled by dispatch_command"),
         Command::ExternalPlugin(args) => run_external_plugin_command(cli, args).await,
+        Command::Completions { shell } => print_shell_completions(*shell),
+    }
+}
+
+/// Completion scripts are piped into pagers and `head` constantly; a consumer
+/// that closes the pipe early is not an error.
+pub(crate) fn print_shell_completions(shell: clap_complete::Shell) -> Result<()> {
+    let mut out = mesh_llm_events::console_out();
+    print_shell_completions_into(shell, &mut out)
+}
+
+fn print_shell_completions_into(
+    shell: clap_complete::Shell,
+    out: &mut impl std::io::Write,
+) -> Result<()> {
+    let script = mesh_llm_cli::shell_completions(shell);
+    match out.write_all(script.as_bytes()).and_then(|()| out.flush()) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(test)]
+mod completions_dispatch_tests {
+    use super::print_shell_completions_into;
+
+    /// `source <(mesh-llm completions bash)` closes the read end as soon as
+    /// the shell has the script; the write must resolve to Ok instead of
+    /// surfacing the pipe failure to the user.
+    #[test]
+    fn print_shell_completions_into_tolerates_a_broken_pipe() {
+        use std::io::{self, Write};
+        struct BrokenPipe;
+        impl Write for BrokenPipe {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::BrokenPipe))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = BrokenPipe;
+        print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect("a broken pipe on the completions output must not be an error");
+    }
+
+    /// The same helper still propagates ordinary write failures.
+    #[test]
+    fn print_shell_completions_into_surfaces_other_write_errors() {
+        use std::io::{self, Write};
+        struct AlwaysFails;
+        impl Write for AlwaysFails {
+            fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("disk gone"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut sink = AlwaysFails;
+        let error = print_shell_completions_into(clap_complete::Shell::Bash, &mut sink)
+            .expect_err("non-pipe write failures must surface");
+        assert!(error.to_string().contains("disk gone"), "got: {error}");
     }
 }
 
@@ -366,11 +450,13 @@ async fn run_plugin_command(command: &mesh_llm_cli::PluginCommand, cli: &Cli) ->
                 mesh_llm_commands::plugin::fetch_capability_providers(cli.node.console).await;
             mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
         }
-        mesh_llm_cli::PluginCommand::Info { .. } => {
+        mesh_llm_cli::PluginCommand::Info { name } => {
             if !mesh_llm_commands::plugin::run_plugin_command(command, None).await? {
                 let rows = resolved_plugin_list_rows(cli)?;
                 mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
             }
+            mesh_llm_commands::plugin_operations::print_plugin_operations(cli.node.console, name)
+                .await?;
         }
         _ => {
             mesh_llm_commands::plugin::run_plugin_command(command, None).await?;

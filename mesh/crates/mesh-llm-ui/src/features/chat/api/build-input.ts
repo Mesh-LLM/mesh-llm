@@ -9,7 +9,7 @@ type PartMetadata = {
   fileName?: string
 }
 
-function getPartMetadataFileName(metadata: unknown): string | undefined {
+export function getPartMetadataFileName(metadata: unknown): string | undefined {
   return typeof metadata === 'object' && metadata !== null && 'fileName' in metadata
     ? (metadata as PartMetadata).fileName
     : undefined
@@ -48,7 +48,7 @@ function isUIMessage(msg: UIMessage | ModelMessage): msg is UIMessage {
 }
 
 async function partToContentBlock(
-  part: MessagePart,
+  part: MessagePart | ContentPart,
   clientId: string,
   requestId: string,
   uploadCache?: AttachmentUploadCache
@@ -69,51 +69,18 @@ async function partToContentBlock(
     return { type: 'input_audio', audio_url }
   }
   if (part.type === 'document') {
-    const url =
-      part.source.type === 'url'
-        ? part.source.value
-        : await uploadDataSource(part.source, clientId, requestId, getPartMetadataFileName(part.metadata), uploadCache)
-    return {
-      type: 'input_file',
-      url,
-      mime_type: part.source.mimeType,
-      file_name: getPartMetadataFileName(part.metadata)
+    const fileName = getPartMetadataFileName(part.metadata)
+    if (!part.source.value) {
+      return { type: 'input_text', text: `[An attached file is no longer available${fileName ? `: ${fileName}` : ''}]` }
     }
-  }
-  return null
-}
-
-async function contentPartToBlock(
-  part: ContentPart,
-  clientId: string,
-  requestId: string,
-  uploadCache?: AttachmentUploadCache
-): Promise<ResponsesInputContentBlock | null> {
-  if (part.type === 'text') {
-    return { type: 'input_text', text: part.content }
-  }
-  if (part.type === 'image') {
-    const image_url =
-      part.source.type === 'url' ? part.source.value : `data:${part.source.mimeType};base64,${part.source.value}`
-    return { type: 'input_image', image_url }
-  }
-  if (part.type === 'audio') {
-    const audio_url =
-      part.source.type === 'url'
-        ? part.source.value
-        : await uploadDataSource(part.source, clientId, requestId, getPartMetadataFileName(part.metadata), uploadCache)
-    return { type: 'input_audio', audio_url }
-  }
-  if (part.type === 'document') {
-    const url =
-      part.source.type === 'url'
-        ? part.source.value
-        : await uploadDataSource(part.source, clientId, requestId, getPartMetadataFileName(part.metadata), uploadCache)
+    // Not `url`: the node drops a file sent that way without an error. It converts these with a plugin or refuses them.
     return {
       type: 'input_file',
-      url,
+      ...(part.source.type === 'url'
+        ? { file_url: part.source.value }
+        : { file_data: `data:${part.source.mimeType};base64,${part.source.value}` }),
       mime_type: part.source.mimeType,
-      file_name: getPartMetadataFileName(part.metadata)
+      filename: fileName
     }
   }
   return null
@@ -151,7 +118,7 @@ async function convertModelMessage(
   }
 
   const content: ResponsesInputContentBlock[] = (
-    await Promise.all(msg.content.map((part) => contentPartToBlock(part, clientId, requestId, uploadCache)))
+    await Promise.all(msg.content.map((part) => partToContentBlock(part, clientId, requestId, uploadCache)))
   ).filter((b): b is ResponsesInputContentBlock => b !== null)
 
   if (content.length === 0) return null

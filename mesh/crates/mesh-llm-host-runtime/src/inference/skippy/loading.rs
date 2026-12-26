@@ -31,7 +31,7 @@ impl SkippyModelHandle {
     pub(crate) fn output_activation_boundary(
         &self,
     ) -> Option<skippy_runtime::ActivationBoundaryDesc> {
-        self.runtime.output_activation_boundary()
+        self.loaded.runtime.output_activation_boundary()
     }
 
     pub(super) fn resolved_mtp_source(
@@ -100,6 +100,8 @@ impl SkippyModelHandle {
                 runtime_events::SkippySessionRuntimeEventObserver::new(),
             )),
             receipts: options.receipts.clone().map(Into::into),
+            trace: Default::default(),
+            local_stream_mode: Default::default(),
         };
         let embedded_args = options.embedded_openai.unwrap_or_else(|| {
             resolver::ResolvedEmbeddedOpenAiArgs::direct_single_stage_defaults(
@@ -171,6 +173,8 @@ impl SkippyModelHandle {
                 telemetry_level: telemetry.level,
                 session_lifecycle_observer: Some(session_observer),
                 receipts: None,
+                trace: Default::default(),
+                local_stream_mode: Default::default(),
             },
             embedded_args,
             hook_policy,
@@ -259,7 +263,7 @@ impl SkippyModelHandle {
         request.serving_telemetry = Some(telemetry);
         let model =
             Self::finish_load_with_open_events(request, guardrails.config, model_open_events)?;
-        register_stage0_compute_meter(&model.config.run_id, &model.runtime);
+        register_stage0_compute_meter(&model.config.run_id, &model.loaded.runtime);
         Ok(model)
     }
 
@@ -314,10 +318,9 @@ impl SkippyModelHandle {
     ) -> Result<Self> {
         let loaded = request.load()?;
         Ok(Self {
-            runtime: loaded.runtime,
-            backend: loaded.backend,
-            config: loaded.config,
-            thinking: loaded.thinking,
+            backend: loaded.backend.clone(),
+            config: loaded.config.clone(),
+            thinking: loaded.thinking.clone(),
             openai_guardrails,
             started_at_unix_nanos: now_unix_nanos(),
             status: Arc::new(Mutex::new(HandleState {
@@ -325,7 +328,7 @@ impl SkippyModelHandle {
                 stopped_at_unix_nanos: None,
                 last_error: None,
             })),
-            _prediction_return_listener: loaded.prediction_return_listener,
+            loaded,
         })
     }
 

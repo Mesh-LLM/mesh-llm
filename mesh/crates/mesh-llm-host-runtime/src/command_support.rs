@@ -16,9 +16,9 @@ pub mod discovery {
     pub use crate::mesh::load_last_mesh_id;
     pub use crate::network::discovery::{LAN_SERVICE_TYPE, LanDiscoveredMesh, discover_lan};
     pub use crate::runtime::instance::{
-        RuntimeProcessTarget, collect_runtime_stop_targets, runtime_root,
+        RuntimeProcessTarget, child_runtime_root, collect_runtime_stop_targets, runtime_root,
     };
-    pub use crate::runtime::nostr_relays;
+    pub use crate::runtime::{discover_relays, nostr_relays};
 }
 
 pub mod models {
@@ -40,10 +40,11 @@ pub mod models {
     pub use crate::models::{
         DeleteResult, DownloadTransferStats, InstalledModelArtifact, ModelCapabilities,
         ModelCleanupPlan, ModelCleanupResult, ModelDetails, ResolvedModel, ShowVariantsProgress,
-        delete, download_model_ref_with_progress_details,
-        download_model_ref_with_progress_details_direct, execute_model_cleanup, find_model_path,
-        find_remote_catalog_model_exact, huggingface_hub_cache_dir, huggingface_identity_for_path,
-        installed_model_capabilities, installed_model_display_name,
+        delete, download_acquire, download_direct_uri_with_file,
+        download_direct_uri_with_file_details, download_model_ref_with_progress_details,
+        download_model_ref_with_progress_details_direct, download_policy, execute_model_cleanup,
+        find_model_path, find_remote_catalog_model_exact, huggingface_hub_cache_dir,
+        huggingface_identity_for_path, installed_model_capabilities, installed_model_display_name,
         installed_model_huggingface_ref, layered_package_layer_count_for_path,
         layered_package_total_bytes_for_path, load_model_usage_record_for_path,
         model_usage_cache_dir, plan_model_cleanup, prepare_download_directories,
@@ -62,11 +63,18 @@ pub mod plugin {
         ExternalPluginSpec, GpuAssignment, GpuConfig, MeshConfig, PluginHostMode, PluginManager,
         ResolvedPlugins, ToolCallResult, bundled_cli_plugin_spec, load_config,
     };
-    pub use crate::runtime::load_resolved_plugins;
+    pub use crate::runtime::{load_resolved_plugins, load_resolved_plugins_for_names};
 }
 
 pub mod config {
     pub use crate::plugin::{config_path, validate_config_file};
+    /// A config named with `--config` or `MESH_LLM_CONFIG` must exist:
+    /// `load_config` reads a missing file as the defaults.
+    pub use mesh_llm_config::ensure_explicit_config_exists;
+    /// Loads and validates the config without running plugin commands, for
+    /// read-only commands such as `discover`. `plugin::load_config` also
+    /// checks plugin settings, which runs each configured plugin command.
+    pub use mesh_llm_config::load_config;
     pub use mesh_llm_config::{
         ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource,
         ConfigDiagnosticSeverity, ConfigDiagnosticSource, ConfigPath,

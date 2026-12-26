@@ -92,7 +92,8 @@ pub(crate) fn assert_mesh_requirements_outbound_rejects_before_peer_promotion() 
             .await
             .expect("configure remote policy");
 
-        initiator.start_accepting();
+        // Only the remote accepts: it redials once the refused connection
+        // closes, and an accepted redial would be cached before admission.
         remote.start_accepting();
 
         initiator
@@ -574,6 +575,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_untrusted_release_signer
 
         let peer_id = make_test_endpoint_id(0x91);
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),
@@ -681,6 +683,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_invalid_release_attestat
             Some(&invalid_attestation),
         );
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),
@@ -775,6 +778,7 @@ pub(crate) fn assert_mesh_requirements_add_peer_rejects_wrong_mesh_id() {
 
         let peer_id = make_test_endpoint_id(0x92);
         let ann = super::super::PeerAnnouncement {
+            peer_rtt_ms: Default::default(),
             addr: EndpointAddr {
                 id: peer_id,
                 addrs: Default::default(),
@@ -1549,6 +1553,7 @@ fn node_with_requirement_owner(policy: crate::MeshGenesisPolicy) -> super::super
         .expect("test node");
     node.owner_keypair = Some(requirement_policy_owner());
     node.local_mesh_requirements = policy.requirements;
+    node.state_owner = super::super::state_owner::StateOwner::NodeKey;
     node
 }
 

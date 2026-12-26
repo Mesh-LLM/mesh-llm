@@ -236,6 +236,16 @@ fn only_typed_availability_errors_qualify_for_external_fallback() {
 
 #[cfg(feature = "dynamic-native-runtime")]
 #[test]
+fn a_failed_update_does_not_replace_the_load_error() {
+    let error = load_error_after_update(
+        resolution_error(false),
+        Err(anyhow::anyhow!("Failed to restart updated mesh-llm")),
+    );
+    assert!(is_runtime_availability_error(&error), "{error:#}");
+}
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
 fn an_unused_runtime_is_not_an_operator_error() {
     // The typical workstation keeps a runtime cached from an earlier version
     // that this build no longer fits. A provider-only node must start anyway:
@@ -335,4 +345,15 @@ fn a_client_that_audits_receipts_needs_the_runtime() {
     assert!(client_audits_receipts(&receipts(false, true, false)));
     // a node that never audits never needs the runtime for it
     assert!(!client_audits_receipts(&receipts(true, true, true)));
+}
+
+#[tokio::test]
+async fn a_missing_named_config_is_refused_before_the_runtime_loads() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = RuntimeOptions {
+        config: Some(directory.path().join("privte.toml")),
+        ..RuntimeOptions::default()
+    };
+    let error = format!("{:#}", initialize(&options).await.unwrap_err());
+    assert!(error.contains("privte.toml does not exist"), "{error}");
 }

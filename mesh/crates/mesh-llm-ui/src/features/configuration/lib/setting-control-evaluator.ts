@@ -1,5 +1,6 @@
 import type {
   ConfigurationControlAvailabilitySource,
+  ConfigurationControlCondition,
   ConfigurationDefaultsSetting,
   ConfigurationDefaultsValues,
   ConfigurationDisabledWritePolicy,
@@ -8,9 +9,16 @@ import type {
 } from '@/features/app-tabs/types'
 import {
   conditionPathKey,
+  conditionSetting,
   controlConditionReason,
   evaluateControlCondition
 } from '@/features/configuration/lib/setting-control-condition'
+import {
+  isEmptiedAndLeftOut,
+  isEmptiedPluginNumber,
+  keepsStoredValue
+} from '@/features/configuration/lib/setting-emptied-value'
+import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 
 export type SettingDependencyStatus = {
   disabled: boolean
@@ -26,8 +34,28 @@ export function getSettingValue(setting: ConfigurationDefaultsSetting, values: C
   return values[setting.id] ?? setting.control.value
 }
 
+// The value for the previews: a save keeps the stored value of a disabled setting, unless its policy removes the key.
+export function getPreviewedSettingValue(
+  setting: ConfigurationDefaultsSetting,
+  allSettings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues
+) {
+  const value = getSettingValue(setting, values)
+  if (setting.storedValue === undefined || value === setting.storedValue) return value
+  const { enabled, write_policy } = evaluateSettingControlState(setting, allSettings, values)
+  return enabled || write_policy === 'omit_when_disabled' ? value : setting.storedValue
+}
+
 export function getSettingBaselineValue(setting: ConfigurationDefaultsSetting) {
   return setting.baselineValue ?? setting.control.value
+}
+
+// True when saving this value leaves the key out of the config: it equals the baseline and no stored value
+// has to be kept, or it is an emptied number of a plugin.
+export function isUnwrittenBaselineValue(setting: ConfigurationDefaultsSetting, value: string | undefined) {
+  return (
+    (value === getSettingBaselineValue(setting) && !keepsStoredValue(setting)) || isEmptiedPluginNumber(setting, value)
+  )
 }
 
 function currentSettingPath(setting: ConfigurationDefaultsSetting) {
@@ -107,11 +135,49 @@ function dependencyDisabledState(
   )
 }
 
+// True when saving leaves the stored key of an emptied plugin setting in the config, because the setting is disabled
+// and its policy doesn't remove the key. If its own rules look back at a setting whose state is being evaluated
+// (dependents), there's no answer without a loop: the key then counts as removed. Other answers go into kept, so
+// that several rules on the same setting don't evaluate it, and all it depends on, again.
+function keepsStoredKeyWhenEmptied(
+  setting: ConfigurationDefaultsSetting,
+  allSettings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues,
+  dependents: readonly string[],
+  kept: Map<string, boolean>
+) {
+  if (setting.storedValue === undefined || !parsePluginCanonicalPath(setting)) return false
+
+  const { enable_when = [], disable_when = [], conflicts = [] } = setting.controlBehavior ?? {}
+  const conditions = [...enable_when, ...[...disable_when, ...conflicts].map((rule) => rule.condition)]
+  const looksBack = conditions.some((condition) => {
+    const source = conditionSetting(condition, allSettings, setting)
+    return source && (source.id === setting.id || dependents.includes(source.id))
+  })
+  if (looksBack) return false
+
+  const known = kept.get(setting.id)
+  if (known !== undefined) return known
+  const evaluation = evaluateSettingControlState(setting, allSettings, values, dependents, kept)
+  const keeps = !evaluation.enabled && evaluation.write_policy !== 'omit_when_disabled'
+  kept.set(setting.id, keeps)
+  return keeps
+}
+
+// dependents are the settings whose rules led to this one, and kept holds the answers found on the way; callers
+// outside this file leave both out.
 export function evaluateSettingControlState(
   setting: ConfigurationDefaultsSetting,
   allSettings: readonly ConfigurationDefaultsSetting[],
-  values: ConfigurationDefaultsValues
+  values: ConfigurationDefaultsValues,
+  dependents: readonly string[] = [],
+  kept = new Map<string, boolean>()
 ): ConfigurationRuntimeControlStateEntry {
+  const holds = (condition: ConfigurationControlCondition) =>
+    evaluateControlCondition(condition, allSettings, values, setting, (source) =>
+      keepsStoredKeyWhenEmptied(source, allSettings, values, [...dependents, setting.id], kept)
+    )
+
   const staticAvailability = setting.controlBehavior?.availability
   if (staticAvailability && !staticAvailability.enabled) {
     return dependencyDisabledState(
@@ -128,7 +194,7 @@ export function evaluateSettingControlState(
   }
 
   for (const condition of setting.controlBehavior?.enable_when ?? []) {
-    if (evaluateControlCondition(condition, allSettings, values, setting)) continue
+    if (holds(condition)) continue
     return dependencyDisabledState(
       setting,
       'dependency',
@@ -139,7 +205,7 @@ export function evaluateSettingControlState(
   }
 
   for (const disableRule of setting.controlBehavior?.disable_when ?? []) {
-    if (!evaluateControlCondition(disableRule.condition, allSettings, values, setting)) continue
+    if (!holds(disableRule.condition)) continue
     return dependencyDisabledState(
       setting,
       'dependency',
@@ -150,7 +216,7 @@ export function evaluateSettingControlState(
   }
 
   for (const conflictRule of setting.controlBehavior?.conflicts ?? []) {
-    if (!evaluateControlCondition(conflictRule.condition, allSettings, values, setting)) continue
+    if (!holds(conflictRule.condition)) continue
     const preferredPath = conflictRule.preferred_path
       ? conditionPathKey(
           {
@@ -215,9 +281,40 @@ export function getSettingWriteDisposition(
     return evaluation.write_policy === 'preserve_existing' ? 'preserve' : 'omit'
   }
 
-  if (nextValue === getSettingBaselineValue(setting)) return 'omit'
-  if (setting.control.kind === 'text' && nextValue.trim().length === 0) return 'omit'
+  if (isUnwrittenBaselineValue(setting, nextValue) || isEmptiedAndLeftOut(setting, nextValue)) return 'omit'
   return 'write'
+}
+
+// The unset numbers that are written as shown. The host reads a number missing from a nested plugin table as 0,
+// not as the minimum on the page, and refuses an exchange grant for it. A table nothing else writes stays out.
+export function shownNumbersToWrite(
+  settings: readonly ConfigurationDefaultsSetting[],
+  values: ConfigurationDefaultsValues
+): ReadonlySet<string> {
+  const nested = settings.flatMap((setting) => {
+    const parsed = parsePluginCanonicalPath(setting)
+    if (!parsed || parsed.path.length < 2 || parsed.path[0] === 'settings') return []
+    return [{ setting, table: JSON.stringify([parsed.pluginName, ...parsed.path.slice(0, -1)]) }]
+  })
+  const writtenTables = new Set(
+    nested
+      .filter(({ setting }) => getSettingWriteDisposition(setting, settings, values) === 'write')
+      .map(({ table }) => table)
+  )
+  return new Set(
+    nested
+      .filter(
+        ({ setting, table }) =>
+          writtenTables.has(table) &&
+          setting.control.kind === 'range' &&
+          setting.declaredDefault === undefined &&
+          Number(getSettingBaselineValue(setting)) !== 0 &&
+          isUnwrittenBaselineValue(setting, getSettingValue(setting, values)) &&
+          !isEmptiedPluginNumber(setting, getSettingValue(setting, values)) &&
+          !isSettingDisabled(setting, settings, values)
+      )
+      .map(({ setting }) => setting.id)
+  )
 }
 
 export function isSettingDisabled(

@@ -1,4 +1,4 @@
-import type { Conversation, ThreadMessage } from '@/features/app-tabs/types'
+import type { ThreadMessage } from '@/features/app-tabs/types'
 import {
   MAX_CHAT_CONVERSATIONS,
   loadChatState,
@@ -10,21 +10,6 @@ import type { ChatConversation, ChatMessage, ChatState } from '@/features/chat/l
 import { createBrowserId } from '@/lib/api/browser-id'
 export type { ChatState as ChatStateExported } from '@/features/chat/lib/chat-types'
 export { MAX_CHAT_CONVERSATIONS, loadChatState, saveChatState, trimThreadMessages, type ChatStorageScope }
-
-/** Convert a full ChatConversation to a lightweight Conversation record. */
-export function chatToConversation(chat: {
-  id: string
-  title: string
-  subtitle: string
-  updatedAt: string
-}): Conversation {
-  return {
-    id: chat.id,
-    title: chat.title,
-    subtitle: chat.subtitle,
-    updatedAt: chat.updatedAt
-  }
-}
 
 export function createConversation(): ChatConversation {
   return {

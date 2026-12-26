@@ -5,14 +5,17 @@
 #   scripts/build-skippy-runtime.sh [--backend NAME] [--cuda-arch LIST]
 #       [--rocm-arch LIST] [--profile debug|dev|release] [--target WINDOWS-TRIPLE] [--from-source]
 #
-# When Cargo.toml pins a Skippy release, the runtime that release published is
-# downloaded (scripts/fetch-skippy-runtime.sh). It is built from source
-# instead when:
+# When the Skippy commit pinned in Cargo.lock is a published release, the
+# runtime that release published is downloaded (scripts/fetch-skippy-runtime.sh).
+# It is built from source instead when:
 #   - --from-source or MESH_LLM_RUNTIME_FROM_SOURCE=1 asks for it;
 #   - a local checkout or another ref is chosen with scripts/skippy-source.sh;
-#   - the pin is not a release, or the release has no package for this machine
-#     and backend (including Vulkan), or --cuda-arch/--rocm-arch is given.
-# A source build uses the pinned commit, fetched into .deps/skippy.
+#   - the pinned commit is not a Skippy release, the release has no package for
+#     this machine and backend (including Vulkan), or --cuda-arch/--rocm-arch
+#     is given.
+# Mesh tracks Skippy main, so the pinned commit normally has no release and the
+# runtime is built from source. A source build uses the pinned commit, fetched
+# into .deps/skippy.
 # Backend: --backend, else MESH_LLM_RUNTIME_BACKEND, else detected the way the
 # in-tree build did: metal on macOS; on Linux cuda, rocm or vulkan when their
 # tools are installed, else cpu; the same on Windows. Names are Skippy's.
@@ -168,7 +171,9 @@ case "$(uname -s)" in
             # Skippy checks for conflicts between -Target and the environment.
             export CARGO_BUILD_TARGET="$target"
         fi
-        (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 \
+        # Runs Skippy's build-windows.ps1, again if Git Bash itself crashed.
+        wrapper="$(cygpath -w "$REPO_ROOT/scripts/build-skippy-windows.ps1")"
+        (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File "$wrapper" \
             -Backend "$backend" -CudaArch "$cuda_arch" -RocmArch "$rocm_arch" -RuntimeOnly "${target_args[@]}")
         cp -R "$checkout/dist/native-runtimes/." "$out/"
         ;;

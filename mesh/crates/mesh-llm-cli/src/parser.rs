@@ -10,8 +10,8 @@ mod validation;
 pub use commands::{
     AnalyticsCommand, AuthCommand, BinaryFlavor, Cli, Command, ConfigCommand, DiscoveryScope,
     DoctorCommand, GpuCommand, KvCacheCommand, MeshDiscoveryMode, MeshGuardrailCliMode,
-    PluginCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg, SkillCommand, TrustCommand,
-    TrustPolicy,
+    PluginCommand, PluginSetsCommand, PrivateCommand, ServingStrategyCli, SkillAgentArg,
+    SkillCommand, TrustCommand, TrustPolicy,
 };
 pub use logging_help::logging_help;
 pub use normalization::{
@@ -260,6 +260,12 @@ mod tests {
 
         assert!(!parse(&["mesh-llm", "serve"]).no_peer_model_downloads);
         assert!(parse(&["mesh-llm", "serve", "--no-peer-model-downloads"]).no_peer_model_downloads);
+        assert_eq!(
+            parse(&["mesh-llm", "serve", "--download-source", "pirateface"])
+                .download_source
+                .as_deref(),
+            Some("pirateface")
+        );
     }
 
     #[test]

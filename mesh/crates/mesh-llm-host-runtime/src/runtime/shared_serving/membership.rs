@@ -64,6 +64,7 @@ pub(super) struct AttachmentInputs<'a> {
     pub admission: Arc<Admission>,
     pub queue_capacity: usize,
     pub lan_only: bool,
+    pub relays: &'a [String],
     pub bind_ip: Option<std::net::IpAddr>,
     pub ingress_slots: Arc<tokio::sync::Semaphore>,
     pub ingress_capacity: usize,
@@ -88,7 +89,7 @@ impl Membership {
         let (node, channels) = Node::start_with_spec(NodeStartupSpec {
             role: NodeRole::Host { http_port: port },
             relay: RelayConfig {
-                urls: &[],
+                urls: inputs.relays,
                 auths: &HashMap::new(),
                 policy: if inputs.lan_only {
                     RelayPolicy::Disabled
@@ -104,6 +105,7 @@ impl Membership {
             enumerate_host: false,
             owner_config: Some(owner),
             config_path: Some(&config_path),
+            memory_config_state: None,
             local_mesh_requirements: Default::default(),
             identity: Some(ScopedNodeIdentity {
                 key,
@@ -270,6 +272,13 @@ fn owner_config(config: &ServingMembershipConfig) -> Result<crate::mesh::OwnerRu
         node_label: Some(config.name.clone()),
         trust_policy: trust_store.policy,
         trust_store,
+        trust_store_source: config
+            .trust_store
+            .clone()
+            .map(|path| crate::mesh::TrustStoreSource {
+                path,
+                extra_owners: Vec::new(),
+            }),
         activity: Default::default(),
         drain_timeout_secs: 30,
         drain_timeout_max_secs: 30,

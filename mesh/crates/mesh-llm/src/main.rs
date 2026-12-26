@@ -9,9 +9,16 @@ fn main() {
         std::process::exit(code);
     }
 
+    // `completions` is sourced from a shell profile on every shell startup, so
+    // it runs before the bootstrap below touches the filesystem or the network.
+    if let Some(code) = mesh_llm::run_completions_if_requested() {
+        std::process::exit(code);
+    }
+
     mesh_llm_host_runtime::configure_hf_tls_provider();
     prepare_model_download_directories();
     configure_metal_pipeline_cache();
+    preset_openmp_blocktime();
 
     let worker_stack_size = configured_worker_stack_size();
     // MESH_TOKIO_STACK_SIZE intentionally constrains only Tokio workers. CI
@@ -31,6 +38,18 @@ fn configure_metal_pipeline_cache() {
     // SAFETY: `main` calls this synchronously before creating the application
     // thread or Tokio runtime, so no other thread can access the environment.
     unsafe { mesh_llm_host_runtime::configure_metal_pipeline_cache() };
+}
+
+/// Set the variable ggml's CPU backend otherwise sets itself, to the same value.
+/// It does that on whichever thread first asks for the devices, outside the lock
+/// Rust reads the environment under. Before glibc 2.41 the write frees the array
+/// another thread may be reading, and the node dies with SIGSEGV (#3520).
+fn preset_openmp_blocktime() {
+    if std::env::var_os("KMP_BLOCKTIME").is_none() {
+        // SAFETY: `main` calls this synchronously before creating the application
+        // thread or Tokio runtime, so no other thread can access the environment.
+        unsafe { std::env::set_var("KMP_BLOCKTIME", "200") };
+    }
 }
 
 fn configured_worker_stack_size() -> usize {
@@ -86,6 +105,40 @@ fn prepare_model_download_directories() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
+    use std::ffi::OsStr;
+
+    #[test]
+    #[serial]
+    fn bootstrap_leaves_no_openmp_variable_for_ggml_to_set() {
+        const NAME: &str = "KMP_BLOCKTIME";
+        let previous = std::env::var_os(NAME);
+        let mut preset = Vec::new();
+        for value in [None, Some("0")] {
+            // SAFETY: the test is `#[serial]`, so no other test reads or
+            // writes the process environment meanwhile.
+            unsafe { set_or_remove(NAME, value.map(OsStr::new)) };
+            preset_openmp_blocktime();
+            preset.push(std::env::var(NAME).ok());
+        }
+        // SAFETY: as above.
+        unsafe { set_or_remove(NAME, previous.as_deref()) };
+
+        // The second is a value the user chose.
+        assert_eq!(preset, [Some("200".into()), Some("0".into())]);
+    }
+
+    /// # Safety
+    ///
+    /// No other thread may read or write the process environment.
+    unsafe fn set_or_remove(name: &str, value: Option<&OsStr>) {
+        match value {
+            // SAFETY: Upheld by the caller.
+            Some(value) => unsafe { std::env::set_var(name, value) },
+            // SAFETY: Upheld by the caller.
+            None => unsafe { std::env::remove_var(name) },
+        }
+    }
 
     #[test]
     fn application_entrypoint_runs_off_the_os_main_thread() {

@@ -39,8 +39,8 @@ pub use node_key::{
 pub use ownership::{
     DEFAULT_NODE_CERT_LIFETIME_SECS, DEFAULT_NODE_CERT_RENEW_WINDOW_SECS, NodeOwnershipClaim,
     OwnershipStatus, OwnershipSummary, SignedNodeOwnership, TrustPolicy, TrustStore,
-    certificate_needs_renewal, default_node_ownership_path, default_trust_store_path,
-    load_node_ownership, load_trust_store, save_node_ownership, save_trust_store,
-    sign_node_ownership, verify_node_ownership,
+    certificate_needs_renewal, default_trust_store_path, find_trust_store, load_node_ownership,
+    load_trust_store, read_trust_store, save_node_ownership, save_trust_store, sign_node_ownership,
+    verify_node_ownership,
 };
 pub use provider::{InMemoryKeyProvider, KeyProvider, KeyProviderError};

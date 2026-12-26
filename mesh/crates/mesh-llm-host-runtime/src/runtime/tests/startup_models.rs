@@ -901,7 +901,7 @@ async fn cached_hf_multipart_gguf_uses_ordered_blob_identities() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn cached_hf_safetensors_is_refused_with_gguf_guidance() {
+async fn cached_hf_safetensors_is_refused_with_skippy_conversion_guidance() {
     let _catalog_guard = models::remote_catalog::set_catalog_entries_for_test(Vec::new());
     let cache_root = std::env::temp_dir().join(format!(
         "mesh-llm-preindex-hf-safetensors-cache-{}",
@@ -931,7 +931,7 @@ async fn cached_hf_safetensors_is_refused_with_gguf_guidance() {
         .expect_err("a SafeTensors checkpoint is not servable");
 
     assert!(
-        format!("{error:#}").contains("Skippy serves GGUF models only"),
+        format!("{error:#}").contains(skippy_model_ref::SAFETENSORS_SERVING_GUIDANCE),
         "{error:#}"
     );
 
@@ -1023,9 +1023,11 @@ fn test_build_serving_list_keeps_synthetic_local_ref() {
 mod catalog_lookup;
 mod cli_device_and_config_matching;
 mod layer_diagnostics;
+mod local_gguf_identity;
 mod local_required;
 mod pinned_gpu_preflight;
 mod startup_resolution;
+mod trust_store;
 
 #[tokio::test]
 async fn prepare_runtime_startup_defers_model_resolution_until_after_surfaces() {

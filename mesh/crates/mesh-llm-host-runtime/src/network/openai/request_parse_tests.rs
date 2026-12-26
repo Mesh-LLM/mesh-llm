@@ -5,6 +5,8 @@ mod audio_multipart_tests;
 mod responses_retention_tests;
 #[path = "request_parse/responses_validation_tests.rs"]
 mod responses_validation_tests;
+#[path = "request_parse/routing_metadata_tests.rs"]
+mod routing_metadata_tests;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -750,6 +752,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -919,9 +922,17 @@ async fn chat_existing_template_kwargs_survive_forwarding_rewrite() {
 
     assert_eq!(forwarded["max_tokens"], serde_json::json!(32));
     assert!(forwarded.get("max_completion_tokens").is_none());
+    // Skippy 0.80.16 normalizes a forwarded Chat request with its serving
+    // policy: an explicit `reasoning_effort` is written into the template
+    // kwargs and decides `enable_thinking`, while kwargs the request did not
+    // name (here `custom`) survive untouched.
     assert_eq!(
         forwarded["chat_template_kwargs"],
-        serde_json::json!({"enable_thinking": false, "custom": "kept"})
+        serde_json::json!({
+            "custom": "kept",
+            "enable_thinking": true,
+            "reasoning_effort": "low"
+        })
     );
 }
 
@@ -1127,24 +1138,47 @@ fn audio_upload_limits_are_path_scoped() {
 #[tokio::test]
 async fn document_ocr_upload_extracts_model_from_multipart() {
     let body = b"--ocr\r\nContent-Disposition: form-data; name=\"file\"; filename=\"page.png\"\r\n\r\nimage\r\n--ocr\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndatalab/indra-ocr\r\n--ocr--\r\n";
-    let headers = format!(
-        "POST /mesh/v1/documents/ocr HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
-        body.len()
-    )
-    .into_bytes();
-    let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
-    assert_eq!(request.model_name.as_deref(), Some("datalab/indra-ocr"));
-    assert_eq!(request.body_len_bytes, body.len());
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/skippy/v1/documents/ocr",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/similarity",
+        "/mesh/v1/images/depth",
+        "/skippy/v1/images/depth",
+        "/skippy/v1/images/classify",
+    ] {
+        let headers = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
+        assert_eq!(
+            request.model_name.as_deref(),
+            Some("datalab/indra-ocr"),
+            "{path}"
+        );
+        assert_eq!(request.body_len_bytes, body.len(), "{path}");
+    }
 }
 
 #[test]
 fn document_ocr_upload_limits_are_path_scoped() {
-    let limits = body_limits_for_path("/mesh/v1/documents/ocr?trace=1", HTTP_READ_LIMITS);
-    assert_eq!(limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES);
-    assert_eq!(
-        limits.max_chunked_wire_bytes,
-        MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES
-    );
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/classify",
+    ] {
+        let limits = body_limits_for_path(path, HTTP_READ_LIMITS);
+        assert_eq!(
+            limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES,
+            "{path}"
+        );
+        assert_eq!(
+            limits.max_chunked_wire_bytes, MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1259,6 +1293,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             correlation_id: None,
             exchange_observation_id: None,
             exchange_seq: 0,
+            parent_exchange_id: None,
             automatic_repick: 0,
             automatic_route: false,
             trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1311,6 +1346,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1529,6 +1565,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,

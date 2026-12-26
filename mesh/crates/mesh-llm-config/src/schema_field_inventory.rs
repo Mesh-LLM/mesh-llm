@@ -50,14 +50,18 @@ fn canonical_public_field_count() -> usize {
     let sources = [
         source_model,
         source_multimodal,
+        include_str!("model/native_runtime.rs"),
         source_runtime,
         include_str!("model/receipts.rs"),
+        include_str!("model/downloads.rs"),
         include_str!("model/request_tiers.rs"),
+        include_str!("model/network.rs"),
     ];
     let occurrences = [
         ("MeshConfig", 1usize),
         ("OwnerControlConfig", 1),
         ("ReceiptsConfig", 1),
+        ("DownloadsConfig", 1),
         ("GpuConfig", 1),
         ("RuntimeConfig", 1),
         ("NativeRuntimeConfig", 1),
@@ -85,6 +89,7 @@ fn canonical_public_field_count() -> usize {
         ("LoggingArtifactConfig", 1),
         ("LoggingWebhookConfig", 1),
         ("RequestTiersConfig", 1),
+        ("NetworkConfig", 1),
     ];
     let nested = [
         "RequestTiersConfig",
@@ -92,6 +97,7 @@ fn canonical_public_field_count() -> usize {
         "MeshRequirementsConfig",
         "OwnerControlConfig",
         "ReceiptsConfig",
+        "DownloadsConfig",
         "RuntimeConfig",
         "NativeRuntimeConfig",
         "RuntimeKvCacheConfig",
@@ -120,6 +126,7 @@ fn canonical_public_field_count() -> usize {
         "LoggingConfig",
         "LoggingArtifactConfig",
         "LoggingWebhookConfig",
+        "NetworkConfig",
     ];
     let ignored = [
         "extra",
@@ -128,6 +135,7 @@ fn canonical_public_field_count() -> usize {
         "source_directory", // runtime origin, skipped by config serialization
         "lifecycle_log_parser_override",
         "download_override",
+        "dns_fallback_override", // set from the environment, never saved
         "settings",
     ];
     // The `[[models]]` and `[[plugin]]` lists hold entries, not leaves; a

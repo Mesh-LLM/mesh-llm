@@ -12,6 +12,63 @@ pub use mesh_llm_embedded_runtime::{
 
 pub type MeshNodeStatus = mesh_llm_embedded_runtime::EmbeddedMeshNodeStatus;
 
+/// Editable in-memory configuration for an embedded Mesh node.
+#[derive(Clone, Debug, Default)]
+pub struct MeshNodeConfig(mesh_llm_embedded_runtime::EmbeddedMeshConfigDocument);
+
+impl MeshNodeConfig {
+    /// Creates an empty in-memory config using the Mesh and SDK defaults.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Parses `[sdk]` options and the standard Mesh tables from memory.
+    /// The effective Mesh configuration is validated when the node starts.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid TOML or invalid SDK options.
+    pub fn from_toml(raw: &str) -> anyhow::Result<Self> {
+        mesh_llm_embedded_runtime::EmbeddedMeshConfigDocument::from_toml(raw).map(Self)
+    }
+
+    /// Reads the complete native startup options and optional `mesh` settings
+    /// from the same configuration object used by the platform SDKs.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid JSON or invalid SDK startup options.
+    pub fn from_json(raw: &str) -> anyhow::Result<Self> {
+        mesh_llm_embedded_runtime::EmbeddedMeshConfigDocument::from_json(raw).map(Self)
+    }
+
+    /// Edits Mesh settings before startup, including models, plugins, and runtime options.
+    pub fn mesh_mut(&mut self) -> &mut mesh_llm_embedded_runtime::config::MeshConfig {
+        self.0.mesh_mut()
+    }
+
+    /// Edits models, plugins, and other settings through the Mesh config editor.
+    /// The edit is committed when the closure succeeds.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error reported by the closure.
+    pub fn edit_mesh(
+        &mut self,
+        edit: impl FnOnce(&mut mesh_llm_embedded_runtime::config::ConfigEditor) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        self.0.edit_mesh(edit)
+    }
+
+    /// Configures node startup. Subsequent builder calls override existing startup options.
+    pub fn into_builder(self) -> MeshNodeBuilder {
+        MeshNodeBuilder {
+            inner: self.0.into_builder(),
+        }
+    }
+}
+
 pub struct MeshNode {
     handle: mesh_llm_embedded_runtime::EmbeddedMeshNodeHandle,
     mode: EmbeddedMeshNodeMode,
@@ -81,6 +138,19 @@ impl MeshNode {
         self.handle.runtime_capacity(model)
     }
 
+    /// Latest observations for local instances of an exact serving ID with available metrics.
+    /// An unobserved or unsupported instance has no entry. Gauges can be absent
+    /// independently. Use their capture timestamps to determine freshness.
+    ///
+    /// # Errors
+    /// Returns an error if the embedded node is no longer running.
+    pub fn runtime_metrics(
+        &self,
+        model: &str,
+    ) -> anyhow::Result<Vec<crate::runtime_metrics::RuntimeMetrics>> {
+        self.handle.runtime_metrics(model)
+    }
+
     /// Discover local and peer models, including their advertised effort levels.
     /// Each entry retains its exact provider and serving ID. This query uses
     /// in-process mesh state and makes no HTTP request.
@@ -119,6 +189,51 @@ impl MeshNode {
             "client inference is disabled for a serve-only node"
         );
         self.handle.chat_completion_stream(target, request).await
+    }
+
+    /// Run one typed task against the model that serves it, in process.
+    ///
+    /// The model is matched against the local runtime first, then against
+    /// discovered peers whose descriptor advertises the operation. A model name
+    /// that no provider can run, or that advertises another operation, fails
+    /// with a typed [`crate::task::TaskError`] naming what it does serve.
+    ///
+    /// Dropping the future cancels the work: no token is needed, and the
+    /// request's slot, in-flight count and on-demand residency are released.
+    pub async fn run_task(
+        &self,
+        model: &str,
+        request: crate::task::TaskRequest,
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        self.require_client_inference()?;
+        self.handle.run_task(model, request).await
+    }
+
+    /// Run one typed task until `cancelled` completes.
+    ///
+    /// Use this to propagate a caller disconnect or a request deadline into
+    /// Mesh. Cancelling stops active inference and releases the resources the
+    /// request held. Dropping the future cancels as well, so a race with
+    /// `tokio::time::timeout` needs no token either.
+    pub async fn run_task_cancellable(
+        &self,
+        model: &str,
+        request: crate::task::TaskRequest,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_cancellable(model, request, cancelled)
+            .await
+    }
+
+    fn require_client_inference(&self) -> Result<(), crate::task::TaskError> {
+        if self.mode.allows_client_inference() {
+            return Ok(());
+        }
+        Err(crate::task::TaskError::unsupported(
+            "client inference is disabled for a serve-only node",
+        ))
     }
 
     pub async fn join_token(&self, token: impl Into<String>) -> anyhow::Result<()> {
@@ -167,6 +282,11 @@ impl MeshNodeBuilder {
         Self {
             inner: mesh_llm_embedded_runtime::EmbeddedMeshNodeBuilder::from_config(config),
         }
+    }
+
+    /// Returns the node role configured on this builder.
+    pub fn node_mode(&self) -> &EmbeddedMeshNodeMode {
+        self.inner.node_mode()
     }
 
     pub fn mode(mut self, mode: EmbeddedMeshNodeMode) -> Self {
@@ -298,6 +418,11 @@ impl MeshNodeBuilder {
         self
     }
 
+    pub fn disable_iroh_relays(mut self, disabled: bool) -> Self {
+        self.inner = self.inner.disable_iroh_relays(disabled);
+        self
+    }
+
     pub fn nostr_relay(mut self, url: impl Into<String>) -> Self {
         self.inner = self.inner.nostr_relay(url);
         self
@@ -418,6 +543,12 @@ impl MeshNodeBuilder {
 
     pub fn config_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.inner = self.inner.config_path(path);
+        self
+    }
+
+    /// Sets the directory for durable state used by in-memory configuration.
+    pub fn state_dir(mut self, path: impl Into<PathBuf>) -> Self {
+        self.inner = self.inner.state_dir(path);
         self
     }
 
@@ -764,6 +895,191 @@ fn parse_sse_frame(raw: Vec<u8>) -> anyhow::Result<Option<SseFrame>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builds_from_an_empty_config_in_memory() {
+        let mut config = MeshNodeConfig::new();
+        assert!(config.mesh_mut().models.is_empty());
+        config.mesh_mut().gpu.parallel = Some(2);
+
+        let config = config
+            .into_builder()
+            .serve_only()
+            .model("local.gguf")
+            .disable_iroh_relays(true)
+            .build();
+        assert_eq!(config.mode, EmbeddedMeshNodeMode::ServeOnly);
+        assert_eq!(config.serving.models, ["local.gguf"]);
+        assert!(config.network.disable_iroh_relays);
+        assert!(config.storage.config_path.is_none());
+        assert!(config.storage.mesh_config.is_some());
+    }
+
+    #[test]
+    fn edits_plugins_from_rust_and_rolls_back_a_failed_edit() {
+        let mut config = MeshNodeConfig::new();
+        config
+            .edit_mesh(|mesh| {
+                mesh.upsert_external_plugin("example", "mesh-example", ["--stdio"])?;
+                mesh.upsert_plugin("example")?
+                    .optional(true)
+                    .set_setting("limit", 4_i64);
+                Ok(())
+            })
+            .unwrap();
+        let failed = config.edit_mesh(|mesh| {
+            mesh.disable_plugin("example")?;
+            mesh.upsert_plugin("")?;
+            Ok(())
+        });
+        assert!(failed.is_err());
+        let plugin = &config.mesh_mut().plugins[0];
+        assert_eq!(plugin.enabled, Some(true));
+        assert_eq!(plugin.command.as_deref(), Some("mesh-example"));
+        assert_eq!(plugin.args, ["--stdio"]);
+        assert!(plugin.startup.optional);
+        assert_eq!(plugin.settings["limit"].as_integer(), Some(4));
+    }
+
+    #[test]
+    fn json_accepts_native_startup_options_and_the_shared_mesh_schema() {
+        let mut config = MeshNodeConfig::from_json(
+            r#"{
+            "mode": "serve_only",
+            "network": {"discovery_mode": "mdns", "enumerate_host": false},
+            "admission": {"trust_policy": "require_owned", "owner_required": true},
+            "storage": {"state_dir": "/tmp/mesh-test"},
+            "startup_timeout": {"secs": 12, "nanos": 0},
+            "mesh": {
+                "gpu": {"parallel": 2},
+                "models": [{"model": "test.gguf", "model_fit": {"ctx_size": 8192}}],
+                "plugin": [{"name": "example", "settings": {"limits": {"max_batch": 4}}}]
+            }
+        }"#,
+        )
+        .unwrap();
+        let mesh = config.mesh_mut();
+        assert_eq!(mesh.gpu.parallel, Some(2));
+        assert_eq!(mesh.models[0].model, "test.gguf");
+        assert_eq!(
+            mesh.plugins[0].settings["limits"]["max_batch"].as_integer(),
+            Some(4)
+        );
+        let config = config.into_builder().build();
+        assert_eq!(config.mode, EmbeddedMeshNodeMode::ServeOnly);
+        assert_eq!(
+            config.network.discovery_mode,
+            EmbeddedMeshDiscoveryMode::Mdns
+        );
+        assert!(!config.network.enumerate_host);
+        assert!(config.admission.owner_required);
+        assert_eq!(config.startup_timeout, Duration::from_secs(12));
+        assert_eq!(
+            config.storage.state_dir,
+            Some(PathBuf::from("/tmp/mesh-test"))
+        );
+        assert!(config.storage.mesh_config.is_some());
+    }
+
+    #[test]
+    fn json_defaults_to_in_memory_and_rejects_conflicting_config_sources() {
+        let default = MeshNodeConfig::from_json("{}")
+            .unwrap()
+            .into_builder()
+            .build();
+        assert!(default.storage.mesh_config.is_some());
+        assert!(default.storage.config_path.is_none());
+        let file = MeshNodeConfig::from_json(r#"{"storage":{"config_path":"mesh.toml"}}"#)
+            .unwrap()
+            .into_builder()
+            .build();
+        assert!(file.storage.mesh_config.is_none());
+        assert!(
+            MeshNodeConfig::from_json(r#"{"storage":{"config_path":"mesh.toml"},"mesh":{}}"#)
+                .unwrap_err()
+                .to_string()
+                .contains("storage.config_path")
+        );
+        assert!(
+            MeshNodeConfig::from_json(r#"{"network":{"typo":true}}"#)
+                .unwrap_err()
+                .to_string()
+                .contains("typo")
+        );
+    }
+
+    #[test]
+    fn toml_configuration_combines_models_and_builder_overrides() {
+        let mut config = MeshNodeConfig::from_toml(
+            r#"
+            version = 1
+            [sdk]
+            mode = "serve_only"
+            api_port = 9347
+            console_port = 3141
+            startup_timeout_secs = 60
+            auto_join = true
+            publish = true
+
+            [[models]]
+            model = "unsloth/Qwen3.6-35B-A3B-MTP-GGUF:UD-Q4_K_M"
+            [models.model_fit]
+            ctx_size = 65536
+            [models.throughput]
+            parallel = 1
+
+            [[models]]
+            model = "ggerganov/whisper.cpp:ggml-large-v3-turbo-q5_0.bin"
+            "#,
+        )
+        .expect("parse the app's startup defaults");
+        let mesh = config.mesh_mut();
+        assert_eq!(mesh.models.len(), 2);
+        assert_eq!(
+            mesh.models[0].model_fit.as_ref().unwrap().ctx_size,
+            Some(65_536)
+        );
+        assert_eq!(
+            mesh.models[1].model,
+            "ggerganov/whisper.cpp:ggml-large-v3-turbo-q5_0.bin"
+        );
+        assert!(!mesh.extra.contains_key("sdk"));
+        mesh.models[0].throughput.as_mut().unwrap().parallel = Some(2);
+        let config = config.into_builder().api_port(19347).publish(false).build();
+        assert_eq!(config.mode, EmbeddedMeshNodeMode::ServeOnly);
+        assert_eq!(config.http.api_port, 19347);
+        assert_eq!(config.http.console_port, 3141);
+        assert_eq!(config.startup_timeout, Duration::from_secs(60));
+        assert!(config.network.auto_join);
+        assert!(!config.network.publish);
+        assert!(config.serving.models.is_empty());
+        assert!(config.storage.mesh_config.is_some());
+    }
+
+    #[test]
+    fn toml_configuration_reports_invalid_sdk_fields() {
+        for (input, field) in [
+            ("mode = 'worker'", "mode"),
+            ("api_port = 0", "api_port"),
+            ("typo = true", "typo"),
+        ] {
+            let error = MeshNodeConfig::from_toml(&format!("[sdk]\n{input}")).unwrap_err();
+            let error = error.to_string();
+            assert!(error.contains("sdk") && error.contains(field), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn in_memory_configuration_rejects_a_config_path() {
+        let result = MeshNodeConfig::from_toml("[sdk]\nmode = 'client'")
+            .unwrap()
+            .into_builder()
+            .config_path("unused.toml")
+            .start()
+            .await;
+        let error = result.err().expect("the two inputs must conflict");
+        assert!(error.to_string().contains("config_path"));
+    }
 
     #[test]
     fn builder_shapes_public_auto_join_serve_node() {

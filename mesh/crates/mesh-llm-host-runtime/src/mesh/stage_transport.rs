@@ -5,7 +5,9 @@ use crate::mesh::stage_proto::{
     stage_runtime_status_from_snapshot, stage_runtime_status_key,
     stage_snapshot_from_runtime_status, stage_topology_from_load, stage_topology_key,
 };
-use crate::protocol::{ControlProtocol, read_len_prefixed, write_len_prefixed};
+use crate::protocol::{
+    ControlProtocol, decode_stage_response, read_len_prefixed, write_len_prefixed,
+};
 use anyhow::{Context, Result};
 use iroh::endpoint::Connection;
 use iroh::{EndpointId, TransportAddr};
@@ -457,6 +459,13 @@ pub(crate) enum StageStatusRefreshFailure {
     Transient,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StageStatusRefreshOutcome {
+    Answered,
+    Failed,
+    TimedOut,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct StageTopologyState {
     pub(crate) topologies: HashMap<String, StageTopologyInstance>,
@@ -791,54 +800,73 @@ impl Node {
             .collect()
     }
 
-    pub async fn refresh_stage_runtime_statuses(&self, timeout: std::time::Duration) {
+    /// Refreshes every active remote stage's status and returns the stages
+    /// whose query failed (such as a restarted peer refusing an unknown
+    /// topology). Timeouts are omitted so a busy worker loading another model
+    /// is not counted unavailable.
+    pub async fn refresh_stage_runtime_statuses(
+        &self,
+        timeout: std::time::Duration,
+    ) -> Vec<StageRuntimeStatus> {
         let active_statuses = self.stage_topologies.lock().await.active_statuses();
+        let mut failed = Vec::new();
         for status in active_statuses {
-            self.refresh_stage_runtime_status(status, timeout).await;
+            if self
+                .refresh_stage_runtime_status(status.clone(), timeout)
+                .await
+                == StageStatusRefreshOutcome::Failed
+            {
+                failed.push(status);
+            }
         }
+        failed
     }
 
     async fn refresh_stage_runtime_status(
         &self,
         status: StageRuntimeStatus,
         timeout: std::time::Duration,
-    ) {
+    ) -> StageStatusRefreshOutcome {
         let Some(peer_id) = status.node_id else {
-            return;
+            return StageStatusRefreshOutcome::Answered;
         };
         if peer_id == self.endpoint.id() {
-            return;
+            return StageStatusRefreshOutcome::Answered;
         }
         let filter = crate::inference::skippy::StageStatusFilter {
             topology_id: Some(status.topology_id.clone()),
             run_id: Some(status.run_id.clone()),
             stage_id: Some(status.stage_id.clone()),
         };
+        let query = || {
+            self.send_stage_control(
+                peer_id,
+                crate::inference::skippy::StageControlRequest::Status(filter.clone()),
+            )
+        };
+        // A connection that drops under the query fails like a refusal. Ask
+        // once more: a peer that lost its stage refuses again.
         let refresh = async {
-            if peer_id == self.endpoint.id() {
-                self.query_local_stage_status(filter)
-                    .await
-                    .map(crate::inference::skippy::StageControlResponse::Status)
-            } else {
-                self.send_stage_control(
-                    peer_id,
-                    crate::inference::skippy::StageControlRequest::Status(filter),
-                )
-                .await
+            match query().await {
+                Err(_) => query().await,
+                answer => answer,
             }
         };
         match tokio::time::timeout(timeout, refresh).await {
             Ok(Ok(response)) => {
                 self.record_stage_status_refresh(&status, peer_id, response)
                     .await;
+                StageStatusRefreshOutcome::Answered
             }
             Ok(Err(error)) => {
                 self.record_transient_stage_status_refresh_failure(&status, peer_id, Some(&error))
                     .await;
+                StageStatusRefreshOutcome::Failed
             }
             Err(_) => {
                 self.record_transient_stage_status_refresh_failure(&status, peer_id, None)
                     .await;
+                StageStatusRefreshOutcome::TimedOut
             }
         }
     }
@@ -1029,9 +1057,8 @@ impl Node {
                 .await?;
             write_len_prefixed(&mut send, &frame.encode_to_vec()).await?;
             let buf = read_len_prefixed(&mut recv).await?;
-            let response =
-                skippy_protocol::proto::stage::StageControlResponse::decode(buf.as_slice())
-                    .map_err(|e| anyhow::anyhow!("StageControlResponse decode error: {e}"))?;
+            let response = decode_stage_response(&buf)
+                .map_err(|e| anyhow::anyhow!("StageControlResponse decode error: {e}"))?;
             skippy_protocol::validate_stage_control_response(&response)
                 .map_err(|e| anyhow::anyhow!("StageControlResponse validation error: {e}"))?;
             let _ = send.finish();
@@ -1083,7 +1110,11 @@ impl Node {
         topology_id: impl Into<String>,
         run_id: impl Into<String>,
         stage_id: impl Into<String>,
-    ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+    ) -> Result<(
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    )> {
         use prost::Message as _;
 
         let open = skippy_protocol::proto::stage::StageTransportOpen {
@@ -1100,7 +1131,7 @@ impl Node {
         send.write_all(&[skippy_protocol::STAGE_STREAM_TRANSPORT])
             .await?;
         write_len_prefixed(&mut send, &open.encode_to_vec()).await?;
-        Ok((send, recv))
+        Ok((conn, send, recv))
     }
 
     pub async fn ensure_stage_transport_bridge(
@@ -1188,14 +1219,20 @@ impl Node {
                 tokio::spawn(async move {
                     if let Err(err) = async {
                         tcp_stream.set_nodelay(true)?;
-                        let (send, recv) = node
+                        let (conn, send, recv) = node
                             .open_stage_transport_stream(peer_id, topology_id, run_id, stage_id)
                             .await?;
                         let (tcp_read, tcp_write) = tokio::io::split(tcp_stream);
-                        crate::network::tunnel::relay_bidirectional(
-                            tcp_read, tcp_write, send, recv, link_delay,
-                        )
-                        .await
+                        tokio::select! {
+                            relayed = crate::network::tunnel::relay_bidirectional(
+                                tcp_read, tcp_write, send, recv, link_delay,
+                            ) => relayed,
+                            () = node.refused_by_owner_policy(peer_id) => {
+                                // Dropping the relay ends the local side, this the peer's.
+                                conn.close(0u32.into(), b"owner-policy");
+                                anyhow::bail!("refused by the owner policy")
+                            }
+                        }
                     }
                     .await
                     {
