@@ -1,6 +1,7 @@
 mod auto_join_node;
 pub mod config_write;
 mod model_inventory;
+pub use auto_join_node::BackgroundNodeOptions;
 use model_inventory::ModelInventory;
 
 use anyhow::{Context, Result};
@@ -9,10 +10,12 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::skills::install_skills_for_agent;
-use mesh_llm_cli::{JoiningOptions, shell};
+use mesh_llm_cli::shell;
 use url::Url;
 
 const OPENCODE_PROVIDER_ID: &str = "mesh";
+/// How long a launcher waits between two looks at the models of the mesh.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const OPENCODE_API_KEY_ENV: &str = "OPENAI_API_KEY";
 const OPENCODE_API_KEY_VALUE: &str = "dummy";
 const OPENCODE_INSTALL_HINT: &str = "curl -fsSL https://opencode.ai/install | bash";
@@ -492,12 +495,12 @@ fn cleanup_mesh_child(mesh_child: &mut Option<std::process::Child>) {
 
 /// Ensure mesh-llm is running on `port`, then return available models, chosen model, spawned child.
 /// A node started here uses `console_port` for its console when one is given,
-/// and joins with the launcher's `joining` flags.
+/// and reads the launcher's `node_options`.
 async fn check_mesh(
     client: &reqwest::Client,
     port: u16,
     console_port: Option<u16>,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
     model: &Option<String>,
 ) -> Result<(ModelInventory, String, Option<std::process::Child>)> {
     let mut err = mesh_llm_events::console_err();
@@ -509,29 +512,18 @@ async fn check_mesh(
             err,
             "🚀 No mesh-llm on port {port}; starting background auto-join node"
         )?;
-        child = Some(auto_join_node::spawn(port, console_port, joining)?);
+        child = Some(auto_join_node::spawn(port, console_port, node_options)?);
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
-    let mut models = ModelInventory::default();
-    for attempt in 0..40 {
-        if let Ok(resp) = client.get(&models_url).send().await
-            && let Ok(body) = resp.json::<serde_json::Value>().await
-        {
-            models = ModelInventory::from_response(&body);
-            if !models.names.is_empty() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if attempt % 5 == 4 {
-            writeln!(
-                err,
-                "⏳ Waiting for mesh/models... ({:.0}s)",
-                (attempt + 1) as f64 * 3.0
-            )?;
-        }
-    }
+    let mut models = auto_join_node::wait_for_models(
+        client,
+        &models_url,
+        console_port,
+        child.as_mut(),
+        POLL_INTERVAL,
+    )
+    .await?;
 
     if models.names.is_empty() {
         if let Some(mut child) = child {
@@ -641,13 +633,13 @@ pub async fn run_goose(
     model: Option<String>,
     port: u16,
     console_port: u16,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), joining, &model).await?;
+        check_mesh(&client, port, Some(console_port), node_options, &model).await?;
 
     let providers_dir = goose_config_dir().join("custom_providers");
     std::fs::create_dir_all(&providers_dir)?;
@@ -733,13 +725,13 @@ pub async fn run_claude(
     model: Option<String>,
     port: u16,
     console_port: u16,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), joining, &model).await?;
+        check_mesh(&client, port, Some(console_port), node_options, &model).await?;
 
     let base_url = format!("http://127.0.0.1:{port}");
     let mut settings = serde_json::json!({
@@ -995,7 +987,7 @@ pub async fn run_pi(
     model: Option<String>,
     host: &str,
     write: bool,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
@@ -1006,7 +998,7 @@ pub async fn run_pi(
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("Pi host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, node_options, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
@@ -1065,7 +1057,7 @@ pub async fn run_opencode(
     model: Option<String>,
     host: &str,
     write: bool,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
@@ -1076,7 +1068,7 @@ pub async fn run_opencode(
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("OpenCode host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, node_options, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
