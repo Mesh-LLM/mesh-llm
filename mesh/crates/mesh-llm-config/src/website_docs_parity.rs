@@ -306,7 +306,7 @@ mod tests {
     }
 
     /// Why a node would refuse to start on `raw`. A plugin the example names
-    /// is not installed here, so what validation says of plugins is left out.
+    /// is not installed here, so its missing settings schema is left out.
     fn example_errors(raw: &str) -> Vec<String> {
         let config = match crate::parse_config_toml_structural(raw) {
             Ok(config) => config,
@@ -318,7 +318,7 @@ mod tests {
         .into_iter()
         .filter(|diagnostic| {
             diagnostic.severity == crate::ConfigDiagnosticSeverity::Error
-                && diagnostic.source != crate::ConfigDiagnosticSource::Plugin
+                && diagnostic.code != crate::ConfigDiagnosticCode::SchemaUnavailable
         })
         .map(|diagnostic| diagnostic.message)
         .collect()
@@ -342,6 +342,27 @@ mod tests {
             }
         }
         assert!(refused.is_empty(), "examples a node refuses: {refused:#?}");
+    }
+
+    #[test]
+    fn an_example_with_a_misplaced_plugin_setting_is_refused() {
+        let example = |table| {
+            format!(
+                "[[plugin]]\nname = \"openai-endpoint\"\n{table}url = \"http://127.0.0.1:8000/v1\"\n"
+            )
+        };
+
+        assert_eq!(
+            example_errors(&example("[plugin.settings]\n")),
+            Vec::<String>::new()
+        );
+        for misplaced in ["", "[plugin.startup]\n"] {
+            assert_eq!(
+                example_errors(&example(misplaced)).len(),
+                1,
+                "{misplaced:?}"
+            );
+        }
     }
 
     /// The commented lines of the defaults page show values to copy, so they
