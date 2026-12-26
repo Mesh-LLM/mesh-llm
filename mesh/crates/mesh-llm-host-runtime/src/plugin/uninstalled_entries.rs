@@ -1,7 +1,7 @@
 //! A `[[plugin]]` entry with no `command` of its own names an installed
 //! plugin, and outlives `mesh-llm plugins delete`. A node start leaves such a
-//! plugin out and says so, instead of refusing the whole config. Saving a
-//! config stays strict: settings nothing can check are still refused there.
+//! plugin out and says so, instead of refusing the whole config. A save from
+//! the console stays strict: it still refuses settings nothing can check.
 
 use super::BLOBSTORE_PLUGIN_ID;
 use super::config::{MeshConfig, PluginConfigEntry, RETIRED_PAYMENT_PLUGIN, ResolvedPlugins};
@@ -15,17 +15,23 @@ use mesh_llm_config::PluginSchemaAvailability;
 pub(super) fn without_uninstalled_plugin_settings(config: &MeshConfig) -> MeshConfig {
     let mut checked = config.clone();
     for entry in &mut checked.plugins {
-        if names_an_installed_plugin(entry)
-            && !entry.settings.is_empty()
-            && matches!(
-                strict_plugin_schema_availability_for_config(config, &entry.name),
-                PluginSchemaAvailability::NotInstalled
-            )
-        {
+        if has_unchecked_settings(config, entry) {
             entry.settings.clear();
         }
     }
     checked
+}
+
+/// Whether `entry` has settings that nothing can check, because its plugin is
+/// not installed. The console can't save the config while it does. A plugin
+/// whose program alone is gone still has its recorded schema.
+fn has_unchecked_settings(config: &MeshConfig, entry: &PluginConfigEntry) -> bool {
+    names_an_installed_plugin(entry)
+        && !entry.settings.is_empty()
+        && matches!(
+            strict_plugin_schema_availability_for_config(config, &entry.name),
+            PluginSchemaAvailability::NotInstalled
+        )
 }
 
 /// Tell the operator, as output events (the default log filter drops
@@ -39,36 +45,47 @@ pub(crate) fn warn_about_missing_plugins(config: &MeshConfig, resolved: &Resolve
     }
 }
 
-/// One line for each enabled entry whose plugin could not be found. An entry
-/// with `[plugin.startup] optional = true` already says that is fine, and the
+/// One line for each entry whose plugin could not be found. A disabled entry,
+/// or one with `[plugin.startup] optional = true`, already says that is fine:
+/// it only gets a line when its settings keep the console from saving. The
 /// retired payment plugin has a warning of its own.
 fn missing_plugin_warnings(config: &MeshConfig, resolved: &ResolvedPlugins) -> Vec<String> {
     config
         .plugins
         .iter()
-        .filter(|entry| entry.enabled != Some(false) && !entry.startup.optional)
         .filter(|entry| entry.name != RETIRED_PAYMENT_PLUGIN)
         .filter_map(|entry| {
+            let blocks_saves = has_unchecked_settings(config, entry);
+            if entry.enabled == Some(false) || entry.startup.optional {
+                return blocks_saves.then(|| blocked_saves_warning(entry));
+            }
             let summary = resolved.inactive.iter().find(|summary| {
                 summary.name == entry.name && summary.status == MISSING_PLUGIN_STATUS
             })?;
             let error = summary.error.as_deref().unwrap_or_default();
             let reason = error.strip_prefix(NOT_LOADED_PREFIX).unwrap_or(error);
-            Some(missing_plugin_warning(entry, reason))
+            Some(missing_plugin_warning(entry, reason, blocks_saves))
         })
         .collect()
 }
 
-fn missing_plugin_warning(entry: &PluginConfigEntry, reason: &str) -> String {
+fn blocked_saves_warning(entry: &PluginConfigEntry) -> String {
+    format!(
+        "The console can't save any change: the [[plugin]] entry for '{0}' has settings, and nothing can check them because the plugin is not installed. Remove the entry, or run `mesh-llm plugins install {0}`.",
+        entry.name,
+    )
+}
+
+fn missing_plugin_warning(entry: &PluginConfigEntry, reason: &str, blocks_saves: bool) -> String {
     let refused = if entry.approve_operations.is_empty() {
         ""
     } else {
         " The operations it must approve are refused until it runs."
     };
-    let unsaved = if entry.settings.is_empty() {
-        ""
-    } else {
+    let unsaved = if blocks_saves {
         " Until then the console can't save any change, because nothing can check the settings of this entry."
+    } else {
+        ""
     };
     format!(
         "The config has a [[plugin]] entry for '{}', but the node starts without it: {}. Fix that, then restart the node. If you no longer use the plugin, remove the entry.{unsaved}{refused}",
@@ -129,6 +146,30 @@ mod tests {
 
     fn started(raw: &str) -> (MeshConfig, ResolvedPlugins) {
         start(raw).unwrap_or_else(|error| panic!("the node must start with\n{raw}\n{error:#}"))
+    }
+
+    /// What `mesh-llm plugins install` leaves for a package without a schema,
+    /// and no program next to it.
+    fn save_record(store_root: &Path, name: &str) {
+        PluginStore::new(store_root)
+            .save(&InstalledPluginMetadata {
+                name: name.into(),
+                source_repository: "https://github.com/mesh-llm/present".into(),
+                installed_version: "v1.0.0".into(),
+                target_triple: "test-target".into(),
+                downloaded_asset_name: "present.tar.gz".into(),
+                install_path: store_root.join("installed").join(name),
+                enabled: true,
+                default_managed: false,
+                host_compatibility: None,
+                allowed_surfaces: None,
+                manifest: None,
+                last_protocol_version: None,
+                last_status: None,
+                last_error: None,
+                verified_sha256: None,
+            })
+            .expect("save plugin record");
     }
 
     fn warnings(raw: &str) -> Vec<String> {
@@ -210,6 +251,52 @@ mod tests {
         });
     }
 
+    #[test]
+    #[serial_test::serial]
+    fn a_disabled_or_optional_entry_is_named_when_its_settings_block_saves() {
+        with_empty_store(|_| {
+            for (before, after) in [
+                ("enabled = false\n", ""),
+                ("", "[plugin.startup]\noptional = true\n"),
+            ] {
+                let raw = format!("[[plugin]]\nname = \"gone\"\n{before}{SETTINGS}{after}");
+                let warnings = warnings(&raw);
+                assert_eq!(warnings.len(), 1, "{raw}\n{warnings:?}");
+                for expected in [
+                    "The console can't save any change",
+                    "'gone'",
+                    "Remove the entry",
+                    "mesh-llm plugins install gone",
+                ] {
+                    assert!(warnings[0].contains(expected), "{expected}: {warnings:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn only_a_plugin_that_is_not_installed_leaves_settings_unchecked() {
+        with_empty_store(|store_root| {
+            save_record(store_root, "present");
+            let raw = format!(
+                "[[plugin]]\nname = \"present\"\n\n{SETTINGS}\n[[plugin]]\nname = \"gone\"\n\n{SETTINGS}"
+            );
+            let config = mesh_llm_config::parse_config_toml_structural(&raw).unwrap();
+            let blocking: Vec<_> = config
+                .plugins
+                .iter()
+                .filter(|entry| has_unchecked_settings(&config, entry))
+                .map(|entry| entry.name.as_str())
+                .collect();
+            assert_eq!(blocking, ["gone"]);
+
+            let entry = &config.plugins[0];
+            let warning = missing_plugin_warning(entry, "its executable is missing", false);
+            assert!(!warning.contains("can't save"), "{warning}");
+        });
+    }
+
     /// `wallet-lexe` cannot be installed, and `resolve_plugins` already tells
     /// the operator what replaced it.
     #[test]
@@ -267,25 +354,7 @@ mod tests {
     #[serial_test::serial]
     fn a_start_still_checks_the_settings_of_an_installed_plugin() {
         with_empty_store(|store_root| {
-            PluginStore::new(store_root)
-                .save(&InstalledPluginMetadata {
-                    name: "present".into(),
-                    source_repository: "https://github.com/mesh-llm/present".into(),
-                    installed_version: "v1.0.0".into(),
-                    target_triple: "test-target".into(),
-                    downloaded_asset_name: "present.tar.gz".into(),
-                    install_path: store_root.join("installed").join("present"),
-                    enabled: true,
-                    default_managed: false,
-                    host_compatibility: None,
-                    allowed_surfaces: None,
-                    manifest: None,
-                    last_protocol_version: None,
-                    last_status: None,
-                    last_error: None,
-                    verified_sha256: None,
-                })
-                .expect("save plugin record");
+            save_record(store_root, "present");
             let error = start(&format!("[[plugin]]\nname = \"present\"\n\n{SETTINGS}"))
                 .expect_err("the installed package declares no settings");
             assert!(

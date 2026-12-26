@@ -86,7 +86,7 @@ fn validate_config(config: &MeshConfig) -> Result<()> {
 
 /// The check behind a node start and every read of the config. It accepts the
 /// settings of a plugin that is not installed, unlike the diagnostics below,
-/// which `config validate` and every save go through.
+/// which `config validate` and every save from the console go through.
 pub(crate) fn validate_config_with_plugin_command_manifests(
     config: &MeshConfig,
     raw_toml: Option<&str>,
