@@ -9,6 +9,7 @@ use super::{
 use crate::api;
 use crate::inference::{election, skippy};
 use crate::mesh;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept::IngressListener;
 use crate::network::{affinity, discovery as mesh_discovery, nostr};
 use crate::plugin;
@@ -1270,7 +1271,7 @@ pub(super) async fn setup_run_auto_serving_surface(
     )
     .await?;
     let (api_ready_url, ready_api_port) = listener_http_endpoint(
-        &api_listener.listener,
+        api_listener.listener.ipv4(),
         ctx.api_port,
         "OpenAI-compatible API",
     );
@@ -1343,9 +1344,10 @@ pub(super) async fn run_auto_api_listener(
             .await
             .context("bootstrap API listener handoff was cancelled");
     }
-    bind_runtime_tcp_listener(api_port, options.listen_all, "OpenAI-compatible API")
+    LocalListener::bind(api_port, options.listen_all)
         .await
         .map(IngressListener::from)
+        .with_context(|| format!("Failed to bind OpenAI-compatible API to port {api_port}"))
 }
 
 pub(super) async fn run_auto_console_listener(
@@ -1359,7 +1361,10 @@ pub(super) async fn run_auto_console_listener(
         // Port 0 has no reservation: it gets its port here.
         (Some(cport), Some(_), None) => Ok(Some((
             cport,
-            vec![bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?],
+            api::with_ipv6_loopback(
+                bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?,
+            )
+            .await,
         ))),
         _ => Ok(None),
     }

@@ -69,6 +69,8 @@ impl LocalEndpoints {
 pub(crate) struct MembershipEntry {
     pub(crate) node: Node,
     pub(crate) api_port: u16,
+    /// What the API port accepts on, for a replacement to take over.
+    pub(crate) api_listener: crate::network::openai::accept::IngressListener,
     pub(crate) key_path: std::path::PathBuf,
     pub(crate) config: crate::runtime::MeshMembershipConfig,
     /// The last join failure, if the latest round of joins had one.
@@ -89,7 +91,8 @@ impl MembershipEntry {
     /// Stops the membership's tasks, and with them the streams it is
     /// serving, tells its peers it is leaving, and closes its endpoint. The
     /// node it belongs to keeps serving. Returns once the tasks are gone, so
-    /// the membership's API port is free again.
+    /// the membership's API port is free again, unless a replacement holds
+    /// `api_listener`.
     pub(crate) async fn close(self) {
         for task in &self.tasks {
             task.abort();
@@ -97,6 +100,7 @@ impl MembershipEntry {
         for task in self.tasks {
             let _ = task.await;
         }
+        drop(self.api_listener);
         self.node.broadcast_leaving().await;
         self.node.close_endpoint().await;
         self.node.local_endpoints.remove(self.node.id());
@@ -130,6 +134,16 @@ impl MeshMemberships {
         }
         entries.insert(name, entry);
         Ok(())
+    }
+
+    /// The API port of a membership, and what it accepts on.
+    pub(crate) async fn api_listener(
+        &self,
+        name: &str,
+    ) -> Option<(u16, crate::network::openai::accept::IngressListener)> {
+        let entries = self.entries.lock().await;
+        let entry = entries.get(name)?;
+        Some((entry.api_port, entry.api_listener.clone()))
     }
 
     pub(crate) async fn remove(&self, name: &str) -> Option<MembershipEntry> {

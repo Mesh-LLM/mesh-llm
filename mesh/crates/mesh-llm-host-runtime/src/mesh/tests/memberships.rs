@@ -51,6 +51,9 @@ async fn named_membership_of(node: &Node, name: &str, trusted: &[&OwnerKeypair])
     let entry = super::super::MembershipEntry {
         node: membership.clone(),
         api_port: 0,
+        api_listener: crate::network::local_listener::LocalListener::bind(0, false)
+            .await?
+            .into(),
         key_path: std::path::PathBuf::from(format!("{name}.key")),
         config: crate::runtime::MeshMembershipConfig {
             name: name.into(),

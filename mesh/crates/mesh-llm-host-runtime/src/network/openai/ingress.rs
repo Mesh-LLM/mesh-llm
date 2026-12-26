@@ -72,6 +72,7 @@ use crate::inference::election;
 use crate::logging::{CallerPathType, OpenAiLifecycleAttachment, OpenAiRouteObserver};
 use crate::mesh;
 use crate::network::affinity;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept;
 use crate::network::openai::auto_route;
 use crate::network::openai::automatic;
@@ -1643,12 +1644,7 @@ pub(crate) async fn bootstrap_proxy(
     listen_all: bool,
     affinity: affinity::AffinityRouter,
 ) {
-    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-    let listener = match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-        "{addr}:{port}"
-    ))
-    .await
-    {
+    let listener = match LocalListener::bind(port, listen_all).await {
         Ok(l) => l,
         Err(e) => {
             tracing::error!("Bootstrap proxy: failed to bind to port {port}: {e}");
