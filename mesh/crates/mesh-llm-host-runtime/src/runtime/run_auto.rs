@@ -518,7 +518,9 @@ pub(super) fn resolve_plugins_from_config(
     config: &plugin::MeshConfig,
     options: &RuntimeOptions,
 ) -> Result<plugin::ResolvedPlugins> {
-    plugin::resolve_plugins(config, plugin_host_mode(options))
+    let mut resolved = plugin::resolve_plugins(config, plugin_host_mode(options))?;
+    plugin::mine_unless_client(&mut resolved, options.client);
+    Ok(resolved)
 }
 
 pub(super) fn plugin_host_mode(options: &RuntimeOptions) -> plugin::PluginHostMode {

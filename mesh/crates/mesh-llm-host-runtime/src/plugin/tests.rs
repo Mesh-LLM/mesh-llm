@@ -481,8 +481,12 @@ fn default_builtins_are_resolved_on_public_meshes() {
         },
     )
     .unwrap();
-    assert_eq!(resolved.externals.len(), 1);
-    assert_eq!(resolved.externals[0].name, BLOBSTORE_PLUGIN_ID);
+    let names: Vec<_> = resolved
+        .externals
+        .iter()
+        .map(|spec| spec.name.as_str())
+        .collect();
+    assert_eq!(names, [BLOBSTORE_PLUGIN_ID, PROOF_OF_WORK_PLUGIN_ID]);
     assert!(resolved.inactive.is_empty());
 }
 
