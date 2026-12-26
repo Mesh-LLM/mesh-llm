@@ -8,6 +8,7 @@ mod context_budget;
 mod exchange_admission;
 mod forwarded_request;
 pub(crate) mod ingress;
+mod legacy_reasoning_budget;
 mod managed_reacquire;
 pub(crate) mod model_discovery;
 pub(crate) mod model_names;
