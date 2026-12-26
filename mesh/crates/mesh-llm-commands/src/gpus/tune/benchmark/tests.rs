@@ -1065,6 +1065,24 @@ fn benchmark_trials_do_not_report_as_started_nodes() {
 }
 
 #[test]
+fn benchmark_trials_leave_the_saved_node_identity_alone() {
+    let command = build_trial_child_command(
+        std::path::Path::new("/bin/mesh-llm"),
+        std::path::Path::new("/tmp/config.toml"),
+        9337,
+        3131,
+        false,
+    );
+    assert_eq!(
+        command
+            .get_envs()
+            .find(|(key, _)| *key == "MESH_LLM_EPHEMERAL_KEY")
+            .and_then(|(_, value)| value),
+        Some(std::ffi::OsStr::new("1"))
+    );
+}
+
+#[test]
 fn benchmark_trials_do_not_restore_prompts_from_disk() {
     let command = build_trial_child_command(
         std::path::Path::new("/bin/mesh-llm"),
