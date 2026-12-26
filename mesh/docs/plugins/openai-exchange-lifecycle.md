@@ -486,7 +486,10 @@ These have no nonce, or one of their own:
   it can't reach the OpenAI port: the response has none;
 - a virtual model's call that names no running turn, because the plugin's SDK
   doesn't echo the invocation id (`invocation_callbacks.v1`), or because it came
-  more than five minutes after the turn ended: it gets its own.
+  more than five minutes after the turn ended: it gets its own;
+- a request in which a model asks a peer for help with an image caption, a
+  transcript, or a second opinion: the peer mints its own, so its plugins can't
+  link the call to the client's request.
 
 A v0.81.0 node already forwards the marker, so its requests keep their origin
 here. It drops the marker on requests it receives, and reports a nonce that
