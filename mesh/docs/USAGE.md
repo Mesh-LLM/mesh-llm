@@ -1156,7 +1156,8 @@ Two honest limits. `throughput` buys fleet throughput and spends per-request
 latency: on the two-node lab it reached 0.84x the unsplit pair's aggregate while
 a request took about 25% longer. And `interactive` picks the N-gram proposers
 because they suit input-grounded output; on freeform prose they can be a net
-loss, so measure the real workload rather than assuming an uplift.
+loss, so measure the real workload rather than assuming an uplift. They only run
+on a split: a node that holds the whole model generates without them.
 
 ## Speculative decode configuration
 
@@ -1169,8 +1170,8 @@ defaults. The resolved plan is validated once before Skippy starts.
 Set `strategy = "auto"` to use a package recommendation, `"disabled"` for
 the no-speculation baseline, or `"mtp"` for native MTP. A package may also
 publish stable names such as `mtp-cache`; that name is valid only for the
-package that declares it. Direct GGUF serving can use `ngram-cache` or
-`ngram-suffix` when it supplies valid N-gram bounds.
+package that declares it. Direct GGUF serving can use `ngram-suffix`, or
+`ngram-cache` when it supplies valid N-gram bounds.
 
 ```toml
 [[models]]
@@ -1219,8 +1220,9 @@ verify_window_pipeline_depth = 2
 ```
 
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
-omitting the extension controls. Layer packages may declare `ngram-suffix` as
-a request-local proposer and standalone strategy. See
+omitting the extension controls. Without N-gram settings, it uses `ngram_min`,
+`ngram_max`, and `ngram_max_proposal_tokens` as above. Layer packages may
+declare `ngram-suffix` as a request-local proposer and standalone strategy. See
 [Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 

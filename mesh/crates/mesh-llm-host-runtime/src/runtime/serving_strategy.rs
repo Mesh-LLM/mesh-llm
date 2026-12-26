@@ -407,6 +407,9 @@ pub(in crate::runtime) fn log_strategy_plan(plan: &StrategyPlan) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inference::skippy::{
+        SkippyConfigResolveRequest, resolve_skippy_config_for_selector,
+    };
 
     fn context(split: bool) -> StrategyContext {
         StrategyContext {
@@ -498,6 +501,39 @@ mod tests {
             throughput.last_stage_decode_batch,
             Some(BoolOrAuto::Bool(false))
         );
+    }
+
+    /// `interactive` used to compose a configuration that no model could load.
+    #[test]
+    fn every_strategy_composes_a_configuration_that_resolves() {
+        let model = tempfile::NamedTempFile::new().unwrap();
+        for strategy in [
+            ServingStrategy::Balanced,
+            ServingStrategy::Interactive,
+            ServingStrategy::Throughput,
+        ] {
+            let mut config = plugin::MeshConfig::default();
+            apply_serving_strategy(&mut config, Some(strategy), context(true));
+
+            let resolved = resolve_skippy_config_for_selector(
+                SkippyConfigResolveRequest {
+                    mesh_config: &config,
+                    model_id: "org/model",
+                    model_path: model.path(),
+                    model_bytes: 4 * 1024 * 1024 * 1024,
+                    allocatable_memory_bytes: None,
+                    request_defaults: None,
+                    package_generation: None,
+                    compact_meta: None,
+                },
+                Some("org/model"),
+            )
+            .unwrap_or_else(|error| panic!("{}: {error:#}", strategy.as_str()));
+            assert_eq!(
+                resolved.speculative.decode.ngram.is_some(),
+                matches!(strategy, ServingStrategy::Interactive)
+            );
+        }
     }
 
     /// The precedence rule that makes this safe to ship on by default.
