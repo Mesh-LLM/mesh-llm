@@ -23,6 +23,7 @@ pub(crate) mod diagnostics;
 mod hooks;
 mod loading;
 mod local_source;
+mod lost_gpu;
 mod materialization;
 pub(crate) mod metal_pipeline_cache;
 mod model_capabilities;
@@ -128,18 +129,19 @@ pub(crate) use skippy_api::family_policy;
 pub(crate) use skippy_api::family_policy::family_policy_for_stage_config;
 pub(crate) use skippy_serving::InferenceGuardrailsStatus as SkippyOpenAiGuardrailsStatus;
 pub(crate) use source_fetch::StageSourceFetch;
-#[cfg(test)]
-pub(crate) use stage::test_stage_admission;
-#[cfg(test)]
-pub(crate) use stage::test_stage_status_snapshot;
 pub(crate) use stage::{
     LayerRange, SourceModelKind, StageControlCommand, StageControlHandle, StageControlRequest,
     StageControlResponse, StageCoordinatorClaim, StageCoordinatorClaimAck, StageInventoryRequest,
     StageLayerInventory, StageLoadRequest, StageLoadRuntimeSettings, StagePeerDescriptor,
     StageReadyResponse, StageRuntimeState, StageStatusFilter, StageStatusSnapshot,
-    StageStopRequest, StageTopologyStageDescriptor, spawn_stage_control_loop, stage_load_timeout,
+    StageStopRequest, StageTopologyStageDescriptor, spawn_stage_control_with_sessions,
+    stage_load_timeout,
 };
 pub(crate) use stage::{admitted_activation_frontier, admitted_resident_tensor_names};
+#[cfg(test)]
+pub(crate) use stage::{
+    spawn_stage_control_loop, test_stage_admission, test_stage_status_snapshot,
+};
 #[cfg(test)]
 pub(crate) use topology::{StageTopologyParticipant, plan_package_identity_topology};
 

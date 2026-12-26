@@ -359,9 +359,13 @@ Listings received before interruption or truncation remain usable, but cannot
 prove an unlisted mesh is absent. `serve --auto` refuses to start a new mesh
 unless a relay completed a query below the requested event limit. When no relay
 answers at all, it waits and asks again every 15 seconds, so a node started
-before its network is up joins once it is. Partial results can still supply
-join candidates. `client --auto` reports discovery
-outages but starts its local API and continues discovery instead of exiting.
+before its network is up joins once it is. Until then it serves nothing, not
+even its own model: start without `--auto` and `--discover` to use that model
+offline. The node then gets a
+[new identity](#discovery-mode-identity-transitions), unless `--publish` keeps
+it public. Partial results can still supply join candidates. `client --auto`
+reports discovery outages but starts its local API and continues discovery
+instead of exiting.
 When using `--mesh-discovery-mode mdns`, discovery is LAN-scoped: mDNS TXT
 records advertise bounded capacity/model summaries and a token fingerprint.
 When the management API is reachable from LAN peers, for example with
@@ -494,8 +498,12 @@ Their verification work budgets and peer records remain independent.
   supplied invite token.
 - Mesh connectivity uses managed iroh relay infrastructure by default when
   direct paths are unavailable in Nostr mode.
-- Hidden relay override flags exist for lab/debug deployments, but normal users
-  should not need to run their own relay.
+- Self-hosted relays are set with `network.iroh_relays` and
+  `network.nostr_relays` in `config.toml`, or for one run with the hidden
+  `--relay` and `--nostr-relay` flags. A config named with `--config` or
+  `MESH_LLM_CONFIG` that does not exist stops the node instead of starting
+  it on the managed relays. They are meant for lab and private deployments;
+  normal users should not need to run their own relay.
 - `/v1` request routing and Skippy stage traffic are separate paths. HTTP
   routing is latency-tolerant; stage splits require selected peers with suitable
   topology and latency.

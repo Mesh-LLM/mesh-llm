@@ -6,9 +6,10 @@ use super::common::{
 use super::probe::MESH_SERVED_BY_HEADER;
 use super::probe::{
     ParsedResponseHeaders, REQUEST_ID_HEADER, RESPONSE_BODY_IDLE_TIMEOUT, ResponseProbe,
-    append_capsule_nonce_headers, insert_header_before_body, read_response_chunk_with_timeout,
-    try_parse_response_headers,
+    append_capsule_nonce_headers, insert_header_before_body, peer_response_header_value,
+    read_response_chunk_with_timeout, remove_existing_header, try_parse_response_headers,
 };
+use super::raw_stream_inspector::BodyFraming;
 use crate::logging::{ArtifactUnavailableReason, OpenAiRouteObserver};
 use crate::network::openai::client_stream::ClientStream;
 use anyhow::Result;
@@ -53,13 +54,28 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
     if status_code < 400 || header_end > full_response.len() {
         return None;
     }
-    let mapped_body =
-        skippy_inference_api::map_upstream_error_body(status_code, &full_response[header_end..])?;
+    let upstream = try_parse_response_headers(full_response).ok().flatten();
+    let chunked = upstream.as_ref().is_some_and(|parsed| parsed.chunked);
+    let declared = upstream.as_ref().and_then(|parsed| parsed.content_length);
+    let mut body = Vec::new();
+    BodyFraming::new(chunked, None).feed(&full_response[header_end..], |entity| {
+        body.extend_from_slice(entity);
+    });
+    let Some(mapped_body) = skippy_inference_api::map_upstream_error_body(status_code, &body)
+    else {
+        // An error already in OpenAI's shape needs no mapping, but the callers read
+        // what they relay as the body, so its chunk sizes have to go. A cut one
+        // may not promise the client more than arrived.
+        return if chunked || declared.is_some_and(|length| length > body.len()) {
+            with_content_length(&full_response[..header_end], &body)
+        } else {
+            None
+        };
+    };
     // The upstream frontend echoes the capsule nonce on its error responses too;
     // rebuilding the header from scratch would drop it, so re-append whatever the
     // upstream sent. This keeps the nonce contract intact even when a llama.cpp
     // error body is remapped into an OpenAI-shaped one.
-    let upstream = try_parse_response_headers(full_response).ok().flatten();
     let mut header = format!(
         "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
         status_code,
@@ -73,6 +89,10 @@ pub(in crate::network::openai::response) fn remap_error_http_response(
             parsed.nonce_origin.as_deref(),
         );
         parsed.served_model.append_to(&mut header);
+    }
+    // A gateway cools the target down for this long, and a client waits for it.
+    if let Some(value) = peer_response_header_value(full_response, header_end, "retry-after") {
+        header.push_str(&format!("Retry-After: {value}\r\n"));
     }
     header.push_str("\r\n");
     let mut response = header.into_bytes();
@@ -147,6 +167,71 @@ fn append_request_id_to_error_response(outgoing: &mut Vec<u8>, request_id: Reque
     );
 }
 
+fn error_body_is_cut(response: &[u8], read_failed: bool) -> bool {
+    let Ok(Some(parsed)) = try_parse_response_headers(response) else {
+        return read_failed;
+    };
+    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
+    framing.feed(&response[parsed.header_end..], |_| {});
+    framing.is_cut(read_failed)
+}
+
+/// A cut error body as a mesh peer gets it: framed as it came, so that the peer
+/// sees the cut too. The stream to the peer ends properly, so a body that only
+/// the closing connection delimits goes out as a chunked one without its end,
+/// except after a head with bare LF line ends, which the header edits here
+/// can't handle.
+fn cut_error_for_mesh_peer(mut response: Vec<u8>, header_end: usize) -> Vec<u8> {
+    let unframed = try_parse_response_headers(&response)
+        .ok()
+        .flatten()
+        .is_some_and(|parsed| parsed.body_ends_with_connection());
+    if unframed && response[..header_end].ends_with(b"\r\n\r\n") {
+        let size = format!("{:x}\r\n", response.len() - header_end);
+        // The peer counts that line too, and replaces an error over the limit with
+        // a whole one. A cut body can spare a few more bytes.
+        response.truncate(header_end + MAX_ERROR_RESPONSE_BYTES - size.len());
+        response.splice(header_end..header_end, size.into_bytes());
+        insert_header_before_body(&mut response, header_end, "Transfer-Encoding", "chunked");
+    }
+    response
+}
+
+/// A chunked response with its body as `body`, already without the chunk sizes.
+/// Every other header stays: a refusal's terms travel there. `None` for a head
+/// with bare LF line ends, which the header edits here can't handle.
+fn with_content_length(head: &[u8], body: &[u8]) -> Option<Vec<u8>> {
+    if !head.ends_with(b"\r\n\r\n") {
+        return None;
+    }
+    let mut response = head.to_vec();
+    for name in ["Transfer-Encoding", "Trailer"] {
+        let header_end = response.len();
+        remove_existing_header(&mut response, header_end, name);
+    }
+    let header_end = response.len();
+    let length = body.len().to_string();
+    insert_header_before_body(&mut response, header_end, "Content-Length", &length);
+    response.extend_from_slice(body);
+    Some(response)
+}
+
+/// Ends a response whose upstream stopped short: what the client got is a
+/// prefix, so it is not committed or reported as delivered.
+async fn end_truncated_response(
+    tcp_stream: &mut ClientStream,
+    status_code: u16,
+) -> RouteAttemptResult {
+    tcp_stream.record_exchange_outcome("transport_error");
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
+    let _ = tcp_stream.shutdown().await;
+    RouteAttemptResult::CommittedStreamFailure {
+        status_code,
+        cause: super::common::CommittedStreamFailureCause::Truncated,
+    }
+}
+
 /// Relay a non-2xx upstream response, echoing `x-mesh-served-by` when set.
 pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncRead + Unpin>(
     tcp_stream: &mut ClientStream,
@@ -160,16 +245,22 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
     let header_end = probe.header_end;
     let mut buffered = probe.buffered;
     let mut limited = reader.take((MAX_ERROR_RESPONSE_BYTES + 1) as u64);
-    if let Err(err) = limited.read_to_end(&mut buffered).await {
-        tracing::debug!("error response relay read ended before EOF: {err}");
-    }
-    let mut outgoing = if buffered.len().saturating_sub(header_end) > MAX_ERROR_RESPONSE_BYTES {
+    let read_failed = limited
+        .read_to_end(&mut buffered)
+        .await
+        .inspect_err(|err| tracing::debug!("error response relay read ended before EOF: {err}"))
+        .is_err();
+    let oversized = buffered.len().saturating_sub(header_end) > MAX_ERROR_RESPONSE_BYTES;
+    let cut = !oversized && error_body_is_cut(&buffered, read_failed);
+    let mut outgoing = if oversized {
         tracing::warn!(
             "upstream error body exceeded {} bytes for status {}",
             MAX_ERROR_RESPONSE_BYTES,
             status_code
         );
         oversized_error_http_response(status_code, tcp_stream.response_headers())
+    } else if cut && tcp_stream.is_mesh_peer() {
+        cut_error_for_mesh_peer(buffered, header_end)
     } else {
         remap_error_http_response(status_code, header_end, &buffered).unwrap_or(buffered)
     };
@@ -184,6 +275,9 @@ pub(in crate::network::openai::response) async fn relay_error_response<R: AsyncR
         .flatten()
         .and_then(|headers| headers.content_type);
     route_observer.capture_response_body(http_body(&outgoing), media_kind.as_deref());
+    if cut {
+        return Ok(end_truncated_response(tcp_stream, status_code).await);
+    }
     let _ = tcp_stream.shutdown().await;
     // An error body is still a response body: a JSON one (typically
     // `{"error": {...}}`) digests to the same construction a success body
@@ -331,15 +425,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
                     });
                 }
                 if require_sse_done && !sse_outcome.saw_done {
-                    tcp_stream.record_exchange_outcome("transport_error");
-                    tcp_stream.finish_wire_bytes(
-                        skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-                    );
-                    let _ = tcp_stream.shutdown().await;
-                    return Ok(RouteAttemptResult::CommittedStreamFailure {
-                        status_code: probe.status_code,
-                        cause: super::common::CommittedStreamFailureCause::Truncated,
-                    });
+                    return Ok(end_truncated_response(tcp_stream, probe.status_code).await);
                 }
             }
             let _ = tcp_stream.shutdown().await;
@@ -376,7 +462,7 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
         reader,
         tcp_stream,
         parsed.content_type.as_deref(),
-        parsed.chunked,
+        BodyFraming::new(parsed.chunked, parsed.content_length),
         initial_body,
         route_observer,
     )
@@ -389,15 +475,9 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             return Ok(result);
         }
     };
-    let total_body_bytes = (initial_body.len() as u64).saturating_add(copy_outcome.copied_bytes);
-    let short_declared_length = !parsed.chunked
-        && parsed
-            .content_length
-            .is_some_and(|declared_len| total_body_bytes < declared_len as u64);
-    let incomplete_framing = short_declared_length || !copy_outcome.chunked_framing_complete;
     if copy_outcome.saw_error {
         tcp_stream.record_exchange_outcome("backend_error");
-        if incomplete_framing {
+        if copy_outcome.body_cut {
             tcp_stream.finish_wire_bytes(
                 skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
             );
@@ -408,16 +488,8 @@ pub(in crate::network::openai::response) async fn relay_success_response_with_ss
             cause: super::common::CommittedStreamFailureCause::BackendError,
         });
     }
-    if incomplete_framing || (require_sse_done && is_event_stream && !copy_outcome.saw_done) {
-        tcp_stream.record_exchange_outcome("transport_error");
-        tcp_stream.finish_wire_bytes(
-            skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-        );
-        let _ = tcp_stream.shutdown().await;
-        return Ok(RouteAttemptResult::CommittedStreamFailure {
-            status_code: probe.status_code,
-            cause: super::common::CommittedStreamFailureCause::Truncated,
-        });
+    if copy_outcome.body_cut || (require_sse_done && is_event_stream && !copy_outcome.saw_done) {
+        return Ok(end_truncated_response(tcp_stream, probe.status_code).await);
     }
     let _ = tcp_stream.shutdown().await;
     // After the shutdown: for a close-delimited body EOF is the client's
@@ -444,20 +516,23 @@ fn handle_unbounded_body_copy_error(
     status_code: u16,
     err: super::common::RelayIoError,
 ) -> RouteAttemptResult {
-    tcp_stream.record_exchange_outcome("transport_error");
-    tcp_stream
-        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     tracing::debug!("response relay ended after headers were committed: {err}");
     let anyhow_err = anyhow::Error::new(err);
     if super::common::is_client_disconnect_error(&anyhow_err) {
+        tcp_stream.record_exchange_outcome("client_cancelled");
         return RouteAttemptResult::ClientDisconnected;
     }
+    tcp_stream.record_exchange_outcome("transport_error");
+    tcp_stream
+        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
     RouteAttemptResult::CommittedStreamFailure {
         status_code,
         cause: super::common::CommittedStreamFailureCause::Truncated,
     }
 }
 
+#[cfg(test)]
+mod cut_upstream_tests;
 #[cfg(test)]
 mod header_replacement_tests;
 #[cfg(test)]
@@ -607,7 +682,7 @@ mod tests {
 
     #[test]
     fn test_remap_error_http_response_keeps_openai_error_passthrough() {
-        let upstream = b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 110\r\n\r\n{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_value\"}}";
+        let upstream = b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: 102\r\n\r\n{\"error\":{\"message\":\"bad request\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_value\"}}";
         let header_end = upstream
             .windows(4)
             .position(|w| w == b"\r\n\r\n")

@@ -4,6 +4,7 @@ use crate::mesh::node::LocalRequestMetricsSampler;
 use mesh_llm_types::mesh::{DEMAND_TTL_SECS, merge_demand};
 
 mod control_listener;
+mod decode_limits;
 mod memberships;
 mod mesh_id_convergence;
 mod signed_gossip;
@@ -29,7 +30,8 @@ mod split_coverage {
     mod cases {
         use super::super::{
             make_test_endpoint_id, make_test_peer, open_owner_control_stream,
-            read_owner_control_envelope, start_owner_control_test_server, test_owner_keypair,
+            owner_control_request, read_owner_control_envelope, start_owner_control_test_server,
+            test_owner_keypair,
         };
         use super::*;
         use crate::mesh::node_requirements::preflight_pushed_config_for_current_node_with_gpus;

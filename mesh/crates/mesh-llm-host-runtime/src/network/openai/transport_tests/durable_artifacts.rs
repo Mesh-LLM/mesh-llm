@@ -457,8 +457,12 @@ async fn passive_body_parse_error_persists_a_response_only_after_complete_header
 
 #[path = "duplicate_alias_repro.rs"]
 pub(super) mod duplicate_alias_repro;
+#[path = "media_fallback.rs"]
+mod media_fallback;
 #[path = "membership_ingress.rs"]
 mod membership_ingress;
+#[path = "raw_stream_ends.rs"]
+mod raw_stream_ends;
 #[path = "receipt_audits.rs"]
 mod receipt_audits;
 #[path = "trust_policy.rs"]

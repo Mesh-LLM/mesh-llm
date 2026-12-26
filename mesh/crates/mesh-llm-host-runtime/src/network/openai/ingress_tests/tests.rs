@@ -554,8 +554,10 @@ async fn api_proxy_tokenizer_route_ignores_generation_context_budget() {
     };
     let raw_before_decision = request.raw.clone();
 
-    let generation_budget =
-        proxy::request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
+    let generation_budget = crate::network::openai::routing_rank::request_budget_tokens_from_parts(
+        request.body_len_bytes,
+        request.completion_tokens,
+    );
     assert!(generation_budget.is_some_and(|tokens| tokens > 32_768));
     assert!(
         crate::network::openai::routing_rank::order_targets_by_context(

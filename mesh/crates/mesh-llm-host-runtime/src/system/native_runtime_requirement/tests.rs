@@ -236,6 +236,19 @@ fn only_typed_availability_errors_qualify_for_external_fallback() {
 
 #[cfg(feature = "dynamic-native-runtime")]
 #[test]
+fn a_provider_only_node_starts_without_a_runtime_this_machine_cannot_load() {
+    use skippy_ffi::NativeRuntimeLoadError;
+
+    let refused = anyhow::Error::new(NativeRuntimeLoadError::Load("no libgomp.so.1".into()))
+        .context("load native runtime linux-cpu from /opt/runtime");
+    assert!(is_unavailable_runtime_error(&refused, true).unwrap());
+    // A runtime is there then, so nothing is unavailable.
+    let loaded = anyhow::Error::new(NativeRuntimeLoadError::AlreadyLoaded);
+    assert!(!is_unavailable_runtime_error(&loaded, true).unwrap());
+}
+
+#[cfg(feature = "dynamic-native-runtime")]
+#[test]
 fn a_failed_update_does_not_replace_the_load_error() {
     let error = load_error_after_update(
         resolution_error(false),
@@ -345,4 +358,15 @@ fn a_client_that_audits_receipts_needs_the_runtime() {
     assert!(client_audits_receipts(&receipts(false, true, false)));
     // a node that never audits never needs the runtime for it
     assert!(!client_audits_receipts(&receipts(true, true, true)));
+}
+
+#[tokio::test]
+async fn a_missing_named_config_is_refused_before_the_runtime_loads() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = RuntimeOptions {
+        config: Some(directory.path().join("privte.toml")),
+        ..RuntimeOptions::default()
+    };
+    let error = format!("{:#}", initialize(&options).await.unwrap_err());
+    assert!(error.contains("privte.toml does not exist"), "{error}");
 }

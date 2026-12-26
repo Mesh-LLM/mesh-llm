@@ -26,6 +26,7 @@ pub(crate) mod identity_services;
 mod in_process;
 pub(crate) mod inference_observation;
 mod installed;
+pub(crate) mod mesh_event_queue;
 
 /// Whether the installed package named `plugin_id` asked for peer-block
 /// permission (granted at install; a config entry's `allow_peer_blocks` wins).
@@ -49,6 +50,7 @@ pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
 mod schema_validation;
+pub(crate) mod stage_session;
 pub(crate) mod stapler;
 mod startup;
 #[cfg(test)]
@@ -1435,6 +1437,9 @@ impl PluginManager {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
                 proto::ServiceKind::RequestTransform => "request_transform/invoke",
+                proto::ServiceKind::StageSession => {
+                    bail!("Stage session services have no MCP projection")
+                }
                 proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
@@ -1652,11 +1657,8 @@ impl PluginManager {
     /// returned once all were tried.
     pub async fn broadcast_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
         let mut result = Ok(());
-        for (name, plugin) in &self.inner.plugins {
-            if !self.plugin_subscribes_mesh_event(name, event.kind).await {
-                continue;
-            }
-            if let Err(error) = plugin.send_mesh_event(event.clone()).await {
+        for name in self.inner.plugins.keys() {
+            if let Err(error) = self.send_mesh_event(name, event.clone()).await {
                 tracing::debug!(plugin = %name, "Plugin did not take a mesh event: {error:#}");
                 result = result.and(Err(error));
             }

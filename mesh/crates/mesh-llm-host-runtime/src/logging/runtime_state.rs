@@ -732,6 +732,15 @@ impl LoggingRuntimeState {
         )
     }
 
+    /// Record the exchange id a response names in that request's summary.
+    pub(crate) fn record_sent_exchange_id(&self, request_id: &str, exchange_id: &str) {
+        if let Some(service) = self.service.as_ref() {
+            service
+                .registry_ref()
+                .hold_sent_exchange_id(request_id, exchange_id);
+        }
+    }
+
     /// Suppress a duplicate embedded-frontend parent for one trusted remote
     /// HTTP tunnel. This is intentionally a lease only: it does not register
     /// any lifecycle events and failures stay fail-open for request serving.

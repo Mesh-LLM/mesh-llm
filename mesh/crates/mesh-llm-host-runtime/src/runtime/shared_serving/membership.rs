@@ -64,6 +64,7 @@ pub(super) struct AttachmentInputs<'a> {
     pub admission: Arc<Admission>,
     pub queue_capacity: usize,
     pub lan_only: bool,
+    pub relays: &'a [String],
     pub bind_ip: Option<std::net::IpAddr>,
     pub ingress_slots: Arc<tokio::sync::Semaphore>,
     pub ingress_capacity: usize,
@@ -88,7 +89,7 @@ impl Membership {
         let (node, channels) = Node::start_with_spec(NodeStartupSpec {
             role: NodeRole::Host { http_port: port },
             relay: RelayConfig {
-                urls: &[],
+                urls: inputs.relays,
                 auths: &HashMap::new(),
                 policy: if inputs.lan_only {
                     RelayPolicy::Disabled

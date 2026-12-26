@@ -124,7 +124,10 @@ Use this to remove a Mesh executable install and setup-owned service/runtime fil
 
 By default, uninstall stops tracked `mesh-llm` processes, disables and removes
 the per-user service when present, removes setup-owned service helper files,
-removes the native-runtime cache, and removes the executable last. It preserves
+removes the native-runtime cache, removes the composed bundle files placed
+beside the executable (`product-manifest.json`, `host-imports.json`, and
+`native-runtimes/`) while leaving the install directory and unrelated files in
+place, and removes the executable last. It preserves
 `~/.mesh-llm` configuration and identity data unless you explicitly pass
 `--purge-config`.
 
@@ -942,7 +945,10 @@ Switches:
 - `--region <REGION>`: filter by region.
 - `--auto`: print best invite token (useful for piping).
 - `--relay <RELAY>`: custom Nostr relay URL(s). Only valid with
-  `--mesh-discovery-mode nostr`.
+  `--mesh-discovery-mode nostr`. Without it, `discover` searches
+  `network.nostr_relays` from the config, or the built-in relays when that
+  list is empty; a config that does not load stops the command, and so does
+  a config named with `--config` or `MESH_LLM_CONFIG` that does not exist.
 - `--mesh-discovery-mode <nostr|mdns>` (default: `nostr`): discovery provider
   for this command; overrides a top-level `--mesh-discovery-mode`. Joining an
   mDNS-discovered mesh still needs an invite token — pass top-level

@@ -147,6 +147,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-install-tray-test.ps1
+      - name: Check that a failed install keeps the previous version
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-rollback-test.ps1
+      - name: Check the retry after a Git Bash crash
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/build-skippy-windows-test.ps1
       - run: just test-rust --locked --no-fail-fast
 
   ui:
