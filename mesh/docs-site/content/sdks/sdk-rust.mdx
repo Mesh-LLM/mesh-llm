@@ -120,6 +120,12 @@ Unknown/unsupported models or incomplete observations return `None`. Stopping
 or stopped nodes return an error. Long inference can delay publication, so use
 the timestamp to apply an application-specific freshness policy.
 
+A model a local plugin serves through an OpenAI endpoint is observed from that
+endpoint's `GET /v1/models` entry: `context_length` (or `max_model_len`) is the
+lane context, and `max_concurrent_requests` (or `parallel`) the lane count,
+one when the endpoint names none. The observation refreshes each time the
+native model catalog is read.
+
 ## Read live runtime metrics
 
 ```rust,no_run

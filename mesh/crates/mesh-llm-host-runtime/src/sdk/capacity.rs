@@ -29,8 +29,11 @@ impl EmbeddedServeHandle {
     /// # Errors
     /// Returns an error after runtime shutdown or when the native node is absent.
     pub fn runtime_capacity(&self, model: &str) -> Result<Option<LaneCapacity>> {
-        let collector = self.native_node()?.runtime_data_collector();
-        Ok(snapshot(&collector, model))
+        let node = self.native_node()?;
+        let collector = node.runtime_data_collector();
+        // A local plugin endpoint is observed through its model listing,
+        // refreshed whenever the native catalog is read.
+        Ok(snapshot(&collector, model).or_else(|| node.plugin_capacity(model)))
     }
 }
 

@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+mod plugin_endpoint;
+#[cfg(test)]
+mod plugin_endpoint_tests;
 mod streaming;
 mod task;
 pub(crate) mod task_executor;
@@ -48,6 +51,8 @@ pub(crate) struct NativeInferenceState {
     slots: Arc<tokio::sync::Semaphore>,
     stream_slots: Arc<tokio::sync::Semaphore>,
     stream_idle_millis: std::sync::atomic::AtomicU64,
+    /// Lane capacity of local plugin chat models, from their endpoints.
+    plugin_capacity: std::sync::Mutex<HashMap<String, crate::sdk::capacity::LaneCapacity>>,
 }
 
 impl Default for NativeInferenceState {
@@ -59,6 +64,7 @@ impl Default for NativeInferenceState {
             stream_idle_millis: std::sync::atomic::AtomicU64::new(
                 NATIVE_STREAM_IDLE.as_millis() as u64
             ),
+            plugin_capacity: Default::default(),
         }
     }
 }
@@ -132,13 +138,19 @@ impl Node {
 
     pub(crate) async fn native_models(&self) -> Result<Vec<Model>> {
         let mut models = Vec::new();
-        let local = self.hosted_models().await;
-        append_models(
-            &mut models,
-            self.endpoint.id(),
-            &local,
-            self.served_model_descriptors().await,
+        let mut local = self.hosted_models().await;
+        // A local plugin's chat models are native targets too.
+        let plugin_models = self.plugin_chat_models().await;
+        self.refresh_plugin_capacity(&plugin_models).await;
+        crate::models::append_external_inference_models(&mut local, &plugin_models);
+        let mut descriptors = self.served_model_descriptors().await;
+        descriptors.extend(
+            self.plugin_inference_descriptors()
+                .await
+                .into_iter()
+                .filter(|d| plugin_models.contains(&d.identity.model_name)),
         );
+        append_models(&mut models, self.endpoint.id(), &local, descriptors);
         // Keep provider records separate. Merging by model name can advertise
         // an effort unsupported by the provider that actually receives work.
         for peer in self.routable_peers().await {
@@ -305,7 +317,10 @@ impl Node {
         )
     }
 
-    async fn execute_native_chat(&self, call: NativeChatRequest) -> Result<serde_json::Value> {
+    async fn execute_native_chat(&self, mut call: NativeChatRequest) -> Result<serde_json::Value> {
+        if let Some(plugin) = self.prepare_plugin_chat(&mut call, None).await? {
+            return plugin.complete(call.request).await;
+        }
         let mut prepared = self.prepare_native_chat(call, None).await?;
         let request = std::mem::take(&mut prepared.request);
         let response = prepared
