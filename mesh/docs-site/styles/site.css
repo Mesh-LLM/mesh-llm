@@ -1372,12 +1372,15 @@ body.is-stage2-active:not(.is-stage2-complete) nav.top {
   display: inline-flex; align-items: center; gap: 10px;
   font-weight: 650; font-size: 0.96875rem; letter-spacing: 0;
 }
-.brand-mark-img {
+.brand-lockup {
+  /* Outlined MESH LLM lockup used as a mask so it takes the theme text color. */
   display: block;
-  width: auto;
-  height: 30px;
+  height: 34px;
+  aspect-ratio: 686 / 201;
   flex: 0 0 auto;
-  object-fit: contain;
+  background-color: var(--fg);
+  -webkit-mask: url("/assets/images/mesh-llm-lockup.svg") center / contain no-repeat;
+  mask: url("/assets/images/mesh-llm-lockup.svg") center / contain no-repeat;
 }
 .brand-name {
   color: var(--fg);
@@ -1419,7 +1422,7 @@ body.is-stage2-active:not(.is-stage2-complete) nav.top {
 @media (max-width: 640px) {
   .nav-inner { height: 58px; gap: 14px; }
   .brand { gap: 8px; }
-  .brand-mark-img { height: 28px; }
+  .brand-lockup { height: 30px; }
   .brand-name { font-size: 15.5px; }
   .brand-version { display: none; }
 }
@@ -5160,8 +5163,8 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
 .footer-brand-block .brand {
   width: fit-content;
 }
-.footer-brand-block .brand-mark-img {
-  height: 30px;
+.footer-brand-block .brand-lockup {
+  height: 34px;
 }
 .footer-brand-block .brand-name {
   font-size: 17px;
