@@ -126,6 +126,8 @@ export interface PeerInfo {
   hosted_models?: string[]
   hosted_models_known?: boolean
   models?: string[]
+  available_models?: string[]
+  requested_models?: string[]
   my_vram_gb?: number
   vram_gb?: number
   memory?: MemoryBreakdown
@@ -198,7 +200,11 @@ export interface StatusPayload {
   llama_ready?: boolean
   runtime?: RuntimeInfo
   peers: PeerInfo[]
-  models: MeshModelRaw[]
+  models: string[]
+  available_models?: string[]
+  requested_models?: string[]
+  wanted_model_refs?: string[]
+  hosted_models?: string[]
   my_vram_gb: number
   my_is_soc?: boolean
   my_memory?: MemoryBreakdown

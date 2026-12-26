@@ -2,11 +2,62 @@ import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { wasOwnerControlPromptCancelled } from '@/features/configuration/api/owner-control-credential'
 import { configKeys, modelKeys, pluginKeys, statusKeys } from '@/lib/query/query-keys'
-import type { StatusPayload } from '@/lib/api/types'
+import type { PeerInfo, StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
 
 const MIN_BACKOFF = 1000
 const MAX_BACKOFF = 15_000
+
+function sortedStrings(values?: readonly string[]): string[] {
+  return [...(values ?? [])].sort()
+}
+
+function peerHasModels(peer: PeerInfo): boolean {
+  return (
+    (peer.models?.length ?? 0) > 0 ||
+    (peer.available_models?.length ?? 0) > 0 ||
+    (peer.requested_models?.length ?? 0) > 0 ||
+    (peer.serving_models?.length ?? 0) > 0 ||
+    (peer.hosted_models?.length ?? 0) > 0
+  )
+}
+
+function peerModelSummary(peer: PeerInfo): string {
+  return JSON.stringify([
+    peer.node_id ?? peer.id ?? '',
+    peer.role ?? '',
+    sortedStrings(peer.models),
+    sortedStrings(peer.available_models),
+    sortedStrings(peer.requested_models),
+    sortedStrings(peer.serving_models),
+    sortedStrings(peer.hosted_models),
+    Boolean(peer.hosted_models_known)
+  ])
+}
+
+function modelCatalogKeyFromStatus(status: StatusPayload): string {
+  const serving = (status.serving_models ?? [])
+    .map((entry) =>
+      typeof entry === 'string' ? JSON.stringify(entry) : JSON.stringify([entry.node_id, entry.name, entry.status])
+    )
+    .sort()
+  const runtimeModels = (status.runtime?.models ?? [])
+    .map((model) => JSON.stringify([model.name, model.status, model.port ?? null]))
+    .sort()
+  const peers = (status.peers ?? []).filter(peerHasModels).map(peerModelSummary).sort()
+  return JSON.stringify([
+    status.node_id,
+    status.model_name,
+    serving,
+    runtimeModels,
+    sortedStrings(status.models),
+    sortedStrings(status.available_models),
+    sortedStrings(status.requested_models),
+    sortedStrings(status.wanted_model_refs),
+    sortedStrings(status.hosted_models),
+    peers
+  ])
+}
 
 export function useStatusStream(options?: { enabled?: boolean }) {
   const queryClient = useQueryClient()
@@ -19,6 +70,7 @@ export function useStatusStream(options?: { enabled?: boolean }) {
     if (!enabled) return
     let active = true
     let needsResync = false
+    let lastModelCatalogKey: string | null = null
 
     function clearReconnectTimer() {
       if (timerRef.current === undefined) return
@@ -60,6 +112,7 @@ export function useStatusStream(options?: { enabled?: boolean }) {
         backoffRef.current = MIN_BACKOFF
         if (needsResync) {
           needsResync = false
+          lastModelCatalogKey = null
           if (!wasOwnerControlPromptCancelled()) {
             if (queryClient.isFetching({ queryKey: configKeys.all }) > 0) {
               void queryClient.cancelQueries({ queryKey: configKeys.all }).then(() => {
@@ -81,7 +134,13 @@ export function useStatusStream(options?: { enabled?: boolean }) {
         try {
           const parsed: unknown = JSON.parse(event.data as string)
           if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
-          queryClient.setQueryData(statusKeys.detail(), parsed as StatusPayload)
+          const payload = parsed as StatusPayload
+          queryClient.setQueryData(statusKeys.detail(), payload)
+          const nextModelCatalogKey = modelCatalogKeyFromStatus(payload)
+          if (lastModelCatalogKey !== null && lastModelCatalogKey !== nextModelCatalogKey) {
+            void queryClient.invalidateQueries({ queryKey: modelKeys.all })
+          }
+          lastModelCatalogKey = nextModelCatalogKey
         } catch (_) {
           void _
         }
