@@ -256,6 +256,27 @@ fn only_a_dropped_session_stream_suggests_an_older_worker() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn buyer_logs_the_cause_of_begin_and_authorization_failures() -> Result<()> {
+    // Tracing caches interest per callsite across threads. A parallel test
+    // can hit the same warning first without our thread-local subscriber.
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::buyer_logs_the_cause_of_begin_and_authorization_failures"
+        ),
+        "RUST_LOG",
+        "warn",
+    ) {
+        return Ok(());
+    }
+    let log = tempfile::NamedTempFile::new()?;
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .without_time()
+        .with_ansi(false)
+        .with_writer(std::sync::Mutex::new(log.reopen()?))
+        .finish();
+    tracing::subscriber::set_global_default(subscriber)?;
+
     let buyer = Peer::start(0).await?;
     let request = load(&[&buyer], 0);
     let missing = coordinator::Coordinator::new(
@@ -265,15 +286,7 @@ async fn buyer_logs_the_cause_of_begin_and_authorization_failures() -> Result<()
     )?;
     let denied =
         coordinator::Coordinator::new(buyer.node.clone(), buyer.registry.clone(), &request)?;
-    let log = tempfile::NamedTempFile::new()?;
-    let writer = log.reopen()?;
     tokio::task::spawn_blocking(move || -> Result<()> {
-        let subscriber = tracing_subscriber::fmt()
-            .without_time()
-            .with_ansi(false)
-            .with_writer(std::sync::Mutex::new(writer))
-            .finish();
-        let _guard = tracing::subscriber::set_default(subscriber);
         assert!(missing.begin(ID, None).is_err());
         let attempt = denied.begin(ID, None)?;
         assert!(attempt.authorize(1).is_err());
