@@ -45,12 +45,12 @@ use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult, pro
 const TEST_COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const OTHER_COMMIT: &str = "fedcba9876543210fedcba9876543210fedcba98";
 
-pub(super) struct EnvGuard {
+pub(crate) struct EnvGuard {
     saved: Vec<(String, Option<OsString>)>,
 }
 
 impl EnvGuard {
-    pub(super) fn set(vars: &[(&str, Option<&str>)]) -> Self {
+    pub(crate) fn set(vars: &[(&str, Option<&str>)]) -> Self {
         let mut saved = Vec::with_capacity(vars.len());
         for (key, value) in vars {
             saved.push(((*key).to_string(), std::env::var_os(key)));

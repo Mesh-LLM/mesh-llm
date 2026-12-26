@@ -59,7 +59,7 @@ fn publisher_default_request(mesh_config: &MeshConfig) -> SkippyConfigResolveReq
 #[test]
 fn publisher_kv_default_is_used_below_explicit_user_override() {
     let defaults = publisher_q8_defaults();
-    let automatic = resolve_skippy_config_for_selector_with_publisher_defaults(
+    let automatic = resolve_split_skippy_config(
         publisher_default_request(&MeshConfig::default()),
         None,
         Some(&defaults),
@@ -74,7 +74,7 @@ cache_type_k = "f16"
 cache_type_v = "f16"
 "#,
     );
-    let explicit = resolve_skippy_config_for_selector_with_publisher_defaults(
+    let explicit = resolve_split_skippy_config(
         publisher_default_request(&explicit_config),
         None,
         Some(&defaults),
@@ -1929,6 +1929,7 @@ verify_window_runahead_tokens = 0
         std::path::Path::new("/nonexistent/test-model.gguf"),
         None,
         None,
+        false,
     )
     .expect("global run-ahead must resolve");
     assert_eq!(inherited.decode.verify_window.runahead_max_tokens, 256);
@@ -1939,6 +1940,7 @@ verify_window_runahead_tokens = 0
         std::path::Path::new("/nonexistent/test-model.gguf"),
         None,
         None,
+        false,
     )
     .expect("model-level zero must resolve to fixed-depth mode");
     assert_eq!(
@@ -1968,6 +1970,7 @@ ngram_fallback = "draft"
         std::path::Path::new("/nonexistent/test-model.gguf"),
         None,
         None,
+        false,
     )
     .expect_err("a draft fallback with no draft model must not resolve");
 
@@ -2003,6 +2006,7 @@ pairing_fault = "fail_open"
         std::path::Path::new("/nonexistent/test-model.gguf"),
         None,
         None,
+        false,
     )
     .expect_err("depth 1 keeps the serial draft loop authoritative");
 

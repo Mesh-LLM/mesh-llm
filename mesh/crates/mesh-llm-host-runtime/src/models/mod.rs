@@ -8,6 +8,7 @@ pub mod download_acquire;
 mod download_parts;
 pub mod download_policy;
 mod download_transfer;
+mod download_turn;
 mod external_inference;
 pub mod gguf;
 pub mod inventory;

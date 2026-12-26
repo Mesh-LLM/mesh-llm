@@ -1,4 +1,5 @@
 use super::test_support::*;
+use super::types::ResolvedSpeculativeConfig;
 use super::*;
 use crate::SkippyTelemetryOptions;
 use skippy_protocol::LoadMode;
@@ -10,6 +11,7 @@ use skippy_runtime::{
     },
 };
 use std::collections::BTreeMap;
+use std::path::Path;
 fn native_mtp_generation() -> PackageGenerationInfo {
     let mut proposers = BTreeMap::new();
     proposers.insert(
@@ -1044,6 +1046,302 @@ draft_min_tokens = 0
         )
         .expect("embedded runtime options should build");
     assert_eq!(runtime_options.mtp_source, MtpSource::External);
+}
+
+fn resolve_model(
+    mesh_config: &mesh_llm_config::MeshConfig,
+    model_path: &Path,
+    split: bool,
+) -> anyhow::Result<ResolvedSpeculativeConfig> {
+    let request = SkippyConfigResolveRequest {
+        mesh_config,
+        model_id: "model",
+        model_path,
+        model_bytes: 4 * 1024 * 1024 * 1024,
+        allocatable_memory_bytes: None,
+        request_defaults: None,
+        package_generation: None,
+        compact_meta: None,
+    };
+    let resolved = if split {
+        resolve_split_skippy_config(request, None, None)
+    } else {
+        resolve_skippy_config(request)
+    };
+    resolved.map(|resolved| resolved.speculative)
+}
+
+fn resolve_with_companion(settings: &str) -> ResolvedSpeculativeConfig {
+    let companion = temp_model_file_with_tensor_names(&["blk.23.nextn.eh_proj.weight"], Some(1));
+    let mesh_config = parse_config(&format!(
+        "[defaults.speculative]\n{settings}\ndraft_model_path = {}",
+        toml_path(companion.path())
+    ));
+    let mut speculative = resolve_model(&mesh_config, temp_model_file().path(), false)
+        .unwrap_or_else(|error| panic!("{settings}: {error}"));
+    // The path itself is random.
+    if let Some(path) = speculative.draft_model_path.as_mut() {
+        assert_eq!(path, companion.path());
+        *path = "companion".into();
+    }
+    speculative
+}
+
+#[test]
+fn an_mtp_companion_drafts_as_native_mtp_by_default() {
+    for settings in ["", "strategy = \"auto\"", "mode = \"draft\""] {
+        let speculative = resolve_with_companion(settings);
+
+        assert!(speculative.native_mtp_enabled, "{settings}");
+        assert_eq!(speculative.mode, "disabled", "{settings}");
+        assert_eq!(
+            speculative.draft_model_path.as_deref(),
+            Some(Path::new("companion"))
+        );
+        assert!(speculative.decode.native_mtp.enabled, "{settings}");
+        assert_eq!(speculative.decode.native_mtp.max_draft_tokens, 3);
+    }
+}
+
+/// Writes a model without MTP blocks into `directory`.
+fn write_model(directory: &Path) -> std::path::PathBuf {
+    let path = directory.join("qwen3-Q4_K_M.gguf");
+    let model = temp_model_file_with_tensor_names(&["blk.0.attn_norm.weight"], None);
+    std::fs::copy(model.path(), &path).unwrap();
+    path
+}
+
+/// Writes the MTP block that would follow the 24 blocks of [`write_model`].
+fn write_companion(path: &Path) {
+    let heads = temp_model_file_with_tensor_names(&["blk.24.nextn.eh_proj.weight"], Some(1));
+    std::fs::copy(heads.path(), path).unwrap();
+    set_u32(path, "llama.block_count", 25);
+}
+
+fn set_u32(path: &Path, key: &str, value: u32) {
+    let mut bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(key.len())
+        .position(|bytes| bytes == key.as_bytes());
+    let at = at.unwrap() + key.len() + 4;
+    bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    std::fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn a_companion_beside_the_model_drafts_only_for_strategy_mtp() {
+    for name in ["mtp-qwen3-BF16.gguf", "mtp-draft-qwen3.gguf"] {
+        let directory = tempfile::tempdir().unwrap();
+        let model = write_model(directory.path());
+        let companion = directory.path().join(name);
+        let resolve = |settings: &str, split| {
+            let config = parse_config(&format!("[defaults.speculative]\n{settings}"));
+            resolve_model(&config, &model, split).map_err(|error| error.to_string())
+        };
+        for (settings, split) in [
+            ("", false),
+            ("strategy = \"auto\"", false),
+            ("strategy = \"auto\"", true),
+            ("strategy = \"disabled\"", false),
+            ("strategy = \"mtp\"", true),
+            ("strategy = \"mtp\"\nmode = \"disabled\"", false),
+            (
+                "strategy = \"mtp\"\ndraft_selection_policy = \"manual\"",
+                false,
+            ),
+            ("mode = \"disabled\"", false),
+        ] {
+            let alone = resolve(settings, split);
+            write_companion(&companion);
+            assert_eq!(resolve(settings, split), alone, "{name}: {settings}");
+            std::fs::remove_file(&companion).unwrap();
+        }
+
+        write_companion(&companion);
+        let speculative = resolve("strategy = \"mtp\"", false).unwrap();
+        assert!(speculative.native_mtp_enabled);
+        assert_eq!(speculative.draft_model_path, Some(companion));
+        assert_eq!(speculative.mode, "disabled");
+    }
+}
+
+#[test]
+fn a_companion_made_for_another_model_is_left_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    let heads = temp_model_file_with_tensor_names(&["blk.23.nextn.eh_proj.weight"], Some(1));
+    std::fs::copy(heads.path(), directory.path().join("mtp-other.gguf")).unwrap();
+    let config = parse_config("[defaults.speculative]\nstrategy = \"mtp\"");
+
+    let error = resolve_model(&config, &model, false).unwrap_err();
+
+    assert!(error.to_string().contains("proven native MTP support"));
+}
+
+#[test]
+fn a_disabled_mode_takes_no_draft_from_beside_the_model() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    std::fs::copy(&model, directory.path().join("qwen3-draft.gguf")).unwrap();
+    let config = parse_config("[defaults.speculative]\nmode = \"disabled\"");
+
+    let speculative = resolve_model(&config, &model, false).unwrap();
+
+    assert_eq!(speculative.draft_model_path, None);
+}
+
+/// The final stage of a split drafts, with MTP blocks of its own. Without them
+/// the split loads and does not draft, whatever `strategy` and `mode` say.
+#[test]
+fn a_split_ignores_a_configured_companion() {
+    let directory = tempfile::tempdir().unwrap();
+    let without_blocks = write_model(directory.path());
+    let with_blocks = temp_model_file_with_tensor_names(
+        &["blk.0.attn_norm.weight", "blk.23.nextn.eh_proj.weight"],
+        Some(1),
+    );
+    let companion = directory.path().join("heads.gguf");
+    write_companion(&companion);
+    let not_cached = |file| format!("draft_model = \"owner/not-cached-GGUF:{file}\"");
+    for (model, drafts) in [
+        (without_blocks.as_path(), false),
+        (with_blocks.path(), true),
+    ] {
+        for (draft, cached) in [
+            (
+                format!("draft_model_path = {}", toml_path(&companion)),
+                true,
+            ),
+            (not_cached("mtp-qwen3-BF16.gguf"), false),
+            (not_cached("MTP/qwen3-BF16.gguf"), false),
+            (not_cached("Q8_0"), false),
+        ] {
+            for settings in [
+                "",
+                "strategy = \"mtp\"",
+                "mode = \"draft\"",
+                "strategy = \"mtp\"\nmode = \"draft\"",
+                "draft_min_tokens = 2",
+                "strategy = \"mtp\"\ndraft_min_tokens = 2",
+            ] {
+                if !cached && !settings.contains("strategy = \"mtp\"") {
+                    continue;
+                }
+                let config = parse_config(&format!("[defaults.speculative]\n{settings}\n{draft}"));
+
+                let speculative = resolve_model(&config, model, true)
+                    .unwrap_or_else(|error| panic!("{settings}, {draft}: {error}"));
+
+                assert_eq!(speculative.native_mtp_enabled, drafts, "{settings}");
+                assert_eq!(speculative.decode.native_mtp.enabled, drafts, "{settings}");
+                assert_eq!(speculative.mode, "disabled", "{settings}");
+                assert_eq!(speculative.draft_model_path, None, "{settings}");
+                assert!(speculative.ignored_companion.is_some(), "{settings}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_companion_of_another_hidden_width_does_not_attach() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    let companion = directory.path().join("heads.gguf");
+    write_companion(&companion);
+    set_u32(&companion, "llama.embedding_length", 2048);
+    let resolve = |settings: &str| {
+        let config = parse_config(&format!(
+            "[defaults.speculative]\n{settings}\ndraft_model_path = {}",
+            toml_path(&companion)
+        ));
+        resolve_model(&config, &model, false)
+    };
+    let reason = "target hidden width 4096 does not match companion hidden width 2048";
+
+    for settings in ["", "strategy = \"mtp\""] {
+        let speculative = resolve(settings).unwrap();
+        assert!(!speculative.native_mtp_enabled, "{settings}");
+        assert_eq!(speculative.draft_model_path, None, "{settings}");
+        assert_eq!(
+            speculative.ignored_companion,
+            Some((companion.clone(), reason.to_string())),
+            "{settings}"
+        );
+    }
+    let error = resolve("pairing_fault = \"fail_closed\"").unwrap_err();
+    assert!(error.to_string().contains(reason), "{error}");
+    let forced = resolve("pairing_fault = \"fail_open\"").unwrap();
+    assert_eq!(forced.draft_model_path, Some(companion.clone()));
+}
+
+#[test]
+fn strategy_mtp_says_what_is_wrong_with_its_draft() {
+    let directory = tempfile::tempdir().unwrap();
+    let model = write_model(directory.path());
+    let missing = "owner/target-GGUF:mtp-target-Q8_0.gguf";
+    for (draft, fault) in [
+        (toml_path(&model), "holds no MTP blocks"),
+        (format!("{missing:?}"), "is not on disk"),
+    ] {
+        let config = parse_config(&format!(
+            "[defaults.speculative]\nstrategy = \"mtp\"\ndraft_model = {draft}"
+        ));
+
+        let error = resolve_model(&config, &model, false)
+            .unwrap_err()
+            .to_string();
+
+        assert!(
+            error.contains("requires proven native MTP support"),
+            "{error}"
+        );
+        assert!(error.ends_with(fault), "{error}");
+        assert!(error.contains(draft.trim_matches(['"', '\''])), "{error}");
+    }
+}
+
+/// A package load has no retry for a companion that cannot attach.
+#[test]
+fn a_package_takes_a_companion_only_for_strategy_mtp() {
+    let package = tempfile::tempdir().unwrap();
+    std::fs::create_dir(package.path().join("shared")).unwrap();
+    let model = write_model(package.path());
+    std::fs::rename(model, package.path().join("shared/metadata.gguf")).unwrap();
+    let companion = package.path().join("heads.gguf");
+    write_companion(&companion);
+    for (settings, drafts) in [
+        ("", false),
+        ("mode = \"draft\"", false),
+        ("strategy = \"mtp\"", true),
+    ] {
+        let config = parse_config(&format!(
+            "[defaults.speculative]\n{settings}\ndraft_model_path = {}",
+            toml_path(&companion)
+        ));
+
+        let speculative = resolve_model(&config, package.path(), false)
+            .unwrap_or_else(|error| panic!("{settings}: {error}"));
+
+        assert_eq!(speculative.native_mtp_enabled, drafts, "{settings}");
+        assert_eq!(speculative.draft_model_path.is_some(), drafts, "{settings}");
+    }
+}
+
+#[test]
+fn an_mtp_companion_is_never_an_ordinary_draft() {
+    for settings in [
+        "spec_default = false",
+        "spec_default = false\nmode = \"draft\"",
+        "spec_default = false\ndraft_min_tokens = 2",
+        "strategy = \"disabled\"",
+        "strategy = \"ngram-cache\"\nngram_min = 2\nngram_max = 4",
+    ] {
+        let speculative = resolve_with_companion(settings);
+
+        assert!(!speculative.native_mtp_enabled, "{settings}");
+        assert_ne!(speculative.mode, "draft", "{settings}");
+        assert_eq!(speculative.draft_model_path, None, "{settings}");
+    }
 }
 
 #[test]

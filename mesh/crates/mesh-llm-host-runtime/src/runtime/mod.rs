@@ -21,7 +21,7 @@ pub(crate) mod live_request_defaults;
 mod local;
 pub(crate) use local::unix_nanos_to_unix_ms;
 mod local_clef;
-mod local_decision;
+pub(crate) mod local_decision;
 mod local_dflash_plan;
 mod local_laya;
 mod local_memory_plan;
@@ -71,7 +71,7 @@ pub(crate) fn placement_policy_for(
 mod serving_ports;
 mod serving_surface;
 pub mod shared_serving;
-mod shutdown_signal;
+pub(crate) mod shutdown_signal;
 mod shutdown_steps;
 mod split_participant_settle;
 mod split_planning;

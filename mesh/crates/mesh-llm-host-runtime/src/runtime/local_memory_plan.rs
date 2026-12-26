@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use crate::inference::skippy;
+
 use super::context_planning::{
     MeasuredBufferFootprint, RuntimeResourcePlan, RuntimeResourcePlanBreakdown,
 };
@@ -193,6 +195,15 @@ fn plan_value_source(automatic: bool) -> &'static str {
     if automatic { "auto" } else { "override" }
 }
 
+/// Whether the native buffer measurements describe the model alone. They also
+/// record a DFlash draft context's allocations, and loading a draft model or an
+/// MTP companion starts them over. A later load would read either as the
+/// target's own KV rate, so a load with a draft is not reused for sizing.
+pub(super) fn measures_only_the_model(resolved: &skippy::ResolvedSkippyConfig) -> bool {
+    let speculative = &resolved.speculative;
+    speculative.decode.dflash.is_none() && speculative.draft_model_path.is_none()
+}
+
 /// Reconcile a resolved plan against the native buffers captured during open.
 pub(super) fn emit_measured_memory_reconciliation(
     model_name: &str,
@@ -228,6 +239,39 @@ pub(super) fn emit_measured_memory_reconciliation(
 
 #[cfg(test)]
 mod tests {
+    use crate::inference::skippy::{self, test_hub};
+
+    #[test]
+    fn a_load_with_a_companion_does_not_measure_the_model() {
+        let directory = tempfile::tempdir().unwrap();
+        let [target, companion] =
+            ["target.gguf", "heads.gguf"].map(|file| directory.path().join(file));
+        std::fs::write(&target, test_hub::gguf(false)).unwrap();
+        std::fs::write(&companion, test_hub::gguf(true)).unwrap();
+        let measures_only_the_model = |config: &str| {
+            let resolved = skippy::resolve_skippy_config_for_selector(
+                skippy::SkippyConfigResolveRequest {
+                    mesh_config: &toml::from_str(config).unwrap(),
+                    model_id: "target",
+                    model_path: &target,
+                    model_bytes: 1,
+                    allocatable_memory_bytes: None,
+                    request_defaults: None,
+                    package_generation: None,
+                    compact_meta: None,
+                },
+                None,
+            );
+            super::measures_only_the_model(&resolved.unwrap())
+        };
+
+        assert!(measures_only_the_model(""));
+        assert!(!measures_only_the_model(&format!(
+            "[defaults.speculative]\ndraft_model_path = {:?}",
+            companion.display().to_string()
+        )));
+    }
+
     #[test]
     fn memory_pool_follows_the_selected_device_on_a_mixed_host() {
         let mut pinned = super::super::StartupPinnedGpuTarget {

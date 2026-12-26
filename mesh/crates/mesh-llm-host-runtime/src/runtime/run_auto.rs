@@ -1865,7 +1865,7 @@ async fn run_auto_inner(
         .driver
         .take()
         .expect("runtime-event driver must remain owned until lifecycle handoff");
-    run_auto_runtime_loop_and_shutdown(RunAutoRuntimeLifecycleContext {
+    let runtime_loop = run_auto_runtime_loop_and_shutdown(RunAutoRuntimeLifecycleContext {
         options: &options,
         config: &config,
         node: &node,
@@ -1894,8 +1894,8 @@ async fn run_auto_inner(
         interactive_started,
         lan_bootstrap_tasks,
         runtime,
-    })
-    .await;
+    });
+    super::shutdown_signal::waited_for_by_node(runtime_loop).await;
     if let Some(summary) = startup_ready_reporter.fail_fast_summary() {
         anyhow::bail!("{summary}");
     }

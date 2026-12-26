@@ -1126,6 +1126,26 @@ fn collect_show_gguf_variants_excludes_mmproj_and_nonfirst_split() {
     );
 }
 
+/// Only the companion fits any machine, and only the model can be served.
+#[tokio::test]
+async fn a_repository_without_a_quantization_means_its_model_not_the_mtp_companion() {
+    let model = ("zeta-BF16.gguf".to_string(), Some(1 << 60));
+    let companion = ("mtp-zeta-Q4_K_M.gguf".to_string(), Some(1));
+    let both = [companion.clone(), model.clone()];
+
+    let picked = select_default_hf_file_fit_aware("org/zeta", None, &both, None).await;
+    assert_eq!(picked.as_ref(), Some(&model.0));
+    for available_bytes in [0, 1 << 30] {
+        let variants = collect_show_gguf_variants_from_siblings(&both, available_bytes);
+        assert_eq!(variants, std::slice::from_ref(&model));
+    }
+
+    // Without another model, a file of that name is the model.
+    let alone = [companion.clone()];
+    let picked = select_default_hf_file_fit_aware("org/zeta", None, &alone, None).await;
+    assert_eq!(picked, Some(companion.0));
+}
+
 #[test]
 fn collect_show_gguf_variants_uses_total_split_size() {
     let siblings = vec![

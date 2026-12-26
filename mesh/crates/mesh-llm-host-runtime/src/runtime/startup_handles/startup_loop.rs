@@ -204,8 +204,6 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     local_capacity: u64,
     model_bytes: u64,
 ) -> StartupLoopControl {
-    let unavailable_stage_nodes =
-        startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
     let old_loaded_name = state.loaded_name.clone();
     let withdrew_topology = ctx
         .node
@@ -226,7 +224,33 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     if let Some(cleanup) = state.split_cleanup.take() {
         stop_split_generation_cleanup(ctx.node, cleanup, event.generation.saturating_add(1)).await;
     }
+    startup_load_unsplit(
+        ctx,
+        state,
+        event,
+        withdrew_topology,
+        old_port,
+        local_capacity,
+        model_bytes,
+    )
+    .await
+}
 
+/// Loads the model on this node alone, after its split was torn down.
+pub(super) async fn startup_load_unsplit(
+    ctx: &StartupLoopContext<'_>,
+    state: &mut StartupLoopState,
+    event: local::SplitCoordinatorLocalFallbackEvent,
+    withdrew_topology: bool,
+    old_port: u16,
+    local_capacity: u64,
+    model_bytes: u64,
+) -> StartupLoopControl {
+    let unavailable_stage_nodes =
+        startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
+    let old_loaded_name = state.loaded_name.clone();
+    // The split ignored the companion, so its start downloaded none.
+    skippy::fetch_configured_draft(ctx.config, ctx.config_model_id, ctx.model_path).await;
     let launch_started = Instant::now();
     let reservation = match reserve_runtime_capacity_for_model(
         ctx.runtime_capacity_ledger,

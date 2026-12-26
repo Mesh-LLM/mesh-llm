@@ -191,22 +191,12 @@ fn spawn_line_handler_with_runtime(
                         let _ = writeln!(console, "{HELP_TEXT}");
                     }
                     Some(InteractiveCommand::Quit) => {
-                        if control_tx
-                            .send(RuntimeControlRequest::Shutdown {
-                                source: "interactive",
-                            })
-                            .is_err()
-                        {
-                            tracing::warn!("interactive shutdown request dropped because runtime control is unavailable");
-                        }
+                        request_shutdown(&control_tx);
                         break;
                     }
                     Some(InteractiveCommand::Info) => {
-                        let _ = writeln!(
-                            console,
-                            "{}",
-                            console_state.status_snapshot_string().await
-                        );
+                        let _ =
+                            writeln!(console, "{}", console_state.status_snapshot_string().await);
                     }
                     None => {}
                 },
@@ -222,6 +212,19 @@ fn spawn_line_handler_with_runtime(
             }
         }
     });
+}
+
+fn request_shutdown(control_tx: &tokio::sync::mpsc::UnboundedSender<RuntimeControlRequest>) {
+    const SOURCE: &str = "interactive";
+    super::shutdown_signal::request_shutdown(SOURCE);
+    if control_tx
+        .send(RuntimeControlRequest::Shutdown { source: SOURCE })
+        .is_err()
+    {
+        tracing::warn!(
+            "interactive shutdown request dropped because runtime control is unavailable"
+        );
+    }
 }
 
 fn spawn_tui_handler(
@@ -317,16 +320,7 @@ fn run_tui_loop(
                 TuiControlFlow::Continue => {}
                 TuiControlFlow::Quit => {
                     shutdown_requested = true;
-                    if control_tx
-                        .send(RuntimeControlRequest::Shutdown {
-                            source: "interactive",
-                        })
-                        .is_err()
-                    {
-                        tracing::warn!(
-                            "interactive shutdown request dropped because runtime control is unavailable"
-                        );
-                    }
+                    request_shutdown(&control_tx);
                     shutdown_sent = true;
                     std::thread::sleep(TUI_QUIT_FRAME_DELAY);
                     if let Err(err) = runtime_handle.block_on(output_sink.render_tui_if_dirty()) {
@@ -347,17 +341,8 @@ fn run_tui_loop(
     );
     cleanup_guard.disarm();
 
-    if shutdown_requested
-        && !shutdown_sent
-        && control_tx
-            .send(RuntimeControlRequest::Shutdown {
-                source: "interactive",
-            })
-            .is_err()
-    {
-        tracing::warn!(
-            "interactive shutdown request dropped because runtime control is unavailable"
-        );
+    if shutdown_requested && !shutdown_sent {
+        request_shutdown(&control_tx);
     }
 
     result?;

@@ -7,6 +7,7 @@ use super::local_dflash_plan::{plan_with_default_dflash_draft, planned_default_d
 use super::local_memory_plan::{
     MemoryPlanMeasurementKey, MemoryPlanStartPath, context_planning_budget_bytes,
     emit_measured_memory_reconciliation, emit_memory_plan_resolved, measured_buffers_footprint,
+    measures_only_the_model,
 };
 use super::split_planning::format_gb;
 use crate::api;
@@ -1026,6 +1027,11 @@ async fn start_local_native_model(
     tokio::sync::oneshot::Receiver<()>,
 )> {
     let model_name = runtime_model_name.to_string();
+    anyhow::ensure!(
+        !skippy_model_artifact::gguf::is_mtp_companion(spec.model_path),
+        "{} is an MTP companion, which holds only the multi-token prediction blocks of a model; load the model and name this file in its speculative.draft_model",
+        spec.model_path.display()
+    );
     crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let package_ref = spec.model_path.to_string_lossy().to_string();
     let package = if skippy::is_layer_package_ref(&package_ref) {
@@ -1247,6 +1253,7 @@ async fn start_local_skippy_model(
     }
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
     crate::inference::skippy::materialize_default_dflash_draft(&mut resolved).await;
+    skippy::note_draft_use(&resolved);
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1286,15 +1293,11 @@ async fn start_local_skippy_model(
         live_defaults_generation,
         &spec.live_request_defaults.serving_backends(),
     );
-    // The native buffer measurements also record the DFlash draft context's
-    // allocations, which a later load would read as the target's own KV rate,
-    // so a load with a draft attached is not reused for sizing.
     emit_measured_memory_reconciliation(
         &model_name,
         &measurement_key,
         &plan,
-        skippy_model.permits_memory_measurement_reuse()
-            && resolved.speculative.decode.dflash.is_none(),
+        skippy_model.permits_memory_measurement_reuse() && measures_only_the_model(&resolved),
     );
     if skippy_model.supports_system_one() {
         capabilities.upgrade_system_one(models::CapabilityLevel::Supported);
@@ -1348,37 +1351,37 @@ async fn start_local_skippy_model(
     ))
 }
 
-/// Loads a direct GGUF model, and loads it again without its default DFlash
-/// draft when that draft cannot attach (a runtime without the draft-context
-/// API, a vocabulary the target does not share, or no room for its context),
-/// so a default draft never fails the load.
-async fn load_direct_skippy_model_with_dflash_fallback(
+/// Loads a direct GGUF model, and loads it again without a draft it can do
+/// without when that draft cannot attach (a runtime without the draft-context
+/// API, a vocabulary the target does not share, or no room for its context):
+/// the default DFlash draft, or an MTP companion unless `strategy = "mtp"`.
+async fn load_direct_skippy_model_with_draft_fallback(
     spec: &LocalOpenAiModelStartSpec<'_>,
     resolved: &mut skippy::ResolvedSkippyConfig,
     model_name: &str,
     progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
 ) -> Result<skippy::SkippyModelHandle> {
-    let error = match load_direct_skippy_model(
+    let loaded = load_direct_skippy_model(
         spec,
         resolved,
         model_name.to_string(),
         progress_ingress.clone(),
     )
-    .await
-    {
-        Err(error)
-            if resolved.speculative.default_dflash.is_some()
-                && skippy_serving::DFlashDraftAttachFailed::caused(&error) =>
-        {
-            error
-        }
-        loaded => return loaded,
+    .await;
+    let Err(error) = &loaded else {
+        return loaded;
     };
-    tracing::warn!(
-        model = model_name,
-        "default DFlash draft could not attach; loading without it: {error:#}"
-    );
-    resolved.speculative.drop_default_dflash();
+    if resolved.speculative.default_dflash.is_some()
+        && skippy_serving::DFlashDraftAttachFailed::caused(error)
+    {
+        resolved.speculative.drop_default_dflash();
+    } else if !skippy::drop_failed_companion(resolved, error) {
+        return loaded;
+    }
+    let _ = emit_event(OutputEvent::Warning {
+        message: format!("The draft for {model_name} could not attach; loading without it"),
+        context: Some(format!("{error:#}")),
+    });
     load_direct_skippy_model(spec, resolved, model_name.to_string(), progress_ingress).await
 }
 
@@ -1488,6 +1491,7 @@ async fn start_local_package_v2_model(
     // Package loads are staged and never attach the default DFlash draft.
     resolved.speculative.drop_default_dflash();
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    skippy::note_draft_use(&resolved);
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1527,8 +1531,7 @@ async fn start_local_package_v2_model(
         Some(package.source_model_path.to_string_lossy().into_owned());
     runtime_options.config.source_model_sha256 = Some(package.source_model_sha256.clone());
     runtime_options.config.source_model_bytes = Some(package.source_model_bytes);
-    runtime_options.config.model_path =
-        Some(package.source_model_path.to_string_lossy().into_owned());
+    runtime_options.config.model_path = runtime_options.config.source_model_path.clone();
     runtime_options.config.model_part_paths = admitted_model_parts
         .into_iter()
         .map(|path| path.to_string_lossy().into_owned())
@@ -1592,7 +1595,7 @@ async fn start_local_package_v2_model(
         &model_name,
         &measurement_key,
         &plan,
-        handle.permits_memory_measurement_reuse(),
+        handle.permits_memory_measurement_reuse() && measures_only_the_model(&resolved),
     );
     if handle.supports_system_one() {
         capabilities.upgrade_system_one(models::CapabilityLevel::Supported);

@@ -6,6 +6,7 @@ use skippy_inference_api::chat::ChatCompletionRequest;
 use std::path::PathBuf;
 
 mod certification;
+mod configured_draft;
 mod dedicated;
 mod deployment;
 #[cfg(feature = "onnx-task-runtime")]
@@ -34,6 +35,9 @@ mod package;
 mod projector;
 #[cfg(test)]
 mod resolver_host_tests;
+#[cfg(test)]
+pub(crate) use configured_draft::test_hub;
+pub(crate) use configured_draft::{drop_failed_companion, fetch_configured_draft, note_draft_use};
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
     plan_split_dflash_draft, refresh_dflash_pairing_index,
@@ -123,7 +127,7 @@ pub(crate) use package::{
 pub(crate) use resolver::{
     ResolvedEmbeddedOpenAiArgs, ResolvedSkippyConfig, SkippyConfigResolveRequest,
     effective_safety_margin_bytes, resolve_embedded_request_defaults,
-    resolve_skippy_config_for_selector, resolve_skippy_config_for_selector_with_publisher_defaults,
+    resolve_skippy_config_for_selector, resolve_split_skippy_config,
 };
 pub(crate) use skippy_api::family_policy;
 pub(crate) use skippy_api::family_policy::family_policy_for_stage_config;

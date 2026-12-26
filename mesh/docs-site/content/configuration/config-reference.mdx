@@ -340,11 +340,11 @@ configuration should use typed per-model `topology`; explicit `--model` and
 |---|---|---|---|---|---|---|
 | `speculative.strategy` | string | `auto` | both | model reload | wired | none |
 | `speculative.mode` | enum | `auto` (default), `disabled`, `draft` | both | model reload | wired (legacy draft-model and standalone N-gram compatibility path; prefer `strategy` for native-MTP and package selection) | none |
-| `speculative.draft_model` | path | unset | both | model reload | wired (resolves an explicit path/model reference) | none |
-| `speculative.draft_hf_repo`<br />`speculative.draft_hf_file` | string | unset | both | model reload | wired (resolves a Hugging Face repo/file pair) | none |
-| `speculative.draft_selection_policy` | enum | `manual`, `auto` | both | model reload | wired (`manual` uses the configured source; `auto` may select a sibling draft/EAGLE GGUF) | none |
+| `speculative.draft_model` | path | unset | both | model reload | wired (resolves an explicit path/model reference; see [draft downloads and MTP companions](#draft-downloads-and-mtp-companions)) | none |
+| `speculative.draft_hf_repo`<br />`speculative.draft_hf_file` | string | unset | both | model reload | wired (resolves a Hugging Face repo/file pair; see [draft downloads and MTP companions](#draft-downloads-and-mtp-companions)) | none |
+| `speculative.draft_selection_policy` | enum | `manual`, `auto` | both | model reload | wired (`manual` uses the configured source; `auto` may select a sibling draft/EAGLE GGUF, or with `strategy = "mtp"` a sibling MTP companion that fits the model) | none |
 | `speculative.pairing_fault` | enum | `warn_disable`, `fail-open`/`fail_open`, `fail-closed`/`fail_closed` | both | model reload | wired | none |
-| `speculative.draft_max_tokens` | integer | native MTP uses `1` unless overridden | both | model reload | wired | none |
+| `speculative.draft_max_tokens` | integer | native MTP uses `1`, or `3` with an MTP companion, unless overridden | both | model reload | wired | none |
 | `speculative.draft_min_tokens` | integer | `0` | both | model reload | wired | none |
 | `speculative.draft_acceptance_threshold` | float | `0.0`–`1.0` | both | model reload | wired (minimum verified draft acceptance ratio; `0.0` keeps exact-token verification) | none |
 | `speculative.draft_split_probability` | float | `0.0`–`1.0` | both | model reload | wired (deterministic per-window probability for splitting draft verification spans) | none |
@@ -365,6 +365,43 @@ configuration should use typed per-model `topology`; explicit `--model` and
 | `speculative.verify_window_min_tokens`<br />`speculative.verify_window_max_tokens`<br />`speculative.verify_window_pipeline_depth` | integer | package policy or runtime defaults; `min <= max` | both | model reload | wired | none |
 | `speculative.verify_window_runahead_tokens` | integer or `auto` | `0` (fixed-depth admission); `0..=4096`, where a positive budget admits verify windows by speculative-token budget instead of a fixed window count. `auto` states no number and lets the per-deployment search find the budget — the measured optimum does not scale with link latency, and a budget set too low is worse than fixed-depth admission, so no fixed default is correct. `--strategy interactive` composes `auto` | both | model reload | wired (capped by the native checkpoint-retention bound of 64 windows) | `--speculative-verify-window-runahead-tokens` |
 | `speculative.spec_default` | bool-or-`auto` | `auto` | both | model reload | wired (`false` disables automatic speculation; `true`, `auto`, and omission enable supported automatic defaults) | none |
+
+### Draft downloads and MTP companions
+
+An MTP companion is a GGUF that holds only a model's multi-token prediction
+blocks, often published beside the model as `mtp-<model>-<quant>.gguf`. Name it
+like any other draft:
+
+```toml
+[[models]]
+model = "org/model-GGUF:Q4_K_M"
+
+[models.speculative]
+strategy = "mtp"
+draft_hf_repo = "org/model-GGUF"
+draft_hf_file = "mtp-model-BF16.gguf"
+```
+
+- A load that fails without the configured draft downloads it first. That's the
+  case above if the model has no MTP blocks of its own, and with
+  `pairing_fault = "fail_open"` or `"fail_closed"`. Any other load goes on
+  without a draft that isn't cached and prints the command that downloads it.
+- Nothing is downloaded with `HF_HUB_OFFLINE=1`, `--local-model-only`,
+  `skippy.source_policy = "local-required"`, or a `strategy` or `mode` of
+  `disabled`.
+- A companion serves as native MTP, also with `strategy = "auto"`. If it can't
+  attach, the model loads without it, unless `strategy = "mtp"` or
+  `pairing_fault = "fail_closed"` asks for it. A model package takes a companion
+  only with `strategy = "mtp"`.
+- A split ignores a companion and says so. It drafts with the model's own MTP
+  blocks, or not at all.
+- A companion made for another model, going by its architecture and hidden
+  width, is left out with a warning, also with `strategy = "mtp"`.
+  `pairing_fault = "fail_closed"` fails the load instead, and `"fail_open"` tries
+  the companion anyway.
+- The model's `download_sources` apply to its draft too.
+- In `draft_model`, a quantization such as `org/model-GGUF:Q8_0` means the
+  model if the repository holds both. Name the companion's file instead.
 
 ## Group 8: sampling, chat templates, reasoning, and request defaults
 

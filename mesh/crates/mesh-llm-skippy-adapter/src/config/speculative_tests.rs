@@ -668,6 +668,7 @@ verify_window_pipeline_depth = 2
         std::path::Path::new("/nonexistent/test-model.gguf"),
         None,
         None,
+        false,
     )
     .expect("explicit ngram-suffix must resolve");
     let decode = resolved.decode;

@@ -48,6 +48,8 @@ pub(super) fn runtime_model_audit_context(
     }
 }
 
+#[cfg(test)]
+mod configured_draft_tests;
 mod configured_load;
 pub(super) mod configured_row;
 mod events;
