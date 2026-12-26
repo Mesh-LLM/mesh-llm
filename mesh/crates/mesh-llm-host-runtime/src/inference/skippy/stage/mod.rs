@@ -916,6 +916,15 @@ fn peer_config(peer: &StagePeerDescriptor) -> PeerConfig {
 fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
     let server = stage.server.status();
     let compute = stage.compute_meter.snapshot();
+    status_from_server(&stage.load, stage.package.as_ref(), &server, compute)
+}
+
+fn status_from_server(
+    load: &StageLoadRequest,
+    package: Option<&super::materialization::ResolvedStagePackage>,
+    server: &skippy_serving::EmbeddedServerStatus,
+    compute: skippy_serving::compute_meter::StageComputeSnapshot,
+) -> StageStatusSnapshot {
     let state = match server.state {
         skippy_serving::EmbeddedState::Starting => StageRuntimeState::Starting,
         skippy_serving::EmbeddedState::Ready => StageRuntimeState::Ready,
@@ -924,60 +933,54 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         skippy_serving::EmbeddedState::Failed => StageRuntimeState::Failed,
     };
     let content_addressed_ref =
-        crate::inference::skippy::is_content_addressed_gguf_ref(&stage.load.package_ref);
+        crate::inference::skippy::is_content_addressed_gguf_ref(&load.package_ref);
     StageStatusSnapshot {
-        topology_id: stage.load.topology_id.clone(),
-        run_id: stage.load.run_id.clone(),
-        model_id: stage.load.model_id.clone(),
-        backend: stage.load.backend.clone(),
-        package_ref: Some(stage.load.package_ref.clone()),
-        manifest_sha256: Some(stage.load.manifest_sha256.clone()),
+        topology_id: load.topology_id.clone(),
+        run_id: load.run_id.clone(),
+        model_id: load.model_id.clone(),
+        backend: load.backend.clone(),
+        package_ref: Some(load.package_ref.clone()),
+        manifest_sha256: Some(load.manifest_sha256.clone()),
         source_model_path: (!content_addressed_ref)
             .then(|| {
-                stage
-                    .package
-                    .as_ref()
+                package
                     .map(|package| package.source_model_path.clone())
-                    .or_else(|| stage.load.model_path.clone())
+                    .or_else(|| load.model_path.clone())
             })
             .flatten(),
-        source_model_sha256: stage
-            .package
-            .as_ref()
+        source_model_sha256: package
             .map(|package| package.source_model_sha256.clone())
-            .or_else(|| stage.load.source_model_sha256.clone()),
-        source_model_bytes: stage
-            .package
-            .as_ref()
+            .or_else(|| load.source_model_sha256.clone()),
+        source_model_bytes: package
             .and_then(|package| package.source_model_bytes)
-            .or(stage.load.source_model_bytes),
+            .or(load.source_model_bytes),
         materialized_path: None,
         materialized_pinned: false,
-        projector_path: (!stage.load.local_source_required && !content_addressed_ref)
-            .then(|| stage.load.projector_path.clone())
+        projector_path: (!load.local_source_required && !content_addressed_ref)
+            .then(|| load.projector_path.clone())
             .flatten(),
-        stage_id: stage.load.stage_id.clone(),
-        stage_index: stage.load.stage_index,
-        layer_start: stage.load.layer_start,
-        layer_end: stage.load.layer_end,
-        admission: Some(stage.load.admission.clone()),
-        activation_codec: stage.load.activation_codec,
-        activation_codec_policy: stage.load.activation_codec_policy,
+        stage_id: load.stage_id.clone(),
+        stage_index: load.stage_index,
+        layer_start: load.layer_start,
+        layer_end: load.layer_end,
+        admission: Some(load.admission.clone()),
+        activation_codec: load.activation_codec,
+        activation_codec_policy: load.activation_codec_policy,
         state,
         bind_addr: server.bind_addr.to_string(),
         input_activation_boundary: server.input_activation_boundary,
         output_activation_boundary: server.output_activation_boundary,
-        selected_device: stage.load.selected_device.clone(),
-        ctx_size: stage.load.ctx_size,
-        lane_count: stage.load.lane_count,
-        n_batch: stage.load.n_batch,
-        n_ubatch: stage.load.n_ubatch,
-        flash_attn_type: stage.load.flash_attn_type,
+        selected_device: load.selected_device.clone(),
+        ctx_size: load.ctx_size,
+        lane_count: load.lane_count,
+        n_batch: load.n_batch,
+        n_ubatch: load.n_ubatch,
+        flash_attn_type: load.flash_attn_type,
         error: server.last_error.clone(),
-        shutdown_generation: stage.load.shutdown_generation,
-        coordinator_term: stage.load.coordinator_term,
-        coordinator_id: stage.load.coordinator_id,
-        lease_until_unix_ms: stage.load.lease_until_unix_ms,
+        shutdown_generation: load.shutdown_generation,
+        coordinator_term: load.coordinator_term,
+        coordinator_id: load.coordinator_id,
+        lease_until_unix_ms: load.lease_until_unix_ms,
         compute_busy_nanos: compute.busy_nanos,
         compute_operations: compute.operations,
         compute_decode_tokens: compute.decode_tokens,
@@ -985,47 +988,10 @@ fn status_from_running(stage: &RunningStage) -> StageStatusSnapshot {
         dflash_target_layers: server.split_dflash_target_layers.clone(),
         dflash_context_window: server.split_dflash_context_window,
         dflash_feature_encodings: server.split_dflash_feature_encodings.clone(),
-        issues_receipts: local_stage_load_issues_receipts(&stage.load),
-        receipts_keep_recurrent_state: None,
-    }
-}
-
-/// Whether a local downstream stage's load configuration satisfies the backend
-/// and KV-cache requirements for auditable receipts.
-fn local_stage_load_issues_receipts(load: &StageLoadRequest) -> bool {
-    if !load.issue_receipts {
-        return false;
-    }
-    let audited_cache = |name: &str| {
-        (0..64).any(|id| {
-            skippy_receipts::cache_types::audited(id).is_some()
-                && skippy_receipts::cache_types::name(id).eq_ignore_ascii_case(name)
-        })
-    };
-    if !audited_cache(&load.cache_type_k) || !audited_cache(&load.cache_type_v) {
-        return false;
-    }
-    match load.selected_device.as_ref() {
-        Some(device) => super::receipts::receipts_backend_is_audited(&device.backend_device),
-        None => skippy_runtime::backend_devices().is_ok_and(|devices| {
-            let gpus: Vec<&str> = devices
-                .iter()
-                .filter(|d| {
-                    matches!(
-                        d.device_type,
-                        skippy_runtime::BackendDeviceType::Gpu
-                            | skippy_runtime::BackendDeviceType::IntegratedGpu
-                    )
-                })
-                .map(|d| d.name.as_str())
-                .collect();
-            if gpus.is_empty() {
-                true
-            } else {
-                gpus.iter()
-                    .all(|name| super::receipts::receipts_backend_is_audited(name))
-            }
-        }),
+        issues_receipts: server
+            .receipts_backend
+            .as_deref()
+            .is_some_and(super::receipts::receipts_backend_is_audited),
     }
 }
 
@@ -1073,7 +1039,6 @@ fn stopped_status(stop: &StageStopRequest) -> StageStatusSnapshot {
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }
 
@@ -1127,6 +1092,5 @@ fn failed_status_from_load(load: &StageLoadRequest, error: String) -> StageStatu
         dflash_context_window: None,
         dflash_feature_encodings: Vec::new(),
         issues_receipts: false,
-        receipts_keep_recurrent_state: None,
     }
 }

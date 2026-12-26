@@ -938,3 +938,48 @@ fn layer_ranges_group_contiguous_layers() {
     assert_eq!(layer_ranges(&layers, false), [range(2, 3), range(4, 6)]);
     assert!(layer_ranges(&[], true).is_empty());
 }
+
+#[test]
+fn status_from_server_derives_issues_receipts_from_receipts_backend() {
+    let mut load = load_request();
+    load.issue_receipts = true;
+    let base_server = skippy_serving::EmbeddedServerStatus {
+        name: "stage",
+        bind_addr: "127.0.0.1:9000".parse().unwrap(),
+        state: skippy_serving::EmbeddedState::Ready,
+        started_at_unix_nanos: 0,
+        stopped_at_unix_nanos: None,
+        last_error: None,
+        input_activation_boundary: None,
+        output_activation_boundary: None,
+        split_dflash_target_layers: None,
+        split_dflash_context_window: None,
+        split_dflash_feature_encodings: Vec::new(),
+        receipts_backend: None,
+    };
+    let compute = skippy_serving::compute_meter::StageComputeSnapshot::default();
+
+    // Even when load.issue_receipts is true, None or unaudited backends report false.
+    for backend in [None, Some("Vulkan0"), Some("SYCL0"), Some("")] {
+        let mut server = base_server.clone();
+        server.receipts_backend = backend.map(str::to_string);
+        let status = status_from_server(&load, None, &server, compute);
+        assert!(
+            !status.issues_receipts,
+            "expected issues_receipts=false for backend {backend:?}"
+        );
+    }
+
+    // Audited backends reported by the running server map to issues_receipts=true
+    // regardless of the load configuration flags.
+    load.issue_receipts = false;
+    for backend in ["CPU", "CUDA0", "ROCm0", "Metal"] {
+        let mut server = base_server.clone();
+        server.receipts_backend = Some(backend.to_string());
+        let status = status_from_server(&load, None, &server, compute);
+        assert!(
+            status.issues_receipts,
+            "expected issues_receipts=true for backend {backend}"
+        );
+    }
+}
