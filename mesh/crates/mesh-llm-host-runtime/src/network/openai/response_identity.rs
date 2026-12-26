@@ -4,6 +4,7 @@
 //! local error, so a response can't leave without them and an upstream can't
 //! replace them. Only the head is held back, until its blank line.
 use super::super::client_nonce::is_request_line;
+use super::response_wire_bytes::response_status;
 use crate::network::http_framing::{CRLF, LF};
 use crate::network::openai::request_parse::MAX_HEADER_BYTES;
 use std::{
@@ -19,12 +20,12 @@ pub(crate) enum ResponseIdentity {
     /// a `100 Continue` and the answer to an unreadable request.
     #[default]
     Passed,
-    /// The head is complete and goes out before anything else. The write that
-    /// completed it took `taken` bytes, and ends once all of the head is out.
+    /// The accepted prefix of a partially written head. The caller still owns
+    /// the last LF, so even a head-only write_all drives the prefix to completion.
     Draining {
         head: Vec<u8>,
         sent: usize,
-        taken: usize,
+        next: Option<String>,
     },
     /// The head so far, and the lines it still has to get.
     Holding { lines: String, head: Vec<u8> },
@@ -61,20 +62,56 @@ impl ResponseIdentity {
                 return Poll::Ready(Ok(bytes.len()));
             };
             let end = from + end;
+            let mut outgoing = identified(&head[..end], line_ending, lines);
+            // Realtime relays can pass through interim heads. A 101 ends HTTP.
+            let interim = matches!(response_status(&head[..end]), Some(100 | 102..=199));
+            // Pending accepts none of this call's bytes. A cancelled write
+            // can be followed by a completely different buffer.
+            head.truncate(held);
+            let sent = ready!(Pin::new(&mut *stream).poll_write(cx, &outgoing))?;
+            if sent == 0 {
+                return Poll::Ready(Err(io::ErrorKind::WriteZero.into()));
+            }
+            let taken = end - held;
+            let next = interim.then(|| std::mem::take(lines));
+            if sent == outgoing.len() {
+                *self = Self::after_head(next);
+                return Poll::Ready(Ok(taken));
+            }
+            // Only acknowledge the prefix. Send the final LF directly from
+            // the caller's buffer once the rest of the prefix is on the wire.
+            outgoing.pop();
             *self = Self::Draining {
-                head: identified(&head[..end], line_ending, lines),
-                sent: 0,
-                taken: end - held,
+                head: outgoing,
+                sent,
+                next,
             };
+            if taken > 1 {
+                return Poll::Ready(Ok(taken - 1));
+            }
         }
-        // Send the head now, not with the next write: a stream's first event
-        // may be a long way off.
-        if let Self::Draining { taken, .. } = self {
-            let taken = (*taken).min(bytes.len());
-            ready!(self.poll_drain(stream, cx))?;
-            return Poll::Ready(Ok(taken));
+        ready!(self.poll_drain(stream, cx))?;
+        if let Self::Draining { next, .. } = self {
+            if bytes.is_empty() {
+                return Poll::Ready(Ok(0));
+            }
+            if bytes[0] != b'\n' {
+                return Poll::Ready(Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "expected the final newline of the response head",
+                )));
+            }
+            let sent = ready!(Pin::new(stream).poll_write(cx, &bytes[..1]))?;
+            if sent == 1 {
+                *self = Self::after_head(next.take());
+            }
+            return Poll::Ready(Ok(sent));
         }
         Pin::new(stream).poll_write(cx, bytes)
+    }
+
+    fn after_head(next: Option<String>) -> Self {
+        next.map_or(Self::Passed, Self::holding)
     }
 
     pub(super) fn poll_flush<W: AsyncWrite + Unpin>(
@@ -97,7 +134,7 @@ impl ResponseIdentity {
             *self = Self::Draining {
                 head,
                 sent: 0,
-                taken: 0,
+                next: None,
             };
         }
         ready!(self.poll_drain(stream, cx))?;
@@ -118,7 +155,6 @@ impl ResponseIdentity {
                 count => *sent += count,
             }
         }
-        *self = Self::Passed;
         Poll::Ready(Ok(()))
     }
 }
@@ -203,6 +239,91 @@ mod tests {
                 assert_eq!(String::from_utf8_lossy(&out), expected, "{size} {room}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn interim_heads_keep_the_identity_until_the_final_head() {
+        let interim = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\n\r\n";
+        for (status, body) in [
+            ("101 Switching Protocols", b"\x82\x04\r\n\r\n".as_slice()),
+            ("200 OK", b"body\r\n\r\n".as_slice()),
+        ] {
+            let head =
+                format!("{interim}HTTP/1.1 {status}\r\nx-capsule-client-nonce: other\r\n\r\n");
+            let sent = [head.as_bytes(), body].concat();
+            let expected = format!(
+                "HTTP/1.1 100 Continue\r\n{LINES}\r\nHTTP/1.1 103 Early Hints\r\n{LINES}\r\nHTTP/1.1 {status}\r\n{LINES}\r\n"
+            );
+            for size in [1, 7, sent.len()] {
+                let chunks: Vec<_> = sent.chunks(size).collect();
+                for room in [1, 4096] {
+                    let out = written(&chunks, room).await;
+                    assert_eq!(
+                        out.strip_prefix(expected.as_bytes()),
+                        Some(body),
+                        "{size} {room}: {out:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_head_write_cannot_consume_its_replacement() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut near, mut far) = tokio::io::duplex(256);
+        near.write_all(&[0; 256]).await.unwrap();
+        let mut identity = ResponseIdentity::holding(LINES.into());
+        let original = b"HTTP/1.1 200 OK\r\n\r\n";
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(
+            identity
+                .poll_write(&mut near, &mut cx, original)
+                .is_pending()
+        );
+        far.read_exact(&mut [0; 256]).await.unwrap();
+
+        let mut replacement = &b"HTTP/1.1 503 Busy\r\n\r\nretry"[..];
+        while !replacement.is_empty() {
+            let n = poll_fn(|cx| identity.poll_write(&mut near, cx, replacement))
+                .await
+                .unwrap();
+            assert_ne!(n, 0);
+            replacement = &replacement[n..];
+        }
+        drop(near);
+        let mut out = String::new();
+        far.read_to_string(&mut out).await.unwrap();
+        assert_eq!(out, format!("HTTP/1.1 503 Busy\r\n{LINES}\r\nretry"));
+    }
+
+    #[tokio::test]
+    async fn a_partial_head_write_leaves_the_last_newline_to_the_caller() {
+        use tokio::io::AsyncReadExt;
+        let (mut near, mut far) = tokio::io::duplex(8);
+        let mut identity = ResponseIdentity::holding(LINES.into());
+        let head = b"HTTP/1.1 200 OK\r\n\r\n";
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        let first = identity.poll_write(&mut near, &mut cx, head);
+        assert!(matches!(first, Poll::Ready(Ok(n)) if n == head.len() - 1));
+        assert!(identity.poll_write(&mut near, &mut cx, b"\n").is_pending());
+
+        let reader = tokio::spawn(async move {
+            let mut out = String::new();
+            far.read_to_string(&mut out).await.unwrap();
+            out
+        });
+        let error = poll_fn(|cx| identity.poll_write(&mut near, cx, b"X"))
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        poll_fn(|cx| identity.poll_shutdown(&mut near, cx))
+            .await
+            .unwrap();
+        assert_eq!(
+            reader.await.unwrap(),
+            format!("HTTP/1.1 200 OK\r\n{LINES}\r")
+        );
     }
 
     #[tokio::test]

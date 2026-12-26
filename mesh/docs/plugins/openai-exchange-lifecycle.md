@@ -447,9 +447,9 @@ Otherwise it mints a nonce and adds `x-capsule-nonce-origin: frontend`. The node
 also preserves a valid origin marker from an admitted peer. The nonce and its
 origin travel with the request from then on, without another header lookup.
 
-A plugin that is granted the two headers reads them from
-`request.headers` in every callback. The `openai.exchange.v1` envelope doesn't
-carry them.
+A plugin with permission to read these headers finds them in the top-level
+`headers` map of each lifecycle callback, including `exchange_finished`.
+The separate `openai.exchange.v1` channel envelope omits request headers.
 
 **Trusting the origin.** The marker says that a node minted the nonce. A node
 believes it only from a peer that it admitted to the mesh, on a request that came
@@ -476,6 +476,7 @@ response, gets them the same way.
 | Forged, repeated, or malformed origin marker, or one from a caller that never joined | Ignored | `a_peers_marker_counts_only_when_it_is_unambiguous` |
 | Client that leaves during a stream | The same nonce in both nodes' final callbacks | `a_free_exchange_has_one_nonce_on_both_nodes_and_for_the_client` |
 | Model call a virtual model makes, such as mixture of agents | The outer request's nonce and origin | `every_nested_call_carries_the_outer_requests_nonce` |
+| `/v1/realtime` WebSocket upgrade after a 103 Early Hints response | The 101 response carries the same nonce and origin | `realtime_upgrade_keeps_the_nonce_after_early_hints` |
 | Turn on a `/v1/responses` WebSocket | The nonce and origin of the handshake | `every_turn_sends_the_handshakes_nonce_and_origin` |
 | Console chat (`/api/chat`) | The browser's nonce, or one the OpenAI port mints | `browser_chat_keeps_the_origin_of_the_nonce` |
 
