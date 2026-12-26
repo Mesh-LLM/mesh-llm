@@ -2,12 +2,15 @@
 //!
 //! Windows does not end a process's children when the process ends, and a
 //! scheduled task that is ended only loses its own process. The Windows
-//! background service host uses these two pieces to stop the node with the
+//! background service host uses two pieces to stop the node with the
 //! task: a kill-on-close job that takes its children down when it exits, and
-//! a watch on the console host that started it.
+//! a watch on the console host that started it. Each node it starts also has a
+//! job of its own, and a process that a node left behind can be followed.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -16,12 +19,12 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
+    GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
@@ -42,6 +45,60 @@ pub fn end_children_with_current_process() -> io::Result<()> {
     // Left to the process exit to close, as documented above.
     let _ = job.into_raw_handle();
     Ok(())
+}
+
+/// A child and everything it starts, which all end when this is dropped.
+pub struct ChildJob(OwnedHandle);
+
+impl ChildJob {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self(kill_on_close_job()?))
+    }
+
+    /// Adds `child`, and with it whatever `child` starts from now on.
+    pub fn add(&self, child: &mut Child) -> io::Result<()> {
+        // SAFETY: both handles are owned by their borrowed owners.
+        let added = unsafe {
+            AssignProcessToJobObject(
+                self.0.as_raw_handle() as HANDLE,
+                child.as_raw_handle() as HANDLE,
+            )
+        };
+        if added != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // A process that has already exited cannot join a job.
+        match child.try_wait()? {
+            Some(_) => Ok(()),
+            None => Err(error),
+        }
+    }
+
+    /// Opens process `id`, which this job holds; `None` when it has already
+    /// exited.
+    ///
+    /// An id is reused once its process has exited, so a process outside the job
+    /// is another one.
+    pub fn open(&self, id: u32) -> io::Result<Option<LeftProcess>> {
+        let Some(process) = open_process(id)? else {
+            return Ok(None);
+        };
+        let mut held = 0;
+        // SAFETY: both handles are owned by their borrowed owners and `held`
+        // outlives the call.
+        let asked = unsafe {
+            IsProcessInJob(
+                process.as_raw_handle() as HANDLE,
+                self.0.as_raw_handle() as HANDLE,
+                &mut held,
+            )
+        };
+        if asked == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((held != 0).then_some(LeftProcess(process)))
+    }
 }
 
 pub(crate) fn kill_on_close_job() -> io::Result<OwnedHandle> {
@@ -80,25 +137,9 @@ impl ParentProcess {
     pub fn open() -> io::Result<Option<Self>> {
         // SAFETY: a plain query of the current process id.
         let parent_id = parent_process_id(unsafe { GetCurrentProcessId() })?;
-        // SAFETY: opening by id takes values only; the null return is checked.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                parent_id,
-            )
+        let Some(parent) = open_process(parent_id)?.map(Self) else {
+            return Ok(None);
         };
-        if handle.is_null() {
-            let error = io::Error::last_os_error();
-            // No process has that id any more.
-            return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
-                Ok(None)
-            } else {
-                Err(error)
-            };
-        }
-        // SAFETY: `handle` is a fresh handle owned from here on.
-        let parent = Self(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) });
         // An id is reused once its process has exited, so a process created
         // after this one is not the parent.
         // SAFETY: the current-process pseudo-handle is always valid.
@@ -118,7 +159,74 @@ impl ParentProcess {
     }
 }
 
+/// A process that a child of this one started and left running, opened with
+/// [`ChildJob::open`].
+pub struct LeftProcess(OwnedHandle);
+
+impl LeftProcess {
+    /// The exit status, once the process has exited.
+    pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
+        let process = self.0.as_raw_handle() as HANDLE;
+        // SAFETY: the handle is owned by `self` and carries SYNCHRONIZE.
+        if unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0 {
+            return Ok(None);
+        }
+        let mut code = 0;
+        // SAFETY: the handle carries query rights and `code` outlives the call.
+        if unsafe { GetExitCodeProcess(process, &mut code) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Some(ExitStatus::from_raw(code)))
+    }
+}
+
+/// Opens a process for waiting; `None` when no process has that id any more.
+fn open_process(id: u32) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: opening by id takes values only; the null return is checked.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            id,
+        )
+    };
+    if handle.is_null() {
+        let error = io::Error::last_os_error();
+        return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            Ok(None)
+        } else {
+            Err(error)
+        };
+    }
+    // SAFETY: `handle` is a fresh handle owned from here on.
+    Ok(Some(unsafe {
+        OwnedHandle::from_raw_handle(handle as RawHandle)
+    }))
+}
+
 fn parent_process_id(own_id: u32) -> io::Result<u32> {
+    processes()?
+        .into_iter()
+        .find(|process| process.pid == own_id)
+        .map(|process| process.parent)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "the current process is missing from the process snapshot",
+            )
+        })
+}
+
+/// One process from a snapshot: its id, its parent's id, its file name.
+#[derive(Clone, Debug)]
+pub(crate) struct ProcessEntry {
+    pub(crate) pid: u32,
+    pub(crate) parent: u32,
+    pub(crate) name: String,
+}
+
+/// Every running process, from a ToolHelp snapshot.
+pub(crate) fn processes() -> io::Result<Vec<ProcessEntry>> {
     // SAFETY: a process snapshot takes values only; the invalid return is checked.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -131,24 +239,25 @@ fn parent_process_id(own_id: u32) -> io::Result<u32> {
             .map_err(|_| io::Error::other("PROCESSENTRY32W does not fit in u32"))?,
         ..Default::default()
     };
+    let mut processes = Vec::new();
     // SAFETY: `entry.dwSize` is set and the entry outlives each call.
     let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     while found != 0 {
-        if entry.th32ProcessID == own_id {
-            return Ok(entry.th32ParentProcessID);
-        }
+        let name = entry.szExeFile.split(|&unit| unit == 0).next();
+        processes.push(ProcessEntry {
+            pid: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+            name: String::from_utf16_lossy(name.unwrap_or_default()),
+        });
         // SAFETY: as above.
         found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "the current process is missing from the process snapshot",
-    ))
+    Ok(processes)
 }
 
 /// Creation time in 100-nanosecond ticks, finer than the seconds
 /// `process_started_at_unix` reports.
-fn creation_time(process: HANDLE) -> io::Result<u64> {
+pub(crate) fn creation_time(process: HANDLE) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();

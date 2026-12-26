@@ -6,7 +6,82 @@
 //! and stand down before stage 0 loads.
 
 use super::*;
+use crate::mesh::stage_sessions::tests::Peer;
 use tokio::sync::oneshot;
+
+fn generation_for(peers: &[&Peer], term: u64) -> SplitTopologyGeneration {
+    let stages = peers
+        .iter()
+        .zip(0..)
+        .map(|(peer, index)| local_stage(peer.node.id(), index, index * 4, (index + 1) * 4))
+        .collect();
+    let mut plan = SplitTopologyGeneration::new(
+        format!("topology-{term}"),
+        format!("run-{term}"),
+        term,
+        vec![],
+        stages,
+    );
+    plan.coordinator_term = term;
+    plan
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_session_refusal_leaves_the_first_workers_lease_intact() -> Result<()> {
+    let enabled = Some("stage-session");
+    for (plugin, last_plugin, reason) in [
+        (enabled, Some("missing"), "stage session plugin unavailable"),
+        (
+            None,
+            enabled,
+            "worker requires a coordinator with stage sessions enabled",
+        ),
+        (
+            enabled,
+            None,
+            "coordinator requires a worker with stage sessions enabled",
+        ),
+    ] {
+        let incumbent = Peer::start_with_plugin(256, plugin).await?;
+        let candidate = Peer::start_with_plugin(256, plugin).await?;
+        let last = Peer::start_with_plugin(256, last_plugin).await?;
+        candidate.join(&incumbent).await?;
+        last.join(&candidate).await?;
+        let package = package(12);
+        let active = generation_for(&[&incumbent], 1);
+        claim_split_coordinator_lease(&incumbent.node, "model", &package, &active).await?;
+        let next = generation_for(&[&candidate, &incumbent, &last], 2);
+        let error = claim_split_coordinator_lease(&candidate.node, "model", &package, &next)
+            .await
+            .expect_err("a quorum cannot load a split without its last worker");
+        assert!(format!("{error:#}").contains(reason), "{error:#}");
+        assert!(
+            split_coordinator_superseded(&incumbent.node, "model", &package, &active)
+                .await
+                .is_none()
+        );
+        tokio::join!(incumbent.shutdown(), candidate.shutdown(), last.shutdown());
+    }
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn losing_the_plugin_does_not_hide_a_recorded_takeover() -> Result<()> {
+    let incumbent = Peer::start(256).await?;
+    let candidate = Peer::start(256).await?;
+    candidate.join(&incumbent).await?;
+    let package = package(8);
+    let active = generation_for(&[&incumbent], 1);
+    claim_split_coordinator_lease(&incumbent.node, "model", &package, &active).await?;
+    let next = generation_for(&[&candidate, &incumbent], 2);
+    claim_split_coordinator_lease(&candidate.node, "model", &package, &next).await?;
+    let manager = incumbent.node.plugin_manager.lock().await.take().unwrap();
+    let reason = split_coordinator_superseded(&incumbent.node, "model", &package, &active).await;
+    incumbent.node.set_plugin_manager(manager).await;
+    assert!(reason.is_some_and(|reason| reason.contains("holds term 2")));
+    tokio::join!(incumbent.shutdown(), candidate.shutdown());
+    Ok(())
+}
 
 /// The loading coordinator's node, and the peer that joined late and won the
 /// election. A stage accepts a claim only from the coordinator it names.

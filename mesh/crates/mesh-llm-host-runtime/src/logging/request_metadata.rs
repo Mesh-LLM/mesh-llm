@@ -43,6 +43,8 @@ pub(crate) struct RequestSummaryMetadata {
     /// exchange-tracked chat/responses path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exchange_id: Option<String>,
+    #[serde(skip)]
+    sent_exchange_id: Option<String>,
 }
 
 impl RequestSummaryMetadata {
@@ -64,6 +66,7 @@ impl RequestSummaryMetadata {
             caller_addr: None,
             caller_path_type: None,
             exchange_id: None,
+            sent_exchange_id: None,
         }
     }
 
@@ -110,6 +113,7 @@ impl RequestSummaryMetadata {
             "/v1/audio/speech" => Some("audio_speech"),
             "/v1/audio/transcriptions" => Some("audio_transcriptions"),
             "/v1/audio/translations" => Some("audio_translations"),
+            "/v1/realtime" => Some("realtime"),
             "/v1/chat/completions" => Some("chat_completions"),
             "/v1/completions" => Some("completions"),
             "/v1/responses" => Some("responses"),
@@ -122,9 +126,12 @@ impl RequestSummaryMetadata {
             // arm here records no route at all, so it reads in the logs as an
             // unknown path — exactly what an operator cannot afford when the
             // task itself is the thing they are trying to trace.
-            "/mesh/v1/documents/ocr" => Some("document_ocr"),
-            "/mesh/v1/images/similarity" => Some("image_text_similarity"),
-            "/mesh/v1/images/depth" => Some("depth_estimation"),
+            "/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr" => Some("document_ocr"),
+            "/mesh/v1/images/similarity" | "/skippy/v1/images/similarity" => {
+                Some("image_text_similarity")
+            }
+            "/mesh/v1/images/depth" | "/skippy/v1/images/depth" => Some("depth_estimation"),
+            "/skippy/v1/images/classify" => Some("image_classification"),
             _ => None,
         };
         Self::from_parts(route, None, None, None)
@@ -173,6 +180,19 @@ impl RequestSummaryMetadata {
 
     /// Preserve the first truthful value for each field. A later source can
     /// fill a missing classification but cannot overwrite an earlier one.
+    /// Hold the exchange id the caller was sent until the request ends. A
+    /// re-pick replaces it, and nothing else names the request meanwhile.
+    pub(crate) fn hold_sent_exchange_id(&mut self, exchange_id: &str) {
+        self.sent_exchange_id = bounded_metadata(Some(exchange_id));
+    }
+
+    /// The held id becomes the request's exchange id, to be persisted once.
+    pub(crate) fn settle_sent_exchange_id(&mut self) {
+        if let Some(sent) = self.sent_exchange_id.take() {
+            self.exchange_id = Some(sent);
+        }
+    }
+
     pub(crate) fn merge_missing(&mut self, update: Self) -> bool {
         let Self {
             route,
@@ -185,6 +205,7 @@ impl RequestSummaryMetadata {
             caller_addr,
             caller_path_type,
             exchange_id,
+            sent_exchange_id: _,
         } = update;
         let mut changed = false;
         changed |= merge_field(&mut self.route, route);
@@ -193,7 +214,9 @@ impl RequestSummaryMetadata {
         changed |= merge_field(&mut self.engine, engine);
         changed |= merge_field(&mut self.source, source);
         changed |= merge_field(&mut self.method, method);
-        changed |= merge_field(&mut self.exchange_id, exchange_id);
+        if self.sent_exchange_id.is_none() {
+            changed |= merge_field(&mut self.exchange_id, exchange_id);
+        }
         changed |= self.merge_missing_caller(caller_endpoint_id, caller_addr, caller_path_type);
         changed
     }
@@ -321,6 +344,7 @@ mod tests {
                 "/v1/audio/translations",
                 InferenceFrontendRoute::AudioTranslations,
             ),
+            ("/v1/realtime", InferenceFrontendRoute::Realtime),
         ] {
             for suffix in ["", "?token=secret"] {
                 let metadata =
@@ -344,6 +368,10 @@ mod tests {
             ("/mesh/v1/documents/ocr", "document_ocr"),
             ("/mesh/v1/images/similarity", "image_text_similarity"),
             ("/mesh/v1/images/depth", "depth_estimation"),
+            ("/skippy/v1/documents/ocr", "document_ocr"),
+            ("/skippy/v1/images/similarity", "image_text_similarity"),
+            ("/skippy/v1/images/depth", "depth_estimation"),
+            ("/skippy/v1/images/classify", "image_classification"),
         ] {
             for suffix in ["", "?trace=1"] {
                 let metadata =
@@ -379,6 +407,7 @@ mod tests {
             "/v1/audio/speech",
             "/v1/audio/transcriptions",
             "/v1/audio/translations",
+            "/v1/realtime",
             "/v1/chat/completions",
             "/v1/completions",
             "/v1/responses",
@@ -390,6 +419,10 @@ mod tests {
             "/mesh/v1/documents/ocr",
             "/mesh/v1/images/similarity",
             "/mesh/v1/images/depth",
+            "/skippy/v1/documents/ocr",
+            "/skippy/v1/images/similarity",
+            "/skippy/v1/images/depth",
+            "/skippy/v1/images/classify",
         ] {
             let label = RequestSummaryMetadata::from_openai_ingress_path(path)
                 .route()

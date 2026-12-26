@@ -72,6 +72,8 @@ fn build_built_in_config_schema() -> ConfigSchema {
             "network.dns_fallback",
             string_enum(["never", "if-system-empty", "deferred"]),
         ),
+        relay_list_setting("network.iroh_relays"),
+        relay_list_setting("network.nostr_relays"),
         logging_audit_setting("logging.audit.enabled", ConfigValueSchema::Boolean),
         logging_audit_setting("logging.audit.log_path", ConfigValueSchema::Path),
         logging_audit_setting("logging.audit.log_format", string_enum(["json_lines"])),
@@ -454,6 +456,12 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
             ConfigValueSchema::Boolean,
         ),
     ];
+    let approve_operations = plugin_setting(
+        &format!("{plugin_prefix}.approve_operations"),
+        ConfigValueSchema::Array {
+            items: Box::new(ConfigValueSchema::String),
+        },
+    );
     let mut binding = plugin_setting(
         &format!("{plugin_prefix}.operation_bindings"),
         ConfigValueSchema::Array {
@@ -489,6 +497,7 @@ fn plugin_entry_settings() -> Vec<ConfigSettingSchema> {
     ];
     binding.description = Some("Operator-approved exclusive local provider/profile, fixed setup payload and operation allowlist. Changes revoke existing handles; restart applies new bindings.".into());
     settings.push(binding);
+    settings.push(approve_operations);
     settings.extend(exchange_grants::exchange_grant_settings(&plugin_prefix));
     settings
 }

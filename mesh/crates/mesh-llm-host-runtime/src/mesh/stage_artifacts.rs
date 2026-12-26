@@ -15,7 +15,9 @@ use crate::mesh::stage_transport::{
     artifact_transfer_allowed_by_topology, wait_local_stage_control_response,
     write_artifact_transfer_response,
 };
-use crate::protocol::{ValidateControlFrame, read_len_prefixed, write_len_prefixed};
+use crate::protocol::{
+    ValidateControlFrame, decode_stage_request, read_len_prefixed, write_len_prefixed,
+};
 use anyhow::{Context, Result};
 use iroh::EndpointId;
 use prost::Message;
@@ -36,6 +38,15 @@ impl Node {
         open.validate_frame()
             .map_err(|error| anyhow::anyhow!("MeshSubprotocolOpen validation error: {error}"))?;
         match (open.name.as_str(), open.major) {
+            (super::stage_sessions::PROBE_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.answer_stage_session_probe(remote, send).await
+            }
+            (super::stage_sessions::PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_session(remote, send, recv).await
+            }
+            (super::stage_sessions::LOAD_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_control(remote, send, recv, true).await
+            }
             (skippy_protocol::STAGE_SUBPROTOCOL_NAME, skippy_protocol::STAGE_SUBPROTOCOL_MAJOR) => {
                 self.handle_skippy_stage_subprotocol_stream(remote, send, recv)
                     .await
@@ -59,7 +70,7 @@ impl Node {
         recv.read_exact(&mut type_buf).await?;
         match type_buf[0] {
             skippy_protocol::STAGE_STREAM_CONTROL => {
-                self.handle_stage_control(remote, send, recv).await
+                self.handle_stage_control(remote, send, recv, false).await
             }
             skippy_protocol::STAGE_STREAM_ARTIFACT_TRANSFER => {
                 self.handle_artifact_transfer_stream(remote, send, recv)
@@ -84,14 +95,13 @@ impl Node {
             );
             e
         })?;
-        let frame = skippy_protocol::proto::stage::StageControlRequest::decode(buf.as_slice())
-            .map_err(|e| {
-                tracing::warn!(
-                    "handle_stage_control: decode failed from {}: {e}",
-                    remote.fmt_short()
-                );
-                anyhow::anyhow!("StageControlRequest decode error: {e}")
-            })?;
+        let frame = decode_stage_request(&buf).map_err(|e| {
+            tracing::warn!(
+                "handle_stage_control: decode failed from {}: {e}",
+                remote.fmt_short()
+            );
+            anyhow::anyhow!("StageControlRequest decode error: {e}")
+        })?;
         skippy_protocol::validate_stage_control_request(&frame).map_err(|e| {
             tracing::warn!(
                 "handle_stage_control: validation failed from {}: {e}",
@@ -203,6 +213,7 @@ impl Node {
         remote: EndpointId,
         mut send: iroh::endpoint::SendStream,
         mut recv: iroh::endpoint::RecvStream,
+        metered: bool,
     ) -> anyhow::Result<()> {
         use prost::Message as _;
 
@@ -226,9 +237,31 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Status(filter) => Some(filter.clone()),
             _ => None,
         };
-        let mut response = self
-            .authorize_resolve_and_execute_stage_control(remote, request_kind, request)
-            .await?;
+        let is_load = matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        );
+        anyhow::ensure!(
+            !metered || request.is_claim_or_load(),
+            "expected a metered stage claim or load"
+        );
+        let mut response = tokio::select! {
+            response = self.authorize_resolve_and_execute_stage_control(
+                remote,
+                request_kind,
+                request.clone(),
+                metered,
+            ) => response?,
+            // A coordinator that gives up on a load drops this stream and goes
+            // back to the stages it has. No longer waiting for the load tells
+            // the stage-control loop to leave those running.
+            _ = send.stopped(), if is_load => Self::stage_control_load_failure_response(
+                remote,
+                request,
+                anyhow::anyhow!("the coordinator gave up on this load"),
+            )?,
+        };
         self.append_locally_executing_statuses(status_filter, &mut response)
             .await;
         self.record_stage_control_response(&response).await;
@@ -243,11 +276,29 @@ impl Node {
         remote: EndpointId,
         request_kind: &str,
         mut request: crate::inference::skippy::StageControlRequest,
+        metered: bool,
     ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
         // Keep claims and loads ordered while authorization and source
         // resolution run. The load is enqueued before another claim can pass
         // this gate, so a validated claim cannot become stale mid-resolution.
         let control_tx_guard = self.stage_control_tx.lock().await;
+        if request.is_claim_or_load()
+            && let Err(error) = self.check_stage_sessions(metered).await
+        {
+            use crate::inference::skippy::{
+                StageControlRequest, StageControlResponse, StageCoordinatorClaimAck,
+            };
+            if let StageControlRequest::Claim(claim) = request {
+                return Ok(StageControlResponse::ClaimAccepted(
+                    StageCoordinatorClaimAck {
+                        accepted: false,
+                        claim,
+                        error: Some(error.to_string()),
+                    },
+                ));
+            }
+            return Self::stage_control_load_failure_response(remote, request, error);
+        }
         let control_tx = control_tx_guard.clone();
         let source_fetch = self.peer_stage_source_fetch;
         let response = match self
@@ -312,13 +363,20 @@ impl Node {
         // first stage executes inside the host runtime and publishes its
         // actual load result through Node's runtime status state instead.
         // Include only stages owned by this node so a peer never receives a
-        // relayed snapshot as authoritative status.
-        for local_status in self.locally_executing_stage_statuses(&filter).await {
+        // relayed snapshot as authoritative status. The loop has just answered
+        // for every other stage, so one it left out no longer runs, whatever
+        // this cache still says. Recording the answer corrects the cache.
+        for mut local_status in self.locally_executing_stage_statuses(&filter).await {
             if !statuses.iter().any(|status| {
                 status.topology_id == local_status.topology_id
                     && status.run_id == local_status.run_id
                     && status.stage_id == local_status.stage_id
             }) {
+                if local_status.stage_index != 0
+                    && local_status.state == crate::inference::skippy::StageRuntimeState::Ready
+                {
+                    local_status.state = crate::inference::skippy::StageRuntimeState::Stopped;
+                }
                 statuses.push(local_status);
             }
         }

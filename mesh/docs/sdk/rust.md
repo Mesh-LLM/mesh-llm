@@ -218,7 +218,10 @@ let node = config
 Configuration and owner-control revisions live in memory. The app supplies the
 desired configuration again on restart. Use `.state_dir(...)` to choose the
 base directory for application state such as the logging store. The regular builder's
-`.config_path(...)` starts a node with file-backed Mesh configuration.
+`.config_path(...)` starts a node with file-backed Mesh configuration. A file
+that does not exist yet is read as an empty config, so a new profile can start
+without one. A typo in the path does the same: the node then uses the built-in
+relays unless the builder names others.
 
 Installed plugin settings go through the plugin manifest's schema when the
 node starts. Use `mesh.upsert_plugin(name)?.set_setting(key, value)` to assign

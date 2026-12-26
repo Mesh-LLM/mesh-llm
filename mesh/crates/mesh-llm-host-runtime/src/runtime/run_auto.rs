@@ -5,7 +5,9 @@ use super::embedded_readiness::EmbeddedReadinessTx;
 use super::failed_node_start::cleanup_failed_node_start;
 use super::join_sources;
 use super::plugin_host_role;
-use super::startup_identity::{emit_private_mesh_name_warning, handle_public_identity_transition};
+use super::startup_identity::{
+    emit_private_mesh_name_warning, handle_public_identity_transition, startup_role,
+};
 use super::status::mesh_guardrail_mode_to_openai;
 use super::{
     AutoRuntimeNodeSetup, DashboardContextUsage, ManagedModelController,
@@ -33,7 +35,7 @@ use super::{
 };
 use crate::api;
 use crate::inference::{election, skippy};
-use crate::mesh::{self, NodeRole};
+use crate::mesh;
 use crate::models;
 use crate::network::{
     affinity, discovery as mesh_discovery,
@@ -46,7 +48,7 @@ use crate::runtime::survey;
 use crate::runtime::{
     InstanceLifecycleRecord, InstanceLifecycleState, tracing_writer::init_audit_logging,
 };
-use crate::system::{autoupdate, benchmark, hardware};
+use crate::system::{benchmark, hardware};
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event, output_sink};
 use skippy_protocol::FlashAttentionType;
@@ -67,6 +69,7 @@ pub(super) enum RuntimeUnloadOwner {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct RuntimeUnloadCandidate {
     pub(super) owner: RuntimeUnloadOwner,
+    pub(super) config_model_id: Option<String>,
     pub(super) instance_id: String,
     pub(super) model_name: String,
     pub(super) profile: String,
@@ -212,14 +215,7 @@ pub(super) async fn run_runtime_cli(
     }
 
     let checked_updates =
-        super::startup_update_check::auto_update_with_plugin_gate(autoupdate::AutoUpdateOptions {
-            auto_update: options.auto_update,
-            plugin_requested: options.plugin.is_some(),
-            command_is_update: options.command_is_update,
-            llama_flavor: options.llama_flavor,
-            current_version: crate::BUILD_VERSION,
-        })
-        .await?;
+        super::startup_update_check::auto_update_with_plugin_gate(&options, None).await?;
 
     let (mut config, memory_config_state) = match memory_config {
         Some(mesh) => {
@@ -236,21 +232,10 @@ pub(super) async fn run_runtime_cli(
         anyhow::bail!("mode conflict: {error}");
     }
     options.client = effective_mode == mesh_llm_config::RuntimeMode::Client;
-    // Composed first, so it only fills gaps: the explicit CLI overrides below
-    // run after and win, and anything already in the config file is already
-    // present and therefore left alone.
-    let strategy_plan = crate::runtime::serving_strategy::apply_serving_strategy(
-        &mut config,
-        options.strategy,
-        crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
-            auto_balance_requested: options.auto_balance,
-        },
-    );
+    let strategy_plan = apply_cli_config_overrides(&mut config, &options);
     crate::runtime::serving_strategy::log_strategy_plan(&strategy_plan);
-    apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
-    apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
+    super::network_config::apply_configured_relays(&mut options, &config);
     super::local_synthetic::validate_configured_safety_constraints(&options, &config)?;
     // Model resolution and search size models without the config in hand;
     // they read this node's `gpu.host_ram_offload` from the process setting.
@@ -309,6 +294,7 @@ pub(super) async fn run_runtime_cli(
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
+        has_startup_models && native_available,
         super::auto_join::OFFLINE_DISCOVERY_RETRY,
         async {
             super::shutdown_signal::wait_for_shutdown_signal().await;
@@ -474,6 +460,34 @@ pub(in crate::runtime) fn apply_runtime_cli_speculative_overrides(
             defaults.as_ref(),
         ));
     }
+}
+
+/// Apply the process-level CLI overrides that never live in the config file.
+///
+/// Startup calls this on the configuration it loaded. A cold model load calls it
+/// again on the node's applied configuration, so a load after `apply-config`
+/// reads the applied `model reload`-scoped settings while still seeing the
+/// overrides the process was started with.
+///
+/// The serving strategy is composed first, so it only fills gaps: the explicit
+/// CLI overrides below run after and win, and anything already in the
+/// configuration is already present and therefore left alone. The returned plan
+/// is logged by startup callers and ignored by load callers.
+pub(in crate::runtime) fn apply_cli_config_overrides(
+    config: &mut plugin::MeshConfig,
+    options: &RuntimeOptions,
+) -> crate::runtime::serving_strategy::StrategyPlan {
+    let plan = crate::runtime::serving_strategy::apply_serving_strategy(
+        config,
+        options.strategy,
+        crate::runtime::serving_strategy::StrategyContext {
+            split: options.split,
+            auto_balance_requested: options.auto_balance,
+        },
+    );
+    apply_runtime_cli_speculative_overrides(config, options.speculative_overrides.as_ref());
+    apply_runtime_cli_parallel_override(config, options.parallel);
+    plan
 }
 
 pub fn load_resolved_plugins(options: &RuntimeOptions) -> Result<plugin::ResolvedPlugins> {
@@ -729,12 +743,9 @@ pub(super) async fn start_run_auto_node_and_plugins(
     plugin::PluginManager,
     crate::models::download_policy::ActivePluginManagerGuard,
 )> {
-    let role = if options.client {
-        NodeRole::Client
-    } else {
-        NodeRole::Worker
-    };
+    let role = startup_role(options);
     let owner_config = owner_runtime_config(options, config)?;
+    let session_plugin = mesh::stage_sessions::selected_plugin()?;
     if !options.headless && owner_config.keypair.is_none() {
         emit_configuration_ui_read_only_hint();
     }
@@ -771,9 +782,10 @@ pub(super) async fn start_run_auto_node_and_plugins(
     node.set_swarm_capture_recorder(swarm_capture);
     release_attestation::attach_to_node(&node, release_attestation::load_for_current_binary())
         .await;
-    node.set_stage_control_handle(skippy::spawn_stage_control_loop(skippy_telemetry_options(
-        options,
-    )))
+    node.set_stage_control_handle(skippy::spawn_stage_control_with_sessions(
+        skippy_telemetry_options(options),
+        session_plugin.map(|name| mesh::stage_sessions::SessionRegistry::new(node.id(), name)),
+    ))
     .await;
     node.set_display_name(node_display_name(options, &node))
         .await;
@@ -1053,9 +1065,7 @@ pub(super) async fn run_auto_start_new_mesh(
     let nostr_pubkey = if options.publish
         && options.mesh_discovery_mode == mesh_discovery::MeshDiscoveryMode::Nostr
     {
-        nostr::load_or_create_keys()
-            .ok()
-            .map(|k| k.public_key().to_hex())
+        nostr::node_keys(node).ok().map(|k| k.public_key().to_hex())
     } else {
         None
     };
@@ -1069,7 +1079,7 @@ pub(super) async fn run_auto_start_new_mesh(
         )
         .await?;
     record_first_joined_mesh_ts(node).await;
-    mesh::save_last_mesh_id(&mesh_id)?;
+    node.state_owner.save_last_mesh_id(&mesh_id);
     tokio::spawn(save_last_mesh_id_on_change(node.clone(), mesh_id_changes));
     tracing::info!("Mesh ID: {mesh_id}");
     let _ = emit_event(OutputEvent::InviteToken {
@@ -1124,6 +1134,7 @@ pub(super) async fn advertise_run_auto_models(
     model_name: &str,
     model_source: String,
 ) {
+    super::model_presentation::relist_available_models(node).await;
     node.set_model_source(model_source).await;
     let all_declared = build_serving_list(startup_models, model_name);
     node.set_requested_models(all_declared.clone()).await;
@@ -1192,6 +1203,10 @@ pub(super) fn startup_resolution(
 
 pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) options: &'a RuntimeOptions,
+    /// The configuration this process started with, CLI overrides applied. A
+    /// load reads the node's applied configuration instead, but keeps the
+    /// value of every setting whose schema restart scope is `process restart`
+    /// from here until the process restarts.
     pub(super) config: &'a plugin::MeshConfig,
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,
@@ -1631,6 +1646,7 @@ async fn prepare_run_auto_startup_state(
     register_pre_accept_local_source_policies(config, startup_specs);
     // Only a node start serves a console; the standalone plugin CLI shares the
     // resolver and must not be told a default console address.
+    plugin::check_approval_names(config, &[], &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;
@@ -2018,6 +2034,7 @@ mod tests {
         let config = MeshConfig {
             plugins: vec![PluginConfigEntry {
                 operation_bindings: Vec::new(),
+                approve_operations: Vec::new(),
                 name: BLOBSTORE_PLUGIN_ID.to_owned(),
                 enabled: Some(true),
                 web_ui_enabled: None,

@@ -1,7 +1,7 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::{
     ParsedResponseHeaders, RESPONSE_BODY_IDLE_TIMEOUT, ResponseBodyReadLimits, ResponseProbe,
@@ -147,25 +147,45 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     let mut buffered = probe.buffered;
     let parsed = try_parse_response_headers(&buffered)?
         .ok_or_else(|| anyhow!("incomplete HTTP response"))?;
-    let body = read_whole_response_body(reader, &mut buffered, &parsed).await?;
+    let body = match read_whole_response_body(reader, &mut buffered, &parsed).await {
+        Ok(body) => body,
+        // Nothing has reached the client yet, so another target can still
+        // answer, also when the client asked for a stream.
+        Err(err) => return Ok(retryable_route_result_from_error(&err)),
+    };
     let body = body.as_slice();
     if let Some(result) = retryable_quality_result(body, retry_policy) {
         return Ok(result);
     }
+    // This node words the error itself when the backend sent none it can relay.
+    let mut own_error = false;
     let translated_body = if anthropic {
         let value = match serde_json::from_slice::<serde_json::Value>(body) {
-            Ok(value) if (200..300).contains(&status_code) || value.get("error").is_some() => value,
+            Ok(value) if (200..300).contains(&status_code) => value,
+            Ok(value) if !value["error"].is_null() => {
+                // Without a message to relay, the translator words one.
+                own_error = !value["error"]["message"].is_string();
+                value
+            }
             Ok(_) => {
+                own_error = true;
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without an error envelope")}})
             }
             Err(_) if !(200..300).contains(&status_code) => {
+                own_error = true;
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without a JSON error body")}})
             }
-            Err(error) => return Err(error.into()),
+            // JSON that stops early may be a cut body, unless its framing says it is whole.
+            Err(error) if error.is_eof() && parsed.body_ends_with_connection() => {
+                return Ok(RouteAttemptResult::RetryableUnavailable);
+            }
+            Err(_) => return Ok(RouteAttemptResult::RetryableUpstreamUnavailable),
         };
-        serde_json::to_vec(&skippy_inference_api::anthropic::translate_chat_value(
-            &value,
-        )?)?
+        match skippy_inference_api::anthropic::translate_chat_value(&value) {
+            Ok(message) => serde_json::to_vec(&message)?,
+            // The host answered in full: asking it again only pays for the same answer twice.
+            Err(_) => return Ok(RouteAttemptResult::RetryableUpstreamUnavailable),
+        }
     } else {
         match responses_turn {
             Some(turn) => {
@@ -200,14 +220,18 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
         "HTTP/1.1 {status_code} {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         translated_body.len()
     );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
+    if own_error {
+        header.push_str(tcp_stream.response_headers());
+    } else {
+        append_capsule_nonce_headers(
+            &mut header,
+            parsed.client_nonce.as_deref(),
+            parsed.nonce_origin.as_deref(),
+        );
+        append_mesh_request_id_header(&mut header, request_id);
+    }
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
     tcp_stream
         .write_all(header.as_bytes())

@@ -474,6 +474,8 @@ pub(super) fn runtime_tracing_subscriber()
             tracing_subscriber::EnvFilter::from_default_env()
                 .add_directive("mesh_inference=info".parse()?)
                 .add_directive("mesh_llm_host_runtime::mesh::node::ownership=warn".parse()?)
+                // The HTTP response deliberately omits the authorization cause.
+                .add_directive("mesh_llm_host_runtime::mesh::stage_sessions=warn".parse()?)
                 .add_directive("nostr_relay_pool=off".parse()?)
                 .add_directive("nostr_sdk=warn".parse()?)
                 .add_directive("noq_proto::connection=warn".parse()?)

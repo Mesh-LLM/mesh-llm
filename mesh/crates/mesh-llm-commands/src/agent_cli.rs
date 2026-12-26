@@ -1,6 +1,7 @@
 mod auto_join_node;
 pub mod config_write;
 mod model_inventory;
+pub use auto_join_node::BackgroundNodeOptions;
 use model_inventory::ModelInventory;
 
 use anyhow::{Context, Result};
@@ -9,10 +10,12 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use crate::skills::install_skills_for_agent;
-use mesh_llm_cli::{JoiningOptions, shell};
+use mesh_llm_cli::shell;
 use url::Url;
 
 const OPENCODE_PROVIDER_ID: &str = "mesh";
+/// How long a launcher waits between two looks at the models of the mesh.
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
 const OPENCODE_API_KEY_ENV: &str = "OPENAI_API_KEY";
 const OPENCODE_API_KEY_VALUE: &str = "dummy";
 const OPENCODE_INSTALL_HINT: &str = "curl -fsSL https://opencode.ai/install | bash";
@@ -26,6 +29,12 @@ const DEFAULT_MESH_MCP_URL: &str = "http://127.0.0.1:3131/mcp";
 /// The MCP endpoint of a local node whose console listens on `console_port`.
 fn local_mcp_url(console_port: u16) -> String {
     format!("http://127.0.0.1:{console_port}/mcp")
+}
+
+/// The command for an agent found by name, also when it is a batch file, as
+/// every agent installed by npm is on Windows.
+fn agent_command(name: &str) -> Command {
+    Command::new(mesh_llm_system::program::launchable_program(name))
 }
 
 fn configure_interactive_stdio(command: &mut Command) {
@@ -70,7 +79,7 @@ fn configure_claude_launch_command(command: &mut Command, args: [&str; 6]) {
 /// Exit code a launcher propagates: `None` when the agent ran to success,
 /// the agent's own code when it exited nonzero (128 + signal, per shell
 /// convention, when a signal killed it), and 1 when the binary never
-/// started — the caller already printed its install guidance.
+/// started — the caller already printed why, and its install guidance.
 fn launcher_exit_code(status: &std::io::Result<std::process::ExitStatus>) -> Option<i32> {
     match status {
         Ok(status) if status.success() => None,
@@ -458,13 +467,26 @@ fn build_opencode_launch_spec_with_limits(
     }
 }
 
+/// Why `agent` did not start, the first line of its install guidance. On Linux
+/// and macOS, a folder of `PATH` that may not be read makes the error of an
+/// agent that is not installed "permission denied", so the guidance follows
+/// whatever the error is.
+fn start_failure(agent: &str, error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        format!("{agent} not found in PATH.")
+    } else {
+        format!("{agent} could not start: {error}")
+    }
+}
+
 fn opencode_missing_binary_guidance(
+    error: &std::io::Error,
     chosen: &str,
     host: &str,
     spec: &OpenCodeLaunchSpec,
 ) -> Vec<String> {
     vec![
-        "opencode not found in PATH".to_string(),
+        start_failure("opencode", error),
         spec.install_hint.to_string(),
         "Then rerun through mesh-llm:".to_string(),
         format!("  mesh-llm opencode --host {host} --model {chosen}"),
@@ -472,9 +494,9 @@ fn opencode_missing_binary_guidance(
     ]
 }
 
-fn pi_missing_binary_guidance(model_arg: &str) -> Vec<String> {
+fn pi_missing_binary_guidance(error: &std::io::Error, model_arg: &str) -> Vec<String> {
     vec![
-        "pi not found in PATH.".to_string(),
+        start_failure("pi", error),
         "Install: npm install -g @mariozechner/pi-coding-agent".to_string(),
         "Or run manually:".to_string(),
         format!("  pi --model {}", shell::single_quote(model_arg)),
@@ -492,12 +514,12 @@ fn cleanup_mesh_child(mesh_child: &mut Option<std::process::Child>) {
 
 /// Ensure mesh-llm is running on `port`, then return available models, chosen model, spawned child.
 /// A node started here uses `console_port` for its console when one is given,
-/// and joins with the launcher's `joining` flags.
+/// and reads the launcher's `node_options`.
 async fn check_mesh(
     client: &reqwest::Client,
     port: u16,
     console_port: Option<u16>,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
     model: &Option<String>,
 ) -> Result<(ModelInventory, String, Option<std::process::Child>)> {
     let mut err = mesh_llm_events::console_err();
@@ -509,29 +531,18 @@ async fn check_mesh(
             err,
             "🚀 No mesh-llm on port {port}; starting background auto-join node"
         )?;
-        child = Some(auto_join_node::spawn(port, console_port, joining)?);
+        child = Some(auto_join_node::spawn(port, console_port, node_options)?);
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
-    let mut models = ModelInventory::default();
-    for attempt in 0..40 {
-        if let Ok(resp) = client.get(&models_url).send().await
-            && let Ok(body) = resp.json::<serde_json::Value>().await
-        {
-            models = ModelInventory::from_response(&body);
-            if !models.names.is_empty() {
-                break;
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        if attempt % 5 == 4 {
-            writeln!(
-                err,
-                "⏳ Waiting for mesh/models... ({:.0}s)",
-                (attempt + 1) as f64 * 3.0
-            )?;
-        }
-    }
+    let mut models = auto_join_node::wait_for_models(
+        client,
+        &models_url,
+        console_port,
+        child.as_mut(),
+        POLL_INTERVAL,
+    )
+    .await?;
 
     if models.names.is_empty() {
         if let Some(mut child) = child {
@@ -641,13 +652,13 @@ pub async fn run_goose(
     model: Option<String>,
     port: u16,
     console_port: u16,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), joining, &model).await?;
+        check_mesh(&client, port, Some(console_port), node_options, &model).await?;
 
     let providers_dir = goose_config_dir().join("custom_providers");
     std::fs::create_dir_all(&providers_dir)?;
@@ -697,7 +708,7 @@ pub async fn run_goose(
     } else {
         writeln!(err, "🪿 Launching goose session...")?;
         let _ = err.flush();
-        let mut command = Command::new("goose");
+        let mut command = agent_command("goose");
         command
             .arg("session")
             .env("GOOSE_PROVIDER", "mesh")
@@ -707,11 +718,9 @@ pub async fn run_goose(
         match &status {
             Ok(s) if s.success() => {}
             Ok(s) => writeln!(err, "goose exited with {s}")?,
-            Err(_) => {
-                writeln!(
-                    err,
-                    "goose not found. Install: https://github.com/block/goose"
-                )?;
+            Err(error) => {
+                writeln!(err, "{}", start_failure("goose", error))?;
+                writeln!(err, "Install: https://github.com/block/goose")?;
                 writeln!(err, "Or run manually:")?;
                 writeln!(
                     err,
@@ -733,13 +742,13 @@ pub async fn run_claude(
     model: Option<String>,
     port: u16,
     console_port: u16,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
-        check_mesh(&client, port, Some(console_port), joining, &model).await?;
+        check_mesh(&client, port, Some(console_port), node_options, &model).await?;
 
     let base_url = format!("http://127.0.0.1:{port}");
     let mut settings = serde_json::json!({
@@ -781,7 +790,7 @@ pub async fn run_claude(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching Claude Code with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("claude");
+    let mut command = agent_command("claude");
     configure_claude_launch_command(
         &mut command,
         [
@@ -797,10 +806,11 @@ pub async fn run_claude(
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "claude exited with {s}")?,
-        Err(_) => {
+        Err(error) => {
+            writeln!(err, "{}", start_failure("claude", error))?;
             writeln!(
                 err,
-                "claude not found. Install: https://docs.anthropic.com/en/docs/claude-code"
+                "Install: https://docs.anthropic.com/en/docs/claude-code"
             )?;
             writeln!(err, "Or run manually:")?;
             writeln!(
@@ -995,7 +1005,7 @@ pub async fn run_pi(
     model: Option<String>,
     host: &str,
     write: bool,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
@@ -1006,7 +1016,7 @@ pub async fn run_pi(
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("Pi host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, node_options, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
@@ -1044,15 +1054,15 @@ fn run_pi_with_mesh(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching pi with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("pi");
+    let mut command = agent_command("pi");
     command.args(["--model", &model_arg]);
     configure_interactive_stdio(&mut command);
     let status = command.status();
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "pi exited with {s}")?,
-        Err(_) => {
-            for line in pi_missing_binary_guidance(&model_arg) {
+        Err(error) => {
+            for line in pi_missing_binary_guidance(error, &model_arg) {
                 writeln!(err, "{line}")?;
             }
         }
@@ -1065,7 +1075,7 @@ pub async fn run_opencode(
     model: Option<String>,
     host: &str,
     write: bool,
-    joining: &JoiningOptions,
+    node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
@@ -1076,7 +1086,7 @@ pub async fn run_opencode(
         let port = target
             .local_port
             .ok_or_else(|| anyhow::anyhow!("OpenCode host '{}' is missing a usable port", host))?;
-        let (models, chosen, child) = check_mesh(&client, port, None, joining, &model).await?;
+        let (models, chosen, child) = check_mesh(&client, port, None, node_options, &model).await?;
         (models, chosen, child)
     } else {
         let (models, chosen) = fetch_mesh_models(&client, &target.api_models_url, &model).await?;
@@ -1105,14 +1115,15 @@ pub async fn run_opencode(
                 )?;
                 let _ = err.flush();
                 install_skills_for_agent(SkillAgent::Opencode);
-                let mut command = Command::new("opencode");
+                let mut command = agent_command("opencode");
                 configure_opencode_launch_command(&mut command, &spec);
                 let status = command.status();
                 match &status {
                     Ok(s) if s.success() => {}
                     Ok(s) => writeln!(err, "opencode exited with {s}")?,
-                    Err(_) => {
-                        for line in opencode_missing_binary_guidance(&chosen, &target.input, &spec)
+                    Err(error) => {
+                        for line in
+                            opencode_missing_binary_guidance(error, &chosen, &target.input, &spec)
                         {
                             writeln!(err, "{line}")?;
                         }
@@ -1135,13 +1146,31 @@ fn resolve_opencode_config_path() -> Result<std::path::PathBuf> {
     let home_dir = dirs::home_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
         .to_path_buf();
-    resolve_opencode_config_path_from_home(&home_dir)
+    resolve_opencode_config_path_for(
+        std::env::var_os("OPENCODE_CONFIG_DIR"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        &home_dir,
+    )
 }
 
-fn resolve_opencode_config_path_from_home(
+/// Resolves the directory as OpenCode does on every platform:
+/// `OPENCODE_CONFIG_DIR` itself, otherwise `$XDG_CONFIG_HOME/opencode`, with
+/// `~/.config` when `XDG_CONFIG_HOME` is unset. Empty variables count as unset.
+fn resolve_opencode_config_path_for(
+    opencode_config_dir: Option<std::ffi::OsString>,
+    xdg_config_home: Option<std::ffi::OsString>,
     home_dir: &std::path::Path,
 ) -> Result<std::path::PathBuf> {
-    let config_dir = home_dir.join(".config").join("opencode");
+    let set = |value: Option<std::ffi::OsString>| {
+        value
+            .filter(|value| !value.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let config_dir = set(opencode_config_dir).unwrap_or_else(|| {
+        set(xdg_config_home)
+            .unwrap_or_else(|| home_dir.join(".config"))
+            .join("opencode")
+    });
 
     std::fs::create_dir_all(&config_dir)?;
 

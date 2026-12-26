@@ -2,26 +2,121 @@
 //!
 //! The launcher runs `mesh-llm client --auto` as a child process. The child
 //! joins the mesh the user asked for: the top-level joining flags
-//! (`--mesh-discovery-mode`, `--join`, `--join-file`) are passed on to it.
+//! (`--mesh-discovery-mode`, `--join`, `--join-file`) and `--config` are passed
+//! on to it.
 use std::ffi::OsString;
-use std::process::{Child, Command, Stdio};
+use std::io::Write;
+use std::net::Ipv4Addr;
+use std::path::Path;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::Duration;
 
-use anyhow::{Context, Result};
+use super::ModelInventory;
+use anyhow::{Context, Result, bail};
 use mesh_llm_cli::JoiningOptions;
+use tokio::net::TcpStream;
+
+/// The launcher's top-level flags that also apply to the node it starts.
+#[derive(Clone, Copy)]
+pub struct BackgroundNodeOptions<'a> {
+    pub joining: &'a JoiningOptions,
+    pub config: Option<&'a Path>,
+}
 
 /// Start the background node with [`client_args`].
+///
+/// Its output is discarded, so a config it would refuse is reported here. Only
+/// the node itself checks the settings of a plugin against the plugin's schema.
 pub(super) fn spawn(
     port: u16,
     console_port: Option<u16>,
-    joining: &JoiningOptions,
+    options: BackgroundNodeOptions<'_>,
 ) -> Result<Child> {
+    mesh_llm_config::ensure_explicit_config_exists(options.config)?;
+    mesh_llm_config::load_config(options.config)?;
     let exe = std::env::current_exe().unwrap_or_else(|_| "mesh-llm".into());
     Command::new(&exe)
-        .args(client_args(port, console_port, joining))
+        .args(client_args(port, console_port, options))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .context("Failed to start mesh-llm node")
+}
+
+/// The console port of a node that is started without `--console`.
+const DEFAULT_CONSOLE_PORT: u16 = 3131;
+
+/// How often [`wait_for_models`] looks before it gives up.
+const MAX_POLLS: u32 = 40;
+
+/// How many looks in a row must find no other node before the one that stopped
+/// is reported. A node holds no port in its first moments, and one started with
+/// another `--console` cannot be recognised until its API answers.
+const LOOKS_WITHOUT_A_NODE: u32 = 3;
+
+/// Look at `models_url` until it lists models, [`MAX_POLLS`] times at most.
+///
+/// Fails early when `node`, the one this launcher started, has stopped and no
+/// other one answers or starts. When two launchers start at the same time, the
+/// second node finds a port taken and stops, and the first one answers later.
+pub(super) async fn wait_for_models(
+    client: &reqwest::Client,
+    models_url: &str,
+    console_port: Option<u16>,
+    mut node: Option<&mut Child>,
+    poll_interval: Duration,
+) -> Result<ModelInventory> {
+    let mut stopped: Option<ExitStatus> = None;
+    let mut looks_without_a_node = 0;
+    for attempt in 1..=MAX_POLLS {
+        match client.get(models_url).send().await {
+            Ok(response) => {
+                looks_without_a_node = 0;
+                if let Ok(body) = response.json::<serde_json::Value>().await {
+                    let models = ModelInventory::from_response(&body);
+                    if !models.names.is_empty() {
+                        return Ok(models);
+                    }
+                }
+            }
+            Err(_) => {
+                if let Some(status) = stopped {
+                    looks_without_a_node = if another_node_starts(console_port).await {
+                        0
+                    } else {
+                        looks_without_a_node + 1
+                    };
+                    if attempt == MAX_POLLS || looks_without_a_node == LOOKS_WITHOUT_A_NODE {
+                        bail!(
+                            "the mesh-llm node started in the background has stopped ({status}).\n\
+                             Run `mesh-llm client --auto` with the same options to see why."
+                        );
+                    }
+                }
+            }
+        }
+        if let Some(node) = node.as_deref_mut() {
+            stopped = node.try_wait()?;
+        }
+        tokio::time::sleep(poll_interval).await;
+        if attempt % 5 == 0 {
+            writeln!(
+                mesh_llm_events::console_err(),
+                "⏳ Waiting for mesh/models... ({:.0}s)",
+                (poll_interval * attempt).as_secs_f64()
+            )?;
+        }
+    }
+    Ok(ModelInventory::default())
+}
+
+/// Whether something holds the console port of the node that stopped. A node
+/// takes that port first, and its API port only once it is ready.
+async fn another_node_starts(console_port: Option<u16>) -> bool {
+    let port = console_port.unwrap_or(DEFAULT_CONSOLE_PORT);
+    TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .is_ok()
 }
 
 /// Arguments for the `mesh-llm client` child.
@@ -32,7 +127,7 @@ pub(super) fn spawn(
 pub(super) fn client_args(
     port: u16,
     console_port: Option<u16>,
-    joining: &JoiningOptions,
+    options: BackgroundNodeOptions<'_>,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![
         "client".into(),
@@ -44,6 +139,11 @@ pub(super) fn client_args(
         args.push("--console".into());
         args.push(console_port.to_string().into());
     }
+    if let Some(config) = options.config {
+        args.push("--config".into());
+        args.push(config.into());
+    }
+    let joining = options.joining;
     args.push("--mesh-discovery-mode".into());
     args.push(joining.mesh_discovery_mode.as_str().into());
     for token in &joining.join {

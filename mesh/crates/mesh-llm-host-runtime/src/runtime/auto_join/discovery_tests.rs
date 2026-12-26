@@ -1,4 +1,5 @@
 use super::*;
+use crate::runtime::tests::auto_join::EnvVarGuard;
 use base64::Engine;
 use futures_util::{SinkExt, StreamExt};
 use nostr_sdk::prelude::*;
@@ -52,11 +53,17 @@ async fn relay_after_outage(
 }
 
 fn listing(name: &str) -> Event {
-    let endpoint = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[7; 32]).public());
-    let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(serde_json::to_vec(&endpoint).unwrap());
+    listing_of("test-mesh", name, invite_token(7))
+}
+
+fn invite_token(node: u8) -> String {
+    let endpoint = iroh::EndpointAddr::new(iroh::SecretKey::from_bytes(&[node; 32]).public());
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(serde_json::to_vec(&endpoint).unwrap())
+}
+
+fn listing_of(mesh_id: &str, name: &str, invite_token: String) -> Event {
     let listing = nostr::MeshListing {
-        invite_token: token,
+        invite_token,
         serving: vec!["test-model".into()],
         wanted: vec![],
         on_disk: vec![],
@@ -66,7 +73,7 @@ fn listing(name: &str) -> Event {
         max_clients: 0,
         name: Some(name.into()),
         region: None,
-        mesh_id: Some("test-mesh".into()),
+        mesh_id: Some(mesh_id.into()),
         publisher_serves: Some(true),
     };
     EventBuilder::new(
@@ -156,6 +163,7 @@ async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
         true,
         &mut candidates,
         false,
+        false,
         Duration::ZERO,
         std::future::pending(),
     )
@@ -165,6 +173,54 @@ async fn serving_node_started_offline_finds_its_mesh_once_a_relay_answers() {
     assert!(matches!(discovery, ControlFlow::Continue(Some(_))));
     assert_eq!(candidates.len(), 1);
     assert!(options.model.is_empty());
+}
+
+/// A private node can start on the same key while a public one waits for its
+/// network. The public one must not go on with that node's identity.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_node_that_waited_for_a_relay_starts_with_a_public_identity() {
+    let _tokens = NoJoinTokenEnv::new();
+    let _catalog = crate::models::remote_catalog::set_catalog_entries_for_test(Vec::new());
+    for private_start_meanwhile in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let _env = [
+            EnvVarGuard::set("MESH_LLM_TEST_HOME", home.path().to_str().unwrap()),
+            EnvVarGuard::remove("MESH_LLM_NODE_KEY_PATH"),
+            EnvVarGuard::remove("MESH_LLM_EPHEMERAL_KEY"),
+        ];
+        let state = home.path().join(".mesh-llm");
+        let (url, server) = relay_after_outage(2, vec![listing("mesh-llm")], true).await;
+        let mut options = options(url, false);
+        handle_public_identity_transition(&options).unwrap();
+        std::fs::write(state.join("key"), "public").unwrap();
+
+        let meanwhile = async {
+            if private_start_meanwhile {
+                handle_public_identity_transition(&RuntimeOptions::default()).unwrap();
+                std::fs::write(state.join("key"), "private").unwrap();
+            }
+            std::future::pending().await
+        };
+        let discovery = discover_join_candidates_once_online(
+            &mut options,
+            true,
+            &mut Vec::new(),
+            false,
+            false,
+            Duration::ZERO,
+            meanwhile,
+        )
+        .await
+        .unwrap();
+        server.await.unwrap();
+
+        assert!(discovery.is_continue());
+        let read = |name| std::fs::read_to_string(state.join(name)).ok();
+        assert_eq!(read("was-public").as_deref(), Some("1"));
+        let kept = (!private_start_meanwhile).then_some("public");
+        assert_eq!(read("key").as_deref(), kept);
+    }
 }
 
 #[tokio::test]
@@ -180,6 +236,7 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
         &mut options,
         true,
         &mut candidates,
+        false,
         false,
         hour,
         std::future::ready(()),
@@ -197,6 +254,7 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
                 true,
                 &mut candidates,
                 false,
+                false,
                 hour,
                 std::future::pending(),
             ),
@@ -204,6 +262,27 @@ async fn waiting_for_a_relay_ends_with_a_stop_and_never_holds_an_embedded_node()
         .await
         .unwrap_err();
     assert!(error.is::<NoRelayAnswered>(), "{error:#}");
+}
+
+#[test]
+fn a_node_that_waits_for_its_network_says_how_to_use_its_own_model() {
+    let mut options = options("ws://127.0.0.1:1".to_string(), false);
+    let message = |options: &RuntimeOptions, serves_alone| {
+        waiting_for_network_message(options, serves_alone, OFFLINE_DISCOVERY_RETRY)
+    };
+    let identity = ". The node then gets a new identity";
+    assert!(!message(&options, false).contains("your model"));
+    assert!(message(&options, true).ends_with(&format!("start without --auto{identity}")));
+
+    options.discover = Some("home".into());
+    let both = format!("start without --auto and --discover{identity}");
+    assert!(message(&options, true).ends_with(&both));
+
+    options.auto = false;
+    assert!(message(&options, true).ends_with(&format!("start without --discover{identity}")));
+
+    options.publish = true;
+    assert!(message(&options, true).ends_with("start without --discover"));
 }
 
 /// The hardware survey runs external tools: a night offline must not repeat it
@@ -257,6 +336,7 @@ async fn a_stop_ends_a_round_that_a_silent_relay_holds() {
         &mut options,
         true,
         &mut candidates,
+        false,
         false,
         Duration::from_secs(3600),
         async { asked = Some(stopped.await.unwrap()) },
@@ -330,5 +410,43 @@ async fn partial_eligible_results_remain_joinable_for_serving_and_clients() {
             assert_eq!(candidates.len(), 1);
         }
         assert!(options.model.is_empty());
+    }
+}
+
+/// A client and a `serve` node on one account each go back to their own mesh.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_client_and_a_saved_node_each_prefer_the_mesh_they_last_used() {
+    let home = tempfile::tempdir().unwrap();
+    let _env = [
+        EnvVarGuard::set("MESH_LLM_TEST_HOME", home.path().to_str().unwrap()),
+        EnvVarGuard::remove("MESH_LLM_NODE_KEY_PATH"),
+        EnvVarGuard::remove("MESH_LLM_EPHEMERAL_KEY"),
+    ];
+    let state = home.path().join(".mesh-llm");
+    std::fs::create_dir_all(&state).unwrap();
+    for (last_node_mesh, last_client_mesh) in [("mesh-1", "mesh-2"), ("mesh-2", "mesh-1")] {
+        std::fs::write(state.join("last-mesh"), last_node_mesh).unwrap();
+        std::fs::write(state.join("client-last-mesh"), last_client_mesh).unwrap();
+        for (client, preferred) in [(false, last_node_mesh), (true, last_client_mesh)] {
+            let tokens = [("mesh-1", invite_token(1)), ("mesh-2", invite_token(2))];
+            let listings = tokens
+                .iter()
+                .map(|(id, token)| listing_of(id, "mesh-llm", token.clone()));
+            let (url, server) = relay(listings.collect(), true).await;
+            let mut options = options(url, client);
+            let mut candidates = Vec::new();
+            discover_nostr_join_candidates(&mut options, true, &mut candidates, 0.0, None)
+                .await
+                .unwrap();
+            server.await.unwrap();
+            let first = if client {
+                &options.join[0]
+            } else {
+                &candidates[0].0
+            };
+            let (joined, _) = tokens.iter().find(|(_, token)| token == first).unwrap();
+            assert_eq!(*joined, preferred, "client: {client}");
+        }
     }
 }

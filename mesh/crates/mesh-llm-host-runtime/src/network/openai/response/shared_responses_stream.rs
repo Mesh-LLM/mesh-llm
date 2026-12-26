@@ -140,12 +140,23 @@ pub(super) async fn relay<R: AsyncRead + Unpin>(
     };
 
     write_captured_sse_event(tcp_stream, &mut capture, Some("done"), "[DONE]").await?;
+    let cut = terminal == Some(CommittedStreamFailureCause::Truncated) && !progress.done_seen;
+    if cut {
+        // The client's stream ends properly, the backend's did not.
+        tcp_stream.finish_wire_bytes(
+            skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
+        );
+    }
     let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
     let _ = tcp_stream.shutdown().await;
     route_observer.complete_stream_response_capture(capture);
 
     if let Some(cause) = terminal {
-        tcp_stream.record_exchange_outcome("backend_error");
+        tcp_stream.record_exchange_outcome(if cut {
+            "transport_error"
+        } else {
+            "backend_error"
+        });
         route_observer.stream_error(cause.reason());
         return Ok(RouteAttemptResult::CommittedStreamFailure {
             status_code: 200,
@@ -256,7 +267,7 @@ async fn process_frame(
             return Ok(());
         }
     };
-    if let Some(error) = value.get("error") {
+    if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
         let code = error
             .get("code")
             .and_then(Value::as_str)
@@ -604,6 +615,32 @@ mod tests {
             "{wire}"
         );
         assert!(store.get(&CallerScope::LocalHost, &id).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_null_error_keeps_a_good_chunk_and_any_other_error_fails_the_stream() {
+        let store = Arc::new(ResponseStore::default());
+        for (error, delivered) in [
+            (serde_json::json!({"message": "unavailable"}), false),
+            (serde_json::json!("unavailable"), false),
+            (serde_json::json!({}), false),
+            (Value::Null, true),
+        ] {
+            let chunk = serde_json::json!({
+                "error": error,
+                "choices": [{"delta": {"content": "kept"}, "finish_reason": "stop"}],
+            });
+            let upstream = format!("data: {chunk}\n\ndata: [DONE]\n\n");
+            let (wire, result) = run(&upstream, turn(&store)).await;
+            assert_eq!(
+                matches!(result, RouteAttemptResult::Delivered { .. }),
+                delivered,
+                "{wire}"
+            );
+            for expected in ["event: response.completed", "kept"] {
+                assert_eq!(wire.contains(expected), delivered, "{expected}: {wire}");
+            }
+        }
     }
 
     #[tokio::test]

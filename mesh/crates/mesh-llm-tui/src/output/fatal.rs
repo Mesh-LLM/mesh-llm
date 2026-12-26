@@ -1,6 +1,9 @@
-use super::{GLOBAL_OUTPUT_MANAGER, OutputEvent, emit_event, write_emergency_event};
+use super::console_capture::capture_installed;
+use super::formatting::{render_emergency_event, write_rendered_output_to_writers};
+use super::terminal_out::TerminalOut;
+use super::{GLOBAL_OUTPUT_MANAGER, LogFormat, OutputEvent, emit_event, write_emergency_event};
 use anyhow::Error as AnyhowError;
-use std::io;
+use std::io::{self, Write};
 
 fn build_fatal_error_event(err: &AnyhowError) -> OutputEvent {
     let message = err.to_string();
@@ -30,6 +33,28 @@ pub fn emit_fatal_panic(message: impl Into<String>, context: Option<String>) -> 
         context,
     };
     write_emergency_event(&event)
+}
+
+/// Says why the process is about to abort.
+///
+/// While the dashboard captures stderr, only the output task can release it, and
+/// an aborting process does not wait for that task. The reason then goes straight
+/// to the terminal.
+pub fn emit_abort_reason(message: impl Into<String>) -> io::Result<()> {
+    let event = OutputEvent::Fatal {
+        message: message.into(),
+        context: None,
+    };
+    if capture_installed() {
+        write_to_terminal(&event, &mut TerminalOut::open())
+    } else {
+        write_emergency_event(&event)
+    }
+}
+
+fn write_to_terminal(event: &OutputEvent, terminal: &mut impl Write) -> io::Result<()> {
+    let rendered = render_emergency_event(LogFormat::Pretty, event)?;
+    write_rendered_output_to_writers(LogFormat::Pretty, &rendered, &mut io::sink(), terminal)
 }
 
 fn global_output_manager_initialized() -> bool {

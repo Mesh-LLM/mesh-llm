@@ -12,16 +12,13 @@ pub(super) struct ConfiguredLoadPlan {
 /// Resolve projector and native sources before capacity admission, preserving CLI device precedence.
 pub(super) async fn prepare(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     model: &plugin::ModelConfigEntry,
     profile: &str,
 ) -> Result<ConfiguredLoadPlan> {
-    let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
-        ctx.config,
-        ctx.options,
-        model,
-    )?;
-    let source_policy_id =
-        local_onnx_policy_id(model, ctx.config.defaults.as_ref(), &spec.model_ref);
+    let spec =
+        crate::runtime::native_model_lifecycle::sources::startup_spec(config, ctx.options, model)?;
+    let source_policy_id = local_onnx_policy_id(model, config.defaults.as_ref(), &spec.model_ref);
     if let Some(model_id) = source_policy_id.as_deref() {
         // Cold retries must restore the pre-accept guard before awaiting
         // resolution, even if the last instance retired the public policy.
@@ -31,7 +28,7 @@ pub(super) async fn prepare(
         let specs = std::slice::from_ref(&spec);
         let mut plans = startup_models::resolve_startup_models(specs, false).await?;
         startup_models::preflight_pinned_startup_models(
-            ctx.config,
+            config,
             specs,
             &mut plans,
             ctx.options.llama_flavor,
@@ -48,17 +45,78 @@ pub(super) async fn prepare(
         }
     })?;
     let mut plan = plans.remove(0);
-    plan.declared_ref =
-        configured_model_id(model, ctx.config.defaults.as_ref(), &plan.resolved_path);
-    let capacity_bytes = plan
-        .pinned_gpu
+    plan.declared_ref = configured_model_id(model, config.defaults.as_ref(), &plan.resolved_path);
+    Ok(ConfiguredLoadPlan {
+        capacity_bytes: capacity_bytes(ctx, &plan),
+        plan,
+    })
+}
+
+/// Resolve the projector and device of a configured model whose load has already found `source`.
+/// The plan holds nothing else: the load keeps its own source and name.
+pub(super) async fn prepare_hardware(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
+    model: &plugin::ModelConfigEntry,
+    source: &Path,
+    name: &str,
+) -> Result<ConfiguredLoadPlan> {
+    // The spec checks the source it is given, and the config may name one this load doesn't open.
+    // Such a path must be a regular file, while a source can also be a link or a package.
+    let mut opened = model.clone();
+    opened.model = source.display().to_string();
+    if let Some(hardware) = opened.hardware.as_mut() {
+        hardware.model_path = None;
+    }
+    let mut opened_config = config.clone();
+    let defaults = opened_config.defaults.as_mut();
+    if let Some(hardware) = defaults.and_then(|defaults| defaults.hardware.as_mut()) {
+        hardware.model_path = None;
+    }
+    let spec = crate::runtime::native_model_lifecycle::sources::startup_spec(
+        &opened_config,
+        ctx.options,
+        &opened,
+    )?;
+    let mmproj_path = match spec.mmproj_ref.as_deref() {
+        Some(projector) if spec.local_source_required => {
+            let projector_id = format!("{name} multimodal projector");
+            startup_models::validate_local_required_source(projector, &projector_id)?;
+            Some(projector.canonicalize()?)
+        }
+        Some(projector) => Some(
+            super::configured_row::with_download_sources_of(Some(model), resolve_model(projector))
+                .await?,
+        ),
+        None => None,
+    };
+    let mut plan = startup_models::StartupModelPlan {
+        declared_ref: name.to_string(),
+        mmproj_path,
+        gpu_id: spec.gpu_id.clone(),
+        ..Default::default()
+    };
+    startup_models::preflight_pinned_startup_models(
+        config,
+        std::slice::from_ref(&spec),
+        std::slice::from_mut(&mut plan),
+        ctx.options.llama_flavor,
+        None,
+    )?;
+    Ok(ConfiguredLoadPlan {
+        capacity_bytes: capacity_bytes(ctx, &plan),
+        plan,
+    })
+}
+
+fn capacity_bytes(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    plan: &startup_models::StartupModelPlan,
+) -> u64 {
+    plan.pinned_gpu
         .as_ref()
         .map(|gpu| gpu.allocatable_vram_bytes())
-        .unwrap_or_else(|| ctx.node.local_runtime_capacity_bytes());
-    Ok(ConfiguredLoadPlan {
-        plan,
-        capacity_bytes,
-    })
+        .unwrap_or_else(|| ctx.node.local_runtime_capacity_bytes())
 }
 
 fn local_onnx_policy_id(

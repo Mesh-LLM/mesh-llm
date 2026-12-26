@@ -42,6 +42,26 @@ impl FromStr for PluginInstallRef {
     }
 }
 
+/// Renamed Mesh-LLM plugin repositories, as (former, current) names. GitHub
+/// redirects each former name, and the organization keeps it reserved.
+// shortcut: a rename is only known once it is listed, add a row with the next one.
+const RENAMED_REPOSITORIES: &[(&str, &str)] = &[
+    ("agents", "agents-plugin"),
+    ("blackboard", "blackboard-plugin"),
+    ("capsule-emit-mesh-plugin", "capsules-plugin"),
+    ("capsules", "capsules-plugin"),
+    ("ds4", "ds4-plugin"),
+    ("flash-moe", "flash-moe-plugin"),
+    ("ldk-server-wallet", "ldk-server-wallet-plugin"),
+    ("lexe-wallet", "lexe-wallet-plugin"),
+    ("metrics", "metrics-plugin"),
+    ("nwc-wallet", "nwc-wallet-plugin"),
+    ("onnx", "onnx-plugin"),
+    ("openai-endpoint", "openai-endpoint-plugin"),
+    ("openclaw-meshllm", "openclaw-meshllm-plugin"),
+    ("operator", "operator-plugin"),
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitHubPluginSource {
     pub owner: String,
@@ -67,6 +87,26 @@ impl GitHubPluginSource {
                 "expected GitHub repository URL",
             )),
         }
+    }
+
+    /// Whether both name one repository. GitHub names are case-insensitive,
+    /// and a listed rename keeps its identity. A `-plugin` suffix alone does
+    /// not make two repositories the same.
+    pub(crate) fn is_same_repository(&self, other: &Self) -> bool {
+        self.owner.eq_ignore_ascii_case(&other.owner)
+            && self
+                .current_repo()
+                .eq_ignore_ascii_case(other.current_repo())
+    }
+
+    fn current_repo(&self) -> &str {
+        RENAMED_REPOSITORIES
+            .iter()
+            .find(|(former, _)| {
+                self.owner.eq_ignore_ascii_case("Mesh-LLM")
+                    && self.repo.eq_ignore_ascii_case(former)
+            })
+            .map_or(self.repo.as_str(), |&(_, current)| current)
     }
 
     pub fn repo_slug(&self) -> String {

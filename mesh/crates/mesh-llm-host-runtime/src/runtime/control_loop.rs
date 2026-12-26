@@ -6,15 +6,15 @@ use super::{
     RunAutoStartupTasksContext, RuntimeEvent, RuntimeOperationalEvent,
     ShutdownRuntimeLoadedModelsContext, UnloadTarget, advertise_run_auto_models,
     apply_startup_model_load_finished, cleanup_run_auto_runtime_dir, current_time_secs,
-    dashboard_context_usage_source, emit_shutdown, model_target_reconciliation_policy,
-    normalize_runtime_model_request_for_config, publish_runtime_llama_slots,
-    record_runtime_operational_event_with_context, refresh_dashboard_context_usage_batch,
-    resolve_eager_startup_models, resolve_runtime_unload_target,
-    run_auto_handle_model_target_reconciliation_result, run_auto_handle_runtime_exit,
-    run_auto_load_runtime_model, run_auto_model_identity, run_auto_reconcile_model_targets,
-    run_auto_record_model_target_manual_unload, run_auto_unload_runtime_model,
-    runtime_unload_candidates, set_openai_guardrail_policy_mode, shutdown_run_auto_services,
-    shutdown_runtime_loaded_models, shutdown_runtime_managed_models,
+    dashboard_context_usage_source, effective_model_load_config, emit_shutdown,
+    model_target_reconciliation_policy, normalize_runtime_model_request_for_config,
+    publish_runtime_llama_slots, record_runtime_operational_event_with_context,
+    refresh_dashboard_context_usage_batch, resolve_eager_startup_models,
+    resolve_runtime_unload_target, run_auto_handle_model_target_reconciliation_result,
+    run_auto_handle_runtime_exit, run_auto_load_runtime_model, run_auto_model_identity,
+    run_auto_reconcile_model_targets, run_auto_record_model_target_manual_unload,
+    run_auto_unload_runtime_model, runtime_unload_candidates, set_openai_guardrail_policy_mode,
+    shutdown_run_auto_services, shutdown_runtime_loaded_models, shutdown_runtime_managed_models,
     spawn_run_auto_startup_model_tasks, startup_default_backend_device, startup_launch_plan,
     suppress_desired_for_resolved_unload_candidate, unpublish_run_auto_nostr_listing,
     wait_for_shutdown_signal,
@@ -366,7 +366,7 @@ pub(super) async fn shutdown_run_auto_runtime(ctx: RunAutoShutdownContext<'_>) {
 
     shutdown_step(
         "unpublish_nostr_listing",
-        unpublish_run_auto_nostr_listing(options),
+        unpublish_run_auto_nostr_listing(options, node),
     )
     .await;
     if let Some(handle) = discovery_publisher {
@@ -567,9 +567,15 @@ pub(super) async fn run_auto_handle_model_intent(
                 }
                 return;
             }
-            let (spec, profile) = match normalize_runtime_model_request_for_config(
-                ctx.config,
-                config_model_id.as_deref(),
+            // A load reads the configuration applied to the node right now, not
+            // the process-startup snapshot: `apply-config` replaces it, and a
+            // setting whose schema restart scope is `model reload` must take
+            // effect on the next load without a process restart (#3420). A
+            // setting whose scope is `process restart` keeps its startup value.
+            let config = effective_model_load_config(ctx.node, ctx.options, ctx.config).await;
+            let (spec, config_model_id, profile) = match normalize_runtime_model_request_for_config(
+                &config,
+                config_model_id,
                 spec,
                 profile,
             ) {
@@ -581,6 +587,17 @@ pub(super) async fn run_auto_handle_model_intent(
                     return;
                 }
             };
+            if source == IntentSource::NativeLifecycle
+                && let Some(model) = config_model_id.as_deref()
+                && native_load_is_suppressed(ctx, &config, model, &spec)
+            {
+                if let Some(tx) = completion {
+                    let _ = tx.send(Err(anyhow::anyhow!(
+                        "model load intent is suppressed by a higher-priority desired state"
+                    )));
+                }
+                return;
+            }
             if ctx
                 .model_target_reconciliation_state
                 .is_load_pending(&spec, &profile)
@@ -613,8 +630,21 @@ pub(super) async fn run_auto_handle_model_intent(
                     .stack_load_completion(&spec, &profile, tx);
             }
 
+            // The request string, the configured identity it resolved to, the
+            // alias the row serves under and the name the load reports all
+            // address the same model, and an unload may have been recorded
+            // under any of them. The alias matters on its own: an unload sent
+            // to it while the model was not loaded had no instance to be
+            // resolved through, so it was stored as typed.
+            let load_identities = configured_model_identities(
+                ctx.config,
+                &config,
+                config_model_id.as_deref().unwrap_or(spec.as_str()),
+                &spec,
+            );
             let result = run_auto_load_runtime_model(
                 ctx,
+                &config,
                 spec.clone(),
                 config_model_id,
                 profile.clone(),
@@ -631,6 +661,13 @@ pub(super) async fn run_auto_handle_model_intent(
                         &profile,
                         response.clone(),
                     );
+                    let identities: Vec<&str> = load_identities
+                        .iter()
+                        .map(String::as_str)
+                        .chain([response.model.as_str(), response.model_ref.as_str()])
+                        .collect();
+                    ctx.model_target_reconciliation_state
+                        .lift_superseded_unloads(&intent_id, &identities);
                     ctx.model_target_reconciliation_state
                         .retire_one_shot_present(&intent_id);
                 }
@@ -648,6 +685,72 @@ pub(super) async fn run_auto_handle_model_intent(
             run_auto_handle_unload_intent(ctx, intent).await;
         }
     }
+}
+
+/// Every name that addresses the configured row a runtime intent resolved to.
+///
+/// The request string, the row's configured identity and the alias it serves
+/// under all address the same model, and an unload may have been recorded under
+/// any of them. A model that is not loaded has no instance for an unload to be
+/// resolved through, so an unload sent to the alias is stored as typed: the
+/// alias has to be in this list for a later intent, such as an explicit load, to
+/// be recognised as superseding that unload.
+///
+/// The row is found the way a load finds it — by identity rather than by the
+/// exact text that was typed — so a load that names a configured model another
+/// way, such as the canonical `org/model@main:Q4_K_M` for the row
+/// `org/model:Q4_K_M`, still lists that row's alias. A reference no row resolves
+/// to, or one two rows could supply, names no single row and contributes only
+/// the spellings it was typed with.
+///
+/// Both configurations are read because a load sees the applied one while the
+/// native-lifecycle residency registry still holds the startup one, so a row
+/// renamed by `apply-config` is addressed under either alias until a restart.
+pub(super) fn configured_model_identities(
+    startup_config: &crate::plugin::MeshConfig,
+    applied_config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> Vec<String> {
+    let resolved_row =
+        super::model_lifecycle::configured_row::rows_for_model(applied_config, model)
+            .ok()
+            .and_then(|rows| rows.into_iter().next())
+            .map(|row| row.model.as_str());
+    let alias = |config: &crate::plugin::MeshConfig| {
+        config
+            .models
+            .iter()
+            .find(|entry| entry.provider.is_none() && entry.model == resolved_row.unwrap_or(model))
+            .and_then(|entry| {
+                super::startup_models::configured_server_alias(entry, config.defaults.as_ref())
+            })
+    };
+    let startup_alias = alias(startup_config);
+    let applied_alias = alias(applied_config);
+    [
+        Some(model),
+        resolved_row,
+        Some(spec),
+        startup_alias.as_deref(),
+        applied_alias.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::to_owned)
+    .collect()
+}
+
+fn native_load_is_suppressed(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> bool {
+    let identities = configured_model_identities(ctx.config, config, model, spec);
+    let identities: Vec<&str> = identities.iter().map(String::as_str).collect();
+    ctx.model_target_reconciliation_state
+        .blocks_configured_native_load(&identities)
 }
 
 async fn run_auto_handle_unload_intent(

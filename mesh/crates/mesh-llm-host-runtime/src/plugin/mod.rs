@@ -1,3 +1,4 @@
+mod approval_names;
 mod capability_registration;
 mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;
@@ -25,6 +26,7 @@ pub(crate) mod identity_services;
 mod in_process;
 pub(crate) mod inference_observation;
 mod installed;
+pub(crate) mod mesh_event_queue;
 
 /// Whether the installed package named `plugin_id` asked for peer-block
 /// permission (granted at install; a config entry's `allow_peer_blocks` wins).
@@ -37,12 +39,18 @@ pub(crate) fn installed_plugin_peer_blocks(plugin_id: &str) -> bool {
 pub(crate) mod mcp;
 pub(crate) mod nested_exchanges;
 pub mod openai_exchange;
+mod operation_approval;
 mod operation_bindings;
+pub(crate) use approval_names::check_approval_names;
+pub use operation_approval::BoundCallContext;
+use operation_approval::CALL_DEADLINE;
 pub(crate) mod operations;
+mod pinned_invocation;
 pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
 mod schema_validation;
+pub(crate) mod stage_session;
 pub(crate) mod stapler;
 mod startup;
 #[cfg(test)]
@@ -168,6 +176,7 @@ pub struct PluginManager {
 pub(in crate::plugin) struct PluginManagerInner {
     peer_evidence: peer_evidence::EvidenceRegistry,
     operation_bindings: operation_bindings::BindingRegistry,
+    operation_approvals: operation_approval::ApprovalRegistry,
     capability_registration: capability_registration::CapabilityRegistration,
     pub(in crate::plugin) identity_registry: Arc<Mutex<identity_registry::PluginIdentityRegistry>>,
     pub(in crate::plugin) exchange_grants: exchange_grants::ExchangeGrantRegistry,
@@ -283,6 +292,7 @@ impl PluginManager {
             inner: Arc::new(PluginManagerInner {
                 peer_evidence,
                 operation_bindings,
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 exchange_grants,
@@ -523,6 +533,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -561,6 +572,7 @@ impl PluginManager {
         Self {
             inner: Arc::new(PluginManagerInner {
                 operation_bindings: Default::default(),
+                operation_approvals: Default::default(),
                 capability_registration: Default::default(),
                 identity_registry: Arc::default(),
                 peer_evidence: Default::default(),
@@ -688,6 +700,7 @@ impl PluginManager {
         let mut summaries = self.inner.runtime_data.plugins_snapshot().plugins;
         if !summaries.is_empty() {
             self.project_exchange_status(&mut summaries).await;
+            self.project_approval_status(&mut summaries).await;
             summaries.sort_by(|a, b| a.name.cmp(&b.name));
             return summaries;
         }
@@ -698,6 +711,7 @@ impl PluginManager {
         }
         summaries.extend(self.inner.inactive.values().cloned());
         self.project_exchange_status(&mut summaries).await;
+        self.project_approval_status(&mut summaries).await;
         summaries.sort_by(|a, b| a.name.cmp(&b.name));
         summaries
     }
@@ -1423,6 +1437,9 @@ impl PluginManager {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
                 proto::ServiceKind::RequestTransform => "request_transform/invoke",
+                proto::ServiceKind::StageSession => {
+                    bail!("Stage session services have no MCP projection")
+                }
                 proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
@@ -1534,7 +1551,10 @@ impl PluginManager {
     /// connection/init timeouts. `Plugin::shutdown` clears the cached
     /// manifest, so this doubles as an "already running" check: a stopped or
     /// never-started plugin has no cached manifest and returns `None` here.
-    async fn manifest_snapshot(&self, plugin_name: &str) -> Option<proto::PluginManifest> {
+    pub(crate) async fn manifest_snapshot(
+        &self,
+        plugin_name: &str,
+    ) -> Option<proto::PluginManifest> {
         #[cfg(test)]
         if self.is_test_bridge_enabled(plugin_name) {
             return self
@@ -1637,11 +1657,8 @@ impl PluginManager {
     /// returned once all were tried.
     pub async fn broadcast_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
         let mut result = Ok(());
-        for (name, plugin) in &self.inner.plugins {
-            if !self.plugin_subscribes_mesh_event(name, event.kind).await {
-                continue;
-            }
-            if let Err(error) = plugin.send_mesh_event(event.clone()).await {
+        for name in self.inner.plugins.keys() {
+            if let Err(error) = self.send_mesh_event(name, event.clone()).await {
                 tracing::debug!(plugin = %name, "Plugin did not take a mesh event: {error:#}");
                 result = result.and(Err(error));
             }

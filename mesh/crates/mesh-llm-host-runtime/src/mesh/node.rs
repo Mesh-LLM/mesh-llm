@@ -26,6 +26,7 @@ pub(crate) use routing_telemetry::InferenceAttemptReport;
 pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
+pub(super) use startup::uses_ephemeral_key;
 pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
 pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
@@ -96,6 +97,8 @@ pub struct Node {
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
+    /// Shared with this node's memberships, because the memory is too.
+    pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -128,9 +131,12 @@ pub struct Node {
     /// This is the single source of truth for "what does the mesh want?"
     pub(crate) model_demand: Arc<std::sync::Mutex<HashMap<String, ModelDemand>>>,
     pub(crate) requirement_mesh_state: Arc<Mutex<Option<RequirementAwareMeshState>>>,
-    /// Tests opt into membership persistence with an explicit temporary file.
+    /// The membership file of a scoped identity, or a temporary one in a test.
+    /// Without it, `state_owner` decides.
     pub(crate) adopted_membership_file: Option<std::path::PathBuf>,
     pub(crate) identity_state_dir: Option<std::path::PathBuf>,
+    /// Whose saved state this node uses where it has no `identity_state_dir`.
+    pub(crate) state_owner: super::state_owner::StateOwner,
     /// The directory under which this node keeps `receipt-evidence/`, resolved
     /// once at construction. `None` keeps no evidence: isolated and membership
     /// nodes, and a node whose state directory cannot be resolved.
@@ -218,6 +224,7 @@ pub struct Node {
     pub(crate) owner_summary: Arc<Mutex<OwnershipSummary>>,
     pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     /// Nodes besides this one that may serve its private requests.
     pub(crate) private_nodes: super::private_nodes::PrivateNodes,
@@ -799,6 +806,8 @@ impl Node {
             #[cfg(test)]
             adopted_membership_file: None,
             identity_state_dir: None,
+            // A test node leaves the home folder alone unless the test says otherwise.
+            state_owner: super::state_owner::StateOwner::Nobody,
             receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
@@ -806,6 +815,7 @@ impl Node {
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -857,6 +867,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             private_nodes: Default::default(),
             request_tier_owners: Default::default(),
@@ -1202,10 +1213,7 @@ impl Node {
     }
 
     pub async fn set_plugin_manager(&self, plugin_manager: crate::plugin::PluginManager) {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
+        let peers = self.peers_for_mesh_snapshot(&plugin_manager, None).await;
         plugin_manager.expect_mesh_snapshots();
         *self.plugin_manager.lock().await = Some(plugin_manager.clone());
         self.broadcast_existing_mesh_snapshot(&plugin_manager, peers)
@@ -1228,30 +1236,6 @@ impl Node {
                 }
             }
         });
-    }
-
-    pub(crate) async fn emit_plugin_mesh_event(
-        &self,
-        kind: crate::plugin::proto::mesh_event::Kind,
-        peer: Option<&PeerInfo>,
-        detail_json: String,
-    ) {
-        let plugin_manager = self.plugin_manager.lock().await.clone();
-        if let Some(plugin_manager) = plugin_manager
-            && let Err(err) = plugin_manager
-                .broadcast_mesh_event(
-                    self.build_mesh_event(kind, peer.map(peer_info_to_mesh_peer), detail_json)
-                        .await,
-                )
-                .await
-        {
-            tracing::debug!(
-                "Failed to deliver plugin mesh event {:?} for {}: {err}",
-                kind,
-                peer.map(|p| p.id.fmt_short().to_string())
-                    .unwrap_or_else(|| self.endpoint.id().fmt_short().to_string())
-            );
-        }
     }
 
     pub(crate) async fn update_peer_rtt(&self, id: EndpointId, rtt_ms: u32) {
@@ -1326,15 +1310,7 @@ impl Node {
     }
 
     async fn regossip_connections(&self) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
-        for (peer_id, conn) in conns {
+        for (peer_id, conn) in self.mesh_data_connections().await {
             let node = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = node.initiate_gossip(conn, peer_id).await {
@@ -1348,15 +1324,7 @@ impl Node {
     /// Used by: (1) passive nodes' periodic 60s heartbeat, (2) background
     /// refresh on tunnel failure so future requests have fresh routing.
     pub async fn gossip_one_peer(&self) {
-        let conn = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .next()
-                .map(|(id, c)| (*id, c.clone()))
-        };
-        if let Some((peer_id, conn)) = conn {
+        if let Some((peer_id, conn)) = self.mesh_data_connections().await.into_iter().next() {
             let _ = self.initiate_gossip_inner(conn, peer_id, false).await;
         }
     }

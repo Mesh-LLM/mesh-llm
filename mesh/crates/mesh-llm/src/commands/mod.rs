@@ -11,7 +11,7 @@ mod runtime;
 mod setup;
 
 use anyhow::{Context, Result};
-use mesh_llm_cli::{Cli, Command, DiscoverArgs, JoiningOptions, ModelPrepareArgs, UninstallArgs};
+use mesh_llm_cli::{Cli, Command, DiscoverArgs, ModelPrepareArgs, UninstallArgs};
 
 use self::analytics::dispatch_analytics_command;
 use self::config::dispatch_config_command;
@@ -98,19 +98,27 @@ async fn load_installed_native_runtime(cli: &Cli) {
     .await
     {
         use std::io::Write as _;
-        if cli.logging.debug {
-            // The full chain is debug-only: it names settings these commands
-            // forced themselves (downloads off), which reads as advice about
-            // config the user never touched.
+        let cannot_load = mesh_llm_host_runtime::native_runtime_cannot_load(&error);
+        if cannot_load || cli.logging.debug {
+            // The chain of a runtime that wasn't found is debug-only: it names
+            // settings these commands forced themselves (downloads off), which
+            // reads as advice about config the user never touched.
             let _ = writeln!(
                 mesh_llm_events::console_err(),
                 "native runtime load failed: {error:#}"
             );
         }
+        // `serve` can't load that runtime either, and installing it again
+        // doesn't help.
+        let advice = if cannot_load {
+            ""
+        } else {
+            " and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`"
+        };
         // stderr, so `--json` output on stdout stays machine-readable.
         let _ = writeln!(
             mesh_llm_events::console_err(),
-            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`."
+            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports{advice}."
         );
     }
 }
@@ -255,7 +263,9 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Unload { name, port } => run_drop(name, *port).await,
         Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
-        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
+        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(
+            mesh_llm_host_runtime::command_support::discovery::child_runtime_root,
+        ),
         Command::Discover(DiscoverArgs {
             name,
             model,
@@ -276,6 +286,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
                 region: region.clone(),
                 auto_join: *auto,
                 relays: relay.clone(),
+                config_path: cli.config.clone(),
                 discovery_mode: cli.effective_mesh_discovery_mode(),
                 supplied_join_tokens: cli.joining.join.clone(),
             })
@@ -287,7 +298,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Goose { .. }
         | Command::Claude { .. }
         | Command::Pi { .. }
-        | Command::Opencode { .. } => dispatch_agent_command(cmd, &cli.joining).await,
+        | Command::Opencode { .. } => dispatch_agent_command(cmd, cli).await,
         Command::Skills { command } => mesh_llm_commands::skills::run_skills_command(command),
         Command::Plugin { command } => run_plugin_command(command, cli).await,
         Command::Benchmark { command } => {
@@ -366,26 +377,29 @@ mod completions_dispatch_tests {
     }
 }
 
-/// A launcher that finds no node on its port starts one, joining with `joining`.
-async fn dispatch_agent_command(cmd: &Command, joining: &JoiningOptions) -> Result<()> {
+/// A launcher that finds no node on its port starts one, with the joining flags
+/// and the config of `cli`.
+async fn dispatch_agent_command(cmd: &Command, cli: &Cli) -> Result<()> {
+    let node = mesh_llm_commands::agent_cli::BackgroundNodeOptions {
+        joining: &cli.joining,
+        config: cli.config.as_deref(),
+    };
     match cmd {
         Command::Goose {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, joining).await,
+        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, node).await,
         Command::Claude {
             model,
             port,
             console,
-        } => {
-            mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, joining).await
-        }
+        } => mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, node).await,
         Command::Pi { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, joining).await
+            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, node).await
         }
         Command::Opencode { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, joining).await
+            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, node).await
         }
         _ => unreachable!("dispatch_agent_command called for non-agent command"),
     }

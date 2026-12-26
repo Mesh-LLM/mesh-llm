@@ -87,7 +87,12 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
     };
     assert!(matches!(
         manager
-            .bound_operation("client", generation, request(None, "open", "{}"))
+            .bound_operation(
+                "client",
+                generation,
+                request(None, "open", "{}"),
+                BoundCallContext::starting_now()
+            )
             .await,
         Response::NotDispatched { .. }
     ));
@@ -96,7 +101,12 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
         output_json,
         ..
     } = manager
-        .bound_operation("client", generation, request(None, "", ""))
+        .bound_operation(
+            "client",
+            generation,
+            request(None, "", ""),
+            BoundCallContext::starting_now(),
+        )
         .await
     else {
         panic!("setup must respond")
@@ -108,7 +118,8 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
             .bound_operation(
                 "client",
                 generation,
-                request(Some(handle.clone()), "open", "{}")
+                request(Some(handle.clone()), "open", "{}"),
+                BoundCallContext::starting_now()
             )
             .await,
         Response::NotDispatched { .. }
@@ -118,7 +129,8 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
             .bound_operation(
                 "client",
                 generation,
-                request(Some(handle.clone()), "write", "{}")
+                request(Some(handle.clone()), "write", "{}"),
+                BoundCallContext::starting_now()
             )
             .await,
         Response::Responded { .. }
@@ -129,7 +141,8 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
             .bound_operation(
                 "client",
                 generation + 1,
-                request(Some(handle.clone()), "write", "{}")
+                request(Some(handle.clone()), "write", "{}"),
+                BoundCallContext::starting_now()
             )
             .await,
         Response::NotDispatched { .. }
@@ -149,14 +162,18 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
             .bound_operation(
                 "state-store",
                 provider_generation,
-                request(Some(handle.clone()), "write", "{}")
-            )
+                request(Some(handle.clone()), "write", "{}"), BoundCallContext::starting_now())
             .await,
         Response::NotDispatched { reason } if reason == "binding is not authorized"
     ));
     assert_eq!(writes.load(Ordering::SeqCst), 1);
     let Response::Responded { handle: fresh, .. } = manager
-        .bound_operation("client", generation, request(None, "", ""))
+        .bound_operation(
+            "client",
+            generation,
+            request(None, "", ""),
+            BoundCallContext::starting_now(),
+        )
         .await
     else {
         panic!("repeat setup must respond")
@@ -167,7 +184,8 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
             .bound_operation(
                 "client",
                 generation,
-                request(Some(handle.clone()), "write", "{}")
+                request(Some(handle.clone()), "write", "{}"),
+                BoundCallContext::starting_now()
             )
             .await,
         Response::NotDispatched { .. }
@@ -200,6 +218,7 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
                     operation: "write".into(),
                     input_json: "{}".into(),
                 },
+                BoundCallContext::starting_now(),
             )
             .await
     });
@@ -221,7 +240,12 @@ async fn fixed_payload_provider_uses_fixed_setup_allowlist_generation_and_revoca
 
     assert!(matches!(
         manager
-            .bound_operation("client", generation, request(Some(handle), "write", "{}"))
+            .bound_operation(
+                "client",
+                generation,
+                request(Some(handle), "write", "{}"),
+                BoundCallContext::starting_now()
+            )
             .await,
         Response::NotDispatched { .. }
     ));
@@ -306,6 +330,7 @@ fn installed_package_grant_survives_config_apply_until_replaced() {
         let mut config = MeshConfig::default();
         config.plugins.push(crate::plugin::PluginConfigEntry {
             operation_bindings: bindings,
+            approve_operations: Vec::new(),
             models: None,
             name: "consumer".into(),
             enabled,
@@ -437,6 +462,7 @@ fn resolved_provider_is_exclusive_and_leaves_the_grant_comparable() {
     let mut config = MeshConfig::default();
     config.plugins.push(crate::plugin::PluginConfigEntry {
         operation_bindings: vec![capability_grant("vault")],
+        approve_operations: Vec::new(),
         models: None,
         name: "consumer".into(),
         enabled: None,
@@ -459,6 +485,7 @@ fn resolved_provider_is_exclusive_and_leaves_the_grant_comparable() {
     drop(registry);
     config.plugins.push(crate::plugin::PluginConfigEntry {
         operation_bindings: Vec::new(),
+        approve_operations: Vec::new(),
         models: None,
         name: "vault-a".into(),
         enabled: Some(false),
@@ -485,3 +512,5 @@ fn resolved_provider_is_exclusive_and_leaves_the_grant_comparable() {
             .contains_key(&consumer)
     );
 }
+
+mod approval;

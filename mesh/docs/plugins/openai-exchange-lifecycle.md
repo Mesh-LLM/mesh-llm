@@ -38,8 +38,12 @@ grant itself access; access comes from one of two operator decisions:
   landing instead of being widened quietly.
 - **Configuration grant.** A `[plugin.openai_exchange_grant]` table on the
   plugin's `[[plugin]]` entry replaces the installed request: it can narrow
-  it, widen it, or (an empty grant) remove it. Only this entry can grant access
-  to a plugin that is configured without being installed from a package.
+  it, widen it, or remove it. An empty table, the header with no settings
+  below it, removes it: the plugin runs without lifecycle access and no longer
+  checks requests, even if it declares its hook as required. A table with any
+  setting must be a complete grant; one that only spells out defaults, such as
+  `admission = false`, is refused. Only this entry can grant access to a plugin
+  that is configured without being installed from a package.
 
 Revocation is either `plugins disable`/`plugins delete`, or a configuration
 grant narrower than the installed request. A plugin that is installed but has
@@ -59,6 +63,13 @@ serving node's `request_received` and terminal events use for
 `requested_by_node_id`. It is absent for a local or URL backend.
 When the selected model descriptor is unambiguous, `required_model_channels`
 lists the Mesh channel names that its backend requires.
+
+Live transcription (`/v1/realtime` and the embedded SDK session) is not an
+exchange, so no plugin receives events for it, observers included. A node
+refuses new live sessions while a plugin can stop an exchange: its grant has
+`admission` or `failure_policy = "required"`, or withholds a permission that the
+plugin declares as required. Grants are checked when a session starts; a later
+change does not end a running session.
 
 When a mesh route has several candidates, a `deny` at the selected phase rules
 out that candidate only: the host asks about the next one, with the next
@@ -111,10 +122,11 @@ range limits are rejected during validation.
 
 Events include `exchange_id`, `phase`, `endpoint`, `observation_point`, method,
 path, optional model, sanitized headers, and permissioned parsed body data.
-They also carry original/effective request byte commitments and, at termination,
-a response byte commitment. A local observation ID distinguishes observations
-of the same exchange. IDs asserted by a peer provide correlation; they are not
-proof of a global execution claim.
+They also carry original/effective request byte commitments and, on
+`exchange_finished`, a response byte commitment, `response_wire_commitment`. A
+local observation ID distinguishes observations of the same exchange. IDs
+asserted by a peer provide correlation; they are not proof of a global execution
+claim.
 
 Rust authors can call `OpenAiExchangeEvent::parse(&event)` inside the existing
 raw JSON callback. The typed view preserves `request_id` (the request's own id,
@@ -130,7 +142,14 @@ field is retained for SDK source compatibility but is not emitted by v1 hosts.
 
 On the typed frontend the `X-Exchange-Id` response header and the request log
 carry the same `exchange_id` as these events, so a receipt keyed by the
-channel's id finds the matching request.
+channel's id finds the matching request. A response the node relays or
+serves through admission carries `X-Exchange-Id` too: the id of the dispatch
+that served, which after a model re-pick is `served_exchange_id`. It replaces
+an upstream value, and the request log records the same id. When a re-pick ends
+in an error no dispatch served, so `served_exchange_id` is null and the caller's
+id, that of the last admitted dispatch, is in `attempt_history`.
+With `MESH_LLM_STREAM_RESUME=1` the headers are already
+sent when a second peer finishes an answer.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence

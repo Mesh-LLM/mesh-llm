@@ -37,6 +37,7 @@ pub struct SimplePlugin {
     operation_router: Option<ToolRouter>,
     openai_exchange_handler: Option<crate::openai_exchange::OpenAiExchangeHandler>,
     request_transform_handler: Option<crate::request_transform::RequestTransformHandler>,
+    stage_session_handler: Option<crate::stage_session::StageSessionHandler>,
     model_source_handler: Option<crate::model_source::ModelSourceHandler>,
     virtual_model_router: Option<VirtualModelRouter>,
     prompt_router: Option<PromptRouter>,
@@ -65,6 +66,7 @@ impl SimplePlugin {
             operation_router: None,
             openai_exchange_handler: None,
             request_transform_handler: None,
+            stage_session_handler: None,
             model_source_handler: None,
             virtual_model_router: None,
             prompt_router: None,
@@ -114,6 +116,22 @@ impl SimplePlugin {
             + 'static,
     {
         self.openai_exchange_handler = Some(Arc::new(handler));
+        self
+    }
+
+    /// Handle authorization and terminal reports for split inference.
+    /// The manifest must also declare [`crate::stage_session::stage_session`].
+    pub fn with_stage_session<F>(mut self, handler: F) -> Self
+    where
+        F: for<'a, 'ctx> Fn(
+                crate::stage_session::StageSessionEvent,
+                &'a mut PluginContext<'ctx>,
+            ) -> crate::stage_session::StageSessionFuture<'a>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.stage_session_handler = Some(Arc::new(handler));
         self
     }
 
@@ -455,6 +473,17 @@ impl Plugin for SimplePlugin {
                 .map_err(|e| PluginError::invalid_request(e.to_string()))?,
             is_error: false,
         }))
+    }
+
+    async fn stage_session(
+        &mut self,
+        event: crate::stage_session::StageSessionEvent,
+        context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::stage_session::StageSessionDecision>> {
+        match &self.stage_session_handler {
+            Some(handler) => Ok(Some(handler(event, context).await?)),
+            None => Ok(None),
+        }
     }
 
     async fn transform_request(

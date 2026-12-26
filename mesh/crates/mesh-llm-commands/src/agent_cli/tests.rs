@@ -5,9 +5,8 @@ use super::{
     build_pi_provider_config_with_limits, cleanup_mesh_child, configure_claude_launch_command,
     configure_opencode_launch_command, goose_config_dir_for, launcher_exit_code, local_mcp_url,
     merge_goose_mcp_config, mesh_mcp_claude_config_json, normalize_opencode_host,
-    opencode_missing_binary_guidance, pi_missing_binary_guidance,
-    resolve_opencode_config_path_from_home, write_opencode_config_for_test,
-    write_pi_config_for_test, write_pi_config_to_path,
+    opencode_missing_binary_guidance, pi_missing_binary_guidance, resolve_opencode_config_path_for,
+    write_opencode_config_for_test, write_pi_config_for_test, write_pi_config_to_path,
 };
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
@@ -229,10 +228,14 @@ fn opencode_missing_binary_reports_official_install_hint() {
         "GLM-4.7-Flash-Q4_K_M",
         "http://127.0.0.1:9337/v1",
     );
-    let lines =
-        opencode_missing_binary_guidance("GLM-4.7-Flash-Q4_K_M", LOCAL_OPENCODE_HOST, &spec);
+    let lines = opencode_missing_binary_guidance(
+        &std::io::ErrorKind::NotFound.into(),
+        "GLM-4.7-Flash-Q4_K_M",
+        LOCAL_OPENCODE_HOST,
+        &spec,
+    );
 
-    assert_eq!(lines[0], "opencode not found in PATH");
+    assert_eq!(lines[0], "opencode not found in PATH.");
     assert_eq!(lines[1], OPENCODE_INSTALL_HINT);
     assert_eq!(lines[2], "Then rerun through mesh-llm:");
     assert_eq!(
@@ -247,7 +250,8 @@ fn opencode_missing_binary_reports_official_install_hint() {
 
 #[test]
 fn pi_missing_binary_guidance_quotes_model_argument() {
-    let lines = pi_missing_binary_guidance("mesh/Qwen's 3.6 27B");
+    let not_found = std::io::ErrorKind::NotFound.into();
+    let lines = pi_missing_binary_guidance(&not_found, "mesh/Qwen's 3.6 27B");
 
     assert_eq!(lines[0], "pi not found in PATH.");
     assert_eq!(
@@ -256,6 +260,15 @@ fn pi_missing_binary_guidance_quotes_model_argument() {
     );
     assert_eq!(lines[2], "Or run manually:");
     assert_eq!(lines[3], "  pi --model 'mesh/Qwen'\"'\"'s 3.6 27B'");
+}
+
+#[test]
+fn an_agent_that_could_not_start_gives_the_error_and_how_to_install_it() {
+    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Permission denied");
+    let lines = pi_missing_binary_guidance(&denied, "mesh/model");
+
+    assert_eq!(lines[0], "pi could not start: Permission denied");
+    assert!(lines[1].starts_with("Install: "));
 }
 
 #[test]
@@ -906,10 +919,37 @@ fn resolve_opencode_config_path_accepts_jsonc_only_configs() {
     let jsonc_path = config_dir.join("opencode.jsonc");
     std::fs::write(&jsonc_path, "{/* comments */}").expect("failed to write jsonc config");
 
-    let resolved =
-        resolve_opencode_config_path_from_home(temp_dir.path()).expect("jsonc should resolve");
+    let resolved = resolve_opencode_config_path_for(None, None, temp_dir.path())
+        .expect("jsonc should resolve");
 
     assert_eq!(resolved, jsonc_path);
+}
+
+#[test]
+fn resolve_opencode_config_path_follows_where_opencode_reads_its_config() {
+    let temp_dir = tempfile::tempdir().expect("failed to create temp dir");
+    let home = temp_dir.path().join("home");
+    let xdg = temp_dir.path().join("xdg");
+    let custom = temp_dir.path().join("custom");
+    let resolve = |config_dir: Option<&std::path::Path>, xdg: Option<&std::path::Path>| {
+        resolve_opencode_config_path_for(config_dir.map(Into::into), xdg.map(Into::into), &home)
+            .expect("config should resolve")
+    };
+    let empty = std::path::Path::new("");
+    let default_path = home.join(".config").join("opencode").join("opencode.json");
+
+    assert_eq!(resolve(None, None), default_path);
+    // OpenCode treats an empty variable as unset.
+    assert_eq!(resolve(Some(empty), Some(empty)), default_path);
+    assert_eq!(
+        resolve(None, Some(&xdg)),
+        xdg.join("opencode").join("opencode.json")
+    );
+    // OPENCODE_CONFIG_DIR is the config directory itself, and wins.
+    assert_eq!(
+        resolve(Some(&custom), Some(&xdg)),
+        custom.join("opencode.json")
+    );
 }
 
 #[test]
@@ -1131,6 +1171,29 @@ fn launcher_exit_code_maps_child_outcomes_to_script_exit_codes() {
     // A signal termination reports the shell convention 128 + signal
     // (waitpid encodes a signal as the raw status).
     assert_eq!(launcher_exit_code(&Ok(ExitStatus::from_raw(9))), Some(137));
+}
+
+#[cfg(windows)]
+#[test]
+#[serial_test::serial]
+fn an_agent_installed_by_npm_starts_from_its_batch_file() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("mesh-test-npm-agent.cmd"),
+        "@exit /b 7\r\n",
+    )
+    .unwrap();
+    let path = format!(
+        "{};{}",
+        folder.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+        super::agent_command("mesh-test-npm-agent")
+            .args(["--model", "mesh/auto"])
+            .status()
+    });
+    assert_eq!(launcher_exit_code(&status), Some(7));
 }
 
 #[test]
