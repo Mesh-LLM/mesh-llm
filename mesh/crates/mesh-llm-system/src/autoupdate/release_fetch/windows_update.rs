@@ -4,7 +4,10 @@ use std::process::{Child, Command};
 
 use anyhow::{Context, Result};
 
-use super::{PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
+use super::{
+    PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name,
+    parse_update_workspace_name,
+};
 use crate::powershell::escape_single_quoted;
 
 const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
@@ -237,6 +240,35 @@ try {{
             recovery_marker = UPDATE_RECOVERY_MARKER
         ))
     }
+}
+
+/// The id of the update script that `exe`, running as process `updater_pid`,
+/// left behind when it exited to update itself; `None` when the script has
+/// already finished and cleaned up.
+///
+/// A service host asks this about a node that may be a newer version than the
+/// host, so the names this reads have to stay as they are.
+pub fn update_script_left_by(exe: &Path, updater_pid: u32) -> Option<u32> {
+    let (_, workspace) = std::fs::read_dir(exe.parent()?)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let (pid, created) = parse_update_workspace_name(entry.file_name().to_str()?)?;
+            (pid == updater_pid).then(|| (created, entry.path()))
+        })
+        .max()?;
+    // The script writes its id again when it starts: the file can be empty or
+    // held for a moment.
+    for _ in 0..20 {
+        let script = std::fs::read_to_string(workspace.join(UPDATE_SCRIPT_PID_FILE))
+            .ok()
+            .and_then(|text| text.trim().parse().ok());
+        if script.is_some() {
+            return script;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    None
 }
 
 #[cfg(test)]

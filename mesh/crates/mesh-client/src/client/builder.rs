@@ -879,14 +879,20 @@ fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, String> {
                 .split(',')
                 .any(|value| value.trim().eq_ignore_ascii_case("chunked"))
     });
+    // An error status says more than a cut in its body, which may split a character.
+    let is_error = !(200..300).contains(&status_code);
     let body_bytes = &response[header_end + 4..];
     let body_bytes = if is_chunked {
-        decode_chunked_body(body_bytes)?
+        decode_chunked_body(body_bytes, is_error)?
     } else {
         body_bytes.to_vec()
     };
-    let body = String::from_utf8(body_bytes)
-        .map_err(|error| format!("OpenAI response body is not UTF-8: {error}"))?;
+    let body = if is_error {
+        String::from_utf8_lossy(&body_bytes).into_owned()
+    } else {
+        String::from_utf8(body_bytes)
+            .map_err(|error| format!("OpenAI response body is not UTF-8: {error}"))?
+    };
     Ok(OpenAiResponse {
         status_code,
         content_type,
@@ -894,13 +900,16 @@ fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, String> {
     })
 }
 
-fn decode_chunked_body(mut input: &[u8]) -> Result<Vec<u8>, String> {
+/// `allow_cut` returns what arrived of a body that stops before its last chunk.
+fn decode_chunked_body(mut input: &[u8], allow_cut: bool) -> Result<Vec<u8>, String> {
     let mut output = Vec::new();
     loop {
-        let line_end = input
-            .windows(2)
-            .position(|window| window == b"\r\n")
-            .ok_or_else(|| "malformed chunked response: missing size terminator".to_string())?;
+        let Some(line_end) = input.windows(2).position(|window| window == b"\r\n") else {
+            if allow_cut {
+                break;
+            }
+            return Err("malformed chunked response: missing size terminator".to_string());
+        };
         let size_text = std::str::from_utf8(&input[..line_end])
             .map_err(|error| format!("invalid chunk size: {error}"))?;
         let size_text = size_text.split(';').next().unwrap_or(size_text).trim();
@@ -913,6 +922,10 @@ fn decode_chunked_body(mut input: &[u8]) -> Result<Vec<u8>, String> {
         let chunk_end = size
             .checked_add(2)
             .ok_or_else(|| "malformed chunked response: chunk size overflows usize".to_string())?;
+        if allow_cut && input.len() < chunk_end {
+            output.extend_from_slice(&input[..size.min(input.len())]);
+            break;
+        }
         if input.len() < chunk_end || &input[size..chunk_end] != b"\r\n" {
             return Err("malformed chunked response: incomplete chunk".to_string());
         }
@@ -1059,14 +1072,39 @@ mod openai_response_tests {
         encoded.extend_from_slice(chunk);
         encoded.extend_from_slice(b"\r\n0\r\n\r\n");
 
-        assert_eq!(decode_chunked_body(&encoded).expect("chunks decode"), chunk);
+        assert_eq!(
+            decode_chunked_body(&encoded, false).expect("chunks decode"),
+            chunk
+        );
+    }
+
+    #[test]
+    fn a_cut_body_keeps_an_error_status_but_fails_a_success() {
+        // The last body stops inside a character.
+        let cut: [&[u8]; 4] = [b"", b"5", b"5a\r\n{\"error\"", b"5a\r\n{\"error\"\xc3"];
+        for (body, received) in cut
+            .into_iter()
+            .zip(["", "", "{\"error\"", "{\"error\"\u{fffd}"])
+        {
+            let head = |status| {
+                let head = format!("HTTP/1.1 {status} X\r\nTransfer-Encoding: chunked\r\n\r\n");
+                [head.as_bytes(), body].concat()
+            };
+            let response = parse_openai_response(&head(500)).expect("the status is known");
+            assert_eq!(
+                (response.status_code, response.body.as_str()),
+                (500, received)
+            );
+            assert!(parse_openai_response(&head(200)).is_err());
+        }
     }
 
     #[test]
     fn rejects_chunk_size_that_overflows_platform_usize() {
         let encoded = format!("{:X}\r\n", usize::MAX);
 
-        let error = decode_chunked_body(encoded.as_bytes()).expect_err("oversized chunk fails");
+        let error =
+            decode_chunked_body(encoded.as_bytes(), true).expect_err("oversized chunk fails");
 
         assert!(error.contains("overflows usize"));
     }

@@ -5,7 +5,9 @@
 //! hosted running, so the service host watches its parent and exits once it
 //! has gone; a kill-on-close job object then takes `mesh-llm serve` down with
 //! it. The node's stdout and stderr go to a log file, and a failed node is
-//! restarted with an exponential backoff, up to a fixed number of restarts.
+//! restarted with an exponential backoff, up to a fixed number of restarts. A
+//! node that exits to update itself is followed through its update script,
+//! which runs the new version.
 
 use std::path::PathBuf;
 

@@ -219,6 +219,7 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
         parsed.chunked,
         parsed.content_length,
     );
+    let mut body_cut = false;
     let mut carry = Vec::new();
     let mut state = ChatProtocolRelayState::new(anthropic);
     let mut header = String::from(
@@ -282,8 +283,13 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
             break;
         }
 
-        let Some(bytes) = body_reader.next().await? else {
-            break;
+        let bytes = match body_reader.next().await {
+            Ok(Some(bytes)) => bytes,
+            // The client's stream still ends properly, with an error event.
+            ended => {
+                body_cut = ended.is_err();
+                break;
+            }
         };
         carry.extend(bytes);
         if carry.len() > 8 * 1024 * 1024 {
@@ -301,7 +307,7 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
     if state.upstream_error_seen {
         tcp_stream.record_exchange_outcome("backend_error");
     }
-    if !state.done_seen && !state.upstream_error_seen {
+    if body_cut || !(state.done_seen || state.upstream_error_seen) {
         tcp_stream.finish_wire_bytes(
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );

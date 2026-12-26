@@ -350,7 +350,7 @@ impl SkippyModelHandle {
 
 fn audit_load(load: impl FnOnce() -> Result<SkippyModelHandle>) -> Result<SkippyModelHandle> {
     let mut audit = NativeSkippyStartupAudit::new();
-    let model = load()?;
+    let model = load().map_err(lost_gpu::explain)?;
     audit.mark_ready();
     Ok(model)
 }

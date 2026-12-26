@@ -57,7 +57,7 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
     let active_observation = pending_observation.map(PendingPluginExecutionObservation::start);
     let attempt_observer =
         route_observer.with_optional_inference_observation(active_observation.as_ref());
-    let require_sse_done = request_path.split('?').next() == Some("/v1/completions");
+    let require_sse_done = super::dispatch::raw_stream_ends_with_done(request_path);
     let result = route_http_endpoint_attempt_after_forward(
         tcp_stream,
         &mut upstream,

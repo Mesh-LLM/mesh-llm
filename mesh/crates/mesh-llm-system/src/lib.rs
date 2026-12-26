@@ -12,6 +12,7 @@ pub mod powershell;
 pub mod process;
 #[cfg(windows)]
 pub mod process_lifetime;
+pub mod program;
 pub mod release_target;
 #[cfg(test)]
 mod text_file_busy;

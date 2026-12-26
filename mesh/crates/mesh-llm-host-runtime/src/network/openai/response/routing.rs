@@ -3,7 +3,7 @@ use super::common::{
     PeerServedModelSink, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
     retryable_route_result_from_error,
 };
-use super::dispatch::{RelayAttemptContext, relay_attempted_response};
+use super::dispatch::{RelayAttemptContext, raw_stream_ends_with_done, relay_attempted_response};
 use super::local_upstream::acquire_local_attempt_upstream;
 use super::probe::{ResponseProbe, probe_http_response, probe_http_response_local};
 use super::receipt_watch::{ReceiptWatch, refuse_unwatched};
@@ -17,6 +17,14 @@ use anyhow::Result;
 use mesh_llm_events::logging::identifiers::RequestId;
 use std::future::Future;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
+
+/// The target in the request line of `request`, a head the ingress parsed.
+fn request_path(request: &[u8]) -> &str {
+    let target = request.split(|byte| *byte == b' ').nth(1);
+    target
+        .and_then(|target| std::str::from_utf8(target).ok())
+        .unwrap_or_default()
+}
 
 /// Forward a request to local inference on `port`.
 pub(in crate::network::openai) async fn route_local_attempt(
@@ -84,6 +92,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
         served_model.as_ref(),
         peer_served_model_sink,
         route_observer,
+        raw_stream_ends_with_done(request_path(prefetched)),
     )
     .await
 }
@@ -118,6 +127,7 @@ async fn route_local_attempt_after_forward_with_responses<U: AsyncRead + Unpin +
     served_model: Option<&ServedModelHeaders>,
     peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
+    require_sse_done: bool,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response_local(upstream)).await {
         ProbeOutcome::ClientDisconnected => {
@@ -141,7 +151,7 @@ async fn route_local_attempt_after_forward_with_responses<U: AsyncRead + Unpin +
                     commit_message: "API proxy (local) ended after commit",
                     served_by,
                     route_observer,
-                    require_sse_done: false,
+                    require_sse_done,
                     responses_turn,
                 },
                 retry_policy,
@@ -199,6 +209,7 @@ async fn route_remote_attempt_after_forward_with_responses<
     served_by: Option<&str>,
     peer_served_model_sink: Option<&PeerServedModelSink>,
     route_observer: OpenAiRouteObserver<'_>,
+    require_sse_done: bool,
 ) -> RouteAttemptResult {
     match probe_with_downstream_disconnect(tcp_stream, probe_http_response(quic_recv)).await {
         ProbeOutcome::ClientDisconnected => {
@@ -224,7 +235,7 @@ async fn route_remote_attempt_after_forward_with_responses<
                     commit_message: "API proxy (remote) ended after commit",
                     served_by,
                     route_observer,
-                    require_sse_done: false,
+                    require_sse_done,
                     responses_turn,
                 },
                 retry_policy,
@@ -330,6 +341,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         served_by,
         peer_served_model_sink,
         route_observer,
+        raw_stream_ends_with_done(request_path(prefetched)),
     )
     .await;
     quic_recv.finish();
@@ -375,6 +387,7 @@ async fn route_local_attempt_after_forward<U: AsyncRead + Unpin + CancelUpstream
         served_model,
         peer_served_model_sink,
         route_observer,
+        false,
     )
     .await
 }
@@ -403,6 +416,7 @@ async fn route_remote_attempt_after_forward<R: AsyncRead + Unpin + CancelUpstrea
         served_by,
         peer_served_model_sink,
         route_observer,
+        false,
     )
     .await
 }

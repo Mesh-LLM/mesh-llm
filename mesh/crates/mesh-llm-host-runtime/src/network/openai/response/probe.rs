@@ -28,6 +28,14 @@ pub(in crate::network::openai::response) struct ParsedResponseHeaders {
     pub(in crate::network::openai::response) served_model: ServedModelHeaders,
 }
 
+impl ParsedResponseHeaders {
+    /// Whether only the closing connection ends the body, so that a cut one
+    /// looks like a whole one.
+    pub(super) fn body_ends_with_connection(&self) -> bool {
+        !self.chunked && self.content_length.is_none()
+    }
+}
+
 /// Append the capsule client nonce and origin-marker headers (when present)
 /// to a hand-built response header string, so response adapters that
 /// otherwise discard the upstream headers still echo them to the client.
