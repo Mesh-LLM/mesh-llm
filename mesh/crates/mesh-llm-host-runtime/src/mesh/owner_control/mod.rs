@@ -12,7 +12,7 @@ use iroh::EndpointId;
 use prost::Message;
 use std::sync::Arc;
 
-mod commands;
+pub(super) mod commands;
 mod exchange_grants;
 mod operator_answers;
 
@@ -598,6 +598,8 @@ impl Node {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
+                get_status: None,
+                watch_status: None,
             }),
             error: None,
         }
@@ -645,6 +647,8 @@ impl Node {
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
+                    get_status: None,
+                    watch_status: None,
                 }),
                 error: None,
             },
@@ -1118,6 +1122,23 @@ impl Node {
                 } => {
                     let envelope = commands::kv_cache::execute(request_id, request).await;
                     self.send_owner_control_envelope(send, envelope).await?;
+                }
+                OwnedNodeCommand::GetStatus {
+                    request_id,
+                    request,
+                } => {
+                    let envelope =
+                        commands::node_status::execute_get_status(self, request_id, request).await;
+                    self.send_owner_control_envelope(send, envelope).await?;
+                }
+                OwnedNodeCommand::WatchStatus {
+                    request_id,
+                    request,
+                } => {
+                    commands::node_status::execute_watch_status(
+                        self, send, recv, request_id, request,
+                    )
+                    .await?;
                 }
             }
             anyhow::Ok(())

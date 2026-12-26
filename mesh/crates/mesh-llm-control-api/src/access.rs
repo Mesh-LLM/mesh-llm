@@ -47,6 +47,8 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
             | ("GET", "/api/runtime/control-bootstrap")
             | ("GET", "/api/runtime/intents")
             | ("GET", "/api/runtime/activity")
+            | ("GET", "/api/runtime/node-status")
+            | ("POST", "/api/runtime/control/fleet-status")
             | ("POST", "/api/runtime/control/get-config")
             | ("POST", "/api/runtime/control/scan-refresh")
             | ("POST", "/api/runtime/control/refresh-inventory")
@@ -222,6 +224,8 @@ mod tests {
             ("POST", "/mesh/hook"),
             ("GET", "/api/runtime/events/v1"),
             ("GET", "/api/runtime/endpoints"),
+            ("GET", "/api/runtime/node-status"),
+            ("POST", "/api/runtime/control/fleet-status"),
             ("GET", "/api/diagnostics/network"),
             ("POST", "/api/runtime/models"),
             ("DELETE", "/api/runtime/models/qwen"),

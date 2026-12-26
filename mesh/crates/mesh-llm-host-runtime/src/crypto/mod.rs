@@ -1,6 +1,7 @@
 mod control_plane;
 pub(crate) mod release_attestation;
 
+pub(crate) use self::control_plane::proto_signed_node_ownership_to_local;
 pub use self::control_plane::{
     ControlPlaneAuthError, verify_control_plane_peer_ownership, verify_control_plane_target_node,
 };

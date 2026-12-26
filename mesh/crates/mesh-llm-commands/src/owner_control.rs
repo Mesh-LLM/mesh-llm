@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 /// Read the local credential. Set `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` when the
 /// host uses a custom owner keystore path.
 pub async fn owner_control_token(_port: u16) -> Result<String> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-helpers"))]
     if let Ok(token) = tests::TEST_TOKEN.try_with(Clone::clone) {
         return Ok(token);
     }
@@ -34,25 +34,26 @@ fn read_token(path: &std::path::Path) -> Result<String> {
     Ok(token.to_owned())
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
+#[cfg(any(test, feature = "test-helpers"))]
+pub mod tests {
+    #[cfg(test)]
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
 
     tokio::task_local! {
-        pub(crate) static TEST_TOKEN: String;
+        pub static TEST_TOKEN: String;
     }
 
     /// A loopback stub that serves `replies` in order and records every
     /// header line of each request.
-    pub(crate) struct Stub {
-        pub(crate) port: u16,
+    pub struct Stub {
+        pub port: u16,
         requests: Arc<Mutex<Vec<Vec<String>>>>,
     }
 
-    pub(crate) fn serve_in_order(replies: Vec<(u16, String)>) -> Stub {
+    pub fn serve_in_order(replies: Vec<(u16, String)>) -> Stub {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let port = listener.local_addr().expect("addr").port();
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -95,7 +96,7 @@ pub(crate) mod tests {
 
     impl Stub {
         /// All header lines (request line included) of each recorded request.
-        pub(crate) fn request_heads(&self) -> Vec<Vec<String>> {
+        pub fn request_heads(&self) -> Vec<Vec<String>> {
             self.requests.lock().expect("requests lock").clone()
         }
     }

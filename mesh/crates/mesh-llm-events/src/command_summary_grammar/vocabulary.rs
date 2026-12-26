@@ -52,6 +52,7 @@ pub(super) fn is_static_summary_token(token: &str) -> bool {
             | "import-prompts"
             | "model-prepare"
             | "runtime"
+            | "fleet"
             | "kv-cache"
             | "guardrails"
             | "bootstrap"

@@ -279,6 +279,8 @@ fn success_lifecycle_envelope(
         ensure_model: None,
         drain_model: None,
         kv_cache: None,
+        get_status: None,
+        watch_status: None,
     };
     match operation {
         LifecycleOperation::Load => {
