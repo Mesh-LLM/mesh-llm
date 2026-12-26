@@ -18,15 +18,18 @@ mesh-llm serve --discover=my-mesh --model <model-ref>
 ```
 
 A model that is too large for the first machine makes it wait for another one.
-Start the same model there with the invite token the first machine printed, and
-the split starts on its own:
+Start the same model there with the invite token the first machine printed. The
+split starts on its own once the machines have enough memory together:
 
 ```sh
 mesh-llm serve --join <invite-token> --model <model-ref>
 ```
 
-A machine without a GPU offers no memory to a split on its own. Add
-`--max-vram <GB>` there with the amount of system RAM it may lend.
+A machine without a GPU, the first one included, offers no memory to a split on
+its own. Add `--max-vram <GB>` there with the amount of system RAM it may lend.
+
+With `runtime.startup_failure_policy = "fail_fast"`, a first machine that is
+alone stops instead of waiting.
 
 Each serving node advertises its available models. Your local API stays:
 
