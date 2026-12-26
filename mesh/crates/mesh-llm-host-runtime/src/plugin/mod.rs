@@ -1,4 +1,5 @@
 mod approval_names;
+mod batch_file;
 mod capability_registration;
 mod channel_broadcast;
 pub(crate) use self::channel_broadcast::ChannelRoute;

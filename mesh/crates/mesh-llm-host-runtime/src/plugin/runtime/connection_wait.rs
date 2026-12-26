@@ -4,7 +4,7 @@
 use std::future::Future;
 
 use anyhow::{Context, Result, bail};
-use tokio::process::Child;
+use process_wrap::tokio::ChildWrapper;
 
 /// `connection`, or an error as soon as the plugin's process ends with a
 /// failure. A process that ends with success may be a launcher that handed
@@ -12,7 +12,7 @@ use tokio::process::Child;
 pub(super) async fn connection_or_exit<T>(
     plugin_name: &str,
     connection: impl Future<Output = Result<T>>,
-    child: &mut Child,
+    child: &mut dyn ChildWrapper,
 ) -> Result<T> {
     tokio::pin!(connection);
     tokio::select! {

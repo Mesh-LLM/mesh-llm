@@ -128,6 +128,7 @@ urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2.183"
 mdns-sd = "0.21"
+process-wrap = { version = "11", features = ["tokio1"] }
 regex-lite = "0.1"
 rmcp = { version = "3.4", features = ["client", "server", "transport-child-process", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 axum = "0.8"

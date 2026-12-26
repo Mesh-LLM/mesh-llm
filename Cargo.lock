@@ -4258,6 +4258,7 @@ dependencies = [
  "opentelemetry 0.32.0",
  "opentelemetry-otlp",
  "opentelemetry_sdk 0.32.1",
+ "process-wrap",
  "prost",
  "rand 0.10.2",
  "regex-lite",
