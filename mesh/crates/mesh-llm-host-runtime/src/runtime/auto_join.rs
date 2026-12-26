@@ -29,6 +29,33 @@ impl std::fmt::Display for NoRelayAnswered {
 
 impl std::error::Error for NoRelayAnswered {}
 
+/// `serves_alone` means that a startup model is set and that a native runtime is
+/// installed: only the mesh needs the network then.
+fn waiting_for_network_message(
+    options: &RuntimeOptions,
+    serves_alone: bool,
+    retry: std::time::Duration,
+) -> String {
+    let mut message = format!(
+        "Waiting for the network: no Nostr relay answered, trying again in {} s",
+        retry.as_secs()
+    );
+    if serves_alone {
+        let flags = match (options.auto, options.discover.is_some()) {
+            (true, true) => "--auto and --discover",
+            (true, false) => "--auto",
+            (false, _) => "--discover",
+        };
+        message.push_str(". To use your model on this computer now, start without ");
+        message.push_str(flags);
+        // See `handle_public_identity_transition`: `--publish` keeps the node public.
+        if !options.publish {
+            message.push_str(". The node then gets a new identity");
+        }
+    }
+    message
+}
+
 /// Run [`maybe_discover_join_candidates`] again every `retry` while no Nostr
 /// relay answers.
 ///
@@ -43,6 +70,7 @@ pub(super) async fn discover_join_candidates_once_online(
     has_startup_models: bool,
     auto_join_candidates: &mut Vec<(String, Option<String>)>,
     host_ram_offload: bool,
+    serves_alone: bool,
     retry: std::time::Duration,
     stopped: impl Future<Output = ()>,
 ) -> Result<ControlFlow<(), Option<f64>>> {
@@ -63,10 +91,7 @@ pub(super) async fn discover_join_candidates_once_online(
                 return result;
             }
             let _ = emit_event(OutputEvent::Info {
-                message: format!(
-                    "Waiting for the network: no Nostr relay answered, trying again in {} s",
-                    retry.as_secs()
-                ),
+                message: waiting_for_network_message(options, serves_alone, retry),
                 context: None,
             });
             tokio::time::sleep(retry).await;
