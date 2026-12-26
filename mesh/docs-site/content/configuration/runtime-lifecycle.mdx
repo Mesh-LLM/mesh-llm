@@ -300,10 +300,16 @@ the setup-managed service first when switching execution styles.
 
 If this machine's CPU lacks a feature the native runtime was built for,
 `mesh-llm serve` names the feature and exits with code 78. The systemd service
-then stays stopped instead of restarting every 5 seconds. A newer release may
-support the CPU: run `mesh-llm update`, then restart the service. Run
-`mesh-llm setup --service` once to give a service from an older version the
-same behavior.
+then stays stopped instead of restarting every 5 seconds. With `--auto-update`,
+it still restarts, because a later start may install a release that runs here.
+
+A newer release may support the CPU: run `mesh-llm update`, then restart the
+service. If `runtime.native_runtime` in the config pins a runtime, change or
+remove that pin too, because an update keeps it.
+
+Run `mesh-llm setup --service --skip-runtime` once to give a service from an
+older version the same behavior. Without `--skip-runtime`, setup stops before
+the service step if no runtime fits the CPU.
 
 ## Related guides
 

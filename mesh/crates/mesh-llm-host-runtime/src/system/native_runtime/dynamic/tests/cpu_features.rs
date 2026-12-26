@@ -9,6 +9,7 @@ const CACHED: &str = "meshllm-native-runtime-cached";
 const NORMAL: &[&str] = &["avx", "avx2", "bmi2", "f16c", "fma", "sse4.2"];
 const SANDY_BRIDGE: &[&str] = &["avx", "sse4.2"];
 const NO_AVX: &[&str] = &["sse4.2"];
+const BUILDS: &[&[&str]] = &[NORMAL, SANDY_BRIDGE];
 
 fn write_runtime_for_cpu(dir: &Path, id: &str, builds: &[&[&str]]) {
     write_runtime_for_platform(dir, Some(RELEASE), id, "linux", "x86_64", Some("2.35"));
@@ -63,16 +64,15 @@ fn install(machine: &HostRuntimeProfile, options: &NativeRuntimeInstallOptions) 
 }
 
 /// Starts on a machine with `cpu`, next to a bundle for a normal CPU, and with
-/// a cached runtime that also has a build for one without AVX2.
-async fn start(cpu: &[&str], cached: bool, selection: RuntimeSelection) -> Result<String> {
+/// a cached runtime that has the builds `cached`, if any.
+async fn start(cpu: &[&str], cached: &[&[&str]], selection: RuntimeSelection) -> Result<String> {
     let temp = tempfile::tempdir().unwrap();
     let cache = NativeRuntimeCache::new(temp.path().join("cache"));
     let root = temp.path().join("mesh-bundle");
     let bundle = root.join("native-runtimes").join(BUNDLED);
     write_runtime_for_cpu(&bundle, BUNDLED, &[NORMAL]);
-    if cached {
-        let dir = cache.runtime_dir(RELEASE, CACHED);
-        write_runtime_for_cpu(&dir, CACHED, &[NORMAL, SANDY_BRIDGE]);
+    if !cached.is_empty() {
+        write_runtime_for_cpu(&cache.runtime_dir(RELEASE, CACHED), CACHED, cached);
     }
     let plan = resolve_startup_native_runtime_plan_with(
         || Ok(cache.clone()),
@@ -100,17 +100,19 @@ async fn startup_uses_a_runtime_this_cpu_can_run_or_says_which_features_it_lacks
     let recommended = || RuntimeSelection::Recommended;
 
     // A normal machine takes the bundle, as before.
-    let error = start(NORMAL, true, recommended()).await.unwrap_err();
+    let error = start(NORMAL, BUILDS, recommended()).await.unwrap_err();
     assert!(format!("{error:#}").contains(&format!("installs {BUNDLED}")));
     assert!(!cpu_cannot_run_native_runtime(&error), "{error:#}");
-    let id = start(SANDY_BRIDGE, true, recommended()).await.unwrap();
+    // The load plan looks at the CPU that runs the test, so one build needs nothing.
+    let cached = &[NORMAL, SANDY_BRIDGE, &[]];
+    let id = start(SANDY_BRIDGE, cached, recommended()).await.unwrap();
     assert_eq!(id, CACHED);
 
     for refused in [
-        start(SANDY_BRIDGE, false, recommended()).await,
-        start(NO_AVX, true, recommended()).await,
+        start(SANDY_BRIDGE, &[], recommended()).await,
+        start(NO_AVX, BUILDS, recommended()).await,
         // A pinned runtime isn't replaced, though the cached one would run.
-        start(SANDY_BRIDGE, true, RuntimeSelection::Id(BUNDLED.into())).await,
+        start(SANDY_BRIDGE, BUILDS, RuntimeSelection::Id(BUNDLED.into())).await,
     ] {
         let error = refused.unwrap_err();
         assert!(cpu_cannot_run_native_runtime(&error), "{error:#}");
