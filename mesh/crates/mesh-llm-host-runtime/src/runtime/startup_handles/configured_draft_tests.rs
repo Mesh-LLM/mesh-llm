@@ -10,11 +10,28 @@ async fn launch(
     runtime_plan: StartupRuntimePlan,
     startup_load_gate: &Arc<tokio::sync::Mutex<()>>,
 ) -> Option<(StartupLaunchHandles, Instant)> {
+    let (_stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    launch_until_stop(
+        config,
+        model_path,
+        runtime_plan,
+        startup_load_gate,
+        &mut stop_rx,
+    )
+    .await
+}
+
+async fn launch_until_stop(
+    config: &plugin::MeshConfig,
+    model_path: &Path,
+    runtime_plan: StartupRuntimePlan,
+    startup_load_gate: &Arc<tokio::sync::Mutex<()>>,
+    stop_rx: &mut tokio::sync::watch::Receiver<bool>,
+) -> Option<(StartupLaunchHandles, Instant)> {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .unwrap();
     let (target_tx, _targets) = tokio::sync::watch::channel(election::ModelTargets::default());
-    let (_stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
     startup_launch_runtime(StartupLaunchRuntimeContext {
         node: &node,
         config,
@@ -50,7 +67,7 @@ async fn launch(
         survey_telemetry: &survey::SurveyTelemetry::disabled(),
         console_state: None,
         startup_load_gate,
-        stop_rx: &mut stop_rx,
+        stop_rx,
         local_capacity: 64_000_000_000,
         model_bytes: 1,
         runtime_plan,
@@ -75,6 +92,36 @@ async fn a_start_downloads_its_draft_without_the_load_gate() {
         }
         () = hub.companion_downloaded(COMPANION) => {}
     }
+}
+
+/// Startup models run in separate tasks. A stop while the draft arrives must
+/// end this load even if another model still owns the launch gate.
+#[tokio::test]
+#[serial]
+async fn a_stopped_start_does_not_wait_for_the_load_gate_when_its_companion_arrives() {
+    let hub = Hub::start(None).await;
+    let target = hub.write_target();
+    let gate = Arc::new(tokio::sync::Mutex::new(()));
+    let _other_model = gate.lock().await;
+    let (stop, mut stopping) = tokio::sync::watch::channel(false);
+    let config = companion_config("mtp", COMPANION);
+    let start = launch_until_stop(
+        &config,
+        &target,
+        StartupRuntimePlan::Local,
+        &gate,
+        &mut stopping,
+    );
+    tokio::pin!(start);
+    tokio::select! {
+        _ = &mut start => panic!("started without the gate"),
+        () = hub.companion_downloaded(COMPANION) => {}
+    }
+    stop.send(true).unwrap();
+    let stopped = tokio::time::timeout(std::time::Duration::from_secs(30), start)
+        .await
+        .expect("a stopped startup load waited for the gate");
+    assert!(stopped.is_none());
 }
 
 #[tokio::test]
@@ -104,13 +151,68 @@ async fn a_companion_is_not_served_as_a_model() {
 #[serial]
 async fn the_unsplit_load_after_a_split_downloads_its_draft_before_it_reserves_capacity() {
     let hub = Hub::start(None).await;
+    unsplit_fallback(&hub, false).await;
+    assert!(hub.has_companion(COMPANION), "{}", hub.messages());
+}
+
+#[tokio::test]
+#[serial]
+async fn a_stopped_unsplit_fallback_withdraws_the_split_and_acknowledges_the_event() {
+    let hub = Hub::start(None).await;
+    hub.stall(true);
+    unsplit_fallback(&hub, true).await;
+    assert!(!hub.has_companion(COMPANION));
+    assert!(!hub.messages().contains("local fallback failed"));
+}
+
+async fn register_split(ctx: &startup_loop::StartupLoopContext<'_>) {
+    ctx.node
+        .claim_host_role(mesh::HostRoleClaim::LocalModel, ctx.api_port)
+        .await;
+    register_runtime_instance(
+        ctx.runtime_instance_registry,
+        ctx.node,
+        RuntimeModelRegistration {
+            primary_model_name: MODEL,
+            model_name: MODEL,
+            instance_id: ctx.instance_id,
+            context_length: Some(8192),
+            thinking: None,
+            backend: None,
+            task_executor: None,
+            port: 0,
+            capabilities: Default::default(),
+            workload_class: mesh::ModelWorkloadClass::CausalGeneration,
+            discovery_metadata: None,
+            receipts: false,
+        },
+    )
+    .await;
+    upsert_dashboard_process(
+        ctx.dashboard_processes,
+        local_process_payload(MODEL, Some(ctx.instance_id), "", "split", 0, 1, 1, 8192),
+    )
+    .await;
+    assert!(matches!(ctx.node.role().await, mesh::NodeRole::Host { .. }));
+    assert!(
+        ctx.runtime_instance_registry
+            .lock()
+            .await
+            .contains_key(MODEL)
+    );
+    assert_eq!(ctx.dashboard_processes.lock().await.len(), 1);
+}
+
+async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .unwrap();
     let (target_tx, _targets) = tokio::sync::watch::channel(election::ModelTargets::default());
     let lifecycle = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 8);
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
     let ctx = startup_loop::StartupLoopContext {
         node: &node,
+        stop_rx: &stop_rx,
         config: &companion_config("mtp", COMPANION),
         target_tx: &Arc::new(target_tx),
         model_path: &hub.write_target(),
@@ -167,19 +269,41 @@ async fn the_unsplit_load_after_a_split_downloads_its_draft_before_it_reserves_c
         capacity_reservation: None,
         survey_exited_unexpectedly: false,
     };
+    let (ack, acknowledged) = tokio::sync::oneshot::channel();
     let event = local::SplitCoordinatorLocalFallbackEvent {
         reason: "test",
         generation: 1,
         topology_id: "topology".to_string(),
         run_id: "run".to_string(),
         unavailable_stage_nodes: Vec::new(),
-        ack: tokio::sync::oneshot::channel().0,
+        ack,
     };
 
-    startup_loop::startup_load_unsplit(&ctx, &mut state, event, true, 0, 0, 1).await;
-
+    register_split(&ctx).await;
+    let fallback = startup_loop::startup_load_unsplit(&ctx, &mut state, event, true, 0, 0, 1);
+    let stop = async {
+        if stop_during_download {
+            hub.half_arrived(COMPANION).await;
+            stop_tx.send(true).unwrap();
+        }
+    };
+    let (outcome, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(90), fallback),
+        stop,
+    );
+    assert!(matches!(
+        outcome.expect("unsplit fallback ignored shutdown"),
+        startup_loop::StartupLoopControl::Return
+    ));
+    assert!(matches!(
+        acknowledged.await,
+        Ok(SplitCoordinatorAck::Accepted)
+    ));
     assert!(state.handle.is_none(), "loaded without capacity");
-    assert!(hub.has_companion(COMPANION), "{}", hub.messages());
+    assert_eq!(node.role().await, mesh::NodeRole::Worker);
+    assert!(ctx.runtime_instance_registry.lock().await.is_empty());
+    assert!(ctx.dashboard_processes.lock().await.is_empty());
+    assert!(node.serving_models().await.is_empty());
 }
 
 /// Every node of a split starts here, and none loads a companion. The missing

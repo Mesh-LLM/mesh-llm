@@ -153,6 +153,7 @@ where
     cpu_onnx_capacity_bytes: u64,
     model_bytes: u64,
     startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
+    stop_rx: &'a tokio::sync::watch::Receiver<bool>,
     launch_failure: StartupLaunchFailureContext<'a>,
     make_survey_spec: F,
     model_ref: &'a str,
@@ -359,6 +360,12 @@ where
     }
 }
 
+// Spawned startup loads have their own stop channel, independent of the
+// control loop's task-local shutdown signal.
+async fn startup_model_stopping(stop_rx: &tokio::sync::watch::Receiver<bool>) {
+    let _ = stop_rx.clone().wait_for(|stop| *stop).await;
+}
+
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
     params: StartupLocalRuntimeOnceParams<'a, F>,
 ) -> Option<(StartupLaunchHandles, Instant)>
@@ -379,6 +386,7 @@ where
         cpu_onnx_capacity_bytes,
         model_bytes,
         startup_load_gate,
+        stop_rx,
         launch_failure,
         make_survey_spec,
         model_ref,
@@ -389,7 +397,11 @@ where
         survey_telemetry,
     } = launch_failure;
 
-    let startup_load_guard = startup_load_gate.lock().await;
+    let startup_load_guard = tokio::select! {
+        biased;
+        () = startup_model_stopping(stop_rx) => return None,
+        guard = startup_load_gate.lock() => guard,
+    };
     let launch_started = Instant::now();
     let reservation = match reserve_runtime_capacity_for_model(
         runtime_capacity_ledger,
@@ -941,7 +953,14 @@ pub(super) async fn startup_launch_runtime(
         }
         StartupRuntimePlan::Local => {
             // Before the load gate, which other models wait for.
-            skippy::fetch_configured_draft(config, config_model_id, model_path).await;
+            skippy::fetch_configured_draft(
+                config,
+                config_model_id,
+                model_path,
+                startup_model_stopping(stop_rx),
+            )
+            .await
+            .ok()?;
             startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
                 make_start_spec: make_start_spec(),
                 runtime_capacity_ledger,
@@ -956,6 +975,7 @@ pub(super) async fn startup_launch_runtime(
                 cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
                 model_bytes,
                 startup_load_gate,
+                stop_rx,
                 launch_failure: StartupLaunchFailureContext {
                     target_tx,
                     console_state,

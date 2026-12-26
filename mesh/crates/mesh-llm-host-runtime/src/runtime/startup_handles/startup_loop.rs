@@ -4,6 +4,7 @@ use crate::runtime::model_lifecycle::LoadOperation;
 
 pub(in crate::runtime) struct StartupLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
+    pub(super) stop_rx: &'a tokio::sync::watch::Receiver<bool>,
     pub(super) config: &'a plugin::MeshConfig,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
     pub(super) model_path: &'a PathBuf,
@@ -188,8 +189,15 @@ pub(in crate::runtime) async fn startup_handle_fallback_failure(
             event.reason, event.generation, unavailable_stage_nodes
         )),
     });
-    // The failed fallback exits without the shared shutdown path, so release
-    // the local-model host claim explicitly before returning to the runtime.
+    startup_withdraw_fallback(ctx, model_name).await
+}
+
+// A failed or cancelled fallback no longer has a live handle for the shared
+// shutdown path. Withdraw its host claim and dashboard entry here.
+async fn startup_withdraw_fallback(
+    ctx: &StartupLoopContext<'_>,
+    model_name: &str,
+) -> StartupLoopControl {
     ctx.node
         .release_host_role(mesh::HostRoleClaim::LocalModel)
         .await;
@@ -250,7 +258,18 @@ pub(super) async fn startup_load_unsplit(
         startup_split_unavailable_stage_nodes(&event.unavailable_stage_nodes);
     let old_loaded_name = state.loaded_name.clone();
     // The split ignored the companion, so its start downloaded none.
-    skippy::fetch_configured_draft(ctx.config, ctx.config_model_id, ctx.model_path).await;
+    if skippy::fetch_configured_draft(
+        ctx.config,
+        ctx.config_model_id,
+        ctx.model_path,
+        startup_model_stopping(ctx.stop_rx),
+    )
+    .await
+    .is_err()
+    {
+        let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+        return startup_withdraw_fallback(ctx, &old_loaded_name).await;
+    }
     let launch_started = Instant::now();
     let reservation = match reserve_runtime_capacity_for_model(
         ctx.runtime_capacity_ledger,
@@ -639,7 +658,9 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             if let Some(load_op) = load_op.take() {
                 load_op.load_failed(&params.model_ref);
             }
-            record_startup_task_failure(&params, "model launch failed", load_started).await;
+            if !*stop_rx.borrow() {
+                record_startup_task_failure(&params, "model launch failed", load_started).await;
+            }
             return;
         };
         let StartupLaunchHandles {
@@ -840,6 +861,7 @@ fn startup_loop_context<'a>(
 ) -> StartupLoopContext<'a> {
     StartupLoopContext {
         node: &params.node,
+        stop_rx: &params.stop_rx,
         config: &params.config,
         target_tx: &params.target_tx,
         model_path: &params.model_path,

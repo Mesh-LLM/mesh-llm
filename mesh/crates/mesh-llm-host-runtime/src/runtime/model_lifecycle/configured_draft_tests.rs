@@ -1,6 +1,6 @@
 use super::*;
 use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
-use crate::runtime::RuntimeCapacityLedger;
+use crate::runtime::{RuntimeCapacityLedger, RuntimeCapacityPool};
 use serial_test::serial;
 
 const COMPANION: &str = "mtp-applied-BF16.gguf";
@@ -39,6 +39,60 @@ async fn an_on_demand_load_that_has_no_room_downloads_no_draft() {
     assert_eq!(hub.requests(), [""; 0]);
 }
 
+/// Stop an embedded node while a second downloader fills the cache. Keep the
+/// load unpolled between the stop and the completed download so both are
+/// visible when it wakes, regardless of which task the executor runs first.
+#[tokio::test]
+#[serial]
+async fn a_stopped_load_does_not_advertise_the_model_when_its_companion_arrives() {
+    let hub = Hub::start(None).await;
+    let node = node(u64::MAX).await;
+    let ledger = RuntimeCapacityLedger::default();
+    let lock = hub.companion_lock(COMPANION);
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let writer = std::fs::File::create(lock).unwrap();
+    writer.lock().unwrap();
+    let (stop, stopping) = tokio::sync::watch::channel(false);
+    let loading = crate::sdk::embedded_shutdown::SHUTDOWN
+        .scope(stopping, load_with_ledger(&hub, &node, &ledger));
+    tokio::pin!(loading);
+    let waiting = format!("Waiting for another download of {COMPANION}");
+    tokio::select! {
+        result = &mut loading => panic!("did not wait for the companion: {:?}", result.err()),
+        () = hub.said(&waiting) => {}
+    }
+    assert!(ledger.used_bytes(&RuntimeCapacityPool::Node) > 0);
+    assert!(node.serving_models().await.is_empty());
+
+    stop.send(true).unwrap();
+    drop(writer);
+    crate::models::catalog::download_hf_repo_file("owner/companion-GGUF", None, COMPANION)
+        .await
+        .unwrap();
+    assert!(hub.has_companion(COMPANION));
+    let config = companion_config("mtp", COMPANION);
+    assert!(mesh_llm_skippy_adapter::config::missing_draft_source(&config, Some(MODEL)).is_none());
+
+    // Publishing updates the assignment before it refreshes the descriptors.
+    // Hold that refresh so an erroneous launch cannot reach a native runtime
+    // or undo the assignment before we observe it.
+    let _descriptors = node.served_model_descriptors.lock().await;
+    let assigned = async {
+        while node.serving_models().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let error = tokio::select! {
+        result = &mut loading => result.unwrap_err(),
+        () = assigned => panic!("a stopped load advertised the model after the companion arrived"),
+        () = tokio::time::sleep(Duration::from_secs(60)) => panic!("load ignored shutdown"),
+    };
+    assert!(error.to_string().contains("stopping"), "{error:#}");
+    assert!(node.serving_models().await.is_empty());
+    assert_eq!(ledger.used_bytes(&RuntimeCapacityPool::Node), 0);
+    assert!(!hub.messages().contains("Could not download the draft"));
+}
+
 async fn node(capacity: u64) -> mesh::Node {
     let mut node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
@@ -50,6 +104,14 @@ async fn node(capacity: u64) -> mesh::Node {
 }
 
 async fn load(hub: &Hub, node: &mesh::Node) -> Result<api::RuntimeLoadResponse> {
+    load_with_ledger(hub, node, &RuntimeCapacityLedger::default()).await
+}
+
+async fn load_with_ledger(
+    hub: &Hub,
+    node: &mesh::Node,
+    ledger: &RuntimeCapacityLedger,
+) -> Result<api::RuntimeLoadResponse> {
     let options = RuntimeOptions::default();
     let startup = companion_config("mtp", "mtp-startup-BF16.gguf");
     let config = load::effective_model_load_config(node, &options, &startup).await;
@@ -66,7 +128,7 @@ async fn load(hub: &Hub, node: &mesh::Node) -> Result<api::RuntimeLoadResponse> 
         runtime_models: &mut HashMap::new(),
         runtime_survey_models: &mut HashMap::new(),
         managed_models: &mut HashMap::new(),
-        runtime_capacity_ledger: &RuntimeCapacityLedger::default(),
+        runtime_capacity_ledger: ledger,
         next_runtime_instance_sequence: &mut 0,
         runtime_instance_registry: &RuntimeInstanceRegistry::default(),
         dashboard_processes: &Default::default(),

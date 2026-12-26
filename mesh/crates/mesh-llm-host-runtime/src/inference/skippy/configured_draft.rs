@@ -28,28 +28,49 @@ use crate::runtime::{local_decision::is_decision_model, local_onnx};
 /// demand, loads run one by one: call it after the reservation, so that a load
 /// without room downloads nothing.
 /// Only for a load that is not split: every node of a split would download it.
+/// Cancellation alone stops the load. Other failures warn and let the resolver
+/// decide whether a cached companion is required.
 pub(crate) async fn fetch_configured_draft(
     mesh_config: &MeshConfig,
     config_model_id: Option<&str>,
     model_path: &Path,
-) {
-    let Some(draft) = missing_draft_source(mesh_config, config_model_id) else {
-        return;
+    stopping: impl Future<Output = ()>,
+) -> anyhow::Result<()> {
+    use futures_util::FutureExt;
+
+    tokio::pin!(stopping);
+    let warning = tokio::select! {
+        biased;
+        () = &mut stopping => anyhow::bail!("the node is stopping"),
+        warning = draft_download_warning(mesh_config, config_model_id, model_path) => warning,
     };
-    let Some(reference) = draft_download_reference(&draft) else {
-        return;
-    };
+    // The Hub client can observe shutdown during the download's last poll.
+    // Never promote that cancellation to a warning and start a native load.
+    anyhow::ensure!(stopping.now_or_never().is_none(), "the node is stopping");
+    if let Some(message) = warning {
+        warn(message);
+    }
+    Ok(())
+}
+
+async fn draft_download_warning(
+    mesh_config: &MeshConfig,
+    config_model_id: Option<&str>,
+    model_path: &Path,
+) -> Option<String> {
+    let draft = missing_draft_source(mesh_config, config_model_id)?;
+    let reference = draft_download_reference(&draft)?;
     if !takes_draft(model_path) {
-        return;
+        return None;
     }
     let model = config_model_id.unwrap_or("the model");
     if !load_needs_draft(mesh_config, config_model_id, model_path) {
-        return warn(format!(
+        return Some(format!(
             "The draft {draft} is not cached, so {model} loads without it; to get it, run `mesh-llm models download {reference}`"
         ));
     }
     if is_offline_mode() {
-        return warn(format!(
+        return Some(format!(
             "The draft {draft} is not cached, and HF_HUB_OFFLINE=1 keeps it from downloading"
         ));
     }
@@ -62,9 +83,10 @@ pub(crate) async fn fetch_configured_draft(
     // The model's own `download_sources` go for its draft too.
     let sources = effective_sources_for_target(config_model_id, Some(&draft));
     let download = download_direct_ref_with_progress(&reference, true);
-    if let Err(error) = with_scoped_download_sources(sources, download).await {
-        warn(format!("Could not download the draft {draft}: {error:#}"));
-    }
+    with_scoped_download_sources(sources, download)
+        .await
+        .err()
+        .map(|error| format!("Could not download the draft {draft}: {error:#}"))
 }
 
 /// A local path has no download command. For a file in a subfolder, the CLI
@@ -190,6 +212,12 @@ mod tests {
 
     const COMPANION: &str = "mtp-target-BF16.gguf";
 
+    async fn fetch(config: &MeshConfig, selector: Option<&str>, target: &Path) {
+        fetch_configured_draft(config, selector, target, std::future::pending())
+            .await
+            .unwrap();
+    }
+
     fn resolve(
         mesh_config: &mesh_llm_config::MeshConfig,
         model_path: &Path,
@@ -217,7 +245,7 @@ mod tests {
         for file in [COMPANION, "MTP/target-BF16.gguf"] {
             let config = companion_config("mtp", file);
 
-            fetch_configured_draft(&config, Some(MODEL), &target).await;
+            fetch(&config, Some(MODEL), &target).await;
 
             let speculative = resolve(&config, &target)
                 .unwrap_or_else(|error| panic!("{file}: {error}; hub saw {:?}", hub.requests()))
@@ -230,7 +258,7 @@ mod tests {
             let messages = hub.messages();
             assert!(messages.contains("Waiting for the draft"), "{messages}");
 
-            fetch_configured_draft(&config, Some(MODEL), &target).await;
+            fetch(&config, Some(MODEL), &target).await;
             assert_eq!(hub.requests(), [""; 0], "a cached companion needs no Hub");
         }
     }
@@ -246,7 +274,7 @@ mod tests {
             ))
             .unwrap();
 
-            fetch_configured_draft(&config, Some(MODEL), &hub.write_target()).await;
+            fetch(&config, Some(MODEL), &hub.write_target()).await;
 
             assert!(hub.has_companion(COMPANION), "{pairing_fault}");
         }
@@ -259,7 +287,7 @@ mod tests {
         let target = hub.write_target();
         let config = companion_config("auto", COMPANION);
 
-        fetch_configured_draft(&config, Some(MODEL), &target).await;
+        fetch(&config, Some(MODEL), &target).await;
 
         assert_eq!(hub.requests(), [""; 0]);
         let messages = hub.messages();
@@ -376,7 +404,7 @@ mod tests {
         let hub = Hub::start(Some("1")).await;
         let target = hub.write_target();
 
-        fetch_configured_draft(&companion_config("mtp", COMPANION), Some(MODEL), &target).await;
+        fetch(&companion_config("mtp", COMPANION), Some(MODEL), &target).await;
 
         assert_eq!(hub.requests(), [""; 0]);
         let messages = hub.messages();
@@ -391,7 +419,7 @@ mod tests {
         let config = companion_config("mtp", COMPANION);
         hub.stall(true);
         tokio::select! {
-            () = fetch_configured_draft(&config, Some(MODEL), &target) => {
+            () = fetch(&config, Some(MODEL), &target) => {
                 panic!("gave up: {}", hub.messages())
             }
             () = hub.half_arrived(COMPANION) => {}
@@ -400,7 +428,7 @@ mod tests {
         hub.requests();
         hub.stall(false);
 
-        fetch_configured_draft(&config, Some(MODEL), &target).await;
+        fetch(&config, Some(MODEL), &target).await;
 
         let requests = hub.requests();
         let rest = format!("bytes={}-", gguf(true).len() / 2);
@@ -420,7 +448,7 @@ mod tests {
         let target = hub.write_target();
         let config = companion_config("mtp", test_hub::UNKNOWN);
 
-        fetch_configured_draft(&config, Some(MODEL), &target).await;
+        fetch(&config, Some(MODEL), &target).await;
 
         let messages = hub.messages();
         let draft = format!("owner/companion-GGUF:{}", test_hub::UNKNOWN);
@@ -446,7 +474,7 @@ mod tests {
         );
         let config = companion_config("mtp", COMPANION);
 
-        fetch_configured_draft(&config, Some(MODEL), &hub.write_target()).await;
+        fetch(&config, Some(MODEL), &hub.write_target()).await;
 
         assert_eq!(hub.requests(), [""; 0], "{}", hub.messages());
         assert!(!hub.has_companion(COMPANION));
@@ -458,7 +486,7 @@ mod tests {
         let hub = Hub::start(None).await;
         let target = hub.write_target();
         let config = companion_config("mtp", COMPANION);
-        fetch_configured_draft(&config, Some(MODEL), &target).await;
+        fetch(&config, Some(MODEL), &target).await;
         let companion = hub.companion_path(COMPANION);
         let mut usage = crate::models::load_model_usage_record_for_path(&companion).unwrap();
         let name = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(&usage.lookup_key));
@@ -488,7 +516,7 @@ mod tests {
         )
         .unwrap();
 
-        fetch_configured_draft(&config, None, &target).await;
+        fetch(&config, None, &target).await;
 
         let speculative = resolve(&config, &target)
             .unwrap_or_else(|error| panic!("{error}; hub saw {:?}", hub.requests()))
@@ -498,7 +526,7 @@ mod tests {
         assert!(companion.ends_with(test_hub::LISTED), "{companion:?}");
         assert!(!hub.requests().is_empty());
 
-        fetch_configured_draft(&config, None, &target).await;
+        fetch(&config, None, &target).await;
         assert_eq!(hub.requests(), [""; 0], "a cached companion needs no Hub");
     }
 
@@ -526,7 +554,7 @@ mod tests {
             let model = directory.join(file);
             std::fs::write(&model, content).unwrap();
 
-            fetch_configured_draft(&config, None, &model).await;
+            fetch(&config, None, &model).await;
 
             assert_eq!(hub.requests(), [""; 0], "{file}");
             assert_eq!(hub.messages(), "[]", "{file}");
@@ -548,7 +576,7 @@ mod tests {
         ] {
             let config = toml::from_str(&format!("[defaults.speculative]\n{speculative}")).unwrap();
 
-            fetch_configured_draft(&config, None, &target).await;
+            fetch(&config, None, &target).await;
 
             assert_eq!(hub.requests(), [""; 0], "{speculative}");
         }

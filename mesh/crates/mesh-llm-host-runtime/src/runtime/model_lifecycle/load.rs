@@ -326,6 +326,24 @@ async fn resolve_runtime_model_source(
     instance_id: &str,
     load_started: Instant,
 ) -> Result<ResolvedRuntimeModelSource> {
+    if let Some(prepared) = prepare_configured_runtime_load(
+        ctx,
+        config,
+        model_overrides,
+        request.config_model_id,
+        request.profile,
+        instance_id,
+        load_started,
+    )
+    .await?
+    {
+        return Ok(ResolvedRuntimeModelSource {
+            model_path: prepared.plan.resolved_path.clone(),
+            runtime_model_name: prepared.plan.declared_ref.clone(),
+            local_source_required: prepared.plan.local_source_required,
+            prepared: Some(prepared),
+        });
+    }
     let spec = request.spec;
     let default_skippy = config
         .defaults
@@ -840,44 +858,24 @@ pub(super) async fn load_runtime_model(
         runtime_model_audit_context(None, &instance_id),
         load_started,
     )?;
-    let prepared = prepare_configured_runtime_load(
-        ctx,
-        config,
-        model_overrides,
-        config_model_id.as_deref(),
-        &profile,
-        &instance_id,
-        load_started,
-    )
-    .await?;
     let ResolvedRuntimeModelSource {
         model_path,
         runtime_model_name,
         local_source_required,
         prepared,
-    } = match prepared {
-        Some(prepared) => ResolvedRuntimeModelSource {
-            model_path: prepared.plan.resolved_path.clone(),
-            runtime_model_name: prepared.plan.declared_ref.clone(),
-            local_source_required: prepared.plan.local_source_required,
-            prepared: Some(prepared),
+    } = resolve_runtime_model_source(
+        ctx,
+        config,
+        RuntimeLoadReference {
+            spec: &spec,
+            config_model_id: config_model_id.as_deref(),
+            profile: &profile,
         },
-        None => {
-            resolve_runtime_model_source(
-                ctx,
-                config,
-                RuntimeLoadReference {
-                    spec: &spec,
-                    config_model_id: config_model_id.as_deref(),
-                    profile: &profile,
-                },
-                model_overrides,
-                &instance_id,
-                load_started,
-            )
-            .await?
-        }
-    };
+        model_overrides,
+        &instance_id,
+        load_started,
+    )
+    .await?;
     let PreparedLoadSizing {
         startup_plan,
         pinned_gpu,
@@ -939,7 +937,21 @@ pub(super) async fn load_runtime_model(
     // shortcut: when this load needs its draft, other on-demand loads wait for
     // the download, which has no time limit, as they do for a model's own; move
     // both off the control loop when slow downloads must not hold up other loads.
-    skippy::fetch_configured_draft(config, config_selector, &model_path).await;
+    let draft = skippy::fetch_configured_draft(
+        config,
+        config_selector,
+        &model_path,
+        crate::runtime::shutdown_signal::node_stopping(),
+    )
+    .await;
+    audit_runtime_model_load_result(
+        draft,
+        runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
+        load_started,
+    )
+    .inspect_err(|_| {
+        super::unload::unregister_local_source_policy_if_unused(ctx, &runtime_model_name, &profile);
+    })?;
     add_serving_assignment(ctx.node, ctx.primary_model_name, &runtime_model_name).await;
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
