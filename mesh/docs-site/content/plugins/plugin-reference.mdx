@@ -202,12 +202,28 @@ Capabilities let core depend on behavior rather than on plugin names:
 - `mesh-blackboard.v1`
 - `artifact-cache.v1`
 - `model-catalog-provider.v1`
+- `stage_session.v1`
 
 Capabilities are used when core needs a stable product contract, multiple plugins could satisfy the same role, or the host wants to promote a route into the top-level API.
 
 Capabilities are not required for every plugin. They are mainly for shared contracts that `mesh-llm` itself depends on.
 
 Endpoint registration is related but distinct: capabilities express stable contracts that core may depend on, while endpoints express concrete service instances that the host can talk to directly. An endpoint may satisfy a capability, but the two ideas remain separate in the design.
+
+### Split inference stage sessions
+
+Use `stage_session.v1` to approve and record work on each worker in a split.
+Configure a startup plugin on the coordinator and every worker. Set
+`MESH_LLM_STAGE_SESSION_PLUGIN` to the plugin's configured name on each node.
+Leave it unset to disable stage sessions.
+
+Each worker must approve its own work before execution. A mix of enabled and
+disabled nodes fails at stage load. The coordinator collects final reports in
+the background. If a worker's usage is unknown, the plugin must reconcile the
+reservation. Mesh does not transfer funds.
+
+See the [stage session contract and example](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/plugins/stage-sessions.md)
+for the event schema, deadlines and recovery behavior.
 
 ## Mesh Channels
 

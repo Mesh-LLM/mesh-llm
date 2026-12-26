@@ -41,6 +41,9 @@ impl Node {
             (super::stage_sessions::PROTOCOL, super::stage_sessions::MAJOR) => {
                 self.handle_stage_session(remote, send, recv).await
             }
+            (super::stage_sessions::LOAD_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.handle_stage_control(remote, send, recv, true).await
+            }
             (skippy_protocol::STAGE_SUBPROTOCOL_NAME, skippy_protocol::STAGE_SUBPROTOCOL_MAJOR) => {
                 self.handle_skippy_stage_subprotocol_stream(remote, send, recv)
                     .await
@@ -64,7 +67,7 @@ impl Node {
         recv.read_exact(&mut type_buf).await?;
         match type_buf[0] {
             skippy_protocol::STAGE_STREAM_CONTROL => {
-                self.handle_stage_control(remote, send, recv).await
+                self.handle_stage_control(remote, send, recv, false).await
             }
             skippy_protocol::STAGE_STREAM_ARTIFACT_TRANSFER => {
                 self.handle_artifact_transfer_stream(remote, send, recv)
@@ -207,6 +210,7 @@ impl Node {
         remote: EndpointId,
         mut send: iroh::endpoint::SendStream,
         mut recv: iroh::endpoint::RecvStream,
+        metered_load: bool,
     ) -> anyhow::Result<()> {
         use prost::Message as _;
 
@@ -235,11 +239,13 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Load(_)
                 | crate::inference::skippy::StageControlRequest::LoadLocal(_)
         );
+        anyhow::ensure!(!metered_load || is_load, "expected a metered stage load");
         let mut response = tokio::select! {
             response = self.authorize_resolve_and_execute_stage_control(
                 remote,
                 request_kind,
                 request.clone(),
+                metered_load,
             ) => response?,
             // A coordinator that gives up on a load drops this stream and goes
             // back to the stages it has. No longer waiting for the load tells
@@ -264,11 +270,20 @@ impl Node {
         remote: EndpointId,
         request_kind: &str,
         mut request: crate::inference::skippy::StageControlRequest,
+        metered_load: bool,
     ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
         // Keep claims and loads ordered while authorization and source
         // resolution run. The load is enqueued before another claim can pass
         // this gate, so a validated claim cannot become stale mid-resolution.
         let control_tx_guard = self.stage_control_tx.lock().await;
+        if matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        ) && let Err(error) = self.check_stage_load_sessions(metered_load).await
+        {
+            return Self::stage_control_load_failure_response(remote, request, error);
+        }
         let control_tx = control_tx_guard.clone();
         let source_fetch = self.peer_stage_source_fetch;
         let response = match self

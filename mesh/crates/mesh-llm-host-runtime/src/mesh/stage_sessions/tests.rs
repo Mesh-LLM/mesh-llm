@@ -35,6 +35,10 @@ impl Peer {
     }
 
     async fn start(limit: u64) -> Result<Self> {
+        Self::start_with_sessions(limit, true).await
+    }
+
+    async fn start_with_sessions(limit: u64, enabled: bool) -> Result<Self> {
         let node = make_test_node(NodeRole::Worker).await?;
         node.set_mesh_id("stage-session-test".into()).await;
         let (manager, events) = test_stage_session_manager(limit).await;
@@ -42,7 +46,7 @@ impl Peer {
         let registry = SessionRegistry::new(node.id(), "stage-session".into());
         node.set_stage_control_handle(spawn_stage_control_with_sessions(
             Default::default(),
-            Some(registry.clone()),
+            enabled.then(|| registry.clone()),
         ))
         .await;
         node.start_accepting();
@@ -120,6 +124,130 @@ fn assert_worker_report(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mismatched_stage_session_modes_reject_the_load_before_execution() -> Result<()> {
+    use crate::inference::skippy::{StageControlRequest, StageControlResponse};
+
+    let mut metered = Peer::start(256).await?;
+    let mut plain = Peer::start_with_sessions(256, false).await?;
+    plain.join(&metered).await?;
+    for (buyer, worker, reason) in [
+        (
+            &plain,
+            &metered,
+            "worker requires a coordinator with stage sessions enabled",
+        ),
+        (
+            &metered,
+            &plain,
+            "coordinator requires a worker with stage sessions enabled",
+        ),
+    ] {
+        let mut request = load(&[buyer, worker], 1);
+        request.load_mode = skippy_protocol::LoadMode::LayerPackage;
+        let response = tokio::time::timeout(
+            Duration::from_secs(5),
+            buyer
+                .node
+                .send_stage_control(worker.node.id(), StageControlRequest::Load(request)),
+        )
+        .await??;
+        let StageControlResponse::Ready(ready) = response else {
+            panic!("expected a load rejection");
+        };
+        assert!(!ready.accepted && !ready.removed_running_stage);
+        assert_eq!(ready.error.as_deref(), Some(reason));
+    }
+    assert!(plain.events.try_recv().is_err() && metered.events.try_recv().is_err());
+    tokio::join!(plain.shutdown(), metered.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn buyer_logs_the_cause_of_begin_and_authorization_failures() -> Result<()> {
+    let buyer = Peer::start(0).await?;
+    let request = load(&[&buyer], 0);
+    let missing = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        SessionRegistry::new(buyer.node.id(), "missing-plugin".into()),
+        &request,
+    )?;
+    let denied =
+        coordinator::Coordinator::new(buyer.node.clone(), buyer.registry.clone(), &request)?;
+    let log = tempfile::NamedTempFile::new()?;
+    let writer = log.reopen()?;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(writer))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+        assert!(missing.begin(ID, None).is_err());
+        let attempt = denied.begin(ID, None)?;
+        assert!(attempt.authorize(1).is_err());
+        attempt.finish(Outcome::Failed);
+        Ok(())
+    })
+    .await??;
+    let warnings = std::fs::read_to_string(log.path())?;
+    assert!(warnings.contains("missing-plugin"));
+    assert!(warnings.contains("configured stage session plugin is unavailable"));
+    assert!(warnings.contains("stage-0"));
+    assert!(warnings.contains("stage session plugin refused the request"));
+    buyer.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn finish_returns_before_remote_work_drains_and_reports_it_once() -> Result<()> {
+    let mut buyer = Peer::start(256).await?;
+    let mut worker = Peer::start(256).await?;
+    worker.join(&buyer).await?;
+    let nodes = [&buyer, &worker];
+    let stage = worker.register(&load(&nodes, 1), buyer.node.id())?;
+    let coordinator = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        buyer.registry.clone(),
+        &load(&nodes, 0),
+    )?;
+    let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
+        let attempt = coordinator.begin(ID, None)?;
+        attempt.authorize(1)?;
+        Ok(attempt)
+    })
+    .await??;
+    // The worker cannot send its final report until this reservation settles.
+    let pending = stage.session(ID)?.reserve(StageWork::Decode(1))?;
+    let finish = tokio::task::spawn_blocking(move || {
+        attempt.finish(Outcome::Completed);
+        attempt.finish(Outcome::Failed);
+    });
+    tokio::time::timeout(Duration::from_secs(5), finish).await??;
+    assert_eq!(stage.session(ID)?.usage().reserved, 1);
+    pending.complete();
+    tokio::time::timeout(Duration::from_secs(5), buyer.registry.drained()).await?;
+    let usage = StageUsage {
+        decode_tokens: 1,
+        ..Default::default()
+    };
+    assert!(matches!(worker.events.try_recv()?, Event::Authorize { .. }));
+    assert_worker_report(&mut worker, buyer.node.id(), usage, StageOutcome::Completed);
+    let reports: Vec<_> = std::iter::from_fn(|| buyer.events.try_recv().ok())
+        .filter_map(|event| match event {
+            Event::Finish {
+                session,
+                usage,
+                outcome,
+            } if session.role == StageRole::Buyer => Some((usage, outcome)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reports, [(Some(usage), StageOutcome::Completed)]);
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn every_worker_must_extend_and_settles_its_own_partial_work() -> Result<()> {
     let mut buyer = Peer::start(512).await?;
     let mut middle = Peer::start(512).await?;
@@ -135,6 +263,7 @@ async fn every_worker_must_extend_and_settles_its_own_partial_work() -> Result<(
     )?;
     let stage1 = middle.register(&load(&nodes, 1), buyer_id)?;
     let stage2 = last.register(&load(&nodes, 2), buyer_id)?;
+    let active = (stage1.clone(), stage2.clone());
     tokio::task::spawn_blocking(move || -> Result<()> {
         let attempt = coordinator.begin(ID, None)?;
         let first = attempt.authorize(0)?;
@@ -152,10 +281,11 @@ async fn every_worker_must_extend_and_settles_its_own_partial_work() -> Result<(
         assert!(attempt.authorize(1).is_err());
         attempt.finish(Outcome::Failed);
         assert!(first.reserve(StageWork::Decode(1)).is_err());
-        assert!(stage1.session(ID).is_err() && stage2.session(ID).is_err());
         Ok(())
     })
     .await??;
+    tokio::time::timeout(Duration::from_secs(5), buyer.registry.drained()).await?;
+    assert!(active.0.session(ID).is_err() && active.1.session(ID).is_err());
     let usage1 = StageUsage {
         prefill_tokens: 240,
         ..Default::default()
@@ -456,6 +586,7 @@ async fn co_located_worker_requires_approval_and_settles_once_without_a_network_
         Ok(())
     })
     .await??;
+    tokio::time::timeout(Duration::from_secs(5), buyer.registry.drained()).await?;
     let mut counts = Vec::new();
     while let Ok(event) = buyer.events.try_recv() {
         if let Event::Finish {

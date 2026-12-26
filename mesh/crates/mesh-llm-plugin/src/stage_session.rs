@@ -103,6 +103,12 @@ mod tests {
     use crate::host_capabilities::unsupported_requirement;
 
     #[test]
+    fn stage_sessions_have_a_distinct_wire_id_from_model_sources() {
+        assert_eq!(crate::proto::ServiceKind::ModelSource as i32, 8);
+        assert_eq!(crate::proto::ServiceKind::StageSession as i32, 9);
+    }
+
+    #[test]
     fn requires_host_support_and_declares_no_operations() {
         let manifest = crate::plugin_manifest![stage_session()];
         assert_eq!(manifest.capabilities, [CAPABILITY]);

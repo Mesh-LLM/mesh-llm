@@ -934,6 +934,7 @@ async fn non_coordinator_stop_of_absent_stage_preserves_transport_bridge() -> Re
                 shutdown_generation: 1,
             },
         ),
+        false,
     ).await?;
 
     assert!(node.stage_transport_bridge_is_running(&key).await);

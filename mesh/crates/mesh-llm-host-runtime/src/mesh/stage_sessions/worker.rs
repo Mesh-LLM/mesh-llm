@@ -42,12 +42,13 @@ impl SessionRegistry {
         Ok(activity)
     }
 
+    pub(super) async fn drained(&self) {
+        self.shutting_down.closed().await;
+    }
+
     pub(crate) async fn shutdown(&self) {
         self.shutting_down.send_replace(true);
-        if timeout(SHUTDOWN_GRACE, self.shutting_down.closed())
-            .await
-            .is_err()
-        {
+        if timeout(SHUTDOWN_GRACE, self.drained()).await.is_err() {
             tracing::warn!("stage session reports still pending at shutdown deadline");
         }
     }
@@ -175,8 +176,16 @@ pub(super) struct Claim {
 
 impl Drop for Claim {
     fn drop(&mut self) {
+        self.retire();
+    }
+}
+
+impl Claim {
+    /// Remove the attempt before returning a local result. Reservations that
+    /// were already issued can settle while the final report is pending.
+    pub(super) fn retire(&mut self) {
         self.allowance.close();
-        if let Some(stage) = self.stage.upgrade() {
+        if let Some(stage) = std::mem::take(&mut self.stage).upgrade() {
             let mut attempts = stage.attempts.lock().expect("stage attempts poisoned");
             attempts.active.remove(&self.attempt);
             // Bound transport replay history. The plugin owns durable deduplication

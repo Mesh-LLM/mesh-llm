@@ -95,6 +95,15 @@ impl StageCoordinator for Coordinator {
         id: StageAttempt,
         _frontend_request_id: Option<[u8; 16]>,
     ) -> Result<Box<dyn CoordinatedAttempt>> {
+        self.begin_attempt(id).inspect_err(|error| {
+            // Skippy deliberately returns a generic error to the HTTP client.
+            tracing::warn!(attempt = ?id, plugin = %self.registry.plugin, "stage session begin failed: {error:#}");
+        })
+    }
+}
+
+impl Coordinator {
+    fn begin_attempt(&self, id: StageAttempt) -> Result<Box<dyn CoordinatedAttempt>> {
         // Skippy invokes this on its blocking request thread. Pin one service
         // generation per binding before asking any plugin to reserve funds.
         let shutdown = self.registry.track()?;
@@ -164,8 +173,8 @@ struct Chain {
     failed: bool,
 }
 
-impl CoordinatedAttempt for Attempt {
-    fn authorize(&self, total_positions: u64) -> Result<Arc<Allowance>> {
+impl Attempt {
+    fn authorize_positions(&self, total_positions: u64) -> Result<Arc<Allowance>> {
         let mut guard = self.state.lock().expect("stage attempt poisoned");
         let chain = guard.as_mut().context("stage attempt is closed")?;
         ensure!(!chain.failed, "stage attempt already failed");
@@ -183,10 +192,13 @@ impl CoordinatedAttempt for Attempt {
                     .iter_mut()
                     .map(|participant| participant.authorize(&self.node, limit, &chain.shutdown)),
             ));
-            for approval in approvals {
+            for (participant, approval) in chain.stages.iter().zip(approvals) {
                 if let Err(error) = approval {
                     chain.failed = true;
-                    return Err(error.context("split stage authorization failed"));
+                    return Err(error.context(format!(
+                        "stage {} on worker {}",
+                        participant.session.stage_id, participant.session.worker_id
+                    )));
                 }
             }
             chain.granted = limit;
@@ -194,14 +206,32 @@ impl CoordinatedAttempt for Attempt {
         }
         Ok(self.local.clone())
     }
+}
+
+impl CoordinatedAttempt for Attempt {
+    fn authorize(&self, total_positions: u64) -> Result<Arc<Allowance>> {
+        self.authorize_positions(total_positions)
+            .inspect_err(|error| {
+                tracing::warn!(
+                    total_positions,
+                    "split stage authorization failed: {error:#}"
+                );
+            })
+    }
 
     fn finish(&self, outcome: Outcome) {
-        let Some(chain) = self.state.lock().expect("stage attempt poisoned").take() else {
+        let Some(mut chain) = self.state.lock().expect("stage attempt poisoned").take() else {
             return;
         };
+        // Stop local work immediately. Only settlement can outlive the request.
+        self.local.close();
+        for stage in &mut chain.stages {
+            if let Target::Local(claim) = &mut stage.target {
+                claim.retire();
+            }
+        }
         // Cancellation may have won before the first authorization call.
         if chain.granted == 0 && !chain.failed {
-            self.local.close();
             return;
         }
         let outcome = match outcome {
@@ -210,12 +240,17 @@ impl CoordinatedAttempt for Attempt {
             Outcome::Cancelled => StageOutcome::Cancelled,
             Outcome::Failed => StageOutcome::Failed,
         };
-        self.runtime.block_on(join_all(
-            chain
-                .stages
-                .into_iter()
-                .map(|p| p.finish(outcome, &chain.shutdown)),
-        ));
+        // The receiver stays alive until every report completes, so shutdown
+        // still drains the reports without blocking the inference thread.
+        self.runtime.spawn(async move {
+            join_all(
+                chain
+                    .stages
+                    .into_iter()
+                    .map(|p| p.finish(outcome, &chain.shutdown)),
+            )
+            .await;
+        });
     }
 }
 
