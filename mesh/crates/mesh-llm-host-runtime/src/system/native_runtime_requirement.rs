@@ -1,5 +1,6 @@
 //! Native serving eligibility at the host startup and local-load boundaries.
 
+use super::native_runtime_install::NativeRuntimeResolutionError;
 use crate::{RuntimeOptions, plugin};
 use anyhow::{Result, bail};
 use std::sync::Mutex;
@@ -147,10 +148,15 @@ async fn give_up_start(options: &RuntimeOptions, error: anyhow::Error) -> Result
         crate::runtime::startup_update_check::auto_update_with_plugin_gate(options, Some(&error))
             .await;
     let error = load_error_after_update(error, update);
-    if native_runtime_cannot_load(&error) && !options.client {
-        return Err(error.context(
-            "this machine can't load its native runtime. `mesh-llm client` joins a mesh without one",
-        ));
+    if native_runtime_cannot_load(&error) {
+        let mut text = "this machine can't load its native runtime".to_string();
+        if cpu_cannot_run_native_runtime(&error) {
+            text += ". A newer release may support its CPU: run `mesh-llm update`, then restart the service";
+        }
+        if !options.client {
+            text += ". `mesh-llm client` joins a mesh without one";
+        }
+        return Err(error.context(text));
     }
     Err(error)
 }
@@ -212,13 +218,29 @@ pub fn native_runtime_cannot_load(error: &anyhow::Error) -> bool {
     error
         .downcast_ref()
         .is_some_and(|error| !matches!(error, AlreadyLoaded))
+        || cpu_cannot_run_native_runtime(error)
+}
+
+/// Whether the reason is this machine's CPU, so that every start of this
+/// release fails the same way. Not if the release catalog couldn't be
+/// fetched: it may have a runtime for this CPU.
+pub fn cpu_cannot_run_native_runtime(error: &anyhow::Error) -> bool {
+    use skippy_ffi::NativeRuntimeLoadError::CpuFeaturesMissing;
+    matches!(error.downcast_ref(), Some(CpuFeaturesMissing(_)))
+        || error
+            .downcast_ref::<NativeRuntimeResolutionError>()
+            .is_some_and(|error| {
+                let mut candidates = error.candidates.iter();
+                error.catalogs.remote_error.is_none()
+                    && candidates.any(|one| one.missing_cpu_features().is_some())
+            })
 }
 
 #[cfg(feature = "dynamic-native-runtime")]
 fn is_runtime_availability_error(error: &anyhow::Error) -> bool {
     native_runtime_cannot_load(error)
         || error
-            .downcast_ref::<super::native_runtime_install::NativeRuntimeResolutionError>()
+            .downcast_ref::<NativeRuntimeResolutionError>()
             .is_some_and(|error| !error.enumeration_failed)
         || error
             .downcast_ref::<reqwest::Error>()

@@ -161,6 +161,7 @@ mod tests {
                 arch: "aarch64".to_string(),
                 target: None,
                 min_glibc: Some("2.17".to_string()),
+                cpu_variants: Vec::new(),
             },
             backend,
             rank: 0,
@@ -219,6 +220,7 @@ mod tests {
             arch: "aarch64".to_string(),
             target_triple: None,
             glibc_version: None,
+            cpu_features: None,
             available_flavors: BTreeSet::from([
                 NativeRuntimeBackendKind::Cpu,
                 NativeRuntimeBackendKind::Cuda,

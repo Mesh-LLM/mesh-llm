@@ -425,9 +425,13 @@ mod dynamic {
         options.release_version = startup_selection.mesh_version.clone();
         let discovered_bundle_dirs =
             filter_startup_bundle_dirs(discovered_bundle_dirs, &profile, &startup_selection);
-        let discovered_bundle_dirs_empty = discovered_bundle_dirs.is_empty();
+        // One for another CPU stays with the installer, which names the reason
+        // if it finds nothing better.
+        let no_usable_bundle = !discovered_bundle_dirs
+            .iter()
+            .any(|path| bundle_fits_cpu(path, &profile));
         options.bundle_dirs = discovered_bundle_dirs;
-        if discovered_bundle_dirs_empty
+        if no_usable_bundle
             && let Some(plan) = resolve_installed_native_runtime_plan(
                 &cache,
                 &profile,
@@ -444,7 +448,7 @@ mod dynamic {
             cache_root = %cache.root().display(),
             mesh_version = %options.release_version,
             "{}",
-            startup_install_message(discovered_bundle_dirs_empty)
+            startup_install_message(no_usable_bundle)
         );
 
         let install_result = install_executor(options.clone()).await;
@@ -515,8 +519,8 @@ mod dynamic {
         )
     }
 
-    const fn startup_install_message(discovered_bundle_dirs_empty: bool) -> &'static str {
-        if discovered_bundle_dirs_empty {
+    const fn startup_install_message(no_usable_bundle: bool) -> &'static str {
+        if no_usable_bundle {
             "No compatible installed MeshLLM native runtime found; attempting one-shot startup install"
         } else {
             "Discovered native runtime bundles take precedence over installed runtimes; attempting one-shot startup install"
@@ -632,6 +636,14 @@ mod dynamic {
                 )
             })
             .collect()
+    }
+
+    fn bundle_fits_cpu(path: &Path, profile: &HostRuntimeProfile) -> bool {
+        let Ok(manifest) = NativeRuntimeManifest::read_from_dir(path) else {
+            return true;
+        };
+        let platform = &manifest.runtime.platform;
+        platform.cpu_variant(profile.cpu_features.as_ref()).is_ok()
     }
 
     fn startup_bundle_is_eligible(

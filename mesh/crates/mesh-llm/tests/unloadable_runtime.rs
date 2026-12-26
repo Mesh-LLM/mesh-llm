@@ -18,10 +18,15 @@ struct Finished {
 }
 
 fn run(args: &[&str]) -> Finished {
+    run_with(args, &[])
+}
+
+/// `cpu_features`: what the manifest says the runtime is compiled for.
+fn run_with(args: &[&str], cpu_features: &[&str]) -> Finished {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let bundle = home.join("bundle");
-    write_unloadable_bundle(&bundle);
+    write_unloadable_bundle(&bundle, cpu_features);
     let config = home.join("config.toml");
     std::fs::write(&config, "").unwrap();
     // Windows resolves the cache folder from USERPROFILE only if it exists.
@@ -62,7 +67,7 @@ fn run(args: &[&str]) -> Finished {
 }
 
 /// Fits this build and this host, but its library is a text file.
-fn write_unloadable_bundle(dir: &Path) {
+fn write_unloadable_bundle(dir: &Path, cpu_features: &[&str]) {
     let contract = Command::new(env!("CARGO_BIN_EXE_mesh-llm"))
         .arg("--print-build-contract")
         .output()
@@ -72,6 +77,9 @@ fn write_unloadable_bundle(dir: &Path) {
     let mut platform = json!({"os": std::env::consts::OS, "arch": std::env::consts::ARCH});
     if cfg!(target_os = "linux") {
         platform["min_glibc"] = json!("2.17");
+    }
+    if !cpu_features.is_empty() {
+        platform["cpu_variants"] = json!([{"features": cpu_features}]);
     }
     let manifest = json!({"schema_version": 2, "runtime": {
         "id": "unloadable",
@@ -108,4 +116,24 @@ fn a_node_that_cannot_load_its_runtime_says_why_and_can_be_restarted() {
     }
     // A service starts it again, and the library can be there by then.
     assert_eq!(serve.code, Some(1), "{}", serve.stderr);
+}
+
+#[test]
+fn a_node_whose_cpu_cannot_run_the_runtime_asks_not_to_be_restarted() {
+    let runtime_for = &["made-up"];
+    let serve = run_with(&["serve"], runtime_for);
+    // A later start of this node may install a release that runs here.
+    let updating = run_with(&["serve", "--auto-update"], runtime_for);
+    assert_eq!(updating.code, Some(1), "{}", updating.stderr);
+
+    // CPU features are detected on x86-64 only. Elsewhere the library is tried.
+    if cfg!(target_arch = "x86_64") {
+        for text in ["compiled for MADE-UP", "`mesh-llm update`"] {
+            assert!(serve.stderr.contains(text), "{}", serve.stderr);
+        }
+        assert_eq!(serve.code, Some(78), "{}", serve.stderr);
+    } else {
+        assert!(serve.stderr.contains(REASON), "{}", serve.stderr);
+        assert_eq!(serve.code, Some(1), "{}", serve.stderr);
+    }
 }

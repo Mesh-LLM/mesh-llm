@@ -344,6 +344,29 @@ background and own restart/logging behavior. Starting a second foreground
 daemon against the same ports does not control the service; stop or disable
 the setup-managed service first when switching execution styles.
 
+### When the CPU can't run the native runtime
+
+If startup fails because the CPU lacks a required feature, `mesh-llm serve`
+names the feature and exits with code 78 by default. The current systemd
+user unit leaves the service stopped. With `--auto-update`, `serve` exits
+with code 1 for the same failure and systemd retries after 5 seconds.
+
+A newer release may support your CPU. Use your package manager for a packaged
+install or run `mesh-llm update` for a release bundle. An update keeps
+`runtime.native_runtime.selection` in your config. If it pins an incompatible
+runtime, change or remove the pin. Then restart the service.
+
+If an older systemd unit keeps restarting after exit 78, check for custom
+`serve` flags first. Setup overwrites the unit and immediately restarts the
+service without flags you added there, including `--auto-update`.
+
+- For a customized unit, add `RestartPreventExitStatus=78` under `[Service]`
+  in the existing unit. Run `systemctl --user daemon-reload`, then
+  `systemctl --user restart mesh-llm.service`.
+- For an unmodified unit, run `mesh-llm setup --service --skip-runtime`.
+  Skipping runtime installation lets setup reach the service step even
+  when no runtime fits the CPU.
+
 ## Related guides
 
 - [Config File](/docs/configuration/#runtime)
