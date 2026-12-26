@@ -3,32 +3,63 @@ use crate::inference::skippy::test_hub::{Hub, MODEL, companion_config};
 use crate::runtime::RuntimeCapacityLedger;
 use serial_test::serial;
 
-const COMPANION: &str = "mtp-on-demand-BF16.gguf";
+const COMPANION: &str = "mtp-applied-BF16.gguf";
+
+/// The node started with another draft in its config.
+#[tokio::test]
+#[serial]
+async fn an_on_demand_load_downloads_the_draft_of_its_own_config_before_it_advertises_the_model() {
+    let hub = Hub::start(None).await;
+    hub.stall(true);
+    let node = node(u64::MAX).await;
+
+    tokio::select! {
+        loaded = load(&hub, &node) => panic!("{:?}", loaded.err()),
+        () = hub.half_arrived(COMPANION) => {}
+    }
+
+    assert!(node.serving_models().await.is_empty());
+    let requests = hub.requests();
+    assert!(
+        !requests
+            .iter()
+            .any(|request| request.contains("mtp-startup")),
+        "{requests:?}"
+    );
+}
 
 #[tokio::test]
 #[serial]
-async fn an_on_demand_load_downloads_a_draft_it_needs_before_it_reserves_capacity() {
+async fn an_on_demand_load_that_has_no_room_downloads_no_draft() {
     let hub = Hub::start(None).await;
 
-    let error = load_without_capacity(&hub).await;
+    let error = load(&hub, &node(0).await).await.unwrap_err();
 
-    assert!(hub.has_companion(COMPANION), "{error:#}");
+    assert!(error.to_string().contains("capacity"), "{error:#}");
+    assert_eq!(hub.requests(), [""; 0]);
 }
 
-/// The test node has no capacity, so this load ends at the reservation, before
-/// it advertises the model.
-async fn load_without_capacity(hub: &Hub) -> anyhow::Error {
-    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+async fn node(capacity: u64) -> mesh::Node {
+    let mut node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .unwrap();
-    let config = companion_config("mtp", COMPANION);
+    node.local_runtime_capacity_bytes = capacity;
+    node.set_applied_config_for_test(companion_config("mtp", COMPANION))
+        .await;
+    node
+}
+
+async fn load(hub: &Hub, node: &mesh::Node) -> Result<api::RuntimeLoadResponse> {
+    let options = RuntimeOptions::default();
+    let startup = companion_config("mtp", "mtp-startup-BF16.gguf");
+    let config = load::effective_model_load_config(node, &options, &startup).await;
     let (target_tx, _targets) = tokio::sync::watch::channel(election::ModelTargets::default());
     let (control_tx, _control_rx) = tokio::sync::mpsc::unbounded_channel();
     let (runtime_event_tx, _runtime_event_rx) = tokio::sync::mpsc::unbounded_channel();
     let mut ctx = RunAutoRuntimeLoopContext {
-        options: &RuntimeOptions::default(),
-        config: &config,
-        node: &node,
+        options: &options,
+        config: &startup,
+        node,
         primary_model_name: "",
         target_tx: &Arc::new(target_tx),
         control_tx: &control_tx,
@@ -52,7 +83,7 @@ async fn load_without_capacity(hub: &Hub) -> anyhow::Error {
         model_target_reconciliation_state: ModelTargetReconciliationState::default(),
     };
 
-    let result = load::load_runtime_model(
+    load::load_runtime_model(
         &mut ctx,
         &config,
         hub.write_target().to_string_lossy().into_owned(),
@@ -61,9 +92,5 @@ async fn load_without_capacity(hub: &Hub) -> anyhow::Error {
         false,
         api::RuntimeLoadSizing::default(),
     )
-    .await;
-
-    let error = result.expect_err("the node has no capacity");
-    assert!(node.serving_models().await.is_empty(), "{error:#}");
-    error
+    .await
 }

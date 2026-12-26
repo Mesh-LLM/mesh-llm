@@ -878,14 +878,6 @@ pub(super) async fn load_runtime_model(
             .await?
         }
     };
-    let config_selector = config_model_id
-        .as_deref()
-        .or_else(|| model_overrides.map(|model| model.model.as_str()));
-    // Before the load reserves capacity and advertises the model.
-    // shortcut: when this load needs its draft, other on-demand loads wait for
-    // the download, which has no time limit, as they do for a model's own; move
-    // both off the control loop when slow downloads must not hold up other loads.
-    skippy::fetch_configured_draft(config, config_selector, &model_path).await;
     let PreparedLoadSizing {
         startup_plan,
         pinned_gpu,
@@ -940,6 +932,14 @@ pub(super) async fn load_runtime_model(
         load_started,
     )?;
     load_op.capacity_changed(&runtime_model_name);
+    let config_selector = config_model_id
+        .as_deref()
+        .or_else(|| model_overrides.map(|model| model.model.as_str()));
+    // Once nothing refuses the load, and before it advertises the model.
+    // shortcut: when this load needs its draft, other on-demand loads wait for
+    // the download, which has no time limit, as they do for a model's own; move
+    // both off the control loop when slow downloads must not hold up other loads.
+    skippy::fetch_configured_draft(config, config_selector, &model_path).await;
     add_serving_assignment(ctx.node, ctx.primary_model_name, &runtime_model_name).await;
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();

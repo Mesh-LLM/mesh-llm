@@ -23,7 +23,10 @@ use crate::runtime::{local_decision::is_decision_model, local_onnx};
 
 /// Downloads the draft the config names when it is not cached and the load
 /// fails without it; a load resolves its config from the cache. The download
-/// can take long: call this before the load takes the load gate or capacity.
+/// can take long. At startup, call this before the load gate and the capacity
+/// reservation: models load side by side there, and the others need both. On
+/// demand, loads run one by one: call it after the reservation, so that a load
+/// without room downloads nothing.
 /// Only for a load that is not split: every node of a split would download it.
 pub(crate) async fn fetch_configured_draft(
     mesh_config: &MeshConfig,
