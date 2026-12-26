@@ -638,6 +638,7 @@ async fn a_dispatch_that_cannot_honor_the_policy_answers_with_its_code() {
     let no_model = AutoRouteDecision {
         effective_model: None,
         required_tokens: None,
+        dual_mesh_pair: None,
     };
     for (headers, coded) in [(RECEIPTS, true), ("", false)] {
         let target = hex::encode(test_endpoint_id(0x0a).as_bytes());

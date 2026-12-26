@@ -114,6 +114,18 @@ pub enum ModelWorkloadClass {
     Unknown,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ModelSpecialty {
+    /// Primary expertise domain, e.g. `"medical"` or `"legal"`.
+    pub domain: String,
+    /// Optional jurisdiction or sub-specialty scope, e.g. `"au"`, `"us"`, `"clinical"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Short summary of strengths and routing boundaries shown to decision models.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct ServedModelMetadata {
     /// Effort strings observed by the loaded chat template, in probe order.
@@ -137,6 +149,9 @@ pub struct ServedModelMetadata {
     /// Output modalities reported by the serving runtime's discovery API.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output_modalities: Vec<String>,
+    /// Curated or configured domain specialties advertised by this model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub specialties: Vec<ModelSpecialty>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub architecture: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -172,6 +187,7 @@ impl ServedModelMetadata {
             && self.operations.is_empty()
             && self.input_modalities.is_empty()
             && self.output_modalities.is_empty()
+            && self.specialties.is_empty()
             && self.architecture.is_none()
             && self.parameter_size.is_none()
             && self.parameter_count_b.is_none()

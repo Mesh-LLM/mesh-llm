@@ -559,6 +559,13 @@ message ServedModelMetadata {
   repeated string operations = 16;
   repeated string input_modalities = 17;
   repeated string output_modalities = 18;
+  repeated ModelSpecialty specialties = 19;
+}
+
+message ModelSpecialty {
+  string domain = 1;
+  optional string scope = 2;
+  optional string description = 3;
 }
 
 message ThinkingEfforts {

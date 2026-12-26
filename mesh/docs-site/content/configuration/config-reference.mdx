@@ -210,6 +210,7 @@ normal warnings in every mode.
 | `request_defaults` | object | empty provider-specific request defaults | `[[models]]` only | model reload | wired | none |
 | `source` | object | model reference; optional local_dir or repo/revision override | `[[models]]` only | model reload | wired | none |
 | `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
+| `specialties` | array of object | inferred from curated model identity/GGUF metadata when unset; `[]` marks a model generalist; entries `{ domain, scope?, description? }` advertise domain expertise for specialist decision routing | `[[models]]` only | model reload | wired | none |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
 | `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
 | `model_fit.ctx_size` | integer | `0` = auto | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |

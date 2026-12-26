@@ -988,6 +988,40 @@ pub(super) fn translated_json_body(
     }
 }
 
+pub(in crate::network::openai) fn translate_buffered_json_body(
+    body: &serde_json::Value,
+    response_adapter: proxy::ResponseAdapter,
+    status: u16,
+    responses_turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
+) -> Result<serde_json::Value, skippy_inference_api::InferenceError> {
+    translated_json_body(body, response_adapter, status, responses_turn)
+}
+
+pub(in crate::network::openai) async fn send_buffered_chat_sse(
+    stream: ClientStream,
+    response: &serde_json::Value,
+    extra_headers: &[(&str, String)],
+) -> std::io::Result<()> {
+    stream_adapters::send_chat_sse(stream, response, extra_headers, false).await
+}
+
+pub(in crate::network::openai) async fn send_buffered_responses_sse(
+    stream: ClientStream,
+    response: &serde_json::Value,
+    extra_headers: &[(&str, String)],
+    turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
+) -> std::io::Result<Vec<serde_json::Value>> {
+    stream_adapters::send_responses_sse(stream, response, extra_headers, None, turn).await
+}
+
+pub(in crate::network::openai) async fn send_buffered_anthropic_messages_sse(
+    stream: ClientStream,
+    response: &serde_json::Value,
+    extra_headers: &[(&str, String)],
+) -> std::io::Result<()> {
+    stream_adapters::send_anthropic_messages_sse(stream, response, extra_headers, false).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

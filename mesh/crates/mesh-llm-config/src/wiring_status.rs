@@ -651,6 +651,7 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     managed_models::REQUEST_DEFAULTS,
     managed_models::SOURCE,
     managed_models::DOWNLOAD_SOURCES,
+    managed_models::SPECIALTIES,
     WiringEntry {
         path: "hardware.model_path",
         status: WiringStatus::Wired,

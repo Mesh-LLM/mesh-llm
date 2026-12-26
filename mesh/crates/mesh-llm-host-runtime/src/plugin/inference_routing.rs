@@ -68,6 +68,11 @@ pub(crate) fn plugin_inference_descriptor(
     parameter_count_b: Option<f64>,
 ) -> ServedModelDescriptor {
     let workload_class = endpoint_workload_class(protocol);
+    let specialties = if workload_class == ModelWorkloadClass::CausalGeneration {
+        crate::models::specialties::resolve_model_specialties(model_name, None)
+    } else {
+        Vec::new()
+    };
     ServedModelDescriptor {
         identity: ServedModelIdentity {
             model_name: model_name.to_string(),
@@ -85,6 +90,7 @@ pub(crate) fn plugin_inference_descriptor(
         metadata: Some(ServedModelMetadata {
             workload_class: Some(workload_class),
             parameter_count_b,
+            specialties,
             ..Default::default()
         }),
         ..Default::default()
