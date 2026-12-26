@@ -643,7 +643,7 @@ pub async fn run_goose(
     console_port: u16,
     joining: &JoiningOptions,
 ) -> Result<()> {
-    let client = reqwest::Client::builder()
+    let client = mesh_llm_system::local_http::local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
@@ -735,7 +735,7 @@ pub async fn run_claude(
     console_port: u16,
     joining: &JoiningOptions,
 ) -> Result<()> {
-    let client = reqwest::Client::builder()
+    let client = mesh_llm_system::local_http::local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
