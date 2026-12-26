@@ -622,6 +622,38 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
+    #[test]
+    #[serial_test::serial]
+    fn settings_of_a_plugin_named_without_a_folder_can_come_from_a_batch_file() {
+        let folder = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            folder.path().join("mesh-test-npm-plugin.cmd"),
+            "@if \"%~1\"==\"--print-package-manifest\" type \"%~dp0manifest.json\"\r\n",
+        )
+        .expect("write batch file");
+        std::fs::write(
+            folder.path().join("manifest.json"),
+            r#"{"config_schema":{"plugin_name":"demo","schema_version":1,"allow_unvalidated_config":true}}"#,
+        )
+        .expect("write manifest");
+        let raw = "[[plugin]]\nname = \"demo\"\ncommand = \"mesh-test-npm-plugin\"\n\n[plugin.settings]\nurl = \"http://127.0.0.1:8000/v1\"\n";
+        let config: MeshConfig = toml::from_str(raw).expect("config should parse");
+        let path = format!(
+            "{};{}",
+            folder.path().display(),
+            std::env::var("PATH").unwrap()
+        );
+        mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+            mesh_llm_config::validate_config_with_plugin_schemas(&config, Some(raw), |name| {
+                super::strict_plugin_schema_availability_for_config_with_store_root(
+                    None, &config, name,
+                )
+            })
+        })
+        .expect("the plugin gives its manifest, so its settings are accepted");
+    }
+
     #[cfg(unix)]
     #[test]
     fn command_manifest_probe_respects_store_override_args_empty_settings_and_schema_checks() {

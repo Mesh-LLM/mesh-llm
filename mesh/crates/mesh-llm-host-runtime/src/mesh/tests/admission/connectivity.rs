@@ -285,7 +285,8 @@ async fn cached_unadmitted_connection_completes_gossip_before_reuse() -> Result<
 
     configure_requirement_node(&requester, &policy, Some(&trusted_signer)).await?;
     configure_requirement_node(&remote, &policy, None).await?;
-    requester.start_accepting();
+    // Only the remote accepts: it redials once the unadmitted connection
+    // closes, and an accepted redial would be cached before admission.
     remote.start_accepting();
 
     let cached_conn = connect_mesh(

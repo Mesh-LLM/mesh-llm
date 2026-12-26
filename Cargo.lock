@@ -4452,6 +4452,7 @@ dependencies = [
  "libc",
  "mesh-llm-build-info",
  "mesh-llm-skills",
+ "mesh-llm-system",
  "reqwest",
  "serde",
  "serde_json",

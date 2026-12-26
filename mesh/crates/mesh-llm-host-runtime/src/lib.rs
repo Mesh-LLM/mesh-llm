@@ -131,6 +131,7 @@ pub use runtime::{
     MeshGuardrailMode, RuntimeOptions, RuntimeSurface, ServingStrategy,
     console_session_mode_for_runtime_surface,
 };
+pub use system::native_runtime_requirement::native_runtime_cannot_load;
 
 /// Configure the ggml Metal pipeline cache directory.
 ///

@@ -549,6 +549,17 @@ impl Node {
         self.owner_control_update_from_state(&state)
     }
 
+    /// The configuration currently applied to this node.
+    ///
+    /// This is the startup file plus every `apply-config` since startup, which is
+    /// what a surface honouring a `model reload`-scoped setting reads instead of
+    /// the process-startup snapshot. It is not the effective configuration on its
+    /// own: process-level CLI overrides never live here, so callers must re-apply
+    /// them (see `runtime::run_auto::apply_cli_config_overrides`).
+    pub(crate) async fn applied_config(&self) -> crate::plugin::MeshConfig {
+        self.config_state.lock().await.config().clone()
+    }
+
     #[cfg(test)]
     pub(crate) async fn replace_config_state_for_test(
         &self,
@@ -559,6 +570,19 @@ impl Node {
         *self.config_state.lock().await = state;
         let _ = self.config_revision_tx.send(revision);
         Ok(())
+    }
+
+    /// Install an applied configuration that no file backs.
+    ///
+    /// [`Self::replace_config_state_for_test`] reads a config file, so it also
+    /// inherits `MESH_LLM_CONFIG` and the other `MESH_LLM_*` overrides from the
+    /// ambient environment. A test that only needs a configuration the node has
+    /// applied installs it here instead: nothing is read from the filesystem and
+    /// nothing is persisted.
+    #[cfg(test)]
+    pub(crate) async fn set_applied_config_for_test(&self, config: crate::plugin::MeshConfig) {
+        *self.config_state.lock().await =
+            crate::runtime::config_state::ConfigState::in_memory(config);
     }
 
     pub(crate) fn owner_control_watch_response(
@@ -735,6 +759,28 @@ impl Node {
         }
     }
 
+    /// Takes up the access settings of the configuration just applied. Blocks
+    /// on the config lock, so it runs off the async runtime.
+    fn read_applied_access_settings(&self) {
+        let state = self.config_state.blocking_lock();
+        if state.is_in_memory() {
+            self.private_nodes.apply_in_memory(state.config());
+            self.request_tier_owners.apply_in_memory(state.config());
+        } else {
+            drop(state);
+            self.private_nodes.reload_now();
+            self.request_tier_owners.reload_now();
+        }
+    }
+
+    /// The approval rules the running plugins still enforce.
+    async fn enforced_plugin_approvals(&self) -> Vec<(String, String)> {
+        self.plugin_manager()
+            .await
+            .map(|manager| manager.enforced_approvals())
+            .unwrap_or_default()
+    }
+
     pub(crate) async fn handle_owner_control_apply_config(
         &self,
         send: &mut OperatorAnswers<'_>,
@@ -797,10 +843,15 @@ impl Node {
         let config_state = Arc::clone(&self.config_state);
         let node = self.clone();
         let runtime = tokio::runtime::Handle::current();
+        let enforced_approvals = node.enforced_plugin_approvals().await;
         let expected_revision = apply.expected_revision;
         let raw_toml = config_snapshot.config_toml;
         let apply_result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins)?;
+            preflight_pushed_config_for_current_node(
+                &mesh_config,
+                &current_plugins,
+                &enforced_approvals,
+            )?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
@@ -811,15 +862,7 @@ impl Node {
                 runtime.clone(),
             );
             // Read the effective settings before reporting the apply outcome.
-            let state = config_state.blocking_lock();
-            if state.is_in_memory() {
-                node.private_nodes.apply_in_memory(state.config());
-                node.request_tier_owners.apply_in_memory(state.config());
-            } else {
-                drop(state);
-                node.private_nodes.reload_now();
-                node.request_tier_owners.reload_now();
-            }
+            node.read_applied_access_settings();
             Ok(applied)
         })
         .await

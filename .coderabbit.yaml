@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+
+# Keep the settings of the CodeRabbit web interface for everything not set here.
+inheritance: true
+
+reviews:
+  # In the pull request description, the summary is an edit, and ci.yml runs
+  # again on every edit of the description.
+  high_level_summary_in_walkthrough: true

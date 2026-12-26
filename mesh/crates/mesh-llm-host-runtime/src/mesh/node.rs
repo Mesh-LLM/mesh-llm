@@ -1213,10 +1213,7 @@ impl Node {
     }
 
     pub async fn set_plugin_manager(&self, plugin_manager: crate::plugin::PluginManager) {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
+        let peers = self.peers_for_mesh_snapshot(&plugin_manager, None).await;
         plugin_manager.expect_mesh_snapshots();
         *self.plugin_manager.lock().await = Some(plugin_manager.clone());
         self.broadcast_existing_mesh_snapshot(&plugin_manager, peers)
@@ -1239,30 +1236,6 @@ impl Node {
                 }
             }
         });
-    }
-
-    pub(crate) async fn emit_plugin_mesh_event(
-        &self,
-        kind: crate::plugin::proto::mesh_event::Kind,
-        peer: Option<&PeerInfo>,
-        detail_json: String,
-    ) {
-        let plugin_manager = self.plugin_manager.lock().await.clone();
-        if let Some(plugin_manager) = plugin_manager
-            && let Err(err) = plugin_manager
-                .broadcast_mesh_event(
-                    self.build_mesh_event(kind, peer.map(peer_info_to_mesh_peer), detail_json)
-                        .await,
-                )
-                .await
-        {
-            tracing::debug!(
-                "Failed to deliver plugin mesh event {:?} for {}: {err}",
-                kind,
-                peer.map(|p| p.id.fmt_short().to_string())
-                    .unwrap_or_else(|| self.endpoint.id().fmt_short().to_string())
-            );
-        }
     }
 
     pub(crate) async fn update_peer_rtt(&self, id: EndpointId, rtt_ms: u32) {

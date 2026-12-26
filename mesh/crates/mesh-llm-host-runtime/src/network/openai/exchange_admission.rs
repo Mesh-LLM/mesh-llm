@@ -183,6 +183,11 @@ async fn apply_selected_route_policy(
         return SelectedRouteAdmission::NextCandidate;
     }
     add_selected_route_metadata(stream, result.headers.clone());
+    set_exchange_headers(
+        stream,
+        &request.request_id.as_uuid().to_string(),
+        &request.exchange_id(),
+    );
     match result.error_status() {
         Some(status) => {
             let message = result.deny_message(
@@ -194,6 +199,23 @@ async fn apply_selected_route_policy(
         None => SelectedRouteAdmission::Proceed {
             receipt_audit_attempt_id,
         },
+    }
+}
+
+/// Names the exchange a response belongs to, to the caller and in the request
+/// log, so the id the caller holds finds its request.
+pub(in crate::network::openai) fn set_exchange_headers(
+    stream: &mut ClientStream,
+    request_id: &str,
+    exchange_id: &str,
+) {
+    // A continuation's head has already been sent.
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return;
+    }
+    let named = stream.set_host_response_headers(vec![("X-Exchange-Id", exchange_id.to_owned())]);
+    if named && let Some(state) = crate::logging_runtime_state() {
+        state.record_sent_exchange_id(request_id, exchange_id);
     }
 }
 
@@ -377,6 +399,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_last_route_names_the_exchange() {
+        let head = b"HTTP/1.1 200 OK\r\nx-exchange-id: upstream\r\nContent-Length: 0\r\n\r\n";
+        let (mut stream, caller) = client_pair().await;
+        set_exchange_headers(&mut stream, "request", "one");
+        set_exchange_headers(&mut stream, "request", "two");
+        stream.write_all(head).await.unwrap();
+        // The head is committed: a later route renames nothing.
+        set_exchange_headers(&mut stream, "request", "three");
+        stream.flush().await.unwrap();
+        let sent = String::from_utf8(caller_bytes(stream, caller).await).unwrap();
+        assert!(sent.contains("X-Exchange-Id: two\r\n"), "{sent}");
+        assert!(!sent.contains("upstream"), "{sent}");
+        assert!(!sent.contains("one") && !sent.contains("three"), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn a_head_is_sent_before_any_body_byte() {
+        use tokio::io::AsyncReadExt;
+
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
+        let (mut stream, mut caller) = client_pair().await;
+        set_exchange_headers(&mut stream, "request", "one");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        // No flush and no body: the caller already has the whole head.
+        let mut sent = Vec::new();
+        let wait = std::time::Duration::from_secs(20);
+        while !sent.ends_with(b"\r\n\r\n") {
+            let mut chunk = [0; 4096];
+            let read = tokio::time::timeout(wait, caller.read(&mut chunk));
+            let count = read.await.expect("a head").unwrap();
+            assert_ne!(count, 0);
+            sent.extend_from_slice(&chunk[..count]);
+        }
+        assert!(
+            String::from_utf8(sent)
+                .unwrap()
+                .contains("X-Exchange-Id: one\r\n")
+        );
+        stream.write_all(b"ok").await.unwrap();
+        assert_eq!(caller_bytes(stream, caller).await, b"ok");
+    }
+
+    #[tokio::test]
+    async fn a_head_at_the_limit_is_delivered_without_the_exchange_id() {
+        // Just inside the limit, then as the relay's own headers leave one
+        // that was.
+        for size in [64 * 1024 - 16, 64 * 1024 + 52] {
+            let start = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ";
+            let head = format!("{start}{}\r\n\r\n", "p".repeat(size - start.len() - 4));
+            let (mut stream, caller) = client_pair().await;
+            set_exchange_headers(&mut stream, "request", "one");
+            let read = tokio::spawn(async move {
+                let mut caller = caller;
+                let mut sent = Vec::new();
+                tokio::io::AsyncReadExt::read_to_end(&mut caller, &mut sent)
+                    .await
+                    .unwrap();
+                sent
+            });
+            stream.write_all(head.as_bytes()).await.unwrap();
+            drop(stream);
+            assert_eq!(read.await.unwrap(), head.as_bytes(), "{size}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_continuation_frame_passes_admission_metadata_untouched() {
         use crate::network::openai::response::stream_resume;
         let frame = b"data: {\"choices\":[]}\n\n";
@@ -384,6 +472,7 @@ mod tests {
         stream_resume::with_stream_resume(async {
             begin_continuation();
             add_selected_route_metadata(&mut stream, vec![("x-plugin".into(), "1".into())]);
+            set_exchange_headers(&mut stream, "request", "one");
             stream.write_all(frame).await.unwrap();
             stream.flush().await.unwrap();
         })

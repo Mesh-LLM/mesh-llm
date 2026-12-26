@@ -107,6 +107,218 @@ async fn model_target_reconciliation_replacement_unloads_before_loading() {
 }
 
 #[test]
+fn explicitly_unloading_a_served_alias_suppresses_its_configured_model() {
+    let mut state = ModelTargetReconciliationState::default();
+    let candidate = RuntimeUnloadCandidate {
+        owner: RuntimeUnloadOwner::Runtime,
+        config_model_id: Some("sim://small-1b".to_string()),
+        instance_id: "runtime-1".to_string(),
+        model_name: "sim-small-1b".to_string(),
+        profile: "previous-context".to_string(),
+    };
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+}
+
+/// The sequence from the reported reproduction: an on-demand configured model is
+/// unloaded by its served name, then loaded explicitly. The load reports success,
+/// so the configured identity must work again — the load's `Present` intent is a
+/// one-shot that retires when the load finishes, and the unload it superseded
+/// must not win again.
+#[test]
+fn an_explicit_load_lifts_the_unload_of_the_configured_model_it_follows() {
+    let mut state = ModelTargetReconciliationState::default();
+    let candidate = RuntimeUnloadCandidate {
+        owner: RuntimeUnloadOwner::Runtime,
+        config_model_id: Some("sim://small-1b".to_string()),
+        instance_id: "runtime-1".to_string(),
+        model_name: "sim-small-1b".to_string(),
+        profile: "previous-context".to_string(),
+    };
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+
+    // `mesh-llm load sim://small-1b` succeeds and serves as `sim-small-1b`.
+    let load = state.add_desired("sim://small-1b", "", IntentSource::ApiLoad);
+    state.record_load_success("sim://small-1b", "");
+    state.lift_superseded_unloads(&load, &["sim://small-1b", "sim-small-1b"]);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&["sim://small-1b", "sim-small-1b"]),
+        "a load that reports success must leave the configured model reachable"
+    );
+
+    // A later unload of the served instance blocks the configured name again.
+    crate::runtime::model_lifecycle::suppress_desired_for_resolved_unload_candidate(
+        &mut state,
+        &candidate,
+        IntentSource::ApiUnload,
+        false,
+        None,
+    );
+    assert!(state.blocks_configured_native_load(&["sim://small-1b"]));
+}
+
+const ALIASED_ON_DEMAND_ROW: &str = r#"
+[[models]]
+model = "sim://small-1b"
+
+[models.advanced.server]
+alias = "chat"
+"#;
+
+/// The row's served alias addresses the same model as its configured identity,
+/// under both the configuration a load reads and the one the residency registry
+/// was seeded from — an `apply-config` that renames the alias leaves both live
+/// until a restart.
+#[test]
+fn configured_model_identities_include_the_row_alias_from_both_configurations() {
+    let startup: plugin::MeshConfig =
+        toml::from_str(ALIASED_ON_DEMAND_ROW).expect("aliased model config parses");
+    let mut applied = startup.clone();
+    applied.models[0]
+        .advanced
+        .as_mut()
+        .and_then(|advanced| advanced.server.as_mut())
+        .expect("the row keeps its server config")
+        .alias = Some("chat-next".to_string());
+
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &startup,
+        &applied,
+        "sim://small-1b",
+        "sim://small-1b",
+    );
+
+    for identity in ["sim://small-1b", "chat", "chat-next"] {
+        assert!(
+            identities.iter().any(|known| known == identity),
+            "{identity} should address the configured row, got {identities:?}"
+        );
+    }
+}
+
+/// An unload of a model that is not loaded has no instance to be resolved
+/// through, so it is recorded under whatever name it was typed with — the alias,
+/// in this reproduction. A later explicit load must still lift it, or the alias
+/// stays refused until a restart.
+#[test]
+fn an_explicit_load_lifts_an_unload_recorded_under_the_row_alias() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_ON_DEMAND_ROW).expect("aliased model config parses");
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        "sim://small-1b",
+        "sim://small-1b",
+    );
+    let reachable: Vec<&str> = identities.iter().map(String::as_str).collect();
+
+    let mut state = ModelTargetReconciliationState::default();
+    // `mesh-llm unload chat` after an idle eviction: stored as typed.
+    state.suppress_desired_with_id("chat", "", None, IntentSource::ApiUnload, false, None);
+    assert!(state.blocks_configured_native_load(&reachable));
+
+    // `mesh-llm load sim://small-1b` succeeds and serves as `chat`.
+    let load = state.add_desired_with_id("sim://small-1b", "", IntentSource::ApiLoad, None);
+    state.record_load_success("sim://small-1b", "");
+    let lifted: Vec<&str> = reachable.iter().copied().chain(["chat"]).collect();
+    state.lift_superseded_unloads(&load, &lifted);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&reachable),
+        "an explicit load must lift the unload it followed, whatever name that unload was recorded under"
+    );
+}
+
+const ALIASED_REMOTE_ROW: &str = r#"
+[[models]]
+model = "unsloth/Qwen3-0.6B-GGUF:Q4_K_M"
+
+[models.advanced.server]
+alias = "chat"
+"#;
+
+/// The canonical spelling of the row above: the same model, written the other
+/// way a load may name it. Row selection resolves it to that row (#3572).
+const ALIASED_REMOTE_ROW_SPELLING: &str = "unsloth/Qwen3-0.6B-GGUF@main:Q4_K_M";
+
+/// A load may name a configured row by another spelling of the same model, and
+/// row selection still picks that row. The row's alias addresses the same model,
+/// so it must be listed too: an unload recorded under the alias is otherwise
+/// never lifted by such a load.
+#[test]
+fn configured_model_identities_include_the_alias_for_another_spelling_of_the_row() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_REMOTE_ROW).expect("aliased model config parses");
+
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        ALIASED_REMOTE_ROW_SPELLING,
+        ALIASED_REMOTE_ROW_SPELLING,
+    );
+
+    for identity in [
+        ALIASED_REMOTE_ROW_SPELLING,
+        "unsloth/Qwen3-0.6B-GGUF:Q4_K_M",
+        "chat",
+    ] {
+        assert!(
+            identities.iter().any(|known| known == identity),
+            "{identity} should address the configured row, got {identities:?}"
+        );
+    }
+}
+
+/// The reported reproduction: `unload chat`, then a load of the row's model
+/// under its canonical spelling. The load succeeds, so the alias must work
+/// again, exactly as it does for a load of the row's own name.
+#[test]
+fn an_explicit_load_by_another_spelling_lifts_an_unload_recorded_under_the_row_alias() {
+    let config: plugin::MeshConfig =
+        toml::from_str(ALIASED_REMOTE_ROW).expect("aliased model config parses");
+    let identities = crate::runtime::control_loop::configured_model_identities(
+        &config,
+        &config,
+        ALIASED_REMOTE_ROW_SPELLING,
+        ALIASED_REMOTE_ROW_SPELLING,
+    );
+    let reachable: Vec<&str> = identities.iter().map(String::as_str).collect();
+
+    let mut state = ModelTargetReconciliationState::default();
+    // `mesh-llm unload chat` while nothing is loaded: stored as typed.
+    state.suppress_desired_with_id("chat", "", None, IntentSource::ApiUnload, false, None);
+    assert!(state.blocks_configured_native_load(&reachable));
+
+    // `mesh-llm load unsloth/Qwen3-0.6B-GGUF@main:Q4_K_M` succeeds.
+    let load =
+        state.add_desired_with_id(ALIASED_REMOTE_ROW_SPELLING, "", IntentSource::ApiLoad, None);
+    state.record_load_success(ALIASED_REMOTE_ROW_SPELLING, "");
+    state.lift_superseded_unloads(&load, &reachable);
+    state.retire_one_shot_present(&load);
+
+    assert!(
+        !state.blocks_configured_native_load(&reachable),
+        "a load by another spelling of the row's model must lift the unload it followed"
+    );
+}
+
+#[test]
 fn pending_load_rejects_explicit_sizing_and_stacks_default_sizing() {
     let mut state = ModelTargetReconciliationState::default();
     let model_ref = "org/model@main:model.gguf";
@@ -273,12 +485,14 @@ fn resolved_unload_of_profiled_load_prevents_reconciliation_reload() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-default".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-low".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: "low-ctx".to_string(),
@@ -374,12 +588,14 @@ fn runtime_unload_target_requires_instance_id_for_duplicate_models() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-1".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Managed,
+                config_model_id: None,
                 instance_id: "runtime-2".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
@@ -398,12 +614,14 @@ fn runtime_unload_target_resolves_exact_instance_before_model_name() {
         vec![
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Runtime,
+                config_model_id: None,
                 instance_id: "runtime-1".to_string(),
                 model_name: "runtime-2".to_string(),
                 profile: String::new(),
             },
             RuntimeUnloadCandidate {
                 owner: RuntimeUnloadOwner::Managed,
+                config_model_id: None,
                 instance_id: "runtime-2".to_string(),
                 model_name: "Qwen".to_string(),
                 profile: String::new(),
@@ -655,4 +873,226 @@ fn load_failure_reaches_waiting_callers_with_its_whole_cause_chain() {
         reported.contains("not within the file bounds"),
         "{reported}"
     );
+}
+
+/// A configuration with one `[[models]]` row, the shape `apply-config` edits.
+fn applied_models_config(ctx_size: u32) -> plugin::MeshConfig {
+    plugin::MeshConfig {
+        models: vec![plugin::ModelConfigEntry {
+            model: "runtime/model".to_string(),
+            ctx_size: Some(ctx_size),
+            ..Default::default()
+        }],
+        ..plugin::MeshConfig::default()
+    }
+}
+
+/// A process-startup snapshot whose settings the schema scopes to `process
+/// restart` are deliberately different from what `apply-config` later commits.
+fn startup_config() -> plugin::MeshConfig {
+    let mut config = applied_models_config(2048);
+    config.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Pinned,
+        parallel: Some(2),
+        ..Default::default()
+    };
+    config.receipts.enabled = false;
+    config.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand;
+    let disk = &mut config.runtime.kv_cache.disk;
+    disk.mode = Some(mesh_llm_config::KvDiskTierMode::Fixed);
+    disk.directory = Some(PathBuf::from("/startup/kv-cache"));
+    disk.codec = mesh_llm_config::KvDiskCodec::Native;
+    config
+}
+
+fn applied_model(applied: &plugin::MeshConfig) -> &plugin::ModelConfigEntry {
+    applied
+        .models
+        .iter()
+        .find(|model| model.model == "runtime/model")
+        .expect("the applied configuration holds the model")
+}
+
+/// The tests install the node's configuration in memory instead of loading it
+/// from a file, so a builder's `MESH_LLM_CONFIG`, `MESH_LLM_LIFECYCLE_LOG_PARSER`
+/// or any other `MESH_LLM_*` override cannot change what they read.
+#[tokio::test]
+async fn effective_model_load_config_tracks_an_applied_models_change() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
+    // The load path turns the applied row into the sizing override the launch
+    // reads, so 2048 is the value a load sees before any apply.
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
+        Some(2048)
+    );
+
+    // `apply-config` replaces the node's applied configuration and leaves the
+    // process running; the next load must see 4096.
+    node.set_applied_config_for_test(applied_models_config(4096))
+        .await;
+
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied_model(&applied).ctx_size, Some(4096));
+    assert_eq!(
+        runtime_model_ctx_size_override(&options, Some(applied_model(&applied))),
+        Some(4096)
+    );
+}
+
+#[tokio::test]
+async fn effective_model_load_config_reapplies_process_level_cli_overrides() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    let mut committed = applied_models_config(2048);
+    committed.gpu.parallel = Some(5);
+    node.set_applied_config_for_test(committed).await;
+
+    // `--parallel 8` never reaches the config file, so reading the applied
+    // configuration alone would lose it. It wins over both the committed and
+    // the startup slot count.
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    let applied = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(applied.gpu.parallel, Some(8));
+    assert_eq!(applied_model(&applied).ctx_size, Some(2048));
+}
+
+/// `--parallel N` is the config file's `[gpu] parallel` spelled on the command
+/// line, so it resolves exactly as that value does: it applies to a model with
+/// no lane setting of its own and yields to a model's own lane count
+/// (`cli_parallel_override_lands_on_the_gpu_default_and_yields_to_a_model_setting`
+/// pins that at startup). A cold load resolves the same way, so it cannot
+/// diverge from startup.
+#[tokio::test]
+async fn effective_model_load_config_resolves_a_lane_count_like_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+    let mut options = runtime_options_for_test(&["mesh-llm"]);
+    options.parallel = Some(8);
+
+    // A model with its own lane count beats the node-wide `--parallel`.
+    let mut tuned = applied_models_config(2048);
+    tuned.models[0].parallel = Some(5);
+    node.set_applied_config_for_test(tuned).await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(5),
+        "a model's own lane count beats the node-wide fallback, as it does at startup"
+    );
+
+    // A model with no lane setting takes the `--parallel` value.
+    node.set_applied_config_for_test(applied_models_config(2048))
+        .await;
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    assert_eq!(
+        crate::runtime::startup_models::resolve_model_parallel_override(
+            applied_model(&effective).parallel,
+            &effective.gpu,
+        ),
+        Some(8),
+        "a model without its own lane setting takes the CLI value"
+    );
+}
+
+/// A committed change to a setting the schema scopes to `process restart` must
+/// wait for a restart: the next load keeps the startup value, while the model
+/// row the schema scopes to `model reload` takes the committed value.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_settings_from_startup() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let mut startup = startup_config();
+    startup.models[0].hardware = Some(plugin::HardwareConfig {
+        device: Some("metal:0".to_owned()),
+        ..Default::default()
+    });
+
+    let mut committed = applied_models_config(4096);
+    committed.gpu = plugin::GpuConfig {
+        assignment: plugin::GpuAssignment::Auto,
+        parallel: Some(7),
+        ..Default::default()
+    };
+    committed.receipts.enabled = true;
+    committed.models[0].lifecycle.load = mesh_llm_config::managed_models::ModelLoadPolicy::Startup;
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+
+    // Model reload: the committed model row is what a load uses.
+    assert_eq!(applied_model(&effective).ctx_size, Some(4096));
+    // Process restart: the load keeps the startup values, no restart having
+    // happened.
+    assert_eq!(effective.gpu.assignment, plugin::GpuAssignment::Pinned);
+    assert_eq!(effective.gpu.parallel, Some(2));
+    assert_eq!(
+        applied_model(&effective)
+            .hardware
+            .as_ref()
+            .and_then(|hardware| hardware.device.as_deref()),
+        Some("metal:0")
+    );
+    assert!(!effective.receipts.enabled);
+    assert_eq!(
+        applied_model(&effective).lifecycle.load,
+        mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
+    );
+    // The committed kv-disk codec is scoped to `process restart` too, so the
+    // load keeps the startup value.
+    assert_eq!(
+        effective.runtime.kv_cache.disk.codec,
+        mesh_llm_config::KvDiskCodec::Native
+    );
+}
+
+/// A staged `runtime.kv_cache.disk` change splits across restart scopes. The
+/// `process restart`-scoped `mode`, `directory` and `codec` a load reads (the
+/// codec through the Skippy adapter, which builds the stage's prefix cache)
+/// keep the startup values until the process restarts, while the dynamically
+/// applied `budget_mib` and `minimum_free_mib` take the committed values.
+#[tokio::test]
+async fn effective_model_load_config_keeps_process_restart_kv_disk_settings() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let startup = startup_config();
+
+    let mut committed = applied_models_config(2048);
+    let committed_disk = &mut committed.runtime.kv_cache.disk;
+    committed_disk.mode = Some(mesh_llm_config::KvDiskTierMode::Auto);
+    committed_disk.directory = Some(PathBuf::from("/committed/kv-cache"));
+    committed_disk.codec = mesh_llm_config::KvDiskCodec::CacheGen;
+    committed_disk.budget_mib = Some(4096);
+    committed_disk.minimum_free_mib = Some(2048);
+    node.set_applied_config_for_test(committed).await;
+
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let effective = effective_model_load_config(&node, &options, &startup).await;
+    let disk = &effective.runtime.kv_cache.disk;
+
+    assert_eq!(disk.mode, Some(mesh_llm_config::KvDiskTierMode::Fixed));
+    assert_eq!(disk.directory, Some(PathBuf::from("/startup/kv-cache")));
+    assert_eq!(disk.codec, mesh_llm_config::KvDiskCodec::Native);
+    assert_eq!(disk.budget_mib, Some(4096));
+    assert_eq!(disk.minimum_free_mib, Some(2048));
 }

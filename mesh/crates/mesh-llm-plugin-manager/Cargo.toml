@@ -32,6 +32,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0" }
 windows-sys = { version = "0.61", features = [
     "Win32_Security",
     "Win32_System_Diagnostics_ToolHelp",

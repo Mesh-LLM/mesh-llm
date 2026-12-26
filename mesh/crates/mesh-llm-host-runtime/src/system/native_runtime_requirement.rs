@@ -146,7 +146,13 @@ async fn give_up_start(options: &RuntimeOptions, error: anyhow::Error) -> Result
     let update =
         crate::runtime::startup_update_check::auto_update_with_plugin_gate(options, Some(&error))
             .await;
-    Err(load_error_after_update(error, update))
+    let error = load_error_after_update(error, update);
+    if native_runtime_cannot_load(&error) && !options.client {
+        return Err(error.context(
+            "this machine can't load its native runtime. `mesh-llm client` joins a mesh without one",
+        ));
+    }
+    Err(error)
 }
 
 /// The reason the start failed stays the error; a failed update is shown
@@ -198,11 +204,22 @@ fn is_unavailable_runtime_error(error: &anyhow::Error, runtime_is_unused: bool) 
     ))
 }
 
+/// Whether a runtime was found and verified, but this machine can't load it,
+/// as when a system library it needs is missing. Installing it again doesn't
+/// change that, but a later start can work.
+pub fn native_runtime_cannot_load(error: &anyhow::Error) -> bool {
+    use skippy_ffi::NativeRuntimeLoadError::AlreadyLoaded;
+    error
+        .downcast_ref()
+        .is_some_and(|error| !matches!(error, AlreadyLoaded))
+}
+
 #[cfg(feature = "dynamic-native-runtime")]
 fn is_runtime_availability_error(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<super::native_runtime_install::NativeRuntimeResolutionError>()
-        .is_some_and(|error| !error.enumeration_failed)
+    native_runtime_cannot_load(error)
+        || error
+            .downcast_ref::<super::native_runtime_install::NativeRuntimeResolutionError>()
+            .is_some_and(|error| !error.enumeration_failed)
         || error
             .downcast_ref::<reqwest::Error>()
             .is_some_and(|error| error.is_request() || error.is_connect() || error.is_timeout())
@@ -238,7 +255,7 @@ pub(crate) async fn confirm_external_provider(manager: &plugin::PluginManager) -
     require_external_inference_provider(&failure, manager.inference_endpoints().await?.len())?;
     let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
         message: format!(
-            "Serving external plugin inference without a native runtime. Local model and split-stage loading are disabled. Run `mesh-llm runtime install` and restart to enable them. Runtime resolution: {failure}"
+            "Serving external plugin inference without a native runtime. Local model and split-stage loading are disabled. Native runtime: {failure}"
         ),
         context: None,
     });

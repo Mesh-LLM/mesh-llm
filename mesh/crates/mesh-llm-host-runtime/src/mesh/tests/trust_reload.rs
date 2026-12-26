@@ -121,7 +121,11 @@ pub(super) async fn assert_closes(connection: &Connection) {
     let closed = tokio::time::timeout(std::time::Duration::from_secs(30), connection.closed())
         .await
         .expect("a revoked peer's open connection is closed");
-    assert!(closed.to_string().contains("owner-policy"), "{closed}");
+    // A peer that misses the owner-policy close frame may observe a reset
+    // after the node discards the connection. Either outcome ends it.
+    if !matches!(closed, iroh::endpoint::ConnectionError::Reset) {
+        assert!(closed.to_string().contains("owner-policy"), "{closed}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

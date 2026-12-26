@@ -12,7 +12,7 @@ use super::request_normalize::{
     resolve_request_object_references,
 };
 use super::routing_rank::descriptor_for_model;
-use super::workload_routing::is_audio_upload_path;
+use super::workload_routing::{is_audio_upload_path, is_binary_task_path};
 
 mod audio_multipart;
 use audio_multipart::multipart_model_field;
@@ -432,7 +432,7 @@ impl BufferedHttpRequest {
 
     /// Document and typed image uploads are media, not model context.
     pub fn is_document_ocr_request(&self) -> bool {
-        self.method == "POST" && is_media_upload_path(&self.client_path)
+        self.method == "POST" && is_binary_task_path(&self.client_path)
     }
 
     /// A System One read renders `state` into every question's own bounded
@@ -754,7 +754,7 @@ where
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?
                 .to_owned(),
         )
-    } else if is_audio_upload_path(&parsed.path) || is_media_upload_path(&parsed.path) {
+    } else if is_audio_upload_path(&parsed.path) || is_binary_task_path(&parsed.path) {
         match parsed.content_type.as_deref() {
             Some(content_type) => multipart_model_field(content_type, &body)
                 .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?,
@@ -1133,7 +1133,7 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
             max_body_bytes: MAX_AUDIO_UPLOAD_BODY_BYTES,
             max_chunked_wire_bytes: MAX_AUDIO_UPLOAD_CHUNKED_WIRE_BYTES,
         }
-    } else if is_media_upload_path(path_only) {
+    } else if is_binary_task_path(path_only) {
         HttpReadLimits {
             max_header_bytes: default.max_header_bytes,
             max_body_bytes: MAX_DOCUMENT_UPLOAD_BODY_BYTES,
@@ -1142,21 +1142,6 @@ fn body_limits_for_path(path: &str, default: HttpReadLimits) -> HttpReadLimits {
     } else {
         default
     }
-}
-
-/// Identify binary document and image upload endpoints (a superset of the
-/// document OCR path in `workload_routing`) before attempting JSON parsing.
-fn is_media_upload_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next().unwrap_or(path),
-        "/mesh/v1/documents/ocr"
-            | "/mesh/v1/images/similarity"
-            | "/mesh/v1/images/depth"
-            | "/skippy/v1/documents/ocr"
-            | "/skippy/v1/images/similarity"
-            | "/skippy/v1/images/depth"
-            | "/skippy/v1/images/classify"
-    )
 }
 
 struct ForwardedRequestRewrite<'a> {

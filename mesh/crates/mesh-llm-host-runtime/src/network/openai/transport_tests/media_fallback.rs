@@ -38,6 +38,10 @@ impl Host {
         });
 
         let (node, channels, config) = start_http_tunnel_test_node().await;
+        // Its own announcements reach the gateway at any time and replace the
+        // record inserted below, so they must say that it is a host too.
+        node.set_role(mesh::NodeRole::Host { http_port: 9337 })
+            .await;
         node.set_hosted_models(vec![MODEL.to_owned()]).await;
         node.set_served_model_descriptors(vec![duplicate_descriptor(MODEL)])
             .await;

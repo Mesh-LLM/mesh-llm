@@ -23,9 +23,19 @@ Check the install:
 mesh-llm --version
 ```
 
+Mesh needs the Microsoft Visual C++ Redistributable. If the installer asks for
+it, install the [x64](https://aka.ms/vc14/vc_redist.x64.exe) or
+[ARM64](https://aka.ms/vc14/vc_redist.arm64.exe) version, then run the installer
+again.
+
 ## What the installer does
 
 The installer downloads the `mesh-llm` executable and adds `%LOCALAPPDATA%\mesh-llm\bin` to your user `PATH` when needed. In an interactive PowerShell session it then runs `mesh-llm.exe setup` itself, which installs the recommended runtime and asks whether to install the background service (default Yes). Otherwise, or with `-NoSetup`, it prints the setup command to run next.
+
+You can run the installer again while a node is running. That node keeps running
+the old version until it is restarted: setup restarts the background service, and
+you restart a node you started yourself. The old files stay in
+`.mesh-llm-backup`, in the install directory, until the next install.
 
 It also adds a **MeshLLM** Start menu shortcut, which opens the console and
 starts the node when it is not running, and installs the MeshLLM

@@ -15,6 +15,7 @@ use super::{
 use crate::runtime_data::RuntimeDataProducer;
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin::{MeshVisibility, STARTUP_DISABLED_ERROR_CODE};
+use mesh_llm_system::program::launchable_program;
 use rmcp::model::{InitializeRequestParams, ServerConfig};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -66,6 +67,7 @@ pub(crate) struct ExternalPlugin {
     restart_lock: Arc<Mutex<()>>,
     /// Keeps the mesh events in order ([`Self::send_mesh_event`]).
     mesh_event_order: Mutex<()>,
+    pub(super) mesh_events: Arc<super::mesh_event_queue::MeshEventQueue>,
     stopping: AtomicBool,
     /// Set when a node takes this plugin's manager
     /// ([`Self::expect_mesh_snapshots`]). The node sends every plugin its
@@ -184,6 +186,7 @@ impl ExternalPlugin {
             runtime_data_producer,
             restart_lock: Arc::new(Mutex::new(())),
             mesh_event_order: Mutex::new(()),
+            mesh_events: Arc::default(),
             stopping: AtomicBool::new(false),
             announce_starts: AtomicBool::new(false),
             next_request_id: AtomicU64::new(1),
@@ -280,7 +283,9 @@ impl ExternalPlugin {
     }
 
     fn configured_child_command(&self, endpoint: &str, transport: &str) -> Command {
-        let mut child = Command::new(&self.spec.command);
+        // A command with a folder is started as written, never resolved: the
+        // identity of an installed plugin depends on it.
+        let mut child = Command::new(launchable_program(&self.spec.command));
         child.args(&self.spec.args);
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
