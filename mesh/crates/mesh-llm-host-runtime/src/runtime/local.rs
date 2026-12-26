@@ -50,10 +50,11 @@ pub(super) use super::local_package::{
     SplitParticipantExclusion, runtime_model_sizing,
 };
 pub(super) use super::local_split::{
-    SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
-    SplitCoordinatorLocalFallbackEvent, SplitCoordinatorReplaceEvent, SplitGenerationCleanup,
-    SplitRuntimeReason, SplitRuntimeStart, StartupRuntimePlan, now_unix_nanos,
-    start_runtime_split_model, startup_runtime_plan, stop_split_generation_cleanup,
+    DrainAnswer, ReturnRetryGate, SplitCoordinatorAck, SplitCoordinatorDrainEvent,
+    SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent, SplitCoordinatorReplaceEvent,
+    SplitGenerationCleanup, SplitRuntimeReason, SplitRuntimeStart, StartupRuntimePlan,
+    answer_drain, now_unix_nanos, start_runtime_split_model, startup_runtime_plan,
+    stop_split_generation_cleanup,
 };
 pub(super) fn skippy_native_model_open_events(
     model_name: String,
@@ -343,6 +344,8 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
     pub(super) split_topology_lock: Option<&'a Path>,
+    /// Returns to the split already tried; only a split start uses it.
+    pub(super) return_retry: ReturnRetryGate,
     pub(super) placement: super::split_planning::SplitPlacementPolicy,
     pub(super) planning_profile: RuntimeResourcePlanningProfile,
     pub(super) openai_guardrail_policy: OpenAiGuardrailPolicyHandle,

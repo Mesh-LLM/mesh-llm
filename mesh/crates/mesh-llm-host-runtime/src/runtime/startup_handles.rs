@@ -38,7 +38,14 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod return_to_split;
+mod stage_release;
 mod startup_loop;
+use return_to_split::{
+    PendingSplitReturn, split_retry_wait, stage_assigned_by, standby_gives_up,
+    standby_limit_reached,
+};
+use stage_release::release_split_stage;
 pub(super) use startup_loop::*;
 
 pub(super) type BootstrapProxyStopTx = tokio::sync::mpsc::Sender<
@@ -132,6 +139,9 @@ where
     /// budget. Zero when it is already on or cannot change anything here, in
     /// which case the capacity fallback does not name the setting.
     host_ram_offload_gain_bytes: u64,
+    /// Hand the first start failure back instead of waiting or giving up, so
+    /// the caller can restore the local runtime this split replaced.
+    restore_local_on_failure: bool,
 }
 
 pub(super) struct StartupLocalRuntimeOnceParams<'a, F>
@@ -226,7 +236,7 @@ pub(super) async fn startup_emit_launch_failure(
 
 pub(super) async fn startup_start_split_runtime_loop<'a, F, G>(
     params: StartupSplitRuntimeLoopParams<'a, F, G>,
-) -> Option<(StartupLaunchHandles, Instant)>
+) -> anyhow::Result<Option<(StartupLaunchHandles, Instant)>>
 where
     F: Fn() -> LocalRuntimeModelStartSpec<'a>,
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
@@ -244,6 +254,7 @@ where
         make_survey_spec,
         announce_capacity_fallback,
         host_ram_offload_gain_bytes,
+        restore_local_on_failure,
     } = params;
     let StartupLaunchFailureContext {
         target_tx,
@@ -269,14 +280,28 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut standby_since = None;
+    let mut standby_coordinator = None;
     loop {
+        // The wait below wakes at the standby deadline: give up before
+        // another attempt (and its election delay) runs past it.
+        if let Some(err) = standby_limit_reached(
+            node,
+            model_ref,
+            restore_local_on_failure,
+            standby_since.zip(standby_coordinator),
+        )
+        .await
+        {
+            return Err(err);
+        }
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
                 let mut loaded = *loaded;
-                return Some((
+                return Ok(Some((
                     StartupLaunchHandles {
                         loaded_name: loaded.loaded_name,
                         handle: loaded.handle,
@@ -287,18 +312,46 @@ where
                         capacity_reservation: None,
                     },
                     launch_started,
-                ));
+                )));
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
+                announce_split_standby(
+                    coordinator,
+                    model_ref,
+                    target_tx,
+                    model_name,
+                    console_state,
+                )
+                .await;
+                standby_since.get_or_insert(Instant::now());
+                standby_coordinator = Some(coordinator);
+                if let Some(err) = standby_limit_reached(
+                    node,
+                    model_ref,
+                    restore_local_on_failure,
+                    standby_since.zip(standby_coordinator),
+                )
+                .await
+                {
+                    return Err(err);
+                }
+            }
+            Err(err) if restore_local_on_failure => {
+                drop(startup_load_guard);
+                // A start superseded by another coordinator can leave this
+                // node running that coordinator's stage: a full local copy
+                // beside it may not fit. Stand by while any stage of the
+                // model runs here, or while that is unknown.
+                if standby_gives_up(stage_assigned_by(node, model_ref, None).await) {
+                    return Err(err);
+                }
                 let _ = emit_event(OutputEvent::Info {
                     message: format!(
-                        "Split runtime coordinator is {}; standing by for stage assignment",
-                        coordinator.fmt_short()
+                        "Split relaunch failed but this node runs a stage of model '{model_name}'; standing by instead of loading it locally"
                     ),
-                    context: Some(format!("model={model_ref}")),
+                    context: Some(format!("error={err:#}")),
                 });
-                startup_reset_model_target(target_tx, model_name, console_state).await;
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -327,7 +380,7 @@ where
                             console_state,
                         )
                         .await;
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
@@ -336,25 +389,46 @@ where
         tokio::select! {
             result = peer_rx.changed() => {
                 if result.is_err() {
-                    return None;
+                    return Ok(None);
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(2)) => {}
                     result = stop_rx.changed() => {
                         if result.is_err() || *stop_rx.borrow() {
-                            return None;
+                            return Ok(None);
                         }
                     }
                 }
             }
-            _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
+            _ = tokio::time::sleep(split_retry_wait(
+                restore_local_on_failure,
+                standby_since,
+                Instant::now(),
+            )) => {}
             result = stop_rx.changed() => {
                 if result.is_err() || *stop_rx.borrow() {
-                    return None;
+                    return Ok(None);
                 }
             }
         }
     }
+}
+
+async fn announce_split_standby(
+    coordinator: iroh::EndpointId,
+    model_ref: &str,
+    target_tx: &Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
+    model_name: &str,
+    console_state: Option<&api::MeshApi>,
+) {
+    let _ = emit_event(OutputEvent::Info {
+        message: format!(
+            "Split runtime coordinator is {}; standing by for stage assignment",
+            coordinator.fmt_short()
+        ),
+        context: Some(format!("model={model_ref}")),
+    });
+    startup_reset_model_target(target_tx, model_name, console_state).await;
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -864,6 +938,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry,
         placement,
         resource_planning_profile,
         openai_guardrail_policy,
@@ -878,6 +953,7 @@ pub(super) async fn startup_launch_runtime(
         cpu_onnx,
         runtime_plan,
         launch_kind,
+        restore_local_on_split_failure,
     } = ctx;
     let make_start_spec = || LocalRuntimeModelStartSpec {
         node,
@@ -900,6 +976,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry: return_retry.clone(),
         placement,
         planning_profile: resource_planning_profile,
         openai_guardrail_policy: openai_guardrail_policy.clone(),
@@ -915,10 +992,35 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
+    let start_local_once = || {
+        startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
+            make_start_spec: make_start_spec(),
+            runtime_capacity_ledger,
+            instance_id,
+            model_name,
+            pinned_gpu,
+            device_override: device_override.as_deref(),
+            compact_meta,
+            cpu_onnx,
+            local_capacity,
+            host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
+            model_bytes,
+            startup_load_gate,
+            launch_failure: StartupLaunchFailureContext {
+                target_tx,
+                console_state,
+                survey_telemetry,
+            },
+            make_survey_spec: make_launch_failure_spec,
+            model_ref,
+        })
+    };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
-            startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
-                make_start_spec,
+            let stop_watch = stop_rx.clone();
+            let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
+                make_start_spec: &make_start_spec,
                 model_ref,
                 model_name,
                 local_capacity,
@@ -934,34 +1036,28 @@ pub(super) async fn startup_launch_runtime(
                 make_survey_spec: make_launch_failure_spec,
                 announce_capacity_fallback: reason == SplitRuntimeReason::LocalCapacity,
                 host_ram_offload_gain_bytes: node.host_ram_offload_gain_bytes,
+                restore_local_on_failure: restore_local_on_split_failure,
             })
-            .await
+            .await;
+            match split {
+                Ok(started) => started,
+                Err(err) => {
+                    if *stop_watch.borrow() {
+                        // Stopping: restoring a model about to be unloaded
+                        // would only delay the stop.
+                        return None;
+                    }
+                    let _ = emit_event(OutputEvent::Warning {
+                        message: format!(
+                            "Split relaunch for model '{model_name}' failed; serving it locally again"
+                        ),
+                        context: Some(format!("error={err:#}")),
+                    });
+                    start_local_once().await
+                }
+            }
         }
-        StartupRuntimePlan::Local => {
-            startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
-                make_start_spec: make_start_spec(),
-                runtime_capacity_ledger,
-                instance_id,
-                model_name,
-                pinned_gpu,
-                device_override: device_override.as_deref(),
-                compact_meta,
-                cpu_onnx,
-                local_capacity,
-                host_ram_capacity_bytes: node.host_ram_capacity_bytes,
-                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
-                model_bytes,
-                startup_load_gate,
-                launch_failure: StartupLaunchFailureContext {
-                    target_tx,
-                    console_state,
-                    survey_telemetry,
-                },
-                make_survey_spec: make_launch_failure_spec,
-                model_ref,
-            })
-            .await
-        }
+        StartupRuntimePlan::Local => start_local_once().await,
     }
 }
 

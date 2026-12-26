@@ -330,8 +330,9 @@ jobs:
         run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
       # The same split, with the other stage owner killed in the middle of a
-      # streamed answer: the stream must end without looking complete and
-      # the coordinator must serve the model again.
+      # streamed answer: the stream must end without looking complete, the
+      # coordinator must serve the model again, and hand it back to the split
+      # once that node is back.
       - name: Lose a split stage in the middle of a streamed answer
         env:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime

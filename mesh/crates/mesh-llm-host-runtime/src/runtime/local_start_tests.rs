@@ -116,6 +116,7 @@ fn undersized_start_spec<'a>(
         parallel_override: None,
         local_source_required: false,
         split_topology_lock: None,
+        return_retry: Default::default(),
         placement: Default::default(),
         planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
         openai_guardrail_policy: openai_guardrail_policy_handle(

@@ -71,6 +71,10 @@ pub(in crate::runtime) enum StartupLoopControl {
     /// cannot fit locally: the peer may come back, and a healthy standing-by
     /// worker must not require a manual restart of both sides.
     RelaunchSplit,
+    /// Like `RelaunchSplit`, but leaving a working local fallback: if the
+    /// split cannot start, the launch phase serves the model locally again.
+    /// Carries the coordinator's ack, answered once the relaunch is settled.
+    ReturnToSplit(tokio::sync::oneshot::Sender<SplitCoordinatorAck>),
 }
 
 /// Outcome of the local-model event loop, consumed by
@@ -83,6 +87,9 @@ pub(in crate::runtime) enum StartupLoopOutcome {
     Exit,
     /// Tear down, then loop back to the launch phase and wait for peers.
     RelaunchSplit,
+    /// Tear down the local fallback, then loop back to the launch phase; a
+    /// split that cannot start restores the local runtime.
+    ReturnToSplit(tokio::sync::oneshot::Sender<SplitCoordinatorAck>),
 }
 
 pub(in crate::runtime) struct StartupPreparedLaunch {
@@ -134,6 +141,7 @@ pub(in crate::runtime) struct StartupLaunchRuntimeContext<'a> {
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
     pub(super) split_topology_lock: Option<&'a Path>,
+    pub(super) return_retry: &'a local::ReturnRetryGate,
     pub(super) placement: crate::runtime::split_planning::SplitPlacementPolicy,
     pub(super) resource_planning_profile: RuntimeResourcePlanningProfile,
     pub(super) openai_guardrail_policy: OpenAiGuardrailPolicyHandle,
@@ -146,6 +154,9 @@ pub(in crate::runtime) struct StartupLaunchRuntimeContext<'a> {
     pub(super) model_bytes: u64,
     pub(super) runtime_plan: StartupRuntimePlan,
     pub(super) launch_kind: survey::SurveyLaunchKind,
+    /// The split relaunch leaves a working local fallback: when the split
+    /// cannot start, serve the model locally again instead of waiting.
+    pub(super) restore_local_on_split_failure: bool,
 }
 
 pub(in crate::runtime) fn startup_fallback_survey_spec<'a>(
@@ -220,7 +231,13 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     remove_runtime_local_target(ctx.target_tx, &old_loaded_name, old_port);
     remove_dashboard_context_usage(ctx.dashboard_context_usage, &old_loaded_name, &old_handle)
         .await;
-    old_handle.shutdown().await;
+    release_split_stage(
+        ctx.node,
+        &old_loaded_name,
+        ctx.instance_id,
+        old_handle.shutdown(),
+    )
+    .await;
     ctx.survey_telemetry
         .record_unload(&state.survey_loaded_model);
     if let Some(cleanup) = state.split_cleanup.take() {
@@ -254,7 +271,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
                 &unavailable_stage_nodes,
             )
             .await;
-            let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+            let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }
     };
@@ -281,6 +298,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
             parallel_override: ctx.parallel_override,
             local_source_required: ctx.local_source_required,
             split_topology_lock: None,
+            return_retry: Default::default(),
             placement: Default::default(),
             planning_profile: ctx.resource_planning_profile,
             openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),
@@ -308,7 +326,7 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
                 &unavailable_stage_nodes,
             )
             .await;
-            let _ = event.ack.send(SplitCoordinatorAck::Accepted);
+            let _ = event.ack.send(SplitCoordinatorAck::Failed);
             return result;
         }
     };
@@ -347,7 +365,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     let new_context_length = next_handle.context_length;
     state.handle = Some(next_handle);
     state.death_rx = next_death_rx;
-    state.split_event_rx = None;
+    // Keep listening: the coordinator asks for a split relaunch once the
+    // lost peers are back.
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
     let _ = emit_event(OutputEvent::Warning {
         message: format!(
@@ -454,27 +473,35 @@ async fn startup_handle_drain_event(
     state: &StartupLoopState,
     event: local::SplitCoordinatorDrainEvent,
 ) -> StartupLoopControl {
-    let marked = ctx.lifecycle.lock().await.mark_draining(event.deadline);
-    match marked {
-        Ok(()) => {
-            tracing::info!(
-                model = state.loaded_name,
-                reason = event.reason,
-                "split runtime draining for a planned cutover; new requests are turned away until it completes"
-            );
-            let _ = event.ack.send(Some(ctx.lifecycle.clone()));
-        }
-        Err(error) => {
-            tracing::warn!(
-                model = state.loaded_name,
-                reason = event.reason,
-                %error,
-                "split runtime could not enter draining for a planned cutover"
-            );
-            let _ = event.ack.send(None);
-        }
-    }
+    let reason = event.reason;
+    let answer = local::answer_drain(ctx.lifecycle, event).await;
+    log_drain_answer(&state.loaded_name, reason, answer);
     StartupLoopControl::Continue
+}
+
+fn log_drain_answer(model: &str, reason: &'static str, answer: local::DrainAnswer) {
+    match answer {
+        local::DrainAnswer::Draining => tracing::info!(
+            model,
+            reason,
+            "split runtime draining for a planned cutover; new requests are turned away until it completes"
+        ),
+        local::DrainAnswer::Refused(error) => tracing::warn!(
+            model,
+            reason,
+            %error,
+            "split runtime could not enter draining for a planned cutover"
+        ),
+        local::DrainAnswer::Abandoned => log_abandoned_drain(model, reason),
+    }
+}
+
+fn log_abandoned_drain(model: &str, reason: &'static str) {
+    tracing::warn!(
+        model,
+        reason,
+        "drain request arrived after the coordinator stopped waiting; split runtime keeps serving"
+    );
 }
 
 pub(in crate::runtime) async fn startup_handle_split_event(
@@ -516,6 +543,16 @@ pub(in crate::runtime) async fn startup_handle_split_event(
             });
             let _ = event.ack.send(SplitCoordinatorAck::Accepted);
             StartupLoopControl::RelaunchSplit
+        }
+        SplitCoordinatorEvent::ReturnToSplit(event) => {
+            let _ = emit_event(OutputEvent::Info {
+                message: format!(
+                    "Split peers for model '{}' are back; relaunching the split",
+                    state.loaded_name
+                ),
+                context: Some(format!("reason={}", event.reason)),
+            });
+            StartupLoopControl::ReturnToSplit(event.ack)
         }
     }
 }
@@ -603,15 +640,38 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
     };
     let mut stop_rx = params.stop_rx.clone();
     let mut first_attempt = true;
+    let mut pending_return: Option<PendingSplitReturn> = None;
+    // Outlives the coordinators, which every split start replaces.
+    let return_retry = local::ReturnRetryGate::default();
     loop {
+        let restore_local_on_split_failure = pending_return.is_some();
         reset_startup_lifecycle(&params.lifecycle).await;
         if !first_attempt {
             load_started = record_startup_load_started(&params);
         }
         first_attempt = false;
-        let Some((launch_handles, launch_started)) =
-            launch_startup_local_model_task(&params, &mut stop_rx, &prepared).await
-        else {
+        let launched = launch_startup_local_model_task(
+            &params,
+            &mut stop_rx,
+            &prepared,
+            &return_retry,
+            restore_local_on_split_failure,
+        )
+        .await;
+        return_retry.relaunch_settled();
+        let Some((launch_handles, launch_started)) = launched else {
+            if let Some(pending) = pending_return.take() {
+                let Some(pending) = pending
+                    .wait_to_retry(&params.model_name, &mut stop_rx)
+                    .await
+                else {
+                    // A stop requested while waiting to return to the split is
+                    // the stop the user asked for, not a failed launch.
+                    return;
+                };
+                pending_return = Some(pending);
+                continue;
+            }
             if let Some(load_op) = load_op.take() {
                 load_op.load_failed(&params.model_ref);
             }
@@ -623,10 +683,23 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             handle,
             death_rx,
             split_cleanup,
-            split_event_rx,
+            mut split_event_rx,
             mut coordinator_task,
             capacity_reservation,
         } = launch_handles;
+        let mut launch_kind = prepared.launch_kind;
+        if let Some(pending) = pending_return.take() {
+            // A split start brings its own coordinator; a restored local
+            // runtime has none and takes back the one that asked to return.
+            if let Some(rearmed) = pending.settle(coordinator_task.is_some()) {
+                coordinator_task = rearmed.coordinator_task;
+                split_event_rx = rearmed.split_event_rx;
+                // The split relaunch failed and the local fallback is back:
+                // the survey records it as the fallback it is, as
+                // `startup_fallback_survey_spec` does the first time.
+                launch_kind = survey::SurveyLaunchKind::MoeFallback;
+            }
+        }
         params
             .lifecycle
             .lock()
@@ -638,7 +711,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             model: &loaded_name,
             configured_model_selector: params.config_model_id.as_deref(),
             model_path: Some(&params.model_path),
-            launch_kind: prepared.launch_kind,
+            launch_kind,
             pinned_gpu: params.pinned_gpu.as_ref(),
             backend: Some(&handle.backend),
             context_length: Some(u64::from(handle.context_length)),
@@ -651,7 +724,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
             &params,
             &prepared,
             runtime_data_producer.as_ref(),
-            prepared.launch_kind,
+            launch_kind,
         );
         publish_startup_local_model(
             &params,
@@ -697,7 +770,7 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         )
         .await;
 
-        if !startup_resolve_loop_outcome(
+        pending_return = match startup_resolve_loop_outcome(
             outcome,
             &ctx,
             &mut state,
@@ -707,8 +780,10 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         )
         .await
         {
-            return;
-        }
+            StartupNextLaunch::End => return,
+            StartupNextLaunch::Split => None,
+            StartupNextLaunch::SplitOrLocal(pending) => Some(pending),
+        };
     }
 }
 
@@ -765,6 +840,8 @@ async fn launch_startup_local_model_task(
     params: &StartupLocalModelTask,
     stop_rx: &mut tokio::sync::watch::Receiver<bool>,
     prepared: &StartupPreparedLaunch,
+    return_retry: &local::ReturnRetryGate,
+    restore_local_on_split_failure: bool,
 ) -> Option<(StartupLaunchHandles, Instant)> {
     startup_launch_runtime(StartupLaunchRuntimeContext {
         node: &params.node,
@@ -792,6 +869,7 @@ async fn launch_startup_local_model_task(
         parallel_override: params.parallel_override,
         local_source_required: params.local_source_required,
         split_topology_lock: params.split_topology_lock.as_deref(),
+        return_retry,
         placement: params.placement,
         resource_planning_profile: params.resource_planning_profile,
         openai_guardrail_policy: params.openai_guardrail_policy.clone(),
@@ -804,6 +882,7 @@ async fn launch_startup_local_model_task(
         model_bytes: prepared.model_bytes,
         runtime_plan: prepared.runtime_plan,
         launch_kind: prepared.launch_kind,
+        restore_local_on_split_failure,
     })
     .await
 }
@@ -963,9 +1042,17 @@ async fn record_startup_terminal_failure(
     }
 }
 
-/// Handles the outcome of one event-loop pass. Returns `true` when the model
-/// task should loop back to the launch phase (split relaunch), `false` when
-/// the task should end.
+/// What the launch phase does after an event-loop pass.
+enum StartupNextLaunch {
+    /// End the model task.
+    End,
+    /// Loop back and wait for split participants.
+    Split,
+    /// Loop back to the split, restoring the local runtime if it cannot start.
+    SplitOrLocal(PendingSplitReturn),
+}
+
+/// Handles the outcome of one event-loop pass.
 async fn startup_resolve_loop_outcome(
     outcome: StartupLoopOutcome,
     ctx: &StartupLoopContext<'_>,
@@ -973,17 +1060,24 @@ async fn startup_resolve_loop_outcome(
     coordinator_task: &mut Option<tokio::task::JoinHandle<()>>,
     stop_rx: &tokio::sync::watch::Receiver<bool>,
     model_name: &str,
-) -> bool {
+) -> StartupNextLaunch {
     match outcome {
-        StartupLoopOutcome::Exit => false,
+        StartupLoopOutcome::Exit => {
+            // A failed local fallback ends here; its coordinator must not
+            // outlive the model task.
+            if let Some(task) = coordinator_task.take() {
+                task.abort();
+            }
+            StartupNextLaunch::End
+        }
         StartupLoopOutcome::Shutdown => {
             startup_shutdown_local_model_loop(ctx, state, coordinator_task).await;
-            false
+            StartupNextLaunch::End
         }
         StartupLoopOutcome::RelaunchSplit => {
             startup_shutdown_local_model_loop(ctx, state, coordinator_task).await;
             if *stop_rx.borrow() {
-                return false;
+                return StartupNextLaunch::End;
             }
             let _ = emit_event(OutputEvent::Info {
                 message: format!(
@@ -991,7 +1085,22 @@ async fn startup_resolve_loop_outcome(
                 ),
                 context: None,
             });
-            true
+            StartupNextLaunch::Split
+        }
+        StartupLoopOutcome::ReturnToSplit(ack) => {
+            // The coordinator asked for this relaunch and waits for its
+            // outcome: keep it, and its events, out of the teardown.
+            let pending = PendingSplitReturn {
+                ack,
+                coordinator_task: coordinator_task.take(),
+                split_event_rx: state.split_event_rx.take(),
+            };
+            startup_shutdown_local_model_loop(ctx, state, &mut None).await;
+            if *stop_rx.borrow() {
+                pending.abandon();
+                return StartupNextLaunch::End;
+            }
+            StartupNextLaunch::SplitOrLocal(pending)
         }
     }
 }
@@ -1088,6 +1197,9 @@ pub(in crate::runtime) async fn startup_run_local_model_event_loop(
                     StartupLoopControl::Break => return StartupLoopOutcome::Shutdown,
                     StartupLoopControl::Return => return StartupLoopOutcome::Exit,
                     StartupLoopControl::RelaunchSplit => return StartupLoopOutcome::RelaunchSplit,
+                    StartupLoopControl::ReturnToSplit(ack) => {
+                        return StartupLoopOutcome::ReturnToSplit(ack);
+                    }
                 }
             }
             res = stop_rx.changed() => {

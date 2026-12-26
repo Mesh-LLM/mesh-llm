@@ -28,6 +28,7 @@ mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
 mod replan;
+mod return_to_split;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(
