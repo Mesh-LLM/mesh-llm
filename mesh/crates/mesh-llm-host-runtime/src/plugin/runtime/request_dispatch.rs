@@ -73,7 +73,7 @@ impl ExternalPlugin {
             None => call.await,
         };
         if let Err(error) = &response {
-            self.handle_runtime_failure(Some(generation), error.to_string())
+            self.handle_runtime_failure(Some(generation), format!("{error:#}"))
                 .await;
         }
         response

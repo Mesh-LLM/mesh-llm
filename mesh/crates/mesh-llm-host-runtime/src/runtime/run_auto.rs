@@ -1646,6 +1646,7 @@ async fn prepare_run_auto_startup_state(
     // resolver and must not be told a default console address.
     plugin::check_approval_names(config, &[], &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
+    plugin::warn_about_missing_plugins(config, &resolved_plugins);
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;
     tracing::debug!(

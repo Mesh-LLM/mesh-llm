@@ -1099,12 +1099,22 @@ Config precedence:
   reserved MiB from detected allocatable memory, and the derived target is not
   written back into TOML.
 - Changing this file affects future starts or reloads, not active sessions.
-- Plugin entries stay in the same file.
+- Plugin entries stay in the same file. An entry without a `command` names an
+  installed plugin. If that plugin is not installed (after `plugins delete`,
+  for example), the node starts without it and prints a warning that says how to
+  install it or to remove the entry. `mesh-llm config validate` still refuses
+  its `[plugin.settings]`, which nothing can check, and so does every save from
+  the console, whatever it changes, until the plugin is installed again or its
+  settings are removed. Two leftovers still stop the node: a model whose
+  `provider` is that plugin, which `plugins delete` names, and an
+  `approve_operations` name that only that plugin declared. An entry that
+  grants access to requests still stops the node, as before.
 - `[plugin.startup]` controls how long mesh-llm waits for an external plugin to
-  connect and initialize. `optional = true` records a missing installed plugin
-  as inactive instead of rejecting the config, and `lazy_start = true` defers
-  process launch until direct plugin use. This is useful for very slow legacy
-  hosts or emulator-assisted startup paths.
+  connect and initialize. `optional = true` lets the node start when the plugin
+  cannot, also for an entry with a `command`, and drops the warning about a
+  plugin that is not installed. `lazy_start = true` defers process launch until
+  direct plugin use. This is useful for very slow legacy hosts or
+  emulator-assisted startup paths.
 
 ## Choosing a serving strategy
 

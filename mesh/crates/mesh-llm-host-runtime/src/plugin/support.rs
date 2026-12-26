@@ -3,6 +3,13 @@ use anyhow::{Context, Result};
 use rmcp::model::ServerConfig;
 use serde::Serialize;
 
+/// An error for a log line or a plugin's status: with every cause, since the
+/// last one often is the only one that says what to do, and without what a URL
+/// in any of them may give away.
+pub(super) fn describe_error(error: &anyhow::Error) -> String {
+    crate::logging::policy::redact_urls_in_text(&format!("{error:#}"))
+}
+
 pub(crate) fn serialize_params<T: Serialize>(params: T) -> Result<String> {
     serde_json::to_string(&params).context("serialize plugin RPC params")
 }

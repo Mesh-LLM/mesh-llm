@@ -310,7 +310,7 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                 if let Err(err) = result {
                     tracing::warn!(
                         plugin = %plugin_name,
-                        error = %err,
+                        error = %super::support::describe_error(&err),
                         "Plugin connection closed"
                     );
                 }
