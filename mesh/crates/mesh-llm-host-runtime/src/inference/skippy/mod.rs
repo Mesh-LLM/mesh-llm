@@ -23,6 +23,7 @@ pub(crate) mod diagnostics;
 mod hooks;
 mod loading;
 mod local_source;
+mod lost_gpu;
 mod materialization;
 pub(crate) mod metal_pipeline_cache;
 mod model_capabilities;
