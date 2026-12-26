@@ -490,6 +490,9 @@ fit, heartbeats still treat the local error as deferred, neither a peer failure
 nor proof of recovery. Malformed or oversized inbound frames remain protocol
 errors. Frames already within both limits preserve their existing encoding.
 
+Hosts and outbound clients apply the same per-frame limits to both gossip
+requests and replies.
+
 A small entry can decode into a large one, because an empty repeated message
 takes 2 or 3 bytes on the wire. Before decoding, a receiver adds up what the
 messages in each frame entry and in the body of each signed record would take.

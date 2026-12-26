@@ -569,8 +569,11 @@ fn choose_requested_or_agent_model(
     mesh_child: &mut Option<std::process::Child>,
 ) -> Result<String> {
     if let Some(model) = requested_model {
-        if models.iter().any(|name| name == model) {
-            return Ok(model.clone());
+        if let Some(listed) = mesh_llm_types::mesh::model_names::resolve_public_id(
+            model,
+            models.iter().map(|name| (name, name.as_str())),
+        ) {
+            return Ok(listed.clone());
         }
         if let Some(mut child) = mesh_child.take() {
             let _ = child.kill();
@@ -626,20 +629,7 @@ async fn fetch_mesh_models(
     model_inventory::enrich_from_mesh(client, models_url, &mut models).await;
     models.report_fallbacks();
 
-    let chosen = if let Some(model) = requested_model {
-        if !models.names.iter().any(|name| name == model) {
-            anyhow::bail!(
-                "Model '{}' not available. Available: {}",
-                model,
-                models.names.join(", ")
-            );
-        }
-        model.clone()
-    } else {
-        // Pre-startup path: no live routing metrics yet, so candidates
-        // are scored as cold (uniform weight).
-        choose_agent_model(&models.names)
-    };
+    let chosen = choose_requested_or_agent_model(&models.names, requested_model, &mut None)?;
 
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "   Models: {}", models.names.join(", "))?;

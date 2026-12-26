@@ -1,3 +1,5 @@
+pub mod model_names;
+
 use crate::models::{ModelCapabilities, ModelTopology};
 use serde::{Deserialize, Serialize};
 pub use skippy_model_artifact::parse_hf_resolve_url_parts;
@@ -330,16 +332,16 @@ fn identity_from_model_source(source: &str) -> Option<ServedModelIdentity> {
         return None;
     }
 
-    if let Some((repo_id, revision, selector)) = parse_model_ref_source(trimmed) {
-        let canonical_ref = format_model_ref(&repo_id, revision.as_deref(), selector.as_deref());
+    if let Some(reference) = parse_model_ref_source(trimmed) {
+        let canonical_ref = reference.display_id();
         return Some(ServedModelIdentity {
             model_name: String::new(),
             is_primary: false,
             source_kind: ModelSourceKind::HuggingFace,
             canonical_ref: Some(canonical_ref.clone()),
-            repository: Some(repo_id),
-            revision,
-            artifact: selector,
+            repository: Some(reference.repo),
+            revision: reference.revision,
+            artifact: reference.selector,
             local_file_name: None,
             identity_hash: Some(identity_hash_for(&canonical_ref)),
             weights_digest: None,
@@ -419,69 +421,24 @@ fn identity_from_model_source(source: &str) -> Option<ServedModelIdentity> {
     })
 }
 
-fn parse_model_ref_source(input: &str) -> Option<(String, Option<String>, Option<String>)> {
+fn parse_model_ref_source(input: &str) -> Option<skippy_model_ref::ModelRef> {
     if input.starts_with("http://")
         || input.starts_with("https://")
         || is_explicit_local_path(input)
     {
         return None;
     }
-    let (org, tail) = input.split_once('/')?;
-    if org.is_empty() || tail.is_empty() || tail.contains('/') || org.contains(':') {
-        return None;
-    }
-    let (repo, revision, selector) = parse_repo_tail_selector_and_revision(tail)?;
-    Some((format!("{org}/{repo}"), revision, selector))
-}
-
-fn parse_repo_tail_selector_and_revision(
-    tail: &str,
-) -> Option<(String, Option<String>, Option<String>)> {
-    let at_pos = tail.find('@');
-    let colon_pos = tail.find(':');
-    match (at_pos, colon_pos) {
-        (Some(at), Some(colon)) if at < colon => nonempty_model_ref_parts(
-            &tail[..at],
-            Some(&tail[at + 1..colon]),
-            Some(&tail[colon + 1..]),
-        ),
-        (Some(at), Some(colon)) if colon < at => nonempty_model_ref_parts(
-            &tail[..colon],
-            Some(&tail[at + 1..]),
-            Some(&tail[colon + 1..at]),
-        ),
-        (Some(at), None) => nonempty_model_ref_parts(&tail[..at], Some(&tail[at + 1..]), None),
-        (None, Some(colon)) => {
-            nonempty_model_ref_parts(&tail[..colon], None, Some(&tail[colon + 1..]))
-        }
-        (None, None) => nonempty_model_ref_parts(tail, None, None),
-        _ => None,
-    }
-}
-
-fn nonempty_model_ref_parts(
-    repo: &str,
-    revision: Option<&str>,
-    selector: Option<&str>,
-) -> Option<(String, Option<String>, Option<String>)> {
-    if repo.is_empty() || revision.is_some_and(str::is_empty) || selector.is_some_and(str::is_empty)
+    // Keep paths in selectors (repo@rev:onnx/model.onnx). The legacy
+    // repo@rev/onnx/model.onnx form belongs to parse_hf_ref_parts below.
+    let reference = skippy_model_ref::ModelRef::parse(input).ok()?;
+    if reference
+        .revision
+        .as_deref()
+        .is_some_and(|rev| rev.contains('/'))
     {
         return None;
     }
-    Some((
-        repo.to_string(),
-        revision.map(str::to_string),
-        selector.map(str::to_string),
-    ))
-}
-
-fn format_model_ref(repo: &str, revision: Option<&str>, selector: Option<&str>) -> String {
-    match (revision, selector) {
-        (Some(revision), Some(selector)) => format!("{repo}@{revision}:{selector}"),
-        (Some(revision), None) => format!("{repo}@{revision}"),
-        (None, Some(selector)) => format!("{repo}:{selector}"),
-        (None, None) => repo.to_string(),
-    }
+    Some(reference)
 }
 
 fn is_explicit_local_path(source: &str) -> bool {
@@ -544,8 +501,26 @@ fn identity_hash_for(input: &str) -> String {
 }
 
 #[cfg(test)]
-mod routing_context_tests {
-    use super::ModelRuntimeDescriptor;
+mod tests {
+    use super::{ModelRuntimeDescriptor, infer_served_model_descriptors, model_names};
+
+    #[test]
+    fn nested_artifact_paths_round_trip_through_served_descriptors() {
+        for source in [
+            "org/model@v1:onnx/model.onnx",
+            "org/model@v1/onnx/model.onnx",
+        ] {
+            let descriptors =
+                infer_served_model_descriptors("encoder", &["encoder".into()], Some(source), None);
+            let identity = &descriptors[0].identity;
+            assert_eq!(identity.revision.as_deref(), Some("v1"));
+            assert_eq!(identity.artifact.as_deref(), Some("onnx/model.onnx"));
+            assert_eq!(
+                model_names::advertised_id(descriptors.first()).as_deref(),
+                Some("org/model@v1:onnx/model.onnx")
+            );
+        }
+    }
 
     #[test]
     fn ready_task_runtime_has_no_generation_context_limit() {

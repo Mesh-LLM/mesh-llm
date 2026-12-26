@@ -17,13 +17,14 @@ use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
 };
 use crate::protocol::{
-    InboundGossip, OutboundGossip, cache_affinity_fits, local_ann_to_proto_ann, node_record_memory,
-    proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
+    InboundGossip, OutboundGossip, local_ann_to_proto_ann, proto_cache_affinity_to_local,
+    sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::signed_record::{
     HeldRecords, RecordAdmission, RecordError, RecordSkip, VerifiedRecord,
 };
+use mesh_llm_protocol::decode_limit::{cache_affinity_fits, node_record_memory};
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
 use prost::Message;
 use std::collections::HashMap;

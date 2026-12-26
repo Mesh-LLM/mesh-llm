@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::network::router;
 
 /// The one automatic routing directive clients should send.
-pub(crate) const DIRECTIVE: &str = "mesh";
+pub(crate) use mesh_llm_types::models::discovery::catalog::AUTOMATIC_MODEL as DIRECTIVE;
 
 /// Accepted spelling of [`DIRECTIVE`] retained for compatibility.
 ///

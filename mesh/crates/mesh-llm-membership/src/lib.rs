@@ -39,6 +39,7 @@ pub mod connection_reservation;
 #[cfg(feature = "host-io")]
 pub mod identity_persistence;
 pub mod lan_bootstrap;
+pub mod model_descriptors;
 pub mod model_identity;
 pub mod peer_health;
 #[cfg(feature = "host-io")]

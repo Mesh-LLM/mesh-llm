@@ -22,8 +22,8 @@ workflow.
 | Job | Runner | Command |
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
-| Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked` |
-| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also checks portable ZIP entry names, the tray install, that a failed install keeps the previous version, and the retry of the Skippy build after a Git Bash crash, with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
+| Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked`, Node.js 24.20.0 for the SDK tests |
+| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`. Windows also verifies SDK Cargo paths containing spaces with Node.js 24.20.0 and runs Windows PowerShell checks for portable ZIP entry names, tray installation, preserving the previous version after a failed install, and retrying the Skippy build after a Git Bash crash. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` / Depot 4 vCPU | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-website.sh` |
@@ -67,7 +67,7 @@ website job, to pass in the fresh pinned run before merging.
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` / Depot | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU | Kotlin SDK native libraries |
-| `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Node SDK addons |
+| `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Both Node SDK builds, installed tarball checks, embedded addon archives and client npm tarballs with per-target checksums |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
 | `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
 | `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |

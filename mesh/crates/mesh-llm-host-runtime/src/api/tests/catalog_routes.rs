@@ -25,6 +25,97 @@ async fn test_api_status_excludes_mesh_models_and_models_endpoint_serves_them() 
     models_handle.abort();
 }
 
+fn gguf_catalog_peer(seed: u8, artifact: &str) -> mesh::PeerInfo {
+    let runtime = "org/model:Q4_K_M";
+    let mut peer = make_test_peer(
+        seed,
+        mesh::NodeRole::Host { http_port: 9337 },
+        vec![runtime],
+        vec![runtime],
+        true,
+    );
+    peer.served_model_descriptors
+        .push(mesh::ServedModelDescriptor {
+            identity: mesh::ServedModelIdentity {
+                model_name: runtime.into(),
+                source_kind: mesh::ModelSourceKind::HuggingFace,
+                repository: Some("org/model".into()),
+                artifact: Some(artifact.into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    peer
+}
+
+#[tokio::test]
+async fn console_catalog_shows_one_warm_model_for_a_peer_serving_a_gguf_filename() {
+    let state = build_test_mesh_api().await;
+    let node = state.inner.lock().await.node.clone();
+    let mut peer = gguf_catalog_peer(1, "x-Q4_K_M.gguf");
+    peer.available_model_sizes
+        .insert("org/model:Q4_K_M".into(), 3_000_000_000);
+    node.insert_test_peer(peer).await;
+
+    let response = request_management_json(state, "/api/models").await;
+    let models = response["mesh_models"].as_array().unwrap();
+    assert_eq!(models.len(), 1);
+    let model = &models[0];
+    assert_eq!(model["name"], "org/model:x-Q4_K_M.gguf");
+    assert_eq!(model["quant_alias"], "org/model:Q4_K_M");
+    assert_eq!(model["status"], "warm");
+    assert_eq!(model["node_count"], 1);
+    assert_eq!(model["source_file"], "x-Q4_K_M.gguf");
+    assert_eq!(model["size_gb"], 3.0);
+}
+
+#[tokio::test]
+async fn console_catalog_keeps_distinct_files_with_the_same_quant_separate() {
+    let state = build_test_mesh_api().await;
+    let node = state.inner.lock().await.node.clone();
+    let files = [(1, "base-Q4_K_M.gguf"), (2, "instruct-Q4_K_M.gguf")];
+    for (seed, file) in files {
+        let mut peer = gguf_catalog_peer(seed, file);
+        peer.available_model_metadata
+            .push(crate::proto::node::CompactModelMetadata {
+                model_key: "org/model:Q4_K_M".into(),
+                context_length: u32::from(seed) * 4096,
+                ..Default::default()
+            });
+        node.insert_test_peer(peer).await;
+    }
+
+    let models = state.mesh_models().await;
+    assert_eq!(models.len(), 2);
+    for (seed, file) in files {
+        let name = format!("org/model:{file}");
+        let model = models.iter().find(|m| m.name == name).unwrap();
+        assert_eq!(model.status, "warm");
+        assert_eq!(model.node_count, 1);
+        assert_eq!(model.source_file.as_deref(), Some(file));
+        assert_eq!(model.context_length, Some(u32::from(seed) * 4096));
+    }
+}
+
+#[tokio::test]
+async fn console_catalog_keeps_the_served_quant_for_replicas_and_unrelated_cold_models() {
+    let state = build_test_mesh_api().await;
+    let node = state.inner.lock().await.node.clone();
+    let mut peer = gguf_catalog_peer(1, "x-Q4_K_M.gguf");
+    peer.available_models.push("org/model@v2:Q4_K_M".into());
+    node.insert_test_peer(peer).await;
+    node.insert_test_peer(gguf_catalog_peer(2, "Q4_K_M")).await;
+
+    let models = state.mesh_models().await;
+    assert_eq!(models.len(), 2);
+    let warm = models.iter().find(|m| m.status == "warm").unwrap();
+    assert_eq!(warm.name, "org/model:Q4_K_M");
+    assert_eq!(warm.node_count, 2);
+    let cold = models.iter().find(|m| m.status == "cold").unwrap();
+    assert_eq!(cold.name, "org/model@v2:Q4_K_M");
+    assert_eq!(cold.node_count, 0);
+}
+
 #[tokio::test]
 #[serial]
 async fn test_api_search_catalog_returns_canonical_model_refs() {

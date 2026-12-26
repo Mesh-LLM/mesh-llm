@@ -46,6 +46,7 @@ skippy-ffi = { workspace = true }
 mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["dynamic-native-runtime"] }
 mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.81.0" }
 mesh-llm-tui = { path = "../mesh-llm-tui", version = "0.81.0" }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0" }
 skippy-model-artifact = { workspace = true }
 skippy-model-hf = { workspace = true }
 skippy-model-ref = { workspace = true }

@@ -11,6 +11,24 @@ use super::{
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
 
+#[test]
+fn launcher_resolves_saved_quant_only_when_unambiguous() {
+    let requested = Some("org/repo@v1:Q4_K_M#fast".to_owned());
+    let resolve =
+        |models: &[String]| super::choose_requested_or_agent_model(models, &requested, &mut None);
+    let mut models = vec![
+        "org/repo@v2:base-Q4_K_M.gguf#fast".into(),
+        "org/repo@v1:base-Q4_K_M.gguf#slow".into(),
+    ];
+    assert!(resolve(&models).is_err());
+    models.push("org/repo@v1:base-Q4_K_M.gguf#fast".into());
+    assert_eq!(resolve(&models).unwrap(), models[2]);
+    models.push("org/repo@v1:instruct-Q4_K_M.gguf#fast".into());
+    assert!(resolve(&models).is_err());
+    models.push(requested.clone().unwrap());
+    assert_eq!(resolve(&models).unwrap(), models[4]);
+}
+
 fn write_config(
     config_path: &std::path::Path,
     models: &[String],

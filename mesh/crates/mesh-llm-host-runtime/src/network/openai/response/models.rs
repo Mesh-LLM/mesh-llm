@@ -126,7 +126,10 @@ fn model_detail(
             anthropic,
         );
     }
-    match models.iter().find(|model| model.id == id) {
+    match mesh_llm_types::mesh::model_names::resolve_public_id(
+        &id,
+        models.iter().map(|&model| (model, model.id.as_str())),
+    ) {
         Some(model) => (200, model_json(model, anthropic)),
         None => error_response(404, "model not found", anthropic),
     }

@@ -8,7 +8,6 @@ use crate::proto::node as wire;
 use anyhow::Result;
 use prost::encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field};
 use prost::{DecodeError, Message};
-use skippy_protocol::proto::stage;
 
 /// Most memory the messages in a field may take, as a multiple of its bytes on
 /// the wire. The smallest entry a node sends has its 32-byte id and a JSON
@@ -24,7 +23,7 @@ const MAX_GROWTH: usize = 32;
 /// their spare room, and all text. Full gossip from nodes with 40 models each
 /// counts as 101 MB if the names have 30 letters. Only very short names leave
 /// space for so many nodes, over 2,200, that some relayed entries no longer fit.
-pub(crate) const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
+pub const MAX_MESSAGE_MEMORY: usize = 256 * 1024 * 1024;
 
 /// A field that is a message or a list.
 struct Field {
@@ -154,139 +153,14 @@ const NODE_RECORD: &[Field] = &[
     map(27),
 ];
 
-const TUNNEL_MAP: &[Field] = &[messages::<wire::TunnelEntry>(2, &[])];
-
-const PLUGIN: &[Field] = &[texts(4)];
-const MODEL: &[Field] = &[message(5, &[]), message(6, &[])];
-const CONFIG: &[Field] = &[
-    message(2, &[]),
-    messages::<wire::NodeModelEntry>(3, MODEL),
-    messages::<wire::NodePluginEntry>(4, PLUGIN),
-    message(6, REQUIREMENTS),
-];
-const APPROVAL: &[Field] = &[message(3, &[texts(1)])];
-const APPLY_CONFIG: &[Field] = &[
-    message(4, CONFIG),
-    messages::<wire::OwnerControlPluginCommandApproval>(5, APPROVAL),
-];
-const MODEL_COMMAND: &[Field] = &[message(3, &[])];
-const OWNER_REQUEST: &[Field] = &[
-    message(2, &[]),
-    message(3, &[]),
-    message(4, APPLY_CONFIG),
-    message(5, &[]),
-    message(6, MODEL_COMMAND),
-    message(7, MODEL_COMMAND),
-    message(8, MODEL_COMMAND),
-    message(9, MODEL_COMMAND),
-    message(10, &[]),
-];
-const SNAPSHOT: &[Field] = &[message(4, CONFIG)];
-const WATCH: &[Field] = &[message(1, &[]), message(2, SNAPSHOT), message(3, SNAPSHOT)];
-const APPLIED: &[Field] = &[messages::<wire::ConfigDiagnostic>(6, &[])];
-const INVENTORY: &[Field] = &[messages::<wire::OwnerControlInventoryEntry>(
-    1,
-    &[message(4, MODEL_METADATA)],
-)];
-const OWNER_RESPONSE: &[Field] = &[
-    message(2, &[message(1, SNAPSHOT)]),
-    message(3, WATCH),
-    message(4, APPLIED),
-    message(5, &[message(1, SNAPSHOT), message(2, INVENTORY)]),
-    message(6, MODEL_COMMAND),
-    message(7, MODEL_COMMAND),
-    message(8, MODEL_COMMAND),
-    message(9, MODEL_COMMAND),
-    message(10, &[]),
-];
-const OWNER_CONTROL: &[Field] = &[
-    message(2, &[message(1, &[])]),
-    message(3, OWNER_REQUEST),
-    message(4, OWNER_RESPONSE),
-    message(5, &[]),
-];
-
-const ADMISSION_PROFILE: &[Field] = &[texts(8), texts(9), texts(10), texts(11)];
-const ADMISSION: &[Field] = &[
-    texts(6),
-    messages::<stage::StageAdmissionSidecar>(7, &[]),
-    messages::<stage::StageAdmissionProfile>(8, ADMISSION_PROFILE),
-];
-const LOAD_STAGE: &[Field] = &[
-    message(11, &[]),
-    message(18, &[]),
-    message(19, &[]),
-    message(38, &[]),
-    message(43, ADMISSION),
-    messages::<stage::StageTopologyStage>(48, &[]),
-    message(50, &[numbers::<u32>(1), message(4, &[])]),
-];
-const STAGE_REQUEST: &[Field] = &[
-    message(3, LOAD_STAGE),
-    message(4, &[]),
-    message(5, &[]),
-    message(6, &[]),
-    message(7, &[]),
-    message(8, LOAD_STAGE),
-];
-const ACTIVATION_PART: &[Field] = &[numbers::<i64>(6), numbers::<u64>(7)];
-const ACTIVATION_BOUNDARY: &[Field] = &[messages::<stage::ActivationPartDescriptor>(
-    3,
-    ACTIVATION_PART,
-)];
-const STAGE_STATUS: &[Field] = &[
-    message(13, &[]),
-    message(27, ACTIVATION_BOUNDARY),
-    message(28, ACTIVATION_BOUNDARY),
-    message(31, &[]),
-    message(32, &[message(1, ADMISSION)]),
-    message(37, &[numbers::<u32>(1), texts(3)]),
-];
-const LAYER_INVENTORY: &[Field] = &[
-    messages::<stage::LayerRange>(5, &[]),
-    messages::<stage::LayerRange>(6, &[]),
-    messages::<stage::LayerRange>(7, &[]),
-];
-const STAGE_RESPONSE: &[Field] = &[
-    message(2, &[message(2, STAGE_STATUS)]),
-    message(3, LAYER_INVENTORY),
-    message(4, &[messages::<stage::StageStatus>(1, STAGE_STATUS)]),
-    message(5, &[message(2, &[])]),
-];
-
-pub(crate) fn decode_tunnel_map(buf: &[u8]) -> Result<wire::TunnelMap> {
-    decode_within(TUNNEL_MAP, buf)
-}
-
-pub(crate) fn decode_owner_control(buf: &[u8]) -> Result<wire::OwnerControlEnvelope> {
-    decode_within(OWNER_CONTROL, buf)
-}
-
-pub(crate) fn decode_stage_request(buf: &[u8]) -> Result<stage::StageControlRequest> {
-    decode_within(STAGE_REQUEST, buf)
-}
-
-pub(crate) fn decode_stage_response(buf: &[u8]) -> Result<stage::StageControlResponse> {
-    decode_within(STAGE_RESPONSE, buf)
-}
-
-/// Decodes a message that is all from one sender, so all of it is refused if it
-/// would take too much. [`MAX_GROWTH`] isn't for these: a short but valid config
-/// may grow more, and that does no harm.
-fn decode_within<T: Message + Default>(fields: &[Field], buf: &[u8]) -> Result<T> {
-    let size = decoded_size(buf, fields)?.total;
-    anyhow::ensure!(
-        size <= MAX_MESSAGE_MEMORY,
-        "the message would take too much memory"
-    );
-    Ok(T::decode(buf)?)
-}
+#[cfg(feature = "host-control")]
+pub mod control;
 
 /// Decodes a gossip frame without the entries about other nodes that would grow
-/// past [`MAX_GROWTH`] or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of
+/// past the growth limit or no longer fit in [`MAX_MESSAGE_MEMORY`]. The rest of
 /// the frame still counts, because an honest node relays entries it got from
 /// others: refusing its frames over one of them would cut it off from the mesh.
-pub(crate) fn decode_gossip(sender: &[u8; 32], buf: &[u8]) -> Result<wire::GossipFrame> {
+pub fn decode_gossip(sender: &[u8; 32], buf: &[u8]) -> Result<wire::GossipFrame> {
     decode_gossip_within(MAX_MESSAGE_MEMORY, sender, buf)
 }
 
@@ -339,15 +213,15 @@ fn describes(mut peer: &[u8], id: &[u8; 32]) -> Result<bool, DecodeError> {
 }
 
 /// The memory the body of a signed node record takes once decoded, or `None` if
-/// it is malformed or grows past [`MAX_GROWTH`].
-pub(crate) fn node_record_memory(body: &[u8]) -> Option<usize> {
+/// it is malformed or exceeds the growth limit.
+pub fn node_record_memory(body: &[u8]) -> Option<usize> {
     let lists = size_within_growth(body, NODE_RECORD).ok()??;
     Some(size_of::<wire::NodeRecord>() + lists)
 }
 
 /// Whether the body of a signed cache affinity is well formed and stays within
-/// [`MAX_GROWTH`]. It needs no total, because these are decoded one at a time.
-pub(crate) fn cache_affinity_fits(body: &[u8]) -> bool {
+/// the growth limit. These are decoded one at a time.
+pub fn cache_affinity_fits(body: &[u8]) -> bool {
     matches!(size_within_growth(body, CACHE_AFFINITY), Ok(Some(_)))
 }
 

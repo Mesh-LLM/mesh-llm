@@ -4093,6 +4093,7 @@ dependencies = [
  "mesh-llm-skippy-adapter",
  "mesh-llm-system",
  "mesh-llm-tui",
+ "mesh-llm-types",
  "nix 0.31.3",
  "rand 0.10.2",
  "ratatui",
@@ -4395,6 +4396,7 @@ dependencies = [
 name = "mesh-llm-nodejs"
 version = "0.81.0"
 dependencies = [
+ "mesh-llm-client",
  "mesh-llm-sdk",
  "napi",
  "napi-build",
@@ -4475,7 +4477,9 @@ dependencies = [
  "prost",
  "serde_json",
  "sha2 0.11.3",
+ "skippy-protocol",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -4655,11 +4659,14 @@ dependencies = [
 name = "mesh-llm-types"
 version = "0.81.0"
 dependencies = [
+ "anyhow",
+ "base64 0.23.1",
  "hex",
  "serde",
  "serde_json",
  "sha2 0.11.3",
  "skippy-model-artifact",
+ "skippy-model-ref",
 ]
 
 [[package]]

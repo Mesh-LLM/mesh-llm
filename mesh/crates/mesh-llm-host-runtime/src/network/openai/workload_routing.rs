@@ -321,38 +321,9 @@ pub(super) fn model_satisfies_workload_class(
     })
 }
 
-/// Require verified audio and a known audio-to-text class on the same
-/// descriptor: a generation model with an audio encoder, or a dedicated
-/// speech-recognition model.
-pub(crate) fn descriptor_supports_audio_upload(
-    descriptor: &ServedModelDescriptor,
-    path: &str,
-) -> bool {
-    if !descriptor.capabilities_known || !descriptor.capabilities.supports_audio_runtime() {
-        return false;
-    }
-    match descriptor
-        .metadata
-        .as_ref()
-        .and_then(|metadata| metadata.workload_class)
-    {
-        Some(ModelWorkloadClass::Transcription) => {
-            path.split('?').next() == Some("/v1/audio/transcriptions")
-        }
-        Some(
-            ModelWorkloadClass::CausalGeneration
-            | ModelWorkloadClass::EncoderDecoder
-            | ModelWorkloadClass::SpeechRecognition,
-        ) => true,
-        _ => false,
-    }
-}
-
-/// System One is a runtime-verified endpoint capability, independent of the
-/// model's primary workload class.
-pub(crate) fn descriptor_supports_system_one(descriptor: &ServedModelDescriptor) -> bool {
-    descriptor.capabilities_known && descriptor.capabilities.supports_system_one_runtime()
-}
+pub(crate) use mesh_llm_types::models::discovery::catalog::{
+    descriptor_supports_audio_upload, descriptor_supports_system_one,
+};
 
 pub(super) fn model_satisfies_system_one(
     model: &str,
