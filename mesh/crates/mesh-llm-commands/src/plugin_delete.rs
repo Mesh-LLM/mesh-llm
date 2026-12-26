@@ -23,9 +23,14 @@ fn delete_in(
     config_path: Option<&Path>,
     err: &mut impl Write,
 ) -> Result<()> {
+    // Read first: nothing says where the package was once it is deleted.
+    let package = store.load_optional(name).ok().flatten();
     store.delete(name)?;
     writeln!(err, "🗑️  Deleted {name}")?;
-    if let Some(note) = config_entry_note(name, config_path) {
+    let package_dir = package
+        .as_ref()
+        .map(|package| package.install_path.as_path());
+    if let Some(note) = config_entry_note(name, config_path, package_dir) {
         writeln!(err, "{note}")?;
     }
     Ok(())
@@ -34,22 +39,28 @@ fn delete_in(
 /// What the config still has for `name`, if anything: its `[[plugin]]` entry,
 /// and the models that only it can load. Deleting never edits the config: the
 /// entry holds the operator's settings, which a later install uses again. A
-/// config that cannot be read says nothing here.
-fn config_entry_note(name: &str, config_path: Option<&Path>) -> Option<String> {
+/// config that cannot be read says nothing here. `package_dir` is where the
+/// deleted package was.
+fn config_entry_note(
+    name: &str,
+    config_path: Option<&Path>,
+    package_dir: Option<&Path>,
+) -> Option<String> {
     let path = mesh_llm_config::config_path(config_path).ok()?;
     let raw = std::fs::read_to_string(&path).ok()?;
     let config = mesh_llm_config::parse_config_toml_structural(&raw).ok()?;
     let entry = config.plugins.iter().find(|entry| entry.name == name);
-    let runs_own_command = entry.is_some_and(|entry| {
-        entry.enabled != Some(false)
-            && entry
-                .command
-                .as_deref()
-                .is_some_and(|command| !command.trim().is_empty())
+    let own_command = entry
+        .filter(|entry| entry.enabled != Some(false))
+        .and_then(|entry| entry.command.as_deref())
+        .filter(|command| !command.trim().is_empty());
+    // A command inside the package was deleted with it, so it loads no model.
+    let command_is_left = own_command.is_some_and(|command| {
+        package_dir.is_none_or(|package_dir| !Path::new(command).starts_with(package_dir))
     });
     let path = path.display();
     let mut notes = Vec::new();
-    if runs_own_command {
+    if own_command.is_some() {
         notes.push(format!(
             "⚠️  {path} still has a [[plugin]] entry for {name} with its own `command`, which the node still tries to start. Remove the entry to stop that."
         ));
@@ -64,7 +75,7 @@ fn config_entry_note(name: &str, config_path: Option<&Path>) -> Option<String> {
         .filter(|model| model.provider.as_deref() == Some(name))
         .map(|model| model.model.as_str())
         .collect();
-    if !runs_own_command && !models.is_empty() {
+    if !command_is_left && !models.is_empty() {
         notes.push(format!(
             "⚠️  {path} still has models with `provider = \"{name}\"`: {}. The node does not start until you remove them or install the plugin again.",
             models.join(", ")
@@ -183,6 +194,20 @@ mod tests {
         let entry = format!("{model}{entry}command = \"/opt/capsules\"\n");
         let printed = Fixture::new().delete("capsules", &entry);
         assert!(!printed.contains("still has models"), "{printed}");
+
+        // Unless the command was in the package that is now deleted.
+        let fixture = Fixture::new();
+        let command = fixture.store.root().join("installed/capsules/capsules");
+        let entry = format!(
+            "{model}[[plugin]]\nname = \"capsules\"\ncommand = '{}'\n",
+            command.display()
+        );
+        let printed = fixture.delete("capsules", &entry);
+        assert!(printed.contains(needs_it), "{printed}");
+        assert!(
+            printed.contains("which the node still tries to start"),
+            "{printed}"
+        );
     }
 
     #[test]

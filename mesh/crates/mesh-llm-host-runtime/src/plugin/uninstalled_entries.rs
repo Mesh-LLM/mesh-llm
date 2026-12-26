@@ -100,9 +100,10 @@ mod tests {
 
     const SETTINGS: &str = "[plugin.settings]\nurl = \"http://localhost:8000/v1\"\n";
 
-    /// Runs `test` with an empty plugin store; callers are
-    /// `#[serial_test::serial]`.
+    /// Runs `test` with an empty plugin store and no config override; callers
+    /// are `#[serial_test::serial]`.
     fn with_empty_store<T>(test: impl FnOnce(&Path) -> T) -> T {
+        let _overrides = crate::ConfigOverridesCleared::new();
         let store = tempfile::tempdir().expect("plugin store");
         let path = store.path().to_str().expect("UTF-8 temp path").to_string();
         mesh_llm_config::with_env_override_for_test("MESH_LLM_PLUGIN_DIR", &path, || {
