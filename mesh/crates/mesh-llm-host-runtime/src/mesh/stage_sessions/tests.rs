@@ -758,6 +758,30 @@ async fn co_located_worker_requires_approval_and_settles_once_without_a_network_
 }
 
 #[tokio::test]
+async fn worker_shutdown_flushes_usage_before_closing_the_endpoint() -> Result<()> {
+    let buyer = Peer::start(8).await?;
+    let worker = Peer::start(8).await?;
+    worker.join(&buyer).await?;
+    let load = load(&[&buyer, &worker], 1);
+    let stage = worker.register(&load, buyer.node.id())?;
+    let stream = open_attempt(&buyer, &worker, &load, ID, 1).await?;
+    stage.session(ID)?.reserve(StageWork::Decode(1))?.complete();
+
+    // The buyer may collect its report only after the worker has exited.
+    worker.shutdown().await;
+    assert!(stage.session(ID).is_err());
+    let (usage, outcome) = tokio::time::timeout(
+        Duration::from_secs(5),
+        coordinator::finish_stream(stream, StageOutcome::Cancelled),
+    )
+    .await??;
+    assert_eq!(usage.decode_tokens, 1);
+    assert_eq!(outcome, StageOutcome::Failed);
+    buyer.shutdown().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn worker_shutdown_waits_for_usage_and_keeps_a_half_closed_report() -> Result<()> {
     let buyer = Peer::start(8).await?;
     let mut worker = Peer::start(8).await?;

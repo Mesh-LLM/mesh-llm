@@ -224,14 +224,17 @@ impl Node {
         if let Err(error) = hook.finish(&claim.session, usage, outcome).await {
             tracing::warn!("stage worker final report failed: {error:#}");
         }
-        // Retire the binding before acknowledging its terminal state.
-        drop(claim);
+        // Retire the binding now, but keep the claim's shutdown guard until
+        // QUIC acknowledges the report or the buyer stops receiving it.
+        claim.retire();
         timeout(
             ROUND_TRIP,
             wire::send(&mut send, &Reply::Finished { usage, outcome }),
         )
         .await??;
         send.finish()?;
+        drop(recv);
+        timeout(ROUND_TRIP, send.stopped()).await??;
         result?;
         Ok(())
     }
