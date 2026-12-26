@@ -13,6 +13,7 @@ mod intent_tests {
         let mut state = ModelTargetReconciliationState::default();
         let mut candidate = RuntimeUnloadCandidate {
             owner: RuntimeUnloadOwner::Runtime,
+            config_model_id: None,
             instance_id: "runtime-1".into(),
             model_name: "loaded-test".into(),
             profile: String::new(),

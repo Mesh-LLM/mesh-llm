@@ -3,6 +3,69 @@ use crate::inference::skippy;
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 
+/// A cold load takes model settings from the applied file and process settings
+/// from startup. Keep a device selector with the assignment that validated it.
+pub(crate) async fn effective_model_load_config(
+    node: &mesh::Node,
+    options: &RuntimeOptions,
+    startup: &plugin::MeshConfig,
+) -> plugin::MeshConfig {
+    let applied = node.applied_config().await;
+    let assignment_changed = startup.gpu.assignment != applied.gpu.assignment;
+    let mut config = plugin::MeshConfig {
+        source_directory: applied.source_directory,
+        defaults: applied.defaults,
+        models: applied.models,
+        request_tiers: applied.request_tiers,
+        ..startup.clone()
+    };
+    config.runtime.kv_cache.disk.budget_mib = applied.runtime.kv_cache.disk.budget_mib;
+    config.runtime.kv_cache.disk.minimum_free_mib = applied.runtime.kv_cache.disk.minimum_free_mib;
+    if assignment_changed {
+        let startup_hardware = startup
+            .defaults
+            .as_ref()
+            .and_then(|defaults| defaults.hardware.as_ref());
+        if let Some(defaults) = &mut config.defaults {
+            keep_startup_device(&mut defaults.hardware, startup_hardware);
+        } else if startup_hardware.is_some_and(|hardware| hardware.device.is_some()) {
+            let defaults = config.defaults.get_or_insert_with(Default::default);
+            keep_startup_device(&mut defaults.hardware, startup_hardware);
+        }
+    }
+    for model in &mut config.models {
+        let startup_entry = startup.models.iter().find(|entry| {
+            entry.provider == model.provider
+                && entry.model == model.model
+                && entry.variant == model.variant
+        });
+        if let Some(entry) = startup_entry {
+            model.lifecycle = entry.lifecycle.clone();
+        }
+        if assignment_changed {
+            model.gpu_id = startup_entry.and_then(|entry| entry.gpu_id.clone());
+            model.gpu_id_from_legacy_shim =
+                startup_entry.is_some_and(|entry| entry.gpu_id_from_legacy_shim);
+            keep_startup_device(
+                &mut model.hardware,
+                startup_entry.and_then(|entry| entry.hardware.as_ref()),
+            );
+        }
+    }
+    let _ = super::super::run_auto::apply_cli_config_overrides(&mut config, options);
+    config
+}
+
+fn keep_startup_device(
+    hardware: &mut Option<mesh_llm_config::HardwareConfig>,
+    startup: Option<&mesh_llm_config::HardwareConfig>,
+) {
+    let device = startup.and_then(|hardware| hardware.device.clone());
+    if hardware.is_some() || device.is_some() {
+        hardware.get_or_insert_with(Default::default).device = device;
+    }
+}
+
 fn audit_runtime_model_load_result<T>(
     result: Result<T>,
     context: OperationalAuditContext,
@@ -169,6 +232,19 @@ pub(crate) fn normalize_runtime_model_request_for_config(
     Ok((spec, config_model_id, profile))
 }
 
+fn configured_residency_model_id(
+    selected_model_id: Option<String>,
+    model_overrides: Option<&plugin::ModelConfigEntry>,
+) -> Option<String> {
+    selected_model_id.or_else(|| {
+        model_overrides
+            .filter(|model| {
+                model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
+            })
+            .map(|model| model.model.clone())
+    })
+}
+
 fn local_required_runtime_model_name(
     configured_model_id: Option<&str>,
     model_path: &Path,
@@ -232,19 +308,26 @@ fn local_required_runtime_model_path(
     })
 }
 
+/// The model a cold load resolves: what was asked for, the configured row it
+/// maps to, and the profile it resolves under.
+struct RuntimeLoadReference<'a> {
+    spec: &'a str,
+    config_model_id: Option<&'a str>,
+    profile: &'a str,
+}
+
 /// Resolve source policy before entering any remote resolver. An unknown
 /// caller-supplied profile must never discard a configured strict-local policy.
 async fn resolve_runtime_model_source(
     ctx: &RunAutoRuntimeLoopContext<'_>,
-    spec: &str,
-    config_model_id: Option<&str>,
-    profile: &str,
+    config: &plugin::MeshConfig,
+    request: RuntimeLoadReference<'_>,
     model_overrides: Option<&plugin::ModelConfigEntry>,
     instance_id: &str,
     load_started: Instant,
 ) -> Result<ResolvedRuntimeModelSource> {
-    let default_skippy = ctx
-        .config
+    let spec = request.spec;
+    let default_skippy = config
         .defaults
         .as_ref()
         .and_then(|defaults| defaults.skippy.as_ref());
@@ -253,13 +336,13 @@ async fn resolve_runtime_model_source(
         default_skippy,
     );
     if model_overrides.is_none() {
-        super::configured_row::warn_about_skipped_row(ctx.config, spec);
+        super::configured_row::warn_about_skipped_row(config, spec);
     }
     let model_path = if local_source_required {
-        let selector = config_model_id.unwrap_or(spec);
+        let selector = request.config_model_id.unwrap_or(spec);
         audit_runtime_model_load_result(
             (|| {
-                let path = local_required_runtime_model_path(ctx.config, model_overrides, spec)
+                let path = local_required_runtime_model_path(config, model_overrides, spec)
                     .with_context(|| {
                         format!(
                             "skippy.source_policy = \"local-required\" for {selector} requires hardware.model_path or an absolute model path"
@@ -303,12 +386,17 @@ async fn resolve_runtime_model_source(
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
-    skippy::register_local_source_policy(&runtime_model_name, profile, local_source_required);
+    skippy::register_local_source_policy(
+        &runtime_model_name,
+        request.profile,
+        local_source_required,
+    );
     let prepared = match model_overrides {
         Some(model) => Some(
             audit_runtime_model_load_result(
                 super::configured_load::prepare_hardware(
                     ctx,
+                    config,
                     model,
                     &model_path,
                     &runtime_model_name,
@@ -321,7 +409,7 @@ async fn resolve_runtime_model_source(
                 super::unload::unregister_local_source_policy_if_unused(
                     ctx,
                     &runtime_model_name,
-                    profile,
+                    request.profile,
                 );
             })?,
         ),
@@ -465,6 +553,7 @@ async fn finish_runtime_model_load(
         instance_id.clone(),
         RuntimeModelHandleEntry {
             model_name: loaded_name.clone(),
+            config_model_id: config_model_id.clone(),
             profile: profile.clone(),
             handle,
             capacity_reservation,
@@ -501,6 +590,7 @@ async fn finish_runtime_model_load(
 /// Audit configured preflight before any native source policy is published.
 async fn prepare_configured_runtime_load(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     model_overrides: Option<&plugin::ModelConfigEntry>,
     config_model_id: Option<&str>,
     profile: &str,
@@ -512,7 +602,7 @@ async fn prepare_configured_runtime_load(
             && model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
     }) {
         Some(model) => Ok(Some(audit_runtime_model_load_result(
-            super::configured_load::prepare(ctx, model, profile).await,
+            super::configured_load::prepare(ctx, config, model, profile).await,
             runtime_model_audit_context(None, instance_id),
             load_started,
         )?)),
@@ -574,6 +664,7 @@ fn resolve_runtime_device_override(
 /// `serve --ctx-size` / `[gpu] parallel` settings.
 fn resolve_runtime_load_sizing(
     ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     requested: api::RuntimeLoadSizing,
     model_overrides: Option<&plugin::ModelConfigEntry>,
 ) -> (Option<u32>, Option<usize>) {
@@ -583,7 +674,7 @@ fn resolve_runtime_load_sizing(
     let parallel = requested.parallel.or_else(|| {
         crate::runtime::startup_models::resolve_model_parallel_override(
             model_overrides.and_then(|m| m.parallel),
-            &ctx.config.gpu,
+            &config.gpu,
         )
     });
     (ctx_size, parallel)
@@ -656,6 +747,39 @@ fn size_runtime_load_admission(
     })
 }
 
+/// The device and capacity plan a prepared configured load contributes to a
+/// cold load, or the node's own capacity when the load resolves its source
+/// remotely.
+struct PreparedLoadSizing<'a> {
+    startup_plan: Option<&'a super::super::startup_models::StartupModelPlan>,
+    pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
+    mmproj_path: Option<&'a Path>,
+    device_override: Option<String>,
+    capacity_bytes: u64,
+}
+
+fn prepared_load_sizing<'a>(
+    node: &mesh::Node,
+    prepared: Option<&'a super::configured_load::ConfiguredLoadPlan>,
+) -> PreparedLoadSizing<'a> {
+    let startup_plan = prepared.map(|prepared| &prepared.plan);
+    let pinned_gpu = startup_plan.and_then(|plan| plan.pinned_gpu.as_ref());
+    let mmproj_path = startup_plan.and_then(|plan| plan.mmproj_path.as_deref());
+    let device_override = startup_plan.and_then(|plan| {
+        super::super::startup_models::startup_device_override(plan.gpu_id.as_deref())
+    });
+    let capacity_bytes = prepared
+        .map(|prepared| prepared.capacity_bytes)
+        .unwrap_or_else(|| node.local_runtime_capacity_bytes());
+    PreparedLoadSizing {
+        startup_plan,
+        pinned_gpu,
+        mmproj_path,
+        device_override,
+        capacity_bytes,
+    }
+}
+
 fn ensure_runtime_load_source_allowed(spec: &str, public_mesh: bool) -> Result<()> {
     if crate::runtime::local_synthetic::is_synthetic_path(Path::new(spec)) {
         anyhow::ensure!(
@@ -670,6 +794,7 @@ fn ensure_runtime_load_source_allowed(spec: &str, public_mesh: bool) -> Result<(
 /// Run auto-load for a runtime model.
 pub(crate) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
     spec: String,
     config_model_id: Option<String>,
     profile: String,
@@ -677,7 +802,7 @@ pub(crate) async fn run_auto_load_runtime_model(
     requested: api::RuntimeLoadSizing,
 ) -> Result<api::RuntimeLoadResponse> {
     let (spec, config_model_id, profile) =
-        normalize_runtime_model_request_for_config(ctx.config, config_model_id, spec, profile)?;
+        normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
     ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
     let load_started = Instant::now();
     let instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
@@ -690,12 +815,13 @@ pub(crate) async fn run_auto_load_runtime_model(
         runtime_model_audit_context(None, &instance_id).outcome("started"),
     );
     let (model_overrides, profile) = audit_runtime_model_load_result(
-        resolve_runtime_model_config(ctx.config, config_model_id.as_deref(), &spec, &profile),
+        resolve_runtime_model_config(config, config_model_id.as_deref(), &spec, &profile),
         runtime_model_audit_context(None, &instance_id),
         load_started,
     )?;
     let prepared = prepare_configured_runtime_load(
         ctx,
+        config,
         model_overrides,
         config_model_id.as_deref(),
         &profile,
@@ -718,9 +844,12 @@ pub(crate) async fn run_auto_load_runtime_model(
         None => {
             resolve_runtime_model_source(
                 ctx,
-                &spec,
-                config_model_id.as_deref(),
-                &profile,
+                config,
+                RuntimeLoadReference {
+                    spec: &spec,
+                    config_model_id: config_model_id.as_deref(),
+                    profile: &profile,
+                },
                 model_overrides,
                 &instance_id,
                 load_started,
@@ -728,21 +857,18 @@ pub(crate) async fn run_auto_load_runtime_model(
             .await?
         }
     };
-    let startup_plan = prepared.as_ref().map(|prepared| &prepared.plan);
-    let pinned_gpu = startup_plan.and_then(|plan| plan.pinned_gpu.as_ref());
-    let mmproj_path = startup_plan.and_then(|plan| plan.mmproj_path.as_deref());
-    let device_override = startup_plan.and_then(|plan| {
-        super::super::startup_models::startup_device_override(plan.gpu_id.as_deref())
-    });
-    let capacity_bytes = prepared
-        .as_ref()
-        .map(|prepared| prepared.capacity_bytes)
-        .unwrap_or_else(|| ctx.node.local_runtime_capacity_bytes());
+    let PreparedLoadSizing {
+        startup_plan,
+        pinned_gpu,
+        mmproj_path,
+        device_override,
+        capacity_bytes,
+    } = prepared_load_sizing(ctx.node, prepared.as_ref());
     // §8.2 "model resolution completed": the model's source is now known
     // (local path or remote catalog ref), before any native load work.
     load_op.resolution_completed(&runtime_model_name);
     let (ctx_size_override, parallel_override) =
-        resolve_runtime_load_sizing(ctx, requested, model_overrides);
+        resolve_runtime_load_sizing(ctx, config, requested, model_overrides);
     let sizing = plan_runtime_model_sizing(&model_path, &spec).await;
     let preflight = size_runtime_load_admission(
         sizing,
@@ -791,7 +917,7 @@ pub(crate) async fn run_auto_load_runtime_model(
     let (loaded_name, handle, death_rx) = match start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
-            mesh_config: ctx.config,
+            mesh_config: config,
             config_model_id: config_model_id
                 .as_deref()
                 .or_else(|| model_overrides.map(|model| model.model.as_str())),
@@ -869,7 +995,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         RuntimeModelLaunchSuccess {
             native_residency,
             requested_model: spec,
-            config_model_id,
+            config_model_id: configured_residency_model_id(config_model_id, model_overrides),
             profile,
             instance_id,
             model_path,

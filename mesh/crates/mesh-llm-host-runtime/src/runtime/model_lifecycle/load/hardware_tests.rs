@@ -1,7 +1,8 @@
 //! A load that finds its own source still uses the device and projector of the model's entry.
 
 use super::{
-    ResolvedRuntimeModelSource, resolve_runtime_model_config, resolve_runtime_model_source,
+    ResolvedRuntimeModelSource, RuntimeLoadReference, resolve_runtime_model_config,
+    resolve_runtime_model_source,
 };
 use crate::inference::election::ModelTargets;
 use crate::mesh::{Node, NodeRole};
@@ -56,9 +57,12 @@ async fn load(config: &str, reference: &Path) -> Result<ResolvedRuntimeModelSour
     assert!(entry.is_some(), "{reference} selects no entry");
     resolve_runtime_model_source(
         &ctx,
-        reference,
-        None,
-        &profile,
+        &config,
+        RuntimeLoadReference {
+            spec: reference,
+            config_model_id: None,
+            profile: &profile,
+        },
         entry,
         "instance",
         Instant::now(),
