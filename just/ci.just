@@ -28,6 +28,7 @@ lint *ARGS:
     scripts/tests/install-asset-test.sh
     scripts/tests/install-setup-flag-test.sh
     scripts/tests/install-validate-test.sh
+    scripts/tests/install-hardening-test.sh
     scripts/tests/check-host-imports-test.sh
     scripts/tests/prepare-ort-build-dirs-test.sh
     scripts/tests/check-release-readiness-test.sh

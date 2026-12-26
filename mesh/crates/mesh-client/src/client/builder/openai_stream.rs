@@ -3,7 +3,7 @@ use super::{
     peer_connections::PeerObservation, relay_mode_from_endpoint_addr, socket_addr,
 };
 use crate::client::openai_wire::{
-    BodyDecoder, MAX_RESPONSE_HEADER_BYTES, ResponseHead, parse_response_head,
+    BodyDecoder, DecodedResponse, MAX_RESPONSE_HEADER_BYTES, ResponseHead, parse_response_head,
 };
 use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
 use iroh::Endpoint;
@@ -22,6 +22,7 @@ pub struct StreamFailure {
     pub status_code: Option<u16>,
     pub message: String,
     pub body: Option<String>,
+    pub(in crate::client) body_complete: bool,
     pub(super) cancelled: bool,
 }
 
@@ -37,6 +38,7 @@ impl StreamFailure {
             status_code: None,
             message: message.into(),
             body: None,
+            body_complete: false,
             cancelled: false,
         }
     }
@@ -46,15 +48,18 @@ impl StreamFailure {
             status_code: None,
             message: "cancelled".to_string(),
             body: None,
+            body_complete: false,
             cancelled: true,
         }
     }
 
-    fn http(status_code: u16, body: String) -> Self {
+    fn http(decoded: DecodedResponse) -> Self {
+        let status_code = decoded.response.status_code;
         Self {
             status_code: Some(status_code),
             message: format!("HTTP request failed with status {status_code}"),
-            body: Some(body),
+            body: Some(decoded.response.body),
+            body_complete: decoded.complete,
             cancelled: false,
         }
     }
@@ -283,9 +288,8 @@ pub(in crate::client) async fn read_events<R: AsyncRead + Unpin>(
     let mut body = BodyDecoder::new(head.chunked, head.content_length);
 
     if !(200..300).contains(&head.status_code) {
-        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
-        let body = String::from_utf8_lossy(&bytes).into_owned();
-        return Err(StreamFailure::http(head.status_code, body));
+        let bytes = read_until_end(reader, &mut body, body_prefix).await?;
+        return Err(StreamFailure::http(body.finish_response(head, bytes)?));
     }
 
     listener.on_event(OpenAiStreamEvent::Started {
@@ -299,12 +303,14 @@ pub(in crate::client) async fn read_events<R: AsyncRead + Unpin>(
         .as_deref()
         .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
     {
-        let bytes = read_body_to_end(reader, &mut body, body_prefix).await?;
+        let bytes = read_until_end(reader, &mut body, body_prefix).await?;
+        body.finish()?;
         let received = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure {
             status_code: Some(head.status_code),
             message: "streaming response did not use text/event-stream".to_string(),
             body: Some(received),
+            body_complete: true,
             cancelled: false,
         });
     }
@@ -378,7 +384,9 @@ async fn read_response_head<R: AsyncRead + Unpin>(
     }
 }
 
-async fn read_body_to_end<R: AsyncRead + Unpin>(
+/// Read until the body or the connection ends. The caller checks framing
+/// according to the HTTP status.
+async fn read_until_end<R: AsyncRead + Unpin>(
     reader: &mut R,
     body: &mut BodyDecoder,
     prefix: Vec<u8>,
@@ -400,7 +408,6 @@ async fn read_body_to_end<R: AsyncRead + Unpin>(
             ));
         }
     }
-    body.finish()?;
     Ok(output)
 }
 
@@ -754,6 +761,39 @@ mod tests {
         assert_eq!(failure.status_code, Some(429));
         assert_eq!(failure.body.as_deref(), Some(body));
         assert!(failure.message.contains("429"));
+    }
+
+    #[tokio::test]
+    async fn a_cut_body_keeps_an_error_status_but_fails_a_success() {
+        let part = "{\"error\":";
+        for framing in [
+            "Content-Length: 90\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n5a\r\n",
+        ] {
+            for (status, media_type) in [
+                (500, "application/json"),
+                (200, "application/json"),
+                (200, "text/event-stream"),
+            ] {
+                let response =
+                    format!("HTTP/1.1 {status} X\r\nContent-Type: {media_type}\r\n{framing}{part}");
+                let failure = consume_response(
+                    &mut response.as_bytes(),
+                    "request-1",
+                    Arc::new(AtomicBool::new(false)),
+                    Arc::new(Notify::new()),
+                    Arc::new(RecordingListener::default()),
+                )
+                .await
+                .expect_err("neither is a whole stream");
+                let expected = (status == 500).then_some((500, part));
+                assert_eq!(
+                    failure.status_code.zip(failure.body.as_deref()),
+                    expected,
+                    "{framing}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

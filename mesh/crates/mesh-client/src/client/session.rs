@@ -7,7 +7,7 @@ mod dispatch;
 mod gossip;
 
 use super::builder::{MAX_MESH_RESPONSE_BYTES, OpenAiResponse, openai_stream};
-use super::openai_wire::parse_openai_response;
+use super::openai_wire::decode_response;
 use crate::events::{OpenAiStreamEvent, OpenAiStreamListener};
 use admission::{Invite, Scope};
 use anyhow::{Result, anyhow};
@@ -179,8 +179,12 @@ impl ClientSession {
         let mut replicas = selection.targets.into_iter();
         while let Some(mut recv) = request.send_next(&mut replicas).await? {
             let bytes = recv.read_to_end(MAX_MESH_RESPONSE_BYTES).await?;
-            let response = parse_openai_response(&bytes).map_err(|error| anyhow!(error))?;
-            if replicas.len() == 0 || !dispatch::refused(response.status_code, &response.body) {
+            let decoded = decode_response(&bytes).map_err(|error| anyhow!(error))?;
+            let response = decoded.response;
+            if replicas.len() == 0
+                || !decoded.complete
+                || !dispatch::refused(response.status_code, &response.body)
+            {
                 return Ok(response);
             }
         }
@@ -206,6 +210,7 @@ impl ClientSession {
                 // read_events returns HTTP errors before emitting Started or any SSE data.
                 Err(failure)
                     if replicas.len() > 0
+                        && failure.body_complete
                         && failure
                             .status_code
                             .zip(failure.body.as_deref())

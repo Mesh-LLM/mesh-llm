@@ -140,12 +140,23 @@ pub(super) async fn relay<R: AsyncRead + Unpin>(
     };
 
     write_captured_sse_event(tcp_stream, &mut capture, Some("done"), "[DONE]").await?;
+    let cut = terminal == Some(CommittedStreamFailureCause::Truncated) && !progress.done_seen;
+    if cut {
+        // The client's stream ends properly, the backend's did not.
+        tcp_stream.finish_wire_bytes(
+            skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
+        );
+    }
     let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
     let _ = tcp_stream.shutdown().await;
     route_observer.complete_stream_response_capture(capture);
 
     if let Some(cause) = terminal {
-        tcp_stream.record_exchange_outcome("backend_error");
+        tcp_stream.record_exchange_outcome(if cut {
+            "transport_error"
+        } else {
+            "backend_error"
+        });
         route_observer.stream_error(cause.reason());
         return Ok(RouteAttemptResult::CommittedStreamFailure {
             status_code: 200,

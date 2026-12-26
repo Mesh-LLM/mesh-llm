@@ -48,6 +48,16 @@ pub(super) fn prepare_openai_body(
 }
 
 pub(super) fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, String> {
+    Ok(decode_response(response)?.response)
+}
+
+pub(super) struct DecodedResponse {
+    pub response: OpenAiResponse,
+    /// Only a complete body can establish an explicit pre-execution refusal.
+    pub complete: bool,
+}
+
+pub(super) fn decode_response(response: &[u8]) -> Result<DecodedResponse, String> {
     let header_end = response
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
@@ -58,14 +68,7 @@ pub(super) fn parse_openai_response(response: &[u8]) -> Result<OpenAiResponse, S
     for chunk in response[header_end + 4..].chunks(16 * 1024) {
         body_bytes.extend(decoder.push(chunk)?);
     }
-    decoder.finish()?;
-    let body = String::from_utf8(body_bytes)
-        .map_err(|error| format!("OpenAI response body is not UTF-8: {error}"))?;
-    Ok(OpenAiResponse {
-        status_code: head.status_code,
-        content_type: head.content_type,
-        body,
-    })
+    decoder.finish_response(head, body_bytes)
 }
 
 pub(super) const MAX_RESPONSE_HEADER_BYTES: usize = 64 * 1024;
@@ -153,6 +156,37 @@ pub(super) enum BodyDecoder {
 }
 
 impl BodyDecoder {
+    /// Keep a known HTTP error even when the body ends mid-character. Successful
+    /// responses still require complete framing and valid UTF-8.
+    pub(super) fn finish_response(
+        self,
+        head: ResponseHead,
+        bytes: Vec<u8>,
+    ) -> Result<DecodedResponse, String> {
+        let success = (200..300).contains(&head.status_code);
+        let framing = self.finish();
+        let mut complete = framing.is_ok();
+        if success {
+            framing?;
+        }
+        let body = match String::from_utf8(bytes) {
+            Ok(body) => body,
+            Err(error) if !success => {
+                complete = false;
+                String::from_utf8_lossy(error.as_bytes()).into_owned()
+            }
+            Err(error) => return Err(format!("OpenAI response body is not UTF-8: {error}")),
+        };
+        Ok(DecodedResponse {
+            response: OpenAiResponse {
+                status_code: head.status_code,
+                content_type: head.content_type,
+                body,
+            },
+            complete,
+        })
+    }
+
     pub(super) fn new(chunked: bool, content_length: Option<usize>) -> Self {
         if chunked {
             Self::Chunked(ChunkedDecoder::default())
@@ -283,6 +317,9 @@ impl ChunkedDecoder {
             let size_text = size_text.split(';').next().unwrap_or(size_text).trim();
             let size = usize::from_str_radix(size_text, 16)
                 .map_err(|error| format!("invalid chunk size: {error}"))?;
+            // The payload and trailing CRLF must fit even on an error response.
+            size.checked_add(2)
+                .ok_or("malformed chunked response: chunk size overflows usize")?;
             self.buffer.drain(..line_end + 2);
             if size == 0 {
                 self.reading_trailers = true;
@@ -401,6 +438,54 @@ mod openai_response_tests {
             assert!(!error.contains(&size));
             assert!(error.len() < 100);
         }
+    }
+
+    #[test]
+    fn a_cut_body_keeps_an_error_status_but_fails_a_success() {
+        // The last body stops inside a character.
+        let cut: [&[u8]; 4] = [b"", b"5", b"5a\r\n{\"error\"", b"5a\r\n{\"error\"\xc3"];
+        for (body, received) in cut
+            .into_iter()
+            .zip(["", "", "{\"error\"", "{\"error\"\u{fffd}"])
+        {
+            let head = |status| {
+                let head = format!("HTTP/1.1 {status} X\r\nTransfer-Encoding: chunked\r\n\r\n");
+                [head.as_bytes(), body].concat()
+            };
+            let response = parse_openai_response(&head(500)).expect("the status is known");
+            assert_eq!(
+                (response.status_code, response.body.as_str()),
+                (500, received)
+            );
+            assert!(parse_openai_response(&head(200)).is_err());
+        }
+    }
+
+    #[test]
+    fn truncated_content_length_preserves_only_error_responses() {
+        for status in [200, 503] {
+            let mut wire =
+                format!("HTTP/1.1 {status} X\r\nContent-Length: 8\r\n\r\ncut").into_bytes();
+            wire.push(0xc3);
+            let result = parse_openai_response(&wire);
+            if status == 503 {
+                let response = result.unwrap();
+                assert_eq!(response.status_code, 503);
+                assert_eq!(response.body, "cut\u{fffd}");
+            } else {
+                assert!(result.is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_chunk_size_that_overflows_platform_usize() {
+        let wire = format!(
+            "HTTP/1.1 500 X\r\nTransfer-Encoding: chunked\r\n\r\n{:X}\r\n",
+            usize::MAX
+        );
+        let error = parse_openai_response(wire.as_bytes()).expect_err("oversized chunk fails");
+        assert!(error.contains("overflows usize"));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::client::openai_wire::parse_openai_response;
 use iroh::endpoint::SendStream;
 use mesh_llm_protocol::proto::node::{self, InferenceAdmissionState};
 use tokio::{sync::mpsc, time::timeout};
@@ -566,6 +567,55 @@ async fn healthy_replica_first_with_spillover_only_on_explicit_refusal() {
     .await
     .unwrap();
     assert!(spillover.try_recv().is_err());
+    client.close().await;
+}
+
+#[tokio::test]
+async fn a_cut_503_preserves_the_error_without_replaying_the_request() {
+    let (first, second) = pair().await;
+    let mut primary = serve(&first, gossip_frame(&first, &[], &["chat"]));
+    let mut frame = gossip_frame(&second, &[], &["chat"]);
+    frame.peers[0].inference_admission_state =
+        Some(InferenceAdmissionState::AcceptingDeprioritized.into());
+    let mut fallback = serve(&second, frame);
+    let client = join(vec![first.addr(), second.addr()]).await;
+    assert_eq!(client.get("chat").await.unwrap().providers.len(), 2);
+    // The prefix is valid refusal JSON, but the peer did not finish the HTTP body.
+    let provider = async {
+        for framing in [
+            format!("Content-Length: {}\r\n\r\n{REFUSED}", REFUSED.len() + 1),
+            format!(
+                "Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{REFUSED}\r\n",
+                REFUSED.len()
+            ),
+        ] {
+            let mut send = receive(&mut primary, "chat").await;
+            let wire = format!("HTTP/1.1 503 Busy\r\n{framing}");
+            send.write_all(wire.as_bytes()).await.unwrap();
+            send.finish().unwrap();
+        }
+    };
+    let requests = async {
+        let response = client.request(CHAT, AUTO).await.unwrap();
+        assert_eq!(
+            (response.status_code, response.body.as_str()),
+            (503, REFUSED)
+        );
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        client
+            .stream(CHAT, AUTO, "id", &tunnel::Events(tx))
+            .await
+            .unwrap();
+        assert!(matches!(
+            rx.try_recv().unwrap(),
+            OpenAiStreamEvent::Failed { status_code: Some(503), body: Some(body), .. } if body == REFUSED
+        ));
+        assert!(rx.try_recv().is_err());
+    };
+    tokio::select! {
+        _ = fallback.recv() => panic!("retried an incomplete response"),
+        result = timeout(Duration::from_secs(6), async { tokio::join!(requests, provider) }) => result.unwrap(),
+    };
     client.close().await;
 }
 
