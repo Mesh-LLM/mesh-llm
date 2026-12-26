@@ -23,6 +23,20 @@ pub struct BackgroundNodeOptions<'a> {
     pub config: Option<&'a Path>,
 }
 
+impl BackgroundNodeOptions<'_> {
+    /// The given flags that a node which already runs does not take over.
+    pub(super) fn flags_for_a_new_node(&self) -> Vec<&'static str> {
+        [
+            ("--config", self.config.is_some()),
+            ("--join", !self.joining.join.is_empty()),
+            ("--join-file", !self.joining.join_file.is_empty()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, given)| given.then_some(flag))
+        .collect()
+    }
+}
+
 /// How long the node a launcher starts has to live.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum NodeLifetime {

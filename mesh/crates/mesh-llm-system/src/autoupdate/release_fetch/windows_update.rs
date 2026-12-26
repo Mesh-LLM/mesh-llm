@@ -188,6 +188,9 @@ try {{
 
     if ($restartAfterUpdate) {{
         $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        # This script may be ended while the node runs, and the marker would
+        # then keep this workspace for good.
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
         & $exePath @args
         $preserveWorkspace = $false
         exit $LASTEXITCODE
@@ -197,6 +200,8 @@ try {{
 }} catch {{
     $updateError = $_
     $restored = $false
+    # Gone when the new version could not be started.
+    Set-Content -LiteralPath $recoveryMarker -Value 'Update recovery may be required.' -Encoding ascii -ErrorAction SilentlyContinue
     try {{
         Restore-Backups $backedUp.ToArray() $installed.ToArray()
         $preserveWorkspace = $false

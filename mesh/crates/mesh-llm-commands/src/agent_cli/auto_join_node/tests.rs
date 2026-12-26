@@ -147,6 +147,22 @@ fn a_config_the_node_would_refuse_is_reported_before_it_starts() {
     }
 }
 
+#[test]
+fn a_running_node_does_not_take_over_the_settings_of_a_new_one() {
+    let flags = |argv: &[&str]| {
+        let cli = Cli::parse_from(argv);
+        let options = BackgroundNodeOptions {
+            joining: &cli.joining,
+            config: cli.config.as_deref(),
+        };
+        options.flags_for_a_new_node()
+    };
+    assert!(flags(&["mesh-llm", "claude"]).is_empty());
+    let all = ["--config", "a.toml", "--join", "token", "--join-file", "f"];
+    let argv = [&["mesh-llm"], &all[..], &["claude"]].concat();
+    assert_eq!(flags(&argv), ["--config", "--join", "--join-file"]);
+}
+
 /// A node that has already stopped with code 3.
 fn stopped_node() -> Child {
     let (shell, flag) = if cfg!(windows) {

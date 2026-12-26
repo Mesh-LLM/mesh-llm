@@ -34,8 +34,8 @@ impl std::fmt::Display for NoRelayAnswered {
 
 impl std::error::Error for NoRelayAnswered {}
 
-/// `serves_alone` means that a startup model is set and that a native runtime is
-/// installed: only the mesh needs the network then.
+/// `serves_alone` means that a startup model is set, without `--split`, and that
+/// a native runtime is installed: only the mesh needs the network then.
 fn waiting_for_network_message(
     options: &RuntimeOptions,
     serves_alone: bool,
@@ -51,7 +51,9 @@ fn waiting_for_network_message(
             (true, false) => "--auto",
             (false, _) => "--discover",
         };
-        message.push_str(". To use your model on this computer now, start without ");
+        message.push_str(
+            ". If your model is downloaded and fits on this computer, you can use it now: start without ",
+        );
         message.push_str(flags);
         // See `handle_public_identity_transition`: `--publish` keeps the node public.
         if !options.publish {
