@@ -301,14 +301,9 @@ Generated runtime crates are not the supported distribution story for native
 runtimes in this PR. The supported path is release artifacts plus the release
 manifest, shared by the CLI, SDK, and autoupdater.
 
-At runtime, set one of these environment variables or pass the artifact
-directory directly to the SDK resolver for offline packages:
-
-```text
-MESHLLM_NATIVE_RUNTIME_ARTIFACT_DIR
-MESHLLM_NATIVE_RUNTIME_DIR
-MESH_SDK_NATIVE_RUNTIME_DIR
-```
+For offline packages, set `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR` at runtime to a
+directory that holds the unpacked runtime, or pass that directory to the SDK
+resolver in `bundle_dirs`.
 
 ## Validation
 
