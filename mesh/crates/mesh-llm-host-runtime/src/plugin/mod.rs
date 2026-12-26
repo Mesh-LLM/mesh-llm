@@ -50,6 +50,7 @@ pub(crate) mod private_invocations;
 mod request_transform;
 mod runtime;
 mod schema_validation;
+pub(crate) mod stage_session;
 pub(crate) mod stapler;
 mod startup;
 #[cfg(test)]
@@ -1436,6 +1437,9 @@ impl PluginManager {
                     bail!("OpenAI lifecycle services have no MCP projection")
                 }
                 proto::ServiceKind::RequestTransform => "request_transform/invoke",
+                proto::ServiceKind::StageSession => {
+                    bail!("Stage session services have no MCP projection")
+                }
                 proto::ServiceKind::ModelSource => "model_source/invoke",
                 proto::ServiceKind::Unspecified => {
                     bail!("Service kind is required for test plugin '{plugin_name}'")
