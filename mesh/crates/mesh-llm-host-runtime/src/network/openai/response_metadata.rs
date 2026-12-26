@@ -12,12 +12,20 @@ use std::{
 use tokio::io::AsyncWrite;
 
 const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// What the relay may have added to a head that just fitted on arrival. Only
+/// used with no plugin metadata: such a head is passed on, not refused.
+const RELAY_HEADER_ROOM: usize = 4 * 1024;
 
 pub(crate) struct ResponseMetadata {
     headers: Vec<(String, String)>,
+    /// The host's own headers, which replace any the response already has.
+    host: Vec<(&'static str, String)>,
     prefix: Vec<u8>,
     emitted: usize,
     header_complete: bool,
+    /// The head's last byte is not yet reported written, so a `write_all` of a
+    /// head alone comes back and sends it, with any error.
+    owes_last_byte: bool,
     invalid: bool,
 }
 
@@ -29,12 +37,23 @@ impl ResponseMetadata {
                 .any(|(name, value)| !safe_metadata_header(name, value));
         Self {
             headers,
+            host: Vec::new(),
             prefix: Vec::new(),
             emitted: 0,
             header_complete: false,
+            owes_last_byte: false,
             invalid,
         }
     }
+    /// Replaces the host's headers: the last route selected names the
+    /// exchange. A no-op, answering `false`, once the head is committed.
+    pub(super) fn set_host(&mut self, headers: Vec<(&'static str, String)>) -> bool {
+        if !self.header_complete {
+            self.host = headers;
+        }
+        !self.header_complete
+    }
+
     pub(super) fn add(&mut self, headers: Vec<(String, String)>) -> io::Result<()> {
         if self.header_complete {
             return Err(io::Error::other(
@@ -74,17 +93,26 @@ impl ResponseMetadata {
         }
         if self.header_complete {
             std::task::ready!(self.poll_emit_prefix(stream, cx))?;
+            if std::mem::take(&mut self.owes_last_byte) {
+                return Poll::Ready(Ok(bytes.len().min(1)));
+            }
             return Pin::new(stream).poll_write(cx, bytes);
         }
         let mut consumed = 0;
         for byte in bytes {
             self.prefix.push(*byte);
             consumed += 1;
-            if self.prefix.len() > MAX_HEADER_BYTES {
+            let room = if self.headers.is_empty() {
+                RELAY_HEADER_ROOM
+            } else {
+                0
+            };
+            if self.prefix.len() > MAX_HEADER_BYTES + room {
                 return self.invalid_framing(stream);
             }
             if self.prefix.ends_with(b"\r\n\r\n") {
                 self.prefix.truncate(self.prefix.len() - 2);
+                drop_header_lines(&mut self.prefix, &self.host);
                 for (name, value) in &self.headers {
                     if !safe_metadata_header(name, value) {
                         return self.invalid_framing(stream);
@@ -94,11 +122,17 @@ impl ResponseMetadata {
                     self.prefix.extend_from_slice(value.as_bytes());
                     self.prefix.extend_from_slice(b"\r\n");
                 }
-                self.prefix.extend_from_slice(b"\r\n");
-                if self.prefix.len() > MAX_HEADER_BYTES {
+                if !self.headers.is_empty() && self.prefix.len() + 2 > MAX_HEADER_BYTES {
                     return self.invalid_framing(stream);
                 }
+                append_if_it_fits(&mut self.prefix, &self.host);
+                self.prefix.extend_from_slice(b"\r\n");
                 self.header_complete = true;
+                self.owes_last_byte = true;
+                consumed -= 1;
+                if consumed == 0 {
+                    return self.poll_write(stream, cx, bytes);
+                }
                 break;
             }
         }
@@ -155,6 +189,39 @@ impl ResponseMetadata {
             "invalid or oversized response metadata header",
         )))
     }
+}
+
+/// Adds the host's headers, unless they would take the head over the limit
+/// the next reader accepts: naming the exchange never fails a response.
+fn append_if_it_fits(head: &mut Vec<u8>, host: &[(&'static str, String)]) {
+    let lines: String = host
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    if head.len() + lines.len() + 2 <= MAX_HEADER_BYTES {
+        head.extend_from_slice(lines.as_bytes());
+    }
+}
+
+/// Removes the header lines of `head` that carry one of `names`.
+fn drop_header_lines(head: &mut Vec<u8>, names: &[(&'static str, String)]) {
+    if names.is_empty() {
+        return;
+    }
+    let replaced = |line: &[u8]| {
+        names.iter().any(|(name, _)| {
+            line.len() > name.len()
+                && line[..name.len()].eq_ignore_ascii_case(name.as_bytes())
+                && line[name.len()] == b':'
+        })
+    };
+    let kept: Vec<u8> = head
+        .split_inclusive(|byte| *byte == b'\n')
+        .filter(|line| !replaced(line))
+        .flatten()
+        .copied()
+        .collect();
+    *head = kept;
 }
 
 fn safe_metadata_header(name: &str, value: &str) -> bool {
