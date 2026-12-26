@@ -98,19 +98,27 @@ async fn load_installed_native_runtime(cli: &Cli) {
     .await
     {
         use std::io::Write as _;
-        if cli.logging.debug {
-            // The full chain is debug-only: it names settings these commands
-            // forced themselves (downloads off), which reads as advice about
-            // config the user never touched.
+        let cannot_load = mesh_llm_host_runtime::native_runtime_cannot_load(&error);
+        if cannot_load || cli.logging.debug {
+            // The chain of a runtime that wasn't found is debug-only: it names
+            // settings these commands forced themselves (downloads off), which
+            // reads as advice about config the user never touched.
             let _ = writeln!(
                 mesh_llm_events::console_err(),
                 "native runtime load failed: {error:#}"
             );
         }
+        // `serve` can't load that runtime either, and installing it again
+        // doesn't help.
+        let advice = if cannot_load {
+            ""
+        } else {
+            " and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`"
+        };
         // stderr, so `--json` output on stdout stays machine-readable.
         let _ = writeln!(
             mesh_llm_events::console_err(),
-            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`."
+            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports{advice}."
         );
     }
 }
