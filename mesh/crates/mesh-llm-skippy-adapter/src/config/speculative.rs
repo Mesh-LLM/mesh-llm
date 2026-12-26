@@ -17,7 +17,9 @@ use super::dflash::{
     DFlashDefaultSelection, DFlashSelection, choose_dflash_draft, dflash_decode_config,
     dflash_max_draft_tokens, draft_context_available,
 };
-use super::support::{pick_owned, pick_string, pick_string_owned, resolve_bool_or_auto};
+use super::support::{
+    non_auto_string, pick_owned, pick_string, pick_string_owned, resolve_bool_or_auto,
+};
 use super::types::ResolvedSpeculativeConfig;
 use mesh_llm_config::{BoolOrAuto, SpeculativeConfig};
 use skippy_model_artifact::gguf::GgufCompactMeta;
@@ -411,19 +413,19 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
     config.draft_cache_type_k = pick_string_owned(
         input
             .model_config
-            .and_then(|config| config.draft_cache_type_k.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_k.as_deref())),
         input
             .global_config
-            .and_then(|config| config.draft_cache_type_k.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_k.as_deref())),
         Some("f16"),
     );
     config.draft_cache_type_v = pick_string_owned(
         input
             .model_config
-            .and_then(|config| config.draft_cache_type_v.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_v.as_deref())),
         input
             .global_config
-            .and_then(|config| config.draft_cache_type_v.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_v.as_deref())),
         Some("f16"),
     );
     // DFlash resolves its base as "disabled", and the gate still governs it.
