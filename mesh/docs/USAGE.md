@@ -1121,7 +1121,7 @@ mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy through
 | --- | --- | --- |
 | `balanced` | the default; unchanged behaviour | nothing |
 | `interactive` | single-stream and agentic coding | `ngram-suffix` speculation, a run-ahead admission budget, final-stage batching off, layers packed onto the fastest node |
-| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when `--split` is set |
+| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when the model is split |
 
 **It only fills in values nobody has stated.** An explicit `[defaults.*]` or
 `[models.*]` value survives, and an explicit flag such as
@@ -1136,7 +1136,8 @@ so a `[models.*]` block still wins. The log names the full path it wrote —
 that overrides the same key keeps its own value while the global default is
 still written for the models that do not.
 
-On a split, the two strategies also want different layer boundaries. Aggregate
+On a split, whether you passed `--split` or the model is too big for one node,
+the two strategies also want different layer boundaries. Aggregate
 throughput is paced by the slowest stage, so `throughput` levels the stages and
 keeps them level as measurement drifts — the same cut `--auto-balance` makes. A
 single request is not paced by the bottleneck: its stages run serialised per
