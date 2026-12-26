@@ -4,7 +4,7 @@
 pub(crate) mod chunked;
 
 pub(crate) const CRLF: &[u8] = b"\r\n";
-const LF: &[u8] = b"\n";
+pub(crate) const LF: &[u8] = b"\n";
 pub(crate) const CRLF_HEADER_TERMINATOR: &[u8] = b"\r\n\r\n";
 const LF_HEADER_TERMINATOR: &[u8] = b"\n\n";
 

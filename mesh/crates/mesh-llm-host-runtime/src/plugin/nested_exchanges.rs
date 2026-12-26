@@ -12,13 +12,22 @@
 
 use super::mcp::invocation;
 use super::private_invocations::ABANDONED_LINGER;
+use crate::network::openai::client_nonce::ClientNonce;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// What a turn's nested calls take over from the request it answers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ParentTurn {
+    /// Named only when the exchange's events are published.
+    pub(crate) exchange_id: Option<String>,
+    pub(crate) client_nonce: ClientNonce,
+}
+
 struct Turn {
     plugin: String,
-    exchange_id: String,
+    parent: ParentTurn,
     /// Set when the turn ends, answered or abandoned. The plugin may work on
     /// (the host sends no cancel), and its calls still belong to the turn.
     expires: Option<Instant>,
@@ -53,8 +62,8 @@ impl NestedExchanges {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Record that `plugin` is about to answer the exchange `exchange_id`.
-    pub(crate) fn begin(&self, plugin: &str, exchange_id: &str) -> NestedExchangeGuard {
+    /// Record that `plugin` is about to answer the request `parent` describes.
+    pub(crate) fn begin(&self, plugin: &str, parent: ParentTurn) -> NestedExchangeGuard {
         let id = invocation::next_id();
         let mut turns = self.lock();
         reap(&mut turns, Instant::now());
@@ -62,7 +71,7 @@ impl NestedExchanges {
             id,
             Turn {
                 plugin: plugin.to_string(),
-                exchange_id: exchange_id.to_string(),
+                parent,
                 expires: None,
             },
         );
@@ -72,15 +81,15 @@ impl NestedExchanges {
         }
     }
 
-    /// The exchange that a callback from `plugin` echoing `invocation_id`
-    /// belongs to.
-    pub(crate) fn parent_of(&self, plugin: &str, invocation_id: Option<u64>) -> Option<String> {
+    /// The turn that a callback from `plugin` echoing `invocation_id` belongs
+    /// to.
+    pub(crate) fn parent_of(&self, plugin: &str, invocation_id: Option<u64>) -> Option<ParentTurn> {
         let mut turns = self.lock();
         reap(&mut turns, Instant::now());
         turns
             .get(&invocation_id?)
             .filter(|turn| turn.plugin == plugin)
-            .map(|turn| turn.exchange_id.clone())
+            .map(|turn| turn.parent.clone())
     }
 
     /// How many turns are on record, ended ones that still linger included.
@@ -115,28 +124,33 @@ impl Drop for NestedExchangeGuard {
 mod tests {
     use super::*;
 
+    fn parent(exchange_id: &str) -> ParentTurn {
+        ParentTurn {
+            exchange_id: Some(exchange_id.into()),
+            client_nonce: ClientNonce::mint(),
+        }
+    }
+
     #[tokio::test]
     async fn concurrent_turns_of_one_plugin_keep_their_own_exchange() {
         let exchanges = NestedExchanges::default();
-        let first = exchanges.begin("p", "exchange-1");
-        let second = exchanges.begin("p", "exchange-2");
+        let parents = ["exchange-1", "exchange-2"].map(parent);
+        let first = exchanges.begin("p", parents[0].clone());
+        let second = exchanges.begin("p", parents[1].clone());
         let first_id = first.scope(async { invocation::forwarded_id() }).await;
         let second_id = second.scope(async { invocation::forwarded_id() }).await;
 
+        assert_eq!(exchanges.parent_of("p", first_id), Some(parents[0].clone()));
         assert_eq!(
-            exchanges.parent_of("p", first_id).as_deref(),
-            Some("exchange-1")
-        );
-        assert_eq!(
-            exchanges.parent_of("p", second_id).as_deref(),
-            Some("exchange-2")
+            exchanges.parent_of("p", second_id),
+            Some(parents[1].clone())
         );
     }
 
     #[tokio::test]
     async fn a_missing_unknown_or_foreign_id_names_no_parent() {
         let exchanges = NestedExchanges::default();
-        let turn = exchanges.begin("p", "exchange-1");
+        let turn = exchanges.begin("p", parent("exchange-1"));
         let id = turn.scope(async { invocation::forwarded_id() }).await;
 
         assert_eq!(exchanges.parent_of("p", None), None);
@@ -147,16 +161,17 @@ mod tests {
     #[test]
     fn an_ended_turn_keeps_its_parent_until_the_linger_ends() {
         let lingering = NestedExchanges::default();
-        let turn = lingering.begin("p", "exchange-1");
+        let request = parent("exchange-1");
+        let turn = lingering.begin("p", request.clone());
         let id = Some(turn.id);
         drop(turn);
-        assert_eq!(lingering.parent_of("p", id).as_deref(), Some("exchange-1"));
+        assert_eq!(lingering.parent_of("p", id), Some(request));
 
         let expired = NestedExchanges {
             linger: Duration::ZERO,
             ..NestedExchanges::default()
         };
-        let turn = expired.begin("p", "exchange-1");
+        let turn = expired.begin("p", parent("exchange-1"));
         let id = Some(turn.id);
         drop(turn);
         assert_eq!(expired.parent_of("p", id), None);

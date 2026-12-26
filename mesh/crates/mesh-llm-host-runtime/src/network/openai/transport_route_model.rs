@@ -510,10 +510,8 @@ async fn route_model_request_inner(args: RouteModelRequestArgs<'_>) -> RouteDisp
         prompt_bytes: crate::network::affinity::prompt_bytes(affinity_body),
         refused_by_trust_policy: false,
     };
-    // `request.raw` was already stabilized at ingress (finalize_forwarded_request
-    // resolves the capsule client nonce once, before target selection), so every
-    // attempt here — including a timeout retry to a different target — forwards
-    // the identical nonce instead of letting each target's frontend mint its own.
+    // The request's nonce was settled when it was read, so every attempt here,
+    // a retry on another target included, sends the same one.
     // After a committed stream broke, the request rewritten to continue it.
     let mut resumed_request: Option<BufferedHttpRequest> = None;
     for (idx, target) in ordered.into_iter().enumerate() {
