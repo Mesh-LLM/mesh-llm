@@ -65,9 +65,7 @@ fn run_main_with_runtime(stack_size: usize) -> i32 {
     builder.thread_stack_size(stack_size);
 
     let runtime = builder.build().expect("build tokio runtime");
-    let exit_code = runtime.block_on(mesh_llm::run_main());
-    mesh_llm_host_runtime::command_support::models::shut_down_runtime(runtime);
-    exit_code
+    runtime.block_on(mesh_llm::run_main())
 }
 
 fn run_on_application_thread<T: Send + 'static>(

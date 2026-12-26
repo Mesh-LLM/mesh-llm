@@ -34,7 +34,6 @@ pub use capabilities::{
     runtime_media_capability_evidence, runtime_verified_model_capabilities,
 };
 pub use download_transfer::DownloadTransferStats;
-pub use download_turn::shut_down_runtime;
 pub(crate) use external_inference::append_external_inference_models;
 pub use inventory::{LocalModelInventorySnapshot, scan_local_inventory_snapshot_with_progress};
 pub use local::{

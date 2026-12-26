@@ -173,7 +173,6 @@ pub async fn start_embedded_node(
             if let Err(error) = &result {
                 let _ = worker_readiness_tx.send(Err(error.to_string()));
             }
-            crate::models::shut_down_runtime(runtime);
             result
         })
         .context("spawn embedded mesh runtime thread")?;

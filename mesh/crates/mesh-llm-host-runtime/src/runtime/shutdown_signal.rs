@@ -334,14 +334,25 @@ pub(crate) fn request_shutdown(source: &'static str) {
     }
 }
 
-/// Wait until a signal, the console, or the embedding application stops the node.
-/// Unlike [`wait_for_shutdown_signal`], this never registers a handler: a one-shot
-/// command such as `models download` leaves ctrl-c to the platform.
+tokio::task_local! {
+    static WAITED_FOR_BY_NODE: ();
+}
+
+/// Runs work that the node itself waits for, which [`node_stopping`] may then end.
+/// A signal stays delivered for the life of the process, and an application that
+/// embeds the node may go on after it: its own downloads must not end.
+pub(crate) async fn waited_for_by_node<T>(future: impl Future<Output = T>) -> T {
+    WAITED_FOR_BY_NODE.scope((), Box::pin(future)).await
+}
+
+/// Wait until a signal, the console, or the embedding application stops the node
+/// that waits for this task. Unlike [`wait_for_shutdown_signal`], this never
+/// registers a handler.
 pub(crate) async fn node_stopping() {
     let signal = async {
         match DELIVERY.get() {
-            Some(delivery) => delivery.wait().await,
-            None => std::future::pending().await,
+            Some(delivery) if WAITED_FOR_BY_NODE.try_with(|()| ()).is_ok() => delivery.wait().await,
+            _ => std::future::pending().await,
         }
     };
     tokio::select! {
