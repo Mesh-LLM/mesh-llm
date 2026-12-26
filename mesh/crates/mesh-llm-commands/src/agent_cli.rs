@@ -31,6 +31,12 @@ fn local_mcp_url(console_port: u16) -> String {
     format!("http://127.0.0.1:{console_port}/mcp")
 }
 
+/// The command for an agent found by name, also when it is a batch file, as
+/// every agent installed by npm is on Windows.
+fn agent_command(name: &str) -> Command {
+    Command::new(mesh_llm_system::program::launchable_program(name))
+}
+
 fn configure_interactive_stdio(command: &mut Command) {
     #[cfg(unix)]
     if let Ok(tty) = std::fs::OpenOptions::new()
@@ -73,7 +79,7 @@ fn configure_claude_launch_command(command: &mut Command, args: [&str; 6]) {
 /// Exit code a launcher propagates: `None` when the agent ran to success,
 /// the agent's own code when it exited nonzero (128 + signal, per shell
 /// convention, when a signal killed it), and 1 when the binary never
-/// started — the caller already printed its install guidance.
+/// started — the caller already printed why, and its install guidance.
 fn launcher_exit_code(status: &std::io::Result<std::process::ExitStatus>) -> Option<i32> {
     match status {
         Ok(status) if status.success() => None,
@@ -461,13 +467,26 @@ fn build_opencode_launch_spec_with_limits(
     }
 }
 
+/// Why `agent` did not start, the first line of its install guidance. On Linux
+/// and macOS, a folder of `PATH` that may not be read makes the error of an
+/// agent that is not installed "permission denied", so the guidance follows
+/// whatever the error is.
+fn start_failure(agent: &str, error: &std::io::Error) -> String {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        format!("{agent} not found in PATH.")
+    } else {
+        format!("{agent} could not start: {error}")
+    }
+}
+
 fn opencode_missing_binary_guidance(
+    error: &std::io::Error,
     chosen: &str,
     host: &str,
     spec: &OpenCodeLaunchSpec,
 ) -> Vec<String> {
     vec![
-        "opencode not found in PATH".to_string(),
+        start_failure("opencode", error),
         spec.install_hint.to_string(),
         "Then rerun through mesh-llm:".to_string(),
         format!("  mesh-llm opencode --host {host} --model {chosen}"),
@@ -475,9 +494,9 @@ fn opencode_missing_binary_guidance(
     ]
 }
 
-fn pi_missing_binary_guidance(model_arg: &str) -> Vec<String> {
+fn pi_missing_binary_guidance(error: &std::io::Error, model_arg: &str) -> Vec<String> {
     vec![
-        "pi not found in PATH.".to_string(),
+        start_failure("pi", error),
         "Install: npm install -g @mariozechner/pi-coding-agent".to_string(),
         "Or run manually:".to_string(),
         format!("  pi --model {}", shell::single_quote(model_arg)),
@@ -689,7 +708,7 @@ pub async fn run_goose(
     } else {
         writeln!(err, "🪿 Launching goose session...")?;
         let _ = err.flush();
-        let mut command = Command::new("goose");
+        let mut command = agent_command("goose");
         command
             .arg("session")
             .env("GOOSE_PROVIDER", "mesh")
@@ -699,11 +718,9 @@ pub async fn run_goose(
         match &status {
             Ok(s) if s.success() => {}
             Ok(s) => writeln!(err, "goose exited with {s}")?,
-            Err(_) => {
-                writeln!(
-                    err,
-                    "goose not found. Install: https://github.com/block/goose"
-                )?;
+            Err(error) => {
+                writeln!(err, "{}", start_failure("goose", error))?;
+                writeln!(err, "Install: https://github.com/block/goose")?;
                 writeln!(err, "Or run manually:")?;
                 writeln!(
                     err,
@@ -773,7 +790,7 @@ pub async fn run_claude(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching Claude Code with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("claude");
+    let mut command = agent_command("claude");
     configure_claude_launch_command(
         &mut command,
         [
@@ -789,10 +806,11 @@ pub async fn run_claude(
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "claude exited with {s}")?,
-        Err(_) => {
+        Err(error) => {
+            writeln!(err, "{}", start_failure("claude", error))?;
             writeln!(
                 err,
-                "claude not found. Install: https://docs.anthropic.com/en/docs/claude-code"
+                "Install: https://docs.anthropic.com/en/docs/claude-code"
             )?;
             writeln!(err, "Or run manually:")?;
             writeln!(
@@ -1036,15 +1054,15 @@ fn run_pi_with_mesh(
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "🚀 Launching pi with {chosen} → {base_url}\n")?;
     let _ = err.flush();
-    let mut command = Command::new("pi");
+    let mut command = agent_command("pi");
     command.args(["--model", &model_arg]);
     configure_interactive_stdio(&mut command);
     let status = command.status();
     match &status {
         Ok(s) if s.success() => {}
         Ok(s) => writeln!(err, "pi exited with {s}")?,
-        Err(_) => {
-            for line in pi_missing_binary_guidance(&model_arg) {
+        Err(error) => {
+            for line in pi_missing_binary_guidance(error, &model_arg) {
                 writeln!(err, "{line}")?;
             }
         }
@@ -1097,14 +1115,15 @@ pub async fn run_opencode(
                 )?;
                 let _ = err.flush();
                 install_skills_for_agent(SkillAgent::Opencode);
-                let mut command = Command::new("opencode");
+                let mut command = agent_command("opencode");
                 configure_opencode_launch_command(&mut command, &spec);
                 let status = command.status();
                 match &status {
                     Ok(s) if s.success() => {}
                     Ok(s) => writeln!(err, "opencode exited with {s}")?,
-                    Err(_) => {
-                        for line in opencode_missing_binary_guidance(&chosen, &target.input, &spec)
+                    Err(error) => {
+                        for line in
+                            opencode_missing_binary_guidance(error, &chosen, &target.input, &spec)
                         {
                             writeln!(err, "{line}")?;
                         }
