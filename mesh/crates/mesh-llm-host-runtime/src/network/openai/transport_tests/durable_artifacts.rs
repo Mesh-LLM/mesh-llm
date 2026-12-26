@@ -461,6 +461,8 @@ pub(super) mod duplicate_alias_repro;
 mod media_fallback;
 #[path = "membership_ingress.rs"]
 mod membership_ingress;
+#[path = "raw_stream_ends.rs"]
+mod raw_stream_ends;
 #[path = "receipt_audits.rs"]
 mod receipt_audits;
 #[path = "trust_policy.rs"]
