@@ -167,13 +167,37 @@ pub fn is_safe_kill_target(pid: u32) -> bool {
     pid > 1 && pid <= i32::MAX as u32
 }
 
-fn wait_for_process_exit(pid: u32) -> bool {
+#[cfg(target_os = "linux")]
+fn is_linux_zombie(pid: u32) -> bool {
+    let Ok(content) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let Some(rparen) = content.rfind(')') else {
+        return false;
+    };
+    content[rparen + 1..]
+        .trim_start()
+        .starts_with(['Z', 'X', 'x'])
+}
+
+fn process_has_exited(pid: u32) -> bool {
     if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    if is_linux_zombie(pid) {
+        return true;
+    }
+    false
+}
+
+fn wait_for_process_exit(pid: u32) -> bool {
+    if process_has_exited(pid) {
         return true;
     }
     for _ in 0..100 {
         std::thread::sleep(Duration::from_millis(50));
-        if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
+        if process_has_exited(pid) {
             return true;
         }
     }
@@ -339,6 +363,51 @@ mod termination_tests {
         assert_eq!(outcome, TerminationOutcome::NotOurs);
         assert!(child.try_wait().expect("try_wait").is_none());
         child.kill().expect("kill ping");
+        let _ = child.wait();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_termination_tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    #[test]
+    fn unreaped_zombie_counts_as_exited_after_kill() {
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id();
+
+        child.kill().expect("kill sleep");
+        assert!(
+            wait_for_process_exit(pid),
+            "unreaped Linux zombie should count as exited"
+        );
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn terminate_process_blocking_completes_on_unreaped_child() {
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn sleep");
+        let pid = child.id();
+        let started_at_unix = crate::process::process_started_at_unix(pid)
+            .expect("start time")
+            .expect("sleep is running");
+
+        let outcome = terminate_process_blocking(pid, "sleep", Some(started_at_unix));
+
+        assert_eq!(outcome, TerminationOutcome::Graceful);
         let _ = child.wait();
     }
 }
