@@ -7,7 +7,7 @@ mod loading;
 mod receipts;
 mod recovery;
 #[cfg(test)]
-mod test_support;
+pub(super) mod test_support;
 #[cfg(test)]
 mod tests;
 mod topology_events;
@@ -702,6 +702,7 @@ fn canonical_split_coordinator(membership: &[SplitParticipant]) -> Option<iroh::
         .map(|participant| participant.node_id)
 }
 
+pub(super) use loading::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
 use loading::{SplitGenerationLoadSpec, load_split_runtime_generation};
 pub(super) fn now_unix_nanos() -> i64 {
     SystemTime::now()
