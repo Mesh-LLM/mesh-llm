@@ -217,9 +217,9 @@ Configure a startup plugin on the coordinator and every worker. Set
 `MESH_LLM_STAGE_SESSION_PLUGIN` to the plugin's configured name on each node.
 Leave it unset to disable stage sessions.
 
-Each worker must approve its own work before execution. A worker checks for
-matching session settings before accepting a coordinator claim and again at
-stage load. After fixing a mismatch, restart the affected workers and then
+Each worker must approve its own work before execution. The coordinator checks
+all workers before claiming a split. Each worker checks the session settings
+again at claim and load. After fixing a mismatch, restart the affected workers and then
 the coordinator. The coordinator collects final reports in
 the background. If a worker's usage is unknown, the plugin must reconcile the
 reservation. Mesh does not transfer funds.

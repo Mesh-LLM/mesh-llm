@@ -19,8 +19,8 @@ const ID: StageAttempt = StageAttempt {
     session_id: 42,
 };
 
-struct Peer {
-    node: Node,
+pub(crate) struct Peer {
+    pub(crate) node: Node,
     registry: SessionRegistry,
     events: UnboundedReceiver<Event>,
 }
@@ -34,11 +34,11 @@ impl Peer {
         Ok(self.registry.register(self.registry.prepare(load, buyer)?))
     }
 
-    async fn start(limit: u64) -> Result<Self> {
+    pub(crate) async fn start(limit: u64) -> Result<Self> {
         Self::start_with_plugin(limit, Some("stage-session")).await
     }
 
-    async fn start_with_plugin(limit: u64, plugin: Option<&str>) -> Result<Self> {
+    pub(crate) async fn start_with_plugin(limit: u64, plugin: Option<&str>) -> Result<Self> {
         let node = make_test_node(NodeRole::Worker).await?;
         node.set_mesh_id("stage-session-test".into()).await;
         let (manager, events) = test_stage_session_manager(limit).await;
@@ -57,7 +57,7 @@ impl Peer {
         })
     }
 
-    async fn join(&self, other: &Peer) -> Result<()> {
+    pub(crate) async fn join(&self, other: &Peer) -> Result<()> {
         let invite = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(serde_json::to_vec(&other.node.endpoint.addr())?);
         tokio::time::timeout(Duration::from_secs(15), self.node.join(&invite)).await??;
@@ -79,7 +79,7 @@ impl Peer {
             .collect()
     }
 
-    async fn shutdown(self) {
+    pub(crate) async fn shutdown(self) {
         self.node.shutdown_control_listener().await;
         self.node.plugin_manager().await.unwrap().shutdown().await;
         self.node.close_endpoint().await;

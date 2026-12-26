@@ -979,7 +979,14 @@ impl Node {
         // Serialize claim validation, source resolution, and load execution
         // against other local stage-control commands.
         let control_tx_guard = self.stage_control_tx.lock().await;
-        if request.is_claim_or_load() {
+        // New leases check the plugin before claiming the topology. The
+        // incumbent also replays its local claim to detect a higher term,
+        // which must remain observable even if its plugin went down.
+        if matches!(
+            request,
+            crate::inference::skippy::StageControlRequest::Load(_)
+                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
+        ) {
             self.stage_control_uses_sessions().await?;
         }
         let control_tx = control_tx_guard.clone();

@@ -1,11 +1,12 @@
 //! Direct buyer-to-worker control for split attempts. The coordinator of the
 //! loaded run is the buyer. A predecessor only transports activation frames.
 mod coordinator;
+mod preflight;
 mod wire;
 mod worker;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::inference::skippy::{
 };
 use crate::plugin::stage_session::StageSessionHook;
 
+pub(super) use preflight::PROBE_PROTOCOL;
 pub(crate) use worker::SessionRegistry;
 
 pub(super) const PROTOCOL: &str = "mesh.stage-session";
@@ -54,12 +56,24 @@ pub(super) fn control_error(worker: EndpointId, error: anyhow::Error) -> anyhow:
     if matches!(error.downcast_ref(), Some(ReadExactError::FinishedEarly(0)))
         || matches!(error.downcast_ref(), Some(WriteError::Stopped(code)) if *code == 0u32.into())
     {
-        return anyhow::anyhow!(
-            "worker {} closed stage control without a reply and may not support stage sessions. Check the worker version and session settings",
-            worker.fmt_short()
-        );
+        return unsupported_worker(worker);
     }
     error
+}
+
+fn unsupported_worker(worker: EndpointId) -> anyhow::Error {
+    anyhow::anyhow!(
+        "worker {} closed stage control without a reply and may not support stage sessions. Check the worker version and session settings",
+        worker.fmt_short()
+    )
+}
+
+fn check_modes(coordinator: bool, worker: bool) -> Result<()> {
+    match (coordinator, worker) {
+        (false, true) => anyhow::bail!("worker requires a coordinator with stage sessions enabled"),
+        (true, false) => anyhow::bail!("coordinator requires a worker with stage sessions enabled"),
+        _ => Ok(()),
+    }
 }
 
 impl Node {
@@ -83,16 +97,7 @@ impl Node {
     }
 
     pub(super) async fn check_stage_sessions(&self, metered: bool) -> Result<()> {
-        let required = self.stage_control_uses_sessions().await?;
-        ensure!(
-            !required || metered,
-            "worker requires a coordinator with stage sessions enabled"
-        );
-        ensure!(
-            required || !metered,
-            "coordinator requires a worker with stage sessions enabled"
-        );
-        Ok(())
+        check_modes(metered, self.stage_control_uses_sessions().await?)
     }
 
     async fn session_registry(&self) -> Result<Option<SessionRegistry>> {

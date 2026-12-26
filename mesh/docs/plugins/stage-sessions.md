@@ -25,6 +25,13 @@ single-node payments or admission based on the client request.
 
 ## Execution and failure
 
+Before claiming a split, the coordinator checks every selected worker in
+parallel over `mesh.stage-session.probe` version 1. The worker replies with
+one byte (`0` disabled, `1` enabled, `2` plugin unavailable). A worker that
+closes the probe without replying can only join an unmetered split.
+A mismatch or an unavailable plugin stops the plan before any claim changes
+ownership. The check grants no work and does not reserve the workers.
+
 The coordinator sends metered claims and loads over `mesh.stage-session.load`
 version 1 using the existing Skippy request and response formats. The worker
 checks that both nodes agree on stage sessions before a claim can displace

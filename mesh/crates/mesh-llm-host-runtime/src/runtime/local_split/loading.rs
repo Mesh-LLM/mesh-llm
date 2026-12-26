@@ -1312,6 +1312,10 @@ pub(super) async fn claim_split_coordinator_lease(
     package: &skippy::SkippyPackageIdentity,
     generation: &SplitTopologyGeneration,
 ) -> Result<()> {
+    // Every stage must load, even though only a quorum must acknowledge
+    // the lease. A claim can already retire the previous owner's stage.
+    node.preflight_stage_sessions(generation.stages.iter().map(|stage| stage.node_id))
+        .await?;
     let claim = split_coordinator_claim(node.id(), model_ref, package, generation);
     let required_accepts = skippy_coordinator::quorum_requirement(generation.stages.len());
     let mut accepted = 0usize;

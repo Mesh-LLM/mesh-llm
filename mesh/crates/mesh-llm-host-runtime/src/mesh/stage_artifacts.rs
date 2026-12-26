@@ -38,6 +38,9 @@ impl Node {
         open.validate_frame()
             .map_err(|error| anyhow::anyhow!("MeshSubprotocolOpen validation error: {error}"))?;
         match (open.name.as_str(), open.major) {
+            (super::stage_sessions::PROBE_PROTOCOL, super::stage_sessions::MAJOR) => {
+                self.answer_stage_session_probe(remote, send).await
+            }
             (super::stage_sessions::PROTOCOL, super::stage_sessions::MAJOR) => {
                 self.handle_stage_session(remote, send, recv).await
             }
