@@ -194,17 +194,31 @@ Service setup is supported for:
 - macOS launchd agents
 - Windows per-user scheduled tasks
 
-On Linux, systemd restarts a failed `serve` after 5 seconds, unless it exits
-with code 78 (`RestartPreventExitStatus=78`): the CPU lacks a feature the
-native runtime was built for, so the next start would fail the same way. After
-`mesh-llm update`, restart the service. A runtime pinned in the config stays
-selected, so change or remove that pin too. Every other failure, such as a
-missing library or a release catalog that can't be reached, keeps code 1 and is
-tried again. So does a node with `--auto-update`, because a later start may
-install a release that runs here. A unit written by an older version gets this
-line when `mesh-llm setup --service --skip-runtime` runs. Without
-`--skip-runtime`, setup stops before the service step if no runtime fits the
-CPU. launchd has no such setting and keeps restarting the node.
+On Linux, the generated systemd user unit retries a failed `serve` after
+5 seconds. If the CPU lacks a required feature, `serve` exits with code 78
+by default and `RestartPreventExitStatus=78` stops retries. With
+`--auto-update`, `serve` exits with code 1 for the same failure and systemd
+retries. A missing library or an unreachable release catalog normally
+leads to exit code 1 as well.
+
+A newer release may support the CPU. Use the package manager for packaged
+installs and `mesh-llm update` for release bundles. A nonblank build-time
+`MESH_LLM_UPDATE_HINT` disables self-updates even with `--auto-update`.
+Change or remove any incompatible `runtime.native_runtime.selection` pin
+before restarting the service. An update preserves the pin.
+
+Setup overwrites the unit with a plain `serve` command and immediately
+restarts the service. This drops flags added directly to the unit, including
+`--auto-update`.
+
+- For a customized unit, add `RestartPreventExitStatus=78` under `[Service]`
+  in the existing unit. Run `systemctl --user daemon-reload`, then
+  `systemctl --user restart mesh-llm.service`.
+- For an unmodified unit, run `mesh-llm setup --service --skip-runtime`.
+  Without `--skip-runtime`, installation can fail before the service step
+  if no runtime fits the CPU.
+
+On macOS, launchd keeps restarting the node after exit 78.
 
 On Windows, setup registers a scheduled task named `mesh-llm` for the current
 user: a logon trigger, an interactive token, least privilege, and no elevation.
