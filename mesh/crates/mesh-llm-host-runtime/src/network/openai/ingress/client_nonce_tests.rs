@@ -74,6 +74,26 @@ const JSON: &str = "Content-Type: application/json\r\n";
 const CHAT_REPLY: &str = r#"{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"hi"}}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
 const CHAT_CHUNK: &str = r#"{"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}"#;
 const TEXT_REPLY: &str = r#"{"id":"c","object":"text_completion","model":"m","choices":[{"index":0,"finish_reason":"stop","text":"hi"}]}"#;
+const ERROR: &str = r#"{"error":{"message":"too long","type":"invalid_request_error"}}"#;
+
+const CHAT: &str = "POST /v1/chat/completions";
+const TEXT: &str = "POST /v1/completions";
+const RESPONSES: &str = "POST /v1/responses";
+const MESSAGES: &str = "POST /v1/messages";
+
+fn text(stream: bool) -> String {
+    json!({"model": "m", "prompt": "hi", "stream": stream}).to_string()
+}
+
+fn responses(stream: bool) -> String {
+    json!({"model": "m", "input": "hi", "stream": stream}).to_string()
+}
+
+fn messages(stream: bool) -> String {
+    json!({"model": "m", "max_tokens": 5, "stream": stream,
+        "messages": [{"role": "user", "content": "hi"}]})
+    .to_string()
+}
 
 /// What a backend may say about the nonce: nothing, or something wrong.
 const CLAIMS: [&str; 3] = [
@@ -84,19 +104,7 @@ const CLAIMS: [&str; 3] = [
 
 #[tokio::test]
 async fn every_relayed_response_carries_the_clients_nonce_whatever_the_backend_says() {
-    const CHAT: &str = "POST /v1/chat/completions";
-    const TEXT: &str = "POST /v1/completions";
-    const RESPONSES: &str = "POST /v1/responses";
-    const MESSAGES: &str = "POST /v1/messages";
     let node = node_with(attempt_policy_probe(None, false).await.0.manager).await;
-    let text = |stream| json!({"model": "m", "prompt": "hi", "stream": stream}).to_string();
-    let responses = |stream| json!({"model": "m", "input": "hi", "stream": stream}).to_string();
-    let messages = |stream| {
-        json!({"model": "m", "max_tokens": 5, "stream": stream,
-            "messages": [{"role": "user", "content": "hi"}]})
-        .to_string()
-    };
-    let error = r#"{"error":{"message":"too long","type":"invalid_request_error"}}"#;
     let sent = format!(
         "{NONCE_HEADER}: {NONCE}\r\n{ORIGIN_HEADER}: frontend\r\nx-request-id: {REQUEST_ID}\r\n"
     );
@@ -134,18 +142,18 @@ async fn every_relayed_response_carries_the_clients_nonce_whatever_the_backend_s
                 messages(true),
                 streamed(claim, &[CHAT_CHUNK, "[DONE]"]),
             ),
-            ("chat error", CHAT, chat("m", false), refused(&json, error)),
+            ("chat error", CHAT, chat("m", false), refused(&json, ERROR)),
             (
                 "chat stream error",
                 CHAT,
                 chat("m", true),
-                refused(&json, error),
+                refused(&json, ERROR),
             ),
             (
                 "messages error",
                 MESSAGES,
                 messages(false),
-                refused(&json, error),
+                refused(&json, ERROR),
             ),
             (
                 "empty chat error",
@@ -179,6 +187,80 @@ async fn every_relayed_response_carries_the_clients_nonce_whatever_the_backend_s
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A backend that dies while it answers, or whose answer can't become the
+/// client's protocol, takes the nonce neither from the client nor from the
+/// final callback.
+#[tokio::test]
+async fn a_response_that_ends_early_keeps_the_requests_nonce() {
+    let (probe, _) = attempt_policy_probe(None, false).await;
+    let node = node_with(probe.manager.clone()).await;
+    let claim = CLAIMS[1];
+    let cut_stream = |frame: &str| {
+        let whole = streamed(claim, &[&frame.replace(r#""stop""#, "null")]);
+        whole.strip_suffix("0\r\n\r\n").unwrap().to_owned()
+    };
+    let chat_stream = cut_stream(CHAT_CHUNK);
+    let refused = format!("HTTP/1.1 500 Internal Server Error\r\n{claim}{JSON}");
+    let chunk = format!("Transfer-Encoding: chunked\r\n\r\n{:x}\r\n", ERROR.len());
+    let cut_error = format!("{refused}Content-Length: 90\r\n\r\n{}", &ERROR[..30]);
+    let cut_chunk = format!("{refused}{chunk}{}", &ERROR[..30]);
+    let chunked_error = format!("{refused}{chunk}{ERROR}\r\n0\r\n\r\n");
+    let cut_answer =
+        format!("HTTP/1.1 200 OK\r\n{claim}{JSON}Content-Length: 900\r\n\r\n{{\"choices\":[");
+    let no_choices = whole("200 OK", &format!("{claim}{JSON}"), r#"{"choices":[]}"#);
+    // The last column says whether the client's response is a cut one.
+    let cases = [
+        (CHAT, chat("m", true), chat_stream.clone(), "200", true),
+        (TEXT, text(true), cut_stream(TEXT_REPLY), "200", true),
+        (RESPONSES, responses(true), chat_stream.clone(), "200", true),
+        (MESSAGES, messages(true), chat_stream, "200", true),
+        (CHAT, chat("m", false), cut_error.clone(), "500", true),
+        (TEXT, text(false), cut_error, "500", true),
+        (CHAT, chat("m", false), cut_chunk, "500", true),
+        (CHAT, chat("m", false), chunked_error, "500", false),
+        (MESSAGES, messages(true), cut_answer.clone(), "5", false),
+        (MESSAGES, messages(false), cut_answer, "5", false),
+        (MESSAGES, messages(false), no_choices, "5", false),
+    ];
+    let mut wrong = Vec::new();
+    for sent in [String::new(), format!("{NONCE_HEADER}: {NONCE}\r\n")] {
+        for (line, body, answer, status, cut) in &cases {
+            probe.terminals.lock().unwrap().clear();
+            let backend_sends = answer.clone();
+            let (port, task) = backend(&Heads::default(), move |_, _| backend_sends.clone()).await;
+            let (mut client, _ingress) = open_client(&node, &[port]).await;
+            let head = ask(&mut client, line, &sent, body).await;
+            // Leaving now would end the exchange as cancelled.
+            let mut rest = Vec::new();
+            let read = client.read_to_end(&mut rest);
+            let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+            read.expect("the response ends").unwrap();
+            task.abort();
+            let nonce = values(&head, NONCE_HEADER);
+            let origin = values(&head, ORIGIN_HEADER);
+            let own = if sent.is_empty() {
+                origin == ["frontend"] && !nonce.iter().any(|nonce| claim.contains(nonce))
+            } else {
+                origin.is_empty() && nonce == [NONCE]
+            };
+            if !head.starts_with(&format!("HTTP/1.1 {status}")) || nonce.len() != 1 || !own {
+                wrong.push(format!("{line} {sent:?} {answer:?}\n{head}"));
+            }
+            // Plugins get no callbacks for `/v1/messages`.
+            if *line == MESSAGES {
+                continue;
+            }
+            let terminal = terminal(&probe).await;
+            let told = |name| Vec::from_iter(terminal["headers"][name].as_str());
+            let ended_right = !cut || terminal["execution_outcome"] == "transport_error";
+            if told(NONCE_HEADER) != nonce || told(ORIGIN_HEADER) != origin || !ended_right {
+                wrong.push(format!("{line} {sent:?} {answer:?}\n{terminal}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }
 
 /// A backend like Skippy repeats the nonce it was sent, without the marker:

@@ -467,6 +467,7 @@ response, gets them the same way.
 |---|---|---|
 | Response this node builds itself: `/v1/models`, an invalid request, an unknown model, a plugin's refusal, an oversized backend error, a virtual model's answer, a WebSocket upgrade | On the response | `every_locally_built_response_repeats_the_clients_nonce_and_request_id` |
 | Response relayed from a backend: chat, completions, Responses, and Messages, whole or streamed, and errors, with or without a body | On the response, whatever the backend sent or left out | `every_relayed_response_carries_the_clients_nonce_whatever_the_backend_says` |
+| Response whose backend dies while it answers, or gives an answer that can't be used | On the response, and in the final callback, which a `/v1/messages` request doesn't have | `a_response_that_ends_early_keeps_the_requests_nonce` |
 | No usable nonce from the client | Minted, and marked on the response | `a_nonce_this_node_minted_comes_back_marked_as_minted`, `a_nonce_that_is_not_one_uuidv4_is_replaced_and_never_repeated` |
 | Retry on another target or peer | The same nonce on every attempt | `a_retry_on_another_target_sends_the_same_nonce`, `a_paid_exchange_keeps_its_nonce_on_every_host_it_tries` |
 | Request rewritten for its backend | The same nonce | `a_rewritten_request_keeps_the_nonce_it_came_with` |
