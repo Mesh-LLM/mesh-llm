@@ -22,3 +22,6 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 uniffi = { version = "=0.32.0", features = ["build"] }
+
+[lints]
+workspace = true

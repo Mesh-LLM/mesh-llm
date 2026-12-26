@@ -5,7 +5,6 @@ edition = "2024"
 license.workspace = true
 description = "Host runtime orchestration for mesh-llm nodes"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]

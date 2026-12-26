@@ -8,3 +8,6 @@ description = "Retired placeholder; payments live in Mesh-LLM/ln-payments-plugin
 
 [lib]
 path = "src/lib.rs"
+
+[lints]
+workspace = true
