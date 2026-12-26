@@ -678,6 +678,12 @@ fn is_plain_model_alias(candidate: &str) -> bool {
         && !candidate.contains('@')
 }
 
+/// The KV cache type a setting chooses. `auto` chooses none: the package's
+/// own default, or F16, then applies.
+pub(super) fn chosen_cache_type(setting: Option<&str>) -> Option<&str> {
+    setting.filter(|value| !value.eq_ignore_ascii_case("auto"))
+}
+
 fn effective_startup_model_config(
     model_ref: &str,
     model: Option<&plugin::ModelConfigEntry>,
@@ -710,11 +716,17 @@ fn effective_startup_model_config(
             .and_then(|value| value.parallel)
             .or_else(|| default_throughput.and_then(|value| value.parallel)),
         cache_type_k: model
-            .and_then(|value| value.cache_type_k.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_k.clone())),
+            .and_then(|value| chosen_cache_type(value.cache_type_k.as_deref()))
+            .or_else(|| {
+                default_fit.and_then(|value| chosen_cache_type(value.cache_type_k.as_deref()))
+            })
+            .map(str::to_string),
         cache_type_v: model
-            .and_then(|value| value.cache_type_v.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_v.clone())),
+            .and_then(|value| chosen_cache_type(value.cache_type_v.as_deref()))
+            .or_else(|| {
+                default_fit.and_then(|value| chosen_cache_type(value.cache_type_v.as_deref()))
+            })
+            .map(str::to_string),
         batch: model
             .and_then(|value| value.batch)
             .or_else(|| default_fit.and_then(|value| value.batch)),
