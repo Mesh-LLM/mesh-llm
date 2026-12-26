@@ -256,21 +256,29 @@ fn only_a_dropped_session_stream_suggests_an_older_worker() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn buyer_logs_the_cause_of_begin_and_authorization_failures() -> Result<()> {
-    // Tracing caches interest per callsite across threads. A parallel test
-    // can hit the same warning first without our thread-local subscriber.
-    if !mesh_llm_config::env_override_in_child_for_test(
-        concat!(
-            module_path!(),
-            "::buyer_logs_the_cause_of_begin_and_authorization_failures"
-        ),
-        "RUST_LOG",
-        "warn",
-    ) {
+    // Tracing caches interest across threads. Install the subscriber only
+    // when the test binary is running this test alone.
+    let path = concat!(
+        module_path!(),
+        "::buyer_logs_the_cause_of_begin_and_authorization_failures"
+    );
+    let (_, test) = path.split_once("::").unwrap();
+    let args = ["--exact", test];
+    if !std::env::args_os().skip(1).eq(args) {
+        let output = std::process::Command::new(std::env::current_exe()?)
+            .args(args)
+            .output()?;
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         return Ok(());
     }
     let log = tempfile::NamedTempFile::new()?;
     let subscriber = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+        .with_max_level(tracing::Level::WARN)
         .without_time()
         .with_ansi(false)
         .with_writer(std::sync::Mutex::new(log.reopen()?))
