@@ -434,7 +434,7 @@ ctx_size = 2048
 batch = 768
 ubatch = 192
 cache_type_k = "q4_0"
-cache_type_v = "q5_0"
+cache_type_v = "q8_0"
 
 [models.hardware]
 model_path = {model_path}
@@ -546,7 +546,7 @@ stop = ["END"]
         Some("CUDA0")
     );
     assert_eq!(settings.runtime_options.config.cache_type_k, "q4_0");
-    assert_eq!(settings.runtime_options.config.cache_type_v, "q5_0");
+    assert_eq!(settings.runtime_options.config.cache_type_v, "q8_0");
     assert_eq!(
         settings.runtime_options.config.projector_path.as_deref(),
         Some(projector_path.to_string_lossy().as_ref())

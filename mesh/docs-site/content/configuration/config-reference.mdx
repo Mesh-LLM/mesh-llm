@@ -215,7 +215,7 @@ normal warnings in every mode.
 | `model_fit.ctx_size` | integer | unset (auto) | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
 | `model_fit.batch` | integer | unset (auto, `n_batch`) | both | model reload | wired | none |
 | `model_fit.ubatch` | integer | unset (auto, `n_ubatch`); must not exceed `batch` | both | model reload | wired | none |
-| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit schema values are `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, and `q5_1`, gated by runtime support | both | model reload | wired | none |
+| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit values are `f16`, `q8_0`, and `q4_0` | both | model reload | wired | none |
 | `model_fit.kv_offload` | bool-or-`auto` | `auto` | both | model reload | wired | none |
 | `model_fit.kv_unified` | bool-or-`auto` | `auto` derives from lane count; `false` requests per-sequence KV (multi-lane activation exports require unified KV) | both | model reload | wired (hidden compatibility setting) | none |
 | `model_fit.cache_ram_mib` | integer | `0`/unset = host-RAM L2 disabled | both | model reload | wired; requires prefix caching and active L3 | none |
@@ -350,7 +350,7 @@ configuration should use typed per-model `topology`; explicit `--model` and
 | `speculative.draft_split_probability` | float | `0.0`–`1.0` | both | model reload | wired (deterministic per-window probability for splitting draft verification spans) | none |
 | `speculative.draft_gpu_layers` | integer | planner or runtime default | both | model reload | wired (may propagate on the staged draft path) | none |
 | `speculative.draft_device`<br />`speculative.draft_threads` | string / integer | target device / runtime default | both | model reload | wired (overrides the draft model's native loader device and thread counts) | none |
-| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f32`, `f16` (default), `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, `q5_1` | both | model reload | wired (draft-model KV cache dtypes) | none |
+| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f16` (default), `q8_0`, `q4_0` | both | model reload | wired (draft-model KV cache dtypes) | none |
 | `speculative.ngram_min`<br />`speculative.ngram_max` | integer | `5` and `32` for `ngram-suffix` when neither is set, the package gives none, and `ngram_proposer` isn't `cache`; required for any other direct N-gram plan; `0 < min <= max` | both | model reload | wired | none |
 | `speculative.ngram_proposer` | enum | `cache` (default), `suffix` | both | model reload | wired | none |
 | `speculative.ngram_max_proposal_tokens` | integer | N-gram maximum; `48` when `ngram-suffix` uses its default bounds | both | model reload | wired | none |
