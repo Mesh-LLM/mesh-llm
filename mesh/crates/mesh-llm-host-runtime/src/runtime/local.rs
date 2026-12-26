@@ -1177,13 +1177,13 @@ async fn start_local_native_model(
             "the default DFlash draft does not fit beside the minimum context; serving without speculation"
         );
     }
-    anyhow::ensure!(
-        !plan
-            .breakdown
-            .as_ref()
-            .is_some_and(super::context_planning::measured_rejection),
-        "measured native buffers leave no capacity for the minimum context under the current model configuration"
-    );
+    if let Some(breakdown) = plan
+        .breakdown
+        .as_ref()
+        .filter(|breakdown| super::context_planning::measured_rejection(breakdown))
+    {
+        anyhow::bail!("{}", lane_fallback::measured_rejection_message(breakdown));
+    }
 
     if let Some(package) = package {
         start_local_package_v2_model(

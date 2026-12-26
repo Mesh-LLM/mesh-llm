@@ -18,7 +18,8 @@ use mesh_llm_events::{OutputEvent, emit_event};
 use super::{LocalOpenAiModelStartSpec, load_direct_skippy_model_with_dflash_fallback};
 use crate::inference::skippy;
 use crate::runtime::context_planning::{
-    RuntimeResourcePlan, RuntimeResourcePlanInput, plan_runtime_resources,
+    RuntimeResourcePlan, RuntimeResourcePlanBreakdown, RuntimeResourcePlanInput,
+    plan_runtime_resources,
 };
 
 /// What the native runtime reports when `llama_init_from_model` returns no
@@ -85,6 +86,29 @@ fn fallback_warning(model_name: &str, plan: &RuntimeResourcePlan) -> String {
     )
 }
 
+pub(super) fn measured_rejection_message(breakdown: &RuntimeResourcePlanBreakdown) -> String {
+    use crate::runtime::context_planning::RuntimeResourcePlanFit;
+    use skippy_coordinator::resource_plan::ResourcePlanError;
+
+    if let RuntimeResourcePlanFit::Rejected(error) = breakdown.fit
+        && !matches!(
+            error,
+            ResourcePlanError::OverBudget { .. } | ResourcePlanError::NoFeasibleShape { .. }
+        )
+    {
+        return error.to_string();
+    }
+    format!(
+        "measured native buffers leave insufficient memory for {} lane(s) at {} tokens per lane: \
+         KV needs {} bytes with {} bytes available after a measured compute charge of {} bytes; lower the lane count or context length",
+        breakdown.slots,
+        breakdown.context_length,
+        breakdown.planned_kv_bytes,
+        breakdown.kv_budget_bytes,
+        breakdown.compute_charge_bytes,
+    )
+}
+
 /// The widest plan under `plan.slots` auto-planned lanes whose measured
 /// footprint fits, when `plan`'s leaves no room for the minimum context.
 /// After a one-lane retry, the measurement is one lane's compute charge, which
@@ -128,9 +152,7 @@ fn use_one_lane(plan: &mut RuntimeResourcePlan) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::context_planning::{
-        CostAuthority, RuntimeResourcePlanBreakdown, direct_load_fit, measured_rejection,
-    };
+    use crate::runtime::context_planning::{CostAuthority, direct_load_fit, measured_rejection};
 
     fn plan(slots: usize, slots_auto: bool) -> RuntimeResourcePlan {
         RuntimeResourcePlan {
@@ -297,6 +319,37 @@ mod tests {
             fallback_warning("Qwen3-8B-Q4_K_M", &plan(4, true)),
             "Qwen3-8B-Q4_K_M: could not create the context for 4 parallel requests of 4096 tokens; retrying with one lane (set --parallel to choose)"
         );
+    }
+
+    #[test]
+    fn measured_rejection_reports_exact_kv_budget_and_compute_charge() {
+        let mut breakdown = plan(1, false).breakdown.unwrap();
+        breakdown.planned_kv_bytes = 300_000_001;
+        breakdown.kv_budget_bytes = 300_000_000;
+        assert_eq!(
+            measured_rejection_message(&breakdown),
+            "measured native buffers leave insufficient memory for 1 lane(s) at 4096 tokens per lane: KV needs 300000001 bytes with 300000000 bytes available after a measured compute charge of 455000000 bytes; lower the lane count or context length"
+        );
+    }
+
+    #[test]
+    fn non_kv_rejections_keep_the_planners_reason() {
+        use crate::runtime::context_planning::RuntimeResourcePlanFit;
+        use skippy_coordinator::resource_plan::ResourcePlanError;
+
+        for error in [
+            ResourcePlanError::ResidentExceedsDevice {
+                resident_bytes: 9_000_000_000,
+                device_budget_bytes: 8_000_000_000,
+            },
+            ResourcePlanError::LayoutRefused,
+        ] {
+            let mut breakdown = plan(1, false).breakdown.unwrap();
+            breakdown.cost_authority = CostAuthority::Measured;
+            breakdown.fit = RuntimeResourcePlanFit::Rejected(error);
+            assert!(measured_rejection(&breakdown));
+            assert_eq!(measured_rejection_message(&breakdown), error.to_string());
+        }
     }
 
     #[test]
