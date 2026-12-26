@@ -408,8 +408,8 @@ async fn live_through(
     let minutes_until_exit_forgotten = mesh.minutes_until(Goal::Forgotten(left), 12.0).await;
     mesh.stays_forgotten(left).await;
 
-    for index in 0..size {
-        mesh.part[index] = u8::from(index % 4 >= 2);
+    for (index, part) in mesh.part.iter_mut().enumerate() {
+        *part = u8::from(index % 4 >= 2);
     }
     let cut_at = mesh.elapsed;
     mesh.cut_at = Some(cut_at);

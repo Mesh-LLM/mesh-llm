@@ -6,7 +6,7 @@
 //! ```text
 //! ulimit -n 8192
 //! MESH_GOSSIP_COST_PEERS=800 cargo test --release --locked -p mesh-llm-host-runtime \
-//!     --lib exchange_cost::a_heartbeat -- --ignored --exact --nocapture
+//!     --lib exchange_cost::a_heartbeat -- --ignored --nocapture
 //! ```
 
 use super::*;
