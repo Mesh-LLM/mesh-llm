@@ -30,7 +30,11 @@ struct Usage {
 
 /// Limits both sustained work from one authenticated sender and aggregate
 /// blocking-pool concurrency. Full accounting tables fail closed; churn cannot
-/// evict another sender's still-active quota and reset its allowance.
+/// evict another sender's still-active quota and reset its allowance. A
+/// provider the peer evidence verifier has already accepted is still
+/// admitted to a full table: free identities could otherwise fill it and
+/// stop its records from being refreshed, while each accepted provider costs
+/// a proof of work. A provider not yet accepted waits for a free entry.
 pub(crate) struct VerificationGate {
     slots: Arc<Semaphore>,
     senders: Mutex<HashMap<EndpointId, Usage>>,
@@ -55,6 +59,7 @@ impl VerificationGate {
         sender: EndpointId,
         records: usize,
         bytes: usize,
+        accepted_provider: bool,
     ) -> Option<OwnedSemaphorePermit> {
         if records > MAX_RECORDS || bytes > MAX_BYTES {
             return None;
@@ -66,7 +71,7 @@ impl VerificationGate {
         let now = Instant::now();
         let mut senders = self.senders.lock().unwrap_or_else(|e| e.into_inner());
         senders.retain(|_, usage| now.saturating_duration_since(usage.since) < WINDOW);
-        if !senders.contains_key(&sender) && senders.len() >= MAX_SENDERS {
+        if !accepted_provider && !senders.contains_key(&sender) && senders.len() >= MAX_SENDERS {
             return None;
         }
         let usage = senders.entry(sender).or_insert(Usage {
@@ -115,9 +120,10 @@ impl Node {
             .map(|r| r.signed.len())
             .chain(inbound.signed_cache_affinity.iter().map(|r| r.signed.len()))
             .fold(0usize, usize::saturating_add);
+        let accepted_provider = self.is_accepted_provider(remote).await;
         let Some(permit) = self
             .gossip_verification
-            .reserve(remote, records, bytes)
+            .reserve(remote, records, bytes, accepted_provider)
             .await
         else {
             tracing::debug!(peer = %remote.fmt_short(), records, bytes, "gossip signature work budget exhausted");
@@ -362,28 +368,32 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn quotas_are_per_sender_and_reset_only_after_the_window() {
         let gate = VerificationGate::default();
-        drop(gate.reserve(sender(1), MAX_RECORDS, 1).await.unwrap());
+        drop(
+            gate.reserve(sender(1), MAX_RECORDS, 1, false)
+                .await
+                .unwrap(),
+        );
         tokio::time::advance(WINDOW / 2).await;
-        assert!(gate.reserve(sender(1), 1, 1).await.is_none());
-        drop(gate.reserve(sender(2), 1, MAX_BYTES).await.unwrap());
-        assert!(gate.reserve(sender(2), 0, 1).await.is_none());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_none());
+        drop(gate.reserve(sender(2), 1, MAX_BYTES, false).await.unwrap());
+        assert!(gate.reserve(sender(2), 0, 1, false).await.is_none());
         tokio::time::advance(WINDOW / 2).await;
-        assert!(gate.reserve(sender(1), 1, 1).await.is_some());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_some());
     }
 
     #[tokio::test(start_paused = true)]
     async fn concurrent_jobs_wait_for_a_worker_to_release_its_slot() {
         let gate = VerificationGate::default();
-        let first = gate.reserve(sender(1), 1, 1).await.unwrap();
-        let second = gate.reserve(sender(2), 1, 1).await.unwrap();
-        let pending = gate.reserve(sender(3), MAX_RECORDS, MAX_BYTES);
+        let first = gate.reserve(sender(1), 1, 1, false).await.unwrap();
+        let second = gate.reserve(sender(2), 1, 1, false).await.unwrap();
+        let pending = gate.reserve(sender(3), MAX_RECORDS, MAX_BYTES, false);
         tokio::pin!(pending);
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::time::advance(SLOT_WAIT / 2).await;
         drop(first);
         assert!(pending.await.is_some());
         drop(second);
-        assert!(gate.reserve(sender(3), 1, 0).await.is_none());
+        assert!(gate.reserve(sender(3), 1, 0, false).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -392,14 +402,14 @@ mod tests {
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
         let started = Instant::now();
         assert!(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .is_none()
         );
         assert!(started.elapsed() >= SLOT_WAIT);
         drop(workers);
         assert!(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .is_some()
         );
@@ -409,12 +419,12 @@ mod tests {
     async fn cancelled_slot_wait_does_not_consume_quota_or_leak_a_permit() {
         let gate = VerificationGate::default();
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
-        let mut pending = Box::pin(gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES));
+        let mut pending = Box::pin(gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false));
         assert!(futures_util::poll!(&mut pending).is_pending());
         drop(pending);
         drop(workers);
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
@@ -425,13 +435,13 @@ mod tests {
     async fn quota_window_is_evaluated_after_the_slot_wait() {
         let gate = VerificationGate::default();
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
         tokio::time::advance(WINDOW - SLOT_WAIT / 2).await;
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
-        let pending = gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES);
+        let pending = gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false);
         tokio::pin!(pending);
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::time::advance(SLOT_WAIT / 2).await;
@@ -485,14 +495,22 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn oversized_batches_do_not_consume_a_slot_or_reset_existing_usage() {
         let gate = VerificationGate::default();
-        assert!(gate.reserve(sender(1), MAX_RECORDS + 1, 0).await.is_none());
-        assert!(gate.reserve(sender(1), 0, MAX_BYTES + 1).await.is_none());
+        assert!(
+            gate.reserve(sender(1), MAX_RECORDS + 1, 0, false)
+                .await
+                .is_none()
+        );
+        assert!(
+            gate.reserve(sender(1), 0, MAX_BYTES + 1, false)
+                .await
+                .is_none()
+        );
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
-        assert!(gate.reserve(sender(1), 1, 1).await.is_none());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -502,10 +520,17 @@ mod tests {
             let mut seed = [0; 32];
             seed[..8].copy_from_slice(&(index as u64).to_be_bytes());
             let id = iroh::SecretKey::from_bytes(&seed).public();
-            drop(gate.reserve(id, 1, 1).await.unwrap());
+            drop(gate.reserve(id, 1, 1, false).await.unwrap());
         }
-        assert!(gate.reserve(sender(255), 1, 1).await.is_none());
+        assert!(gate.reserve(sender(255), 1, 1, false).await.is_none());
+        // An accepted provider is admitted anyway, under its own quota.
+        assert!(gate.reserve(sender(254), 1, 1, true).await.is_some());
+        assert!(
+            gate.reserve(sender(254), MAX_RECORDS, 1, true)
+                .await
+                .is_none()
+        );
         tokio::time::advance(WINDOW).await;
-        assert!(gate.reserve(sender(255), 1, 1).await.is_some());
+        assert!(gate.reserve(sender(255), 1, 1, false).await.is_some());
     }
 }

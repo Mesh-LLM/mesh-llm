@@ -221,6 +221,47 @@ async fn relayed_record_is_applied_and_forwarded_byte_for_byte() {
 }
 
 #[tokio::test]
+async fn a_relayed_record_sets_no_requested_models_or_interests() {
+    // Signed bytes are relayed unchanged, so the receiver is the one that
+    // keeps a third party's requested models and model interests to that
+    // party's direct peers.
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let body = crate::proto::node::NodeRecord {
+        role: crate::proto::node::NodeRole::Worker as i32,
+        version: crate::VERSION.to_string(),
+        serving_models: vec!["signed-model".to_string()],
+        hosted_models: vec!["signed-model".to_string()],
+        requested_models: vec!["wanted-model".to_string()],
+        explicit_model_interests: vec!["org/interesting@main:Q4".to_string()],
+        ..Default::default()
+    }
+    .encode_to_vec();
+    let record = VerifiedRecord::sign(
+        NODE_RECORD,
+        &signing_key(0x61),
+        1,
+        current_time_unix_ms(),
+        &body,
+    );
+    let wire = crate::proto::node::SignedNodeRecord {
+        signed: record.signed_bytes().to_vec(),
+        signature: record.signature().to_vec(),
+        hop: None,
+    };
+
+    receive(&node, 0x62, Vec::new(), vec![wire]).await;
+
+    assert_eq!(
+        serving_models(&node, 0x61).await,
+        Some(vec!["signed-model".to_string()])
+    );
+    let state = node.state.lock().await;
+    let peer = &state.peers[&test_endpoint_id(0x61)];
+    assert!(peer.requested_models.is_empty());
+    assert!(peer.explicit_model_interests.is_empty());
+}
+
+#[tokio::test]
 async fn record_replaces_its_unsigned_twin_but_keeps_its_cache_affinity() {
     let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
     let mut twin = unsigned_worker(0x61, "relay-view-model");

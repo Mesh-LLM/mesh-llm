@@ -26,6 +26,34 @@ async fn connect_recipient(node: &Node, supported: bool) -> (Node, Connection) {
     (remote, accepted)
 }
 
+/// A verifier that has accepted no one: the gate reads only cached verdicts.
+struct AcceptsNoOne;
+
+impl crate::plugin::PluginRpcBridge for AcceptsNoOne {
+    fn handle_request(
+        &self,
+        _: String,
+        _: String,
+        _: String,
+    ) -> crate::plugin::BridgeFuture<
+        Result<crate::plugin::RpcResult, crate::plugin::proto::ErrorResponse>,
+    > {
+        Box::pin(async {
+            Ok(crate::plugin::RpcResult {
+                result_json: r#"{"accepted":false}"#.into(),
+            })
+        })
+    }
+    fn handle_notification(
+        &self,
+        _: String,
+        _: String,
+        _: String,
+    ) -> crate::plugin::BridgeFuture<()> {
+        Box::pin(async {})
+    }
+}
+
 async fn receive_frame(connection: Connection) -> (u8, Vec<u8>) {
     let (_send, mut recv) = connection.accept_bi().await.unwrap();
     let mut kind = [0];
@@ -133,4 +161,64 @@ async fn signed_broadcasts_select_capable_relays_and_deliver_direct_targets() {
         .unwrap()
         .unwrap();
     assert_eq!(bytes, bulk.encode_to_vec());
+}
+
+/// Under a verifier, a client's frames for other peers are not passed on:
+/// it reaches only the peers it connects to itself. Its copy does not use up
+/// the message ID, so a copy the node may forward still goes through.
+#[tokio::test]
+async fn under_a_verifier_frames_from_a_client_are_not_forwarded() {
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    *node.plugin_manager.lock().await = Some(crate::plugin::PluginManager::for_test_peer_evidence(
+        std::sync::Arc::new(AcceptsNoOne),
+        None,
+    ));
+    let (buyer, buyer_connection) = connect_recipient(&node, true).await;
+    let (target, target_connection) = connect_recipient(&node, true).await;
+    let (origin, secret) = Node::new_for_tests_with_secret(NodeRole::Client)
+        .await
+        .unwrap();
+    let mut frame = crate::plugin::proto::MeshChannelFrame {
+        plugin_id: "test".into(),
+        message_id: "relayed".into(),
+        message: Some(crate::plugin::proto::ChannelMessage {
+            source_peer_id: endpoint_id_hex(origin.id()),
+            target_peer_id: endpoint_id_hex(target.id()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    sign_channel_frame(&secret, &mut frame);
+    let bytes = frame.encode_to_vec();
+    let node_connection = node.state.lock().await.connections[&buyer.id()].clone();
+    let pass_on = || async {
+        let (mut send, _recv) = buyer_connection.open_bi().await.unwrap();
+        send.write_all(&(bytes.len() as u32).to_le_bytes())
+            .await
+            .unwrap();
+        send.write_all(&bytes).await.unwrap();
+        send.finish().unwrap();
+        let (send, recv) = node_connection.accept_bi().await.unwrap();
+        node.handle_plugin_channel_stream(buyer.id(), send, recv)
+            .await
+            .unwrap();
+    };
+    let received = tokio::spawn(receive_frame(target_connection));
+
+    pass_on().await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(
+        !received.is_finished(),
+        "the client's frame reached the target"
+    );
+
+    // Without a verifier the node relays everyone, so the same frame is
+    // forwarded: the refused copy did not use up its message ID.
+    *node.plugin_manager.lock().await = None;
+    pass_on().await;
+    let (_, forwarded) = tokio::time::timeout(std::time::Duration::from_secs(5), received)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(forwarded, bytes);
 }

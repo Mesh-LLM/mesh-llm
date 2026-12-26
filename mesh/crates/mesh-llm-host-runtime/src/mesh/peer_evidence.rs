@@ -57,6 +57,19 @@ impl EvidenceGate {
             None => !is_provider(peer),
         }
     }
+
+    /// Whether this node passes the peer on to others: only a provider whose
+    /// signed `record` carries evidence the verifier currently accepts. A
+    /// client needs no verdict to use the mesh, but it is not relayed, so it
+    /// reaches only the peers it connects to itself.
+    pub(super) fn relays(&self, peer: &PeerInfo, record: Option<&VerifiedRecord>) -> bool {
+        record
+            .and_then(|held| NodeRecord::decode(held.body()).ok())
+            .is_some_and(|record| {
+                (is_provider(peer) || record_is_provider(&record))
+                    && self.accepts_provider_record(peer.id, &record)
+            })
+    }
 }
 
 impl Node {
@@ -129,6 +142,26 @@ impl Node {
             peer.fmt_short()
         );
         Ok(())
+    }
+
+    /// Whether this node would relay `peer`, a direct peer: any peer without a
+    /// verifier, otherwise only a provider the verifier accepts. Input from a
+    /// peer this node would not relay stays with this node.
+    pub(crate) async fn relays_peer(&self, peer: EndpointId) -> bool {
+        let Some(gate) = self.evidence_gate().await else {
+            return true;
+        };
+        let state = self.state.lock().await;
+        let now = super::requirements::current_time_unix_ms();
+        state
+            .peers
+            .get(&peer)
+            .is_some_and(|info| gate.relays(info, state.node_records.fresh(&peer, now)))
+    }
+
+    /// Whether a verifier is loaded and accepts `peer` as a provider.
+    pub(crate) async fn is_accepted_provider(&self, peer: EndpointId) -> bool {
+        self.has_peer_evidence_verifier().await && self.relays_peer(peer).await
     }
 
     pub(super) async fn request_peer_evidence_refresh(&self) {

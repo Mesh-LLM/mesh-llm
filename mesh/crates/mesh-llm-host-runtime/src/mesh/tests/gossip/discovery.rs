@@ -2,19 +2,58 @@
 pub(crate) async fn future_demand_timestamps_are_active_without_underflow() {
     let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
     let now = now_secs();
-    node.merge_remote_demand(&HashMap::from([(
+    node.model_demand.lock().unwrap().insert(
         "future-demand".to_string(),
         ModelDemand {
             last_active: now + DEMAND_TTL_SECS + 60,
             request_count: 3,
         },
-    )]));
+    );
 
     let active = node.active_demand().await;
     assert!(active.contains_key("future-demand"));
 
     node.gc_demand().await;
     assert!(node.get_demand().contains_key("future-demand"));
+}
+
+#[tokio::test]
+pub(crate) async fn a_direct_peers_demand_never_enters_the_local_map() {
+    // A direct peer can name any number of models with any count and a
+    // timestamp that would never expire. None of it is kept or carried on.
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    let addr = test_addr(0x5a);
+    let mut ann = test_announcement(None);
+    ann.addr = addr.clone();
+    ann.model_demand.insert(
+        "invented-model".to_string(),
+        ModelDemand {
+            last_active: now_secs() + DEMAND_TTL_SECS + 60,
+            request_count: u64::MAX,
+        },
+    );
+
+    node.apply_announced_peers(addr.id, &[(addr.clone(), ann)], None, None, true)
+        .await
+        .unwrap();
+
+    assert!(node.state.lock().await.peers.contains_key(&addr.id));
+    assert!(node.get_demand().is_empty());
+}
+
+#[tokio::test]
+pub(crate) async fn requests_seen_locally_stay_out_of_the_announcement() {
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    node.record_request("locally-requested");
+
+    let announcements = node.collect_announcements().await;
+    let own = announcements
+        .iter()
+        .find(|ann| ann.addr.id == node.id())
+        .unwrap();
+
+    assert!(own.model_demand.is_empty());
+    assert!(node.active_demand().await.contains_key("locally-requested"));
 }
 
 #[tokio::test]
