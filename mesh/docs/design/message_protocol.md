@@ -480,7 +480,8 @@ rest of the frame, which may have admitted it, and drops them otherwise.
 
 An entry of 64 bytes makes the receiver process a whole record, which no limit
 on the frames of a peer covers. The records that an index names therefore count
-like the same records in a frame: at most 4 MiB per frame, which is a random
+like the same records in a frame, together with the cache-affinity records that
+the frame brings for these peers: at most 4 MiB per frame, which is a random
 selection if more are named. At once, a node processes at most 4 MiB from first
 frames and pushes and 4 MiB from replies, for all peers together, or 256 MiB
 decoded. The rest of the exchange never waits for this. A frame whose records

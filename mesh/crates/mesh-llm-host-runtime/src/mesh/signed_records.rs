@@ -221,7 +221,7 @@ impl Node {
         let verification_completed = prepared.is_some();
         let prepared = prepared.unwrap_or_default();
         let local_id = self.endpoint.id();
-        let (mut node_records, cache_affinity, mut named) = {
+        let (mut node_records, cache_affinity, named, named_ids) = {
             let mut state = self.state.lock().await;
             let now = current_time_unix_ms();
             let node_records = admit_node_records(
@@ -253,12 +253,17 @@ impl Node {
                 let unsigned = unsigned.filter(|_| !strict).collect();
                 NamedRecords::find(remote, &index, &unsigned, &state.node_records, now)
             });
-            (node_records, cache_affinity, named.unwrap_or_default())
+            let mut named = named.unwrap_or_default();
+            let named_ids = named.settle(
+                |id| node_records.replacements.contains_key(id),
+                |id| {
+                    let held = state.cache_affinity_records.fresh(id, now);
+                    held.filter(|_| cache_affinity.advertisements.contains_key(id))
+                        .map_or(0, |record| record.signed_bytes().len())
+                },
+            );
+            (node_records, cache_affinity, named, named_ids)
         };
-        let named_ids = named.settle(
-            |id| node_records.replacements.contains_key(id),
-            |id| cache_affinity.advertisements.contains_key(id),
-        );
         let unsigned_received = inbound.announcements.len();
         inbound
             .announcements

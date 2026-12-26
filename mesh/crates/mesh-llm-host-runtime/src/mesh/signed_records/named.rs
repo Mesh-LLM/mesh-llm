@@ -26,11 +26,17 @@ pub(in crate::mesh) struct NamedRecords {
 struct NamedRecord {
     id: EndpointId,
     held: PeerEntry,
-    /// What it would have taken in the frame.
-    bytes: usize,
+    node_bytes: usize,
+    /// The size of the cache record that the frame brought; 0 if it brought none.
+    cache_bytes: usize,
     hop: Option<HopObservation>,
-    /// Whether the frame carries a cache record that this node accepted.
-    with_cache: bool,
+}
+
+impl NamedRecord {
+    /// What it would have taken in the frame.
+    fn bytes(&self) -> usize {
+        self.node_bytes + self.cache_bytes
+    }
 }
 
 impl NamedRecords {
@@ -49,7 +55,7 @@ impl NamedRecords {
         if index.is_empty() {
             return Self::default();
         }
-        let mut records: Vec<_> = held
+        let records = held
             .iter_fresh(now)
             .filter_map(|record| {
                 let mine = PeerEntry::new(record, 0, None);
@@ -63,20 +69,12 @@ impl NamedRecords {
                 counts.then(|| NamedRecord {
                     id,
                     held: mine,
-                    bytes: record.signed_bytes().len(),
+                    node_bytes: record.signed_bytes().len(),
+                    cache_bytes: 0,
                     hop: theirs.hop(),
-                    with_cache: false,
                 })
             })
             .collect();
-        // If they are too many together, each exchange leaves out others.
-        records.shuffle(&mut rand::rng());
-        let mut room = MAX_NAMED_RECORDS_BYTES;
-        records.retain(|record| {
-            let left = room.checked_sub(record.bytes);
-            room = left.unwrap_or(room);
-            left.is_some()
-        });
         Self { records }
     }
 
@@ -89,25 +87,31 @@ impl NamedRecords {
     }
 
     pub(in crate::mesh) fn bytes(&self) -> usize {
-        self.records.iter().map(|record| record.bytes).sum()
+        self.records.iter().map(NamedRecord::bytes).sum()
     }
 
-    /// Leaves out what the frame describes itself, and says for the rest which
-    /// of them get a new cache record. Returns whom they describe.
+    /// Leaves out what the frame describes itself, adds the cache records that it
+    /// brought for the rest, and keeps what fits. Returns whom that describes.
     pub(super) fn settle(
         &mut self,
         described: impl Fn(&EndpointId) -> bool,
-        has_cache: impl Fn(&EndpointId) -> bool,
+        cache_bytes: impl Fn(&EndpointId) -> usize,
     ) -> HashSet<EndpointId> {
         self.records.retain(|record| !described(&record.id));
-        for record in &mut self.records {
-            record.with_cache = has_cache(&record.id);
-        }
+        // If they are too many together, each exchange leaves out others.
+        self.records.shuffle(&mut rand::rng());
+        let mut room = MAX_NAMED_RECORDS_BYTES;
+        self.records.retain_mut(|record| {
+            record.cache_bytes = cache_bytes(&record.id);
+            let left = room.checked_sub(record.bytes());
+            room = left.unwrap_or(room);
+            left.is_some()
+        });
         self.records.iter().map(|record| record.id).collect()
     }
 
-    /// Copies what is still held. A record that was replaced since then arrived
-    /// with a mention of its own.
+    /// Copies what is still held, and no more than was counted. A record that was
+    /// replaced since then arrived with a mention of its own.
     pub(in crate::mesh) fn copy_from(self, state: &MembershipState, now: u64) -> Vec<HeldCopy> {
         self.records
             .into_iter()
@@ -120,7 +124,7 @@ impl NamedRecords {
                         cache: state
                             .cache_affinity_records
                             .fresh(&named.id, now)
-                            .filter(|_| named.with_cache)
+                            .filter(|cache| cache.signed_bytes().len() <= named.cache_bytes)
                             .cloned(),
                         hop: named.hop,
                     })
