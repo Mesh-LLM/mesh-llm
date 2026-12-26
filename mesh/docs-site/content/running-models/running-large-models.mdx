@@ -25,6 +25,9 @@ the split starts on its own:
 mesh-llm serve --join <invite-token> --model <model-ref>
 ```
 
+A machine without a GPU offers no memory to a split on its own. Add
+`--max-vram <GB>` there with the amount of system RAM it may lend.
+
 Each serving node advertises its available models. Your local API stays:
 
 ```text
