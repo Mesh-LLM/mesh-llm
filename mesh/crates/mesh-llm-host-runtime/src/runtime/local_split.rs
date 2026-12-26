@@ -693,7 +693,7 @@ async fn elect_split_start_coordinator(
         })
         .await?;
     }
-    let gate = canonical_coordinator_gate(spec.node.id(), membership.participants)?;
+    let gate = split_start_gate(spec.node.id(), &membership)?;
     if let CanonicalCoordinatorGate::Standby { coordinator } = gate {
         tracing::info!(
             model_ref,
@@ -704,6 +704,14 @@ async fn elect_split_start_coordinator(
         return Ok(CanonicalCoordinatorGate::Standby { coordinator });
     }
     Ok(gate)
+}
+
+/// Elects among the nodes that can take a stage and those paused for now.
+fn split_start_gate(
+    local_node: iroh::EndpointId,
+    membership: &SplitParticipantSnapshot,
+) -> Result<CanonicalCoordinatorGate<Vec<SplitParticipant>>> {
+    canonical_coordinator_gate(local_node, membership.electorate(&membership.participants))
 }
 
 fn canonical_coordinator_gate(

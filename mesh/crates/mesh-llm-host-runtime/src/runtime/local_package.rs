@@ -265,10 +265,34 @@ pub(super) fn split_kv_cache_quant(
 pub(super) struct SplitParticipantSnapshot {
     pub(super) participants: Vec<SplitParticipant>,
     pub(super) excluded: Vec<SplitParticipantExclusion>,
+    /// The peers excluded only because their host's activity pauses them.
+    pub(super) paused: Vec<SplitParticipant>,
     /// Measured round trips between node pairs: this node's own, plus what
     /// each peer gossips about its peers. Orders split stages along the
     /// cheapest ring when it covers every planned node.
     pub(super) pairwise_rtt: PairwiseRtt,
+}
+
+impl SplitParticipantSnapshot {
+    /// `placed` plus the paused peers. A paused node still counts itself when
+    /// it elects, so an election that left it out here would name another
+    /// coordinator than the one it names.
+    pub(super) fn electorate(&self, placed: &[SplitParticipant]) -> Vec<SplitParticipant> {
+        let mut electorate: Vec<_> = placed.iter().chain(&self.paused).copied().collect();
+        sort_split_participants(&mut electorate);
+        electorate
+    }
+
+    /// The nodes whose eligibility a replan doesn't wait for. A running split
+    /// waits for a paused stage peer, which keeps its stage. After a stage loss
+    /// there is no split to keep, so the next plan goes without that peer.
+    pub(super) fn settled(&self, stage_loss: bool) -> Vec<SplitParticipant> {
+        if stage_loss {
+            self.electorate(&self.participants)
+        } else {
+            self.participants.clone()
+        }
+    }
 }
 
 /// Every node-pair round trip this node knows: its own measurements to its
@@ -328,6 +352,8 @@ pub(super) enum SplitParticipantExclusionReason {
     Blocked,
     RequiresChannel,
     Client,
+    /// The peer's host is in use and its activity policy pauses remote work.
+    HostPaused,
     MissingVram,
     MissingModelInterest,
     StageProtocolGeneration,
@@ -348,6 +374,7 @@ impl SplitParticipantExclusionReason {
             Self::Blocked => "blocked",
             Self::RequiresChannel => "requires_channel",
             Self::Client => "client",
+            Self::HostPaused => "host_paused",
             Self::MissingVram => "missing_vram",
             Self::MissingModelInterest => "missing_model_interest",
             Self::StageProtocolGeneration => "stage_protocol_generation",
@@ -368,6 +395,9 @@ impl SplitParticipantExclusionReason {
                 "Unblock this peer, or remove the plugin block, to let it join split serving."
             }
             Self::Client => "Run this peer in serve mode if it should contribute compute.",
+            Self::HostPaused => {
+                "This peer is paused because its host is in use. It can take a stage again once the host is idle."
+            }
             Self::MissingVram => {
                 "Check GPU visibility or lower --max-vram only after confirming backend/device detection."
             }
@@ -614,7 +644,7 @@ fn split_participant_blocker(
 }
 
 pub(super) const fn split_participant_exclusion_reason_order()
--> [SplitParticipantExclusionReason; 13] {
+-> [SplitParticipantExclusionReason; 14] {
     [
         SplitParticipantExclusionReason::Blocked,
         SplitParticipantExclusionReason::RequiresChannel,
@@ -626,6 +656,7 @@ pub(super) const fn split_participant_exclusion_reason_order()
         SplitParticipantExclusionReason::StageInventoryEmpty,
         SplitParticipantExclusionReason::MissingModelSource,
         SplitParticipantExclusionReason::StageProtocolGeneration,
+        SplitParticipantExclusionReason::HostPaused,
         SplitParticipantExclusionReason::MissingVram,
         SplitParticipantExclusionReason::MissingModelInterest,
         SplitParticipantExclusionReason::Client,
@@ -695,6 +726,8 @@ pub(super) async fn collect_split_participant_membership(
     SplitParticipantSnapshot {
         participants,
         excluded,
+        // The membership counts a paused peer like any other.
+        paused: Vec::new(),
         pairwise_rtt,
     }
 }
@@ -745,6 +778,7 @@ pub(super) async fn collect_split_participants(
         )),
     ];
     let mut excluded = Vec::new();
+    let mut paused = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
     let peers = node.peers().await;
     let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
@@ -793,7 +827,7 @@ pub(super) async fn collect_split_participants(
         .await;
         match split_peer_download_refusal(peer.refuses_peer_model_downloads, package_signal) {
             Ok(package_signal) => {
-                participants.push(
+                let participant =
                     SplitParticipant::new(peer.id, peer.vram_bytes, peer.first_joined_mesh_ts)
                         .with_package_signals(
                             package_signal,
@@ -803,8 +837,17 @@ pub(super) async fn collect_split_participants(
                         .with_decode_batch_policy(peer.decode_batch_policy_supported)
                         .with_decode_speed(decode_bytes_per_second_from_gossip(
                             peer.gpu_mem_bandwidth_gbps.as_deref(),
-                        )),
-                );
+                        ));
+                let placement = if peer.is_paused_for_remote_work() {
+                    excluded.push(SplitParticipantExclusion {
+                        node_id: peer.id,
+                        reason: SplitParticipantExclusionReason::HostPaused,
+                    });
+                    &mut paused
+                } else {
+                    &mut participants
+                };
+                placement.push(participant);
             }
             Err(reason) => {
                 excluded.push(SplitParticipantExclusion {
@@ -815,11 +858,13 @@ pub(super) async fn collect_split_participants(
         }
     }
     sort_split_participants(&mut participants);
+    sort_split_participants(&mut paused);
     excluded.sort_by_key(|exclusion| exclusion.node_id.to_string());
     excluded.dedup_by_key(|exclusion| exclusion.node_id);
     SplitParticipantSnapshot {
         participants,
         excluded,
+        paused,
         pairwise_rtt,
     }
 }

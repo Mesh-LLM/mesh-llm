@@ -464,6 +464,11 @@ itself. It resumes once the host has been idle for `idle_after_secs` plus
 `resume_debounce_secs`, 330 seconds by default. On such a node, use
 `reduce_priority` or leave the activity policy off.
 
+**Splits**: while a node is paused by `pause_remote` or `pause_all`, a peer that
+starts a split gives it no stage. The peer has to see the pause, so this needs an
+`advertisement` that shares the state. The node still starts its own splits, and
+a stage it already runs keeps running.
+
 **Privacy**: no raw owner payloads, input events, app/window names, usernames,
 idle durations, timestamps, or detector errors appear in gossip, public status,
 logs, or telemetry. Only the coarse admission enum and known-empty availability

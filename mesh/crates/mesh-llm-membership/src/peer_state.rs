@@ -475,6 +475,17 @@ impl PeerInfo {
         self.admitted
     }
 
+    /// The peer says its host is in use and that it takes no remote work.
+    pub fn is_paused_for_remote_work(&self) -> bool {
+        matches!(
+            self.inference_admission_state,
+            Some(
+                proto_node::InferenceAdmissionState::RemotePaused
+                    | proto_node::InferenceAdmissionState::AllPaused
+            )
+        )
+    }
+
     /// Return the most recent direct RTT sample for display, falling back to best-seen RTT.
     pub fn current_direct_rtt_ms(&self) -> Option<u32> {
         self.display_rtt.as_ref().map(|d| d.rtt_ms).or(self.rtt_ms)

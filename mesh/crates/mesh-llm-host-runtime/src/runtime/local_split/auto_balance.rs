@@ -267,6 +267,13 @@ impl AutoBalanceController {
         self.last = None;
         self.cooldown_until = Some(at + self.config.cooldown);
     }
+
+    /// A stage host is in use, so its busy time says little about the split.
+    /// Measure from the end of the pause, an open trial included.
+    pub(super) fn note_paused(&mut self) {
+        self.last = None;
+        self.imbalanced_windows = 0;
+    }
 }
 
 /// Move each internal stage boundary at most halfway toward `target`, and
@@ -511,6 +518,27 @@ mod tests {
                 observed: 12.0,
             }
         );
+    }
+
+    #[test]
+    fn a_pause_keeps_the_trial_and_drops_the_time_it_took() {
+        let t0 = Instant::now();
+        let at = |s| t0 + Duration::from_secs(s);
+        let mut controller = AutoBalanceController::new(config());
+        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.observe(sample(at(0), 12, 0, (0.0, 0.0), 0.0));
+        controller.note_paused();
+
+        assert_eq!(
+            controller.observe(sample(at(60), 12, 60, (0.99, 0.10), 12.0)),
+            AutoBalanceDecision::Hold {
+                why: "first sample"
+            }
+        );
+        assert!(matches!(
+            controller.observe(sample(at(120), 12, 120, (0.88, 0.86), 31.0)),
+            AutoBalanceDecision::Accept { .. }
+        ));
     }
 
     #[test]

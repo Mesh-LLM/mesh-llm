@@ -1463,6 +1463,33 @@ fn split_active_stage_nodes_pending_eligibility_retains_connected_stage() {
     );
 }
 
+/// A running split keeps its paused stage. When another stage is lost, the next
+/// plan can't wait for the pause to end.
+#[test]
+fn a_paused_stage_peer_only_holds_back_a_replan_while_the_split_runs() {
+    let active = SplitTopologyGeneration::new(
+        "topology-a".into(),
+        "run-a".into(),
+        1,
+        vec![participant(1), participant(2), participant(3)],
+        vec![stage(1, 0, 0, 20), stage(2, 1, 20, 30), stage(3, 2, 30, 40)],
+    );
+    let membership = SplitParticipantSnapshot {
+        participants: vec![participant(1), participant(3), participant(4)],
+        excluded: Vec::new(),
+        paused: vec![participant(2)],
+        pairwise_rtt: Default::default(),
+    };
+    let connected = [1, 2, 3, 4].map(make_id);
+    let pending = |lost: &[iroh::EndpointId]| {
+        let settled = membership.settled(!lost.is_empty());
+        split_active_stage_nodes_pending_eligibility(&active, &connected, &settled, lost)
+    };
+
+    assert_eq!(pending(&[]), vec![make_id(2)]);
+    assert!(pending(&[make_id(3)]).is_empty());
+}
+
 #[test]
 fn split_recovery_candidate_participants_excludes_unavailable_stage_nodes() {
     let participants = vec![participant(1), participant(2), participant(3)];
@@ -2216,6 +2243,34 @@ async fn split_participants_exclude_a_blocked_peer() {
         .find(|e| e.node_id == peer_id)
         .expect("the operator's block is reported as an exclusion reason");
     assert_eq!(exclusion.reason.as_str(), "blocked");
+}
+
+/// The paused node counts itself, so the others have to count it too: they
+/// would elect a second coordinator without it.
+#[test]
+fn a_paused_peer_still_counts_when_a_split_start_elects() {
+    let local = SplitParticipant::new(make_id(1), 24_000_000_000, None);
+    let smaller = SplitParticipant::new(make_id(2), 8_000_000_000, None);
+    let paused = SplitParticipant::new(make_id(3), 48_000_000_000, None);
+    let mut membership = SplitParticipantSnapshot {
+        participants: vec![local, smaller],
+        excluded: vec![SplitParticipantExclusion {
+            node_id: paused.node_id,
+            reason: SplitParticipantExclusionReason::HostPaused,
+        }],
+        paused: vec![paused],
+        pairwise_rtt: Default::default(),
+    };
+
+    assert!(matches!(
+        split_start_gate(local.node_id, &membership).unwrap(),
+        CanonicalCoordinatorGate::Standby { coordinator } if coordinator == paused.node_id
+    ));
+    membership.paused.clear();
+    assert!(matches!(
+        split_start_gate(local.node_id, &membership).unwrap(),
+        CanonicalCoordinatorGate::Coordinator(_)
+    ));
 }
 
 #[test]
