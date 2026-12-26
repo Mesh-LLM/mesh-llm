@@ -233,6 +233,24 @@ fn batches_also_respect_the_receivers_record_count_limit() {
     assert_eq!(seen.len(), 3);
 }
 
+/// The receiver counts both frames of an exchange against one quota.
+#[test]
+fn a_push_leaves_room_for_the_first_frame_of_the_next_exchange() {
+    let mut push = sender_frame();
+    push.peers.clear();
+    for seed in 1..=2 {
+        push.signed_records.extend(std::iter::repeat_n(
+            signed_node(seed, &NodeRecord::default().encode_to_vec()),
+            1800,
+        ));
+    }
+    let bytes = GossipFrameEncoder::default()
+        .encode(push, endpoint(249))
+        .unwrap();
+    let decoded = GossipFrame::decode(bytes.as_slice()).unwrap();
+    assert_eq!(signed_count(&decoded), 1800);
+}
+
 #[test]
 fn untransportable_sender_still_reports_local_deferral() {
     let encoder = GossipFrameEncoder::default();

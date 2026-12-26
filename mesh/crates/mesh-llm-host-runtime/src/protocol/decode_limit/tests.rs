@@ -120,6 +120,40 @@ fn a_small_frame_never_takes_far_more_memory_than_it_sent() {
 }
 
 #[test]
+fn a_peer_index_takes_little_more_memory_than_it_sent_and_counts_toward_the_total() {
+    use mesh_llm_membership::peer_index::{PeerEntry, PeerIndex};
+    let mut index = vec![1];
+    for id in 0..131_000u32 {
+        let mut entry = [0; 64];
+        entry[..4].copy_from_slice(&id.to_be_bytes());
+        index.extend(entry);
+    }
+    let bytes = wire::GossipFrame {
+        peer_index: Some(index.clone()),
+        ..frame_of(Vec::new())
+    }
+    .encode_to_vec();
+    assert!(bytes.len() < MAX_CONTROL_FRAME_BYTES);
+    assert!(PeerIndex::decode(&index).is_some_and(|index| !index.is_empty()));
+    // The decoded entries and one copy of them, next to the bytes.
+    assert!(3 * size_of::<PeerEntry>() < 4 * 64);
+
+    assert!(decode_gossip_within(bytes.len() + 100, &sender(), &bytes).is_ok());
+    assert!(decode_gossip_within(index.len() - 1, &sender(), &bytes).is_err());
+
+    // Of two indexes the last one counts, and both take from the total.
+    let last = wire::GossipFrame {
+        peer_index: Some(vec![0]),
+        ..Default::default()
+    };
+    let twice = [bytes.clone(), last.encode_to_vec(), bytes.clone()].concat();
+    assert!(decode_gossip_within(bytes.len() + 200, &sender(), &twice).is_err());
+    let twice = [bytes, last.encode_to_vec()].concat();
+    let frame = decode_gossip(&sender(), &twice).unwrap();
+    assert_eq!(frame.peer_index, last.peer_index);
+}
+
+#[test]
 fn a_relayed_entry_that_is_too_large_does_not_cost_the_relay_its_frame() {
     let (sender, _) = announced(0, &[]);
     let (honest, _) = announced(1, &["Qwen3-8B".to_string()]);
@@ -335,7 +369,11 @@ fn the_largest_healthy_frame_decodes_unchanged() {
 #[test]
 fn truncated_and_corrupt_frames_fail_like_the_plain_decoder() {
     let (entry, body) = announced(1, &["Qwen3-8B".to_string()]);
-    let bytes = frame_of(vec![entry]).encode_to_vec();
+    let bytes = wire::GossipFrame {
+        peer_index: Some(vec![1; 65]),
+        ..frame_of(vec![entry])
+    }
+    .encode_to_vec();
     for end in 0..=bytes.len() {
         assert_eq!(
             decode_gossip(&sender(), &bytes[..end]).ok(),

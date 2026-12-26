@@ -41,6 +41,14 @@ pub struct GossipFrame {
     /// reading PeerAnnouncement.cache_affinity in compatibility meshes.
     #[prost(message, repeated, tag = "5")]
     pub signed_cache_affinity: ::prost::alloc::vec::Vec<SignedCacheAffinity>,
+    /// Which signed node record the sender holds for each peer it relays, without
+    /// the record: one flag byte (bit 0: every such peer is listed), then 64 bytes
+    /// per peer in strictly ascending id order. Layout and rules are in
+    /// docs/design/message_protocol.md. Presence means the sender understands
+    /// compact gossip. Additive: older nodes ignore this field, and a receiver
+    /// treats a malformed value as absent.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub peer_index: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// A node's self-description, signed with its endpoint key. Relays store and
 /// forward `signed` and `signature` unchanged; they never re-encode them.

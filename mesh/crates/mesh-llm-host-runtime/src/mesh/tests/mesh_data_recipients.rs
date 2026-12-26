@@ -147,6 +147,7 @@ async fn send_first_gossip(
         announcements,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
+        peer_index: None,
     };
     crate::protocol::write_gossip_payload(
         &mut send,

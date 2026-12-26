@@ -30,6 +30,13 @@ message GossipFrame {
   // byte-for-byte alongside its node record. Additive: older nodes keep
   // reading PeerAnnouncement.cache_affinity in compatibility meshes.
   repeated SignedCacheAffinity signed_cache_affinity = 5;
+  // Which signed node record the sender holds for each peer it relays, without
+  // the record: one flag byte (bit 0: every such peer is listed), then 64 bytes
+  // per peer in strictly ascending id order. Layout and rules are in
+  // docs/design/message_protocol.md. Presence means the sender understands
+  // compact gossip. Additive: older nodes ignore this field, and a receiver
+  // treats a malformed value as absent.
+  optional bytes peer_index = 6;
 }
 
 // A node's self-description, signed with its endpoint key. Relays store and

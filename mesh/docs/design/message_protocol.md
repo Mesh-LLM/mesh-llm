@@ -326,6 +326,7 @@ message GossipFrame {
   bytes sender_id = 3;                 // exactly 32 bytes; must match QUIC peer identity
   repeated SignedNodeRecord signed_records = 4; // records signed by the node they describe
   repeated SignedCacheAffinity signed_cache_affinity = 5; // signed cache-affinity evidence
+  optional bytes peer_index = 6;       // which signed records the sender holds; see "Compact exchange"
 }
 ```
 
@@ -416,13 +417,113 @@ Receivers apply these rules to every kind:
    connection is still accepted when expired (for example after a restart
    with a slower clock). Every receiver drops records issued further in the
    future than the kind's skew, even from the node itself. Nodes re-sign a
-   record whenever its body changes; an unchanged node record is re-signed
-   every 15 minutes, and cache affinity is re-signed every gossip round
-   because its advertisement time changes.
+   record whenever its body changes, but a node record in which only
+   `throughput` changed at most once a minute. An unchanged node record is
+   re-signed every 15 minutes, and cache affinity is re-signed every gossip
+   round because its advertisement time changes.
 4. In compatibility mode, an accepted node record replaces the frame's unsigned
    entry for the same node, and accepted cache affinity replaces the unsigned copy.
    The sender's own unsigned entry is always applied, because the connection
    authenticates it and it carries the direct-only data.
+
+### Compact exchange
+
+Two nodes that know `peer_index` exchange 64 bytes per peer instead of full
+copies of peers that both already hold. The index is one flag byte followed by
+entries in strictly ascending id order. Integers are big endian.
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 32 | `id` | The peer's endpoint id |
+| 8 | `seq` | Sequence of the signed node record the sender holds |
+| 8 | `tag` | Bytes 32 to 39 of that record's signature |
+| 8 | `cache_seq` | Sequence of its held cache-affinity record, or 0 if that has no entries |
+| 4 | `rtt_ms` | The sender's own direct measurement, or `0xffffffff` |
+| 4 | `rtt_age_ms` | Age of that measurement |
+
+Flag bit 0 means **complete**: the sender relays no peer with a signed record
+that isn't listed, except the receiver itself. Receivers ignore the other bits.
+A malformed index (an empty field, another length, or ids out of order or
+repeated) counts as no index and doesn't affect the rest of the frame.
+
+A node that sends an index understands it. A node also puts the subprotocol
+`compact-gossip`, major 1, in its own signed node record, so that a node that
+holds the record can start with an index.
+
+1. **First frame.** If the initiator holds a fresh record of the responder with
+   that subprotocol: its own entry and records, a complete index, unsigned
+   entries of peers without a signed record, and no other copies. The stream
+   stays open. Otherwise: every copy and an empty, incomplete index. Where peers
+   are screened, a responder that isn't admitted yet gets only the initiator's
+   own entry and records, with an empty, incomplete index.
+2. **Reply.** Without an index in the first frame: every copy and no index, as
+   older nodes do. With one: the responder's own entry and records, its complete
+   index, the copies the initiator lacks, and unsigned entries of peers without
+   a signed record. A full first frame shows what the initiator holds through
+   the records it carries.
+3. The responder applies the first frame without waiting for a push: while the
+   reply goes out, or before the reply if the mesh screens peers and has yet to
+   admit the initiator.
+4. **Push.** If the first frame had only the index and the reply's index is
+   complete, the initiator sends the copies the responder lacks. The push has no
+   entry about its sender, and a receiver ignores one. The responder waits for
+   it for up to 10 seconds. A lost push doesn't fail the exchange.
+5. If a reply to a first frame with only the index has no index, the initiator
+   repeats the exchange with every copy.
+
+An entry counts as a repeated record **only if** the receiver holds a fresh
+record with the same `seq` and `tag`. It then processes its own held copy, with
+the entry's latency. Any other entry does nothing by itself.
+
+Entries count only from an admitted sender. The receiver applies them after the
+rest of the frame, which may have admitted it, and drops them otherwise.
+
+An entry of 64 bytes makes the receiver process a whole record, which no limit
+on the frames of a peer covers. The records that an index names therefore count
+like the same records in a frame, together with the cache-affinity records that
+the frame brings for these peers: at most 4 MiB per frame, which is a random
+selection if more are named. At once, a node processes at most 4 MiB from first
+frames and pushes and 4 MiB from replies, for all peers together, or 256 MiB
+decoded. The rest of the exchange never waits for this. A frame whose records
+don't get their turn within 10 seconds mentions nobody by its index, nor does one
+that comes while 64 others wait.
+
+In one case, an entry changes how an unsigned copy counts. If the entry lists a
+lower `seq` than the receiver's own record, and that record was issued less
+than 180 seconds from now, the sender has yet to hear the news. The copy then
+counts as a mention, and the content stays that of the newer record. After 180
+seconds, the copy applies as usual, because a peer that restarted with an
+earlier clock signs newer content with a lower `seq`. An older entry without a
+copy does nothing, as an older signed record does.
+
+Where only signed descriptions of third parties count, there are no such
+copies, and an older entry does nothing. Its sender gets the newer record in the
+same exchange, and mentions the peer once it lists that record.
+
+The copies sent for a peer depend on the other side's index:
+
+| Other side lists | Compatibility mode | Signed gossip required |
+|---|---|---|
+| The same `seq` and `tag` | None | None |
+| No entry, or a lower `seq` | Signed and unsigned | Signed |
+| A higher `seq`, or another `tag` | Unsigned | None |
+
+The unsigned copy stays because a receiver may refuse a signed record that the
+sender accepted, for example while one of the clocks is wrong. A cache-affinity
+record alone is sent when the other side's is at least 30 seconds older and one
+of the two has entries.
+
+The limit on full replies per remote covers entries too. Past it, the responder
+ignores the entries and replies with its own entry and an empty, complete index,
+so that the initiator pushes every copy. The responder thus learns as much as
+from a full first frame. If the initiator isn't admitted, the index in the reply
+is empty and incomplete, and the initiator pushes nothing. A receiver ignores a
+push if its sender is no longer admitted.
+
+A node with more than 32,768 relayed peers sends full frames with an empty,
+incomplete index. It gets no push then, so it learns of new peers from the
+exchanges that it starts itself. A push carries at most 2,048 signed records,
+and what doesn't fit follows in later exchanges.
 
 ### Signed-gossip enforcement and migration
 
