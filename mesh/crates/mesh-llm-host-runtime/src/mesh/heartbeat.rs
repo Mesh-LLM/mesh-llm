@@ -24,6 +24,7 @@ use mesh_llm_membership::peer_health::{
 use prost::Message;
 
 mod gossip_health;
+mod stage_peers;
 pub(crate) use gossip_health::GossipHealth;
 
 const DIRECT_RESCUE_CONNECT_TIMEOUT_SECS: u64 = 10;
