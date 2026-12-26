@@ -404,7 +404,7 @@ fn log_detected_vram_with_cap(
 ) {
     if let Some(capped_bytes) = capped_bytes {
         tracing::info!(
-            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram)",
+            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram or --device)",
             detected_gb,
             max_gb
         );

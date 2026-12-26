@@ -85,6 +85,7 @@ async fn start_node(
             port: Some(0),
         },
         max_vram_gb: Some(0.0),
+        stage_device: None,
         enumerate_host: false,
         owner_config: None,
         config_path: None,

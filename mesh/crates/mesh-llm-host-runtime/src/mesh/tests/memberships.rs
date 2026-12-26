@@ -400,6 +400,7 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
             port: None,
         },
         max_vram_gb: None,
+        stage_device: None,
         enumerate_host: false,
         owner_config: None,
         config_path: Some(&config_path),
