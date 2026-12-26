@@ -824,7 +824,10 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/mesh-guardrails \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+
+mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"metrics"}' | jq .
 ```
@@ -859,7 +862,10 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+
+mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```

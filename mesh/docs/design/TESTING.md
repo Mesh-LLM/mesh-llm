@@ -655,6 +655,9 @@ mesh-llm unload GLM-4.7-Flash-Q4_K_M
 ### 9a. Local runtime load/unload and local status view
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+
 # Running node
 mesh-llm serve --model Qwen2.5-0.5B-Instruct-Q4_K_M --console 3131
 
@@ -666,10 +669,10 @@ mesh-llm unload Llama-3.2-1B-Instruct-Q4_K_M
 # REST surface
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_auth | curl -H @- -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_auth | curl -H @- -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 ```
 
 - `mesh-llm status` shows the local models currently backed by running inference processes, including PID when present
@@ -1026,14 +1029,17 @@ Expected checks:
 Manual spot checks if the harness fails:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+
 mesh-llm runtime bootstrap --port 3131 --json
 mesh-llm runtime get-config --port 3131 --endpoint '<control-endpoint>' --json
 mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>' --json
 curl -s localhost:3131/api/runtime/control-bootstrap | jq .
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 ```
