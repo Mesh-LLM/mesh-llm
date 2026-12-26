@@ -3,11 +3,10 @@ pub use mesh_llm_types::models::capabilities::{CapabilityLevel, ModelCapabilitie
 use mesh_llm_types::models::capabilities::{merge_config_signals, merge_name_signals};
 use serde::Deserialize;
 use serde_json::Value;
-use skippy_model_artifact::gguf::is_mtp_companion;
 use skippy_model_artifact::{
     ModelFormat, ResolvedModelArtifact, parse_hf_resolve_url_parts, resolve_model_artifact_ref,
 };
-use skippy_model_hf::HfModelRepository;
+use skippy_model_hf::{HfModelRepository, store::is_cached_mtp_companion};
 use skippy_model_ref::{
     format_model_ref, normalize_gguf_distribution_id, quant_selector_from_gguf_file,
 };
@@ -137,7 +136,7 @@ pub fn default_huggingface_cache_dir() -> PathBuf {
 
 pub fn scan_installed_models(cache_dir: impl AsRef<Path>) -> Vec<InstalledModel> {
     let mut models = scan_installed_files(cache_dir);
-    models.retain(|model| !is_mtp_companion(&model.path));
+    models.retain(|model| !is_cached_mtp_companion(&model.path));
     models
 }
 
@@ -549,7 +548,7 @@ fn model_ref_for_path(root: &Path, path: &Path) -> Option<String> {
 
     // A quantization names the model, never the companion published beside it.
     let selector = quant_selector_from_gguf_file(&relative_file)
-        .filter(|_| !is_mtp_companion(path))
+        .filter(|_| !is_cached_mtp_companion(path))
         .or_else(|| normalize_gguf_distribution_id(&relative_file));
     Some(format_model_ref(&repo_id, None, selector.as_deref()))
 }
@@ -801,6 +800,40 @@ mod tests {
                 .all(|model| model.model_ref == "meshllm/Qwen-layers")
         );
         assert_eq!(installed.len(), 2);
+
+        let _ = std::fs::remove_dir_all(temp);
+    }
+
+    /// The header of a layer package's MTP layer is that of an MTP companion.
+    #[test]
+    fn the_mtp_layer_of_a_layer_package_is_listed() {
+        let string = |value: &str| [&(value.len() as u64).to_le_bytes(), value.as_bytes()].concat();
+        let mut header = [b"GGUF".to_vec(), 3u32.to_le_bytes().to_vec()].concat();
+        header.extend([1u64, 3].map(u64::to_le_bytes).concat());
+        header.extend([string("general.architecture"), 8u32.to_le_bytes().to_vec()].concat());
+        header.extend(string("llama"));
+        for (key, value) in [("block_count", 25u32), ("nextn_predict_layers", 1)] {
+            header.extend(string(&format!("llama.{key}")));
+            header.extend([4, value].map(u32::to_le_bytes).concat());
+        }
+        header.extend(string("blk.24.nextn.eh_proj.weight"));
+        header.extend(1u32.to_le_bytes());
+        header.extend([1u64.to_le_bytes().to_vec(), vec![0; 12]].concat());
+        let temp = unique_temp_dir("mesh-llm-node-mtp-layer");
+        let write = |repo: &str, file: &str| {
+            let path = temp.join(repo).join("snapshots/abc").join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, &header).unwrap();
+            path
+        };
+        let layer = write("models--org--repo-layers", "layers/layer-024.gguf");
+        write("models--org--repo-GGUF", "heads.gguf");
+
+        let installed = scan_installed_models(&temp);
+
+        assert_eq!(installed.len(), 1, "{installed:?}");
+        assert_eq!(installed[0].model_ref, "org/repo-layers");
+        assert_eq!(installed[0].path, layer);
 
         let _ = std::fs::remove_dir_all(temp);
     }
