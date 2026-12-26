@@ -181,14 +181,11 @@ fn is_linux_zombie(pid: u32) -> bool {
 }
 
 fn process_has_exited(pid: u32) -> bool {
-    if crate::process::process_liveness(pid) == crate::process::Liveness::Dead {
-        return true;
-    }
     #[cfg(target_os = "linux")]
     if is_linux_zombie(pid) {
         return true;
     }
-    false
+    crate::process::process_liveness(pid) == crate::process::Liveness::Dead
 }
 
 fn wait_for_process_exit(pid: u32) -> bool {
