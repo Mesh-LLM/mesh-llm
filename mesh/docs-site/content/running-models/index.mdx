@@ -59,6 +59,7 @@ instead; the Mixture-of-Agents plugin
 answers with a committee. See
 [Automatic routing](/docs/capabilities/automatic-routing/).
 
-To choose by size or cost yourself, read `/v1/models`: each entry carries
-`parameter_count_b`, `parameter_size`, `quant`, `context_length`, and current
-load, so a client can sort and send that model's name.
+To choose by size yourself, read `/mesh/v1/models`: the `metadata` of an entry has
+`parameter_count_b`, `parameter_size`, and `quant`, and each provider has its
+`runtime.context_length`, so a client can sort and send that model's name. See
+[Mesh model discovery](/docs/capabilities/model-discovery/).

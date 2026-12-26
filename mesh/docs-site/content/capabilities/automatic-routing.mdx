@@ -99,10 +99,11 @@ will be routed to that model.
 ## Choosing a model yourself
 
 Automatic routing deliberately does not accept "give me a big one" or "give me a
-cheap one". Those are preferences only you can weigh, and `/v1/models` gives you
-what you need to act on them — each entry carries `parameter_count_b`,
-`parameter_size`, `quant`, `context_length`, `provider`, `replicas`, and
-`active_requests`.
+cheap one". Those are preferences only you can weigh, and `/mesh/v1/models` gives
+you what you need to act on them. The `metadata` of an entry has
+`parameter_count_b`, `parameter_size`, and `quant`, and its `providers` list has a
+`runtime.context_length` for each node that serves the model. `/v1/models` keeps to
+the OpenAI fields.
 
 So a client that wants the largest model sorts the listing and sends that
 model's name. That keeps preference-picking in your hands, where the intent is,
