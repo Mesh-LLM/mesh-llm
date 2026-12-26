@@ -210,7 +210,7 @@ impl Node {
         remote: EndpointId,
         mut send: iroh::endpoint::SendStream,
         mut recv: iroh::endpoint::RecvStream,
-        metered_load: bool,
+        metered: bool,
     ) -> anyhow::Result<()> {
         use prost::Message as _;
 
@@ -239,13 +239,16 @@ impl Node {
             crate::inference::skippy::StageControlRequest::Load(_)
                 | crate::inference::skippy::StageControlRequest::LoadLocal(_)
         );
-        anyhow::ensure!(!metered_load || is_load, "expected a metered stage load");
+        anyhow::ensure!(
+            !metered || request.is_claim_or_load(),
+            "expected a metered stage claim or load"
+        );
         let mut response = tokio::select! {
             response = self.authorize_resolve_and_execute_stage_control(
                 remote,
                 request_kind,
                 request.clone(),
-                metered_load,
+                metered,
             ) => response?,
             // A coordinator that gives up on a load drops this stream and goes
             // back to the stages it has. No longer waiting for the load tells
@@ -270,18 +273,27 @@ impl Node {
         remote: EndpointId,
         request_kind: &str,
         mut request: crate::inference::skippy::StageControlRequest,
-        metered_load: bool,
+        metered: bool,
     ) -> anyhow::Result<crate::inference::skippy::StageControlResponse> {
         // Keep claims and loads ordered while authorization and source
         // resolution run. The load is enqueued before another claim can pass
         // this gate, so a validated claim cannot become stale mid-resolution.
         let control_tx_guard = self.stage_control_tx.lock().await;
-        if matches!(
-            request,
-            crate::inference::skippy::StageControlRequest::Load(_)
-                | crate::inference::skippy::StageControlRequest::LoadLocal(_)
-        ) && let Err(error) = self.check_stage_load_sessions(metered_load).await
+        if request.is_claim_or_load()
+            && let Err(error) = self.check_stage_sessions(metered).await
         {
+            use crate::inference::skippy::{
+                StageControlRequest, StageControlResponse, StageCoordinatorClaimAck,
+            };
+            if let StageControlRequest::Claim(claim) = request {
+                return Ok(StageControlResponse::ClaimAccepted(
+                    StageCoordinatorClaimAck {
+                        accepted: false,
+                        claim,
+                        error: Some(error.to_string()),
+                    },
+                ));
+            }
             return Self::stage_control_load_failure_response(remote, request, error);
         }
         let control_tx = control_tx_guard.clone();

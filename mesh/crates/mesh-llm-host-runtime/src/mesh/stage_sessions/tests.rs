@@ -2,7 +2,7 @@ use super::*;
 use crate::inference::skippy::spawn_stage_control_with_sessions;
 use crate::mesh::{
     NodeRole,
-    tests::{make_test_node, stage_load_request, wait_for_peer},
+    tests::{identity_test_claim, make_test_node, stage_load_request, wait_for_peer},
 };
 use crate::plugin::stage_session::test_stage_session_manager;
 use base64::Engine as _;
@@ -35,18 +35,18 @@ impl Peer {
     }
 
     async fn start(limit: u64) -> Result<Self> {
-        Self::start_with_sessions(limit, true).await
+        Self::start_with_plugin(limit, Some("stage-session")).await
     }
 
-    async fn start_with_sessions(limit: u64, enabled: bool) -> Result<Self> {
+    async fn start_with_plugin(limit: u64, plugin: Option<&str>) -> Result<Self> {
         let node = make_test_node(NodeRole::Worker).await?;
         node.set_mesh_id("stage-session-test".into()).await;
         let (manager, events) = test_stage_session_manager(limit).await;
         node.set_plugin_manager(manager).await;
-        let registry = SessionRegistry::new(node.id(), "stage-session".into());
+        let registry = SessionRegistry::new(node.id(), plugin.unwrap_or_default().into());
         node.set_stage_control_handle(spawn_stage_control_with_sessions(
             Default::default(),
-            enabled.then(|| registry.clone()),
+            plugin.map(|_| registry.clone()),
         ))
         .await;
         node.start_accepting();
@@ -64,6 +64,19 @@ impl Peer {
         wait_for_peer(&self.node, other.node.id()).await;
         wait_for_peer(&other.node, self.node.id()).await;
         Ok(())
+    }
+
+    fn buyer_reports(&mut self) -> Vec<(Option<StageUsage>, StageOutcome)> {
+        std::iter::from_fn(|| self.events.try_recv().ok())
+            .filter_map(|event| match event {
+                Event::Finish {
+                    session,
+                    usage,
+                    outcome,
+                } if session.role == StageRole::Buyer => Some((usage, outcome)),
+                _ => None,
+            })
+            .collect()
     }
 
     async fn shutdown(self) {
@@ -128,7 +141,7 @@ async fn mismatched_stage_session_modes_reject_the_load_before_execution() -> Re
     use crate::inference::skippy::{StageControlRequest, StageControlResponse};
 
     let mut metered = Peer::start(256).await?;
-    let mut plain = Peer::start_with_sessions(256, false).await?;
+    let mut plain = Peer::start_with_plugin(256, None).await?;
     plain.join(&metered).await?;
     for (buyer, worker, reason) in [
         (
@@ -160,6 +173,85 @@ async fn mismatched_stage_session_modes_reject_the_load_before_execution() -> Re
     assert!(plain.events.try_recv().is_err() && metered.events.try_recv().is_err());
     tokio::join!(plain.shutdown(), metered.shutdown());
     Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn incompatible_takeover_cannot_fence_the_current_coordinator() -> Result<()> {
+    use crate::inference::skippy::{StageControlRequest, StageControlResponse};
+
+    let metered = Peer::start(256).await?;
+    let plain = Peer::start_with_plugin(256, None).await?;
+    plain.join(&metered).await?;
+    for (worker, candidate) in [(&metered, &plain), (&plain, &metered)] {
+        let claim = StageControlRequest::Claim(identity_test_claim(worker.node.id(), 1));
+        let incumbent = || worker.node.send_local_stage_control(claim.clone());
+        assert!(
+            matches!(incumbent().await?, StageControlResponse::ClaimAccepted(ack) if ack.accepted)
+        );
+        let takeover = StageControlRequest::Claim(identity_test_claim(candidate.node.id(), 2));
+        let StageControlResponse::ClaimAccepted(rejected) = candidate
+            .node
+            .send_stage_control(worker.node.id(), takeover)
+            .await?
+        else {
+            panic!("expected a claim rejection");
+        };
+        assert!(!rejected.accepted);
+        assert!(rejected.error.unwrap().contains("stage sessions enabled"));
+        // A rejected higher term must not advance the worker's fence.
+        assert!(
+            matches!(incumbent().await?, StageControlResponse::ClaimAccepted(ack) if ack.accepted)
+        );
+    }
+    tokio::join!(plain.shutdown(), metered.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_plugin_blocks_a_claim_even_when_both_nodes_require_sessions() -> Result<()> {
+    use crate::inference::skippy::{StageControlRequest, StageControlResponse};
+
+    let buyer = Peer::start(256).await?;
+    let worker = Peer::start_with_plugin(256, Some("missing-plugin")).await?;
+    worker.join(&buyer).await?;
+    let claim = StageControlRequest::Claim(identity_test_claim(buyer.node.id(), 1));
+    let response = buyer
+        .node
+        .send_stage_control(worker.node.id(), claim)
+        .await?;
+    let StageControlResponse::ClaimAccepted(ack) = response else {
+        panic!("expected a claim rejection");
+    };
+    assert!(!ack.accepted);
+    assert_eq!(
+        ack.error.as_deref(),
+        Some("stage session plugin unavailable")
+    );
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[test]
+fn only_a_dropped_session_stream_suggests_an_older_worker() {
+    use iroh::endpoint::{ReadExactError, WriteError};
+
+    let worker = iroh::SecretKey::from_bytes(&[0x31; 32]).public();
+    for error in [
+        anyhow::Error::new(ReadExactError::FinishedEarly(0)),
+        anyhow::Error::new(WriteError::Stopped(0u32.into())),
+    ] {
+        let message = control_error(worker, error).to_string();
+        assert!(message.contains("may not support stage sessions"));
+        assert!(message.contains(&worker.fmt_short().to_string()));
+        assert!(!message.contains("stream finished early"));
+    }
+    for error in [
+        anyhow::Error::new(ReadExactError::FinishedEarly(2)),
+        anyhow::Error::new(WriteError::Stopped(1u32.into())),
+    ] {
+        let expected = error.to_string();
+        assert_eq!(control_error(worker, error).to_string(), expected);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -212,6 +304,7 @@ async fn finish_returns_before_remote_work_drains_and_reports_it_once() -> Resul
     )?;
     let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
         let attempt = coordinator.begin(ID, None)?;
+        attempt.authorize(0)?;
         attempt.authorize(1)?;
         Ok(attempt)
     })
@@ -232,17 +325,54 @@ async fn finish_returns_before_remote_work_drains_and_reports_it_once() -> Resul
     };
     assert!(matches!(worker.events.try_recv()?, Event::Authorize { .. }));
     assert_worker_report(&mut worker, buyer.node.id(), usage, StageOutcome::Completed);
-    let reports: Vec<_> = std::iter::from_fn(|| buyer.events.try_recv().ok())
-        .filter_map(|event| match event {
-            Event::Finish {
-                session,
-                usage,
-                outcome,
-            } if session.role == StageRole::Buyer => Some((usage, outcome)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(reports, [(Some(usage), StageOutcome::Completed)]);
+    assert_eq!(
+        buyer.buyer_reports(),
+        [(Some(usage), StageOutcome::Completed)]
+    );
+    tokio::join!(buyer.shutdown(), worker.shutdown());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn buyer_checks_report_against_requested_work_inside_a_grant_window() -> Result<()> {
+    let mut buyer = Peer::start(256).await?;
+    let worker = Peer::start(256).await?;
+    worker.join(&buyer).await?;
+    let nodes = [&buyer, &worker];
+    let stage = worker.register(&load(&nodes, 1), buyer.node.id())?;
+    let coordinator = coordinator::Coordinator::new(
+        buyer.node.clone(),
+        buyer.registry.clone(),
+        &load(&nodes, 0),
+    )?;
+    let usage = StageUsage {
+        decode_tokens: 10,
+        ..Default::default()
+    };
+    for (count, expected) in [
+        (10, (Some(usage), StageOutcome::Completed)),
+        (11, (None, StageOutcome::Unknown)),
+        (256, (None, StageOutcome::Unknown)),
+    ] {
+        let id = StageAttempt {
+            request_id: count,
+            ..ID
+        };
+        let attempt = tokio::task::block_in_place(|| -> Result<_> {
+            let attempt = coordinator.begin(id, None)?;
+            attempt.authorize(0)?;
+            attempt.authorize(10)?;
+            attempt.authorize(1)?;
+            Ok(attempt)
+        })?;
+        stage
+            .session(id)?
+            .reserve(StageWork::Decode(count))?
+            .complete();
+        attempt.finish(Outcome::Completed);
+        tokio::time::timeout(Duration::from_secs(5), buyer.registry.drained()).await?;
+        assert_eq!(buyer.buyer_reports(), [expected]);
+    }
     tokio::join!(buyer.shutdown(), worker.shutdown());
     Ok(())
 }

@@ -9,7 +9,7 @@
 // coordinator identity with a higher term, and the command reaches the stage
 // transition, where the term alone decides fencing and shutdown.
 
-fn identity_test_claim(
+pub(super) fn identity_test_claim(
     coordinator: EndpointId,
     term: u64,
 ) -> crate::inference::skippy::StageCoordinatorClaim {

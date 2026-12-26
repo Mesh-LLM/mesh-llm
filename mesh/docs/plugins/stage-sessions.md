@@ -10,8 +10,8 @@ reservations, settlement and recovery.
 Configure a startup plugin and set `MESH_LLM_STAGE_SESSION_PLUGIN` in the
 node's environment to its exact configured name. Leave the variable unset to
 keep stage sessions disabled. Declaring the capability alone grants no access.
-The selected plugin must be running and authenticated when a metered stage
-loads and when a session opens.
+The selected plugin must be running and authenticated when the coordinator
+claims a stage, when the stage loads and when a session opens.
 Mesh checks the launched process against the OS identity of the control
 connection. The host pins each session to that process, including across
 extension and final report calls. A replacement process cannot take over.
@@ -25,13 +25,17 @@ single-node payments or admission based on the client request.
 
 ## Execution and failure
 
-The coordinator sends metered loads over `mesh.stage-session.load` version 1.
-The stream carries the existing Skippy load request and response. A worker
-that requires stage sessions rejects an ordinary load before resolving model
-files or replacing a running stage. A coordinator that requires sessions
-cannot load a worker with the feature disabled. Older workers reject the
-unknown stream. With the feature off on both sides, loads use the existing
-Skippy control stream.
+The coordinator sends metered claims and loads over `mesh.stage-session.load`
+version 1 using the existing Skippy request and response formats. The worker
+checks that both nodes agree on stage sessions before a claim can displace
+the current coordinator. It checks again before loading the stage. With
+sessions disabled on both sides, claims and loads use the ordinary Skippy
+control stream.
+
+Older workers reject the unknown stream. If a worker closes it without
+replying, check that its version supports stage sessions. After correcting
+a settings mismatch, restart the affected workers first, then restart the
+coordinator. The coordinator does not automatically retry a rejected startup.
 
 The coordinator opens a direct authenticated `mesh.stage-session` version 1
 stream per remote stage and attempt. Both ends derive the model revision and
@@ -61,8 +65,11 @@ answer. The worker drains pending reservations before reporting. Loss of the
 control stream produces a local failure report. A worker can expire an idle
 session after five minutes without
 updates, pending work or progress. The buyer allows 30 seconds for a worker
-response. A worker report authenticates the sender. It does not prove that the
-worker performed the computation. Plugins must reconcile lost replies, process
+response. The buyer checks the sum of the reported positions against the
+highest cumulative count approved for dispatch. For example, if the request
+needed 10 positions out of a grant of 256, a report of 11 produces
+`unknown` with `usage: null`. A report authenticates the sender but cannot
+prove the worker performed the computation. Plugins must reconcile lost replies, process
 restarts and abandoned reservations using the complete binding. Keep durable
 replay history in the plugin. The worker also rejects simultaneous opens and
 remembers the most recent 4,096 closed attempts on a loaded stage.

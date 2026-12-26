@@ -135,7 +135,6 @@ impl Coordinator {
                         open,
                         stream: None,
                         report: None,
-                        granted: 0,
                     }),
                 )
             };
@@ -153,6 +152,7 @@ impl Coordinator {
                 shutdown,
                 stages,
                 granted: 0,
+                requested: 0,
                 failed: false,
             })),
         }))
@@ -170,6 +170,7 @@ struct Chain {
     shutdown: watch::Receiver<bool>,
     stages: Vec<Participant>,
     granted: u64,
+    requested: u64,
     failed: bool,
 }
 
@@ -204,6 +205,9 @@ impl Attempt {
             chain.granted = limit;
             ensure!(!*chain.shutdown.borrow(), "stage sessions are draining");
         }
+        // A grant covers future batches. Only count positions actually requested
+        // by Skippy, including cache hits but excluding a refused extension.
+        chain.requested = chain.requested.max(total_positions);
         Ok(self.local.clone())
     }
 }
@@ -247,7 +251,7 @@ impl CoordinatedAttempt for Attempt {
                 chain
                     .stages
                     .into_iter()
-                    .map(|p| p.finish(outcome, &chain.shutdown)),
+                    .map(|p| p.finish(outcome, chain.requested, &chain.shutdown)),
             )
             .await;
         });
@@ -289,7 +293,7 @@ impl Participant {
         }
     }
 
-    async fn finish(self, outcome: StageOutcome, shutdown: &watch::Receiver<bool>) {
+    async fn finish(self, outcome: StageOutcome, requested: u64, shutdown: &watch::Receiver<bool>) {
         let (usage, outcome) = match self.target {
             Target::Zero(local) => (final_usage(&local).await, outcome),
             Target::Local(claim) => (final_usage(&claim.allowance).await, outcome),
@@ -298,7 +302,7 @@ impl Participant {
                 // Leave time to notify the buyer plugin of an unconfirmed
                 // outcome even when the remote peer goes silent on shutdown.
                 tokio::select! {
-                    result = timeout(ROUND_TRIP, remote.finish(outcome)) =>
+                    result = timeout(ROUND_TRIP, remote.finish(outcome, requested)) =>
                         result.ok().and_then(Result::ok),
                     _ = async {
                         let _ = stop.wait_for(|stopping| *stopping).await;
@@ -319,7 +323,6 @@ struct Remote {
     open: Open,
     stream: Option<(SendStream, RecvStream)>,
     report: Option<(StageUsage, StageOutcome)>,
-    granted: u64,
 }
 
 impl Remote {
@@ -345,10 +348,7 @@ impl Remote {
             reply
         };
         match reply {
-            Reply::Granted { work_limit } if work_limit == limit => {
-                self.granted = limit;
-                Ok(())
-            }
+            Reply::Granted { work_limit } if work_limit == limit => Ok(()),
             Reply::Granted { .. } => anyhow::bail!("worker returned a different stage limit"),
             Reply::Finished { usage, outcome } => {
                 self.report = Some((usage, outcome));
@@ -357,10 +357,13 @@ impl Remote {
         }
     }
 
-    async fn finish(self, outcome: StageOutcome) -> Result<(StageUsage, StageOutcome)> {
-        let granted = self.granted;
+    async fn finish(
+        self,
+        outcome: StageOutcome,
+        requested: u64,
+    ) -> Result<(StageUsage, StageOutcome)> {
         let (usage, reported) = self.report(outcome).await?;
-        validate_report(granted, outcome, usage, reported)?;
+        validate_report(requested, outcome, usage, reported)?;
         Ok((usage, reported))
     }
 
@@ -398,7 +401,7 @@ pub(super) async fn finish_stream(
 }
 
 pub(super) fn validate_report(
-    granted: u64,
+    requested: u64,
     outcome: StageOutcome,
     usage: StageUsage,
     reported: StageOutcome,
@@ -412,8 +415,8 @@ pub(super) fn validate_report(
             .prefill_tokens
             .checked_add(usage.decode_tokens)
             .and_then(|n| n.checked_add(usage.verify_tokens))
-            .is_some_and(|total| total <= granted),
-        "worker reported more than authorized"
+            .is_some_and(|total| total <= requested),
+        "worker reported more positions than requested"
     );
     Ok(())
 }

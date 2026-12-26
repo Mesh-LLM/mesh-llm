@@ -17,14 +17,16 @@ use serde::{Deserialize, Serialize};
 use skippy_serving::stage_session::{StageAttempt, StageSession as Allowance};
 
 use super::Node;
-use crate::inference::skippy::{StageLoadRequest, StageTopologyStageDescriptor};
+use crate::inference::skippy::{
+    StageControlRequest, StageLoadRequest, StageTopologyStageDescriptor,
+};
 use crate::plugin::stage_session::StageSessionHook;
 
 pub(crate) use worker::SessionRegistry;
 
 pub(super) const PROTOCOL: &str = "mesh.stage-session";
-// Old workers reject an unknown subprotocol. An optional flag inside the
-// Skippy load would be silently ignored, leaving a metered split unprotected.
+// Claims can fence an incumbent before the load arrives. Send both over
+// this subprotocol so old workers cannot silently accept a metered claim.
 pub(super) const LOAD_PROTOCOL: &str = "mesh.stage-session.load";
 pub(super) const MAJOR: u32 = 1;
 const ROUND_TRIP: Duration = Duration::from_secs(30);
@@ -38,8 +40,30 @@ pub(crate) fn selected_plugin() -> Result<Option<String>> {
     }
 }
 
+impl StageControlRequest {
+    pub(super) fn is_claim_or_load(&self) -> bool {
+        matches!(self, Self::Claim(_) | Self::Load(_) | Self::LoadLocal(_))
+    }
+}
+
+pub(super) fn control_error(worker: EndpointId, error: anyhow::Error) -> anyhow::Error {
+    use iroh::endpoint::{ReadExactError, WriteError};
+
+    // Older peers drop the unknown stream. A partial response or a lost
+    // connection is still a transport error, with the usual retry policy.
+    if matches!(error.downcast_ref(), Some(ReadExactError::FinishedEarly(0)))
+        || matches!(error.downcast_ref(), Some(WriteError::Stopped(code)) if *code == 0u32.into())
+    {
+        return anyhow::anyhow!(
+            "worker {} closed stage control without a reply and may not support stage sessions. Check the worker version and session settings",
+            worker.fmt_short()
+        );
+    }
+    error
+}
+
 impl Node {
-    pub(super) async fn stage_load_uses_sessions(&self) -> Result<bool> {
+    pub(super) async fn stage_control_uses_sessions(&self) -> Result<bool> {
         let registry = self
             .stage_control_lifecycle
             .lock()
@@ -49,17 +73,17 @@ impl Node {
         let Some(registry) = registry else {
             return Ok(false);
         };
-        // Verify the selected plugin at load time. Each attempt still pins
-        // its own generation, since a process can restart after this check.
+        // Recheck on load because the plugin may restart after a claim.
+        // Each attempt still pins its own generation.
         self.session_hook(&registry.plugin).await.map_err(|error| {
-            tracing::warn!("stage load cannot use the selected plugin: {error:#}");
-            anyhow::anyhow!("stage session plugin unavailable at load")
+            tracing::warn!("stage control cannot use the selected plugin: {error:#}");
+            anyhow::anyhow!("stage session plugin unavailable")
         })?;
         Ok(true)
     }
 
-    pub(super) async fn check_stage_load_sessions(&self, metered: bool) -> Result<()> {
-        let required = self.stage_load_uses_sessions().await?;
+    pub(super) async fn check_stage_sessions(&self, metered: bool) -> Result<()> {
+        let required = self.stage_control_uses_sessions().await?;
         ensure!(
             !required || metered,
             "worker requires a coordinator with stage sessions enabled"

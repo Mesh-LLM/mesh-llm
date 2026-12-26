@@ -979,6 +979,9 @@ impl Node {
         // Serialize claim validation, source resolution, and load execution
         // against other local stage-control commands.
         let control_tx_guard = self.stage_control_tx.lock().await;
+        if request.is_claim_or_load() {
+            self.stage_control_uses_sessions().await?;
+        }
         let control_tx = control_tx_guard.clone();
         self.resolve_stage_control_request(
             control_tx.as_ref(),
@@ -1048,20 +1051,16 @@ impl Node {
         use prost::Message as _;
 
         let timeout = Self::stage_control_request_timeout(&request);
-        let metered_load = if let crate::inference::skippy::StageControlRequest::Load(load)
-        | crate::inference::skippy::StageControlRequest::LoadLocal(load) =
-            &request
+        let metered = request.is_claim_or_load() && self.stage_control_uses_sessions().await?;
+        if let crate::inference::skippy::StageControlRequest::Load(load)
+        | crate::inference::skippy::StageControlRequest::LoadLocal(load) = &request
         {
-            let metered = self.stage_load_uses_sessions().await?;
             self.record_stage_load_topology(load).await;
-            metered
-        } else {
-            false
-        };
+        }
         let frame = stage_control_request_to_proto(self.endpoint.id(), request)?;
         let response = tokio::time::timeout(timeout, async {
             self.ensure_current_stage_control_peer(peer_id).await?;
-            let (mut send, mut recv) = if metered_load {
+            let (mut send, mut recv) = if metered {
                 self.open_mesh_subprotocol_stream(
                     peer_id,
                     super::stage_sessions::LOAD_PROTOCOL,
@@ -1084,7 +1083,14 @@ impl Node {
         .await
         .map_err(|_| {
             anyhow::anyhow!("timeout waiting for stage control response after {timeout:?}")
-        })??;
+        })?
+        .map_err(|error| {
+            if metered {
+                super::stage_sessions::control_error(peer_id, error)
+            } else {
+                error
+            }
+        })?;
 
         match &response {
             crate::inference::skippy::StageControlResponse::Ready(ready) => {
