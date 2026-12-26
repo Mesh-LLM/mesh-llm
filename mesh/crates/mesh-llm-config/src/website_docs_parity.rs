@@ -37,6 +37,8 @@ mod tests {
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs-site/content/configuration/config-reference.mdx"
     ));
+    const USAGE_MD: &str =
+        include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/USAGE.md"));
     const CONFIG_SECTION_META: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs-site/content/configuration/_meta.ts"
@@ -334,8 +336,13 @@ mod tests {
             ("config-defaults.mdx", CONFIG_DEFAULTS_MD),
             ("config-models.mdx", CONFIG_MODELS_MD),
             ("config-reference.mdx", CONFIG_REFERENCE_MD),
+            ("USAGE.md", USAGE_MD),
         ] {
-            for (line, raw) in toml_examples(content) {
+            for (line, mut raw) in toml_examples(content) {
+                // An excerpt goes under the reader's own `[[models]]` entry.
+                if raw.starts_with("[models.") {
+                    raw.insert_str(0, "[[models]]\nmodel = \"org/model:Q4_K_M\"\n");
+                }
                 for error in example_errors(&raw) {
                     refused.push(format!("{page}:{line}: {error}"));
                 }
