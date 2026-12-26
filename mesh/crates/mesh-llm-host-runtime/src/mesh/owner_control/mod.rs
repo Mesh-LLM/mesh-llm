@@ -549,6 +549,17 @@ impl Node {
         self.owner_control_update_from_state(&state)
     }
 
+    /// The configuration currently applied to this node.
+    ///
+    /// This is the startup file plus every `apply-config` since startup, which is
+    /// what a surface honouring a `model reload`-scoped setting reads instead of
+    /// the process-startup snapshot. It is not the effective configuration on its
+    /// own: process-level CLI overrides never live here, so callers must re-apply
+    /// them (see `runtime::run_auto::apply_cli_config_overrides`).
+    pub(crate) async fn applied_config(&self) -> crate::plugin::MeshConfig {
+        self.config_state.lock().await.config().clone()
+    }
+
     #[cfg(test)]
     pub(crate) async fn replace_config_state_for_test(
         &self,
@@ -559,6 +570,19 @@ impl Node {
         *self.config_state.lock().await = state;
         let _ = self.config_revision_tx.send(revision);
         Ok(())
+    }
+
+    /// Install an applied configuration that no file backs.
+    ///
+    /// [`Self::replace_config_state_for_test`] reads a config file, so it also
+    /// inherits `MESH_LLM_CONFIG` and the other `MESH_LLM_*` overrides from the
+    /// ambient environment. A test that only needs a configuration the node has
+    /// applied installs it here instead: nothing is read from the filesystem and
+    /// nothing is persisted.
+    #[cfg(test)]
+    pub(crate) async fn set_applied_config_for_test(&self, config: crate::plugin::MeshConfig) {
+        *self.config_state.lock().await =
+            crate::runtime::config_state::ConfigState::in_memory(config);
     }
 
     pub(crate) fn owner_control_watch_response(

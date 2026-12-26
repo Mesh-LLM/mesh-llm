@@ -34,7 +34,7 @@ command instead.
   fail closed only when `MESH_LLM_REQUIRE_CHECKSUM=1` is set
 - require the product-v2 manifest and selected `native-runtimes/` tree
 - verify the unpacked `mesh-llm` executable can run (`--version`) before
-  replacing an existing install (`install.sh`)
+  replacing an existing install
 - install the `mesh-llm` executable, product manifests, and adjacent runtime
   tree into the selected product directory
 - update or print PATH guidance
@@ -207,8 +207,12 @@ five restarts in a row, counted afresh after ten minutes of running), and stops
 it when the task ends. The log moves to `service.previous.log` at each start
 and once it would pass 10 MiB, so the two stay under 20 MiB. Ending a
 task only ends its own process, so the service host watches that console host
-and holds the node in a kill-on-close job. The node reads its TOML config and
-`invite.token` beside it. Setup creates `%APPDATA%\mesh-llm\service.env`
+and holds the node in a kill-on-close job. Each start of `serve` has a job of its
+own as well, so nothing it left behind runs beside the next one. When `serve`
+exits to update itself, the service host stays up for the update script, which
+replaces the binary and runs the new version. The service host itself stays on the old version until the
+task starts again. The node reads its TOML config and `invite.token` beside it.
+Setup creates `%APPDATA%\mesh-llm\service.env`
 owner-only, as on Linux and macOS, and the service host reads it when it
 starts, resolving it as setup does: when `%APPDATA%` cannot be resolved, the
 home `.config` directory, and the fallback is logged. Its `KEY=value` lines
