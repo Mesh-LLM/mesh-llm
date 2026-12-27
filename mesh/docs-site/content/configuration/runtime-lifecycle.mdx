@@ -87,20 +87,24 @@ The REST equivalents are:
 
 ```bash
 # POST and DELETE here need the token that the node writes when it starts.
-mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
 
-mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Qwen3-8B-Q4_K_M"}'
 
-mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Qwen3-8B-Q4_K_M","ctx_size":8192,"parallel":1}'
 
-mesh_auth | curl -s -H @- -X DELETE \
+mesh_curl -X DELETE \
   localhost:3131/api/runtime/models/Qwen3-8B-Q4_K_M
 
-mesh_auth | curl -s -H @- -X DELETE \
+mesh_curl -X DELETE \
   localhost:3131/api/runtime/instances/<instance-id>
 ```
 

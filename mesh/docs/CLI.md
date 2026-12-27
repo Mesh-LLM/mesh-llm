@@ -825,9 +825,13 @@ Equivalent REST call:
 
 ```bash
 # POST and DELETE here need the token that the node writes when it starts.
-mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
 
-mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/mesh-guardrails \
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"metrics"}' | jq .
 ```
@@ -863,9 +867,13 @@ Equivalent REST call:
 
 ```bash
 # POST and DELETE here need the token that the node writes when it starts.
-mesh_auth() { printf 'Authorization: Bearer %s' "$(cat ~/.mesh-llm/owner-control-token-v2)"; }
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
 
-mesh_auth | curl -s -H @- -X POST localhost:3131/api/runtime/control/load-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```
