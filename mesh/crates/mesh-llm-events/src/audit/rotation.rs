@@ -1,12 +1,12 @@
 //! Rotation of the audit log: the full log becomes the archive `.1`, and
 //! each older archive moves up one number.
 //!
-//! The full log is staged first, renamed to `.rotating`. Windows refuses
-//! that while another program holds the file open without sharing its
-//! deletion, and then no archive was touched. The archives move after it,
-//! each to a name that is free. So a rotation that stops half way, on a
-//! refused rename or with the process, overwrites nothing, and the next
-//! call goes on from what is there.
+//! The full log is staged first, renamed to `.0`. Windows refuses that
+//! while another program holds the file open without sharing its deletion,
+//! and then no archive was touched. The archives move after it, each to a
+//! name that is free. So a rotation that stops half way, on a refused
+//! rename or with the process, overwrites nothing, and the next call goes
+//! on from what is there.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,18 +18,16 @@ use uuid::Uuid;
 use super::is_link_or_reparse_point;
 
 pub(super) fn rotated_path(path: &Path, index: usize) -> PathBuf {
-    suffixed_path(path, &index.to_string())
-}
-
-/// Where the full log waits for the first archive name.
-pub(super) fn staged_path(path: &Path) -> PathBuf {
-    suffixed_path(path, "rotating")
-}
-
-fn suffixed_path(path: &Path, suffix: &str) -> PathBuf {
     let mut value = path.as_os_str().to_os_string();
-    value.push(format!(".{suffix}"));
+    value.push(format!(".{index}"));
     PathBuf::from(value)
+}
+
+/// Where the full log waits for the first archive name. The suffix is as
+/// short as an archive's, so any log name that leaves room for its archives
+/// can be staged too.
+pub(super) fn staged_path(path: &Path) -> PathBuf {
+    rotated_path(path, 0)
 }
 
 /// Moves the full log at `path` into the archives, of which at most
@@ -61,10 +59,11 @@ pub(super) fn archive_staged(path: &Path, max_files: usize) -> io::Result<()> {
         discard_rotated_file(&rotated_path(path, last))?;
         free = last;
     }
-    for index in (1..free).rev() {
+    // the last one to move is the staged log, from `.0` to `.1`
+    for index in (0..free).rev() {
         std::fs::rename(rotated_path(path, index), rotated_path(path, index + 1))?;
     }
-    std::fs::rename(&staged, rotated_path(path, 1))
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -153,6 +152,16 @@ mod tests {
         assert_eq!(archives(&path, 3), ["full", "older", "one"]);
         assert!(!staged_path(&path).exists());
         assert!(!path.exists());
+    }
+
+    /// 255 bytes is the longest file name of the usual file systems.
+    #[test]
+    fn a_log_name_that_leaves_room_for_one_archive_rotates() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("a".repeat(253));
+        std::fs::write(&path, "full").unwrap();
+        rotate(&path, 2).unwrap();
+        assert_eq!(archives(&path, 1), ["full"]);
     }
 
     #[test]

@@ -215,7 +215,7 @@ or off, and ledger retention/maintenance does not edit audit files. One-shot
 `mesh-llm auth` commands write their admin records to the same file sink.
 Writers coordinate rotation through a sibling `.<log-file-name>.lock` file;
 leave that file in place while any writer is running. Rotation first renames
-the full log to `<log-file-name>.rotating`, then moves the archives up. On
+the full log to `<log-file-name>.0`, then moves the archives up. On
 Windows, a program that holds a file open can refuse the rename. No archive is
 lost then: entries go to the current file, past its size limit, and a later
 entry finishes the rotation. If an auth change is

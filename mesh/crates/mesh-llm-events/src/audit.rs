@@ -304,8 +304,8 @@ pub struct FileAuditSink {
     lock_path: PathBuf,
     // Keep the handle only for stable identity comparison; writes always reopen.
     private_file: std::sync::Mutex<same_file::Handle>,
-    /// The last rotation this sink needed was refused: the operator knows.
-    rotation_refused: std::sync::atomic::AtomicBool,
+    /// The operator was told that the log cannot be rotated.
+    refusal_reported: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     fail_next_open: std::sync::atomic::AtomicBool,
 }
@@ -347,7 +347,7 @@ impl FileAuditSink {
             config,
             lock_path,
             private_file: std::sync::Mutex::new(private_file),
-            rotation_refused: std::sync::atomic::AtomicBool::new(false),
+            refusal_reported: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             fail_next_open: std::sync::atomic::AtomicBool::new(false),
         })
@@ -400,28 +400,30 @@ impl FileAuditSink {
         }
         // An entry is worth more than the size limit: without a rotation it
         // goes to the file as it is, and the next one tries again.
-        self.note_rotation(rotate(&self.config.path, self.config.max_files));
+        self.note_rotation(
+            rotate(&self.config.path, self.config.max_files),
+            crate::warn_operator,
+        );
         let file = self.open_active_file()?;
         self.harden_replacement(&file, private_file)?;
         Ok(file)
     }
 
     /// Tells the operator once, until a rotation succeeds, that the log
-    /// grows past its limit.
-    fn note_rotation(&self, rotated: io::Result<()>) {
-        let refused = rotated.is_err();
-        let known = self
-            .rotation_refused
-            .swap(refused, std::sync::atomic::Ordering::Relaxed);
-        match rotated {
-            Ok(()) => debug!("Rotated audit log file"),
-            Err(error) => debug!("Audit log rotation refused: {error}"),
-        }
-        if refused && !known {
-            let _ = crate::emit_event(crate::OutputEvent::Warning {
-                message: "The audit log reached its size limit and could not be rotated. Entries are still written, and the file grows until the rotation succeeds. Another program may hold the log or an archive open.".to_owned(),
-                context: None,
-            });
+    /// grows past its limit. A warning that `warn` could not deliver is
+    /// tried again at the next refusal.
+    fn note_rotation(&self, rotated: io::Result<()>, warn: impl FnOnce(String) -> bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let Err(error) = rotated else {
+            debug!("Rotated audit log file");
+            self.refusal_reported.store(false, Relaxed);
+            return;
+        };
+        debug!("Audit log rotation refused: {error}");
+        if !self.refusal_reported.load(Relaxed) {
+            let reported = warn("The audit log reached its size limit and could not be rotated. Entries are still written, and the file grows until the rotation succeeds. Another program may hold the log or an archive open.".to_owned());
+            self.refusal_reported.store(reported, Relaxed);
         }
     }
 }
@@ -758,6 +760,35 @@ mod tests {
             }
         }
         assert_eq!(rows, 160);
+    }
+
+    #[test]
+    fn a_refused_rotation_is_reported_once_it_can_be_and_only_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let sink = FileAuditSink::new(FileAuditSinkConfig {
+            path: directory.path().join("audit.log"),
+            ..FileAuditSinkConfig::default()
+        })
+        .unwrap();
+        let warned = |refused: bool, delivered: bool| {
+            let mut warned = false;
+            let rotated = if refused {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(())
+            };
+            sink.note_rotation(rotated, |_| {
+                warned = true;
+                delivered
+            });
+            warned
+        };
+
+        assert!(warned(true, false));
+        assert!(warned(true, true));
+        assert!(!warned(true, true));
+        assert!(!warned(false, true));
+        assert!(warned(true, true));
     }
 
     #[test]

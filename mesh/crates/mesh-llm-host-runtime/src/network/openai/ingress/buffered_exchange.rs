@@ -262,36 +262,39 @@ fn record_model_access(event: AuditEvent) {
     let Err(error) = emit_audit(event) else {
         return;
     };
-    let warning = {
-        let mut last = LAST_AUDIT_WARNING
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        audit_write_warning(&mut last, Instant::now(), &error)
-    };
-    if let Some(warning) = warning {
-        mesh::emit_mesh_warning(warning);
-    }
+    let mut last = LAST_AUDIT_WARNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    warn_of_failed_audit_write(
+        &mut last,
+        Instant::now(),
+        &error,
+        mesh_llm_events::warn_operator,
+    );
 }
 
-/// What to tell the operator of a failed audit write at `now`, unless a
-/// warning went out less than [`AUDIT_WARNING_INTERVAL`] ago.
-fn audit_write_warning(
+/// Tells the operator of an audit write that failed at `now`, unless a
+/// warning went out less than [`AUDIT_WARNING_INTERVAL`] ago. One that
+/// `warn` could not deliver does not count.
+fn warn_of_failed_audit_write(
     last: &mut Option<Instant>,
     now: Instant,
     error: &io::Error,
-) -> Option<String> {
+    warn: impl FnOnce(String) -> bool,
+) {
     if last.is_some_and(|last| now.duration_since(last) < AUDIT_WARNING_INTERVAL) {
-        return None;
+        return;
     }
-    *last = Some(now);
     // the system's own words: the error's text may name the log's path
     let reason = error.raw_os_error().map_or_else(
         || error.kind().to_string(),
         |code| io::Error::from_raw_os_error(code).to_string(),
     );
-    Some(format!(
+    if warn(format!(
         "The audit log misses model accesses, because it could not be written: {reason}"
-    ))
+    )) {
+        *last = Some(now);
+    }
 }
 
 /// Answers a request its trust policy stops before any route is chosen, and
@@ -611,8 +614,17 @@ mod tests {
         let start = Instant::now();
         let error = io::Error::from(io::ErrorKind::StorageFull);
         let mut last = None;
-        let mut warned =
-            |after: Duration| audit_write_warning(&mut last, start + after, &error).is_some();
+        let mut warn_after = |after: Duration, delivered: bool| {
+            let mut warned = false;
+            warn_of_failed_audit_write(&mut last, start + after, &error, |_| {
+                warned = true;
+                delivered
+            });
+            warned
+        };
+        // a warning that was not delivered does not start the interval
+        assert!(warn_after(Duration::ZERO, false));
+        let mut warned = |after| warn_after(after, true);
         assert!(warned(Duration::ZERO));
         assert!(!warned(AUDIT_WARNING_INTERVAL - Duration::from_millis(1)));
         assert!(warned(AUDIT_WARNING_INTERVAL));

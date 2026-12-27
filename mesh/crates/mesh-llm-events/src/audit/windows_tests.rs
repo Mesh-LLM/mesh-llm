@@ -80,7 +80,7 @@ fn a_reader_of_the_active_file_costs_no_archive_and_no_entry() {
     let sink = sink_with_archives(&path);
     let held = hold_against_rename(&path);
     let refused = || {
-        sink.rotation_refused
+        sink.refusal_reported
             .load(std::sync::atomic::Ordering::Relaxed)
     };
 
