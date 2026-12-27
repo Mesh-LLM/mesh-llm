@@ -75,6 +75,10 @@ fn sink_with_archives(path: &Path) -> FileAuditSink {
 
 #[test]
 fn a_reader_of_the_active_file_costs_no_archive_and_no_entry() {
+    // The warning goes to the output sink that another test may have set.
+    let _sink_lock = crate::OUTPUT_SINK_TEST_LOCK
+        .lock()
+        .expect("output sink test lock");
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("audit.log");
     let sink = sink_with_archives(&path);
@@ -107,6 +111,10 @@ fn a_reader_of_the_active_file_costs_no_archive_and_no_entry() {
 
 #[test]
 fn a_reader_of_an_archive_costs_only_the_archive_past_the_limit() {
+    // The warning goes to the output sink that another test may have set.
+    let _sink_lock = crate::OUTPUT_SINK_TEST_LOCK
+        .lock()
+        .expect("output sink test lock");
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("audit.log");
     let sink = sink_with_archives(&path);
