@@ -287,6 +287,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn a_source_plugin_that_is_not_installed_is_named_with_what_to_do() {
+        let _overrides = crate::ConfigOverridesCleared::new();
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config.toml");
         std::fs::write(

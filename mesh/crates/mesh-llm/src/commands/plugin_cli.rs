@@ -352,6 +352,20 @@ mod tests {
             unsafe { env::set_var(key, value) };
             Self { key, previous }
         }
+
+        fn unset(key: &'static str) -> Self {
+            let previous = env::var(key).ok();
+            unsafe { env::remove_var(key) };
+            Self { key, previous }
+        }
+    }
+
+    /// An inherited override must not make the config of a test invalid.
+    fn without_config_overrides() -> Vec<EnvGuard> {
+        mesh_llm_config::CONFIG_OVERRIDE_ENV_NAMES
+            .iter()
+            .map(|&key| EnvGuard::unset(key))
+            .collect()
     }
 
     impl Drop for EnvGuard {
@@ -395,6 +409,7 @@ mod tests {
     #[serial]
     fn resolves_installed_cli_plugin_when_not_configured() {
         run_on_application_stack(|| {
+            let _overrides = without_config_overrides();
             let temp = TempDir::new().unwrap();
             let _plugin_dir = EnvGuard::set("MESH_LLM_PLUGIN_DIR", temp.path());
             let install_path = temp.path().join("installed").join("demo");
@@ -418,6 +433,7 @@ mod tests {
     #[serial]
     fn installed_cli_plugin_missing_executable_is_reported() {
         run_on_application_stack(|| {
+            let _overrides = without_config_overrides();
             let temp = TempDir::new().unwrap();
             let _plugin_dir = EnvGuard::set("MESH_LLM_PLUGIN_DIR", temp.path());
             let install_path = temp.path().join("installed").join("demo");
@@ -437,6 +453,7 @@ mod tests {
     #[serial]
     fn a_configured_cli_plugin_that_is_not_installed_says_so() {
         run_on_application_stack(|| {
+            let _overrides = without_config_overrides();
             let temp = TempDir::new().unwrap();
             let _plugin_dir = EnvGuard::set("MESH_LLM_PLUGIN_DIR", temp.path());
             let cli = cli_with_missing_config(&temp);
