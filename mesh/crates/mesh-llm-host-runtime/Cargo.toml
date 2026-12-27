@@ -57,7 +57,7 @@ mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0"  }
 mesh-llm-log-store = { path = "../mesh-llm-log-store", version = "0.81.0"  }
 mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0", features = ["host-io"] }
 mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0"  }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0"  }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0", features = ["config-validation"] }
 mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"]  }
 skippy-native-runtime = { workspace = true }
 mesh-native-serving-plugin-host = { path = "../mesh-native-serving-plugin-host", version = "0.81.0" }

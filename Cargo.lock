@@ -4406,10 +4406,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mesh-llm-payments"
-version = "0.81.0"
-
-[[package]]
 name = "mesh-llm-plugin"
 version = "0.81.0"
 dependencies = [
@@ -4451,6 +4447,7 @@ dependencies = [
  "hex",
  "libc",
  "mesh-llm-build-info",
+ "mesh-llm-config",
  "mesh-llm-skills",
  "mesh-llm-system",
  "reqwest",
@@ -4530,7 +4527,6 @@ dependencies = [
  "futures-util",
  "mesh-llm-console-server",
  "mesh-llm-embedded-runtime",
- "mesh-llm-host-runtime",
  "mesh-llm-identity",
  "mesh-llm-plugin-manager",
  "reqwest",
@@ -4668,10 +4664,6 @@ version = "0.81.0"
 dependencies = [
  "include_dir",
 ]
-
-[[package]]
-name = "mesh-llm-wallet"
-version = "0.81.0"
 
 [[package]]
 name = "mesh-native-serving-plugin-api"
