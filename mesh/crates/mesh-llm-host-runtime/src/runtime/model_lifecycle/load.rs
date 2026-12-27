@@ -1,6 +1,6 @@
 use super::*;
 use crate::inference::skippy;
-use crate::runtime::startup_models::chosen_cache_type;
+use crate::runtime::startup_models::chosen_cache_types;
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 
@@ -231,14 +231,6 @@ pub(crate) fn normalize_runtime_model_request_for_config(
     // The start of a load finds the row again by its exact name.
     let config_model_id = config_model_id.and(row).map(|row| row.model.clone());
     Ok((spec, config_model_id, profile))
-}
-
-/// The KV cache types a model's own entry chooses, for keys then values.
-fn chosen_cache_types(model: Option<&plugin::ModelConfigEntry>) -> (Option<&str>, Option<&str>) {
-    (
-        model.and_then(|m| chosen_cache_type(m.cache_type_k.as_deref())),
-        model.and_then(|m| chosen_cache_type(m.cache_type_v.as_deref())),
-    )
 }
 
 fn configured_residency_model_id(
@@ -923,7 +915,7 @@ pub(crate) async fn run_auto_load_runtime_model(
     add_serving_assignment(ctx.node, ctx.primary_model_name, &runtime_model_name).await;
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
-    let (cache_type_k_override, cache_type_v_override) = chosen_cache_types(model_overrides);
+    let (cache_k, cache_v) = chosen_cache_types(model_overrides, config.defaults.as_ref());
     let (loaded_name, handle, death_rx) = match start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
@@ -941,8 +933,8 @@ pub(crate) async fn run_auto_load_runtime_model(
             pinned_gpu,
             device_override: device_override.clone(),
             capacity_budget_bytes: Some(capacity_budget_bytes),
-            cache_type_k_override,
-            cache_type_v_override,
+            cache_type_k_override: cache_k,
+            cache_type_v_override: cache_v,
             n_batch_override: model_overrides.and_then(|m| m.batch),
             n_ubatch_override: model_overrides.and_then(|m| m.ubatch),
             flash_attention_override: model_overrides

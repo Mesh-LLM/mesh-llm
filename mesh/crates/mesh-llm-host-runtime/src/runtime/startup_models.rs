@@ -678,10 +678,30 @@ fn is_plain_model_alias(candidate: &str) -> bool {
         && !candidate.contains('@')
 }
 
-/// The KV cache type a setting chooses. `auto` chooses none: the package's
-/// own default, or F16, then applies.
-pub(super) fn chosen_cache_type(setting: Option<&str>) -> Option<&str> {
-    setting.filter(|value| !value.eq_ignore_ascii_case("auto"))
+/// The KV cache types the settings choose for keys and values: the model's own,
+/// else `[defaults.model_fit]`. `auto` chooses none: the package's own default,
+/// or F16, then applies. Every load plans with these and starts with them.
+pub(super) fn chosen_cache_types<'a>(
+    model: Option<&'a plugin::ModelConfigEntry>,
+    defaults: Option<&'a plugin::ModelConfigDefaults>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    let default_fit = defaults.and_then(|value| value.model_fit.as_ref());
+    let chosen = |model: Option<&'a str>, default: Option<&'a str>| {
+        [model, default]
+            .into_iter()
+            .flatten()
+            .find(|value| !value.eq_ignore_ascii_case("auto"))
+    };
+    (
+        chosen(
+            model.and_then(|value| value.cache_type_k.as_deref()),
+            default_fit.and_then(|value| value.cache_type_k.as_deref()),
+        ),
+        chosen(
+            model.and_then(|value| value.cache_type_v.as_deref()),
+            default_fit.and_then(|value| value.cache_type_v.as_deref()),
+        ),
+    )
 }
 
 fn effective_startup_model_config(
@@ -700,6 +720,7 @@ fn effective_startup_model_config(
     let default_hardware = defaults.and_then(|value| value.hardware.as_ref());
     let default_throughput = defaults.and_then(|value| value.throughput.as_ref());
     let default_multimodal = defaults.and_then(|value| value.multimodal.as_ref());
+    let (cache_type_k, cache_type_v) = chosen_cache_types(model, defaults);
     plugin::ModelConfigEntry {
         model: model_ref.to_string(),
         mmproj: model
@@ -715,18 +736,8 @@ fn effective_startup_model_config(
         parallel: model
             .and_then(|value| value.parallel)
             .or_else(|| default_throughput.and_then(|value| value.parallel)),
-        cache_type_k: model
-            .and_then(|value| chosen_cache_type(value.cache_type_k.as_deref()))
-            .or_else(|| {
-                default_fit.and_then(|value| chosen_cache_type(value.cache_type_k.as_deref()))
-            })
-            .map(str::to_string),
-        cache_type_v: model
-            .and_then(|value| chosen_cache_type(value.cache_type_v.as_deref()))
-            .or_else(|| {
-                default_fit.and_then(|value| chosen_cache_type(value.cache_type_v.as_deref()))
-            })
-            .map(str::to_string),
+        cache_type_k: cache_type_k.map(str::to_string),
+        cache_type_v: cache_type_v.map(str::to_string),
         batch: model
             .and_then(|value| value.batch)
             .or_else(|| default_fit.and_then(|value| value.batch)),
