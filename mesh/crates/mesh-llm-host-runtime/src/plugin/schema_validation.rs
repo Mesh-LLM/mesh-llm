@@ -36,6 +36,9 @@ pub(crate) fn strict_plugin_schema_availability_for_config_with_store_root(
     config: &MeshConfig,
     plugin_name: &str,
 ) -> PluginSchemaAvailability {
+    if plugin_name == super::PROOF_OF_WORK_PLUGIN_ID {
+        return super::proof_of_work::config_schema();
+    }
     let entry = config
         .plugins
         .iter()
@@ -67,6 +70,9 @@ pub(crate) fn strict_plugin_schema_availability_for_config_with_store_root(
 }
 
 pub(crate) fn strict_plugin_schema_availability(plugin_name: &str) -> PluginSchemaAvailability {
+    if plugin_name == super::PROOF_OF_WORK_PLUGIN_ID {
+        return super::proof_of_work::config_schema();
+    }
     let Ok(root) = default_store_root() else {
         return PluginSchemaAvailability::NotInstalled;
     };
