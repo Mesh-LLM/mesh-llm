@@ -56,6 +56,7 @@ const redirects = {
   "external-model-endpoints": "/docs/plugins/external-model-endpoints/",
   "plugin-architecture": "/docs/plugins/plugin-architecture/",
   "developing-plugins": "/docs/plugins/developing-plugins/",
+  "lightning-payments": "/docs/plugins/lightning-payments/",
   "plugin-reference": "/docs/plugins/plugin-reference/",
 
   "public-mesh": "/docs/meshes/",

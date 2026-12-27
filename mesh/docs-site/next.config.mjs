@@ -14,7 +14,7 @@ const withNextra = nextra({
 
 // GitHub Pages serves directory indexes in production. Next dev needs a
 // rewrite for each static page to provide the same URLs.
-const staticRoutes = ["/", "/catalog/", "/plugins/", "/cli-explorer/", "/crates/"];
+const staticRoutes = ["/", "/catalog/", "/plugins/", "/showcase/", "/cli-explorer/", "/crates/"];
 
 export default (phase) => withNextra({
   ...(phase === PHASE_DEVELOPMENT_SERVER ? {
