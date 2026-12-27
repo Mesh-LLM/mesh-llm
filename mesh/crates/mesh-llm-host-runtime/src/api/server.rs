@@ -8,7 +8,10 @@ use super::{
     http::{http_body_text, respond_error},
     routes::dispatch_request,
 };
-use crate::{inference::election, network::proxy};
+use crate::{
+    inference::election,
+    network::{local_listener::bind_ipv6_loopback, proxy},
+};
 use std::task::Poll;
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -168,12 +171,21 @@ async fn bind_management_listeners(
     match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!("{addr}:{port}"))
         .await
     {
-        Ok(listener) => Some(vec![listener]),
+        Ok(listener) => Some(with_ipv6_loopback(listener).await),
         Err(e) => {
             tracing::error!("Management API: failed to bind :{port}: {e}");
             None
         }
     }
+}
+
+/// `listener`, then the `[::1]` one beside it where `localhost` needs it.
+pub(crate) async fn with_ipv6_loopback(listener: TcpListener) -> Vec<TcpListener> {
+    let ipv6_loopback = match listener.local_addr() {
+        Ok(addr) => bind_ipv6_loopback(addr.port()).await,
+        Err(_) => None,
+    };
+    std::iter::once(listener).chain(ipv6_loopback).collect()
 }
 
 /// The next connection on any of `listeners`. `turn` names the listener asked
