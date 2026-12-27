@@ -6,6 +6,8 @@ use mesh_llm_events::logging::identifiers::RequestId;
 use std::sync::Arc;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+use super::client_nonce::{ClientNonce, is_request_line};
+use super::client_stream::RequestSender;
 use super::request_normalize::{
     ResponseAdapter, inline_responses_input_objects, normalize_openai_compat_request,
     normalize_prepared_responses_request, release_request_objects_with,
@@ -113,9 +115,7 @@ struct ParsedHeaders {
     method: String,
     path: String,
     request_id: RequestId,
-    /// What a refusal of this request repeats. The nonce in it is only used
-    /// then: a request that goes on gets its own when its head is rebuilt.
-    response_headers: String,
+    client_nonce: ClientNonce,
     content_length: Option<usize>,
     content_type: Option<String>,
     is_chunked: bool,
@@ -203,7 +203,7 @@ impl ParsedHeaders {
 pub(crate) struct ParsedOpenAiRequestContext {
     pub(crate) request_id: RequestId,
     pub(crate) client_path: String,
-    response_headers: String,
+    client_nonce: ClientNonce,
 }
 
 /// A request-reader failure with optional safe lifecycle context.
@@ -230,7 +230,7 @@ impl OpenAiRequestReadError {
             context: Some(ParsedOpenAiRequestContext {
                 request_id: parsed.request_id,
                 client_path: parsed.path.clone(),
-                response_headers: parsed.response_headers.clone(),
+                client_nonce: parsed.client_nonce.clone(),
             }),
         }
     }
@@ -265,6 +265,9 @@ pub struct BufferedHttpRequest {
     /// The raw request is rebuilt with exactly this header, so local, remote,
     /// and plugin routes receive the same metadata without retaining payloads.
     pub request_id: RequestId,
+    /// The nonce settled on when the request was read. The raw request carries
+    /// it to backends and peers; this node reads it here.
+    pub(crate) client_nonce: ClientNonce,
     pub body_json: Option<serde_json::Value>,
     pub(super) body_json_attempted: bool,
     pub(super) body_bytes: Option<Vec<u8>>,
@@ -364,6 +367,7 @@ impl BufferedHttpRequest {
             path: self.path.clone(),
             client_path: self.client_path.clone(),
             request_id: self.request_id,
+            client_nonce: self.client_nonce.clone(),
             parent_exchange_id: self.parent_exchange_id.clone(),
             body_json: None,
             body_json_attempted: false,
@@ -581,7 +585,7 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
     let response_peer = stream.peer_addr().ok().map(|address| address.ip());
-    let mesh_peer = stream.is_mesh_peer();
+    let sender = stream.sender();
     let result = read_http_request_with_limits_with_context(
         stream,
         HTTP_READ_LIMITS,
@@ -589,19 +593,25 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
         transforms,
         response_store,
         response_peer,
-        mesh_peer,
+        sender,
     )
     .await;
-    match &result {
-        Ok(request) => {
-            let headers = stamped_headers_from_raw(&request.raw);
-            stream.set_client_request(&request.client_path, headers);
-        }
-        Err(error) => {
-            if let Some(context) = error.context() {
-                stream.set_client_request(&context.client_path, context.response_headers.clone());
-            }
-        }
+    let known = match &result {
+        Ok(request) => Some((
+            &request.client_path,
+            &request.client_nonce,
+            request.request_id,
+        )),
+        Err(error) => error.context().map(|context| {
+            (
+                &context.client_path,
+                &context.client_nonce,
+                context.request_id,
+            )
+        }),
+    };
+    if let Some((path, nonce, request_id)) = known {
+        stream.set_client_request(path, nonce.request_lines(request_id));
     }
     result
 }
@@ -621,7 +631,7 @@ where
         RequestTransforms::Skip,
         None,
         None,
-        false,
+        RequestSender::Client,
     )
     .await
     .map_err(OpenAiRequestReadError::into_error)
@@ -634,7 +644,7 @@ async fn read_http_request_with_limits_with_context<S>(
     transforms: RequestTransforms,
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
     response_peer: Option<std::net::IpAddr>,
-    mesh_peer: bool,
+    sender: RequestSender,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -642,7 +652,7 @@ where
     let mut raw = Vec::with_capacity(8192);
     let (parsed, checked) = tokio::time::timeout(
         HTTP_HEADER_READ_TIMEOUT,
-        read_until_headers_parsed(stream, &mut raw, limits.max_header_bytes),
+        read_until_headers_parsed(stream, &mut raw, limits.max_header_bytes, sender),
     )
     .await
     .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out reading request headers")))
@@ -778,11 +788,12 @@ where
             rewritten_path: Some(&rewrite.request_path),
             rewritten_body: rewrite.rewritten_body.as_deref(),
             request_id: parsed.request_id,
+            client_nonce: &parsed.client_nonce,
             private_base: parsed.private_base,
             websocket_upgrade: parsed.is_websocket_upgrade,
             strip_websocket_headers: false,
             ensure_json_content_type: false,
-            mesh_peer,
+            mesh_peer: sender != RequestSender::Client,
         },
     )
     .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
@@ -810,6 +821,7 @@ where
         response_adapter,
         responses_turn: rewrite.responses_turn,
         request_id: parsed.request_id,
+        client_nonce: parsed.client_nonce,
         correlation_id: parsed.correlation_id,
         exchange_observation_id: None,
         exchange_seq: next_exchange_seq(),
@@ -1150,6 +1162,7 @@ struct ForwardedRequestRewrite<'a> {
     rewritten_path: Option<&'a str>,
     rewritten_body: Option<&'a [u8]>,
     request_id: RequestId,
+    client_nonce: &'a ClientNonce,
     private_base: bool,
     websocket_upgrade: bool,
     strip_websocket_headers: bool,
@@ -1169,6 +1182,7 @@ fn finalize_forwarded_request(
         rewritten_path,
         rewritten_body,
         request_id,
+        client_nonce,
         private_base,
         websocket_upgrade,
         strip_websocket_headers,
@@ -1184,13 +1198,6 @@ fn finalize_forwarded_request(
     let method = rewritten_method.unwrap_or_else(|| req.method.unwrap_or("GET"));
     let path = rewritten_path.unwrap_or_else(|| req.path.unwrap_or("/"));
     let version = req.version.unwrap_or(1);
-
-    // Resolve the capsule client nonce once here, at the single point every
-    // forwarded request is rebuilt — so local, remote, plugin-endpoint, and
-    // every retry/hop path receives the identical, stabilized value regardless
-    // of which downstream code forwards `request.raw`. Mirrors how the
-    // canonical `x-request-id` is resolved and re-stamped below.
-    let stamped_headers = stamped_header_lines(request_id, req.headers);
 
     let mut rebuilt = Vec::with_capacity(raw.len() + 256);
     rebuilt.extend_from_slice(format!("{method} {path} HTTP/1.{version}\r\n").as_bytes());
@@ -1209,23 +1216,13 @@ fn finalize_forwarded_request(
         if ensure_json_content_type && name.eq_ignore_ascii_case("content-type") {
             continue;
         }
-        if name.eq_ignore_ascii_case("x-request-id") {
+        // Written below from what the request was resolved to, so that no
+        // duplicate and no origin marker a client made up gets past here.
+        if is_request_line(name) {
             continue;
         }
         // The node's own mark replaces any a peer sent.
         if mesh_peer && name.eq_ignore_ascii_case(super::routing_scope::MESH_PEER_CALLER_HEADER) {
-            continue;
-        }
-        // Strip every inbound capsule nonce header on every ingress path. A
-        // caller must never be able to smuggle a forged `x-capsule-nonce-origin`
-        // marker (which asserts *this* frontend minted the value) or a duplicate
-        // nonce through the raw proxy; both are re-stamped from the resolved,
-        // validated value below.
-        if name.eq_ignore_ascii_case(skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str())
-            || name.eq_ignore_ascii_case(
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-            )
-        {
             continue;
         }
         if name.eq_ignore_ascii_case(RAW_LIFECYCLE_OWNER_HEADER) {
@@ -1265,7 +1262,7 @@ fn finalize_forwarded_request(
     if ensure_json_content_type {
         rebuilt.extend_from_slice(b"Content-Type: application/json\r\n");
     }
-    rebuilt.extend_from_slice(stamped_headers.as_bytes());
+    rebuilt.extend_from_slice(client_nonce.request_lines(request_id).as_bytes());
     if mesh_peer {
         rebuilt.extend_from_slice(
             format!("{}: 1\r\n", super::routing_scope::MESH_PEER_CALLER_HEADER).as_bytes(),
@@ -1295,6 +1292,7 @@ async fn read_until_headers_parsed<S>(
     stream: &mut S,
     buf: &mut Vec<u8>,
     max_header_bytes: usize,
+    sender: RequestSender,
 ) -> Result<(ParsedHeaders, Result<()>)>
 where
     S: AsyncRead + Unpin,
@@ -1314,7 +1312,9 @@ where
                     method,
                     path,
                     request_id,
-                    response_headers: stamped_header_lines(request_id, req.headers),
+                    // A virtual model's own call has its turn's nonce.
+                    client_nonce: super::nested_inference::client_nonce(request_id)
+                        .unwrap_or_else(|| ClientNonce::resolve(req.headers, sender)),
                     content_length: None,
                     content_type: None,
                     is_chunked: false,
@@ -1426,71 +1426,6 @@ fn canonical_request_id_from_headers(headers: &[httparse::Header<'_>]) -> Option
         .filter(|header| header.name.eq_ignore_ascii_case("x-request-id"))
         .map(|header| std::str::from_utf8(header.value).ok());
     skippy_inference_api::parse_single_request_id(request_id_values)
-}
-
-/// The request id and capsule client nonce this node settles on for a request,
-/// as header lines: stamped on the request it forwards, and repeated on every
-/// response it builds itself.
-fn stamped_header_lines(request_id: RequestId, headers: &[httparse::Header<'_>]) -> String {
-    let (nonce, origin) = client_nonce_from_headers(headers);
-    let mut lines = format!(
-        "x-request-id: {}\r\n{}: {nonce}\r\n",
-        request_id.as_uuid(),
-        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-    );
-    if let Some(origin) = origin {
-        lines.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-        ));
-    }
-    lines
-}
-
-/// [`stamped_header_lines`], read back off the head they were stamped on.
-fn stamped_headers_from_raw(raw: &[u8]) -> String {
-    let mut lines = String::new();
-    for name in [
-        "x-request-id",
-        skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str(),
-        skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str(),
-    ] {
-        for value in header_values_from_raw(raw, name).unwrap_or_default() {
-            super::response::append_safe_header(&mut lines, name, &value);
-        }
-    }
-    lines
-}
-
-/// Resolve the capsule client nonce for a forwarded request, using the same
-/// single-valid-UUIDv4 acceptance rule as the axum frontend ingress.
-///
-/// Returns the nonce value to stamp and, only when this ingress minted it, the
-/// trusted origin marker to stamp alongside it. A forwarded (client-supplied)
-/// nonce is returned with no origin marker, so a caller can never make a value
-/// it chose look as though this frontend minted it.
-fn client_nonce_from_headers(headers: &[httparse::Header<'_>]) -> (String, Option<&'static str>) {
-    let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-    let inbound = headers
-        .iter()
-        .filter(|header| header.name.eq_ignore_ascii_case(nonce_header))
-        .map(|header| std::str::from_utf8(header.value).ok());
-    match skippy_inference_api::parse_single_client_nonce(inbound) {
-        Some(value) => (
-            value
-                .to_str()
-                .expect("a parsed UUIDv4 nonce is always ASCII")
-                .to_string(),
-            None,
-        ),
-        None => (
-            skippy_inference_api::lifecycle::generate_client_nonce()
-                .to_str()
-                .expect("a minted UUIDv4 nonce is always ASCII")
-                .to_string(),
-            Some(skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_FRONTEND),
-        ),
-    }
 }
 
 /// Reads more of a request body, failing once the body falls behind its

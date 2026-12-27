@@ -1,5 +1,6 @@
 //! Shared accepted-exchange orchestration for local and tunneled ingress.
 use super::*;
+use crate::network::openai::client_nonce::is_nonce_header;
 
 /// Drive one buffered OpenAI-shaped request through every ingress stage in
 /// order: control-plane/admission gates, auto-route resolution, mesh routing
@@ -344,9 +345,13 @@ async fn begin_exchange(
         if let Ok(line) = std::str::from_utf8(line)
             && let Some((name, value)) = line.split_once(':')
             && mesh_llm_config::safe_exchange_header(name)
+            && !is_nonce_header(name)
         {
             headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
         }
+    }
+    for (name, value) in request.client_nonce.headers() {
+        headers.insert(name.to_owned(), value.to_owned());
     }
     let mut event = crate::plugin::request_event(
         request.request_id.as_uuid().to_string(),

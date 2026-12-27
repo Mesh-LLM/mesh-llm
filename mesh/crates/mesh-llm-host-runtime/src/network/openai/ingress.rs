@@ -5,6 +5,9 @@ mod native_residency;
 use native_residency::route_request;
 mod buffered_exchange;
 #[cfg(test)]
+#[path = "ingress/client_nonce_tests.rs"]
+mod client_nonce_tests;
+#[cfg(test)]
 #[path = "ingress/deny_message_tests.rs"]
 mod deny_message_tests;
 mod exchange_events;

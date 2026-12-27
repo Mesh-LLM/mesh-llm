@@ -439,6 +439,64 @@ the `attempt_history` cap. A model re-pick has its own `exchange_id`, which
 `served_exchange_id` names. `attempt` is 1-based on mesh routes and `0` on the
 typed frontend.
 
+### Client nonce
+
+`x-capsule-client-nonce` names one logical request. When the node reads the
+request headers, it keeps the nonce if it received exactly one valid UUIDv4.
+Otherwise it mints a nonce and adds `x-capsule-nonce-origin: frontend`. The node
+also preserves a valid origin marker from an admitted peer. The nonce and its
+origin travel with the request from then on, without another header lookup.
+
+A plugin with permission to read these headers finds them in the top-level
+`headers` map of each lifecycle callback, including `exchange_finished`.
+The separate `openai.exchange.v1` channel envelope omits request headers.
+
+**Trusting the origin.** The marker says that a node minted the nonce. A node
+believes it only from a peer that it admitted to the mesh, on a request that came
+over the mesh connection, which proves which node sent it. The marker counts if
+it appears once, says `frontend`, and comes with one valid nonce. Any other
+marker is dropped: a client's, and one from a caller that reached the mesh
+endpoint without joining. The marker is what that peer reports, not proof that it
+is true.
+
+What each path does, and the test that shows it. The node puts the headers on at
+the client's own connection, so a path without a row, such as a URL backend's
+response, gets them the same way.
+
+| Path | Nonce | Test |
+|---|---|---|
+| Response this node builds itself: `/v1/models`, an invalid request, an unknown model, a plugin's refusal, an oversized backend error, a virtual model's answer, a WebSocket upgrade | On the response | `every_locally_built_response_repeats_the_clients_nonce_and_request_id` |
+| Response relayed from a backend: chat, completions, Responses, and Messages, whole or streamed, and errors, with or without a body | On the response, whatever the backend sent or left out | `every_relayed_response_carries_the_clients_nonce_whatever_the_backend_says` |
+| Response whose backend dies while it answers, or gives an answer that can't be used | On the response, and in the final callback, which a `/v1/messages` request doesn't have | `a_response_that_ends_early_keeps_the_requests_nonce` |
+| No usable nonce from the client | Minted, and marked on the response | `a_nonce_this_node_minted_comes_back_marked_as_minted`, `a_nonce_that_is_not_one_uuidv4_is_replaced_and_never_repeated` |
+| Retry on another target or peer | The same nonce on every attempt | `a_retry_on_another_target_sends_the_same_nonce`, `a_paid_exchange_keeps_its_nonce_on_every_host_it_tries` |
+| Request rewritten for its backend | The same nonce | `a_rewritten_request_keeps_the_nonce_it_came_with` |
+| Request a peer serves | The same nonce and origin in both nodes' callbacks, `exchange_finished` included | `a_free_exchange_has_one_nonce_on_both_nodes_and_for_the_client` |
+| Request a payment plugin refuses or lets through | The same nonce in both nodes' callbacks | `a_paid_exchange_keeps_its_nonce_on_every_host_it_tries` |
+| Forged, repeated, or malformed origin marker, or one from a caller that never joined | Ignored | `a_peers_marker_counts_only_when_it_is_unambiguous` |
+| Client that leaves during a stream | The same nonce in both nodes' final callbacks | `a_free_exchange_has_one_nonce_on_both_nodes_and_for_the_client` |
+| Model call a virtual model makes, such as mixture of agents | The outer request's nonce and origin | `every_nested_call_carries_the_outer_requests_nonce` |
+| `/v1/realtime` WebSocket upgrade after a 103 Early Hints response | The 101 response carries the same nonce and origin | `realtime_upgrade_keeps_the_nonce_after_early_hints` |
+| Turn on a `/v1/responses` WebSocket | The nonce and origin of the handshake | `every_turn_sends_the_handshakes_nonce_and_origin` |
+| Console chat (`/api/chat`) | The browser's nonce, or one the OpenAI port mints | `browser_chat_keeps_the_origin_of_the_nonce` |
+
+These have no nonce, or one of their own:
+
+- a connection refused before its head is read, or whose head can't be parsed:
+  the response has none;
+- an error the console's own server answers `/api/chat` with, for example because
+  it can't reach the OpenAI port: the response has none;
+- a virtual model's call that names no running turn, because the plugin's SDK
+  doesn't echo the invocation id (`invocation_callbacks.v1`), or because it came
+  more than five minutes after the turn ended: it gets its own;
+- a request in which a model asks a peer for help with an image caption, a
+  transcript, or a second opinion: the peer mints its own, so its plugins can't
+  link the call to the client's request.
+
+A v0.81.0 node already forwards the marker, so its requests keep their origin
+here. It drops the marker on requests it receives, and reports a nonce that
+another node minted as the client's. The nonce itself is the same on both nodes.
+
 ### Client-marked pairs (`x-mesh-twin-bracket`)
 
 The host still validates the `x-mesh-twin-bracket` request header (1 to 128
