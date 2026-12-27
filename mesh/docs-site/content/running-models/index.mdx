@@ -64,5 +64,5 @@ To choose by size yourself, read `/mesh/v1/models?kind=llm&available=true`. The
 and each provider its `runtime.context_length`. Leave out the entries without the
 field you need, sort the others, and send that model's name. Mesh chooses the
 provider, so for the context, take the smallest limit among the providers whose
-`available` is `true`. See
+`available` is `true`. A limit that is missing or `0` is unknown. See
 [Mesh model discovery](/docs/capabilities/model-discovery/).
