@@ -1108,13 +1108,14 @@ Config precedence:
   settings are removed. Two leftovers still stop the node: a model whose
   `provider` is that plugin, which `plugins delete` names, and an
   `approve_operations` name that only that plugin declared. An entry that
-  grants access to requests still stops the node, as before.
+  grants access to requests still stops the node, as before, unless it is
+  optional.
 - `[plugin.startup]` controls how long mesh-llm waits for an external plugin to
   connect and initialize. `optional = true` lets the node start when the plugin
   cannot, also for an entry with a `command`, and drops the warning about a
-  plugin that is not installed. `lazy_start = true` defers process launch until
-  direct plugin use. This is useful for very slow legacy hosts or
-  emulator-assisted startup paths.
+  plugin that is not installed, unless its settings keep the console from
+  saving. `lazy_start = true` defers process launch until direct plugin use.
+  This is useful for very slow legacy hosts or emulator-assisted startup paths.
 
 ## Choosing a serving strategy
 

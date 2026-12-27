@@ -325,6 +325,8 @@ mod tests {
                     format!("{error:#}").contains("mesh-llm plugins install gone"),
                     "{error:#}"
                 );
+                let (_, resolved) = started(&format!("{raw}[plugin.startup]\noptional = true\n"));
+                assert!(resolved.externals.iter().all(|spec| spec.name != "gone"));
             }
         });
     }
