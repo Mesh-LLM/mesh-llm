@@ -106,7 +106,8 @@ async fn fetch_split_doctor_report(model_ref: &str, port: u16) -> Result<Value> 
     if let Ok(path) = Path::new(model_ref).canonicalize() {
         let path = path.to_string_lossy();
         let report = fetch_split_readiness_report(&path, port).await?;
-        if report["model_ref"] != *path {
+        // The node leaves out spaces around the name it is asked for.
+        if report["model_ref"] != path.trim() {
             return Ok(report);
         }
     }
@@ -514,7 +515,7 @@ mod tests {
         let answer = move |Query(query): Query<HashMap<String, String>>| {
             let served = served.to_string_lossy().into_owned();
             async move {
-                let asked = query["model_ref"].clone();
+                let asked = query["model_ref"].trim().to_string();
                 let name = if asked == served {
                     "served"
                 } else {
