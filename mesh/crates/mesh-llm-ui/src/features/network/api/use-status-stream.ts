@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { statusKeys } from '@/lib/query/query-keys'
+import { wasOwnerControlPromptCancelled } from '@/features/configuration/api/owner-control-credential'
+import { configKeys, modelKeys, pluginKeys, statusKeys } from '@/lib/query/query-keys'
 import type { StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
 
@@ -17,6 +18,7 @@ export function useStatusStream(options?: { enabled?: boolean }) {
   useEffect(() => {
     if (!enabled) return
     let active = true
+    let needsResync = false
 
     function clearReconnectTimer() {
       if (timerRef.current === undefined) return
@@ -56,13 +58,30 @@ export function useStatusStream(options?: { enabled?: boolean }) {
       es.onopen = () => {
         if (!active) return
         backoffRef.current = MIN_BACKOFF
+        if (needsResync) {
+          needsResync = false
+          if (!wasOwnerControlPromptCancelled()) {
+            if (queryClient.isFetching({ queryKey: configKeys.all }) > 0) {
+              void queryClient.cancelQueries({ queryKey: configKeys.all }).then(() => {
+                if (active && esRef.current === es && !wasOwnerControlPromptCancelled()) {
+                  return queryClient.invalidateQueries({ queryKey: configKeys.all })
+                }
+              })
+            } else {
+              void queryClient.invalidateQueries({ queryKey: configKeys.all })
+            }
+          }
+          void queryClient.invalidateQueries({ queryKey: modelKeys.all })
+          void queryClient.invalidateQueries({ queryKey: pluginKeys.all })
+        }
       }
 
       es.onmessage = (event: MessageEvent) => {
         if (!active) return
         try {
-          const payload = JSON.parse(event.data as string) as StatusPayload
-          queryClient.setQueryData(statusKeys.detail(), payload)
+          const parsed: unknown = JSON.parse(event.data as string)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return
+          queryClient.setQueryData(statusKeys.detail(), parsed as StatusPayload)
         } catch (_) {
           void _
         }
@@ -74,6 +93,7 @@ export function useStatusStream(options?: { enabled?: boolean }) {
         } else {
           es.close()
         }
+        needsResync = true
         scheduleReconnect(connect)
       }
     }
