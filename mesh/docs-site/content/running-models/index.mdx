@@ -62,5 +62,7 @@ answers with a committee. See
 To choose by size yourself, read `/mesh/v1/models?kind=llm&available=true`. The
 `metadata` of an entry can have `parameter_count_b`, `parameter_size`, and `quant`,
 and each provider its `runtime.context_length`. Leave out the entries without the
-field you need, sort the others, and send that model's name. See
+field you need, sort the others, and send that model's name. Mesh chooses the
+provider, so for the context, take the smallest limit among the providers whose
+`available` is `true`. See
 [Mesh model discovery](/docs/capabilities/model-discovery/).

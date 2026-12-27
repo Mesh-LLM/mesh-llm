@@ -108,7 +108,9 @@ curl -s 'http://localhost:9337/mesh/v1/models?kind=llm&available=true'
 
 The `metadata` of an entry can have `parameter_count_b`, `parameter_size`, and
 `quant`, and each of its `providers` a `runtime.context_length`. A missing field
-means that the value is not known. `/v1/models` keeps to the OpenAI fields.
+means that the value is not known. Mesh chooses the provider, so for the context,
+take the smallest limit among the providers whose `available` is `true`.
+`/v1/models` keeps to the OpenAI fields.
 
 So a client that wants the largest model sorts the entries that have a size and
 sends that model's name. That keeps preference-picking in your hands, where the intent is,
