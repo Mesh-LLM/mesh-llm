@@ -95,6 +95,29 @@ fn a_small_frame_never_takes_far_more_memory_than_it_sent() {
     assert!(over.is_empty(), "{over:#?}");
 }
 
+#[test]
+fn every_peer_index_counts_toward_the_memory_limit() {
+    let index_len = 1 + 131_000 * 64;
+    let bytes = wire::GossipFrame {
+        peer_index: Some(vec![1; index_len]),
+        ..frame_of(Vec::new())
+    }
+    .encode_to_vec();
+    assert!(decode_gossip_within(bytes.len() + 100, &sender(), &bytes).is_ok());
+    assert!(decode_gossip_within(index_len - 1, &sender(), &bytes).is_err());
+
+    // The last index wins, but each occurrence consumes the frame's budget.
+    let last = wire::GossipFrame {
+        peer_index: Some(vec![0]),
+        ..Default::default()
+    };
+    let twice = [bytes.clone(), last.encode_to_vec(), bytes.clone()].concat();
+    assert!(decode_gossip_within(bytes.len() + 200, &sender(), &twice).is_err());
+    let twice = [bytes, last.encode_to_vec()].concat();
+    let frame = decode_gossip(&sender(), &twice).unwrap();
+    assert_eq!(frame.peer_index, last.peer_index);
+}
+
 /// Each entry stays well within [`MAX_GROWTH`], only together they're too much.
 #[test]
 fn entries_past_the_total_are_left_out_but_not_the_senders_own() {

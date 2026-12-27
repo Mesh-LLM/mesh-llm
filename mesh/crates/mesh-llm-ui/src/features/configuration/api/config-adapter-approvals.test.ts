@@ -86,13 +86,14 @@ it('does not declare approval for an unconfirmed plugin command', async () => {
   setOwnerControlCredential('test')
   const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
     expect(JSON.parse(String(init?.body))).not.toHaveProperty('plugin_command_approvals')
-    return new Response(JSON.stringify({ success: true, current_revision: 2 }))
+    return new Response(JSON.stringify({ success: true, current_revision: 2, config_hash: 'hash-2' }))
   })
   vi.stubGlobal('fetch', fetchMock)
-  await applyRuntimeControlConfig(
+  const applied = await applyRuntimeControlConfig(
     'control://owner',
-    { revision: 1, config: {} } as RuntimeControlConfigSnapshot,
+    { revision: 1, config_hash: 'hash-1', config: {} } as RuntimeControlConfigSnapshot,
     {} as RuntimeControlApplyInput
   )
   expect(fetchMock).toHaveBeenCalledTimes(1)
+  expect(applied.snapshot.config_hash).toBe('hash-2')
 })

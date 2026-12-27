@@ -25,6 +25,7 @@ mod tests;
 mod types;
 
 use super::StageSourceFetch;
+use crate::mesh::stage_sessions::SessionRegistry;
 use inventory::{layer_ranges, local_only_package_layers, resolve_inventory_source};
 pub(crate) use types::*;
 
@@ -37,6 +38,7 @@ struct RunningStage {
 
 #[derive(Default)]
 struct StageControlState {
+    sessions: Option<SessionRegistry>,
     stages: HashMap<String, RunningStage>,
     coordinator_claims: ClaimFence,
     readiness_probe: Option<StageReadinessProbe>,
@@ -44,6 +46,7 @@ struct StageControlState {
 }
 
 pub(crate) struct StageControlHandle {
+    pub(crate) sessions: Option<SessionRegistry>,
     sender: mpsc::UnboundedSender<StageControlCommand>,
     shutdown: Option<oneshot::Sender<()>>,
     task: JoinHandle<Result<()>>,
@@ -58,20 +61,33 @@ impl StageControlHandle {
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
+        if let Some(sessions) = self.sessions {
+            sessions.shutdown().await;
+        }
         self.task.await.context("join stage control loop")?
     }
 }
 
+#[cfg(test)]
 pub(crate) fn spawn_stage_control_loop(
     telemetry: super::SkippyTelemetryOptions,
 ) -> StageControlHandle {
+    spawn_stage_control_with_sessions(telemetry, None)
+}
+
+pub(crate) fn spawn_stage_control_with_sessions(
+    telemetry: super::SkippyTelemetryOptions,
+    sessions: Option<SessionRegistry>,
+) -> StageControlHandle {
     spawn_stage_control_loop_with_state(StageControlState {
+        sessions,
         telemetry,
         ..Default::default()
     })
 }
 
 fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageControlHandle {
+    let sessions = state.sessions.clone();
     let (tx, mut rx) = mpsc::unbounded_channel::<StageControlCommand>();
     let (shutdown_tx, mut shutdown_rx) = oneshot::channel();
     let task = tokio::spawn(async move {
@@ -106,6 +122,7 @@ fn spawn_stage_control_loop_with_state(mut state: StageControlState) -> StageCon
         state.shutdown().await
     });
     StageControlHandle {
+        sessions,
         sender: tx,
         shutdown: Some(shutdown_tx),
         task,
@@ -383,7 +400,7 @@ impl StageControlState {
             });
         }
         super::configure_materialized_stage_cache();
-        self.start_stage(load, source_fetch, reply).await
+        self.start_stage(load, requester, source_fetch, reply).await
     }
 
     /// Start the stage of an accepted `load`, in place of the ones it replaces.
@@ -392,6 +409,7 @@ impl StageControlState {
     async fn start_stage(
         &mut self,
         mut load: StageLoadRequest,
+        requester: iroh::EndpointId,
         source_fetch: StageSourceFetch,
         reply: &StageControlReply,
     ) -> Result<StageReadyResponse> {
@@ -424,6 +442,15 @@ impl StageControlState {
             effective_load.source_model_bytes = package.source_model_bytes;
             resolved_package = Some(package);
         }
+        let sessions = self
+            .sessions
+            .clone()
+            .map(|registry| {
+                registry
+                    .prepare(&effective_load, requester)
+                    .map(|stage| (registry, stage))
+            })
+            .transpose()?;
         let bind_addr = materialize_stage_bind_addr(parse_bind_addr(&effective_load.bind_addr)?)?;
         effective_load.bind_addr = bind_addr.to_string();
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
@@ -452,7 +479,8 @@ impl StageControlState {
             trace: Default::default(),
         };
         self.stop_replaced_stages(&effective_load, reply).await?;
-        let server = skippy_serving::start_binary_stage(options);
+        let sessions = sessions.map(|(registry, stage)| registry.register(stage));
+        let server = skippy_serving::start_binary_stage_with_sessions(options, sessions);
         self.stages.insert(
             key.clone(),
             RunningStage {

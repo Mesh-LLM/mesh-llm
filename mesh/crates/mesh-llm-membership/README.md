@@ -111,6 +111,9 @@ the module carries no knowledge of record contents. The host converts bodies
 into peer announcements and decides how they combine with unsigned entries in
 a frame.
 
+`peer_index` owns the short form of the same information: 64 bytes per peer
+that name the node record a sender holds, for a receiver that holds it too.
+
 ## Remaining boundary (not yet moved)
 
 The heavier membership modules still live in `mesh-llm-host-runtime/src/mesh/`

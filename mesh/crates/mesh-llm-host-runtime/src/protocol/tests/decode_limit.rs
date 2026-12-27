@@ -65,6 +65,30 @@ fn frame_of(peers: Vec<wire::PeerAnnouncement>) -> wire::GossipFrame {
 }
 
 #[test]
+fn a_large_peer_index_decodes_with_bounded_entry_size() {
+    use mesh_llm_membership::peer_index::PeerEntry;
+
+    let mut index = vec![1];
+    for id in 0..131_000u32 {
+        let mut entry = [0; 64];
+        entry[..4].copy_from_slice(&id.to_be_bytes());
+        index.extend(entry);
+    }
+    let bytes = wire::GossipFrame {
+        peer_index: Some(index),
+        ..frame_of(Vec::new())
+    }
+    .encode_to_vec();
+    assert!(bytes.len() < MAX_CONTROL_FRAME_BYTES);
+    let inbound =
+        crate::protocol::decode_gossip_frame(ControlProtocol::ProtoV1, endpoint_id(0), &bytes)
+            .unwrap();
+    assert!(inbound.peer_index.is_some_and(|index| !index.is_empty()));
+    // The decoded entries and one copy of them, next to the bytes.
+    assert!(3 * size_of::<PeerEntry>() < 4 * 64);
+}
+
+#[test]
 fn a_relayed_entry_that_is_too_large_does_not_cost_the_relay_its_frame() {
     let (sender, _) = announced(0, &[]);
     let (honest, _) = announced(1, &["Qwen3-8B".to_string()]);
@@ -121,7 +145,11 @@ fn the_largest_healthy_frame_decodes_unchanged() {
 #[test]
 fn truncated_and_corrupt_frames_fail_like_the_plain_decoder() {
     let (entry, body) = announced(1, &["Qwen3-8B".to_string()]);
-    let bytes = frame_of(vec![entry]).encode_to_vec();
+    let bytes = wire::GossipFrame {
+        peer_index: Some(vec![1; 65]),
+        ..frame_of(vec![entry])
+    }
+    .encode_to_vec();
     for end in 0..=bytes.len() {
         assert_eq!(
             decode_gossip(&sender(), &bytes[..end]).ok(),

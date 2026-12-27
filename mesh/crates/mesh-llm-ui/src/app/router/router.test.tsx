@@ -503,6 +503,84 @@ describe('app router routes', () => {
     await screen.findByRole('heading', { name: 'Plugin web UI is disabled' })
     expect(pluginBundleProbe.unmount).toHaveBeenCalledTimes(1)
   })
+
+  it('remounts the plugin page after a transient metadata refetch error with unchanged data', async () => {
+    installReadyPluginBundle()
+    let metadataAttempt = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/api/plugins/blackboard/web-ui')) {
+          metadataAttempt += 1
+          if (metadataAttempt === 2) {
+            return new Response('unavailable', { status: 503 })
+          }
+          return jsonResponse(readyPluginWebUi())
+        }
+        return jsonResponse({})
+      })
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+
+    renderRouterAt('/plugins/blackboard/dashboard', queryClient)
+
+    await screen.findByText('Mounted blackboard dashboard')
+    expect(pluginBundleProbe.mount).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: pluginKeys.all })
+    })
+
+    await screen.findByRole('heading', { name: 'Plugin web UI metadata unavailable' })
+    expect(pluginBundleProbe.unmount).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: pluginKeys.all })
+    })
+
+    await screen.findByText('Mounted blackboard dashboard')
+    expect(pluginBundleProbe.mount).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not mount onto a detached host element if cancelled while registration is pending', async () => {
+    installReadyPluginBundle()
+    let resolveRegistration: (reg: MeshPluginUiRegistration) => void = () => undefined
+    pluginBundleProbe.register.mockImplementationOnce(
+      (host: MeshPluginUiHost) =>
+        new Promise<MeshPluginUiRegistration>((resolve) => {
+          pluginBundleProbe.host = host
+          resolveRegistration = resolve
+        })
+    )
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/api/plugins/blackboard/web-ui')) return jsonResponse(readyPluginWebUi())
+        return jsonResponse({})
+      })
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+
+    renderRouterAt('/plugins/blackboard/dashboard', queryClient)
+
+    await waitFor(() => expect(pluginBundleProbe.register).toHaveBeenCalledTimes(1))
+    act(() => {
+      queryClient.setQueryData(pluginKeys.webUi('blackboard'), disabledPluginWebUi())
+    })
+    await screen.findByRole('heading', { name: 'Plugin web UI is disabled' })
+
+    await act(async () => {
+      resolveRegistration({ pages: { dashboard: pluginBundleProbe.mount } })
+      await Promise.resolve()
+    })
+
+    expect(pluginBundleProbe.mount).not.toHaveBeenCalled()
+  })
 })
 
 function installReadyPluginBundle() {
