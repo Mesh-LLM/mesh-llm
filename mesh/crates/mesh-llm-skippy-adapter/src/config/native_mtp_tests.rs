@@ -908,6 +908,8 @@ fn explicit_standalone_strategy_without_usable_bounds_fails() {
         "strategy = \"ngram-suffix\"\nngram_proposer = \"cache\"",
         "strategy = \"ngram-suffix\"\nngram_min = 5",
         "strategy = \"ngram-suffix\"\nngram_max = 32",
+        // The command line lets zeros through. They are not "unset".
+        "strategy = \"ngram-suffix\"\nngram_min = 0\nngram_max = 0",
     ] {
         let mesh_config = parse_config(&format!("[defaults.speculative]\n{settings}\n"));
         let model_file = temp_model_file();
