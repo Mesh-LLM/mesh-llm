@@ -167,7 +167,7 @@ For Flash-MoE, see the [Flash-MoE repository](https://github.com/Mesh-LLM/flash-
 | `settings` | Plugin-specific settings declared by the installed plugin. Use `[plugin.settings]` in TOML. |
 | `[plugin.startup]` | Startup and failure behavior. |
 
-Startup options include `connect_timeout_secs`, `init_timeout_secs`, `optional`, and `lazy_start`. Mark an integration `optional = true` when mesh-llm should continue starting if that plugin is unavailable. Use `lazy_start = true` for plugins that should start only when directly used.
+Startup options include `connect_timeout_secs`, `init_timeout_secs`, `optional`, and `lazy_start`. An entry without a `command` names an installed plugin; if that plugin is not installed, mesh-llm starts without it and warns, unless a model has it as its `provider`, only that plugin declared a name in `approve_operations`, or the entry grants access to requests. For an entry with a `command`, set `optional = true` when mesh-llm should continue starting if that plugin is unavailable. Use `lazy_start = true` for plugins that should start only when directly used.
 
 Plugin settings are validated against the schema exposed by the installed plugin. For example:
 
@@ -230,7 +230,7 @@ mesh-llm plugins disable blackboard
 mesh-llm plugins delete blackboard
 ```
 
-Disabling keeps the extracted files and metadata on disk but prevents startup. Deleting removes the extracted files and local metadata. Restart mesh-llm after changing a plugin's configuration unless the plugin's own documentation says that it can be reloaded dynamically.
+Disabling keeps the extracted files and metadata on disk but prevents startup. Deleting removes the extracted files and local metadata, and leaves `config.toml` alone: remove the `[[plugin]]` entry yourself if you do not plan to install the plugin again. Restart mesh-llm after changing a plugin's configuration unless the plugin's own documentation says that it can be reloaded dynamically.
 
 ## Troubleshoot startup
 
@@ -246,7 +246,7 @@ Then check the following:
 - `url` includes the correct `/v1` path for OpenAI-compatible endpoints.
 - The plugin is enabled and has a compatible release for the local target.
 - The endpoint is reachable from the mesh node, not only from your laptop.
-- A plugin with required settings is installed before those settings are added to `config.toml`.
+- A plugin with required settings is installed before those settings are added to `config.toml`. Until then a node starts without the plugin, and `mesh-llm config validate` reports the settings.
 - An endpoint can be unhealthy while its plugin process is healthy; check the endpoint itself before reinstalling the plugin.
 
 For the protocol and host/plugin boundary, read [Plugin Architecture](/docs/plugins/plugin-architecture/). For the author API and release contract, read [Developing Plugins](/docs/plugins/developing-plugins/).

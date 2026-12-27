@@ -178,7 +178,7 @@ mod tests {
         let error = plugin
             .await_plugin_connection(
                 LocalListener::Unix(listener, UnixSocketFile(path)),
-                child.id(),
+                &mut child,
             )
             .await
             .err()
@@ -213,7 +213,7 @@ mod tests {
         let mut stream = plugin
             .await_plugin_connection(
                 LocalListener::Unix(listener, UnixSocketFile(path)),
-                child.id(),
+                &mut child,
             )
             .await
             .unwrap();

@@ -159,9 +159,11 @@ async fn call(plugin: &str, operation: &str, input: &str, port: u16) -> Result<(
     Ok(())
 }
 
+/// Run a `plugins` subcommand. `config_path` is the global `--config` value.
 pub async fn run_plugin_command(
     command: &PluginCommand,
     runtime_rows: Option<&PluginListRows>,
+    config_path: Option<&std::path::Path>,
 ) -> Result<bool> {
     match command {
         PluginCommand::InstallDefaults { .. } => install_defaults_stub()?,
@@ -193,7 +195,7 @@ pub async fn run_plugin_command(
         PluginCommand::Update { name } => update(name).await?,
         PluginCommand::Enable { name } => set_enabled(name, true)?,
         PluginCommand::Disable { name } => set_enabled(name, false)?,
-        PluginCommand::Delete { name } => delete(name)?,
+        PluginCommand::Delete { name } => crate::plugin_delete::delete(name, config_path)?,
         PluginCommand::Info { name } => return info(name, runtime_rows),
         PluginCommand::Search { query } => search(query.as_deref()).await?,
         PluginCommand::Call {
@@ -463,17 +465,6 @@ fn landed_lines(
     let mut lines = vec![landing];
     lines.extend(exchange_access_summary(metadata));
     lines
-}
-
-fn delete(name: &str) -> Result<()> {
-    let store = PluginStore::new(default_store_root()?);
-    delete_in(&store, name, &mut mesh_llm_events::console_err())
-}
-
-fn delete_in(store: &PluginStore, name: &str, err: &mut impl Write) -> Result<()> {
-    store.delete(name)?;
-    writeln!(err, "🗑️  Deleted {name}")?;
-    Ok(())
 }
 
 fn info(name: &str, runtime_rows: Option<&PluginListRows>) -> Result<bool> {
@@ -1064,18 +1055,6 @@ mod tests {
         installed_default(&store, true);
         set_enabled_in(&store, "capsules", false, &mut Vec::new()).unwrap();
         assert!(!store.load("capsules").unwrap().enabled);
-    }
-
-    #[test]
-    fn deleting_an_installed_plugin_removes_the_record() {
-        let temp = tempfile::tempdir().unwrap();
-        let store = PluginStore::new(temp.path());
-        installed_default(&store, true);
-        let mut err = Vec::new();
-        delete_in(&store, "capsules", &mut err).unwrap();
-        assert!(store.load_optional("capsules").unwrap().is_none());
-        let err = String::from_utf8(err).unwrap();
-        assert_eq!(err, "🗑️  Deleted capsules\n");
     }
 
     #[test]

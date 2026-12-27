@@ -1068,7 +1068,8 @@ Subcommands:
 - `plugins disable <NAME>`: keep an installed plugin on disk but prevent host
   startup from launching it.
 - `plugins delete <NAME>`: remove the installed archive contents and local
-  metadata.
+  metadata. The config file is not changed: when it still has a `[[plugin]]`
+  entry of that name, the command says so.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin. When a node is running (on the
   global `--console` port), also list the operations the plugin publishes there.
@@ -1096,7 +1097,7 @@ Subcommands:
   ```text
   $ mesh-llm plugins list
   blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
-  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is external. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
+  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is not installed. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
 
       Each row starts with the plugin name.
       Rows with version= and source= are packages in the plugin store; state=
