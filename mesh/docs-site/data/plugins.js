@@ -101,7 +101,7 @@ const groups = [
         name: "capsules",
         title: "Capsules",
         repository: "capsules-plugin",
-        version: "v0.1.26",
+        version: "v0.1.31",
         summary: "Keep signed, hash-chained records of exchanges on the node's disk and inspect them in an Evidence console page.",
         platforms: "macOS arm64 · Linux x86_64 / arm64",
         note: "Peer confirmation requires both nodes to enable record sharing. A signed record is evidence of an exchange, not proof that an answer is correct.",
