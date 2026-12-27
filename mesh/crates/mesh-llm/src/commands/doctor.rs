@@ -515,7 +515,11 @@ mod tests {
             let served = served.to_string_lossy().into_owned();
             async move {
                 let asked = query["model_ref"].clone();
-                let name = if asked == served { "served" } else { asked.as_str() };
+                let name = if asked == served {
+                    "served"
+                } else {
+                    asked.as_str()
+                };
                 Json(json!({ "model_ref": name }))
             }
         };
