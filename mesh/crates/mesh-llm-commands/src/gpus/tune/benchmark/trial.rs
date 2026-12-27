@@ -309,6 +309,10 @@ pub(crate) fn build_trial_child_command(
     // are measurement apparatus, not nodes. `MESH_LLM_ANALYTICS` is the
     // documented top-precedence control, which is exactly what it is for.
     command.env("MESH_LLM_ANALYTICS", "0");
+    // A trial is a private node. With the saved key, the first one after a
+    // public run would rotate the identity: delete the node key, the Nostr key
+    // and the mesh membership of the user's own node.
+    command.env("MESH_LLM_EPHEMERAL_KEY", "1");
     // A later trial would restore the prompt an earlier one saved to disk.
     command.env("MESH_LLM_KV_CACHE_DISK", "off");
     if debug_telemetry {
