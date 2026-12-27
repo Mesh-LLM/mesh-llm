@@ -182,8 +182,22 @@ async fn an_unreachable_endpoint_is_not_an_error() {
 async fn capture_is_inert_before_init() {
     // No reporter has been installed in this process, so capture must be a
     // no-op rather than a panic, and shutdown must return immediately.
+    assert!(!is_reporting());
     capture(Event::CliCommand, Properties::new());
     tokio::time::timeout(std::time::Duration::from_secs(1), shutdown())
         .await
         .expect("shutdown returned promptly");
+}
+
+#[test]
+fn a_reporter_is_open_until_its_sender_is_dropped() {
+    let (sender, _receiver) = mpsc::channel(QUEUE_CAPACITY);
+    let reporter = Reporter {
+        sender: std::sync::Mutex::new(Some(sender)),
+        worker: std::sync::Mutex::new(None),
+    };
+    assert!(reporter.is_open());
+    // What `shutdown` does first.
+    reporter.sender.lock().unwrap().take();
+    assert!(!reporter.is_open());
 }

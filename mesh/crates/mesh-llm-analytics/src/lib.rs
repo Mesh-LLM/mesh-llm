@@ -112,6 +112,11 @@ impl Reporter {
     fn sender(&self) -> Option<mpsc::Sender<Envelope>> {
         self.sender.lock().ok().and_then(|slot| slot.clone())
     }
+
+    /// Whether events can still be queued, which [`shutdown`] ends.
+    fn is_open(&self) -> bool {
+        self.sender().is_some()
+    }
 }
 
 /// How [`init`] resolved, for `mesh-llm analytics status`.
@@ -300,6 +305,15 @@ fn update_trigger() -> &'static str {
     } else {
         "external"
     }
+}
+
+/// Whether [`capture`] can still queue anything: reporting resolved on and
+/// has not shut down. Check it before collecting something expensive.
+pub fn is_reporting() -> bool {
+    REPORTER
+        .get()
+        .and_then(Option::as_ref)
+        .is_some_and(Reporter::is_open)
 }
 
 /// Queue one event. Never blocks; drops the event if the queue is full.
