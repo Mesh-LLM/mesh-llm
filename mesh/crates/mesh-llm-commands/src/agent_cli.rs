@@ -507,6 +507,9 @@ fn pi_missing_binary_guidance(error: &std::io::Error, model_arg: &str) -> Vec<St
 
 fn cleanup_mesh_child(mesh_child: &mut Option<std::process::Child>) {
     if let Some(child) = mesh_child {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return;
+        }
         let mut err = mesh_llm_events::console_err();
         let _ = writeln!(err, "🧹 Stopping mesh-llm node we started...");
         let _ = child.kill();
@@ -528,10 +531,24 @@ async fn check_mesh(
     check_mesh_for(client, port, console_port, node_options, model, lifetime).await
 }
 
+/// The node a launcher started, if it started one. Dropping it stops the node.
+struct StartedNode(Option<std::process::Child>);
+
+impl StartedNode {
+    /// Leave the node running.
+    fn keep(mut self) -> Option<std::process::Child> {
+        self.0.take()
+    }
+}
+
+impl Drop for StartedNode {
+    fn drop(&mut self) {
+        cleanup_mesh_child(&mut self.0);
+    }
+}
+
 /// [`check_mesh`] for an agent that needs the node for `lifetime`.
-///
-/// On Windows, a node that lives beyond the terminal does not get its Ctrl+C.
-/// So one pressed before the agent opens stops that node here.
+/// The node stops when this fails or is cancelled.
 async fn check_mesh_for(
     client: &reqwest::Client,
     port: u16,
@@ -543,13 +560,13 @@ async fn check_mesh_for(
     let mut err = mesh_llm_events::console_err();
     let url = format!("http://127.0.0.1:{port}/v1/models");
 
-    let mut child: Option<std::process::Child> = None;
+    let mut node = StartedNode(None);
     if client.get(&url).send().await.is_err() {
         writeln!(
             err,
             "🚀 No mesh-llm on port {port}; starting background auto-join node"
         )?;
-        child = Some(auto_join_node::spawn(
+        node.0 = Some(auto_join_node::spawn(
             port,
             console_port,
             node_options,
@@ -558,25 +575,16 @@ async fn check_mesh_for(
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
-    let mut models = tokio::select! {
-        models = auto_join_node::wait_for_models(
-            client,
-            &models_url,
-            console_port,
-            child.as_mut(),
-            POLL_INTERVAL,
-        ) => models?,
-        _ = tokio::signal::ctrl_c(), if lifetime == NodeLifetime::BeyondTerminal => {
-            cleanup_mesh_child(&mut child);
-            anyhow::bail!("interrupted before the mesh had a model");
-        }
-    };
+    let mut models = auto_join_node::wait_for_models(
+        client,
+        &models_url,
+        console_port,
+        node.0.as_mut(),
+        POLL_INTERVAL,
+    )
+    .await?;
 
     if models.names.is_empty() {
-        if let Some(mut child) = child {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
         anyhow::bail!(
             "mesh-llm on port {port} has no models yet (or could not be reached).\n\
              Ensure at least one serving peer is available on the mesh."
@@ -585,10 +593,10 @@ async fn check_mesh_for(
     model_inventory::enrich_from_mesh(client, &models_url, &mut models).await;
     models.report_fallbacks();
 
-    let chosen = choose_requested_or_agent_model(&models.names, model, &mut child)?;
+    let chosen = choose_requested_or_agent_model(&models.names, model, &mut node.0)?;
     writeln!(err, "   Models: {}", models.names.join(", "))?;
     writeln!(err, "   Using: {chosen}")?;
-    Ok((models, chosen, child))
+    Ok((models, chosen, node.keep()))
 }
 
 fn choose_requested_or_agent_model(
@@ -682,23 +690,34 @@ pub async fn run_goose(
     console_port: u16,
     node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
+    match goose_app::to_open() {
+        Some(app) => open_goose_app(&app, &model, port, console_port, node_options).await,
+        None => run_goose_session(&model, port, console_port, node_options).await,
+    }
+}
+
+/// Write the mesh provider and tools into the Goose config.
+/// Returns the chosen model and the node started for `lifetime`.
+async fn prepare_goose(
+    model: &Option<String>,
+    port: u16,
+    console_port: u16,
+    node_options: BackgroundNodeOptions<'_>,
+    lifetime: NodeLifetime,
+) -> Result<(String, StartedNode)> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
-    let app = goose_app::to_open();
-    let lifetime = match app {
-        Some(_) => NodeLifetime::BeyondTerminal,
-        None => NodeLifetime::Terminal,
-    };
-    let (models, chosen, mut mesh_child) = check_mesh_for(
+    let (models, chosen, node) = check_mesh_for(
         &client,
         port,
         Some(console_port),
         node_options,
-        &model,
+        model,
         lifetime,
     )
     .await?;
+    let node = StartedNode(node);
 
     let providers_dir = goose_config_dir().join("custom_providers");
     std::fs::create_dir_all(&providers_dir)?;
@@ -725,54 +744,81 @@ pub async fn run_goose(
     writeln!(err, "✅ Wrote {}", provider_path.display())?;
     write_goose_mcp_config(&local_mcp_url(console_port))?;
     install_skills_for_agent(SkillAgent::Goose);
+    Ok((chosen, node))
+}
 
-    if let Some(app) = app {
-        writeln!(err, "🪿 Launching {}...", goose_app::NAME)?;
-        let _ = err.flush();
-        if let Err(error) = goose_app::open(&app, &chosen) {
-            cleanup_mesh_child(&mut mesh_child);
-            return Err(error);
-        }
-        if cfg!(windows) {
-            writeln!(
-                err,
-                "ℹ️  If Goose was already open, choose the mesh-llm provider in its settings"
-            )?;
-        }
-        if let Some(node) = &mesh_child {
-            writeln!(err, "ℹ️  {}", goose_app::node_left_running(node.id()))?;
-        }
-    } else {
-        writeln!(err, "🪿 Launching goose session...")?;
-        let _ = err.flush();
-        let mut command = agent_command("goose");
-        command
-            .arg("session")
-            .env("GOOSE_PROVIDER", "mesh")
-            .env("GOOSE_MODEL", &chosen);
-        configure_interactive_stdio(&mut command);
-        let status = command.status();
-        match &status {
-            Ok(s) if s.success() => {}
-            Ok(s) => writeln!(err, "goose exited with {s}")?,
-            Err(error) => {
-                writeln!(err, "{}", start_failure("goose", error))?;
-                writeln!(err, "Install: https://github.com/block/goose")?;
-                writeln!(err, "Or run manually:")?;
-                writeln!(
-                    err,
-                    "  GOOSE_PROVIDER=mesh GOOSE_MODEL={chosen} goose session"
-                )?;
-            }
-        }
-        if let Some(ref mut c) = mesh_child {
-            writeln!(err, "🧹 Stopping mesh-llm node we started...")?;
-            let _ = c.kill();
-            let _ = c.wait();
-        }
-        return launcher_result(&status);
+/// Open the Goose desktop app and leave it with the node it uses.
+///
+/// On Windows that node does not get the Ctrl+C of this terminal, so one
+/// pressed before the app opens stops the node here.
+async fn open_goose_app(
+    app: &std::path::Path,
+    model: &Option<String>,
+    port: u16,
+    console_port: u16,
+    node_options: BackgroundNodeOptions<'_>,
+) -> Result<()> {
+    let mut err = mesh_llm_events::console_err();
+    let lifetime = NodeLifetime::BeyondTerminal;
+    let node = tokio::select! {
+        biased;
+        _ = tokio::signal::ctrl_c() => anyhow::bail!("interrupted before Goose opened"),
+        node = async {
+            let (chosen, node) =
+                prepare_goose(model, port, console_port, node_options, lifetime).await?;
+            writeln!(err, "🪿 Launching {}...", goose_app::NAME)?;
+            let _ = err.flush();
+            // Look once more for a Ctrl+C pressed while the files were written.
+            tokio::task::yield_now().await;
+            goose_app::open(app, &chosen)?;
+            anyhow::Ok(node.keep())
+        } => node?,
+    };
+    if cfg!(windows) {
+        writeln!(
+            err,
+            "ℹ️  If Goose was already open, choose the mesh-llm provider in its settings"
+        )?;
+    }
+    if let Some(node) = &node {
+        writeln!(err, "ℹ️  {}", goose_app::node_left_running(node.id()))?;
     }
     Ok(())
+}
+
+async fn run_goose_session(
+    model: &Option<String>,
+    port: u16,
+    console_port: u16,
+    node_options: BackgroundNodeOptions<'_>,
+) -> Result<()> {
+    let mut err = mesh_llm_events::console_err();
+    let lifetime = NodeLifetime::Terminal;
+    let (chosen, node) = prepare_goose(model, port, console_port, node_options, lifetime).await?;
+    writeln!(err, "🪿 Launching goose session...")?;
+    let _ = err.flush();
+    let mut command = agent_command("goose");
+    command
+        .arg("session")
+        .env("GOOSE_PROVIDER", "mesh")
+        .env("GOOSE_MODEL", &chosen);
+    configure_interactive_stdio(&mut command);
+    let status = command.status();
+    match &status {
+        Ok(s) if s.success() => {}
+        Ok(s) => writeln!(err, "goose exited with {s}")?,
+        Err(error) => {
+            writeln!(err, "{}", start_failure("goose", error))?;
+            writeln!(err, "Install: https://github.com/block/goose")?;
+            writeln!(err, "Or run manually:")?;
+            writeln!(
+                err,
+                "  GOOSE_PROVIDER=mesh GOOSE_MODEL={chosen} goose session"
+            )?;
+        }
+    }
+    drop(node);
+    launcher_result(&status)
 }
 
 pub async fn run_claude(
