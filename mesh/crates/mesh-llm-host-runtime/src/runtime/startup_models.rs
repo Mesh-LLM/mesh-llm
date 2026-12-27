@@ -681,23 +681,29 @@ fn is_plain_model_alias(candidate: &str) -> bool {
 /// The KV cache types the settings choose for keys and values: the model's own,
 /// else `[defaults.model_fit]`. `auto` chooses none: the package's own default,
 /// or F16, then applies. Every load plans with these and starts with them.
+///
+/// A model's own types are read from its `model_fit`: settings built in memory,
+/// as the SDK does, have no flat copy of them.
 pub(super) fn chosen_cache_types<'a>(
     model: Option<&'a plugin::ModelConfigEntry>,
     defaults: Option<&'a plugin::ModelConfigDefaults>,
 ) -> (Option<&'a str>, Option<&'a str>) {
+    let model_fit = model.and_then(|value| value.model_fit.as_ref());
     let default_fit = defaults.and_then(|value| value.model_fit.as_ref());
-    let chosen = |model: Option<&'a str>, default: Option<&'a str>| {
-        [model, default]
+    let chosen = |nested: Option<&'a str>, flat: Option<&'a str>, default: Option<&'a str>| {
+        [nested.or(flat), default]
             .into_iter()
             .flatten()
             .find(|value| !value.eq_ignore_ascii_case("auto"))
     };
     (
         chosen(
+            model_fit.and_then(|value| value.cache_type_k.as_deref()),
             model.and_then(|value| value.cache_type_k.as_deref()),
             default_fit.and_then(|value| value.cache_type_k.as_deref()),
         ),
         chosen(
+            model_fit.and_then(|value| value.cache_type_v.as_deref()),
             model.and_then(|value| value.cache_type_v.as_deref()),
             default_fit.and_then(|value| value.cache_type_v.as_deref()),
         ),

@@ -86,3 +86,23 @@ fn an_on_demand_load_plans_with_the_cache_types_it_starts_with() {
         );
     }
 }
+
+/// The SDK sets a model's types in memory, where no file is read that would
+/// also copy them to the flat fields.
+#[test]
+fn a_models_types_set_in_memory_win_over_the_node_wide_ones() {
+    let config: plugin::MeshConfig =
+        toml::from_str("[defaults.model_fit]\ncache_type_k = \"q8_0\"\ncache_type_v = \"q8_0\"\n")
+            .unwrap();
+    let mut editor = plugin::ConfigEditor::new(config);
+    editor
+        .upsert_model("org/model", String::new())
+        .unwrap()
+        .cache_types("q4_0", "f16");
+    let config = editor.into_config();
+
+    assert_eq!(
+        chosen_cache_types(config.models.first(), config.defaults.as_ref()),
+        (Some("q4_0"), Some("f16"))
+    );
+}
