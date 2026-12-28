@@ -481,7 +481,6 @@ pub(in crate::runtime) fn apply_cli_config_overrides(
         config,
         options.strategy,
         crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
             auto_balance_requested: options.auto_balance,
         },
     );

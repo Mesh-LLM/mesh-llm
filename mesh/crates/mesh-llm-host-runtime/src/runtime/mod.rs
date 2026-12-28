@@ -54,7 +54,7 @@ pub use serving_strategy::ServingStrategy;
 /// The split placement policy implied by these launch options.
 ///
 /// Derived at each point of use rather than stored on [`RuntimeOptions`]: it is
-/// a pure function of `auto_balance`, `split` and `strategy`, and a cached copy
+/// a pure function of `auto_balance` and `strategy`, and a cached copy
 /// on a public options struct is a field callers can set and a value that can
 /// go stale.
 pub(crate) fn placement_policy_for(
@@ -63,7 +63,6 @@ pub(crate) fn placement_policy_for(
     serving_strategy::strategy_placement_policy(
         options.strategy,
         serving_strategy::StrategyContext {
-            split: options.split,
             auto_balance_requested: options.auto_balance,
         },
     )

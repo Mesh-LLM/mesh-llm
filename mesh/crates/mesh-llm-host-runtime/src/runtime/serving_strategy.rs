@@ -124,14 +124,13 @@ impl StrategyPlan {
     }
 }
 
-/// Whether the split-only axes can be composed at all.
+/// What the command line already decided about split placement.
 ///
-/// A strategy must not turn a single-node deployment into a split one: that
-/// changes where the model runs, which is a much bigger decision than an
-/// optimisation intent should make on an operator's behalf.
+/// Whether the model is split is not part of it. A model that is too big for
+/// this node is split without `--split`, and that is only known once the model
+/// has been sized.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StrategyContext {
-    pub split: bool,
     /// Already requested on the command line, so the strategy leaves it alone.
     pub auto_balance_requested: bool,
 }
@@ -288,11 +287,6 @@ fn compose_throughput(
 
     if context.auto_balance_requested {
         plan.note_declined("auto_balance", "already requested on the command line");
-    } else if !context.split {
-        plan.note_declined(
-            "auto_balance",
-            "needs --split; a strategy will not turn a single-node deployment into a split one",
-        );
     }
 }
 
@@ -343,17 +337,15 @@ fn speculative_defaults(config: &mut plugin::MeshConfig) -> &mut SpeculativeConf
 /// halves — cut by speed, then keep re-cutting. A strategy only supplies a
 /// policy when the operator named no placement of their own.
 ///
-/// Neither strategy turns a single-node deployment into a split one, so both
-/// fall back to capacity-only placement without `--split`.
+/// Only a split reads this policy, so it cannot turn a single-node deployment
+/// into a split one. It does not depend on `--split`, because a model that is
+/// too big for this node is split without the flag.
 pub(in crate::runtime) fn strategy_placement_policy(
     strategy: Option<ServingStrategy>,
     context: StrategyContext,
 ) -> SplitPlacementPolicy {
     if context.auto_balance_requested {
         return SplitPlacementPolicy::AUTO_BALANCE;
-    }
-    if !context.split {
-        return SplitPlacementPolicy::CAPACITY_ONLY;
     }
     match strategy {
         // Aggregate tokens per second: level the stages, and keep them level
@@ -411,9 +403,8 @@ mod tests {
         SkippyConfigResolveRequest, resolve_skippy_config_for_selector,
     };
 
-    fn context(split: bool) -> StrategyContext {
+    fn context() -> StrategyContext {
         StrategyContext {
-            split,
             auto_balance_requested: false,
         }
     }
@@ -438,7 +429,7 @@ mod tests {
         let mut config = plugin::MeshConfig::default();
         let before = rendered(&config);
 
-        let plan = apply_serving_strategy(&mut config, None, context(true));
+        let plan = apply_serving_strategy(&mut config, None, context());
 
         assert_eq!(plan, StrategyPlan::default());
         assert_eq!(rendered(&config), before);
@@ -450,8 +441,7 @@ mod tests {
         let mut config = plugin::MeshConfig::default();
         let before = rendered(&config);
 
-        let plan =
-            apply_serving_strategy(&mut config, Some(ServingStrategy::Balanced), context(true));
+        let plan = apply_serving_strategy(&mut config, Some(ServingStrategy::Balanced), context());
 
         assert_eq!(rendered(&config), before);
         assert_eq!(plan.strategy, Some("balanced"));
@@ -461,11 +451,7 @@ mod tests {
     #[test]
     fn throughput_batches_the_last_stage_and_groups_the_wave() {
         let mut config = plugin::MeshConfig::default();
-        apply_serving_strategy(
-            &mut config,
-            Some(ServingStrategy::Throughput),
-            context(true),
-        );
+        apply_serving_strategy(&mut config, Some(ServingStrategy::Throughput), context());
 
         let (throughput, speculative) = defaults(&config);
         assert_eq!(
@@ -481,11 +467,7 @@ mod tests {
     #[test]
     fn interactive_speculates_with_a_searched_runahead_budget_and_no_batching() {
         let mut config = plugin::MeshConfig::default();
-        apply_serving_strategy(
-            &mut config,
-            Some(ServingStrategy::Interactive),
-            context(true),
-        );
+        apply_serving_strategy(&mut config, Some(ServingStrategy::Interactive), context());
 
         let (throughput, speculative) = defaults(&config);
         assert_eq!(speculative.strategy.as_deref(), Some("ngram-suffix"));
@@ -513,7 +495,7 @@ mod tests {
             ServingStrategy::Throughput,
         ] {
             let mut config = plugin::MeshConfig::default();
-            apply_serving_strategy(&mut config, Some(strategy), context(true));
+            apply_serving_strategy(&mut config, Some(strategy), context());
 
             let resolved = resolve_skippy_config_for_selector(
                 SkippyConfigResolveRequest {
@@ -547,11 +529,8 @@ mod tests {
             .get_or_insert_with(ThroughputConfig::default)
             .pipeline_decode_groups = Some(8);
 
-        let plan = apply_serving_strategy(
-            &mut config,
-            Some(ServingStrategy::Throughput),
-            context(true),
-        );
+        let plan =
+            apply_serving_strategy(&mut config, Some(ServingStrategy::Throughput), context());
 
         let (throughput, _) = defaults(&config);
         assert_eq!(throughput.pipeline_decode_groups, Some(8));
@@ -588,11 +567,8 @@ mod tests {
             ..plugin::ModelConfigEntry::default()
         });
 
-        let plan = apply_serving_strategy(
-            &mut config,
-            Some(ServingStrategy::Interactive),
-            context(true),
-        );
+        let plan =
+            apply_serving_strategy(&mut config, Some(ServingStrategy::Interactive), context());
 
         // The model keeps its own choice.
         assert_eq!(
@@ -622,21 +598,21 @@ mod tests {
     #[test]
     fn each_strategy_picks_its_own_placement_policy() {
         assert_eq!(
-            strategy_placement_policy(Some(ServingStrategy::Throughput), context(true)),
+            strategy_placement_policy(Some(ServingStrategy::Throughput), context()),
             SplitPlacementPolicy::AUTO_BALANCE,
             "throughput wants levelled stages, kept level"
         );
         assert_eq!(
-            strategy_placement_policy(Some(ServingStrategy::Interactive), context(true)),
+            strategy_placement_policy(Some(ServingStrategy::Interactive), context()),
             SplitPlacementPolicy::LATENCY_RECUT,
             "interactive wants the speed-aware cut without the closed loop"
         );
         assert_eq!(
-            strategy_placement_policy(Some(ServingStrategy::Balanced), context(true)),
+            strategy_placement_policy(Some(ServingStrategy::Balanced), context()),
             SplitPlacementPolicy::CAPACITY_ONLY
         );
         assert_eq!(
-            strategy_placement_policy(None, context(true)),
+            strategy_placement_policy(None, context()),
             SplitPlacementPolicy::CAPACITY_ONLY
         );
     }
@@ -645,55 +621,35 @@ mod tests {
     /// distinction the old `auto_balance: bool` could not express.
     #[test]
     fn interactive_recuts_without_the_closed_loop() {
-        let policy = strategy_placement_policy(Some(ServingStrategy::Interactive), context(true));
+        let policy = strategy_placement_policy(Some(ServingStrategy::Interactive), context());
         assert!(policy.recuts());
         assert!(!policy.closed_loop);
     }
 
-    /// No strategy turns a single-node deployment into a split one.
+    /// A model that is too big for this node is split without `--split`. The
+    /// strategy must pick the layer cut there too.
     #[test]
-    fn no_strategy_requests_placement_without_split() {
-        for strategy in [
-            ServingStrategy::Throughput,
-            ServingStrategy::Interactive,
-            ServingStrategy::Balanced,
-        ] {
-            assert_eq!(
-                strategy_placement_policy(Some(strategy), context(false)),
-                SplitPlacementPolicy::CAPACITY_ONLY,
-                "{strategy:?}"
-            );
-        }
+    fn a_split_started_without_the_flag_keeps_the_strategy_placement() {
+        let options = crate::runtime::RuntimeOptions {
+            strategy: Some(ServingStrategy::Interactive),
+            ..Default::default()
+        };
+        assert!(!options.split);
+        assert_eq!(
+            crate::runtime::placement_policy_for(&options),
+            SplitPlacementPolicy::LATENCY_RECUT
+        );
     }
 
     /// An explicit `--auto-balance` outranks whatever the strategy would pick.
     #[test]
     fn an_explicit_auto_balance_request_wins() {
         let asked = StrategyContext {
-            split: true,
             auto_balance_requested: true,
         };
         assert_eq!(
             strategy_placement_policy(Some(ServingStrategy::Interactive), asked),
             SplitPlacementPolicy::AUTO_BALANCE
         );
-    }
-
-    /// A single-node deployment must not be silently turned into a split one.
-    #[test]
-    fn throughput_without_split_says_why_it_declined_auto_balance() {
-        let mut config = plugin::MeshConfig::default();
-        let plan = apply_serving_strategy(
-            &mut config,
-            Some(ServingStrategy::Throughput),
-            context(false),
-        );
-
-        let declined = plan
-            .declined
-            .iter()
-            .find(|decision| decision.axis == "auto_balance")
-            .expect("auto_balance must be reported as declined");
-        assert!(declined.because.contains("--split"), "{declined:?}");
     }
 }
