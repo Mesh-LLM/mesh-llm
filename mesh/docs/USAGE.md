@@ -1587,13 +1587,20 @@ mesh-llm runtime guardrails --mode enforce --port 3131
 Management API endpoints:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
-curl -X POST localhost:3131/api/runtime/mesh-guardrails \
+mesh_curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"enforce"}'
 curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
@@ -1715,20 +1722,27 @@ Legacy hosts that do not implement these commands return typed
 Equivalent REST calls:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
 # Compatibility alias: retains the legacy snapshot-only response shape.
-curl -s -X POST localhost:3131/api/runtime/control/refresh-inventory \
+mesh_curl -X POST localhost:3131/api/runtime/control/refresh-inventory \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/apply-config \
+mesh_curl -X POST localhost:3131/api/runtime/control/apply-config \
   -H 'Content-Type: application/json' \
   -d '{
     "endpoint":"<control-endpoint>",
@@ -1736,19 +1750,19 @@ curl -s -X POST localhost:3131/api/runtime/control/apply-config \
     "config":{"version":1}
   }' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/unload-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/unload-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/ensure-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/ensure-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/drain-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/drain-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```
