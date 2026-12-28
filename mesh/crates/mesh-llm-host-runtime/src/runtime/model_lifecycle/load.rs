@@ -134,116 +134,9 @@ async fn plan_runtime_model_sizing(model_path: &Path, requested_model: &str) -> 
         })
 }
 
-fn resolve_runtime_model_config<'a>(
-    config: &'a plugin::MeshConfig,
-    config_model_id: Option<&str>,
-    spec: &str,
-    requested_profile: &str,
-) -> Result<(Option<&'a plugin::ModelConfigEntry>, String)> {
-    let selector = config_model_id.unwrap_or(spec);
-    let matching = super::configured_row::rows_for_model(config, selector)?;
-    if matching.is_empty() {
-        anyhow::ensure!(
-            config_model_id.is_none(),
-            "configured model {selector} is no longer present"
-        );
-        return Ok((None, requested_profile.to_string()));
-    }
-    anyhow::ensure!(
-        !requested_profile.is_empty() || matching.len() == 1,
-        "configured model {selector} has multiple runtime profiles; an explicit profile is required"
-    );
-    if let Some(model) = matching.iter().find(|model| {
-        model
-            .with_profile_defaults(config.defaults.as_ref())
-            .derived_profile()
-            == requested_profile
-    }) {
-        return Ok((Some(*model), requested_profile.to_string()));
-    }
-    if requested_profile.is_empty() && matching.len() == 1 {
-        let model = matching[0];
-        let profile = model
-            .with_profile_defaults(config.defaults.as_ref())
-            .derived_profile();
-        return Ok((Some(model), profile));
-    }
-    anyhow::bail!(
-        "configured model {selector} does not define runtime profile {requested_profile:?}"
-    )
-}
-
-pub(crate) fn normalize_runtime_model_request(
-    spec: String,
-    profile: String,
-) -> Result<(String, String)> {
-    anyhow::ensure!(
-        spec == spec.trim(),
-        "runtime model reference must not contain leading or trailing whitespace"
-    );
-    anyhow::ensure!(
-        profile == profile.trim(),
-        "runtime profile must not contain leading or trailing whitespace"
-    );
-    anyhow::ensure!(!spec.is_empty(), "runtime model reference is empty");
-    let Some((model_ref, embedded_profile)) = spec.split_once('#') else {
-        return Ok((spec, profile));
-    };
-    anyhow::ensure!(!model_ref.is_empty(), "runtime model reference is empty");
-    anyhow::ensure!(
-        model_ref == model_ref.trim(),
-        "runtime model reference must not contain whitespace before its profile delimiter"
-    );
-    anyhow::ensure!(
-        embedded_profile == embedded_profile.trim(),
-        "runtime profile must not contain whitespace after its delimiter"
-    );
-    anyhow::ensure!(
-        !embedded_profile.contains('#'),
-        "runtime model request may contain at most one profile delimiter"
-    );
-    anyhow::ensure!(
-        profile.is_empty() || embedded_profile.is_empty() || profile == embedded_profile,
-        "runtime model request contains conflicting profiles"
-    );
-    let resolved_profile = if profile.is_empty() {
-        embedded_profile.to_string()
-    } else {
-        profile
-    };
-    Ok((model_ref.to_string(), resolved_profile))
-}
-
-/// Canonicalize the reconciliation identity before desired/pending state is
-/// keyed. Config-driven reconciliation carries the logical config selector
-/// separately from the concrete load path, so profile policy must be resolved
-/// through that selector rather than through the path.
-pub(crate) fn normalize_runtime_model_request_for_config(
-    config: &plugin::MeshConfig,
-    config_model_id: Option<String>,
-    spec: String,
-    profile: String,
-) -> Result<(String, Option<String>, String)> {
-    let (spec, profile) = normalize_runtime_model_request(spec, profile)?;
-    let (row, profile) =
-        resolve_runtime_model_config(config, config_model_id.as_deref(), &spec, &profile)?;
-    // The start of a load finds the row again by its exact name.
-    let config_model_id = config_model_id.and(row).map(|row| row.model.clone());
-    Ok((spec, config_model_id, profile))
-}
-
-fn configured_residency_model_id(
-    selected_model_id: Option<String>,
-    model_overrides: Option<&plugin::ModelConfigEntry>,
-) -> Option<String> {
-    selected_model_id.or_else(|| {
-        model_overrides
-            .filter(|model| {
-                model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
-            })
-            .map(|model| model.model.clone())
-    })
-}
+mod request;
+pub(crate) use request::normalize_runtime_model_request_for_config;
+pub(super) use request::resolve_runtime_model_config;
 
 fn local_required_runtime_model_name(
     configured_model_id: Option<&str>,
@@ -314,6 +207,8 @@ struct RuntimeLoadReference<'a> {
     spec: &'a str,
     config_model_id: Option<&'a str>,
     profile: &'a str,
+    local_only: bool,
+    restore_name: Option<&'a str>,
 }
 
 /// Resolve source policy before entering any remote resolver. An unknown
@@ -356,6 +251,8 @@ async fn resolve_runtime_model_source(
             runtime_model_audit_context(None, instance_id),
             load_started,
         )?
+    } else if request.local_only {
+        PathBuf::from(spec)
     } else {
         audit_runtime_model_load_result(
             super::configured_row::with_download_sources_of(
@@ -367,7 +264,13 @@ async fn resolve_runtime_model_source(
             load_started,
         )?
     };
-    let runtime_model_name = if local_source_required {
+    let runtime_model_name = if let Some(name) = request.restore_name {
+        name.to_owned()
+    } else if request.local_only
+        && let Some(row) = model_overrides
+    {
+        super::configured_load::configured_model_id(row, config.defaults.as_ref(), &model_path)
+    } else if local_source_required {
         let configured_model_id = model_overrides.map(|model| model.model.as_str());
         local_required_runtime_model_name(configured_model_id, &model_path)
     } else if models::is_onnx_ref(spec) {
@@ -375,6 +278,8 @@ async fn resolve_runtime_model_source(
     } else if let Some(synthetic_name) = crate::runtime::local_synthetic::display_name(&model_path)
     {
         synthetic_name
+    } else if request.local_only {
+        models::model_ref_for_request(spec, &model_path)
     } else {
         find_remote_catalog_model_exact_blocking(spec.to_string())
             .await
@@ -400,6 +305,7 @@ async fn resolve_runtime_model_source(
                     model,
                     &model_path,
                     &runtime_model_name,
+                    request.local_only,
                 )
                 .await,
                 runtime_model_audit_context(Some(&runtime_model_name), instance_id),
@@ -553,6 +459,8 @@ async fn finish_runtime_model_load(
         instance_id.clone(),
         RuntimeModelHandleEntry {
             model_name: loaded_name.clone(),
+            model_path,
+            native_residency,
             config_model_id: config_model_id.clone(),
             profile: profile.clone(),
             handle,
@@ -587,47 +495,71 @@ async fn finish_runtime_model_load(
     }
 }
 
-/// Audit configured preflight before any native source policy is published.
-async fn prepare_configured_runtime_load(
+async fn prepare_runtime_source(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     config: &plugin::MeshConfig,
-    model_overrides: Option<&plugin::ModelConfigEntry>,
-    config_model_id: Option<&str>,
-    profile: &str,
+    model: Option<&plugin::ModelConfigEntry>,
+    request: RuntimeLoadReference<'_>,
     instance_id: &str,
     load_started: Instant,
-) -> Result<Option<super::configured_load::ConfiguredLoadPlan>> {
-    match model_overrides.filter(|model| {
-        config_model_id.is_some()
+) -> Result<ResolvedRuntimeModelSource> {
+    let audit = runtime_model_audit_context(None, instance_id);
+    if request.local_only {
+        audit_runtime_model_load_result(
+            super::reconciliation::check_local_source(
+                ctx.options,
+                config,
+                model,
+                Path::new(request.spec),
+            ),
+            audit,
+            load_started,
+        )?;
+    } else if let Some(model) = model.filter(|model| {
+        request.config_model_id.is_some()
             && model.lifecycle.load == mesh_llm_config::managed_models::ModelLoadPolicy::OnDemand
     }) {
-        Some(model) => Ok(Some(audit_runtime_model_load_result(
-            super::configured_load::prepare(ctx, config, model, profile).await,
-            runtime_model_audit_context(None, instance_id),
+        let prepared = audit_runtime_model_load_result(
+            super::configured_load::prepare(ctx, config, model, request.profile).await,
+            audit,
             load_started,
-        )?)),
-        None => Ok(None),
+        )?;
+        return Ok(ResolvedRuntimeModelSource {
+            model_path: prepared.plan.resolved_path.clone(),
+            runtime_model_name: prepared.plan.declared_ref.clone(),
+            local_source_required: prepared.plan.local_source_required,
+            prepared: Some(prepared),
+        });
     }
+    resolve_runtime_model_source(ctx, config, request, model, instance_id, load_started).await
 }
 
 /// Pair capacity admission failure auditing with source-policy rollback.
-fn reserve_audited_runtime_capacity(
+async fn reserve_audited_runtime_capacity(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
-    instance_id: &str,
-    runtime_model_name: &str,
     profile: &str,
-    target: RuntimeCapacityTarget<'_>,
-    model_bytes: u64,
+    request: crate::runtime::capacity::RuntimeCapacityRequest,
     load_started: Instant,
+    config: &plugin::MeshConfig,
+    replacement: Option<&mut super::reconciliation::Replacement>,
 ) -> Result<RuntimeCapacityReservation> {
+    let instance_id = &request.instance_id;
+    let runtime_model_name = &request.model_name;
+    let result = match (
+        ctx.runtime_capacity_ledger.reserve(request.clone()),
+        replacement,
+    ) {
+        (Err(error), Some(replacement)) => match replacement.make_room(ctx, config, error).await {
+            Ok(()) => ctx
+                .runtime_capacity_ledger
+                .reserve(request.clone())
+                .map_err(Into::into),
+            Err(error) => Err(error),
+        },
+        (result, _) => result.map_err(Into::into),
+    };
     match audit_runtime_model_load_result(
-        reserve_runtime_capacity_for_model(
-            ctx.runtime_capacity_ledger,
-            instance_id,
-            runtime_model_name,
-            target,
-            model_bytes,
-        ),
+        result,
         runtime_model_audit_context(Some(runtime_model_name), instance_id),
         load_started,
     ) {
@@ -733,7 +665,11 @@ fn size_runtime_load_admission(
     mmproj_path: Option<&Path>,
     device_override: Option<String>,
     pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
+    local_path: Option<&Path>,
 ) -> Result<RuntimeLoadAdmission> {
+    if let Some(path) = local_path {
+        super::reconciliation::check_local_metadata(path, &sizing)?;
+    }
     let sizing = sizing.with_clef_context(context)?;
     let device_override =
         resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
@@ -791,16 +727,35 @@ fn ensure_runtime_load_source_allowed(spec: &str, public_mesh: bool) -> Result<(
     crate::system::native_runtime_requirement::ensure_native_runtime_available()
 }
 
+#[derive(Default)]
+pub(in crate::runtime) struct RuntimeLoadOptions<'a> {
+    pub(in crate::runtime) native_residency: bool,
+    pub(in crate::runtime) sizing: api::RuntimeLoadSizing,
+    pub(in crate::runtime) local_only: bool,
+    pub(in crate::runtime) replacement: Option<&'a mut super::reconciliation::Replacement>,
+    pub(in crate::runtime) restore_name: Option<&'a str>,
+}
+
 /// Run auto-load for a runtime model.
-pub(crate) async fn run_auto_load_runtime_model(
+pub(in crate::runtime) async fn run_auto_load_runtime_model(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
     config: &plugin::MeshConfig,
     spec: String,
     config_model_id: Option<String>,
     profile: String,
-    native_residency: bool,
-    requested: api::RuntimeLoadSizing,
+    options: RuntimeLoadOptions<'_>,
 ) -> Result<api::RuntimeLoadResponse> {
+    let RuntimeLoadOptions {
+        native_residency,
+        sizing: requested,
+        local_only,
+        restore_name,
+        replacement,
+    } = options;
+    anyhow::ensure!(
+        !local_only || !spec.contains('#'),
+        "local replacement path contains a profile delimiter"
+    );
     let (spec, config_model_id, profile) =
         normalize_runtime_model_request_for_config(config, config_model_id, spec, profile)?;
     ensure_runtime_load_source_allowed(&spec, ctx.node.public_mesh)?;
@@ -819,44 +774,26 @@ pub(crate) async fn run_auto_load_runtime_model(
         runtime_model_audit_context(None, &instance_id),
         load_started,
     )?;
-    let prepared = prepare_configured_runtime_load(
-        ctx,
-        config,
-        model_overrides,
-        config_model_id.as_deref(),
-        &profile,
-        &instance_id,
-        load_started,
-    )
-    .await?;
     let ResolvedRuntimeModelSource {
         model_path,
         runtime_model_name,
         local_source_required,
         prepared,
-    } = match prepared {
-        Some(prepared) => ResolvedRuntimeModelSource {
-            model_path: prepared.plan.resolved_path.clone(),
-            runtime_model_name: prepared.plan.declared_ref.clone(),
-            local_source_required: prepared.plan.local_source_required,
-            prepared: Some(prepared),
+    } = prepare_runtime_source(
+        ctx,
+        config,
+        model_overrides,
+        RuntimeLoadReference {
+            spec: &spec,
+            config_model_id: config_model_id.as_deref(),
+            profile: &profile,
+            local_only,
+            restore_name,
         },
-        None => {
-            resolve_runtime_model_source(
-                ctx,
-                config,
-                RuntimeLoadReference {
-                    spec: &spec,
-                    config_model_id: config_model_id.as_deref(),
-                    profile: &profile,
-                },
-                model_overrides,
-                &instance_id,
-                load_started,
-            )
-            .await?
-        }
-    };
+        &instance_id,
+        load_started,
+    )
+    .await?;
     let PreparedLoadSizing {
         startup_plan,
         pinned_gpu,
@@ -876,6 +813,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         mmproj_path,
         device_override,
         pinned_gpu,
+        local_only.then_some(model_path.as_path()),
     );
     let RuntimeLoadAdmission {
         sizing,
@@ -903,15 +841,19 @@ pub(crate) async fn run_auto_load_runtime_model(
     };
     let capacity_reservation = reserve_audited_runtime_capacity(
         ctx,
-        &instance_id,
-        &runtime_model_name,
         &profile,
-        capacity_target,
-        admission_bytes,
+        crate::runtime::runtime_registry::runtime_capacity_request_for_model(
+            &instance_id,
+            &runtime_model_name,
+            capacity_target,
+            admission_bytes,
+        ),
         load_started,
-    )?;
+        config,
+        replacement,
+    )
+    .await?;
     load_op.capacity_changed(&runtime_model_name);
-    add_serving_assignment(ctx.node, ctx.primary_model_name, &runtime_model_name).await;
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
     let (loaded_name, handle, death_rx) = match start_runtime_local_model(
@@ -960,7 +902,6 @@ pub(crate) async fn run_auto_load_runtime_model(
         Ok(result) => result,
         Err(err) => {
             drop(capacity_reservation);
-            remove_serving_assignment(ctx.node, &runtime_model_name).await;
             super::unload::unregister_local_source_policy_if_unused(
                 ctx,
                 &runtime_model_name,
@@ -995,7 +936,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         RuntimeModelLaunchSuccess {
             native_residency,
             requested_model: spec,
-            config_model_id: configured_residency_model_id(config_model_id, model_overrides),
+            config_model_id: model_overrides.map(|model| model.model.clone()),
             profile,
             instance_id,
             model_path,
@@ -1013,357 +954,3 @@ pub(crate) async fn run_auto_load_runtime_model(
 
 #[cfg(test)]
 mod hardware_tests;
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        local_required_runtime_model_name, local_required_runtime_model_path,
-        normalize_runtime_model_request, normalize_runtime_model_request_for_config,
-        resolve_runtime_model_config,
-    };
-    use mesh_llm_config::{
-        HardwareConfig, MeshConfig, ModelConfigDefaults, ModelConfigEntry, ModelFitConfig,
-        SkippyConfig,
-    };
-
-    fn strict_model(model: &str) -> ModelConfigEntry {
-        ModelConfigEntry {
-            model: model.to_string(),
-            skippy: Some(SkippyConfig {
-                source_policy: Some("local-required".to_string()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }
-    }
-
-    fn config_with(models: Vec<ModelConfigEntry>) -> MeshConfig {
-        MeshConfig {
-            models,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn unconfigured_strict_absolute_path_ignores_default_model_path() {
-        let config = MeshConfig {
-            defaults: Some(ModelConfigDefaults {
-                hardware: Some(HardwareConfig {
-                    model_path: Some("/models/default.gguf".to_string()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-
-        // A spec that is an absolute path is used as-is. Built from the temp
-        // dir so the path is absolute on every platform: a leading slash is
-        // rooted but not absolute on Windows, and the helper rejects it there.
-        let requested = std::env::temp_dir().join("requested.gguf");
-        assert_eq!(
-            local_required_runtime_model_path(&config, None, &requested.to_string_lossy()),
-            Some(requested)
-        );
-    }
-
-    #[test]
-    fn configured_strict_model_inherits_default_model_path() {
-        let config = MeshConfig {
-            defaults: Some(ModelConfigDefaults {
-                hardware: Some(HardwareConfig {
-                    model_path: Some("/models/default.gguf".to_string()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let configured = ModelConfigEntry {
-            model: "org/model".to_string(),
-            ..Default::default()
-        };
-
-        assert_eq!(
-            local_required_runtime_model_path(&config, Some(&configured), "/models/requested.gguf",),
-            Some("/models/default.gguf".into())
-        );
-    }
-
-    #[test]
-    fn configured_model_rejects_unknown_profile_before_source_resolution() {
-        let config = config_with(vec![strict_model("org/model")]);
-
-        let error = resolve_runtime_model_config(&config, None, "org/model", "attacker")
-            .expect_err("an unknown profile must not discard configured source policy");
-
-        assert!(
-            error
-                .to_string()
-                .contains("does not define runtime profile")
-        );
-    }
-
-    #[test]
-    fn config_selector_applies_policy_to_a_concrete_runtime_path() {
-        let configured = strict_model("org/model");
-        let expected_profile = configured.derived_profile();
-        let config = config_with(vec![configured]);
-
-        let (resolved, profile) =
-            resolve_runtime_model_config(&config, Some("org/model"), "/models/node-local.gguf", "")
-                .expect("the logical selector should resolve independently of the local path");
-
-        assert_eq!(
-            resolved.map(|model| model.model.as_str()),
-            Some("org/model")
-        );
-        assert_eq!(profile, expected_profile);
-        assert_eq!(
-            resolved
-                .and_then(|model| model.skippy.as_ref())
-                .and_then(|skippy| skippy.source_policy.as_deref()),
-            Some("local-required")
-        );
-    }
-
-    #[test]
-    fn missing_config_selector_fails_closed() {
-        let config = config_with(vec![strict_model("org/model")]);
-
-        let error = resolve_runtime_model_config(
-            &config,
-            Some("removed/model"),
-            "/models/node-local.gguf",
-            "",
-        )
-        .expect_err("a stale config selector must not enter unconfigured resolution");
-
-        assert!(error.to_string().contains("is no longer present"));
-    }
-
-    #[test]
-    fn provider_entry_does_not_ambiguate_a_native_runtime_profile() {
-        let native = strict_model("org/model");
-        let profile = native.derived_profile();
-        let provider = ModelConfigEntry {
-            model: "org/model".into(),
-            provider: Some("onnx".into()),
-            ..Default::default()
-        };
-        let config = config_with(vec![provider, native]);
-        let (model, actual) =
-            resolve_runtime_model_config(&config, Some("org/model"), "org/model", "").unwrap();
-        assert!(model.unwrap().provider.is_none());
-        assert_eq!(actual, profile);
-    }
-
-    #[test]
-    fn unique_configured_model_canonicalizes_empty_profile() {
-        let configured = strict_model("org/model");
-        let expected_profile = configured.derived_profile();
-        let config = config_with(vec![configured]);
-
-        let (resolved, profile) = resolve_runtime_model_config(&config, None, "org/model", "")
-            .expect("a unique configured model should accept an omitted profile");
-
-        assert!(resolved.is_some());
-        assert_eq!(profile, expected_profile);
-    }
-
-    #[test]
-    fn configured_model_rejects_ambiguous_omitted_profile() {
-        let first = ModelConfigEntry {
-            model: "org/model".to_string(),
-            model_fit: Some(ModelFitConfig {
-                ctx_size: Some(4096),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let second = ModelConfigEntry {
-            model: "org/model".to_string(),
-            model_fit: Some(ModelFitConfig {
-                ctx_size: Some(8192),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        let config = config_with(vec![first, second]);
-
-        let error = resolve_runtime_model_config(&config, None, "org/model", "")
-            .expect_err("an omitted profile is ambiguous across configured variants");
-
-        assert!(
-            error
-                .to_string()
-                .contains("an explicit profile is required")
-        );
-    }
-
-    #[test]
-    fn configured_model_rejects_empty_profile_fallback_when_selector_is_ambiguous() {
-        let fallback = ModelConfigEntry {
-            model: "org/model".to_string(),
-            ..Default::default()
-        };
-        assert!(fallback.derived_profile().is_empty());
-        let config = config_with(vec![fallback, strict_model("org/model")]);
-
-        let error = resolve_runtime_model_config(&config, None, "org/model", "")
-            .expect_err("an empty-profile fallback must not bypass a strict sibling profile");
-
-        assert!(
-            error
-                .to_string()
-                .contains("an explicit profile is required")
-        );
-    }
-
-    #[test]
-    fn embedded_profile_is_normalized_before_config_lookup() {
-        let config = config_with(vec![strict_model("org/model")]);
-        let (spec, profile) =
-            normalize_runtime_model_request("org/model#attacker".to_string(), String::new())
-                .expect("combined model profile should normalize");
-
-        let error = resolve_runtime_model_config(&config, None, &spec, &profile)
-            .expect_err("an embedded forged profile must not bypass configured policy");
-
-        assert_eq!(spec, "org/model");
-        assert_eq!(profile, "attacker");
-        assert!(
-            error
-                .to_string()
-                .contains("does not define runtime profile")
-        );
-    }
-
-    #[test]
-    fn whitespace_alias_is_rejected_before_config_lookup() {
-        let error =
-            normalize_runtime_model_request(" org/model ".to_string(), "strict".to_string())
-                .expect_err("resolver-trimmed aliases must not bypass exact config matching");
-
-        assert!(error.to_string().contains("whitespace"));
-    }
-
-    #[test]
-    fn profile_delimiter_aliases_are_rejected_before_config_lookup() {
-        for spec in [
-            "org/model #attacker",
-            "org/model# attacker",
-            "https://huggingface.co/org/model#x#attacker",
-        ] {
-            let error = normalize_runtime_model_request(spec.to_string(), String::new())
-                .expect_err("non-canonical profile spelling must not bypass configured policy");
-
-            assert!(
-                error.to_string().contains("whitespace")
-                    || error.to_string().contains("profile delimiter"),
-                "unexpected error for {spec:?}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn matching_embedded_and_explicit_profiles_normalize_once() {
-        let (spec, profile) =
-            normalize_runtime_model_request("org/model#strict".to_string(), "strict".to_string())
-                .expect("matching profile spellings should normalize");
-
-        assert_eq!(spec, "org/model");
-        assert_eq!(profile, "strict");
-    }
-
-    #[test]
-    fn equivalent_profile_spellings_share_one_reconciliation_key() {
-        let config = MeshConfig::default();
-        let embedded = normalize_runtime_model_request_for_config(
-            &config,
-            None,
-            "org/model#strict".to_string(),
-            String::new(),
-        )
-        .unwrap();
-        let separate = normalize_runtime_model_request_for_config(
-            &config,
-            None,
-            "org/model".to_string(),
-            "strict".to_string(),
-        )
-        .unwrap();
-
-        assert_eq!(embedded, separate);
-    }
-
-    #[test]
-    fn a_configured_load_continues_under_the_name_its_row_has() {
-        let config = config_with(vec![strict_model("org/model:Q4_K_M")]);
-        let (_, config_model_id, _) = normalize_runtime_model_request_for_config(
-            &config,
-            Some("org/model@main:Q4_K_M".to_string()),
-            "/models/node-local.gguf".to_string(),
-            String::new(),
-        )
-        .unwrap();
-
-        assert_eq!(config_model_id.as_deref(), Some("org/model:Q4_K_M"));
-    }
-
-    #[test]
-    fn omitted_and_explicit_derived_profiles_share_one_reconciliation_key() {
-        let configured = strict_model("org/model");
-        let derived_profile = configured.derived_profile();
-        let config = config_with(vec![configured]);
-
-        let omitted = normalize_runtime_model_request_for_config(
-            &config,
-            None,
-            "org/model".to_string(),
-            String::new(),
-        )
-        .unwrap();
-        let explicit = normalize_runtime_model_request_for_config(
-            &config,
-            None,
-            "org/model".to_string(),
-            derived_profile,
-        )
-        .unwrap();
-
-        assert_eq!(omitted, explicit);
-    }
-
-    #[test]
-    fn unconfigured_model_preserves_requested_profile() {
-        let config = MeshConfig::default();
-        let (resolved, profile) =
-            resolve_runtime_model_config(&config, None, "org/model", "custom")
-                .expect("unconfigured models keep legacy resolution behavior");
-
-        assert!(resolved.is_none());
-        assert_eq!(profile, "custom");
-    }
-
-    #[test]
-    fn unconfigured_strict_path_registers_policy_under_derived_runtime_identity() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("dynamic.gguf");
-        std::fs::write(&path, b"gguf").unwrap();
-        let canonical = path.canonicalize().unwrap();
-        let runtime_model_name = local_required_runtime_model_name(None, &canonical);
-
-        crate::inference::skippy::register_local_source_policy(
-            &runtime_model_name,
-            "strict-dynamic",
-            true,
-        );
-
-        assert_ne!(runtime_model_name, path.to_string_lossy());
-        assert!(crate::inference::skippy::local_source_required_for_model(
-            &runtime_model_name,
-            Some("strict-dynamic")
-        ));
-    }
-}

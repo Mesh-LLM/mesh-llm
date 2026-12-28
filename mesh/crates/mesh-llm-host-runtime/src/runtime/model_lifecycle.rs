@@ -7,14 +7,14 @@ use super::{
     RunAutoRuntimeState, RuntimeCapacityReservation, RuntimeCapacityTarget, RuntimeEvent,
     RuntimeInstanceRegistry, RuntimeModelRegistration, RuntimeModelSizing, RuntimeOperationalEvent,
     RuntimeOptions, RuntimeUnloadCandidate, RuntimeUnloadOwner, ShutdownRuntimeLoadedModelsContext,
-    StartupModelSpec, StartupReadyReporter, add_runtime_local_target, add_serving_assignment,
+    StartupModelSpec, StartupReadyReporter, add_runtime_local_target,
     find_remote_catalog_model_exact_blocking, local_process_payload, next_runtime_instance_id,
     plan_model_target_reconciliation, publish_runtime_llama_slots,
     publish_runtime_llama_unavailable, record_runtime_operational_event_with_context,
     refresh_dashboard_context_usage, register_runtime_instance, remove_dashboard_context_usage,
     remove_dashboard_process, remove_runtime_local_target, remove_serving_assignment,
-    reserve_runtime_capacity_for_model, resolve_model, runtime_model_ctx_size_override,
-    runtime_model_sizing, runtime_process_payload_with_status, runtime_registry_has_model,
+    resolve_model, runtime_model_ctx_size_override, runtime_model_sizing,
+    runtime_process_payload_with_status, runtime_registry_has_model,
     runtime_resource_planning_profile, set_advertised_model_context, skippy_telemetry_options,
     start_runtime_local_model, unregister_runtime_instance, upsert_dashboard_process,
     withdraw_advertised_model,
@@ -60,21 +60,14 @@ pub(super) use events::native_load_observation;
 #[cfg(not(feature = "dynamic-native-runtime"))]
 pub(super) use events::submit_load_progress;
 pub(super) use events::{LoadOperation, UnloadOperation, model_scope, reconcile_process_crash};
-pub(crate) use load::{
-    effective_model_load_config, normalize_runtime_model_request_for_config,
-    run_auto_load_runtime_model,
-};
+pub(super) use load::{RuntimeLoadOptions, run_auto_load_runtime_model};
+pub(crate) use load::{effective_model_load_config, normalize_runtime_model_request_for_config};
 pub(crate) use unload::{run_auto_handle_runtime_exit, run_auto_unload_runtime_model};
 
-// Re-export reconciliation module's public API for callers in parent scope
-pub(crate) use reconciliation::{
-    model_target_reconciliation_policy, reconcile_model_targets_once, runtime_unix_secs,
-};
-
-pub(crate) use reconciliation::ReconcileModelTargetsContext;
 #[cfg(test)]
+pub(crate) use reconciliation::model_target_reconciliation_local_fit;
 pub(crate) use reconciliation::{
-    model_target_reconciliation_local_fit, run_model_target_reconciliation_action,
+    model_target_reconciliation_policy, run_auto_reconcile_model_targets, runtime_unix_secs,
 };
 
 pub(super) struct RunAutoShutdownContext<'a> {
@@ -129,20 +122,6 @@ pub(super) struct RunAutoRuntimeLifecycleContext<'a> {
     pub(super) interactive_started: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(super) lan_bootstrap_tasks: LanBootstrapTasks,
     pub(super) runtime: Option<std::sync::Arc<crate::runtime::instance::InstanceRuntime>>,
-}
-
-pub(super) async fn run_auto_reconcile_model_targets(ctx: &mut RunAutoRuntimeLoopContext<'_>) {
-    reconcile_model_targets_once(ReconcileModelTargetsContext {
-        policy: &ctx.model_target_reconciliation_policy,
-        state: &mut ctx.model_target_reconciliation_state,
-        node: ctx.node,
-        console_state: ctx.console_state,
-        runtime_models: ctx.runtime_models,
-        managed_models: ctx.managed_models,
-        control_tx: ctx.control_tx,
-        runtime_event_tx: ctx.runtime_event_tx,
-    })
-    .await;
 }
 
 pub(super) fn run_auto_record_model_target_manual_unload(
@@ -399,6 +378,8 @@ pub(super) struct RuntimeModelHandleEntry {
     pub(super) model_name: String,
     pub(super) config_model_id: Option<String>,
     pub(super) profile: String,
+    pub(super) model_path: std::path::PathBuf,
+    pub(super) native_residency: bool,
     pub(super) handle: LocalRuntimeModelHandle,
     pub(super) capacity_reservation: RuntimeCapacityReservation,
     /// Per-instance lifecycle state machine for admission and drain control.
@@ -492,4 +473,44 @@ pub(super) fn resolve_runtime_unload_target(
             ))
         }
     }
+}
+
+#[cfg(test)]
+async fn with_test_runtime<T>(
+    node: &mesh::Node,
+    config: &plugin::MeshConfig,
+    test: impl AsyncFnOnce(&mut RunAutoRuntimeLoopContext<'_>) -> T,
+) -> T {
+    use super::run_auto::initialize_run_auto_runtime_state;
+    use tokio::sync::{mpsc, watch};
+
+    let options = RuntimeOptions::default();
+    let mut state = initialize_run_auto_runtime_state(&options);
+    let target_tx = Arc::new(watch::channel(election::ModelTargets::default()).0);
+    let runtime_event_tx = mpsc::unbounded_channel().0;
+    let startup_ready_reporter = StartupReadyReporter::new(&[], String::new(), None, 0, None);
+    let mut ctx = RunAutoRuntimeLoopContext {
+        options: &options,
+        config,
+        node,
+        primary_model_name: "",
+        target_tx: &target_tx,
+        runtime_models: &mut state.runtime_models,
+        runtime_survey_models: &mut state.runtime_survey_models,
+        managed_models: &mut state.managed_models,
+        runtime_capacity_ledger: &state.runtime_capacity_ledger,
+        next_runtime_instance_sequence: &mut state.next_runtime_instance_sequence,
+        runtime_instance_registry: &state.runtime_instance_registry,
+        dashboard_processes: &state.dashboard_processes,
+        dashboard_context_usage: &state.dashboard_context_usage,
+        console_state: None,
+        runtime_data_producer: None,
+        runtime_event_tx: &runtime_event_tx,
+        survey_telemetry: &survey::SurveyTelemetry::disabled(),
+        startup_ready_reporter: &startup_ready_reporter,
+        openai_guardrail_policy: &state.openai_guardrail_policy,
+        model_target_reconciliation_policy: model_target_reconciliation_policy(config),
+        model_target_reconciliation_state: ModelTargetReconciliationState::default(),
+    };
+    test(&mut ctx).await
 }

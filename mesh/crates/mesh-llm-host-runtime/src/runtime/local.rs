@@ -37,6 +37,8 @@ use super::operational_logging::{
 mod lane_fallback;
 mod model_loaded_analytics;
 mod native_runtime_events;
+mod readiness;
+pub(super) use readiness::start_local_openai_model;
 pub(super) mod receipts;
 mod reserve_plan;
 
@@ -85,11 +87,6 @@ pub(super) enum RuntimeEvent {
         instance_id: String,
         model: String,
         port: u16,
-    },
-    ModelTargetReconciliationLoadFinished {
-        model_ref: String,
-        profile: String,
-        result: std::result::Result<api::RuntimeLoadResponse, String>,
     },
     StartupModelLoadFinished {
         model_ref: String,
@@ -996,24 +993,6 @@ pub(super) async fn start_runtime_local_model(
     }
 
     start_result
-}
-
-pub(super) async fn start_local_openai_model(
-    spec: LocalOpenAiModelStartSpec<'_>,
-    runtime_model_name: &str,
-    progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
-) -> Result<(
-    String,
-    LocalRuntimeModelHandle,
-    tokio::sync::oneshot::Receiver<()>,
-)> {
-    if super::local_synthetic::is_synthetic_path(spec.model_path) {
-        super::local_synthetic::start(spec, runtime_model_name.to_string()).await
-    } else if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
-        super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
-    } else {
-        start_local_native_model(spec, runtime_model_name, progress_ingress).await
-    }
 }
 
 async fn start_local_native_model(
