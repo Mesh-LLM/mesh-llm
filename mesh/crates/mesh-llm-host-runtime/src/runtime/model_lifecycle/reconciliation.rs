@@ -266,9 +266,11 @@ impl Replacement {
                 parallel: Some(entry.handle.slots),
             },
         };
+        crate::sdk::embedded_shutdown::ensure_running()?;
         self.unload(ctx).await?;
         self.recovery = Some(recovery);
-        Ok(())
+        // A stop requested while draining takes precedence over another cold start.
+        crate::sdk::embedded_shutdown::ensure_running()
     }
 
     async fn finish(
@@ -297,6 +299,7 @@ impl Replacement {
         let (Err(error), Some(recovery)) = (result, self.recovery) else {
             return Ok(());
         };
+        crate::sdk::embedded_shutdown::ensure_running()?;
         let previous = self.previous;
         let options = RuntimeLoadOptions {
             native_residency: recovery.native_residency,

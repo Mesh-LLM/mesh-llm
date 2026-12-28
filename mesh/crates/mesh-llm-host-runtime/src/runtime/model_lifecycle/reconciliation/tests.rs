@@ -241,6 +241,55 @@ mod synthetic {
 
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
+    async fn embedded_shutdown_prevents_eviction_and_recovery() {
+        with_serving_model("first", async |ctx, config, first| {
+            let (stop, shutdown) = tokio::sync::watch::channel(true);
+            let action = replacement("sim://new?size_gb=5");
+            let result = crate::sdk::embedded_shutdown::SHUTDOWN
+                .scope(
+                    shutdown.clone(),
+                    run_model_target_reconciliation_action(ctx, config, &action),
+                )
+                .await;
+            assert!(
+                result
+                    .unwrap_err()
+                    .is::<crate::sdk::embedded_shutdown::StoppedDuringStartup>()
+            );
+            assert_serving(ctx, "stable", &first.instance_id).await;
+
+            stop.send_replace(false);
+            let mut replacement = replacing_stable(ctx);
+            let error = crate::runtime::capacity::RuntimeCapacityError {
+                model_name: "new".into(),
+                pool: crate::runtime::capacity::RuntimeCapacityPool::Node,
+                capacity_bytes: 8 << 30,
+                reserved_bytes: 4 << 30,
+                required_bytes: 5 << 30,
+            };
+            replacement
+                .make_room(ctx, config, error.clone())
+                .await
+                .unwrap();
+            stop.send_replace(true);
+            let result = crate::sdk::embedded_shutdown::SHUTDOWN
+                .scope(
+                    shutdown,
+                    replacement.finish(ctx, config, &Err(error.into())),
+                )
+                .await;
+            assert!(
+                result
+                    .unwrap_err()
+                    .is::<crate::sdk::embedded_shutdown::StoppedDuringStartup>()
+            );
+            assert!(ctx.runtime_models.is_empty());
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(sim_runtime_env)]
     async fn failed_second_profile_keeps_serving_the_first() {
         with_serving_model("first", async |ctx, config, first| {
             faults::apply_patch(faults::SyntheticFaultPatch {
