@@ -75,6 +75,17 @@ impl<T> std::fmt::Debug for ReloadedSetting<T> {
     }
 }
 
+// A removal between an existence check and load_config would turn a missing
+// file into a successful read of defaults, lifting KeepLast restrictions.
+fn read_setting_config(path: &Path) -> anyhow::Result<Option<mesh_llm_config::MeshConfig>> {
+    let Some(raw) = crate::plugin::read_config_file(path)? else {
+        return Ok(None);
+    };
+    let mut config = mesh_llm_config::parse_config_toml(&raw)?;
+    mesh_llm_config::apply_env_overrides(&mut config)?;
+    Ok(Some(config))
+}
+
 impl<T: Default + PartialEq + Send + Sync + 'static> ReloadedSetting<T> {
     /// A fixed `value` that no file change replaces.
     pub(crate) fn fixed(spec: SettingSpec<T>, value: T) -> Self {
@@ -158,34 +169,12 @@ impl<T: Default + PartialEq + Send + Sync + 'static> ReloadedSetting<T> {
     }
 
     fn read(&self, path: &Path, warn: bool) -> Read<T> {
-        let exists = match path.try_exists() {
-            Ok(exists) => exists,
-            // An unreadable directory is not a missing file.
-            Err(error) => {
-                return Read {
-                    value: self.unloadable(
-                        path,
-                        &format!("config file cannot be checked: {error}"),
-                        warn,
-                    ),
-                    loaded: false,
-                };
-            }
-        };
-        if !exists {
-            // Running without a config file is normal: no warning.
-            tracing::debug!(
-                path = %path.display(),
-                setting = self.spec.name,
-                "no config file"
-            );
-            return Read {
+        match read_setting_config(path) {
+            Ok(None) => Read {
                 value: self.when_unloadable(),
                 loaded: true,
-            };
-        }
-        match mesh_llm_config::load_config(Some(path)) {
-            Ok(config) => Read {
+            },
+            Ok(Some(config)) => Read {
                 value: Some((self.spec.read)(&config)),
                 loaded: true,
             },
@@ -380,6 +369,16 @@ mod tests {
 
     #[test]
     fn a_missing_or_broken_file_follows_the_setting() {
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_missing_or_broken_file_follows_the_setting"
+            ),
+            mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+            "never",
+        ) {
+            return;
+        }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
         let granting = ReloadedSetting::fixed(NODES, vec![node(1)]);
@@ -390,6 +389,10 @@ mod tests {
             },
             vec![node(1)],
         );
+        // A missing file must never supply an empty override map.
+        assert!(read_setting_config(&path).unwrap().is_none());
+        assert!(!restricting.reload_from(&path, true).changed);
+        assert_eq!(*restricting.current(), [node(1)]);
         assert_eq!(granting.load(&path), Some(vec![]));
         assert_eq!(restricting.load(&path), None);
 
@@ -398,6 +401,11 @@ mod tests {
         assert_eq!(restricting.load(&path), None);
         assert!(!restricting.reload_from(&path, true).changed);
         assert_eq!(*restricting.current(), [node(1)]);
+
+        // A valid file can explicitly remove the restriction.
+        write_config(&path, &[]);
+        assert!(restricting.reload_from(&path, true).changed);
+        assert!(restricting.current().is_empty());
     }
 
     #[tokio::test]

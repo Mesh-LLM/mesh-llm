@@ -873,6 +873,10 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
         InferenceRequestTier::Trusted
     );
 
+    std::fs::write(&config_path, &narrowed)?;
+    server.private_nodes.reload_now();
+    assert!(server.is_private_node(private_peer));
+
     let edit = "[gpu]\nparallel = 2\n";
     std::fs::write(&config_path, edit)?;
     write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;
