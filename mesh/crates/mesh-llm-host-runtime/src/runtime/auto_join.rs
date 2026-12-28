@@ -545,7 +545,10 @@ pub(super) async fn attempt_fast_auto_join(
         Ok(Some(successful_join)) => Some(Ok(successful_join)),
         Ok(None) => None,
         Err(err) => {
-            tracing::warn!("Fast auto-join probe failed: {err:#}");
+            tracing::warn!(
+                "Fast auto-join probe failed: {}",
+                printable_join_error(&err)
+            );
             Some(Err(err))
         }
     }

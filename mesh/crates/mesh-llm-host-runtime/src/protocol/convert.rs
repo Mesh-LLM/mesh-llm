@@ -320,23 +320,21 @@ fn descriptor_identity_to_proto(
     }
 }
 
-/// Decodes an identity whose model name the caller has checked. The other
-/// texts make up the model's public id, so one with a hidden character is left
-/// out rather than rewritten; the descriptor stays, with its requirements.
+/// Decodes an identity whose model name the caller has checked. Its other texts
+/// stay as the peer wrote them until the gates that name them are matched.
 fn proto_identity_to_local(
     identity: &crate::proto::node::ServedModelIdentity,
 ) -> crate::mesh::ServedModelIdentity {
-    let text = |text: &Option<String>| text.clone().filter(|text| can_name_a_model(text));
     crate::mesh::ServedModelIdentity {
         model_name: identity.model_name.clone(),
         is_primary: identity.is_primary,
         source_kind: proto_source_kind_to_local(identity.source_kind),
-        canonical_ref: text(&identity.canonical_ref),
-        repository: text(&identity.repository),
-        revision: text(&identity.revision),
-        artifact: text(&identity.artifact),
-        local_file_name: text(&identity.local_file_name),
-        identity_hash: text(&identity.identity_hash),
+        canonical_ref: identity.canonical_ref.clone(),
+        repository: identity.repository.clone(),
+        revision: identity.revision.clone(),
+        artifact: identity.artifact.clone(),
+        local_file_name: identity.local_file_name.clone(),
+        identity_hash: identity.identity_hash.clone(),
         // Never carried on the gossip wire (see `descriptor_identity_to_proto`)
         // -- a descriptor rebuilt from a peer's proto message has no
         // load-time weights digest to report, honestly `None`.

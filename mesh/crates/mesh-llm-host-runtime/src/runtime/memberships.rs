@@ -436,7 +436,11 @@ async fn join_all(node: &mesh::Node, join_tokens: &[String]) -> Option<String> {
             .await;
     let failures: Vec<String> = results
         .into_iter()
-        .filter_map(|result| result.err().map(|error| format!("{error:#}")))
+        .filter_map(|result| {
+            result
+                .err()
+                .map(|error| super::printable_join_error(&error))
+        })
         .collect();
     (!failures.is_empty()).then(|| {
         format!(

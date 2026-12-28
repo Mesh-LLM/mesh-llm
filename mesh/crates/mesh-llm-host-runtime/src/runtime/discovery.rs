@@ -261,11 +261,7 @@ fn filter_rediscovery_meshes<'a>(
 }
 
 fn rediscovery_mesh_name_matches(mesh: &nostr::DiscoveredMesh, name: &str) -> bool {
-    mesh.listing
-        .name
-        .as_ref()
-        .map(|candidate| candidate.eq_ignore_ascii_case(name))
-        .unwrap_or(false)
+    mesh.listing.is_named(name)
 }
 
 fn report_no_rediscovery_meshes(

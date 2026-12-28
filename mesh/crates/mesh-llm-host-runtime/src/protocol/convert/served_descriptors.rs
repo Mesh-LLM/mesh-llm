@@ -4,7 +4,7 @@ use super::{
     can_name_a_model, proto_capability_level_to_local, proto_identity_to_local,
     proto_model_metadata_to_local,
 };
-use crate::mesh::{PeerAnnouncement, ServedModelDescriptor};
+use crate::mesh::{PeerAnnouncement, ServedModelDescriptor, ServedModelIdentity};
 use crate::proto::node;
 
 mod legacy_model_gates;
@@ -30,7 +30,35 @@ pub(super) fn restore_served_descriptors(
             .filter_map(proto_descriptor_to_local)
             .collect();
     }
-    legacy_model_gates::restore(&source.legacy_lightning_offers, ann)
+    legacy_model_gates::restore(&source.legacy_lightning_offers, ann)?;
+    // After the gates, which may name the public id as the peer wrote it.
+    for descriptor in &mut ann.served_model_descriptors {
+        leave_out_hidden_public_id(&mut descriptor.identity);
+    }
+    Some(())
+}
+
+/// Leaves out all the texts that make up a model's public id when one of them
+/// holds a hidden character: the others alone would be the id of another model,
+/// such as the default revision of the same one. The descriptor stays, or a
+/// gated model would look like a free one.
+fn leave_out_hidden_public_id(identity: &mut ServedModelIdentity) {
+    let mut texts = [
+        &mut identity.canonical_ref,
+        &mut identity.repository,
+        &mut identity.revision,
+        &mut identity.artifact,
+        &mut identity.local_file_name,
+        &mut identity.identity_hash,
+    ];
+    if texts
+        .iter()
+        .any(|text| text.as_deref().is_some_and(|text| !can_name_a_model(text)))
+    {
+        for text in &mut texts {
+            **text = None;
+        }
+    }
 }
 
 /// Whether an identity names a model this node can list.
@@ -277,31 +305,56 @@ mod tests {
         }
     }
 
-    /// The texts of a public id are left out when they hold a hidden character.
-    /// The descriptor stays, or a gated model would look like a free one.
+    /// A public id with a hidden character is left out whole. The descriptor
+    /// stays, or a gated model would look like a free one.
     #[test]
-    fn a_descriptor_keeps_its_requirements_when_a_text_is_left_out() {
-        let descriptor = node::ServedModelDescriptor {
-            identity: Some(node::ServedModelIdentity {
-                model_name: "gated".to_string(),
-                canonical_ref: Some("org/gated\u{1b}[2J".to_string()),
-                repository: Some("org/gated\u{202e}".to_string()),
-                revision: Some("main".to_string()),
-                ..Default::default()
-            }),
-            requires: vec![node::ChannelRequirement {
-                channel: "pay".to_string(),
-                ..Default::default()
-            }],
+    fn a_public_id_with_a_hidden_character_is_left_out_whole() {
+        let clean = node::ServedModelIdentity {
+            model_name: "gated".to_string(),
+            source_kind: node::ModelSourceKind::HuggingFace as i32,
+            canonical_ref: Some("org/gated@dev/gated-Q4_K_M.gguf".to_string()),
+            repository: Some("org/gated".to_string()),
+            revision: Some("dev".to_string()),
+            artifact: Some("gated-Q4_K_M.gguf".to_string()),
             ..Default::default()
         };
+        let decoded = |identity| {
+            let source = node::PeerAnnouncement {
+                served_model_descriptors: vec![node::ServedModelDescriptor {
+                    identity: Some(identity),
+                    requires: vec![node::ChannelRequirement {
+                        channel: "pay".to_string(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..announcement_with_legacy_routes()
+            };
+            let (_, ann) = proto_ann_to_local(&source).unwrap();
+            let [descriptor] = ann.served_model_descriptors.try_into().unwrap();
+            descriptor
+        };
+        let public_id = |descriptor: &ServedModelDescriptor| {
+            crate::mesh::public_model_id_from_identity(&descriptor.identity)
+        };
+        assert_eq!(
+            public_id(&decoded(clean.clone())).as_deref(),
+            Some("org/gated@dev:Q4_K_M")
+        );
 
-        let local = proto_descriptor_to_local(&descriptor).expect("the model is kept");
-
-        assert_eq!(local.requires.len(), 1);
-        assert_eq!(local.identity.canonical_ref, None);
-        assert_eq!(local.identity.repository, None);
-        assert_eq!(local.identity.revision.as_deref(), Some("main"));
+        let hide = |text: &mut Option<String>| text.as_mut().unwrap().push('\u{202e}');
+        let [mut reference, mut repository, mut revision, mut artifact] =
+            std::array::from_fn(|_| clean.clone());
+        hide(&mut reference.canonical_ref);
+        hide(&mut repository.repository);
+        hide(&mut revision.revision);
+        hide(&mut artifact.artifact);
+        for identity in [reference, repository, revision, artifact] {
+            let descriptor = decoded(identity);
+            assert_eq!(public_id(&descriptor), None);
+            assert_eq!(descriptor.identity.model_name, "gated");
+            assert_eq!(descriptor.requires.len(), 1);
+        }
     }
 
     /// Older identity-aware peers still restore the identities they actually advertise.

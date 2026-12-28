@@ -9,7 +9,7 @@ use subtle::ConstantTimeEq;
 
 pub(crate) use crate::discovery::{DiscoveryScope, MeshDiscoveryMode};
 use crate::network::nostr;
-use crate::network::receipt_audit::printable_text;
+use crate::network::receipt_audit::{hidden, printable_label, printable_text};
 
 pub const LAN_SERVICE_TYPE: &str = "_mesh-llm._tcp.local.";
 pub(crate) const LAN_DETAILS_PATH: &str = "/api/discovery/lan-details";
@@ -944,8 +944,8 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
 
     Ok(LanMeshAdvertisement {
         mesh_id: optional_txt(props, "mesh_id"),
-        mesh_name: optional_txt(props, "name"),
-        region: optional_txt(props, "region"),
+        mesh_name: txt_label(props, "name"),
+        region: txt_label(props, "region"),
         serving_summary: unpack_txt_list(props.get("serving").copied().unwrap_or_default()),
         wanted_summary: unpack_txt_list(props.get("wanted").copied().unwrap_or_default()),
         on_disk_summary: unpack_txt_list(props.get("on_disk").copied().unwrap_or_default()),
@@ -956,7 +956,7 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
         token_fingerprint: optional_txt(props, "tok_fp"),
         details_path: optional_txt(props, "details"),
         proof_challenge: optional_txt(props, "proof_challenge"),
-        app_version: optional_txt(props, "version"),
+        app_version: txt_label(props, "version"),
         join_material: LanJoinMaterial::RequiresSuppliedToken,
         endpoint_addr_b64: optional_txt(props, "ep_addr"),
     })
@@ -994,10 +994,21 @@ where
         .map_err(|err| anyhow::anyhow!("invalid mDNS TXT property '{key}': {err}"))
 }
 
+/// A value the node uses. One with a hidden character is left out: without the
+/// character, it would be another value.
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
-        .map(|value| printable_text(value).trim().to_string())
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty() && !value.contains(hidden))
+        .map(str::to_string)
+}
+
+/// A value people read, short and without its hidden characters.
+fn txt_label(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
+    props
+        .get(key)
+        .map(|value| printable_label(value).trim().to_string())
         .filter(|value| !value.is_empty())
 }
 
@@ -1034,8 +1045,9 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
-        .map(|value| printable_text(value).trim().to_string())
-        .filter(|value| !value.is_empty())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && !value.contains(hidden))
+        .map(str::to_string)
         .collect()
 }
 
@@ -1183,16 +1195,24 @@ mod tests {
     fn a_decoded_lan_advertisement_holds_no_terminal_control_characters() {
         let mut listing = sample_listing("tok");
         listing.name = Some("lab\u{1b}]0;title\u{7}".to_string());
+        listing.mesh_id = Some("a\nb".to_string());
         listing.serving = vec!["one\u{1b}[31m".to_string(), "two".to_string()];
-        let txt = LanMeshAdvertisement::from_listing(&listing, Some("tok"), Some("1\r2"), false)
-            .to_txt_properties()
-            .expect("txt should encode");
+        let mut txt =
+            LanMeshAdvertisement::from_listing(&listing, Some("tok"), Some("1\r2"), false)
+                .to_txt_properties()
+                .expect("txt should encode");
 
         let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
 
         assert_eq!(decoded.mesh_name.as_deref(), Some("lab]0;title"));
-        assert_eq!(decoded.serving_summary, ["one[31m", "two"]);
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
         assert_eq!(decoded.app_version.as_deref(), Some("12"));
+
+        let version = txt.iter_mut().find(|(key, _)| key == "version");
+        version.expect("a version").1 = "9".repeat(241);
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.app_version, Some("9".repeat(240)));
     }
 
     #[test]
