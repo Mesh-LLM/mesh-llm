@@ -45,11 +45,11 @@ impl AttestationPolicy {
     pub fn from_env() -> Self {
         match std::env::var(REQUIRE_ATTESTATION_ENV)
             .ok()
+            .map(|v| v.trim().to_ascii_lowercase())
             .as_deref()
-            .map(str::trim)
         {
-            Some("1" | "true" | "TRUE" | "yes" | "YES") => Self::Required,
-            Some("0" | "false" | "FALSE" | "no" | "NO") => Self::Off,
+            Some("1" | "true" | "yes" | "required") => Self::Required,
+            Some("0" | "false" | "no" | "off") => Self::Off,
             _ => Self::VerifyIfPresent,
         }
     }
@@ -211,12 +211,9 @@ fn validate_github_identity(identity: &str, target: &AttestationTarget) -> Resul
     }
 
     if let Some(workflow_path) = target.workflow_path.as_deref() {
-        let workflow_prefix = format!(
-            "{}{}@",
-            repo_prefix,
-            workflow_path.trim_start_matches('/').to_ascii_lowercase()
-        );
-        if !identity_lower.starts_with(&workflow_prefix) {
+        let rest = &identity[repo_prefix.len()..];
+        let expected_workflow = format!("{}@", workflow_path.trim_start_matches('/'));
+        if !rest.starts_with(&expected_workflow) {
             bail!(
                 "attestation identity '{identity}' does not match expected workflow '{workflow_path}' in '{}'",
                 target.repo
@@ -239,7 +236,7 @@ pub async fn fetch_and_verify_github_attestation(
     }
 
     let url = format!(
-        "{}/repos/{}/attestations/sha256:{}?predicate_type={}",
+        "{}/repos/{}/attestations/sha256:{}?predicate_type={}&per_page=100",
         target.api_base(),
         target.repo.trim(),
         sha256_hex.trim().to_ascii_lowercase(),
@@ -259,23 +256,10 @@ pub async fn fetch_and_verify_github_attestation(
     }
     if !response.status().is_success() {
         let status = response.status();
-        match policy {
-            AttestationPolicy::Required => {
-                bail!(
-                    "GitHub attestation lookup for {} (sha256:{sha256_hex}) failed with HTTP {status}",
-                    target.repo
-                );
-            }
-            AttestationPolicy::VerifyIfPresent => {
-                tracing::warn!(
-                    repo = %target.repo,
-                    %status,
-                    "GitHub attestation lookup unavailable; continuing with SHA-256 verification"
-                );
-                return Ok(AttestationOutcome::Unattested);
-            }
-            AttestationPolicy::Off => return Ok(AttestationOutcome::Skipped),
-        }
+        bail!(
+            "GitHub attestation lookup for {} (sha256:{sha256_hex}) failed with HTTP {status}",
+            target.repo
+        );
     }
 
     let payload: GitHubAttestationsResponse = response

@@ -178,20 +178,23 @@ async fn prepare_resolved_plugin(
     let attestation_target = mesh_llm_system::attestation::AttestationTarget::repo_any_workflow(
         resolved.source.repo_slug(),
     );
-    mesh_llm_system::attestation::fetch_and_verify_github_attestation(
+    let attestation_result = mesh_llm_system::attestation::fetch_and_verify_github_attestation(
         release_client.http_client(),
         &verified_sha256,
         &attestation_target,
         mesh_llm_system::attestation::AttestationPolicy::from_env(),
     )
-    .await
-    .with_context(|| {
-        format!(
-            "verify GitHub attestation for plugin {} ({})",
-            resolved.plugin_name,
-            resolved.source.repo_slug()
-        )
-    })?;
+    .await;
+    if let Err(err) = attestation_result {
+        let _ = fs::remove_file(&archive_path);
+        return Err(err).with_context(|| {
+            format!(
+                "verify GitHub attestation for plugin {} ({})",
+                resolved.plugin_name,
+                resolved.source.repo_slug()
+            )
+        });
+    }
 
     progress.report(PluginProgressEvent::Extracting {
         asset: asset.name.clone(),
