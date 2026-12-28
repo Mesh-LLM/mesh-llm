@@ -379,7 +379,7 @@ async fn try_rejoin_rediscovery_mesh(node: &mesh::Node, mesh: &nostr::Discovered
                     "Failed to re-join mesh {}",
                     mesh.listing.name.as_deref().unwrap_or("unnamed")
                 ),
-                detail: Some(super::printable_join_error(&err)),
+                detail: Some(crate::network::receipt_audit::printable_error(&err)),
             });
             false
         }

@@ -1175,13 +1175,18 @@ fn can_name_a_model(text: &str) -> bool {
     !text.contains(hidden)
 }
 
+/// Whether a name in a peer's list of models is kept.
+fn keeps_model_name(name: &str) -> bool {
+    name.len() <= MAX_REMOTE_MODEL_NAME_BYTES && can_name_a_model(name)
+}
+
 /// Sanitize a remotely-supplied list of model names: drop entries that exceed
 /// the per-name byte cap or hold a hidden character, and keep at most
 /// `MAX_REMOTE_MODEL_LIST_LEN` of them.
 fn cap_remote_model_names(names: &[String]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| name.len() <= MAX_REMOTE_MODEL_NAME_BYTES && can_name_a_model(name))
+        .filter(|name| keeps_model_name(name))
         .take(MAX_REMOTE_MODEL_LIST_LEN)
         .cloned()
         .collect()
@@ -1244,10 +1249,15 @@ pub(crate) fn proto_ann_to_local(
         first_joined_mesh_ts: pa.first_joined_mesh_ts,
         models: cap_remote_model_names(&pa.catalog_models),
         vram_bytes: pa.vram_bytes,
-        model_source: pa
-            .model_source
-            .clone()
-            .filter(|source| can_name_a_model(source)),
+        // The source of the first model served. When that one is dropped, the
+        // next in the list must not take its place under this source.
+        model_source: pa.model_source.clone().filter(|source| {
+            can_name_a_model(source)
+                && pa
+                    .serving_models
+                    .first()
+                    .is_none_or(|name| keeps_model_name(name))
+        }),
         serving_models: cap_remote_model_names(&pa.serving_models),
         hosted_models,
         available_models: Vec::new(),
@@ -1963,6 +1973,45 @@ mod tests {
         let (_addr, ann) = proto_ann_to_local(&proto).expect("announcement should decode");
         let relayed = local_ann_to_proto_ann(&ann).encode_to_vec();
         assert!(!relayed.windows(5).any(|bytes| bytes == b"\x1b[31m"));
+    }
+
+    /// The source an older peer announces is that of the first model it serves.
+    #[test]
+    fn proto_ann_to_local_keeps_a_model_source_with_its_own_model() {
+        use crate::proto::node;
+
+        let decoded = |first: &str| {
+            let (_addr, ann) = proto_ann_to_local(&node::PeerAnnouncement {
+                endpoint_id: vec![1; 32],
+                role: node::NodeRole::Worker as i32,
+                serving_models: vec![first.to_string(), "secondary".to_string()],
+                model_source: Some("acme/primary-GGUF:Q4_K_M".to_string()),
+                ..Default::default()
+            })
+            .expect("announcement should decode");
+            let sources: Vec<_> = ann
+                .served_model_descriptors
+                .into_iter()
+                .map(|served| (served.identity.model_name, served.identity.repository))
+                .collect();
+            (ann.model_source, sources)
+        };
+
+        let (source, served) = decoded("primary");
+        assert_eq!(source.as_deref(), Some("acme/primary-GGUF:Q4_K_M"));
+        assert_eq!(
+            served,
+            [
+                ("primary".to_string(), Some("acme/primary-GGUF".to_string())),
+                ("secondary".to_string(), None),
+            ]
+        );
+        let too_long = "p".repeat(MAX_REMOTE_MODEL_NAME_BYTES + 1);
+        for dropped in ["primary\u{1b}", too_long.as_str()] {
+            let (source, served) = decoded(dropped);
+            assert_eq!(source, None);
+            assert_eq!(served, [("secondary".to_string(), None)]);
+        }
     }
 
     /// Names shown to a person lose their hidden characters. The certificate

@@ -49,7 +49,6 @@ fn leave_out_hidden_public_id(identity: &mut ServedModelIdentity) {
         &mut identity.revision,
         &mut identity.artifact,
         &mut identity.local_file_name,
-        &mut identity.identity_hash,
     ];
     if texts
         .iter()
@@ -59,6 +58,10 @@ fn leave_out_hidden_public_id(identity: &mut ServedModelIdentity) {
             **text = None;
         }
     }
+    // No part of the public id: it ties the descriptor to its runtime.
+    identity
+        .identity_hash
+        .take_if(|hash| !can_name_a_model(hash));
 }
 
 /// Whether an identity names a model this node can list.
@@ -316,6 +319,7 @@ mod tests {
             repository: Some("org/gated".to_string()),
             revision: Some("dev".to_string()),
             artifact: Some("gated-Q4_K_M.gguf".to_string()),
+            identity_hash: Some("abc123".to_string()),
             ..Default::default()
         };
         let decoded = |identity| {
@@ -354,7 +358,15 @@ mod tests {
             assert_eq!(public_id(&descriptor), None);
             assert_eq!(descriptor.identity.model_name, "gated");
             assert_eq!(descriptor.requires.len(), 1);
+            // the catalog finds the runtime of the model by its hash
+            let hash = descriptor.identity.identity_hash;
+            assert_eq!(hash.as_deref(), Some("abc123"));
         }
+        let mut hash = clean.clone();
+        hide(&mut hash.identity_hash);
+        let descriptor = decoded(hash);
+        assert_eq!(descriptor.identity.identity_hash, None);
+        assert_eq!(public_id(&descriptor), public_id(&decoded(clean)));
     }
 
     /// Older identity-aware peers still restore the identities they actually advertise.

@@ -439,7 +439,7 @@ async fn join_all(node: &mesh::Node, join_tokens: &[String]) -> Option<String> {
         .filter_map(|result| {
             result
                 .err()
-                .map(|error| super::printable_join_error(&error))
+                .map(|error| crate::network::receipt_audit::printable_error(&error))
         })
         .collect();
     (!failures.is_empty()).then(|| {

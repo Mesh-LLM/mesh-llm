@@ -12,6 +12,10 @@ use std::fmt::Write;
 /// The most characters of one peer-chosen text this node logs or keeps.
 pub(super) const SHOWN_CHARS: usize = 240;
 
+/// The most characters of an error this node prints. Longer than a name: the
+/// cause that explains it comes last.
+const PRINTED_ERROR_CHARS: usize = 1_000;
+
 /// Whether a character moves the cursor, ends the line, or changes the
 /// direction text is drawn in.
 pub(crate) fn hidden(c: char) -> bool {
@@ -34,6 +38,16 @@ pub(crate) fn printable_label(text: &str) -> String {
     text.chars()
         .filter(|c| !hidden(*c))
         .take(SHOWN_CHARS)
+        .collect()
+}
+
+/// Why something with a peer failed, with its causes, to print. A peer that
+/// closes the connection chooses the reason the error ends with.
+pub(crate) fn printable_error(error: &anyhow::Error) -> String {
+    format!("{error:#}")
+        .chars()
+        .filter(|c| !hidden(*c))
+        .take(PRINTED_ERROR_CHARS)
         .collect()
 }
 
@@ -138,6 +152,14 @@ mod tests {
         let long = format!("{}{}", "\u{202e}".repeat(500), "é".repeat(500));
         assert_eq!(printable_label(&long), "é".repeat(SHOWN_CHARS));
         assert_eq!(printable_text(&long), "é".repeat(500));
+    }
+
+    #[test]
+    fn a_printed_error_keeps_its_causes_and_an_end() {
+        let refused = anyhow::anyhow!("closed: go\u{1b}[2J away\n").context("join failed");
+        assert_eq!(printable_error(&refused), "join failed: closed: go[2J away");
+        let endless = anyhow::anyhow!("x".repeat(100_000));
+        assert_eq!(printable_error(&endless).len(), PRINTED_ERROR_CHARS);
     }
 
     #[test]

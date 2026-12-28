@@ -88,7 +88,7 @@ mod verdict;
 mod worker;
 mod worker_pool;
 
-pub(crate) use peer_text::{hidden, printable_label, printable_text};
+pub(crate) use peer_text::{hidden, printable_error, printable_label, printable_text};
 
 /// How long the verdict of a watched turn may take from its response: a
 /// drawn turn may wait in the audit queue for the whole challenge window,

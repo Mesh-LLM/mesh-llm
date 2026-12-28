@@ -819,7 +819,7 @@ fn lan_discovered_mesh(
         source: MeshDiscoveryMode::Mdns.source(),
         service_type: LAN_SERVICE_TYPE,
         instance_name: printable_text(service.get_fullname()),
-        host: printable_text(service.get_hostname()),
+        host: printable_label(service.get_hostname()),
         port: service.get_port(),
         addresses: service
             .get_addresses()
@@ -999,8 +999,10 @@ where
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
+        // Before the trim, which would take a line break off either end.
+        .filter(|value| !value.contains(hidden))
         .map(|value| value.trim())
-        .filter(|value| !value.is_empty() && !value.contains(hidden))
+        .filter(|value| !value.is_empty())
         .map(str::to_string)
 }
 
@@ -1045,8 +1047,9 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
+        .filter(|value| !value.contains(hidden))
         .map(str::trim)
-        .filter(|value| !value.is_empty() && !value.contains(hidden))
+        .filter(|value| !value.is_empty())
         .map(str::to_string)
         .collect()
 }
@@ -1208,6 +1211,18 @@ mod tests {
         assert_eq!(decoded.mesh_id, None);
         assert_eq!(decoded.serving_summary, ["two"]);
         assert_eq!(decoded.app_version.as_deref(), Some("12"));
+
+        // A line break at either end is not a space to trim.
+        for (key, value) in [("mesh_id", "ab\n"), ("serving", "\nthree|two")] {
+            let sent = txt.iter_mut().find(|(sent, _)| sent == key);
+            match sent {
+                Some(sent) => sent.1 = value.to_string(),
+                None => txt.push((key.to_string(), value.to_string())),
+            }
+        }
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
 
         let version = txt.iter_mut().find(|(key, _)| key == "version");
         version.expect("a version").1 = "9".repeat(241);

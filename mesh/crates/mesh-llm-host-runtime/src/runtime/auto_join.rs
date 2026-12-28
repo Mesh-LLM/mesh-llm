@@ -8,7 +8,7 @@ use super::{
 use super::{RuntimeOptions, RuntimeSurface};
 use crate::mesh::{self};
 use crate::models;
-use crate::network::receipt_audit::printable_text;
+use crate::network::receipt_audit::printable_error;
 use crate::network::{discovery as mesh_discovery, nostr};
 use anyhow::{Context, Result};
 use mesh_llm_events::{ConsoleSessionMode, OutputEvent, emit_event};
@@ -476,12 +476,6 @@ pub(super) async fn default_models_for_vram_blocking(my_vram_gb: f64) -> Result<
 
 pub use super::discovery::nostr_relays;
 
-/// Why a join failed, to print. A peer that closes the connection chooses the
-/// reason the error ends with.
-pub(super) fn printable_join_error(error: &anyhow::Error) -> String {
-    printable_text(&format!("{error:#}"))
-}
-
 pub(super) async fn attempt_run_auto_join(
     node: &mesh::Node,
     join_attempts: &[(String, Option<String>)],
@@ -499,7 +493,7 @@ pub(super) async fn attempt_run_auto_join(
             Some(Ok(successful_join)) => {
                 return build_successful_run_auto_join(node, successful_join).await;
             }
-            Some(Err(err)) => outcome.last_join_error = Some(printable_join_error(&err)),
+            Some(Err(err)) => outcome.last_join_error = Some(printable_error(&err)),
             None => {}
         }
     }
@@ -523,7 +517,7 @@ pub(super) async fn attempt_run_auto_join(
                 break;
             }
             Err(err) => {
-                let reason = printable_join_error(&err);
+                let reason = printable_error(&err);
                 tracing::warn!("Failed to join via token: {reason}");
                 outcome.last_join_error = Some(reason);
             }
@@ -545,10 +539,7 @@ pub(super) async fn attempt_fast_auto_join(
         Ok(Some(successful_join)) => Some(Ok(successful_join)),
         Ok(None) => None,
         Err(err) => {
-            tracing::warn!(
-                "Fast auto-join probe failed: {}",
-                printable_join_error(&err)
-            );
+            tracing::warn!("Fast auto-join probe failed: {}", printable_error(&err));
             Some(Err(err))
         }
     }
@@ -1019,7 +1010,7 @@ mod tests {
             format!("{error:#}").contains('\u{1b}'),
             "the reason arrives as the peer wrote it: {error:?}"
         );
-        let printed = printable_join_error(&error);
+        let printed = printable_error(&error);
         assert!(printed.contains("go away[2Jall good"), "{printed}");
         assert!(
             !printed.contains(crate::network::receipt_audit::hidden),
