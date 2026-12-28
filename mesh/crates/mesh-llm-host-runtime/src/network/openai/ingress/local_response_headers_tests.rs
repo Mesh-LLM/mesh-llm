@@ -301,3 +301,33 @@ async fn a_nonce_that_is_not_one_uuidv4_is_replaced_and_never_repeated() {
         assert!(!head.contains("attacker"), "{head}");
     }
 }
+
+#[tokio::test]
+async fn local_openai_ingress_rejects_foreign_host_and_cross_origin_requests() {
+    let node = virtual_model_node().await;
+    for (host, origin) in [
+        ("evil.example:9337", None),
+        ("localhost:9337", Some("https://evil.example")),
+        ("127.0.0.1:9337", Some("http://evil.example:8080")),
+    ] {
+        let (mut client, ingress) = open_client(&node, &[9]).await;
+        let origin_line = origin
+            .map(|o| format!("Origin: {o}\r\n"))
+            .unwrap_or_default();
+        let req = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: {host}\r\n{origin_line}Content-Type: text/plain\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        client.write_all(req.as_bytes()).await.unwrap();
+        let mut buf = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let head = String::from_utf8_lossy(&buf);
+        assert!(
+            head.starts_with("HTTP/1.1 403 "),
+            "expected 403 for host={host} origin={origin:?}, got: {head}"
+        );
+        let _ = ingress.await;
+    }
+}

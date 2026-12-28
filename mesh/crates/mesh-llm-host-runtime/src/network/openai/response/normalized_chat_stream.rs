@@ -433,6 +433,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
+    /// Most bytes buffered for a single incomplete SSE frame before failing
+    /// the relay, matching `chat_stream.rs`.
+    const MAX_SSE_CARRY_BYTES: usize = 8 * 1024 * 1024;
     let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
     framing.feed(&probe.buffered[parsed.header_end..], |_| {});
     let mut read_failed = false;
@@ -533,6 +536,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
         framing.feed(&chunk[..n], |_| {});
         push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
+        if carry.len() > MAX_SSE_CARRY_BYTES {
+            return Err(anyhow!("upstream SSE frame exceeds 8 MiB"));
+        }
         if carry.contains('\r') {
             carry = carry.replace("\r\n", "\n");
         }
