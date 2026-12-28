@@ -687,15 +687,15 @@ curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 
 ```bash
 cd mesh/crates/mesh-llm-ui/
-npm run test:run
-npm run typecheck
+pnpm test
+pnpm run typecheck
 just build
 ```
 
 - Live badges show only `Client`, `Standby`, `Loading`, and `Serving`
 - Wakeable capacity renders in a separate section from topology peers and live nodes
 - Wakeable entries do not appear in the topology peer list
-- Validation uses `npm run test:run`, `npm run typecheck`, and `just build`
+- Validation uses `pnpm test`, `pnpm run typecheck`, and `just build`
 - `just build` must leave `target/debug/mesh-llm` with exactly one adjacent
   `target/debug/native-runtimes/<runtime-id>/` tree. Validate it with
   `./target/debug/mesh-llm --log-format json runtime list`; CI also starts the
@@ -902,6 +902,8 @@ implementation gate.
 - Kill a node, restart it with `--join <token>`
 - Rejoin loop (60s) reconnects to bootstrap if connection drops
 - Inbound reconnection clears dead_peers entry
+- The first connection back after losing all of them, in either direction, clears
+  every dead_peers entry, so a node that was itself offline finds the whole mesh again
 - Model goes warm again, cross-model routing resumes
 
 ### 13. Gossip stability

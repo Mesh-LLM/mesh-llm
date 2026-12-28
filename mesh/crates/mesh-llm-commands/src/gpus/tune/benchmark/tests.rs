@@ -1065,6 +1065,41 @@ fn benchmark_trials_do_not_report_as_started_nodes() {
 }
 
 #[test]
+fn benchmark_trials_leave_the_saved_node_identity_alone() {
+    let command = build_trial_child_command(
+        std::path::Path::new("/bin/mesh-llm"),
+        std::path::Path::new("/tmp/config.toml"),
+        9337,
+        3131,
+        false,
+    );
+    assert_eq!(
+        command
+            .get_envs()
+            .find(|(key, _)| *key == "MESH_LLM_EPHEMERAL_KEY")
+            .and_then(|(_, value)| value),
+        Some(std::ffi::OsStr::new("1"))
+    );
+}
+
+#[test]
+fn benchmark_trials_do_not_restore_prompts_from_disk() {
+    let command = build_trial_child_command(
+        std::path::Path::new("/bin/mesh-llm"),
+        std::path::Path::new("/tmp/config.toml"),
+        9337,
+        3131,
+        false,
+    );
+    assert!(
+        command
+            .get_envs()
+            .any(|(key, value)| key == "MESH_LLM_KV_CACHE_DISK"
+                && value.is_some_and(|value| value == "off"))
+    );
+}
+
+#[test]
 fn child_debug_telemetry_is_opt_in() {
     let command = build_trial_child_command(
         std::path::Path::new("/bin/mesh-llm"),
@@ -1121,6 +1156,7 @@ fn succeeded_trial_with_memory(
         decode_tok_s: Some(decode_tok_s),
         ttft_ms: None,
         decode_only_tok_s: None,
+        prefill: None,
         timings: Some(TuneBenchmarkTimingStats {
             total_ms: request_ms + 1000.0,
             setup_ms: 10.0,
@@ -1247,7 +1283,7 @@ fn old_schema_json_without_streaming_fields_deserializes_as_non_streaming_histor
 }
 
 #[test]
-fn new_streaming_report_marks_streaming_v1_and_records_trial_unit() {
+fn new_streaming_report_marks_streaming_v2_and_records_trial_unit() {
     let report = TuneBenchmarkTargetReport {
         requested: "model".to_string(),
         throughput_tolerance_pct: 10.0,
@@ -1256,12 +1292,12 @@ fn new_streaming_report_marks_streaming_v1_and_records_trial_unit() {
         pareto_frontier: Vec::new(),
         selection_reason: None,
         trials: Vec::new(),
-        metrics_schema: TuneBenchmarkMetricsSchema::StreamingV1,
+        metrics_schema: TuneBenchmarkMetricsSchema::StreamingV2,
         trial_unit: Some(benchmark_trial_unit_definition()),
     };
 
     let value = serde_json::to_value(&report).expect("report serializes");
-    assert_eq!(value["metrics_schema"], "streaming_v1");
+    assert_eq!(value["metrics_schema"], "streaming_v2");
     assert!(
         value["trial_unit"]["trial"]
             .as_str()

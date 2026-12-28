@@ -222,6 +222,14 @@ pub(crate) fn validate_model_entry(
     gpu_assignment: GpuAssignment,
     defaults_hardware: Option<&HardwareConfig>,
 ) -> DiagnosticResult {
+    if let Some(sources) = model.download_sources.as_deref()
+        && let Some(first_error) =
+            crate::validate_download_sources(sources, &format!("{base_path}.download_sources"))
+                .into_iter()
+                .next()
+    {
+        return Err(first_error);
+    }
     if let Some(provider) = &model.provider {
         validate_non_empty(provider, &format!("{base_path}.provider"))?;
         if let Some(variant) = &model.variant {

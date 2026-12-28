@@ -13,3 +13,11 @@ unsound = "none"
 [[advisories.ignore]]
 id = "RUSTSEC-2026-0620"
 reason = "curve25519-dalek 4.1.3 uses the AVX-512 backend only on nightly; MeshLLM builds on stable"
+
+# zbus 5 (via keyring 4 in mesh-llm-identity, Linux only) has no fixed 5.x release.
+# keyring 5 moves to zbus 6 but is still in alpha. MeshLLM only calls the Secret
+# Service on the session bus, which other users can't reach, and a dropped
+# connection makes that call fail. Remove when keyring 5 is released.
+[[advisories.ignore]]
+id = "RUSTSEC-2026-0724"
+reason = "zbus 5 is only used as a session bus client to reach the keyring; the fix needs keyring 5, still in alpha"

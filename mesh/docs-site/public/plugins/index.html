@@ -10,17 +10,17 @@
 
 
 <title>Extending Mesh - Mesh LLM</title>
-<meta name="description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<meta name="description" content="Published Mesh plugins for alternative inference engines, agent tools, observability, Lightning payments, post-training distillation and distributed GPU compute.">
 <link rel="canonical" href="https://meshllm.cloud/plugins/">
 <meta name="theme-color" content="#09090b">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Extending Mesh - Mesh LLM">
-<meta property="og:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<meta property="og:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability, Lightning payments, post-training distillation and distributed GPU compute.">
 <meta property="og:url" content="https://meshllm.cloud/plugins/">
 <meta property="og:site_name" content="Mesh LLM">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="Extending Mesh - Mesh LLM">
-<meta name="twitter:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability and Lightning payments.">
+<meta name="twitter:description" content="Published Mesh plugins for alternative inference engines, agent tools, observability, Lightning payments, post-training distillation and distributed GPU compute.">
 <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/site.generated.css">
 
@@ -75,8 +75,8 @@
   <main class="shell min-w-0 py-12 sm:py-16" data-pagefind-body>
   <header class="docs-page-hero">
     <h1 class="text-balance font-display text-[clamp(2.5rem,12vw,5rem)] leading-[0.95] text-fg">Extending Mesh</h1>
-    <p class="lead mt-4 max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Plugins run alongside Mesh as separate processes. Use them to run another inference engine, connect agent tools, keep signed records, track GPU energy use or add Lightning payments.</p>
-    <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.81.0 does not bundle plugins. These 16 integrations have published binary releases in the Mesh-LLM organization. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
+    <p class="lead mt-4 max-w-[42rem] text-pretty text-base leading-7 text-muted sm:text-lg">Plugins run alongside Mesh as separate processes. Use them to run another inference engine, connect agent tools, keep signed records, track GPU energy use, add Lightning payments, distill local models or share GPU compute.</p>
+    <p class="mt-4 max-w-[48rem] text-sm leading-6 text-muted">Mesh 0.81.0 does not bundle plugins. These 19 integrations have published binary releases from Mesh-LLM and community authors. Choose a plugin below, download the release for your machine, and follow its setup instructions.</p>
     <div class="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm">
       <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/#install-a-plugin">Install and configure plugins →</a>
       <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="/docs/plugins/developing-plugins/">Build a plugin →</a>
@@ -85,15 +85,17 @@
 
   <nav class="mt-8 flex flex-wrap gap-x-6 gap-y-2 border-y border-line-soft py-3 text-sm" aria-label="Plugin categories">
 
-      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#inference">Inference engines and endpoints (6)</a>
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#inference">Inference engines and endpoints (7)</a>
 
       <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#tools">Agent tools, evidence and observability (7)</a>
 
       <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#payments">Lightning payments and wallets (3)</a>
 
+      <a class="inline-flex min-h-11 items-center text-muted hover:text-fg" href="#compute">Compute and learning (2)</a>
+
   </nav>
 
-  <p class="mt-5 max-w-[48rem] text-sm leading-6 text-muted">Release snapshot checked 2026-12-13. Platform labels describe available archives, not a guarantee that every model, GPU or wallet has been qualified. Check the linked release notes for host compatibility and prerequisites. Plugins are trusted native code, not sandboxed extensions.</p>
+  <p class="mt-5 max-w-[48rem] text-sm leading-6 text-muted">Release snapshot checked 2026-12-28. Platform labels describe available archives, not a guarantee that every model, GPU or wallet has been qualified. Check the linked release notes for host compatibility and prerequisites. Plugins are trusted native code, not sandboxed extensions.</p>
 
 
     <section class="mt-12 scroll-mt-24" id="inference" aria-labelledby="inference-title">
@@ -208,6 +210,22 @@
           </div>
         </article>
 
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="layerstream" aria-labelledby="layerstream-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="layerstream-title">Layerstream</h3>
+            <code class="mt-2 block break-words text-xs text-muted">layerstream</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Run oversized dense and sparse MoE GGUF models by streaming layers and active experts from SSD, with stock llama.cpp and zero GPU memory while idle.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Community plugin (requires Mesh 0.80+). Streams weights from fast SSD with auto-sized partial VRAM residency and optional draft-model speculation; separate CUDA 13 archives are on the release page.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/kleinbem/layerstream-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/kleinbem/layerstream-plugin/releases/tag/v0.6.5">v0.6.5 binaries</a>
+            </div>
+          </div>
+        </article>
+
     </section>
 
     <section class="mt-12 scroll-mt-24" id="tools" aria-labelledby="tools-title">
@@ -273,10 +291,10 @@
           <div class="min-w-0">
             <p class="text-base leading-7 text-fg">Keep signed, hash-chained records of exchanges on the node&#39;s disk and inspect them in an Evidence console page.</p>
             <p class="mt-2 text-sm leading-6 text-muted">Peer confirmation requires both nodes to enable record sharing. A signed record is evidence of an exchange, not proof that an answer is correct.</p>
-            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
             <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
               <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin#readme">Setup and source</a>
-              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.26">v0.1.26 binaries</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.31">v0.1.31 binaries</a>
 
             </div>
 
@@ -394,6 +412,44 @@
 
             </div>
 
+          </div>
+        </article>
+
+    </section>
+
+    <section class="mt-12 scroll-mt-24" id="compute" aria-labelledby="compute-title">
+      <h2 class="font-display text-2xl leading-tight text-fg sm:text-3xl" id="compute-title">Compute and learning</h2>
+      <p class="mt-3 mb-6 max-w-[48rem] text-base leading-7 text-muted">Experimental and community workloads beyond serving: use idle or pooled GPUs on the mesh for post-training distillation and distributed rendering. Not included in the recommended setup set.</p>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="mesh-distill" aria-labelledby="mesh-distill-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="mesh-distill-title">MoA Distillation</h3>
+            <code class="mt-2 block break-words text-xs text-muted">mesh-distill</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Distill captured Mixture-of-Agents turns into verified small local GGUF models with LoRA and DPO on idle GPUs, preempting immediately when local inference starts.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Community plugin. Needs <code>allow_inference_observation = true</code> for automatic preemption and <code>mesh-distill setup-worker</code> to install the isolated CUDA or Apple Silicon MLX training environment.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/kleinbem/mesh-distill-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/kleinbem/mesh-distill-plugin/releases/tag/v0.8.0">v0.8.0 binaries</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="grid min-w-0 scroll-mt-24 gap-3 border-t border-line-soft py-6 sm:grid-cols-[minmax(10rem,1fr)_minmax(0,3fr)] sm:gap-8" id="blender-mesh" aria-labelledby="blender-mesh-title">
+          <div class="min-w-0">
+            <h3 class="text-lg font-semibold leading-snug text-fg" id="blender-mesh-title">Blender Mesh</h3>
+            <code class="mt-2 block break-words text-xs text-muted">blender-mesh</code>
+          </div>
+          <div class="min-w-0">
+            <p class="text-base leading-7 text-fg">Split Blender animation renders across GPUs on a private mesh, with a Render jobs console page and automatic MP4 assembly.</p>
+            <p class="mt-2 text-sm leading-6 text-muted">Experimental. Install matching Blender versions on participating worker nodes (opt in with <code>worker = true</code>) and ffmpeg on the node that starts renders.</p>
+            <p class="mt-3 text-sm leading-6 text-muted">Binaries: macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64</p>
+            <div class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/blender-plugin#readme">Setup and source</a>
+              <a class="inline-flex min-h-11 items-center text-blue-3 underline underline-offset-4" href="https://github.com/Mesh-LLM/blender-plugin/releases/tag/v0.1.0">v0.1.0 binaries</a>
+            </div>
           </div>
         </article>
 

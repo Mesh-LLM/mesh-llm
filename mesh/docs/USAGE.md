@@ -109,7 +109,7 @@ Bare `mesh-llm serve` loads startup models from `[[models]]` in `~/.mesh-llm/con
 
 `mesh-llm benchmark tune` measures local model-serving throughput for already-downloaded local models. It resolves local targets, plans safe startup settings, creates temporary per-trial configs, starts isolated local `mesh-llm serve` children, sends OpenAI-compatible chat-completion requests, reports decode tok/s plus setup/readiness/request/shutdown/total timing stats for each context/batch/ubatch/mmap/mlock/flash-attention/speculative-decoding candidate, and keeps trial logs under `target/gpu-tune/`.
 
-Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates.
+Benchmark tune reports the raw highest-throughput trial, the Pareto frontier for decode tok/s versus `ctx_size`, and a recommended trial. By default, the recommendation treats candidates within `10.0%` of the raw best decode tok/s as throughput-equivalent, then chooses the largest context window among those candidates. Decode tok/s here is completion tokens over the whole request, prefill included. The readiness request sends a different prompt, so it doesn't put the measured one in the cache. A trial's `prefill` counts show how many prompt tokens were cached anyway and how long the rest took. They're missing when the trial failed or the server didn't report them all, and missing means unknown, not uncached.
 
 ```bash
 mesh-llm benchmark tune --model /models/qwen3-8b.gguf
@@ -273,7 +273,13 @@ Strict local-source behavior has these operator-visible invariants:
   inode remain unchanged; otherwise they rehash.
   The persistent cache at `~/.mesh-llm/cache/hashes` (or
   `MESH_LLM_HASH_CACHE_DIR`) remains limited to legacy path-local identities in
-  `fallback` mode. The registered path is only a node-local locator.
+  `fallback` mode, and to the name an already hashed local GGUF is listed
+  under. That name finds the file only while the cache holds its digest and the
+  file is unchanged. After the file changes, or the cache is emptied or moved,
+  load the file once by its path. A changed file then has a new name.
+  Names are looked up only in the Hugging Face cache folder. After a restart,
+  a file elsewhere needs its path, or `hardware.model_path` in its config
+  entry. The registered path is only a node-local locator.
 - Strict inventory and load never consult the model catalog or Hugging Face
   and never use peer artifact transfer. A missing file, incomplete shard set,
   or SHA-256 mismatch excludes that node or fails startup instead of fetching
@@ -424,11 +430,34 @@ the daemon detects host activity and adapts inference admission:
   - `private_coarse_state`: emit the enum only when public-discovery mode is off; use
     known-empty availability publicly.
 
-**Platform support**: unsupported or headless platforms report `Unknown` and
-never infer idle. Manual override (`Auto`/`Active`/`Idle`) is session-only and
-not persisted in config. `reduce_priority` is best-effort: it captures the
-original process state, applies only through a safe platform capability, and
-restores on idle/shutdown.
+**Platform support**: unsupported platforms report `Unknown` and never infer
+idle. So do headless ones, except on Windows (see below). Manual override
+(`Auto`/`Active`/`Idle`) is session-only and not persisted in config.
+`reduce_priority` is best-effort: it captures the original process state,
+applies only through a safe platform capability, and restores on
+idle/shutdown.
+
+**On Windows**, the host is active when any of these holds:
+
+- keyboard or mouse input since the previous poll;
+- a full-screen app in the foreground (a video too), or presentation mode;
+- another program using 15 % or more of one 3D, Compute, Cuda or Graphics
+  engine of a GPU, on average since the previous poll. Video and copy engines
+  do not count. Neither do the node, the processes it started, the desktop
+  compositor, browsers (Chrome, Edge, Firefox, Brave, Opera) and animated
+  wallpapers (Wallpaper Engine, Lively).
+
+A node in session 0, such as one started over SSH or by a third-party service
+wrapper, only sees the GPU signal. The service that `mesh-llm setup` installs
+runs in your own session and sees all three.
+
+An inference server that the node did not start, such as Ollama or Lemonade
+behind the `openai-endpoint` plugin, counts as another program. So does an
+engine that a plugin started and left running when it exited. A peer's request
+to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
+itself. It resumes once the host has been idle for `idle_after_secs` plus
+`resume_debounce_secs`, 330 seconds by default. On such a node, use
+`reduce_priority` or leave the activity policy off.
 
 **Privacy**: no raw owner payloads, input events, app/window names, usernames,
 idle durations, timestamps, or detector errors appear in gossip, public status,
@@ -1057,7 +1086,10 @@ Config precedence:
 - Explicit `--device` overrides the inherited device selector. Stable GPU IDs
   and backend names such as `CUDA0` resolve before native startup, including
   under automatic assignment. `--device CPU` selects CPU without requiring a
-  GPU inventory, while `--device auto` keeps the inherited selector.
+  GPU inventory, while `--device auto` keeps the inherited selector. The flag
+  also places the layers this node runs in a split that another node
+  coordinates, and a node with several GPUs then offers no more memory than the
+  one it names has. A GPU pinned in the config doesn't apply to those layers.
 - Explicit `--mesh-guardrails <disabled|metrics|enforce>` seeds the
   server-side mesh guardrail mode for hosted Skippy startup models and later
   runtime-loaded models.
@@ -1070,12 +1102,23 @@ Config precedence:
   reserved MiB from detected allocatable memory, and the derived target is not
   written back into TOML.
 - Changing this file affects future starts or reloads, not active sessions.
-- Plugin entries stay in the same file.
+- Plugin entries stay in the same file. An entry without a `command` names an
+  installed plugin. If that plugin is not installed (after `plugins delete`,
+  for example), the node starts without it and prints a warning that says how to
+  install it or to remove the entry. `mesh-llm config validate` still refuses
+  its `[plugin.settings]`, which nothing can check, and so does every save from
+  the console, whatever it changes, until the plugin is installed again or its
+  settings are removed. Two leftovers still stop the node: a model whose
+  `provider` is that plugin, which `plugins delete` names, and an
+  `approve_operations` name that only that plugin declared. An entry that
+  grants access to requests still stops the node, as before, unless it is
+  optional.
 - `[plugin.startup]` controls how long mesh-llm waits for an external plugin to
-  connect and initialize. `optional = true` records a missing installed plugin
-  as inactive instead of rejecting the config, and `lazy_start = true` defers
-  process launch until direct plugin use. This is useful for very slow legacy
-  hosts or emulator-assisted startup paths.
+  connect and initialize. `optional = true` lets the node start when the plugin
+  cannot, also for an entry with a `command`, and drops the warning about a
+  plugin that is not installed, unless its settings keep the console from
+  saving. `lazy_start = true` defers process launch until direct plugin use.
+  This is useful for very slow legacy hosts or emulator-assisted startup paths.
 
 ## Choosing a serving strategy
 
@@ -1092,7 +1135,7 @@ mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy through
 | --- | --- | --- |
 | `balanced` | the default; unchanged behaviour | nothing |
 | `interactive` | single-stream and agentic coding | `ngram-suffix` speculation, a run-ahead admission budget, final-stage batching off, layers packed onto the fastest node |
-| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when `--split` is set |
+| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when the model is split |
 
 **It only fills in values nobody has stated.** An explicit `[defaults.*]` or
 `[models.*]` value survives, and an explicit flag such as
@@ -1107,7 +1150,8 @@ so a `[models.*]` block still wins. The log names the full path it wrote —
 that overrides the same key keeps its own value while the global default is
 still written for the models that do not.
 
-On a split, the two strategies also want different layer boundaries. Aggregate
+On a split, whether you passed `--split` or the model is too big for one node,
+the two strategies also want different layer boundaries. Aggregate
 throughput is paced by the slowest stage, so `throughput` levels the stages and
 keeps them level as measurement drifts — the same cut `--auto-balance` makes. A
 single request is not paced by the bottleneck: its stages run serialised per
@@ -1127,7 +1171,8 @@ Two honest limits. `throughput` buys fleet throughput and spends per-request
 latency: on the two-node lab it reached 0.84x the unsplit pair's aggregate while
 a request took about 25% longer. And `interactive` picks the N-gram proposers
 because they suit input-grounded output; on freeform prose they can be a net
-loss, so measure the real workload rather than assuming an uplift.
+loss, so measure the real workload rather than assuming an uplift. They only run
+on a split: a node that holds the whole model generates without them.
 
 ## Speculative decode configuration
 
@@ -1140,8 +1185,8 @@ defaults. The resolved plan is validated once before Skippy starts.
 Set `strategy = "auto"` to use a package recommendation, `"disabled"` for
 the no-speculation baseline, or `"mtp"` for native MTP. A package may also
 publish stable names such as `mtp-cache`; that name is valid only for the
-package that declares it. Direct GGUF serving can use `ngram-cache` or
-`ngram-suffix` when it supplies valid N-gram bounds.
+package that declares it. Direct GGUF serving can use `ngram-suffix`, or
+`ngram-cache` when it supplies valid N-gram bounds.
 
 ```toml
 [[models]]
@@ -1190,8 +1235,9 @@ verify_window_pipeline_depth = 2
 ```
 
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
-omitting the extension controls. Layer packages may declare `ngram-suffix` as
-a request-local proposer and standalone strategy. See
+omitting the extension controls. Without N-gram settings, it uses `ngram_min`,
+`ngram_max`, and `ngram_max_proposal_tokens` as above. Layer packages may
+declare `ngram-suffix` as a request-local proposer and standalone strategy. See
 [Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 
@@ -1375,7 +1421,7 @@ mesh-llm plugins install openai-endpoint
 You can also install directly from GitHub:
 
 ```bash
-mesh-llm plugins install Mesh-LLM/openai-endpoint
+mesh-llm plugins install Mesh-LLM/openai-endpoint-plugin
 ```
 
 Then enable the plugin in `~/.mesh-llm/config.toml`:
@@ -1447,6 +1493,8 @@ curl http://localhost:9337/v1/chat/completions \
 Notes:
 
 - mesh-llm does not start or supervise Lemonade; run it separately with the Desktop app or CLI.
+- On Windows, that makes Lemonade another program on the GPU: read
+  [Host activity policy](#host-activity-policy) before enabling `runtime.activity`.
 - Use the exact model ID returned by Lemonade's `/api/v1/models`.
 - The plugin reads the URL from its validated settings at initialization.
 - Plugin-process health and Lemonade endpoint health are separate; verify both
@@ -1479,7 +1527,10 @@ mesh silently collapses to one node and no peer ever appears. If you run a
 second `mesh-llm serve` on the same machine, give it its own identity first:
 
 - `MESH_LLM_NODE_KEY_PATH=/path/to/second.key` — stable dedicated identity for
-  the second node (recommended; the key file is created on first start).
+  the second node (recommended; the key file is created on first start). Its
+  state, ownership certificate included, is kept apart from the default node's
+  under `~/.mesh-llm/identities/`. Set the same variable for `mesh-llm auth`
+  commands about that node.
 - `MESH_LLM_EPHEMERAL_KEY=1` — throwaway in-memory identity for the process's
   lifetime; the node gets a fresh id on every restart, which discards owner
   attestation and node certificates.

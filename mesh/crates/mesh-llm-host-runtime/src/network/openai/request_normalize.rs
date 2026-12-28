@@ -26,7 +26,22 @@ pub(super) fn normalize_openai_compat_request(
     body: &mut serde_json::Value,
 ) -> Result<RequestNormalization> {
     let normalized = skippy_inference_api::normalize_openai_compat_request(path, body)?;
-    Ok(map_normalization(normalized))
+    let mut normalization = map_normalization(normalized);
+    // The Anthropic translation returns before the chat-completions
+    // normalization (it leaves `max_completion_tokens`), but the host that
+    // serves the forwarded chat body applies that normalization when it reads
+    // it. Apply it here too, so the body this node digests and forwards is the
+    // one the serving node ends up holding: both sides of one exchange then
+    // seal the same request digest.
+    if let Some(chat_path) = normalization
+        .rewritten_path
+        .as_deref()
+        .filter(|_| path.split('?').next() == Some("/v1/messages"))
+    {
+        let chat = skippy_inference_api::normalize_openai_compat_request(chat_path, body)?;
+        normalization.changed |= chat.changed;
+    }
+    Ok(normalization)
 }
 
 pub(super) fn normalize_prepared_responses_request(
@@ -589,6 +604,41 @@ mod tests {
             part,
             serde_json::json!({"type": "input_file", "file_data": "data:application/pdf;base64,JVBERg=="})
         );
+    }
+
+    /// Both hosts of a mesh-routed `/v1/messages` exchange digest the chat
+    /// body they hold, so the requester's forwarded body must already be the
+    /// form the serving host's own normalization leaves unchanged.
+    #[test]
+    fn a_messages_request_is_forwarded_in_its_fixed_point_chat_form() {
+        for stream in [false, true] {
+            let mut requester_body = serde_json::json!({
+                "model": "qwen",
+                "max_tokens": 64,
+                "stream": stream,
+                "messages": [{"role": "user", "content": "hello"}],
+            });
+            let normalization =
+                normalize_openai_compat_request("/v1/messages", &mut requester_body).unwrap();
+            let forwarded_path = normalization.rewritten_path.expect("rewritten to chat");
+            assert_eq!(forwarded_path, "/v1/chat/completions");
+            assert_eq!(requester_body["max_tokens"], 64);
+            assert!(requester_body.get("max_completion_tokens").is_none());
+
+            // The serving host reads the forwarded body and normalizes it again.
+            let mut provider_body = requester_body.clone();
+            let again =
+                normalize_openai_compat_request(&forwarded_path, &mut provider_body).unwrap();
+            assert!(
+                !again.changed,
+                "a second chat pass must not change the body"
+            );
+            assert_eq!(provider_body, requester_body);
+            assert_eq!(
+                crate::plugin::openai_exchange::request_body_digest(&requester_body, None),
+                crate::plugin::openai_exchange::request_body_digest(&provider_body, None),
+            );
+        }
     }
 
     #[test]

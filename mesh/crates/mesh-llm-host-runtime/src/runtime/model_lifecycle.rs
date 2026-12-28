@@ -49,6 +49,7 @@ pub(super) fn runtime_model_audit_context(
 }
 
 mod configured_load;
+pub(super) mod configured_row;
 mod events;
 mod load;
 pub(crate) mod reconciliation;
@@ -59,7 +60,10 @@ pub(super) use events::native_load_observation;
 #[cfg(not(feature = "dynamic-native-runtime"))]
 pub(super) use events::submit_load_progress;
 pub(super) use events::{LoadOperation, UnloadOperation, model_scope, reconcile_process_crash};
-pub(crate) use load::{normalize_runtime_model_request_for_config, run_auto_load_runtime_model};
+pub(crate) use load::{
+    effective_model_load_config, normalize_runtime_model_request_for_config,
+    run_auto_load_runtime_model,
+};
 pub(crate) use unload::{run_auto_handle_runtime_exit, run_auto_unload_runtime_model};
 
 // Re-export reconciliation module's public API for callers in parent scope
@@ -393,6 +397,7 @@ pub(super) async fn shutdown_runtime_managed_models(
 
 pub(super) struct RuntimeModelHandleEntry {
     pub(super) model_name: String,
+    pub(super) config_model_id: Option<String>,
     pub(super) profile: String,
     pub(super) handle: LocalRuntimeModelHandle,
     pub(super) capacity_reservation: RuntimeCapacityReservation,
@@ -412,6 +417,7 @@ pub(super) fn runtime_unload_candidates(
         .iter()
         .map(|(instance_id, entry)| RuntimeUnloadCandidate {
             owner: RuntimeUnloadOwner::Runtime,
+            config_model_id: entry.config_model_id.clone(),
             instance_id: instance_id.clone(),
             model_name: entry.model_name.clone(),
             profile: entry.profile.clone(),
@@ -421,6 +427,7 @@ pub(super) fn runtime_unload_candidates(
                 .iter()
                 .map(|(instance_id, controller)| RuntimeUnloadCandidate {
                     owner: RuntimeUnloadOwner::Managed,
+                    config_model_id: None,
                     instance_id: instance_id.clone(),
                     model_name: controller.model_name.clone(),
                     profile: controller.profile.clone(),
@@ -436,8 +443,16 @@ pub(super) fn suppress_desired_for_resolved_unload_candidate(
     draining: bool,
     intent_id: Option<String>,
 ) -> String {
+    let model = if source.precedence() >= IntentSource::OwnerLoad.precedence() {
+        candidate
+            .config_model_id
+            .as_deref()
+            .unwrap_or(&candidate.model_name)
+    } else {
+        &candidate.model_name
+    };
     state.suppress_desired_with_id(
-        &candidate.model_name,
+        model,
         &candidate.profile,
         Some(candidate.instance_id.clone()),
         source,

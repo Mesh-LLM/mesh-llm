@@ -17,7 +17,9 @@ use crate::inference::skippy;
 use crate::plugin;
 use crate::runtime::RuntimeOptions;
 use crate::runtime::capacity::runtime_model_required_bytes;
-use crate::runtime::context_planning::{RuntimeResourcePlanBreakdown, RuntimeResourcePlanSource};
+use crate::runtime::context_planning::{
+    CostAuthority, RuntimeResourcePlanBreakdown, direct_load_fit,
+};
 use crate::runtime::local::{
     DedicatedModel, LocalOpenAiModelStartSpec, LocalRuntimeBackendHandle, LocalRuntimeModelHandle,
 };
@@ -188,6 +190,41 @@ fn ensure_no_public_mesh_options(options: &RuntimeOptions) -> Result<()> {
     Ok(())
 }
 
+fn synthetic_memory_plan(
+    budget_bytes: u64,
+    model_bytes: u64,
+    slots: usize,
+    context_length: u32,
+    slots_auto: bool,
+    context_auto: bool,
+) -> RuntimeResourcePlanBreakdown {
+    let post_weight_budget = budget_bytes.saturating_sub(model_bytes);
+    RuntimeResourcePlanBreakdown {
+        vram_bytes: budget_bytes,
+        model_bytes,
+        projector_bytes: 0,
+        speculative_bytes: 0,
+        usable_post_weight_budget_bytes: post_weight_budget,
+        kv_budget_bytes: post_weight_budget,
+        planned_kv_bytes: 0,
+        kv_bytes_per_token: 0,
+        recurrent_bytes: 0,
+        compute_charge_bytes: 0,
+        cost_authority: CostAuthority::StaticEstimate,
+        fit: direct_load_fit(
+            budget_bytes,
+            model_bytes,
+            model_bytes,
+            slots,
+            context_length,
+        ),
+        slots,
+        context_length,
+        slots_auto,
+        context_auto,
+    }
+}
+
 /// Start a synthetic model on the real OpenAI/lifecycle/guardrail/QUIC serving surface.
 pub(in crate::runtime) async fn start(
     spec: LocalOpenAiModelStartSpec<'_>,
@@ -223,24 +260,14 @@ pub(in crate::runtime) async fn start(
 
     emit_memory_plan_resolved(
         &model_name,
-        Some(&RuntimeResourcePlanBreakdown {
-            vram_bytes: spec.capacity_budget_bytes,
-            model_bytes: synthetic.size_bytes,
-            projector_bytes: 0,
-            speculative_bytes: 0,
-            kv_budget_bytes: spec
-                .capacity_budget_bytes
-                .saturating_sub(synthetic.size_bytes),
-            planned_kv_bytes: 0,
-            kv_bytes_per_token: 0,
-            compute_charge_bytes: 0,
-            planning_source: RuntimeResourcePlanSource::StaticEstimate,
-            measured_fit: None,
-            slots: effective_slots,
-            context_length: effective_ctx,
-            slots_auto: spec.parallel_override.is_none(),
-            context_auto: spec.ctx_size_override.is_none(),
-        }),
+        Some(&synthetic_memory_plan(
+            spec.capacity_budget_bytes,
+            synthetic.size_bytes,
+            effective_slots,
+            effective_ctx,
+            spec.parallel_override.is_none(),
+            spec.ctx_size_override.is_none(),
+        )),
         MemoryPlanStartPath::Direct,
     );
 
@@ -320,6 +347,21 @@ mod tests {
     use super::*;
     use crate::runtime::local_synthetic::spec::SimRuntimeEnvGuard;
     use serial_test::serial;
+
+    #[test]
+    fn synthetic_memory_plan_reports_static_weights_without_native_buffers() {
+        let plan = synthetic_memory_plan(10_000, 2_000, 4, 1_000, true, false);
+        assert_eq!(plan.cost_authority, CostAuthority::StaticEstimate);
+        assert!(!plan.fit.is_rejected());
+        assert_eq!(plan.usable_post_weight_budget_bytes, 8_000);
+        assert_eq!(plan.kv_budget_bytes, 8_000);
+        assert_eq!(plan.planned_kv_bytes, 0);
+        assert_eq!(plan.recurrent_bytes, 0);
+        assert_eq!(plan.compute_charge_bytes, 0);
+        assert_eq!((plan.slots, plan.context_length), (4, 1_000));
+        assert!(plan.slots_auto);
+        assert!(!plan.context_auto);
+    }
 
     struct SimHardwareEnvGuard {
         prev: Option<std::ffi::OsString>,

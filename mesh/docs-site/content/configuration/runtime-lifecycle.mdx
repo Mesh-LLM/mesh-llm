@@ -169,6 +169,52 @@ Owner commands travel over the private `mesh-llm-control/2` ALPN. They do not
 use public mesh gossip or request streams, and never silently fall back to
 those surfaces.
 
+## What the next load picks up after an apply
+
+`mesh-llm runtime apply-config` replaces the configuration the node is running
+with the file on disk and persists it. Which values a later action reads
+depends on each setting's restart scope — the Restart column in the
+[Config Reference](/docs/configuration/config-reference/):
+
+- A `model reload` setting takes effect on the next model load, with no process
+  restart. A cold load reads the node's applied `[[models]]` rows, the
+  `[defaults]` they fall back to, `[request_tiers]`, and the two kv-disk limits
+  that apply dynamically (`runtime.kv_cache.disk.budget_mib` and
+  `.minimum_free_mib`), so an applied `model_fit.ctx_size`, `model`/`source`, or
+  request-tier change lands on the next load.
+- A `process restart` setting keeps the value the process started with until
+  the node is restarted: `[gpu] assignment`, `[gpu] parallel` and
+  `[gpu] host_ram_offload`, `[receipts] enabled`, every `[[models]]` row's
+  `lifecycle`, and `runtime.kv_cache.disk` `mode`, `directory` and `codec`. A
+  load is not the path that re-reads them, so a committed change to one still
+  waits for a restart.
+- A process-level CLI flag (`--parallel`, `--strategy`, `--speculative-*`) is
+  re-applied on every load rather than frozen by an apply; a model's own lane
+  count still beats `--parallel`, as at startup.
+
+When an apply changes `[gpu] assignment`, the next load keeps the device
+selectors that were validated with the startup assignment: the mode and its
+selectors move together at restart and never apart on a load. Config validation
+ties the two — a device is required under `pinned` and rejected under `auto` —
+so a load running `pinned` with a selector an `auto` change had to drop would
+fail; instead the mode change waits for the restart. A `[[models]]` row the same
+apply adds has no startup selector to keep, so while the running mode is still
+`pinned` a load of that row is refused with `missing configured gpu_id`; the
+restart that applies the new mode clears it.
+
+Renaming or replacing an on-demand `[[models]]` row still needs a process
+restart. The node builds its on-demand residency registry from the rows present
+at startup, so a row whose `model` identity changes — or a new on-demand row —
+is not managed until the node restarts.
+
+An explicit unload stays in force across an apply that changes a profile input
+such as `model_fit.ctx_size`: a later on-demand load that normalizes to the new
+profile still honors the unload, so the model is not silently reloaded. Loading
+that model explicitly (`mesh-llm load`, or `POST /api/runtime/models`) lifts the
+unload once the load succeeds, whichever of its names you unloaded it by, so a
+configured on-demand model works again without a restart. A load that fails, or
+a load a request triggered rather than you, leaves the unload in force.
+
 ## Draining
 
 Draining is safer than immediate unload when requests may be in flight:
@@ -208,6 +254,22 @@ The detector applies the configured response while the host is active:
 
 No response unloads a model. When the policy resumes, the already-loaded model
 can accept work again.
+
+On Windows, the host is active when any of these holds:
+
+- keyboard or mouse input since the previous poll;
+- a full-screen app in the foreground, or presentation mode;
+- another program using 15 % or more of a GPU's 3D, compute or graphics engine.
+  The node, the processes it started, browsers and animated wallpapers do not
+  count.
+
+A node in session 0, such as one started over SSH or by a third-party service
+wrapper, only sees the GPU signal.
+
+An inference server that the node did not start, such as Ollama or Lemonade
+behind the `openai-endpoint` plugin, counts as another program. A peer's request
+to it loads the GPU, so with `pause_remote` or `pause_all` the node pauses
+itself. On such a node, use `reduce_priority` or leave the policy off.
 
 Inspect and temporarily override the detector:
 

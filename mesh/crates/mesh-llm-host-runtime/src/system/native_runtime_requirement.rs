@@ -65,6 +65,12 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
     *EXTERNAL_STARTUP_FAILURE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    // First, so a typo in `--config` or `MESH_LLM_CONFIG` stops before a
+    // runtime download: read as the defaults, it would put the node on the
+    // public relays. `--local-model-only` joins no mesh.
+    if !options.local_model_only {
+        mesh_llm_config::ensure_explicit_config_exists(options.config.as_deref())?;
+    }
     let config = plugin::load_config(options.config.as_deref())?;
     crate::initialize_logging_foundation(&config.logging).await;
     // a client loads no model, but its receipt audits run on the runtime
@@ -90,12 +96,7 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     libraries = ?runtime.libraries,
                     "Loaded MeshLLM native runtime"
                 );
-                unused_gpu::record(
-                    &runtime_selection,
-                    &mesh_version,
-                    &runtime.release_version,
-                    &runtime.native_runtime_id,
-                );
+                unused_gpu::record(&runtime_selection, &mesh_version, &runtime);
             }
             Ok(None) => {}
             Err(error) if allow_external && is_unavailable_runtime_error(&error, true)? => {
@@ -114,7 +115,7 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                             entry.name == spec.name && is_external_startup_candidate(entry)
                         })
                 }) {
-                    return Err(error);
+                    return give_up_start(options, error).await;
                 }
                 *EXTERNAL_STARTUP_FAILURE
                     .lock()
@@ -122,14 +123,49 @@ pub(crate) async fn initialize(options: &RuntimeOptions) -> Result<()> {
                     Some(format!("{error:#}"));
             }
             Err(error) if options.client => {
-                return Err(error.context(
+                let error = error.context(
                     "[receipts] audit or require is set, and a client's audits of its peers' turns run on the native runtime",
-                ));
+                );
+                return give_up_start(options, error).await;
             }
-            Err(error) => return Err(error),
+            Err(error) => return give_up_start(options, error).await,
         }
     }
     Ok(())
+}
+
+/// Ends a start whose native runtime did not load. The update check of a
+/// normal start comes later, so `--auto-update` looks for a release that may
+/// load here first: installing one restarts the process, which then checks no
+/// more. `--local-model-only` never updates.
+#[cfg(feature = "dynamic-native-runtime")]
+async fn give_up_start(options: &RuntimeOptions, error: anyhow::Error) -> Result<()> {
+    if options.local_model_only {
+        return Err(error);
+    }
+    let update =
+        crate::runtime::startup_update_check::auto_update_with_plugin_gate(options, Some(&error))
+            .await;
+    let error = load_error_after_update(error, update);
+    if native_runtime_cannot_load(&error) && !options.client {
+        return Err(error.context(
+            "this machine can't load its native runtime. `mesh-llm client` joins a mesh without one",
+        ));
+    }
+    Err(error)
+}
+
+/// The reason the start failed stays the error; a failed update is shown
+/// before it.
+#[cfg(feature = "dynamic-native-runtime")]
+fn load_error_after_update(error: anyhow::Error, update: Result<bool>) -> anyhow::Error {
+    if let Err(update) = update {
+        let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::AutoUpdate {
+            message: format!("⚠️  Auto-update failed: {update:#}"),
+            version: None,
+        });
+    }
+    error
 }
 
 /// Whether a `client` node audits the receipts of the peers it sends turns
@@ -168,11 +204,22 @@ fn is_unavailable_runtime_error(error: &anyhow::Error, runtime_is_unused: bool) 
     ))
 }
 
+/// Whether a runtime was found and verified, but this machine can't load it,
+/// as when a system library it needs is missing. Installing it again doesn't
+/// change that, but a later start can work.
+pub fn native_runtime_cannot_load(error: &anyhow::Error) -> bool {
+    use skippy_ffi::NativeRuntimeLoadError::AlreadyLoaded;
+    error
+        .downcast_ref()
+        .is_some_and(|error| !matches!(error, AlreadyLoaded))
+}
+
 #[cfg(feature = "dynamic-native-runtime")]
 fn is_runtime_availability_error(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<super::native_runtime_install::NativeRuntimeResolutionError>()
-        .is_some_and(|error| !error.enumeration_failed)
+    native_runtime_cannot_load(error)
+        || error
+            .downcast_ref::<super::native_runtime_install::NativeRuntimeResolutionError>()
+            .is_some_and(|error| !error.enumeration_failed)
         || error
             .downcast_ref::<reqwest::Error>()
             .is_some_and(|error| error.is_request() || error.is_connect() || error.is_timeout())
@@ -208,7 +255,7 @@ pub(crate) async fn confirm_external_provider(manager: &plugin::PluginManager) -
     require_external_inference_provider(&failure, manager.inference_endpoints().await?.len())?;
     let _ = mesh_llm_events::emit_event(mesh_llm_events::OutputEvent::Warning {
         message: format!(
-            "Serving external plugin inference without a native runtime. Local model and split-stage loading are disabled. Run `mesh-llm runtime install` and restart to enable them. Runtime resolution: {failure}"
+            "Serving external plugin inference without a native runtime. Local model and split-stage loading are disabled. Native runtime: {failure}"
         ),
         context: None,
     });

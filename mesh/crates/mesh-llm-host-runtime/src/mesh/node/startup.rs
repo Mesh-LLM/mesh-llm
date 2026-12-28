@@ -1,4 +1,5 @@
 use super::*;
+use crate::mesh::state_owner::StateOwner;
 use mesh_llm_membership::load_or_create_key;
 
 /// The budget this host plans models against, the same one the local fit
@@ -12,17 +13,27 @@ pub fn detect_local_fit_bytes(max_vram_gb: Option<f64>, host_ram_offload: bool) 
     )
 }
 
-pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<SecretKey> {
-    if uses_ephemeral_key(
-        role,
-        std::env::var_os("MESH_LLM_EPHEMERAL_KEY").is_some(),
-        std::env::var_os("MESH_LLM_NODE_KEY_PATH").as_deref(),
-    ) {
+/// The key this node starts with, and whether it is a throwaway one.
+pub(super) struct StartupKey {
+    pub(super) key: SecretKey,
+    /// A throwaway key has no identity on disk: nothing this node signs for
+    /// itself is saved where the persistent identity keeps its state.
+    pub(super) ephemeral: bool,
+}
+
+pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<StartupKey> {
+    if StateOwner::for_role(role) != StateOwner::NodeKey {
         let key = SecretKey::generate();
         tracing::info!("Using ephemeral key (unique identity)");
-        Ok(key)
+        Ok(StartupKey {
+            key,
+            ephemeral: true,
+        })
     } else {
-        load_or_create_key().await
+        Ok(StartupKey {
+            key: load_or_create_key().await?,
+            ephemeral: false,
+        })
     }
 }
 
@@ -31,7 +42,7 @@ pub(super) async fn startup_secret_key(role: &NodeRole) -> Result<SecretKey> {
 /// key file: a client that buys inference through a payment plugin needs the
 /// same node id after a restart, since the seller binds each open paid
 /// request to it (#3213).
-fn uses_ephemeral_key(
+pub(crate) fn uses_ephemeral_key(
     role: &NodeRole,
     ephemeral_requested: bool,
     node_key_path: Option<&std::ffi::OsStr>,
@@ -73,14 +84,31 @@ mod key_choice_tests {
     fn a_serving_node_loads_its_key() {
         assert!(!uses_ephemeral_key(&NodeRole::Worker, false, None));
     }
+
+    #[test]
+    fn only_a_throwaway_key_without_its_own_directory_saves_no_certificate() {
+        assert_eq!(saved_owner_attestation_path(None, true), None);
+        let directory = std::path::Path::new("scoped");
+        for ephemeral_key in [false, true] {
+            assert_eq!(
+                saved_owner_attestation_path(Some(directory), ephemeral_key),
+                Some(directory.join("node-ownership.json"))
+            );
+        }
+    }
 }
 
 /// Where the node saves a renewed ownership certificate. Renewal still works
 /// without one; the renewed certificate just is not written for `mesh-llm auth`
-/// to read, which is worth a warning.
+/// to read, which is worth a warning. A node with a throwaway key saves none:
+/// the default path belongs to the persistent identity.
 pub(super) fn saved_owner_attestation_path(
     identity_directory: Option<&std::path::Path>,
+    ephemeral_key: bool,
 ) -> Option<std::path::PathBuf> {
+    if ephemeral_key && identity_directory.is_none() {
+        return None;
+    }
     super::ownership::owner_attestation_path(identity_directory)
         .inspect_err(|error| {
             tracing::warn!("renewed ownership certificates will not be saved to disk: {error:#}");
@@ -376,7 +404,7 @@ fn log_detected_vram_with_cap(
 ) {
     if let Some(capped_bytes) = capped_bytes {
         tracing::info!(
-            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram)",
+            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram or --device)",
             detected_gb,
             max_gb
         );
@@ -391,12 +419,14 @@ fn log_detected_vram_with_cap(
 }
 
 /// Initialize trust and sign endpoint ownership with the configured owner key.
-/// Scoped identities persist their attestation in their own state directory.
+/// Scoped identities persist their attestation in their own state directory;
+/// a node with a throwaway key keeps it in memory only.
 pub(super) fn init_owner_runtime(
     owner_config: Option<&OwnerRuntimeConfig>,
     endpoint_id: EndpointId,
     hostname: Option<String>,
     identity_directory: Option<&std::path::Path>,
+    ephemeral_key: bool,
 ) -> Result<OwnerRuntimeInit> {
     let trust_store = owner_config
         .map(|config| config.trust_store.clone())
@@ -420,6 +450,16 @@ pub(super) fn init_owner_runtime(
                 )?;
                 attestation
             }
+            // The default certificate file belongs to the persistent key; a
+            // throwaway node writing there would replace that node's
+            // certificate with one naming this endpoint.
+            None if ephemeral_key => sign_node_ownership(
+                keypair,
+                endpoint_id.as_bytes(),
+                current_time_unix_ms() + DEFAULT_NODE_CERT_LIFETIME_SECS * 1000,
+                owner_config.and_then(|config| config.node_label.clone()),
+                hostname,
+            )?,
             None => load_or_refresh_owner_attestation(
                 keypair,
                 endpoint_id,
@@ -432,6 +472,7 @@ pub(super) fn init_owner_runtime(
 
     Ok(OwnerRuntimeInit {
         trust_store,
+        trust_store_source: owner_config.and_then(|config| config.trust_store_source.clone()),
         trust_policy,
         owner_attestation,
     })
@@ -529,6 +570,35 @@ mod tests {
         .await
         .expect("endpoint should bind with DnsFallbackMode::Never");
         endpoint.close().await;
+    }
+
+    #[tokio::test]
+    async fn default_bind_listens_beyond_ipv4_loopback() {
+        let auths = std::collections::HashMap::new();
+        let relay = RelayConfig {
+            urls: &[],
+            auths: &auths,
+            policy: crate::mesh::connections::RelayPolicy::Disabled,
+        };
+        let bind = bind_mesh_endpoint(
+            SecretKey::generate(),
+            relay,
+            QuicBindSelection::default(),
+            None,
+        );
+        let endpoint = tokio::time::timeout(std::time::Duration::from_secs(30), bind)
+            .await
+            .expect("binding the default sockets should not hang")
+            .expect("endpoint should bind without an explicit address");
+        let bound = endpoint.bound_sockets();
+        endpoint.close().await;
+
+        assert!(
+            bound
+                .iter()
+                .any(|addr| addr.is_ipv4() && !addr.ip().is_loopback()),
+            "no IPv4 socket is reachable from another machine: {bound:?}"
+        );
     }
 }
 

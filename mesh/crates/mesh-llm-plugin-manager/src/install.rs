@@ -318,10 +318,7 @@ pub(crate) fn source_matches(entry: &CatalogEntry, installed: &InstalledPluginMe
     ) else {
         return false;
     };
-    // GitHub owner and repository names are case-insensitive.
-    installed_source
-        .repo_slug()
-        .eq_ignore_ascii_case(&entry_source.repo_slug())
+    installed_source.is_same_repository(&entry_source)
 }
 
 /// Update `current` from `entry`'s repository, refusing when the entry names
@@ -675,6 +672,36 @@ mod source_matches_tests {
             &entry(),
             &installed_from("local:/tmp/capsules.tar.gz")
         ));
+    }
+
+    #[test]
+    fn a_renamed_mesh_llm_repository_is_the_same_source_and_a_lookalike_is_not() {
+        for (installed, catalog, same) in [
+            ("Mesh-LLM/capsules", "mesh-llm/Capsules-Plugin", true),
+            ("Mesh-LLM/capsules-plugin", "Mesh-LLM/capsules", true),
+            (
+                "Mesh-LLM/capsule-emit-mesh-plugin",
+                "Mesh-LLM/capsules",
+                true,
+            ),
+            // Another owner's repository, whatever it is called.
+            ("acme/capsules", "Mesh-LLM/capsules-plugin", false),
+            ("acme/capsules-plugin", "Mesh-LLM/capsules-plugin", false),
+            ("acme/capsules", "acme/capsules-plugin", false),
+            // The suffix alone is no rename, and neither is a known repository.
+            ("Mesh-LLM/moa", "Mesh-LLM/moa-plugin", false),
+            ("Mesh-LLM/metrics", "Mesh-LLM/capsules-plugin", false),
+        ] {
+            let mut entry = entry();
+            entry.github_url = format!("https://github.com/{catalog}");
+            let installed = installed_from(&format!("https://github.com/{installed}"));
+            assert_eq!(
+                source_matches(&entry, &installed),
+                same,
+                "{} and {catalog}",
+                installed.source_repository
+            );
+        }
     }
 
     #[test]

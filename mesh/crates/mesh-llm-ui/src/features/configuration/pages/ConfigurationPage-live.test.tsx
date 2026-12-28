@@ -622,4 +622,235 @@ describe('ConfigurationPage live saving and diagnostics', () => {
 
     useConfigQuerySpy.mockRestore()
   })
+
+  it('blocks saving a dirty draft when config_hash changes under the same revision after a restart', async () => {
+    const user = userEvent.setup()
+    const applyDefaults = vi.fn().mockResolvedValue({
+      success: true,
+      current_revision: 8,
+      config_hash: 'saved-after-revert',
+      apply_mode: 'live'
+    })
+    let currentControlConfig = {
+      ...liveControlConfigData(),
+      snapshot: {
+        revision: 7,
+        config_hash: 'initial-hash',
+        config: { version: 1 }
+      }
+    }
+    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockImplementation(
+      () =>
+        ({
+          data: CONFIGURATION_HARNESS,
+          isError: false,
+          isFetching: false,
+          isPending: false,
+          statusQuery: { refetch: vi.fn() } as never,
+          modelsQuery: { refetch: vi.fn() } as never,
+          controlConfigQuery: {
+            data: currentControlConfig,
+            isError: false,
+            isFetching: false,
+            isPending: false
+          } as never,
+          applyDefaults
+        }) as never
+    )
+
+    const { rerender } = render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />, {
+      dataMode: 'live'
+    })
+
+    // Dirty the draft.
+    const tuningProfileControl = within(screen.getByRole('radiogroup', { name: 'Default tuning profile' }))
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'throughput' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /save config/i })).toBeEnabled())
+
+    // Simulate a node restart after hand-editing config.toml: same revision, new config_hash.
+    currentControlConfig = {
+      ...currentControlConfig,
+      snapshot: {
+        revision: 7,
+        config_hash: 'hand-edited-hash',
+        config: { version: 1 }
+      }
+    }
+    rerender(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />)
+
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+
+    expect(applyDefaults).not.toHaveBeenCalled()
+    expect(screen.getByText(/configuration changed on the node while you had unsaved edits/i)).toBeInTheDocument()
+
+    // Reverting adopts the latest hash and clears the error banner so a fresh edit can save.
+    await user.click(screen.getByRole('button', { name: /revert/i }))
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'throughput' }))
+    expect(screen.queryByText(/configuration changed on the node while you had unsaved edits/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: /save config/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+
+    await waitFor(() => expect(applyDefaults).toHaveBeenCalledTimes(1))
+
+    useConfigQuerySpy.mockRestore()
+  })
+
+  it('allows a follow-up save after editing while an earlier save is still in flight', async () => {
+    const user = userEvent.setup()
+    let resolveFirstSave: (value: {
+      success: boolean
+      current_revision: number
+      config_hash: string
+      apply_mode: string
+    }) => void = () => undefined
+    const applyDefaults = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirstSave = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        success: true,
+        current_revision: 9,
+        config_hash: 'hash-after-second-save',
+        apply_mode: 'live'
+      })
+
+    let currentControlConfig = {
+      ...liveControlConfigData(),
+      snapshot: {
+        revision: 7,
+        config_hash: 'initial-hash',
+        config: { version: 1 }
+      }
+    }
+    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockImplementation(
+      () =>
+        ({
+          data: CONFIGURATION_HARNESS,
+          isError: false,
+          isFetching: false,
+          isPending: false,
+          statusQuery: { refetch: vi.fn() } as never,
+          modelsQuery: { refetch: vi.fn() } as never,
+          controlConfigQuery: {
+            data: currentControlConfig,
+            isError: false,
+            isFetching: false,
+            isPending: false
+          } as never,
+          applyDefaults
+        }) as never
+    )
+
+    const { rerender } = render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />, {
+      dataMode: 'live'
+    })
+
+    const tuningProfileControl = within(screen.getByRole('radiogroup', { name: 'Default tuning profile' }))
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'throughput' }))
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+    await waitFor(() => expect(applyDefaults).toHaveBeenCalledTimes(1))
+
+    // Make another edit before the first save resolves so hasUnsavedChanges stays true.
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'saver' }))
+
+    currentControlConfig = {
+      ...currentControlConfig,
+      snapshot: {
+        revision: 8,
+        config_hash: 'hash-after-first-save',
+        config: { version: 1 }
+      }
+    }
+    resolveFirstSave({
+      success: true,
+      current_revision: 8,
+      config_hash: 'hash-after-first-save',
+      apply_mode: 'live'
+    })
+    rerender(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /save config/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+
+    await waitFor(() => expect(applyDefaults).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText(/configuration changed on the node while you had unsaved edits/i)).not.toBeInTheDocument()
+
+    useConfigQuerySpy.mockRestore()
+  })
+
+  it('blocks saving a draft created before the first config snapshot loads', async () => {
+    const user = userEvent.setup()
+    const applyDefaults = vi.fn().mockResolvedValue({
+      success: true,
+      current_revision: 8,
+      config_hash: 'saved-hash',
+      apply_mode: 'live'
+    })
+    let currentControlConfig: Omit<ReturnType<typeof liveControlConfigData>, 'snapshot'> & {
+      snapshot?: { revision: number; config_hash?: string; config: Record<string, unknown> }
+    } = {
+      ...liveControlConfigData(),
+      snapshot: undefined
+    }
+    const useConfigQuerySpy = vi.spyOn(configQueryModule, 'useConfigQuery').mockImplementation(
+      () =>
+        ({
+          data: CONFIGURATION_HARNESS,
+          isError: false,
+          isFetching: false,
+          isPending: false,
+          statusQuery: { refetch: vi.fn() } as never,
+          modelsQuery: { refetch: vi.fn() } as never,
+          controlConfigQuery: {
+            data: currentControlConfig,
+            isError: false,
+            isFetching: false,
+            isPending: false
+          } as never,
+          applyDefaults
+        }) as never
+    )
+
+    const { rerender } = render(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />, {
+      dataMode: 'live'
+    })
+
+    // User edits a setting while no snapshot is loaded yet (for example before auth init).
+    const tuningProfileControl = within(screen.getByRole('radiogroup', { name: 'Default tuning profile' }))
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'throughput' }))
+
+    // Reconnect loads the real snapshot for the first time with its config_hash.
+    currentControlConfig = {
+      ...currentControlConfig,
+      snapshot: {
+        revision: 7,
+        config_hash: 'loaded-after-auth-init',
+        config: { version: 1 }
+      }
+    }
+    rerender(<LiveConfigurationPage enableNavigationBlocker={false} initialTab="models" />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /save config/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+
+    expect(applyDefaults).not.toHaveBeenCalled()
+    expect(screen.getByText(/configuration changed on the node while you had unsaved edits/i)).toBeInTheDocument()
+
+    // Reverting adopts the newly loaded snapshot hash so a subsequent edit can save cleanly.
+    await user.click(screen.getByRole('button', { name: /revert/i }))
+    await user.click(tuningProfileControl.getByRole('radio', { name: 'throughput' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /save config/i })).toBeEnabled())
+    await user.click(screen.getByRole('button', { name: /save config/i }))
+
+    await waitFor(() => expect(applyDefaults).toHaveBeenCalledTimes(1))
+    expect(applyDefaults).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedConfigHash: 'loaded-after-auth-init' })
+    )
+
+    useConfigQuerySpy.mockRestore()
+  })
 })

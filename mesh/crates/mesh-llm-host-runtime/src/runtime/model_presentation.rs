@@ -80,6 +80,16 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
     }
 }
 
+/// List the files on disk again under the names known by now. The first scan of a
+/// start runs before any model is hashed or named. A client, or a node without a
+/// native runtime, lists none and must not start to.
+pub(super) async fn relist_available_models(node: &mesh::Node) {
+    if !node.available_models().await.is_empty() {
+        node.set_available_models(crate::models::scan_local_models())
+            .await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

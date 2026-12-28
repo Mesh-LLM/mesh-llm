@@ -1,4 +1,6 @@
 mod built_in_schema;
+mod downloads;
+mod exchange_grant;
 mod multimodal;
 mod native_runtime;
 mod network;
@@ -14,6 +16,10 @@ pub use built_in_schema::{
     BuiltInConfigPathResolution, built_in_config_schema_descriptor, built_in_config_settings,
     canonicalize_built_in_config_identifier, canonicalize_built_in_config_path,
     resolve_built_in_config_identifier, resolve_built_in_config_path,
+};
+pub use downloads::{
+    BUILTIN_HUGGINGFACE_SOURCE, DownloadsConfig, normalize_source_name,
+    validate_cli_download_source, validate_download_sources,
 };
 pub use multimodal::MultimodalConfig;
 pub(crate) use multimodal::merge_multimodal;
@@ -77,6 +83,8 @@ pub struct MeshConfig {
     pub plugins: Vec<PluginConfigEntry>,
     #[serde(default, skip_serializing_if = "ReceiptsConfig::is_default")]
     pub receipts: ReceiptsConfig,
+    #[serde(default, skip_serializing_if = "DownloadsConfig::is_default")]
+    pub downloads: DownloadsConfig,
     #[serde(flatten, default)]
     pub extra: BTreeMap<String, toml::Value>,
 }
@@ -350,6 +358,7 @@ pub struct ModelConfigEntry {
     pub provider_request_defaults: BTreeMap<String, toml::Value>,
     pub lifecycle: crate::managed_models::ModelLifecycle,
     pub source: crate::managed_models::ModelSource,
+    pub download_sources: Option<Vec<String>>,
     pub mmproj: Option<String>,
     pub ctx_size: Option<u32>,
     pub gpu_id: Option<String>,
@@ -376,9 +385,12 @@ impl Serialize for ModelConfigEntry {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("ModelConfigEntry", 19)?;
+        let mut state = serializer.serialize_struct("ModelConfigEntry", 20)?;
         state.serialize_field("model", &self.model)?;
         self.serialize_model_management(&mut state)?;
+        if let Some(value) = &self.download_sources {
+            state.serialize_field("download_sources", value)?;
+        }
         if let Some(value) = &self.mmproj {
             state.serialize_field("mmproj", value)?;
         }
@@ -1299,6 +1311,8 @@ struct RawMeshConfig {
     plugins: Vec<PluginConfigEntry>,
     #[serde(default)]
     receipts: ReceiptsConfig,
+    #[serde(default)]
+    downloads: DownloadsConfig,
     #[serde(flatten, default)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -1356,6 +1370,8 @@ pub(crate) struct RawModelConfigEntry {
     lifecycle: crate::managed_models::ModelLifecycle,
     #[serde(default)]
     source: crate::managed_models::ModelSource,
+    #[serde(default)]
+    download_sources: Option<Vec<String>>,
     #[serde(default)]
     mmproj: Option<String>,
     #[serde(default)]
@@ -1423,6 +1439,7 @@ impl<'de> Deserialize<'de> for MeshConfig {
             models: raw.models,
             plugins: raw.plugins,
             receipts: raw.receipts,
+            downloads: raw.downloads,
             extra: raw.extra,
         })
     }
@@ -1515,6 +1532,7 @@ impl ModelConfigEntry {
             provider_request_defaults: Default::default(),
             lifecycle: raw.lifecycle,
             source: raw.source,
+            download_sources: raw.download_sources,
 
             mmproj: multimodal
                 .as_ref()
@@ -1895,6 +1913,13 @@ pub struct PluginConfigEntry {
     /// Explicit local-service permissions. Installing a plugin grants nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operation_bindings: Vec<crate::PluginOperationBinding>,
+    /// Bound operations (such as `wallet_pay`) the host sends to this plugin's
+    /// `approve_operation` and does not dispatch unless it allows them. A
+    /// plugin that is disabled, missing or does not answer refuses. Host-owned;
+    /// an owner-control apply adds a name at once, anything else waits for a restart. A name that no
+    /// binding or installed manifest lists is refused with the config.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approve_operations: Vec<String>,
     pub name: String,
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -1923,8 +1948,13 @@ pub struct PluginConfigEntry {
     /// plugin. Host-owned; off unless the operator turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive_gpu: Option<bool>,
-    /// Explicit operator lifecycle permissions. An absent grant gives no access.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit operator lifecycle permissions. An absent grant leaves an
+    /// installed plugin the access it was installed with; an empty one gives none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exchange_grant"
+    )]
     pub openai_exchange_grant: Option<crate::OpenAiExchangeGrant>,
     #[serde(default)]
     pub command: Option<String>,

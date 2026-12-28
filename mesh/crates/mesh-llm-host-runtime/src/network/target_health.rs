@@ -48,6 +48,7 @@ struct TargetKey {
 
 #[derive(Clone, Debug)]
 struct TargetEntry {
+    /// 1 once the target failed, 0 while it was only busy or gated.
     failures: u32,
     cool_until: Instant,
 }
@@ -56,7 +57,12 @@ struct TargetEntry {
 struct ReputationEntry {
     penalty: u32,
     recovery_successes: u32,
+    /// The last outcome of a request sent to this target. Ranking the target
+    /// behind others is not an outcome and must not keep the penalty alive.
     last_observed: Instant,
+    /// From when the target may take one request like a clean one, to prove
+    /// itself. `None`: only when no clean target is left.
+    trial_at: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -166,8 +172,20 @@ impl TargetHealth {
                 state.record_reputation_success(&key, now, self.config);
             }
             TargetHealthOutcome::Timeout | TargetHealthOutcome::Unavailable => {
-                state.record_failure(key.clone(), now, self.config);
-                state.record_reputation_penalty(key, now, 1, self.config);
+                // The requests under way when a target goes down fail together.
+                // That is one failure: only the first one cools and penalizes.
+                let already_failed = state
+                    .entries
+                    .get(&key)
+                    .is_some_and(|entry| entry.failures > 0);
+                if !already_failed {
+                    state.record_failure(key.clone(), now, self.config);
+                }
+                // A trial costs its caller what the failure cost. An error is
+                // quick; a timeout is minutes, so no caller is sent to try it.
+                let earns_trial = matches!(outcome, TargetHealthOutcome::Unavailable);
+                let penalty = u32::from(!already_failed);
+                state.record_reputation_penalty(key, now, penalty, earns_trial, self.config);
             }
             TargetHealthOutcome::Shedding { retry_after } => {
                 let existing = state.entries.get(&key);
@@ -258,11 +276,27 @@ impl TargetHealth {
         if cooling == 0 && state.no_reputation_penalties(&model, candidates) {
             candidates.to_vec()
         } else if preserve_availability && !has_routable_candidate(&eligible) {
-            state.reputation_ordered_candidates(&model, candidates, now)
+            state.reputation_ordered_candidates(&model, candidates)
         } else {
             state.routes_avoided = state.routes_avoided.saturating_add(cooling as u64);
-            state.reputation_ordered_candidates(&model, &eligible, now)
+            state.reputation_ordered_candidates(&model, &eligible)
         }
+    }
+
+    /// Whether one of `candidates` can be tried now. Counts nothing.
+    pub(crate) fn any_available(&self, model: &str, candidates: &[InferenceTarget]) -> bool {
+        let Some(model) = normalized_model(Some(model)) else {
+            return has_routable_candidate(candidates);
+        };
+        let now = Instant::now();
+        let state = self.inner.lock().unwrap();
+        candidates.iter().any(|target| {
+            let key = TargetKey {
+                model: model.clone(),
+                target: target.clone(),
+            };
+            !matches!(target, InferenceTarget::None) && !state.is_cooling(&key, now)
+        })
     }
 
     /// The `candidates` that currently carry a reputation penalty for `model`.
@@ -288,10 +322,55 @@ impl TargetHealth {
             .collect()
     }
 
+    /// Whether the penalized `target` may take one request like a clean one.
+    pub(crate) fn trial_is_due(&self, model: &str, target: &InferenceTarget) -> bool {
+        normalized_model(Some(model)).is_some_and(|model| {
+            let key = TargetKey {
+                model,
+                target: target.clone(),
+            };
+            let state = self.inner.lock().unwrap();
+            state.trial_is_due(&key, Instant::now())
+        })
+    }
+
+    /// `target` was drawn for a request. If that was its trial, the next one
+    /// waits, even when the caller leaves and this one never has an outcome.
+    pub(crate) fn note_drawn(&self, model: &str, target: &InferenceTarget) {
+        let Some(model) = normalized_model(Some(model)) else {
+            return;
+        };
+        let key = TargetKey {
+            model,
+            target: target.clone(),
+        };
+        let now = Instant::now();
+        let mut state = self.inner.lock().unwrap();
+        if state.trial_is_due(&key, now)
+            && let Some(entry) = state.reputation.get_mut(&key)
+        {
+            entry.trial_at = Some(now + cooldown_for_failure(entry.penalty, self.config));
+        }
+    }
+
     pub(crate) fn reputation_stats(&self) -> TargetReputationStats {
         let mut state = self.inner.lock().unwrap();
         state.prune_expired(Instant::now(), self.config);
         state.reputation_stats()
+    }
+
+    /// Act as if every running cooldown, and the wait for every trial, had
+    /// just ended.
+    #[cfg(test)]
+    pub(crate) fn expire_cooldowns(&self) {
+        let now = Instant::now();
+        let mut state = self.inner.lock().unwrap();
+        for entry in state.entries.values_mut() {
+            entry.cool_until = now;
+        }
+        for entry in state.reputation.values_mut() {
+            entry.trial_at = entry.trial_at.map(|_| now);
+        }
     }
 
     #[cfg(test)]
@@ -308,17 +387,11 @@ impl TargetHealth {
 
 impl TargetHealthState {
     fn record_failure(&mut self, key: TargetKey, now: Instant, config: TargetHealthConfig) {
-        let failures = self
-            .entries
-            .get(&key)
-            .map(|entry| entry.failures.saturating_add(1))
-            .unwrap_or(1);
-        let cooldown = cooldown_for_failure(failures, config);
         self.entries.insert(
             key.clone(),
             TargetEntry {
-                failures,
-                cool_until: now + cooldown,
+                failures: 1,
+                cool_until: now + config.base_cooldown,
             },
         );
         self.touch_key(&key);
@@ -354,6 +427,7 @@ impl TargetHealthState {
         key: TargetKey,
         now: Instant,
         penalty: u32,
+        earns_trial: bool,
         config: TargetHealthConfig,
     ) {
         let entry = self
@@ -363,10 +437,16 @@ impl TargetHealthState {
                 penalty: 0,
                 recovery_successes: 0,
                 last_observed: now,
+                trial_at: None,
             });
         entry.penalty = entry.penalty.saturating_add(penalty).min(16);
         entry.recovery_successes = 0;
         entry.last_observed = now;
+        entry.trial_at = match entry.trial_at {
+            // The same failure, seen by a later request: its trial stays.
+            Some(trial_at) if earns_trial && penalty == 0 => Some(trial_at),
+            _ => earns_trial.then(|| now + cooldown_for_failure(entry.penalty, config)),
+        };
         self.touch_key(&key);
         self.prune_over_capacity(config.max_entries);
     }
@@ -381,6 +461,7 @@ impl TargetHealthState {
             return;
         };
         entry.last_observed = now;
+        entry.trial_at = Some(now + config.base_cooldown);
         entry.recovery_successes = entry.recovery_successes.saturating_add(1);
         if entry.recovery_successes < config.reputation_recovery_successes {
             return;
@@ -454,7 +535,6 @@ impl TargetHealthState {
         &mut self,
         model: &str,
         candidates: &[InferenceTarget],
-        now: Instant,
     ) -> Vec<InferenceTarget> {
         let mut ordered = candidates.to_vec();
         ordered.sort_by_key(|target| {
@@ -477,15 +557,6 @@ impl TargetHealthState {
         let penalized_count = penalized.count();
         if penalized_count > 0 && ordered != candidates {
             self.routes_penalized = self.routes_penalized.saturating_add(penalized_count as u64);
-            for target in candidates {
-                let key = TargetKey {
-                    model: model.to_string(),
-                    target: target.clone(),
-                };
-                if let Some(entry) = self.reputation.get_mut(&key) {
-                    entry.last_observed = now;
-                }
-            }
         }
         ordered
     }
@@ -495,6 +566,13 @@ impl TargetHealthState {
             .get(key)
             .map(|entry| entry.penalty)
             .unwrap_or(0)
+    }
+
+    fn trial_is_due(&self, key: &TargetKey, now: Instant) -> bool {
+        self.reputation
+            .get(key)
+            .and_then(|entry| entry.trial_at)
+            .is_some_and(|trial_at| trial_at <= now)
     }
 
     fn reputation_stats(&self) -> TargetReputationStats {
@@ -896,6 +974,106 @@ mod tests {
         assert_eq!(snapshot.cooling_targets, 0);
         assert_eq!(snapshot.reputation.penalized_targets, 1);
         assert_eq!(snapshot.reputation.routes_penalized, 1);
+    }
+
+    #[test]
+    fn ranking_a_penalized_target_does_not_keep_its_penalty_alive() {
+        let health = TargetHealth::with_config(Duration::ZERO, Duration::ZERO, DEFAULT_MAX_ENTRIES);
+        let candidates = vec![local(9001), local(9002)];
+        health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Unavailable);
+        let last_observed = || {
+            let state = health.inner.lock().unwrap();
+            state.reputation.values().next().unwrap().last_observed
+        };
+        let failed_at = last_observed();
+
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(
+            health.eligible_candidates("qwen", &candidates),
+            vec![local(9002), local(9001)]
+        );
+
+        assert_eq!(last_observed(), failed_at);
+    }
+
+    #[test]
+    fn a_target_that_failed_gets_a_trial_after_each_wait() {
+        let health = TargetHealth::new();
+        let due = || health.trial_is_due("qwen", &local(9001));
+        health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Unavailable);
+        assert!(!due(), "no trial in the cooldown");
+
+        health.expire_cooldowns();
+        assert!(due());
+        health.note_drawn("qwen", &local(9002));
+        assert!(due(), "drawing another target is no trial");
+        health.note_drawn("qwen", &local(9001));
+        assert!(!due(), "a trial without an outcome still starts a new wait");
+    }
+
+    #[test]
+    fn requests_that_fail_together_count_as_one_failure() {
+        let health = TargetHealth::new();
+        let candidates = vec![local(9001), local(9002)];
+        for _ in 0..8 {
+            health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Unavailable);
+        }
+        let retry_by = Instant::now() + DEFAULT_BASE_COOLDOWN;
+        {
+            let state = health.inner.lock().unwrap();
+            assert!(state.entries.values().next().unwrap().cool_until <= retry_by);
+            let trial_at = state.reputation.values().next().unwrap().trial_at;
+            assert!(trial_at.unwrap() <= retry_by);
+        }
+
+        for _ in 0..2 {
+            health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Success);
+        }
+        assert!(health.penalized_targets("qwen", &candidates).is_empty());
+    }
+
+    #[test]
+    fn a_later_request_of_the_same_failure_does_not_delay_the_trial() {
+        let health = TargetHealth::new();
+        let fail = |outcome| health.record_outcome(Some("qwen"), &local(9001), outcome);
+        let shift_trial = |shift: Duration| {
+            let mut state = health.inner.lock().unwrap();
+            let entry = state.reputation.values_mut().next().unwrap();
+            entry.trial_at = entry.trial_at.map(|trial_at| trial_at - shift);
+            entry.trial_at
+        };
+        fail(TargetHealthOutcome::Unavailable);
+        // As if the first request had failed 20 seconds ago.
+        let trial_at = shift_trial(Duration::from_secs(20));
+        fail(TargetHealthOutcome::Unavailable);
+        assert_eq!(shift_trial(Duration::ZERO), trial_at);
+
+        fail(TargetHealthOutcome::Timeout);
+        assert_eq!(shift_trial(Duration::ZERO), None);
+    }
+
+    #[test]
+    fn a_target_that_timed_out_gets_no_trial() {
+        let health = TargetHealth::new();
+        health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Timeout);
+        health.expire_cooldowns();
+        assert!(!health.trial_is_due("qwen", &local(9001)));
+    }
+
+    #[test]
+    fn trials_of_a_target_that_keeps_failing_are_spaced_out() {
+        let health = TargetHealth::new();
+        for cooldowns in [1u32, 2, 4, 8, 10, 10] {
+            // Each failure is a new one, from after the previous cooldown.
+            health.expire_cooldowns();
+            health.record_outcome(Some("qwen"), &local(9001), TargetHealthOutcome::Unavailable);
+            let state = health.inner.lock().unwrap();
+            let entry = state.reputation.values().next().unwrap();
+            assert_eq!(
+                entry.trial_at.unwrap() - entry.last_observed,
+                DEFAULT_BASE_COOLDOWN * cooldowns
+            );
+        }
     }
 
     #[test]

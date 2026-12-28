@@ -65,6 +65,7 @@ impl CertifiedMesh {
             admission: Admission::new(1, 2).unwrap(),
             queue_capacity: 2,
             lan_only: true,
+            relays: &[],
             bind_ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
             ingress_slots: Arc::new(tokio::sync::Semaphore::new(4)),
             ingress_capacity: 4,

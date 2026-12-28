@@ -1,7 +1,10 @@
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
+use crate::network::openai::client_nonce::ClientNonce;
 use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::context_budget::preferred_context_budget;
 use crate::network::openai::transport as proxy;
+use crate::plugin::nested_exchanges::ParentTurn;
 use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult, proto};
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_plugin::{HostInferenceRequest, HostInferenceResponse};
@@ -44,13 +47,13 @@ impl InferenceRpcBridge {
         self.infer_under(plugin_name, params_json, None).await
     }
 
-    /// Run a plugin's nested inference call. `parent_exchange_id` is the
-    /// exchange of the virtual-model turn that made it, when known.
+    /// Run a plugin's nested inference call. `parent` is the virtual-model
+    /// turn that made it, when known.
     async fn infer_under(
         &self,
         plugin_name: &str,
         params_json: &str,
-        parent_exchange_id: Option<String>,
+        parent: Option<ParentTurn>,
     ) -> Result<RpcResult, proto::ErrorResponse> {
         let mut request: HostInferenceRequest = serde_json::from_str(params_json)
             .map_err(|error| invalid_params(format!("invalid inference request: {error}")))?;
@@ -101,10 +104,10 @@ impl InferenceRpcBridge {
             .as_ref()
             .map(super::nested_inference::SingleModelCapability::request_id)
             .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id));
-        let parent_exchange = parent_exchange_id.map(|exchange_id| {
+        let parent_exchange = parent.map(|turn| {
             let id = host_request_id
                 .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
-            super::nested_inference::ParentExchange::new(id, exchange_id)
+            super::nested_inference::ParentExchange::new(id, turn)
         });
         let mut request_builder = self
             .client
@@ -331,6 +334,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
             .into_iter()
             .map(|descriptor| descriptor.identity.model_name),
     );
+    let required_tokens = proxy::request_context_budget(request);
     Err(try_handle_virtual_model(
         &plugin_manager,
         node,
@@ -341,13 +345,14 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         &model_id,
         body,
         candidates,
-        proxy::request_context_budget(request),
+        required_tokens,
         request.response_adapter,
         request.responses_turn.clone(),
         route_observer,
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        request.client_nonce.clone(),
         crate::network::openai::routing_scope::is_peer_caller(&request.raw),
         // This proxy publishes no exchange events for any route.
         None,
@@ -422,7 +427,7 @@ fn invoke_in_scope<'a>(
     plugins: &'a PluginManager,
     route: &'a crate::plugin::VirtualModelRoute,
     input_json: &'a str,
-    nested_under: Option<&str>,
+    parent: ParentTurn,
 ) -> impl std::future::Future<Output = anyhow::Result<mesh_llm_plugin::VirtualModelResponse>> + 'a {
     let private_turn = mesh::current_private_scope()
         .map(|scope| plugins.begin_private_invocation(&route.plugin_name, Some(scope)));
@@ -431,12 +436,8 @@ fn invoke_in_scope<'a>(
         &route.plugin_name,
         mesh::request_tier::current_request_tier(),
     );
-    // Its nested calls name the exchange it answers.
-    let linked_turn = nested_under.map(|exchange_id| {
-        plugins
-            .nested_exchanges()
-            .begin(&route.plugin_name, exchange_id)
-    });
+    // Its nested calls name the exchange it answers and carry its nonce.
+    let linked_turn = plugins.nested_exchanges().begin(&route.plugin_name, parent);
     let (manager, owned_route, input_json) =
         (plugins.clone(), route.clone(), input_json.to_string());
     // A private or lowered turn runs to the plugin's reply even if the
@@ -452,10 +453,7 @@ fn invoke_in_scope<'a>(
                 &input_json,
                 Some(std::time::Duration::from_secs(300)),
             );
-            match linked_turn {
-                Some(turn) => turn.scope(call).await,
-                None => call.await,
-            }
+            linked_turn.scope(call).await
         },
     ));
     async move {
@@ -482,6 +480,7 @@ pub(crate) async fn try_handle_virtual_model(
     observation_id: Option<&str>,
     exchange_id: String,
     request_id: String,
+    client_nonce: ClientNonce,
     caller_is_peer: bool,
     announced: Option<&ReplyDigestSink>,
 ) -> proxy::RouteDispatchOutcome {
@@ -502,8 +501,12 @@ pub(crate) async fn try_handle_virtual_model(
         .into_iter()
         .map(|route| route.model_id)
         .collect::<std::collections::BTreeSet<_>>();
-    let candidates =
+    let mut candidates =
         virtual_model_candidates(node, candidate_models, &virtual_ids, required_tokens).await;
+    drop_instances_too_small_for_media(
+        &mut candidates,
+        preferred_context_budget(Some(&request_body), required_tokens),
+    );
     let (input_json, requests_stream) =
         match exchange_admission::prepare_invocation(request_body, candidates, response_adapter) {
             Ok(value) => value,
@@ -513,7 +516,10 @@ pub(crate) async fn try_handle_virtual_model(
                 return response_outcome(500, result);
             }
         };
-    let nested_under = announced.map(|_| exchange_id.clone());
+    let parent = ParentTurn {
+        exchange_id: announced.map(|_| exchange_id.clone()),
+        client_nonce,
+    };
     let tcp_stream = match exchange_admission::admit_invocation(
         node,
         tcp_stream,
@@ -537,7 +543,7 @@ pub(crate) async fn try_handle_virtual_model(
         Ok(stream) => stream,
         Err(outcome) => return *outcome,
     };
-    let invocation = invoke_in_scope(plugins, route, &input_json, nested_under.as_deref());
+    let invocation = invoke_in_scope(plugins, route, &input_json, parent);
     let invocation = async move {
         let response = invocation.await;
         if let (Some(sink), Ok(response)) = (announced, &response) {
@@ -896,6 +902,25 @@ pub(super) async fn virtual_model_candidates(
     candidates
 }
 
+/// A nested call is pinned to its candidate and has no fallback host. Drops an
+/// instance that might not hold the inline media when another instance of the
+/// same model can.
+fn drop_instances_too_small_for_media(
+    candidates: &mut Vec<VirtualModelCandidate>,
+    preferred_tokens: Option<u32>,
+) {
+    let has_room = |candidate: &VirtualModelCandidate| {
+        context_can_satisfy(preferred_tokens, candidate.context_length)
+    };
+    let roomy_models = candidates
+        .iter()
+        .filter(|candidate| has_room(candidate))
+        .map(|candidate| candidate.model_id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    candidates
+        .retain(|candidate| has_room(candidate) || !roomy_models.contains(&candidate.model_id));
+}
+
 fn context_can_satisfy(required_tokens: Option<u32>, context_length: Option<u32>) -> bool {
     !matches!(
         (required_tokens, context_length),
@@ -919,6 +944,10 @@ fn virtual_response_header_allowed(name: &str, value: &str) -> bool {
             | "trailer"
             | "transfer-encoding"
             | "upgrade"
+            // The host sets these on every response from the request.
+            | "x-capsule-client-nonce"
+            | "x-capsule-nonce-origin"
+            | "x-request-id"
     )
 }
 
@@ -970,6 +999,13 @@ mod tests {
             "worker-a"
         ));
         assert!(!virtual_response_header_allowed("content-length", "0"));
+        for name in [
+            "X-Capsule-Client-Nonce",
+            "X-Capsule-Nonce-Origin",
+            "X-Request-Id",
+        ] {
+            assert!(!virtual_response_header_allowed(name, "forged"), "{name}");
+        }
         assert!(!virtual_response_header_allowed(
             "Transfer-Encoding",
             "chunked"
@@ -987,6 +1023,43 @@ mod tests {
         assert!(context_can_satisfy(Some(16_384), Some(32_768)));
         assert!(context_can_satisfy(Some(16_384), None));
         assert!(context_can_satisfy(None, Some(4_096)));
+    }
+
+    #[test]
+    fn a_small_instance_gives_way_only_to_a_larger_one_of_the_same_model() {
+        let candidate = |model: &str, context_length| VirtualModelCandidate {
+            model_id: model.into(),
+            target_node_id: None,
+            parameter_count_b: None,
+            context_length,
+            deprioritized: false,
+            supports_tools: false,
+            supports_vision: false,
+            supports_audio: false,
+        };
+        let all = [
+            candidate("replicated", Some(8_192)),
+            candidate("replicated", Some(131_072)),
+            candidate("small-only", Some(8_192)),
+            candidate("unknown", None),
+        ];
+        let kept = |preferred_tokens| {
+            let mut candidates = all.to_vec();
+            drop_instances_too_small_for_media(&mut candidates, preferred_tokens);
+            candidates
+                .into_iter()
+                .map(|candidate| (candidate.model_id, candidate.context_length))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(None).len(), all.len(), "no inline media");
+        assert_eq!(
+            kept(Some(9_000)),
+            [
+                ("replicated".to_string(), Some(131_072)),
+                ("small-only".to_string(), Some(8_192)),
+                ("unknown".to_string(), None),
+            ]
+        );
     }
 
     /// A local model is assigned when its load starts and hosted once it can

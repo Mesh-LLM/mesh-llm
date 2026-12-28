@@ -9,9 +9,9 @@ ui_dir := "mesh/crates/mesh-llm-ui"
 # API reference. It only exists in the relocated product tree.
 docs_dir := "mesh/docs-site"
 home_dir := if os_family() == "windows" { env("USERPROFILE") } else { env("HOME") }
-xdg_cache_dir := env("XDG_CACHE_HOME", home_dir / ".cache")
-hf_home := env("HF_HOME", xdg_cache_dir / "huggingface")
-models_dir := env("HF_HUB_CACHE", hf_home / "hub")
+xdg_cache_dir := if env("XDG_CACHE_HOME", "") == "" { home_dir / ".cache" } else { env("XDG_CACHE_HOME") }
+hf_home := if env("HF_HOME", "") == "" { xdg_cache_dir / "huggingface" } else { env("HF_HOME") }
+models_dir := if env("HF_HUB_CACHE", "") == "" { hf_home / "hub" } else { env("HF_HUB_CACHE") }
 model := models_dir / "GLM-4.7-Flash-Q4_K_M.gguf"
 
 # Match pinned llama.cpp Apple release builds. The variable is macOS-specific;

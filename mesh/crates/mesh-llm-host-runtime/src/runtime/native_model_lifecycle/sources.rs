@@ -2,6 +2,7 @@
 use super::*;
 use crate::plugin::{MeshConfig, ModelConfigEntry};
 use crate::runtime::{RuntimeOptions, startup_models};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use std::path::Path;
 
 /// Use the eager spec builder for configured files, tuning, projector and device selectors.
@@ -84,6 +85,18 @@ pub(super) fn model_names(config: &MeshConfig, model: &ModelConfigEntry) -> Vec<
     names.sort();
     names.dedup();
     names
+}
+
+/// Keep listing cold local GGUFs under the path-derived names that requests load
+/// them by. A listing would otherwise switch to the content name once a load has
+/// hashed the file. A model configured by its content name is listed by that one.
+pub(super) fn keep_listed_names<'a>(models: impl Iterator<Item = &'a Vec<String>>) {
+    for names in models.filter(|names| !names.iter().any(|name| is_content_ref(name))) {
+        for name in names.iter().filter(|name| name.starts_with("local-gguf/")) {
+            let path = crate::models::find_model_path(name);
+            crate::models::remember_served_model_ref(name, &path);
+        }
+    }
 }
 
 /// Materialize package assets as well as ordinary GGUF/projector downloads.

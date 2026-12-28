@@ -11,7 +11,7 @@ mod runtime;
 mod setup;
 
 use anyhow::{Context, Result};
-use mesh_llm_cli::{Cli, Command, DiscoverArgs, JoiningOptions, ModelPrepareArgs, UninstallArgs};
+use mesh_llm_cli::{Cli, Command, DiscoverArgs, ModelPrepareArgs, UninstallArgs};
 
 use self::analytics::dispatch_analytics_command;
 use self::config::dispatch_config_command;
@@ -98,19 +98,27 @@ async fn load_installed_native_runtime(cli: &Cli) {
     .await
     {
         use std::io::Write as _;
-        if cli.logging.debug {
-            // The full chain is debug-only: it names settings these commands
-            // forced themselves (downloads off), which reads as advice about
-            // config the user never touched.
+        let cannot_load = mesh_llm_host_runtime::native_runtime_cannot_load(&error);
+        if cannot_load || cli.logging.debug {
+            // The chain of a runtime that wasn't found is debug-only: it names
+            // settings these commands forced themselves (downloads off), which
+            // reads as advice about config the user never touched.
             let _ = writeln!(
                 mesh_llm_events::console_err(),
                 "native runtime load failed: {error:#}"
             );
         }
+        // `serve` can't load that runtime either, and installing it again
+        // doesn't help.
+        let advice = if cannot_load {
+            ""
+        } else {
+            " and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`"
+        };
         // stderr, so `--json` output on stdout stays machine-readable.
         let _ = writeln!(
             mesh_llm_events::console_err(),
-            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports and may differ from what `serve` advertises. Run `mesh-llm runtime install` to match `serve`."
+            "⚠️ Native runtime not loaded; this host's device memory comes from what the OS reports{advice}."
         );
     }
 }
@@ -171,13 +179,28 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
             if models_command_reads_fit_budget(command) {
                 load_installed_native_runtime(cli).await;
             }
-            dispatch_models_command(command).await?;
+            dispatch_models_command(cli, command).await?;
             Ok(())
         }
-        Command::Download { name, draft } => {
+        Command::Download {
+            name,
+            draft,
+            download_source,
+            file,
+        } => {
             apply_config_host_ram_offload(cli.config.as_deref())?;
             load_installed_native_runtime(cli).await;
-            dispatch_download_command(name.as_deref(), *draft).await
+            let effective_source = download_source
+                .as_deref()
+                .or(cli.download_source.as_deref());
+            dispatch_download_command(
+                cli,
+                name.as_deref(),
+                *draft,
+                effective_source,
+                file.as_deref(),
+            )
+            .await
         }
         Command::Update { .. } => mesh_llm_commands::update::run_update(cli).await,
         Command::Gpus { json, command } => dispatch_gpus(cli, *json, command.as_ref()).await,
@@ -240,7 +263,9 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Unload { name, port } => run_drop(name, *port).await,
         Command::Status { port, json } => run_status(*port, *json).await,
         Command::Stop => run_stop(),
-        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(),
+        Command::ServiceHost => mesh_llm_commands::setup::run_service_host(
+            mesh_llm_host_runtime::command_support::discovery::child_runtime_root,
+        ),
         Command::Discover(DiscoverArgs {
             name,
             model,
@@ -261,6 +286,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
                 region: region.clone(),
                 auto_join: *auto,
                 relays: relay.clone(),
+                config_path: cli.config.clone(),
                 discovery_mode: cli.effective_mesh_discovery_mode(),
                 supplied_join_tokens: cli.joining.join.clone(),
             })
@@ -272,7 +298,7 @@ async fn dispatch_general_command(cli: &Cli, cmd: &Command) -> Result<()> {
         Command::Goose { .. }
         | Command::Claude { .. }
         | Command::Pi { .. }
-        | Command::Opencode { .. } => dispatch_agent_command(cmd, &cli.joining).await,
+        | Command::Opencode { .. } => dispatch_agent_command(cmd, cli).await,
         Command::Skills { command } => mesh_llm_commands::skills::run_skills_command(command),
         Command::Plugin { command } => run_plugin_command(command, cli).await,
         Command::Benchmark { command } => {
@@ -351,26 +377,29 @@ mod completions_dispatch_tests {
     }
 }
 
-/// A launcher that finds no node on its port starts one, joining with `joining`.
-async fn dispatch_agent_command(cmd: &Command, joining: &JoiningOptions) -> Result<()> {
+/// A launcher that finds no node on its port starts one, with the joining flags
+/// and the config of `cli`.
+async fn dispatch_agent_command(cmd: &Command, cli: &Cli) -> Result<()> {
+    let node = mesh_llm_commands::agent_cli::BackgroundNodeOptions {
+        joining: &cli.joining,
+        config: cli.config.as_deref(),
+    };
     match cmd {
         Command::Goose {
             model,
             port,
             console,
-        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, joining).await,
+        } => mesh_llm_commands::agent_cli::run_goose(model.clone(), *port, *console, node).await,
         Command::Claude {
             model,
             port,
             console,
-        } => {
-            mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, joining).await
-        }
+        } => mesh_llm_commands::agent_cli::run_claude(model.clone(), *port, *console, node).await,
         Command::Pi { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, joining).await
+            mesh_llm_commands::agent_cli::run_pi(model.clone(), host, *write, node).await
         }
         Command::Opencode { model, host, write } => {
-            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, joining).await
+            mesh_llm_commands::agent_cli::run_opencode(model.clone(), host, *write, node).await
         }
         _ => unreachable!("dispatch_agent_command called for non-agent command"),
     }
@@ -425,21 +454,26 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
 }
 
 async fn run_plugin_command(command: &mesh_llm_cli::PluginCommand, cli: &Cli) -> Result<()> {
+    let config_path = cli.config.as_deref();
     match command {
         mesh_llm_cli::PluginCommand::List => {
             let mut rows = resolved_plugin_list_rows(cli)?;
             rows.providers =
                 mesh_llm_commands::plugin::fetch_capability_providers(cli.node.console).await;
-            mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
+            mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows), config_path)
+                .await?;
         }
-        mesh_llm_cli::PluginCommand::Info { .. } => {
-            if !mesh_llm_commands::plugin::run_plugin_command(command, None).await? {
+        mesh_llm_cli::PluginCommand::Info { name } => {
+            if !mesh_llm_commands::plugin::run_plugin_command(command, None, config_path).await? {
                 let rows = resolved_plugin_list_rows(cli)?;
-                mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
+                mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows), config_path)
+                    .await?;
             }
+            mesh_llm_commands::plugin_operations::print_plugin_operations(cli.node.console, name)
+                .await?;
         }
         _ => {
-            mesh_llm_commands::plugin::run_plugin_command(command, None).await?;
+            mesh_llm_commands::plugin::run_plugin_command(command, None, config_path).await?;
         }
     }
     Ok(())

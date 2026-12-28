@@ -17,36 +17,16 @@ pub(in crate::network::openai::response) struct ParsedResponseHeaders {
     pub(in crate::network::openai::response) content_length: Option<usize>,
     pub(in crate::network::openai::response) content_type: Option<String>,
     pub(super) chunked: bool,
-    /// The capsule client nonce and, if the inner frontend minted it itself,
-    /// the origin marker — both echoed on the inner frontend's response, but
-    /// otherwise lost because the public-proxy response adapters below
-    /// rebuild fresh HTTP responses instead of forwarding upstream headers.
-    pub(in crate::network::openai::response) client_nonce: Option<String>,
-    pub(in crate::network::openai::response) nonce_origin: Option<String>,
-    /// The serving node's served-model headers, kept for the same reason: a
-    /// rebuilt response must still carry them back to the routing node.
+    /// The serving node's served-model headers: a rebuilt response must still
+    /// carry them back to the routing node.
     pub(in crate::network::openai::response) served_model: ServedModelHeaders,
 }
 
-/// Append the capsule client nonce and origin-marker headers (when present)
-/// to a hand-built response header string, so response adapters that
-/// otherwise discard the upstream headers still echo them to the client.
-pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
-    header: &mut String,
-    client_nonce: Option<&str>,
-    nonce_origin: Option<&str>,
-) {
-    if let Some(nonce) = client_nonce {
-        header.push_str(&format!(
-            "{}: {nonce}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str()
-        ));
-    }
-    if let Some(origin) = nonce_origin {
-        header.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str()
-        ));
+impl ParsedResponseHeaders {
+    /// Whether only the closing connection ends the body, so that a cut one
+    /// looks like a whole one.
+    pub(super) fn body_ends_with_connection(&self) -> bool {
+        !self.chunked && self.content_length.is_none()
     }
 }
 
@@ -56,8 +36,8 @@ pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
 pub(in crate::network::openai::response) const MESH_SERVED_BY_HEADER: &str = "x-mesh-served-by";
 
 /// Append the `x-mesh-served-by` header (when present) to a hand-built
-/// response header string. Sibling of `append_capsule_nonce_headers` for
-/// response adapters that rebuild headers instead of relaying them raw.
+/// response header string, for response adapters that rebuild headers instead
+/// of relaying them raw.
 pub(in crate::network::openai::response) fn append_mesh_served_by_header(
     header: &mut String,
     served_by: Option<&str>,
@@ -157,6 +137,11 @@ pub(in crate::network::openai::response) fn insert_header_before_body(
     inserted as isize - removed as isize
 }
 
+/// How long an upstream may stay silent in the middle of a body that is read
+/// whole before anything goes to the client.
+pub(in crate::network::openai::response) const RESPONSE_BODY_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(30);
+
 #[derive(Clone, Copy)]
 pub(in crate::network::openai::response) struct ResponseBodyReadLimits {
     pub(in crate::network::openai::response) max_body_bytes: usize,
@@ -231,12 +216,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
             let mut content_length = None;
             let mut content_type = None;
             let mut chunked = false;
-            let mut client_nonce = None;
-            let mut nonce_origin = None;
             let mut served_model = ServedModelHeaders::default();
-            let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-            let nonce_origin_header =
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
             let mut transfer_encoding_seen = false;
             for header in response.headers.iter() {
                 if header.name.eq_ignore_ascii_case("content-length") {
@@ -268,14 +248,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                             .trim()
                             .to_string(),
                     );
-                } else if header.name.eq_ignore_ascii_case(nonce_header) {
-                    client_nonce = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
-                } else if header.name.eq_ignore_ascii_case(nonce_origin_header) {
-                    nonce_origin = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
                 } else if header
                     .name
                     .eq_ignore_ascii_case(SERVED_WEIGHTS_DIGEST_HEADER)
@@ -301,8 +273,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                 content_length,
                 content_type,
                 chunked,
-                client_nonce,
-                nonce_origin,
                 served_model,
             }))
         }
@@ -312,8 +282,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
 }
 
 /// Read the next chunk of HTTP response data without any timeout.
-/// Used by relay paths whose own body limits provide the lifetime bound.
-pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRead + Unpin>(
+async fn read_response_chunk<R: AsyncRead + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
 ) -> Result<usize> {
@@ -329,7 +298,9 @@ pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRe
     Ok(read_result)
 }
 
-async fn read_response_chunk_with_timeout<R: AsyncRead + Unpin>(
+pub(in crate::network::openai::response) async fn read_response_chunk_with_timeout<
+    R: AsyncRead + Unpin,
+>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     timeout: Duration,

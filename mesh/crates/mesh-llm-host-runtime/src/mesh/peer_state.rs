@@ -43,7 +43,7 @@ pub(crate) fn load_or_refresh_owner_attestation(
     // Always sign a fresh attestation on startup when the owner key is available.
     // This ensures that key rotation is always reflected immediately and no stale
     // certificate can persist across restarts.
-    let path = default_node_ownership_path()?;
+    let path = mesh_llm_membership::node_ownership_path()?;
     let ownership = sign_node_ownership(
         owner_keypair,
         endpoint_id.as_bytes(),
@@ -123,6 +123,8 @@ pub struct OwnerRuntimeConfig {
     pub control_advertise_addr: Option<std::net::SocketAddr>,
     pub node_label: Option<String>,
     pub trust_store: TrustStore,
+    /// The file `trust_store` was loaded from, read again while the node runs.
+    pub trust_store_source: Option<super::TrustStoreSource>,
     pub trust_policy: TrustPolicy,
     pub activity: mesh_llm_config::RuntimeActivityConfig,
     pub drain_timeout_secs: u64,
@@ -831,10 +833,12 @@ impl Node {
                         return Err(error);
                     }
                 };
-                if let Err(error) = self
-                    .initiate_gossip_inner(conn.clone(), peer_id, false)
-                    .await
-                {
+                let admitted = async {
+                    self.initiate_gossip_inner(conn.clone(), peer_id, false)
+                        .await?;
+                    self.store_admitted_connection(peer_id, &conn).await
+                };
+                if let Err(error) = admitted.await {
                     conn.close(0u32.into(), b"on-demand-gossip-failed");
                     self.finish_pending_connection(
                         owner,
@@ -845,13 +849,6 @@ impl Node {
                         "Failed to complete gossip with {} before opening mesh stream: {error}",
                         peer_id.fmt_short()
                     );
-                }
-                {
-                    let mut state = self.state.lock().await;
-                    state.connections.insert(peer_id, conn.clone());
-                    state
-                        .redial_backoff
-                        .connected(peer_id, std::time::Instant::now());
                 }
                 let node_for_dispatch = self.clone();
                 let conn_for_dispatch = conn.clone();
@@ -865,6 +862,25 @@ impl Node {
                 Ok(conn)
             }
         }
+    }
+
+    /// Fails when the peer lost its admission since it gossiped, for example
+    /// because its owner was revoked.
+    pub(super) async fn store_admitted_connection(
+        &self,
+        peer_id: EndpointId,
+        conn: &Connection,
+    ) -> Result<()> {
+        let mut state = self.state.lock().await;
+        anyhow::ensure!(
+            state.peers.get(&peer_id).is_some_and(PeerInfo::is_admitted),
+            "the peer is not admitted"
+        );
+        state.connections.insert(peer_id, conn.clone());
+        state
+            .redial_backoff
+            .connected(peer_id, std::time::Instant::now());
+        Ok(())
     }
 
     pub(crate) async fn split_stage_path_snapshot(
@@ -1188,12 +1204,10 @@ impl Node {
         protocol: ControlProtocol,
         mut recv: iroh::endpoint::RecvStream,
     ) -> Result<()> {
-        use prost::Message as _;
-
         let buf = read_len_prefixed(&mut recv).await?;
         let _ = protocol;
-        let frame = crate::proto::node::TunnelMap::decode(buf.as_slice())
-            .map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
+        let frame =
+            decode_tunnel_map(&buf).map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
 
         frame
             .validate_frame()

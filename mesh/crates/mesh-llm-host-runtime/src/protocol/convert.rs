@@ -1101,6 +1101,7 @@ pub(crate) fn build_gossip_frame(
     let peers: Vec<crate::proto::node::PeerAnnouncement> =
         anns.iter().map(local_ann_to_proto_ann).collect();
     crate::proto::node::GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -1514,6 +1515,7 @@ fn legacy_proto_config_to_mesh(
         .iter()
         .map(|p| PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: p.name.clone(),
             enabled: p.enabled,
             web_ui_enabled: None,
@@ -1558,6 +1560,7 @@ fn legacy_proto_config_to_mesh(
         plugins,
         logging: Default::default(),
         receipts: Default::default(),
+        downloads: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot

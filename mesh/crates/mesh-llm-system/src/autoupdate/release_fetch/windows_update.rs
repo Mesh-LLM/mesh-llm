@@ -4,7 +4,11 @@ use std::process::{Child, Command};
 
 use anyhow::{Context, Result};
 
-use super::{PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name};
+use super::{
+    PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name,
+    parse_update_workspace_name,
+};
+use crate::powershell::escape_single_quoted;
 
 const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
@@ -27,7 +31,11 @@ pub(super) struct WindowsUpdate<'a> {
 impl WindowsUpdate<'_> {
     pub(super) fn launch(&self, action: PostInstallAction, wait_pid: u32) -> Result<Child> {
         let script = self.workspace.join("apply-update.ps1");
-        write_script(&script, &self.script(action, wait_pid)?)?;
+        let restart_args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect();
+        write_script(&script, &self.script(action, wait_pid, &restart_args)?)?;
 
         let pid_file = self.workspace.join(UPDATE_SCRIPT_PID_FILE);
         // An empty owner record protects the workspace across a failed PID write.
@@ -52,23 +60,24 @@ impl WindowsUpdate<'_> {
         Ok(child)
     }
 
-    fn script(&self, action: PostInstallAction, wait_pid: u32) -> Result<String> {
+    fn script(
+        &self,
+        action: PostInstallAction,
+        wait_pid: u32,
+        restart_args: &[String],
+    ) -> Result<String> {
         let staged_json = serde_json::to_string(self.staged_files)?;
         let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
-        let args: Vec<String> = std::env::args_os()
-            .skip(1)
-            .map(|arg| arg.to_string_lossy().to_string())
-            .collect();
-        let args_json = serde_json::to_string(&args)?;
+        let args_json = serde_json::to_string(restart_args)?;
 
         let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
         let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
 
-        let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+        let quote = |path: &Path| escape_single_quoted(&path.to_string_lossy());
 
-        let args_json_ps = args_json.replace('\'', "''");
-        let managed_json_ps = managed_json.replace('\'', "''");
-        let staged_json_ps = staged_json.replace('\'', "''");
+        let args_json_ps = escape_single_quoted(&args_json);
+        let managed_json_ps = escape_single_quoted(&managed_json);
+        let staged_json_ps = escape_single_quoted(&staged_json);
 
         Ok(format!(
             r#"$ErrorActionPreference = 'Stop'
@@ -90,20 +99,21 @@ Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID 
 
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
+    if (-not (Test-Path -LiteralPath $parent)) {{
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }}
 }}
 
 function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
     $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
+    if (-not (Test-Path -LiteralPath $dest)) {{
         return
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
-    Move-Item -Force $dest $backupPath
+    # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
+    Move-Item -Force -LiteralPath $dest -Destination $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
@@ -116,8 +126,22 @@ function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
     foreach ($name in $BackedUpNames) {{
         $backupPath = Join-Path $backupDir $name
         $dest = Join-Path $installDir $name
-        Ensure-Parent $dest
-        Move-Item -Force -LiteralPath $backupPath -Destination $dest
+        if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $backupPath)) {{
+            # It was held, and never left.
+            continue
+        }}
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) {{
+            Ensure-Parent $dest
+            Move-Item -Force -LiteralPath $backupPath -Destination $dest
+            continue
+        }}
+        # The backup stopped half way: put back the files it took.
+        $root = (Get-Item -LiteralPath $backupPath -Force).FullName
+        foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force)) {{
+            $target = Join-Path $dest $file.FullName.Substring($root.Length + 1)
+            Ensure-Parent $target
+            Move-Item -Force -LiteralPath $file.FullName -Destination $target
+        }}
     }}
 }}
 
@@ -153,12 +177,13 @@ try {{
         $source = Join-Path $stagingDir $name
         $dest = Join-Path $installDir $name
         Ensure-Parent $dest
+        # Noted first, so that the rollback removes a directory moved half way.
+        $installed.Add($name) | Out-Null
         try {{
             Move-Item -Force -LiteralPath $source -Destination $dest
         }} catch {{
             throw "Failed to move staged update entry '$name'. $($_.Exception.Message)"
         }}
-        $installed.Add($name) | Out-Null
     }}
 
     if ($restartAfterUpdate) {{
@@ -171,11 +196,24 @@ try {{
     exit 0
 }} catch {{
     $updateError = $_
+    $restored = $false
     try {{
         Restore-Backups $backedUp.ToArray() $installed.ToArray()
         $preserveWorkspace = $false
+        $restored = $true
     }} catch {{
         [Console]::Error.WriteLine("Windows update rollback failed. Recovery files are in '$workspace'. $($_.Exception.Message)")
+    }}
+    if ($restored -and $restartAfterUpdate) {{
+        # The node exited for this update, so nothing else brings it back. The
+        # variable keeps the previous version from trying the same update again.
+        [Console]::Error.WriteLine("Windows update failed; starting the previous version again. $($updateError.Exception.Message)")
+        $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        # The node may run until the machine stops, and the marker would then
+        # keep this workspace for good. Nothing in it is needed any more.
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
+        & $exePath @args
+        exit $LASTEXITCODE
     }}
     throw $updateError
 }} finally {{
@@ -202,6 +240,35 @@ try {{
             recovery_marker = UPDATE_RECOVERY_MARKER
         ))
     }
+}
+
+/// The id of the update script that `exe`, running as process `updater_pid`,
+/// left behind when it exited to update itself; `None` when the script has
+/// already finished and cleaned up.
+///
+/// A service host asks this about a node that may be a newer version than the
+/// host, so the names this reads have to stay as they are.
+pub fn update_script_left_by(exe: &Path, updater_pid: u32) -> Option<u32> {
+    let (_, workspace) = std::fs::read_dir(exe.parent()?)
+        .ok()?
+        .flatten()
+        .filter_map(|entry| {
+            let (pid, created) = parse_update_workspace_name(entry.file_name().to_str()?)?;
+            (pid == updater_pid).then(|| (created, entry.path()))
+        })
+        .max()?;
+    // The script writes its id again when it starts: the file can be empty or
+    // held for a moment.
+    for _ in 0..20 {
+        let script = std::fs::read_to_string(workspace.join(UPDATE_SCRIPT_PID_FILE))
+            .ok()
+            .and_then(|text| text.trim().parse().ok());
+        if script.is_some() {
+            return script;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    None
 }
 
 #[cfg(test)]

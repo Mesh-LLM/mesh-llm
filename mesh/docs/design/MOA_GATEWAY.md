@@ -116,7 +116,10 @@ The serving node sums its GGUF tensor element counts and gossips the
 result via `ServedModelMetadata.parameter_count_b`; the gateway reads
 that and splits at `SMALL_TIER_MAX_B` (10B). A model with no verified
 size ranks small, so an unparseable alias can never pose as a big-tier
-worker and displace a real one. Name parsing is no longer used — it
+worker and displace a real one. The one unverified source is a plugin
+inference endpoint, which has no weights to count: the size its
+`/v1/models` entry states is taken as given, trusted like the operator's
+choice to attach that endpoint. Name parsing is no longer used — it
 mis-tiered real models (e.g. `gemma-4-E4B` stores 7.5B, not 4B).
 
 Pool shaping, in order (all measured; see

@@ -18,6 +18,18 @@ pub fn current_runtime_release() -> &'static str {
     skippy_native_runtime::runtime_release_version()
 }
 
+/// The host's runtime profile, detected once per process. On Windows a
+/// detection starts PowerShell and `vulkaninfo` several times, which takes
+/// seconds, and startup, the unused-GPU check and the usage report all need
+/// it. The hardware doesn't change while the process runs.
+pub fn host_runtime_profile() -> skippy_native_runtime::HostRuntimeProfile {
+    static PROFILE: std::sync::OnceLock<skippy_native_runtime::HostRuntimeProfile> =
+        std::sync::OnceLock::new();
+    PROFILE
+        .get_or_init(skippy_runtime_install::host_runtime_profile)
+        .clone()
+}
+
 /// Where Skippy publishes its releases.
 pub const SKIPPY_RELEASES_URL: &str = "https://github.com/Mesh-LLM/skippy/releases";
 

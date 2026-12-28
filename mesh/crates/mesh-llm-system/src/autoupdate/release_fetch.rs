@@ -14,6 +14,8 @@ mod release_integrity;
 
 #[cfg(windows)]
 mod windows_update;
+#[cfg(windows)]
+pub use windows_update::update_script_left_by;
 
 use release_integrity::{
     ReleaseAsset, github_release_asset_sha256, release_asset, verify_release_asset_bytes,

@@ -964,6 +964,35 @@ async fn fetch_hf_repo_file(
     label: &str,
     progress: bool,
 ) -> Result<HfDownload> {
+    let revision_name = revision.unwrap_or("main").to_string();
+    let asset = HfAsset {
+        repo: repo.to_string(),
+        revision: revision_name,
+        file: file.to_string(),
+    };
+    let required_files = initial_download_plan_for_assets(vec![asset])?
+        .into_iter()
+        .filter(|(required, _)| *required)
+        .map(|(_, item)| item.file)
+        .collect::<Vec<_>>();
+    super::resolve::source_chain::fetch_hf_repo_file_across_sources(
+        repo,
+        revision,
+        file,
+        label,
+        required_files,
+        || fetch_hf_repo_file_from_huggingface(repo, revision, file, label, progress),
+    )
+    .await
+}
+
+async fn fetch_hf_repo_file_from_huggingface(
+    repo: &str,
+    revision: Option<&str>,
+    file: &str,
+    label: &str,
+    progress: bool,
+) -> Result<HfDownload> {
     let revision = revision.unwrap_or("main").to_string();
     let asset = HfAsset {
         repo: repo.to_string(),
@@ -1082,6 +1111,7 @@ fn path_suffix_matches_ignore_case(path: &Path, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
 
     #[tokio::test]
     async fn required_config_download_stops_when_hub_retry_after_exceeds_budget() {
@@ -1251,6 +1281,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_matches_cache_file_case_insensitively() {
         let cache_dir = tempfile::tempdir().unwrap();
         let cached_file = cache_dir
@@ -1297,6 +1328,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_matches_nested_cache_path_case_insensitively() {
         let cache_dir = tempfile::tempdir().unwrap();
         let cached_file = cache_dir
@@ -1609,6 +1641,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_returns_all_split_primary_paths() {
         let cache_dir = tempfile::tempdir().unwrap();
         let shard_one = cache_dir.path().join("model-00001-of-00003.gguf");
@@ -1651,6 +1684,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_retries_dangling_snapshot_symlink_once() {
         use std::os::unix::fs::symlink;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1720,6 +1754,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_removes_second_dangling_snapshot_symlink() {
         use std::os::unix::fs::symlink;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1770,6 +1805,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn a_failed_download_plan_is_not_marked_as_a_download_failure() {
         let label = "catalog-download-plan-failure".to_string();
         let _guard = DownloadHfAssetsOverrideGuard::set(
@@ -1811,6 +1847,7 @@ mod tests {
     /// download: it keeps its io error, so a refused permission there is
     /// reported as one.
     #[tokio::test]
+    #[serial]
     async fn a_returned_file_that_cannot_be_resolved_is_not_marked_as_a_download_failure() {
         let cache = tempfile::tempdir().unwrap();
         let missing = cache.path().join("model.gguf");
@@ -1849,6 +1886,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_does_not_retry_missing_non_symlink_path() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
