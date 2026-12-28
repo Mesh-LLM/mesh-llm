@@ -34,25 +34,6 @@ impl RuntimeDataProducer {
         Self { collector, source }
     }
 
-    pub(crate) fn scope(&self) -> &'static str {
-        self.source.scope
-    }
-
-    pub(crate) fn has_plugin_data_key(&self) -> bool {
-        self.source.plugin_data_key.is_some()
-    }
-
-    pub(crate) fn has_plugin_endpoint_key(&self) -> bool {
-        self.source.plugin_endpoint_key.is_some()
-    }
-
-    pub(crate) fn initial_process_count(&self) -> usize {
-        self.collector
-            .runtime_status_snapshot()
-            .local_processes
-            .len()
-    }
-
     pub(crate) fn mark_status_dirty(&self) -> RuntimeDataSubscriptionState {
         self.collector.mark_dirty(RuntimeDataDirty::STATUS)
     }

@@ -50,20 +50,13 @@ pub(super) enum TestRecord {
         occurred_at: String,
         payload_json: String,
     },
-    ArtifactPointer(String, serde_json::Value), // (request_id, data)
-    ProxyRecord(String),                        // JSON string
+    ProxyRecord(String), // JSON string
     AuditEntry {
         level: String,
         message: String,
         entry_id: Option<String>,
         occurred_at: Option<String>,
     },
-    WebhookDelivery {
-        request_id: Option<String>,
-        status_code: u16,
-        error: Option<String>,
-    },
-    CleanupRun(u64), // deleted_count
 }
 
 /// Vec-backed persistence sink for deterministic testing. All writes are recorded in a shared Mutex<Vec<TestRecord>> — no I/O, no sleeps.
@@ -160,21 +153,6 @@ impl PersistSink for TestSink {
         Ok(())
     }
 
-    async fn persist_artifact_pointer(
-        &self,
-        request_id: String,
-        artifact_data: serde_json::Value,
-    ) -> Result<(), String> {
-        if self.fail_flag.load(AtomicOrdering::Acquire) > 0 {
-            return Err("sink failing".into());
-        }
-        self.records
-            .lock()
-            .unwrap()
-            .push(TestRecord::ArtifactPointer(request_id, artifact_data));
-        Ok(())
-    }
-
     async fn persist_proxy_record(&self, proxy_json: String) -> Result<(), String> {
         if let Some(tx) = &self.audit_attempt_notifications {
             let _ = tx.send(());
@@ -220,37 +198,6 @@ impl PersistSink for TestSink {
             entry_id: record.entry_id().map(str::to_owned),
             occurred_at: record.occurred_at().map(str::to_owned),
         });
-        Ok(())
-    }
-
-    async fn persist_webhook_delivery(
-        &self,
-        request_id: Option<String>,
-        status_code: u16,
-        error: Option<String>,
-    ) -> Result<(), String> {
-        if self.fail_flag.load(AtomicOrdering::Acquire) > 0 {
-            return Err("sink failing".into());
-        }
-        self.records
-            .lock()
-            .unwrap()
-            .push(TestRecord::WebhookDelivery {
-                request_id,
-                status_code,
-                error,
-            });
-        Ok(())
-    }
-
-    async fn persist_cleanup_run(&self, deleted_count: u64) -> Result<(), String> {
-        if self.fail_flag.load(AtomicOrdering::Acquire) > 0 {
-            return Err("sink failing".into());
-        }
-        self.records
-            .lock()
-            .unwrap()
-            .push(TestRecord::CleanupRun(deleted_count));
         Ok(())
     }
 }
@@ -307,14 +254,6 @@ impl PersistSink for BlockingAuditSink {
         Ok(())
     }
 
-    async fn persist_artifact_pointer(
-        &self,
-        _request_id: String,
-        _artifact_data: serde_json::Value,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
     async fn persist_proxy_record(&self, _proxy_json: String) -> Result<(), String> {
         Ok(())
     }
@@ -330,19 +269,6 @@ impl PersistSink for BlockingAuditSink {
                 .unwrap_or_else(|| record.code())
                 .to_string(),
         );
-        Ok(())
-    }
-
-    async fn persist_webhook_delivery(
-        &self,
-        _request_id: Option<String>,
-        _status_code: u16,
-        _error: Option<String>,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    async fn persist_cleanup_run(&self, _deleted_count: u64) -> Result<(), String> {
         Ok(())
     }
 }

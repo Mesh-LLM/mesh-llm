@@ -1,14 +1,13 @@
 //! Tests for LoggingService — extracted to keep service.rs under 1000 LOC.
 
 use crate::logging::{
-    BusEntry, Clock, FailOpenWriter, LoggingDynamicLimits, PersistSink, RegistryConfig,
-    TerminalOutcome,
+    Clock, FailOpenWriter, LoggingDynamicLimits, PersistSink, RegistryConfig, TerminalOutcome,
 };
 use crate::logging::{
-    OperationalAuditRecord, ReplayBus, RequestRegistry, RequestSummaryEntry, RequestSummaryMetadata,
+    OperationalAuditRecord, ReplayBus, RequestSummaryEntry, RequestSummaryMetadata,
 };
 use mesh_llm_events::logging::events::LifecycleEvent;
-use mesh_llm_events::logging::identifiers::{AttemptId, EventId, RequestId};
+use mesh_llm_events::logging::identifiers::{AttemptId, RequestId};
 use mesh_llm_events::logging::proxy::ProxyRecord;
 use mesh_llm_events::logging::replay::ReplayChannel;
 use mesh_llm_events::{OutputEvent, OutputSink, clear_output_sink, set_output_sink};
@@ -25,7 +24,7 @@ mod configuration;
 mod delivery_shutdown;
 mod lifecycle_registry;
 mod support;
-pub(super) use support::*;
+use support::*;
 
 #[test]
 fn test_clock_timestamps_remain_unique_past_a_minute() {
