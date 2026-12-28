@@ -92,14 +92,10 @@ impl Node {
                 .is_some_and(PeerInfo::is_admitted)
     }
 
-    /// The connections that mesh data without a named recipient goes to: none
-    /// once this node has left.
+    /// The connections that mesh data without a named recipient goes to.
     pub(in crate::mesh) async fn mesh_data_connections(&self) -> Vec<(EndpointId, Connection)> {
         let screens_peers = self.screens_peers().await;
         let state = self.state.lock().await;
-        if state.left {
-            return Vec::new();
-        }
         state
             .connections
             .iter()

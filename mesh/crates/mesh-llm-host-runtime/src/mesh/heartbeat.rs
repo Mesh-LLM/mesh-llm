@@ -525,9 +525,6 @@ impl Node {
 
     pub(crate) async fn heartbeat_peer_targets(&self) -> Vec<(EndpointId, Option<Connection>)> {
         let state = self.state.lock().await;
-        if state.left {
-            return Vec::new();
-        }
         state
             .peers
             .keys()
