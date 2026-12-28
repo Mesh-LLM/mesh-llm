@@ -99,6 +99,8 @@ pub struct Node {
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
     /// Shared with this node's memberships, because the memory is too.
     pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
+    /// Node-wide permit pool bounding concurrent inbound mesh connections.
+    pub(crate) inbound_connection_slots: Arc<tokio::sync::Semaphore>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -818,6 +820,9 @@ impl Node {
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
             unadmitted_decodes: Arc::default(),
+            inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
+                super::pre_admission::MAX_INBOUND_CONNECTIONS,
+            )),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),

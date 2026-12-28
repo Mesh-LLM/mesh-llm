@@ -179,6 +179,7 @@ impl Node {
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
             unadmitted_decodes: Arc::default(),
+            inbound_connection_slots: super::pre_admission::new_inbound_connection_slots(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -197,9 +198,7 @@ impl Node {
             inflight_change_tx: watch::channel(0u64).0,
             routing_metrics: crate::network::metrics::RoutingMetrics::default(),
             routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
-            cache_affinity_inventory: Arc::new(std::sync::Mutex::new(
-                mesh_llm_routing::cache_inventory::CacheInventory::default(),
-            )),
+            cache_affinity_inventory: Arc::default(),
             swarm_capture: Arc::new(std::sync::Mutex::new(None)),
             local_request_metrics: Arc::new(LocalRequestMetricsSampler::default()),
             plugin_frame_telemetry: Arc::new(PluginFrameTelemetry::default()),

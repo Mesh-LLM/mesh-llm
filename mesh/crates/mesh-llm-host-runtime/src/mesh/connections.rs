@@ -669,8 +669,17 @@ impl Node {
                 Some(i) => i,
                 None => break,
             };
+            let Ok(permit) = self.inbound_connection_slots.clone().try_acquire_owned() else {
+                tracing::warn!(
+                    "Refusing inbound connection: reached node-wide limit ({})",
+                    super::pre_admission::MAX_INBOUND_CONNECTIONS
+                );
+                incoming.refuse();
+                continue;
+            };
             let node = self.clone();
             tokio::spawn(async move {
+                let _permit = permit;
                 if let Err(e) = node.handle_incoming(incoming).await {
                     tracing::warn!("Incoming connection error: {e}");
                 }
@@ -1270,8 +1279,11 @@ impl Node {
         state
             .departed_peers
             .insert(leaving_id, std::time::Instant::now());
-        state.connections.remove(&leaving_id);
+        let conn = state.connections.remove(&leaving_id);
         drop(state);
+        if let Some(conn) = conn {
+            conn.close(0u32.into(), b"peer-leaving");
+        }
         self.remove_peer(leaving_id, MeshPeerRemovalReason::CleanShutdown)
             .await;
     }

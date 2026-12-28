@@ -343,6 +343,7 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),
             unadmitted_decodes: self.unadmitted_decodes.clone(),
+            inbound_connection_slots: self.inbound_connection_slots.clone(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),

@@ -1425,3 +1425,68 @@ async fn reconnect_gossip_failure_removes_zombie_peer() {
         "peer must remain admitted when reconnect gossip succeeds"
     );
 }
+
+#[tokio::test]
+async fn cleanup_peer_leaving_closes_tracked_quic_connection() {
+    let node_a = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_a must start");
+    let node_b = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_b must start");
+
+    node_a.start_accepting();
+    let conn_b = crate::protocol::connect_mesh(&node_b.endpoint, node_a.endpoint.addr())
+        .await
+        .expect("node_b connects to node_a");
+
+    let peer_b_id = node_b.endpoint.id();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if node_a.state.lock().await.connections.contains_key(&peer_b_id) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("node_a tracks node_b's inbound connection");
+
+    node_a.cleanup_peer_leaving(peer_b_id).await;
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), conn_b.closed())
+        .await
+        .expect("PeerLeaving cleanup must close the QUIC connection");
+    assert!(
+        !node_a.state.lock().await.connections.contains_key(&peer_b_id),
+        "connection must be removed from map"
+    );
+}
+
+#[tokio::test]
+async fn inbound_connection_refused_when_node_wide_slots_exhausted() {
+    let node_a = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_a must start");
+    let node_b = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_b must start");
+
+    let _held = node_a
+        .inbound_connection_slots
+        .acquire_many(super::pre_admission::MAX_INBOUND_CONNECTIONS as u32)
+        .await
+        .expect("acquire all inbound slots");
+
+    node_a.start_accepting();
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::protocol::connect_mesh(&node_b.endpoint, node_a.endpoint.addr()),
+    )
+    .await
+    .expect("connect should not hang when refused");
+    assert!(
+        res.is_err(),
+        "inbound connection must be refused when node-wide slots are exhausted"
+    );
+}

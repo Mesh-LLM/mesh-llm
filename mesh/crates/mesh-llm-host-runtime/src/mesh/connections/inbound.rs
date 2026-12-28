@@ -79,8 +79,37 @@ impl Node {
             self.spawn_reconnect_gossip(conn.clone(), remote);
         }
 
+        if !admitted {
+            self.spawn_admission_deadline(&conn, remote);
+        }
+
         self.dispatch_streams(conn, remote).await;
         Ok(())
+    }
+
+    pub(crate) fn spawn_admission_deadline(&self, conn: &Connection, remote: EndpointId) {
+        let node = self.clone();
+        let weak = conn.weak_handle();
+        let deadline = super::super::pre_admission::INBOUND_ADMISSION_DEADLINE;
+        tokio::spawn(async move {
+            tokio::select! {
+                _ = weak.closed() => {}
+                _ = tokio::time::sleep(deadline) => {
+                    let admitted = {
+                        let state = node.state.lock().await;
+                        state.peers.get(&remote).is_some_and(PeerInfo::is_admitted)
+                    };
+                    if !admitted && let Some(conn) = weak.upgrade() {
+                        tracing::warn!(
+                            "Closing inbound connection from {}: not admitted within {:?}",
+                            remote.fmt_short(),
+                            deadline
+                        );
+                        conn.close(0u32.into(), b"admission-timeout");
+                    }
+                }
+            }
+        });
     }
 
     pub(crate) async fn handle_control_incoming(
