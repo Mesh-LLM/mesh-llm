@@ -705,7 +705,7 @@ async fn prepare_goose(
     node_options: BackgroundNodeOptions<'_>,
     lifetime: NodeLifetime,
 ) -> Result<(String, StartedNode)> {
-    let client = reqwest::Client::builder()
+    let client = mesh_llm_system::local_http::local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, node) = check_mesh_for(
@@ -827,7 +827,7 @@ pub async fn run_claude(
     console_port: u16,
     node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
-    let client = reqwest::Client::builder()
+    let client = mesh_llm_system::local_http::local_http_client_builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
     let (models, chosen, mut mesh_child) =
