@@ -327,6 +327,7 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) model_path: &'a Path,
     pub(super) preindexed_split_package: Option<&'a skippy::SkippyPackageIdentity>,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -352,6 +353,7 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     pub(super) config_model_id: Option<&'a str>,
     pub(super) model_path: &'a Path,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -507,6 +509,12 @@ pub(super) fn resolve_local_openai_skippy_config(
     } else if resolved.hardware.projector_path.is_none() {
         resolved.hardware.projector_path = fallback_projector_path;
     }
+    anyhow::ensure!(
+        !spec.local_only
+            || resolved.multimodal.projector_url.is_none()
+            || resolved.hardware.projector_path.is_some(),
+        "reconciliation requires a local projector for {model_name}"
+    );
     if let Some(gpu) = spec.pinned_gpu {
         resolved.hardware.device = Some(gpu.backend_device.clone());
     }
@@ -887,6 +895,7 @@ pub(super) async fn start_runtime_local_model(
             config_model_id: spec.config_model_id,
             model_path: spec.model_path,
             model_bytes: spec.model_bytes,
+            local_only: spec.local_only,
             mmproj_override: spec.mmproj_override,
             ctx_size_override: spec.ctx_size_override,
             pinned_gpu: spec.pinned_gpu,

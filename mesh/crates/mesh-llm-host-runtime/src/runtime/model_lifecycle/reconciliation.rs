@@ -13,7 +13,7 @@ use anyhow::{Context, Result, ensure};
 use mesh_llm_events::{OutputEvent, emit_event};
 use mesh_llm_node::serving::{UnloadOptions, UnloadTarget};
 use std::collections::{BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) fn model_target_reconciliation_policy(
@@ -124,53 +124,9 @@ fn target_selector(config: &plugin::MeshConfig, model_ref: &str) -> Result<Optio
         .map(|model| model.model.clone()))
 }
 
-pub(super) fn check_local_source(
-    options: &super::RuntimeOptions,
-    config: &plugin::MeshConfig,
-    row: Option<&plugin::ModelConfigEntry>,
-    path: &Path,
-) -> Result<()> {
-    if crate::runtime::local_synthetic::is_synthetic_path(path) {
-        ensure!(
-            crate::runtime::local_synthetic::model_bytes(path).is_some(),
-            "invalid synthetic model"
-        );
-    } else {
-        ensure!(
-            path.is_file(),
-            "reconciliation requires a local file: {}",
-            path.display()
-        );
-    }
-    if let Some(row) = row {
-        let spec =
-            crate::runtime::native_model_lifecycle::sources::startup_spec(config, options, row)?;
-        if let Some(projector) = spec.mmproj_ref {
-            ensure!(
-                projector.is_file(),
-                "reconciliation requires a local projector for {}",
-                row.model
-            );
-        }
-        if spec.model_ref.is_absolute() || spec.model_ref.is_file() {
-            ensure!(
-                spec.model_ref.canonicalize()? == path.canonicalize()?,
-                "local file does not match configured model {}",
-                row.model
-            );
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn check_local_metadata(path: &Path, sizing: &super::RuntimeModelSizing) -> Result<()> {
-    ensure!(
-        sizing.compact_meta.is_some() || crate::runtime::local_synthetic::is_synthetic_path(path),
-        "missing or invalid GGUF metadata: {}",
-        path.display()
-    );
-    Ok(())
-}
+mod source;
+pub(in crate::runtime) use source::SourceVersion;
+pub(super) use source::{check_local_metadata, check_local_source};
 
 pub(super) async fn run_model_target_reconciliation_action(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
@@ -237,6 +193,7 @@ pub(in crate::runtime) struct Replacement {
 }
 
 struct Recovery {
+    version: SourceVersion,
     path: String,
     native_residency: bool,
     sizing: api::RuntimeLoadSizing,
@@ -271,18 +228,28 @@ impl Replacement {
             !path.contains('#'),
             "cannot restore a path with a profile delimiter"
         );
-        let (row, _) = super::load::resolve_runtime_model_config(
+        let (row, resolved_profile) = super::load::resolve_runtime_model_config(
             config,
             entry.config_model_id.as_deref(),
             &path,
             &entry.profile,
         )?;
+        ensure!(
+            resolved_profile == entry.profile,
+            "configuration changed the recovery profile"
+        );
         check_local_source(ctx.options, config, row, &entry.model_path)?;
         let source = entry.model_path.clone();
         let sizing =
             tokio::task::spawn_blocking(move || super::runtime_model_sizing(&source)).await??;
         check_local_metadata(&entry.model_path, &sizing)?;
+        let version = entry
+            .source_version
+            .as_ref()
+            .filter(|version| version.matches(&entry.model_path))
+            .context("the serving model file changed or cannot be verified for recovery")?;
         let recovery = Recovery {
+            version: version.clone(),
             path,
             native_residency: entry.native_residency,
             sizing: api::RuntimeLoadSizing {
@@ -326,7 +293,7 @@ impl Replacement {
             native_residency: recovery.native_residency,
             sizing: recovery.sizing,
             local_only: true,
-            restore_name: Some(&previous.model_name),
+            restore: Some((&previous.model_name, &recovery.version)),
             replacement: None,
         };
         let restored = run_auto_load_runtime_model(

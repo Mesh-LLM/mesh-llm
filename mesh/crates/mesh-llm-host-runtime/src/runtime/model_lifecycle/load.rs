@@ -156,6 +156,7 @@ struct ResolvedRuntimeModelSource {
 
 /// State owned by the post-launch registration phase.
 struct RuntimeModelLaunchSuccess {
+    source_version: Option<super::reconciliation::SourceVersion>,
     native_residency: bool,
     requested_model: String,
     config_model_id: Option<String>,
@@ -336,6 +337,7 @@ async fn finish_runtime_model_load(
     success: RuntimeModelLaunchSuccess,
 ) -> api::RuntimeLoadResponse {
     let RuntimeModelLaunchSuccess {
+        source_version,
         native_residency,
         requested_model,
         config_model_id,
@@ -459,6 +461,7 @@ async fn finish_runtime_model_load(
         instance_id.clone(),
         RuntimeModelHandleEntry {
             model_name: loaded_name.clone(),
+            source_version,
             model_path,
             native_residency,
             config_model_id: config_model_id.clone(),
@@ -653,29 +656,46 @@ fn record_runtime_model_launch_failure_survey(
 }
 
 struct RuntimeLoadAdmission {
+    source_version: Option<super::reconciliation::SourceVersion>,
     sizing: RuntimeModelSizing,
     device_override: Option<String>,
     bytes: u64,
     cpu_onnx: bool,
 }
 
-fn size_runtime_load_admission(
-    sizing: RuntimeModelSizing,
+async fn size_runtime_load_admission(
+    path: &Path,
+    requested_model: &str,
     context: Option<u32>,
-    mmproj_path: Option<&Path>,
-    device_override: Option<String>,
-    pinned_gpu: Option<&crate::runtime::StartupPinnedGpuTarget>,
-    local_path: Option<&Path>,
+    prepared: &PreparedLoadSizing<'_>,
+    local_only: bool,
+    expected: Option<&super::reconciliation::SourceVersion>,
 ) -> Result<RuntimeLoadAdmission> {
-    if let Some(path) = local_path {
+    let source_version = super::reconciliation::SourceVersion::read(path);
+    if let Some(expected) = expected {
+        anyhow::ensure!(
+            source_version.as_ref() == Some(expected),
+            "recovery model changed during replacement"
+        );
+    }
+    let sizing = plan_runtime_model_sizing(path, requested_model).await;
+    if local_only {
         super::reconciliation::check_local_metadata(path, &sizing)?;
     }
     let sizing = sizing.with_clef_context(context)?;
-    let device_override =
-        resolve_runtime_device_override(sizing.compact_meta.as_ref(), device_override, pinned_gpu);
-    let (bytes, cpu_onnx) =
-        admission_sizing(&sizing, mmproj_path, device_override.as_deref(), pinned_gpu)?;
+    let device_override = resolve_runtime_device_override(
+        sizing.compact_meta.as_ref(),
+        prepared.device_override.clone(),
+        prepared.pinned_gpu,
+    );
+    let (bytes, cpu_onnx) = admission_sizing(
+        &sizing,
+        prepared.mmproj_path,
+        device_override.as_deref(),
+        prepared.pinned_gpu,
+    )?;
     Ok(RuntimeLoadAdmission {
+        source_version,
         sizing,
         device_override,
         bytes,
@@ -733,7 +753,7 @@ pub(in crate::runtime) struct RuntimeLoadOptions<'a> {
     pub(in crate::runtime) sizing: api::RuntimeLoadSizing,
     pub(in crate::runtime) local_only: bool,
     pub(in crate::runtime) replacement: Option<&'a mut super::reconciliation::Replacement>,
-    pub(in crate::runtime) restore_name: Option<&'a str>,
+    pub(in crate::runtime) restore: Option<(&'a str, &'a super::reconciliation::SourceVersion)>,
 }
 
 /// Run auto-load for a runtime model.
@@ -749,7 +769,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         native_residency,
         sizing: requested,
         local_only,
-        restore_name,
+        restore,
         replacement,
     } = options;
     anyhow::ensure!(
@@ -788,39 +808,28 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             config_model_id: config_model_id.as_deref(),
             profile: &profile,
             local_only,
-            restore_name,
+            restore_name: restore.map(|(name, _)| name),
         },
         &instance_id,
         load_started,
     )
     .await?;
-    let PreparedLoadSizing {
-        startup_plan,
-        pinned_gpu,
-        mmproj_path,
-        device_override,
-        capacity_bytes,
-    } = prepared_load_sizing(ctx.node, prepared.as_ref());
+    let hardware = prepared_load_sizing(ctx.node, prepared.as_ref());
     // §8.2 "model resolution completed": the model's source is now known
     // (local path or remote catalog ref), before any native load work.
     load_op.resolution_completed(&runtime_model_name);
     let (ctx_size_override, parallel_override) =
         resolve_runtime_load_sizing(ctx, config, requested, model_overrides);
-    let sizing = plan_runtime_model_sizing(&model_path, &spec).await;
     let preflight = size_runtime_load_admission(
-        sizing,
+        &model_path,
+        &spec,
         ctx_size_override,
-        mmproj_path,
-        device_override,
-        pinned_gpu,
-        local_only.then_some(model_path.as_path()),
-    );
-    let RuntimeLoadAdmission {
-        sizing,
-        device_override,
-        bytes: admission_bytes,
-        cpu_onnx,
-    } = audit_runtime_model_load_result(
+        &hardware,
+        local_only,
+        restore.map(|(_, version)| version),
+    )
+    .await;
+    let admission = audit_runtime_model_load_result(
         preflight,
         runtime_model_audit_context(Some(&runtime_model_name), &instance_id),
         load_started,
@@ -831,11 +840,11 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     // Publish the resolved policy before advertising the serving assignment.
     skippy::register_local_source_policy(&runtime_model_name, &profile, local_source_required);
     let capacity_target = RuntimeCapacityTarget {
-        compact_meta: sizing.compact_meta.as_ref(),
-        pinned_gpu,
-        device_override: device_override.as_deref(),
-        cpu_onnx,
-        node_capacity_bytes: capacity_bytes,
+        compact_meta: admission.sizing.compact_meta.as_ref(),
+        pinned_gpu: hardware.pinned_gpu,
+        device_override: admission.device_override.as_deref(),
+        cpu_onnx: admission.cpu_onnx,
+        node_capacity_bytes: hardware.capacity_bytes,
         host_ram_capacity_bytes: ctx.node.host_ram_capacity_bytes,
         cpu_onnx_capacity_bytes: ctx.node.cpu_onnx_capacity_bytes,
     };
@@ -846,7 +855,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             &instance_id,
             &runtime_model_name,
             capacity_target,
-            admission_bytes,
+            admission.bytes,
         ),
         load_started,
         config,
@@ -856,7 +865,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     load_op.capacity_changed(&runtime_model_name);
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
-    let (loaded_name, handle, death_rx) = match start_runtime_local_model(
+    let launch = start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
             mesh_config: config,
@@ -865,13 +874,15 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
                 .or_else(|| model_overrides.map(|model| model.model.as_str())),
             runtime_profile: &profile,
             model_path: &model_path,
-            preindexed_split_package: startup_plan
+            preindexed_split_package: hardware
+                .startup_plan
                 .and_then(|plan| plan.preindexed_split_package.as_ref()),
-            model_bytes: sizing.model_bytes,
-            mmproj_override: mmproj_path,
+            model_bytes: admission.sizing.model_bytes,
+            local_only,
+            mmproj_override: hardware.mmproj_path,
             ctx_size_override,
-            pinned_gpu,
-            device_override: device_override.clone(),
+            pinned_gpu: hardware.pinned_gpu,
+            device_override: admission.device_override,
             capacity_budget_bytes: Some(capacity_budget_bytes),
             cache_type_k_override: model_overrides.and_then(|m| m.cache_type_k.as_deref()),
             cache_type_v_override: model_overrides.and_then(|m| m.cache_type_v.as_deref()),
@@ -897,8 +908,16 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         // below on both the success and failure paths.
         load_op.progress_ingress(),
     )
-    .await
-    {
+    .await;
+    // A file can be refreshed outside the control loop, including while loading.
+    let launch = match (launch, restore) {
+        (Ok((_, handle, _)), Some((_, expected))) if !expected.matches(&model_path) => {
+            handle.shutdown().await;
+            Err(anyhow::anyhow!("recovery model changed during replacement"))
+        }
+        (result, _) => result,
+    };
+    let (loaded_name, handle, death_rx) = match launch {
         Ok(result) => result,
         Err(err) => {
             drop(capacity_reservation);
@@ -934,6 +953,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     Ok(finish_runtime_model_load(
         ctx,
         RuntimeModelLaunchSuccess {
+            source_version: admission.source_version,
             native_residency,
             requested_model: spec,
             config_model_id: model_overrides.map(|model| model.model.clone()),

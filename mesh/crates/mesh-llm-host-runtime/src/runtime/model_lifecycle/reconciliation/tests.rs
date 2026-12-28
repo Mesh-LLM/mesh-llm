@@ -75,6 +75,7 @@ mod synthetic {
     use crate::mesh;
     use crate::runtime::local_synthetic::{faults, spec::SimRuntimeEnvGuard};
     async fn with_serving_model(
+        initial_profile: &str,
         test: impl AsyncFnOnce(
             &mut RunAutoRuntimeLoopContext<'_>,
             &plugin::MeshConfig,
@@ -94,7 +95,7 @@ mod synthetic {
                 &config,
                 "sim://stable?size_gb=4".into(),
                 None,
-                "first".into(),
+                initial_profile.into(),
                 Default::default(),
             )
             .await
@@ -156,8 +157,51 @@ mod synthetic {
 
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
+    async fn new_profile_defaults_cannot_change_the_recovery_profile() {
+        with_serving_model("", async |ctx, config, first| {
+            let mut config = config.clone();
+            config.models.push(plugin::ModelConfigEntry {
+                model: "sim://stable?size_gb=4".into(),
+                ctx_size: Some(2048),
+                ..Default::default()
+            });
+            let action = replacement("sim://new?size_gb=5");
+            let error = run_model_target_reconciliation_action(ctx, &config, &action)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("recovery profile"), "{error}");
+            assert_serving(ctx, "stable", &first.instance_id).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(sim_runtime_env)]
+    async fn url_only_projector_fails_before_eviction() {
+        with_serving_model("first", async |ctx, config, first| {
+            let mut config = config.clone();
+            let action = replacement("sim://new?size_gb=5");
+            config.models.push(plugin::ModelConfigEntry {
+                model: action.model_ref.clone(),
+                multimodal: Some(mesh_llm_config::MultimodalConfig {
+                    mmproj_url: Some("https://example.invalid/projector.gguf".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            let error = run_model_target_reconciliation_action(ctx, &config, &action)
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("local projector"), "{error}");
+            assert_serving(ctx, "stable", &first.instance_id).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(sim_runtime_env)]
     async fn failed_second_profile_keeps_serving_the_first() {
-        with_serving_model(async |ctx, config, first| {
+        with_serving_model("first", async |ctx, config, first| {
             faults::apply_patch(faults::SyntheticFaultPatch {
                 fail_load_error: Some("second profile".into()),
                 ..Default::default()
@@ -180,7 +224,7 @@ mod synthetic {
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
     async fn invalid_replacements_leave_the_original_instance_running() {
-        with_serving_model(async |ctx, config, first| {
+        with_serving_model("first", async |ctx, config, first| {
             let mut configured = config.clone();
             let mut action = replacement("sim://new?size_gb=5");
             configured.models.push(plugin::ModelConfigEntry {
@@ -233,7 +277,7 @@ mod synthetic {
     async fn lost_capacity_after_eviction_restores_the_previous_route() {
         use crate::runtime::capacity::{RuntimeCapacityPool, RuntimeCapacityRequest};
 
-        with_serving_model(async |ctx, config, first| {
+        with_serving_model("first", async |ctx, config, first| {
             let request = |name: &str, gib: u64| RuntimeCapacityRequest {
                 instance_id: name.into(),
                 model_name: name.into(),
@@ -263,7 +307,7 @@ mod synthetic {
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
     async fn failed_launch_after_eviction_restores_profile_and_route() {
-        with_serving_model(async |ctx, config, first| {
+        with_serving_model("first", async |ctx, config, first| {
             let mut replacement = replacing_stable(ctx);
             faults::apply_patch(faults::SyntheticFaultPatch {
                 fail_load_error: Some("new launch".into()),
@@ -308,7 +352,7 @@ mod synthetic {
     #[serial_test::serial(sim_runtime_env)]
     async fn replacements_succeed_with_and_without_spare_capacity() {
         for size in [1, 5] {
-            with_serving_model(async |ctx, config, first| {
+            with_serving_model("first", async |ctx, config, first| {
                 let action = replacement(&format!("sim://new?size_gb={size}"));
                 let mut config = config.clone();
                 if size == 5 {
@@ -331,7 +375,7 @@ mod synthetic {
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
     async fn replacement_cools_down_both_the_row_and_the_serving_name() {
-        with_serving_model(async |ctx, config, _| {
+        with_serving_model("first", async |ctx, config, _| {
             let action = replacement("sim://new?size_gb=1");
             let mut config = config.clone();
             config.models.push(plugin::ModelConfigEntry {
@@ -366,7 +410,7 @@ mod synthetic {
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
     async fn replacement_and_restore_failure_retains_the_previous_intent() {
-        with_serving_model(async |ctx, config, _| {
+        with_serving_model("first", async |ctx, config, _| {
             faults::apply_patch(faults::SyntheticFaultPatch {
                 fail_load_error: Some("persistent failure".into()),
                 ..Default::default()
@@ -397,19 +441,16 @@ mod synthetic {
                 clear_fail_load: true,
                 ..Default::default()
             });
-            let retry = run_auto_load_runtime_model(
-                ctx,
-                config,
-                intent.canonical_model_ref.clone(),
-                None,
-                intent.profile.clone(),
-                RuntimeLoadOptions {
-                    local_only: true,
-                    ..Default::default()
-                },
-            )
-            .await
-            .unwrap();
+            let (resp, rx) = tokio::sync::oneshot::channel();
+            let request = api::RuntimeControlRequest::Load {
+                spec: intent.canonical_model_ref.clone(),
+                profile: intent.profile.clone(),
+                config_model_id: None,
+                sizing: Default::default(),
+                resp,
+            };
+            crate::runtime::control_loop::run_auto_handle_control_request(ctx, request).await;
+            let retry = rx.await.unwrap().unwrap();
             assert_eq!(retry.profile, "first");
             assert_serving(ctx, "stable", &retry.instance_id).await;
         })

@@ -288,6 +288,7 @@ async fn run_local_model_only_inner(
         config_model_id: model.config_model_id.as_deref(),
         model_path: &model.resolved_path,
         model_bytes,
+        local_only: false,
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),

@@ -379,6 +379,7 @@ pub(super) struct RuntimeModelHandleEntry {
     pub(super) config_model_id: Option<String>,
     pub(super) profile: String,
     pub(super) model_path: std::path::PathBuf,
+    pub(super) source_version: Option<reconciliation::SourceVersion>,
     pub(super) native_residency: bool,
     pub(super) handle: LocalRuntimeModelHandle,
     pub(super) capacity_reservation: RuntimeCapacityReservation,

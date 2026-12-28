@@ -1,0 +1,165 @@
+//! What the local runtime can reopen without fetching a model or its projector.
+use crate::plugin;
+use anyhow::{Result, ensure};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// Detect a refreshed file or retargeted cache symlink without hashing the weights again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::runtime) enum SourceVersion {
+    Synthetic,
+    File {
+        target: PathBuf,
+        length: u64,
+        modified: SystemTime,
+        created: Option<SystemTime>,
+        #[cfg(unix)]
+        inode: u64,
+    },
+}
+
+impl SourceVersion {
+    pub(in crate::runtime::model_lifecycle) fn read(path: &Path) -> Option<Self> {
+        if crate::runtime::local_synthetic::is_synthetic_path(path) {
+            return Some(Self::Synthetic);
+        }
+        let target = path.canonicalize().ok()?;
+        let metadata = target.metadata().ok()?;
+        Some(Self::File {
+            target,
+            length: metadata.len(),
+            modified: metadata.modified().ok()?,
+            created: metadata.created().ok(),
+            #[cfg(unix)]
+            inode: std::os::unix::fs::MetadataExt::ino(&metadata),
+        })
+    }
+
+    pub(in crate::runtime::model_lifecycle) fn matches(&self, path: &Path) -> bool {
+        Self::read(path).as_ref() == Some(self)
+    }
+}
+
+pub(in crate::runtime::model_lifecycle) fn check_local_source(
+    options: &crate::runtime::RuntimeOptions,
+    config: &plugin::MeshConfig,
+    row: Option<&plugin::ModelConfigEntry>,
+    path: &Path,
+) -> Result<()> {
+    if crate::runtime::local_synthetic::is_synthetic_path(path) {
+        ensure!(
+            crate::runtime::local_synthetic::model_bytes(path).is_some(),
+            "invalid synthetic model"
+        );
+    } else {
+        ensure!(
+            path.is_file(),
+            "reconciliation requires a local file: {}",
+            path.display()
+        );
+    }
+    let spec = row
+        .map(|row| {
+            crate::runtime::native_model_lifecycle::sources::startup_spec(config, options, row)
+        })
+        .transpose()?;
+    let defaults = config.defaults.as_ref();
+    let projector_url = row
+        .and_then(|row| row.multimodal.as_ref())
+        .and_then(|mm| mm.mmproj_url.as_ref())
+        .or_else(|| defaults?.multimodal.as_ref()?.mmproj_url.as_ref());
+    let projector = spec
+        .as_ref()
+        .and_then(|spec| spec.mmproj_ref.as_deref())
+        .or_else(|| {
+            defaults?
+                .multimodal
+                .as_ref()?
+                .mmproj
+                .as_deref()
+                .map(Path::new)
+        })
+        .or_else(|| {
+            defaults?
+                .hardware
+                .as_ref()?
+                .mmproj
+                .as_deref()
+                .map(Path::new)
+        });
+    if let Some(projector) = projector {
+        ensure!(
+            projector.is_file(),
+            "reconciliation requires a local projector: {}",
+            projector.display()
+        );
+    } else {
+        ensure!(
+            projector_url.is_none(),
+            "reconciliation requires a local projector instead of multimodal.mmproj_url"
+        );
+    }
+    if let Some(spec) = spec
+        && (spec.model_ref.is_absolute() || spec.model_ref.is_file())
+    {
+        ensure!(
+            spec.model_ref.canonicalize()? == path.canonicalize()?,
+            "local file does not match configured model {}",
+            spec.model_ref.display()
+        );
+    }
+    Ok(())
+}
+
+pub(in crate::runtime::model_lifecycle) fn check_local_metadata(
+    path: &Path,
+    sizing: &crate::runtime::RuntimeModelSizing,
+) -> Result<()> {
+    ensure!(
+        sizing.compact_meta.is_some()
+            || sizing.is_onnx
+            || crate::runtime::local_synthetic::is_synthetic_path(path)
+            || skippy_runtime::SpeechModelHeader::read(path)?.is_some(),
+        "missing or invalid local model metadata: {}",
+        path.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::RuntimeModelSizing;
+
+    #[test]
+    fn changing_the_serving_file_invalidates_recovery() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let saved = SourceVersion::read(file.path()).unwrap();
+        assert!(saved.matches(file.path()));
+        std::fs::write(file.path(), b"new weights").unwrap();
+        assert!(!saved.matches(file.path()));
+    }
+
+    #[test]
+    fn local_metadata_accepts_sized_onnx_and_whisper_headers() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let mut sizing = RuntimeModelSizing {
+            model_bytes: 44,
+            compact_meta: None,
+            is_onnx: true,
+        };
+        check_local_metadata(file.path(), &sizing).unwrap();
+        sizing.is_onnx = false;
+        assert!(check_local_metadata(file.path(), &sizing).is_err());
+        let header = [0x6767_6d6c_u32, 51865, 1500, 384, 6, 4, 448, 384, 6, 4, 80];
+        std::fs::write(
+            file.path(),
+            header
+                .into_iter()
+                .flat_map(u32::to_le_bytes)
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        check_local_metadata(file.path(), &sizing).unwrap();
+    }
+}

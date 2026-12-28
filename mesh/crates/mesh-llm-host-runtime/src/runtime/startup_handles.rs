@@ -887,6 +887,7 @@ pub(super) async fn startup_launch_runtime(
         model_path,
         preindexed_split_package,
         model_bytes,
+        local_only: false,
         mmproj_override: mmproj_path.map(PathBuf::as_path),
         ctx_size_override: ctx_size,
         pinned_gpu,
