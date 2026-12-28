@@ -158,9 +158,14 @@ fn a_running_node_does_not_take_over_the_settings_of_a_new_one() {
         options.flags_for_a_new_node()
     };
     assert!(flags(&["mesh-llm", "claude"]).is_empty());
-    let all = ["--config", "a.toml", "--join", "token", "--join-file", "f"];
-    let argv = [&["mesh-llm"], &all[..], &["claude"]].concat();
-    assert_eq!(flags(&argv), ["--config", "--join", "--join-file"]);
+    let all = [
+        ["--config", "a.toml"],
+        ["--join", "token"],
+        ["--join-file", "f"],
+        ["--mesh-discovery-mode", "mdns"],
+    ];
+    let argv = [&["mesh-llm"], &all.concat()[..], &["claude"]].concat();
+    assert_eq!(flags(&argv), all.map(|[flag, _]| flag));
 }
 
 /// A node that has already stopped with code 3.

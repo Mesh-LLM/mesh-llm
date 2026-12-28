@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use super::ModelInventory;
 use anyhow::{Context, Result, bail};
-use mesh_llm_cli::JoiningOptions;
+use mesh_llm_cli::{JoiningOptions, MeshDiscoveryMode};
 use tokio::net::TcpStream;
 
 /// The launcher's top-level flags that also apply to the node it starts.
@@ -24,12 +24,17 @@ pub struct BackgroundNodeOptions<'a> {
 }
 
 impl BackgroundNodeOptions<'_> {
-    /// The given flags that a node which already runs does not take over.
+    /// The given flags that a node which already runs does not take over. The
+    /// default discovery mode looks the same whether it was given or not.
     pub(super) fn flags_for_a_new_node(&self) -> Vec<&'static str> {
         [
             ("--config", self.config.is_some()),
             ("--join", !self.joining.join.is_empty()),
             ("--join-file", !self.joining.join_file.is_empty()),
+            (
+                "--mesh-discovery-mode",
+                self.joining.mesh_discovery_mode != MeshDiscoveryMode::Nostr,
+            ),
         ]
         .into_iter()
         .filter_map(|(flag, given)| given.then_some(flag))
