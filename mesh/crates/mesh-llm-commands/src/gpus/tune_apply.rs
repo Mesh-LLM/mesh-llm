@@ -1,10 +1,12 @@
 use super::tune::{
     TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneFieldStatus, TuneFlashAttentionValue,
-    TuneGpuLayersValue, TuneKvCacheType, TunePlan,
+    TuneGpuLayersValue, TuneKvCacheType, TunePlan, matched_model_entry,
 };
-use super::tune_resolver::{LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection};
+use super::tune_resolver::{
+    LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection, resolve_explicit_tune_targets,
+};
 use anyhow::{Context, Result, anyhow, bail};
-use mesh_llm_config::ConfigStore;
+use mesh_llm_config::{ConfigStore, MeshConfig, ModelConfigEntry, parse_config_toml};
 use std::collections::BTreeMap;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 
@@ -22,6 +24,7 @@ impl PreparedTunePlan {
 
 pub(crate) fn apply_prepared_tune_plans(
     store: &ConfigStore,
+    planned: &MeshConfig,
     prepared: &[PreparedTunePlan],
 ) -> Result<usize> {
     let writable_targets = collect_writable_targets(prepared)?;
@@ -30,6 +33,9 @@ pub(crate) fn apply_prepared_tune_plans(
     }
 
     store.edit_preserving(|doc| {
+        let current = parse_config_toml(&doc.to_string())
+            .context("tune apply aborted. Check the config and rerun tuning to replan")?;
+        validate_tune_targets(planned, &current, &writable_targets)?;
         let models = ensure_models_array(doc)?;
         for prepared in &writable_targets {
             let model_table = resolve_model_table(models, prepared)?;
@@ -39,6 +45,50 @@ pub(crate) fn apply_prepared_tune_plans(
     })?;
 
     Ok(writable_targets.len())
+}
+
+fn validate_tune_targets(
+    planned: &MeshConfig,
+    current: &MeshConfig,
+    targets: &[&PreparedTunePlan],
+) -> Result<()> {
+    let inputs = targets
+        .iter()
+        .map(|p| p.target.requested_input.clone())
+        .collect::<Vec<_>>();
+    let resolved = resolve_explicit_tune_targets(current, &inputs);
+    if resolved.resolved.len() != targets.len() {
+        bail!("tune targets disappeared or became ambiguous. Rerun tuning to replan");
+    }
+
+    let before = planned.defaults.as_ref();
+    let after = current.defaults.as_ref();
+    if before.and_then(|d| d.model_fit.as_ref()) != after.and_then(|d| d.model_fit.as_ref())
+        || before.and_then(|d| d.hardware.as_ref()) != after.and_then(|d| d.hardware.as_ref())
+        || before.and_then(|d| d.throughput.as_ref()) != after.and_then(|d| d.throughput.as_ref())
+    {
+        bail!("tuning defaults changed. Rerun tuning to replan");
+    }
+
+    for (prepared, now) in targets.iter().zip(resolved.resolved) {
+        let target = &prepared.target;
+        let previous = matched_model_entry(planned, target);
+        let row = matched_model_entry(current, &now);
+        if now.canonical_model_ref != target.canonical_model_ref
+            || now.resolved_path != target.resolved_path
+            || now.config_matches != target.config_matches
+            || row.map(ModelConfigEntry::derived_profile) != prepared.plan.target.derived_profile
+            || row.map(|r| &r.model) != prepared.plan.target.config_model_ref.as_ref()
+            || previous.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
+                != row.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
+        {
+            bail!(
+                "tune target `{}` or its settings changed. Rerun tuning to replan",
+                target.requested_input
+            );
+        }
+    }
+    Ok(())
 }
 
 fn collect_writable_targets(prepared: &[PreparedTunePlan]) -> Result<Vec<&PreparedTunePlan>> {
@@ -55,7 +105,7 @@ fn collect_writable_targets(prepared: &[PreparedTunePlan]) -> Result<Vec<&Prepar
                 .collect::<Vec<_>>()
                 .join(", ");
             bail!(
-                "tune apply aborted: requested target `{}` collides with multiple config rows for `{}` ({configured_models})",
+                "tune apply aborted: requested target `{}` collides with multiple config rows for `{}` ({configured_models}). Resolve the ambiguity and rerun tuning to replan",
                 prepared.target.requested_input,
                 prepared.target.canonical_model_ref,
             );

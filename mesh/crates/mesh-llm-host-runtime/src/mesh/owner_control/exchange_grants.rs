@@ -39,14 +39,6 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
     let requirements = config.clone();
-    let applied = |result: &ApplyResult| {
-        matches!(
-            result,
-            ApplyResult::Applied { .. }
-                | ApplyResult::AppliedWithRestartRequired { .. }
-                | ApplyResult::PersistedWithRevisionTrackingError { .. }
-        )
-    };
     let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
@@ -56,14 +48,14 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
         // Approval requirements and disables are recorded per commit: a later
         // apply may publish first, having dropped one that holds until restart.
         |result| {
-            if applied(result)
+            if result.is_applied()
                 && let Some(manager) = manager_provider()
             {
                 manager.require_operation_approvals(&requirements);
             }
         },
     );
-    if applied(&result.0) {
+    if result.0.is_applied() {
         with_serialized_config(config_state, |config| {
             if let Some(manager) = manager_provider() {
                 runtime.block_on(manager.apply_exchange_grants(&config));

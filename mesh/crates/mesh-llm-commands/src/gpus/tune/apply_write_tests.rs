@@ -41,18 +41,11 @@ fn gpu_tune_apply_preserves_comments_and_writes_nested_fields() {
     )
     .expect("fixture config should parse");
     let target = configured_target(&canonical_model_path, 0);
-    let plan = build_tune_plan(TuneRecommendationInput {
-        apply_mode: TuneApplyMode::ApplyMissing,
-        config: &config,
-        target: &target,
-        metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
-        hardware: &gpu_hardware(24 * gib()),
-        survey: &survey_with_gpu(24 * gib(), 64 * gib()),
-    });
+    let plan = prepare(&config, target, TuneApplyMode::ApplyMissing);
 
     let store = ConfigStore::open(&config_path);
-    let written = apply_prepared_tune_plans(&store, &[PreparedTunePlan::new(target, plan)])
-        .expect("tune apply should succeed");
+    let written =
+        apply_prepared_tune_plans(&store, &config, &[plan]).expect("tune apply should succeed");
 
     assert_eq!(written, 1);
     let written_toml =
@@ -148,19 +141,13 @@ fn gpu_tune_apply_appends_unconfigured_local_target_with_canonical_path() {
     let config_path = temp.path().join("config.toml");
     std::fs::write(&config_path, "# append test\nversion = 1\n")
         .expect("fixture config should be written");
+    let config = mesh_llm_config::MeshConfig::default();
     let target = appended_target(&canonical_model_path);
-    let plan = build_tune_plan(TuneRecommendationInput {
-        apply_mode: TuneApplyMode::ApplyMissing,
-        config: &mesh_llm_config::MeshConfig::default(),
-        target: &target,
-        metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
-        hardware: &gpu_hardware(24 * gib()),
-        survey: &survey_with_gpu(24 * gib(), 64 * gib()),
-    });
+    let plan = prepare(&config, target, TuneApplyMode::ApplyMissing);
 
     let store = ConfigStore::open(&config_path);
-    let written = apply_prepared_tune_plans(&store, &[PreparedTunePlan::new(target, plan)])
-        .expect("append apply should succeed");
+    let written =
+        apply_prepared_tune_plans(&store, &config, &[plan]).expect("append apply should succeed");
 
     assert_eq!(written, 1);
     let edited_doc = std::fs::read_to_string(&config_path)
@@ -197,18 +184,11 @@ fn gpu_tune_apply_missing_preserves_legacy_manual_model_fit_fields() {
     )
     .expect("fixture config should parse");
     let target = configured_target(&canonical_model_path, 0);
-    let plan = build_tune_plan(TuneRecommendationInput {
-        apply_mode: TuneApplyMode::ApplyMissing,
-        config: &config,
-        target: &target,
-        metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
-        hardware: &gpu_hardware(24 * gib()),
-        survey: &survey_with_gpu(24 * gib(), 64 * gib()),
-    });
+    let plan = prepare(&config, target, TuneApplyMode::ApplyMissing);
 
     let store = ConfigStore::open(&config_path);
-    let written = apply_prepared_tune_plans(&store, &[PreparedTunePlan::new(target, plan)])
-        .expect("tune apply should succeed");
+    let written =
+        apply_prepared_tune_plans(&store, &config, &[plan]).expect("tune apply should succeed");
 
     assert_eq!(written, 1);
     let edited = std::fs::read_to_string(&config_path).expect("written config should be readable");
@@ -240,17 +220,10 @@ fn gpu_tune_replace_existing_writes_nested_recommendations_over_legacy_manual_fi
     )
     .expect("fixture config should parse");
     let target = configured_target(&canonical_model_path, 0);
-    let plan = build_tune_plan(TuneRecommendationInput {
-        apply_mode: TuneApplyMode::ReplaceExisting,
-        config: &config,
-        target: &target,
-        metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
-        hardware: &gpu_hardware(24 * gib()),
-        survey: &survey_with_gpu(24 * gib(), 64 * gib()),
-    });
+    let plan = prepare(&config, target, TuneApplyMode::ReplaceExisting);
 
     let store = ConfigStore::open(&config_path);
-    let written = apply_prepared_tune_plans(&store, &[PreparedTunePlan::new(target, plan)])
+    let written = apply_prepared_tune_plans(&store, &config, &[plan])
         .expect("replace-existing apply should succeed");
 
     assert_eq!(written, 1);
@@ -297,4 +270,151 @@ fn gpu_tune_apply_fixtures_survive_a_model_path_holding_a_single_quote() {
         .and_then(|item| item.as_str())
         .expect("fixture row should carry the model path");
     assert_eq!(model, canonical_model_path.display().to_string());
+}
+
+fn prepare(
+    config: &mesh_llm_config::MeshConfig,
+    target: crate::gpus::tune_resolver::ResolvedTuneTarget,
+    apply_mode: TuneApplyMode,
+) -> PreparedTunePlan {
+    let plan = build_tune_plan(TuneRecommendationInput {
+        apply_mode,
+        config,
+        target: &target,
+        metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
+        hardware: &gpu_hardware(24 * gib()),
+        survey: &survey_with_gpu(24 * gib(), 64 * gib()),
+    });
+    assert!(!plan.config_edits().is_empty());
+    PreparedTunePlan::new(target, plan)
+}
+
+fn assert_replan(
+    store: &ConfigStore,
+    config: &mesh_llm_config::MeshConfig,
+    plans: &[PreparedTunePlan],
+    edited: &str,
+) {
+    std::fs::write(store.path(), edited).unwrap();
+    let error = apply_prepared_tune_plans(store, config, plans).expect_err("stale plan");
+    assert!(error.to_string().contains("replan"), "{error:#}");
+    assert_eq!(std::fs::read_to_string(store.path()).unwrap(), edited);
+}
+
+#[test]
+fn gpu_tune_apply_rejects_reordered_removed_or_ambiguous_rows() {
+    let temp = tempdir().unwrap();
+    let a = write_local_gguf_file(temp.path(), "a.gguf")
+        .canonicalize()
+        .unwrap();
+    let b = write_local_gguf_file(temp.path(), "b.gguf")
+        .canonicalize()
+        .unwrap();
+    let first = format!("[[models]]\nmodel = {}\n", toml_path_value(&a));
+    let second = format!("[[models]]\nmodel = {}\n", toml_path_value(&b));
+    let store = ConfigStore::open(temp.path().join("config.toml"));
+    let config = parse_config_toml(&format!("{first}{second}")).unwrap();
+    let plans = [prepare(
+        &config,
+        configured_target(&a, 0),
+        TuneApplyMode::ApplyMissing,
+    )];
+    for edited in [
+        format!("{second}{first}"),
+        second,
+        format!("{first}{first}"),
+    ] {
+        assert_replan(&store, &config, &plans, &edited);
+    }
+}
+
+#[test]
+fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
+    let temp = tempdir().unwrap();
+    let a = write_local_gguf_file(temp.path(), "a.gguf")
+        .canonicalize()
+        .unwrap();
+    let b = write_local_gguf_file(temp.path(), "b.gguf")
+        .canonicalize()
+        .unwrap();
+    let rows = format!(
+        "[[models]]\nmodel = {}\n[[models]]\nmodel = {}\n",
+        toml_path_value(&a),
+        toml_path_value(&b)
+    );
+    let store = ConfigStore::open(temp.path().join("config.toml"));
+    let config = parse_config_toml(&rows).unwrap();
+    let plans = [
+        prepare(
+            &config,
+            configured_target(&a, 0),
+            TuneApplyMode::ApplyMissing,
+        ),
+        prepare(
+            &config,
+            configured_target(&b, 1),
+            TuneApplyMode::ApplyMissing,
+        ),
+    ];
+    for edit in [
+        "[models.model_fit]\nctx_size = 4096",
+        "batch = 128",
+        "[models.hardware]\nmlock = true",
+        "[models.throughput]\nparallel = 2",
+        "[defaults.model_fit]\nbatch = 256",
+    ] {
+        let edited = format!("{rows}{edit}\n");
+        parse_config_toml(&edited).expect("valid concurrent edit");
+        assert_replan(&store, &config, &plans, &edited);
+    }
+    let unrelated = format!("{rows}# concurrent edit\n[telemetry]\nservice_name = 'other'\n");
+    std::fs::write(store.path(), &unrelated).unwrap();
+    assert_eq!(
+        apply_prepared_tune_plans(&store, &config, &plans).unwrap(),
+        2
+    );
+    let saved = std::fs::read_to_string(store.path()).unwrap();
+    assert!(saved.contains("# concurrent edit"));
+    assert!(saved.contains("service_name = 'other'"));
+    assert_eq!(saved.matches("[models.hardware]").count(), 2);
+}
+
+#[test]
+fn gpu_tune_rechecks_append_and_explicit_replacement() {
+    let temp = tempdir().unwrap();
+    let a = write_local_gguf_file(temp.path(), "a.gguf")
+        .canonicalize()
+        .unwrap();
+    let row = format!("[[models]]\nmodel = {}\n", toml_path_value(&a));
+    let store = ConfigStore::open(temp.path().join("config.toml"));
+    let empty = mesh_llm_config::MeshConfig::default();
+    let append = prepare(&empty, appended_target(&a), TuneApplyMode::ApplyMissing);
+    assert_replan(&store, &empty, &[append], &row);
+
+    let config = parse_config_toml(&format!("{row}ctx_size = 8192\n")).unwrap();
+    let replace = prepare(
+        &config,
+        configured_target(&a, 0),
+        TuneApplyMode::ReplaceExisting,
+    );
+    for edit in ["ctx_size = 4096", "[models.model_fit]\nctx_size = 4096"] {
+        assert_replan(
+            &store,
+            &config,
+            std::slice::from_ref(&replace),
+            &format!("{row}{edit}\n"),
+        );
+    }
+
+    // Moving a legacy field to its nested spelling preserves the planned value.
+    std::fs::write(
+        store.path(),
+        format!("{row}[models.model_fit]\nctx_size = 8192\n"),
+    )
+    .unwrap();
+    assert_eq!(
+        apply_prepared_tune_plans(&store, &config, &[replace]).unwrap(),
+        1
+    );
+    assert_eq!(store.load().unwrap().models[0].ctx_size, Some(65_536));
 }

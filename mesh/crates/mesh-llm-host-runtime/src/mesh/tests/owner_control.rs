@@ -723,7 +723,7 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     let tmp =
         std::env::temp_dir().join(format!("mesh-llm-control-stale-{}", rand::random::<u64>()));
     std::fs::create_dir_all(&tmp).ok();
-    let (server, _secret_key, _config_path) =
+    let (server, _secret_key, config_path) =
         start_owner_control_test_server(&owner_keypair, &tmp).await?;
 
     let initial_hash = { *server.config_state.lock().await.config_hash() };
@@ -792,6 +792,25 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
         hash_after_first
     );
     assert_ne!(initial_hash, hash_after_first);
+
+    let edit = "[gpu]\nparallel = 2\n";
+    std::fs::write(&config_path, edit)?;
+    write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;
+    let conflict = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("disk conflict");
+    assert_eq!(
+        conflict.code,
+        OwnerControlErrorCode::RevisionConflict as i32
+    );
+    assert_eq!(conflict.current_revision, Some(1));
+    assert!(conflict.message.contains("changed on disk"));
+    assert_eq!(std::fs::read_to_string(&config_path)?, edit);
+    assert_eq!(
+        *server.config_state.lock().await.config_hash(),
+        hash_after_first
+    );
 
     server.shutdown_control_listener().await;
     std::fs::remove_dir_all(&tmp).ok();

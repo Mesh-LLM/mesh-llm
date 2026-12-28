@@ -151,7 +151,8 @@ fn handle_apply_mode(
             None => ConfigStore::default_path()?,
         };
         emit_runner_output_for(writer, context, &[])?;
-        let written = tune_apply::apply_prepared_tune_plans(&store, context.prepared)?;
+        let written =
+            tune_apply::apply_prepared_tune_plans(&store, context.config, context.prepared)?;
         if written == 0 {
             let mut apply_failures: Vec<String> = context
                 .target_failures

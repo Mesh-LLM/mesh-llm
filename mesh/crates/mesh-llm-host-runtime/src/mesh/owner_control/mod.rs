@@ -861,8 +861,9 @@ impl Node {
                 || runtime.block_on(node.plugin_manager()),
                 runtime.clone(),
             );
-            // Read the effective settings before reporting the apply outcome.
-            node.read_applied_access_settings();
+            if applied.0.is_applied() {
+                node.read_applied_access_settings();
+            }
             Ok(applied)
         })
         .await
@@ -931,12 +932,13 @@ impl Node {
                     },
                 )
             }
-            ApplyResult::RevisionConflict { current_revision } => owner_control_error_envelope(
-                crate::proto::node::OwnerControlErrorCode::RevisionConflict,
-                Some(request_id),
-                Some(current_revision),
-                "revision conflict: expected_revision does not match current",
-            ),
+            ApplyResult::RevisionConflict { current_revision } => {
+                owner_control_response::config_conflict(
+                    request_id,
+                    expected_revision,
+                    current_revision,
+                )
+            }
             ApplyResult::PersistedWithRevisionTrackingError {
                 revision,
                 hash,
