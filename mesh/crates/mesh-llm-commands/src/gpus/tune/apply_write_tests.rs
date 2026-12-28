@@ -402,6 +402,63 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
     assert_replan(&store, &config, &plans, &rows);
 }
 
+#[cfg(any(unix, windows))]
+#[test]
+fn gpu_tune_rejects_delete_then_rename_or_copy_with_preserved_times() {
+    if !in_private_cache("gpu_tune_rejects_delete_then_rename_or_copy_with_preserved_times") {
+        return;
+    }
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+
+    for copy in [false, true] {
+        let temp = tempdir().unwrap();
+        let path = write_local_gguf_file(temp.path(), "model.gguf")
+            .canonicalize()
+            .unwrap();
+        let store = ConfigStore::open(temp.path().join("config.toml"));
+        let raw = format!("[[models]]\nmodel = {}\n", toml_path_value(&path));
+        let config = parse_config_toml(&raw).unwrap();
+        let plan = prepare(
+            &config,
+            configured_target(&path, 0),
+            TuneApplyMode::ApplyMissing,
+        );
+        let before = std::fs::metadata(&path).unwrap();
+        let replacement = temp.path().join("replacement.gguf");
+        std::fs::write(&replacement, b"GGU2").unwrap();
+        // Keep the unlinked inode from being recycled by the copy on Unix.
+        #[cfg(unix)]
+        let _original = std::fs::File::open(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        if copy {
+            std::fs::copy(&replacement, &path).unwrap();
+        } else {
+            std::fs::rename(&replacement, &path).unwrap();
+        }
+        let times = std::fs::FileTimes::new().set_modified(before.modified().unwrap());
+        // Reproduce NTFS creation-time tunneling without relying on its timing window.
+        #[cfg(windows)]
+        let times = times.set_created(before.created().unwrap());
+        std::fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(times)
+            .unwrap();
+        let after = std::fs::metadata(&path).unwrap();
+        assert_eq!(after.len(), before.len());
+        assert_eq!(after.modified().unwrap(), before.modified().unwrap());
+        #[cfg(windows)]
+        assert_eq!(after.created().unwrap(), before.created().unwrap());
+        assert_eq!(
+            configured_target(&path, 0).canonical_model_ref,
+            plan.target.canonical_model_ref
+        );
+        assert_replan(&store, &config, &[plan], &raw);
+    }
+}
+
 #[test]
 fn gpu_tune_rechecks_append_and_explicit_replacement() {
     if !in_private_cache("gpu_tune_rechecks_append_and_explicit_replacement") {

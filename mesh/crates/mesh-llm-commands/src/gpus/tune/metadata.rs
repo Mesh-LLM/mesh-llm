@@ -90,6 +90,8 @@ pub(crate) struct TuneModelVersion {
     device_and_inode: (u64, u64),
     #[cfg(unix)]
     changed: (i64, i64),
+    #[cfg(windows)]
+    volume_and_index: (u64, u64),
     #[cfg(not(unix))]
     created: Option<std::time::SystemTime>,
 }
@@ -99,7 +101,18 @@ impl TuneMetadataSource {
         #[cfg(unix)]
         use std::os::unix::fs::MetadataExt;
 
+        #[cfg(not(windows))]
         let file = std::fs::metadata(&self.gguf_path).ok()?;
+        // NTFS can reuse the creation time of a recently deleted file at this path.
+        #[cfg(windows)]
+        let (file, volume_and_index) = {
+            let handle = std::fs::File::open(&self.gguf_path).ok()?;
+            let info = winapi_util::file::information(&handle).ok()?;
+            (
+                handle.metadata().ok()?,
+                (info.volume_serial_number(), info.file_index()),
+            )
+        };
         Some(TuneModelVersion {
             source: self.clone(),
             size: file.len(),
@@ -108,6 +121,8 @@ impl TuneMetadataSource {
             device_and_inode: (file.dev(), file.ino()),
             #[cfg(unix)]
             changed: (file.ctime(), file.ctime_nsec()),
+            #[cfg(windows)]
+            volume_and_index,
             #[cfg(not(unix))]
             created: file.created().ok(),
         })
