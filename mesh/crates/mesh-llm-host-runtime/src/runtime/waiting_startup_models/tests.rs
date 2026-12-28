@@ -3,8 +3,9 @@ use super::super::model_lifecycle::model_target_reconciliation_policy;
 use super::super::run_auto::{RunAutoRuntimeState, initialize_run_auto_runtime_state};
 use super::super::survey::SurveyTelemetry;
 use super::super::{
-    IntentSource, ModelIntent, ModelTargetReconciliationState, RunAutoRuntimeLoopContext,
-    StartupReadyReporter, UnloadTarget,
+    InstanceLifecycleRecord, InstanceLifecycleState, IntentSource, ManagedModelController,
+    ModelIntent, ModelTargetReconciliationState, RunAutoRuntimeLoopContext, StartupReadyReporter,
+    UnloadTarget,
 };
 use super::*;
 use crate::api::RuntimeLoadResponse;
@@ -18,6 +19,13 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
+
+/// Whether this is the process to run `test` in. No failure counts as one of the
+/// network while `HF_HUB_OFFLINE` is on, and whoever runs the tests may have set it.
+fn runs_online(test: &str) -> bool {
+    let test = format!("{}::{test}", module_path!());
+    mesh_llm_config::env_override_in_child_for_test(&test, "HF_HUB_OFFLINE", "0")
+}
 
 /// The error of a Hub request when each connection gets `response` and is closed.
 async fn hub_error(response: &'static str) -> anyhow::Error {
@@ -46,6 +54,9 @@ async fn request_error(endpoint: &str) -> anyhow::Error {
 
 #[tokio::test]
 async fn only_failures_of_the_network_are_worth_waiting_for() {
+    if !runs_online("only_failures_of_the_network_are_worth_waiting_for") {
+        return;
+    }
     let closed_port = {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         format!("http://{}", listener.local_addr().unwrap())
@@ -89,19 +100,13 @@ async fn only_failures_of_the_network_are_worth_waiting_for() {
 
 #[tokio::test]
 async fn a_name_is_worth_waiting_for_while_no_catalog_can_be_read() {
-    let home = tempfile::tempdir().unwrap();
-    if !mesh_llm_config::env_override_in_child_for_test(
-        concat!(
-            module_path!(),
-            "::a_name_is_worth_waiting_for_while_no_catalog_can_be_read"
-        ),
-        "HF_HOME",
-        home.path().to_str().unwrap(),
-    ) {
+    if !runs_online("a_name_is_worth_waiting_for_while_no_catalog_can_be_read") {
         return;
     }
+    let home = tempfile::tempdir().unwrap();
     // SAFETY: this process runs no other test.
     unsafe {
+        std::env::set_var("HF_HOME", home.path());
         // Nothing listens on port 1, unlike a freed port another socket can take.
         std::env::set_var("HF_ENDPOINT", "http://127.0.0.1:1");
         std::env::set_var("SKIPPY_HF_RETRY_MAX_ATTEMPTS", "0");
@@ -121,6 +126,9 @@ async fn a_name_is_worth_waiting_for_while_no_catalog_can_be_read() {
 
 #[tokio::test]
 async fn a_model_is_tried_again_less_and_less_often_until_it_resolves() {
+    if !runs_online("a_model_is_tried_again_less_and_less_often_until_it_resolves") {
+        return;
+    }
     let offline = Cell::new(Some(hub_error("").await));
     tokio::time::pause();
     let started = tokio::time::Instant::now();
@@ -408,6 +416,32 @@ async fn a_model_that_had_to_wait_starts_next_to_the_others() {
     assert_eq!(ctx.node.models().await, expected);
     assert_eq!(ctx.node.serving_models().await, expected);
     assert_eq!(ctx.node.requested_models().await, expected);
+}
+
+#[tokio::test]
+async fn an_unload_also_ends_the_wait_of_another_profile() {
+    let mut node = WaitingNode::new().await;
+    let (mut ctx, _) = node.context();
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+    let loaded = ManagedModelController {
+        model_name: MODEL.into(),
+        profile: "gaming".into(),
+        stop_tx,
+        task: tokio::spawn(async move {
+            let _ = stop_rx.changed().await;
+        }),
+        lifecycle: Arc::new(tokio::sync::Mutex::new(InstanceLifecycleRecord::new(
+            InstanceLifecycleState::Serving,
+            1,
+        ))),
+        port: Default::default(),
+    };
+    ctx.managed_models.insert("runtime-1".into(), loaded);
+
+    run_auto_handle_model_intent(&mut ctx, unload()).await;
+
+    assert!(ctx.managed_models.is_empty());
+    assert!(ctx.waiting_startup_models.waiting.is_empty());
 }
 
 #[tokio::test]

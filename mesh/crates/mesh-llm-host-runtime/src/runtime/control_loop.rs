@@ -831,9 +831,8 @@ async fn run_auto_handle_unload_intent(
         }
         return;
     }
-    if resolved_unload.is_none()
-        && let UnloadTarget::Model(model) = &target
-    {
+    // The model may be loaded under one profile and still wait under another.
+    if let UnloadTarget::Model(model) = &target {
         let model = canonical_model_ref.as_deref().unwrap_or(model);
         stop_waiting_for_startup_model(ctx, model, "").await;
     }
