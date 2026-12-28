@@ -153,7 +153,7 @@ fn request_header<'a>(
     raw_request: &'a [u8],
     name: &str,
 ) -> Result<Option<&'a str>, HeaderParseError> {
-    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut headers = [httparse::EMPTY_HEADER; 128];
     let mut request = httparse::Request::new(&mut headers);
     match request.parse(raw_request).map_err(|_| HeaderParseError)? {
         httparse::Status::Complete(_) => {}

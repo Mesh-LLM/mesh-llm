@@ -186,12 +186,12 @@ async fn collect_peers(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
                     | crate::proto::node::InferenceAdmissionState::AllPaused
             )
         );
-    // `@private`/`@incognito` are reserved request selectors, and `mesh`/`auto`
-    // are reserved automatic directives: a peer cannot advertise them.
-    names.retain(|name| {
-        !crate::network::openai::routing_scope::has_private_model_suffix(name)
-            && !crate::network::openai::automatic::is_directive(name)
-    });
+        // `@private`/`@incognito` are reserved request selectors, and `mesh`/`auto`
+        // are reserved automatic directives: a peer cannot advertise them.
+        names.retain(|name| {
+            !crate::network::openai::routing_scope::has_private_model_suffix(name)
+                && !crate::network::openai::automatic::is_directive(name)
+        });
         for name in names {
             let available = live
                 && !paused
