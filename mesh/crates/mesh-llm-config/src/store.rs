@@ -43,7 +43,10 @@ fn check_explicit_config_exists(
 
 pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
     let path = config_path(override_path)?;
-    let mut config = if path.exists() {
+    let exists = path
+        .try_exists()
+        .with_context(|| format!("cannot check config file {}", path.display()))?;
+    let mut config = if exists {
         let raw = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read config {}", path.display()))?;
         parse_config_toml(&raw).with_context(|| format!("Invalid config {}", path.display()))?
@@ -318,6 +321,16 @@ mod explicit_config_tests {
         check_explicit_config_exists(Some(&present), Some(missing)).unwrap();
         // Neither names a file: the default path may be absent.
         check_explicit_config_exists(None, None).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_checked_is_not_read_as_the_defaults() {
+        let temp = tempfile::TempDir::new().unwrap();
+        load_config(Some(&temp.path().join("absent.toml"))).unwrap();
+
+        // No system can look up a path with a NUL in it.
+        let error = load_config(Some(Path::new("config\0.toml"))).unwrap_err();
+        assert!(error.to_string().starts_with("cannot check config file"));
     }
 }
 
