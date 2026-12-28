@@ -96,11 +96,11 @@ pub(super) struct AutoBalanceSample {
 /// Keep the projection on the final stage, including for tied embeddings.
 pub(super) fn input_lookup_bytes(package: &skippy::SkippyPackageIdentity) -> u64 {
     let weights = &package.layer_weight_bytes;
-    if weights.is_empty() || weights.len() != package.layer_count as usize || weights.contains(&0) {
+    if weights.len() < 2 || weights.len() != package.layer_count as usize || weights.contains(&0) {
         return 0;
     }
     let lookup = skippy_api::package::input_lookup_bytes(package);
-    if lookup < weights[0] { lookup } else { 0 }
+    if lookup <= weights[0] { lookup } else { 0 }
 }
 
 impl AutoBalanceSample {
@@ -265,6 +265,13 @@ impl AutoBalanceController {
             };
         }
         let measurement = measure(last, &sample, elapsed);
+        // A lookup-only first stage has no streamed weights to time. Its
+        // token throughput can still judge a move, but cannot price a new cut.
+        let lookup_only_trial = self.trial.is_some()
+            && sample
+                .stages
+                .first()
+                .is_some_and(|stage| stage.decode_bytes == 0);
         let at = sample.at;
         self.last = Some(sample);
 
@@ -274,10 +281,17 @@ impl AutoBalanceController {
             self.imbalance = None;
             return AutoBalanceDecision::Hold { why: "idle" };
         }
-        if measurement.bytes_per_second.contains(&0) {
+        if measurement.utilization.contains(&0.0) {
             self.imbalance = None;
             return AutoBalanceDecision::Hold {
                 why: "a stage reported no busy time",
+            };
+        }
+        let rates = &measurement.bytes_per_second[usize::from(lookup_only_trial)..];
+        if rates.contains(&0) {
+            self.imbalance = None;
+            return AutoBalanceDecision::Hold {
+                why: "a stage has no measured weight rate",
             };
         }
 
@@ -505,6 +519,117 @@ mod tests {
         worker.node_id = Some(active.stages[1].node_id);
         worker.state = skippy::StageRuntimeState::Stopped;
         assert!(capture(4, &[worker]).is_none());
+    }
+
+    #[test]
+    fn a_single_layer_keeps_its_tied_output_projection() {
+        let dir = tempfile::tempdir().unwrap();
+        skippy::write_test_package_v2_fixture_with_layers(
+            dir.path(),
+            "fixture/tied",
+            &[
+                ("input", "shared/input.gguf", "token_embd.weight"),
+                ("layer-0", "layers/layer-000.gguf", "blk.0.attn_norm.weight"),
+            ],
+            1,
+            0,
+        )
+        .unwrap();
+        let package = skippy_api::package::identity_from_package_v2(dir.path(), None).unwrap();
+        assert_eq!(package.layer_weight_bytes, [8]);
+        assert_eq!(skippy_api::package::input_lookup_bytes(&package), 4);
+        assert_eq!(input_lookup_bytes(&package), 0);
+    }
+
+    #[test]
+    fn lookup_only_layer_keeps_its_memory_but_contributes_no_scanned_bytes() {
+        use super::super::test_support::{runtime_status_for_stage, stage};
+        let dir = tempfile::tempdir().unwrap();
+        skippy::write_test_package_v2_fixture(
+            dir.path(),
+            "fixture/lookup",
+            &[
+                ("input", "shared/input.gguf", "token_embd.weight"),
+                ("layer-0", "layers/layer-000.gguf", "blk.0.attn_norm.weight"),
+                ("layer-1", "layers/layer-001.gguf", "blk.1.attn_norm.weight"),
+            ],
+        )
+        .unwrap();
+        let mut package = skippy_api::package::identity_from_package_v2(dir.path(), None).unwrap();
+        // The fixture stores four bytes per tensor. Vary the first layer's
+        // resident budget independently of the embedding in the catalog.
+        assert_eq!(input_lookup_bytes(&package), 4);
+        package.layer_weight_bytes = vec![4];
+        assert_eq!(input_lookup_bytes(&package), 0);
+        package.layer_weight_bytes = vec![3, 8];
+        assert_eq!(input_lookup_bytes(&package), 0);
+        package.layer_weight_bytes = vec![4, 8];
+        let lookup = input_lookup_bytes(&package);
+        assert_eq!(lookup, 4);
+        let mut stages = vec![stage(1, 0, 0, 1), stage(2, 1, 1, 2)];
+        for (stage, bytes) in stages.iter_mut().zip(&package.layer_weight_bytes) {
+            stage.parameter_bytes = *bytes;
+        }
+        let active =
+            SplitTopologyGeneration::new("topology".into(), "run".into(), 3, vec![], stages);
+        let worker =
+            runtime_status_for_stage(&active, &active.stages[1], skippy::StageRuntimeState::Ready);
+        let captured =
+            AutoBalanceSample::capture(&active, Default::default(), &[worker], lookup).unwrap();
+        assert_eq!(active.stages[0].parameter_bytes, 4);
+        assert_eq!(captured.stages[0].decode_bytes, 0);
+        assert_eq!(
+            captured.stages[1].decode_bytes,
+            active.stages[1].parameter_bytes
+        );
+    }
+
+    #[test]
+    fn lookup_only_stage_can_finish_a_trial_without_supplying_a_planning_rate() {
+        let start = Instant::now();
+        let window = |seconds, busy, tps| {
+            let mut reading = sample(start + Duration::from_secs(seconds), 1, seconds, busy, tps);
+            reading.stages[0].decode_bytes = 0;
+            reading
+        };
+        let mut controller = AutoBalanceController::new(config());
+        controller.observe(window(0, (0.0, 0.0), 0.0));
+        for seconds in [60, 120] {
+            assert_eq!(
+                controller.observe(window(seconds, (0.2, 0.9), 12.0)),
+                AutoBalanceDecision::Hold {
+                    why: "a stage has no measured weight rate"
+                }
+            );
+        }
+
+        let judge = |tps| {
+            let mut controller = AutoBalanceController::new(config());
+            controller.note_moved(1, 21.0, vec![(0, 18), (18, 36)]);
+            controller.observe(window(0, (0.0, 0.0), 0.0));
+            assert_eq!(
+                controller.observe(window(60, (0.2, 0.0), tps)),
+                AutoBalanceDecision::Hold {
+                    why: "a stage reported no busy time"
+                }
+            );
+            controller.observe(window(120, (0.2, 0.4), tps))
+        };
+        assert_eq!(
+            judge(12.0),
+            AutoBalanceDecision::Rollback {
+                boundaries: vec![(0, 18), (18, 36)],
+                baseline: 21.0,
+                observed: 12.0,
+            }
+        );
+        assert_eq!(
+            judge(31.0),
+            AutoBalanceDecision::Accept {
+                baseline: 21.0,
+                observed: 31.0
+            }
+        );
     }
 
     #[test]
