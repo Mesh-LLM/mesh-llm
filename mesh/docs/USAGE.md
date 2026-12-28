@@ -1086,7 +1086,10 @@ Config precedence:
 - Explicit `--device` overrides the inherited device selector. Stable GPU IDs
   and backend names such as `CUDA0` resolve before native startup, including
   under automatic assignment. `--device CPU` selects CPU without requiring a
-  GPU inventory, while `--device auto` keeps the inherited selector.
+  GPU inventory, while `--device auto` keeps the inherited selector. The flag
+  also places the layers this node runs in a split that another node
+  coordinates, and a node with several GPUs then offers no more memory than the
+  one it names has. A GPU pinned in the config doesn't apply to those layers.
 - Explicit `--mesh-guardrails <disabled|metrics|enforce>` seeds the
   server-side mesh guardrail mode for hosted Skippy startup models and later
   runtime-loaded models.

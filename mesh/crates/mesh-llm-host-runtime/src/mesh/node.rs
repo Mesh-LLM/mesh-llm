@@ -275,6 +275,8 @@ pub struct Node {
     pub(crate) drain_timeout_max_secs: u64,
     /// Whether a peer's stage request may fetch model files this node lacks.
     pub(crate) peer_stage_source_fetch: crate::inference::skippy::StageSourceFetch,
+    /// The device `serve --device` limits this node to. A peer's stage load can't name it.
+    pub(crate) stage_device: Option<skippy_protocol::StageDevice>,
     pub(crate) runtime_intents: Arc<std::sync::Mutex<Vec<crate::runtime::DesiredRuntimeIntent>>>,
     pub(crate) runtime_instance_lifecycles: Arc<
         std::sync::Mutex<
@@ -896,6 +898,7 @@ impl Node {
             drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
             drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
             peer_stage_source_fetch: Default::default(),
+            stage_device: None,
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
