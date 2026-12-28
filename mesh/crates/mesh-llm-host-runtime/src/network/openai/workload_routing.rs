@@ -494,17 +494,112 @@ pub(super) async fn routing_candidates<'a>(
         );
         let placement = placements.get(model.as_str()).cloned().unwrap_or_default();
         let capacity = model_capacity(node, model, &placement).await;
+        let specialties = collect_model_specialties(model, path, descriptors, placement.local);
         candidates.push(crate::network::router::RoutingCandidate {
             name: model,
             caps,
             parameter_count_b: descriptor
                 .and_then(|descriptor| descriptor.metadata.as_ref())
                 .and_then(|metadata| metadata.parameter_count_b),
+            specialties,
             replicas: placement.count(),
             capacity,
         });
     }
     candidates
+}
+
+/// Union advertised specialties across compatible descriptors for `model`.
+/// Remote placements with empty or absent `metadata.specialties` stay
+/// generalist (`specialties = []` on a peer is preserved); curated fallback
+/// inference applies only when a local placement has no descriptor metadata.
+fn collect_model_specialties(
+    model: &str,
+    path: &str,
+    descriptors: &[ServedModelDescriptor],
+    has_local_placement: bool,
+) -> Vec<mesh::ModelSpecialty> {
+    let mut saw_any_metadata = false;
+    let mut merged = Vec::new();
+    for descriptor in descriptors.iter().filter(|descriptor| {
+        descriptor_matches_routable_name(descriptor, model)
+            && model_satisfies_request(model, path, std::slice::from_ref(*descriptor))
+    }) {
+        if let Some(metadata) = descriptor.metadata.as_ref() {
+            saw_any_metadata = true;
+            for spec in &metadata.specialties {
+                if !merged.iter().any(|existing: &mesh::ModelSpecialty| {
+                    existing.domain == spec.domain && existing.scope == spec.scope
+                }) {
+                    merged.push(spec.clone());
+                }
+            }
+        }
+    }
+    if merged.is_empty() && !saw_any_metadata && has_local_placement {
+        let local_path = crate::models::served_model_path(model);
+        return crate::models::specialties::resolve_model_specialties(model, Some(&local_path));
+    }
+    merged
+}
+
+/// Keep the targets whose own descriptor advertises `required` when automatic
+/// specialist pre-routing selected `model` for that specialty. When same-named
+/// placements differ (for example, one host advertises a clinical specialty and
+/// another explicitly sets `specialties = []`), only placements backing that
+/// claim are dispatched.
+pub(super) async fn specialty_capable_targets(
+    node: &mesh::Node,
+    model: &str,
+    path: &str,
+    required: Option<&mesh::ModelSpecialty>,
+    candidates: Vec<InferenceTarget>,
+) -> Vec<InferenceTarget> {
+    let Some(required) = required else {
+        return candidates;
+    };
+    let local = node.served_model_descriptors().await;
+    let state = node.state.lock().await;
+    let matching = candidates
+        .iter()
+        .filter(|target| {
+            let descriptors = match target {
+                InferenceTarget::Local(_) => local.as_slice(),
+                InferenceTarget::Remote(peer_id) => state
+                    .peers
+                    .get(peer_id)
+                    .map_or(&[][..], |peer| peer.served_model_descriptors.as_slice()),
+                InferenceTarget::None => return false,
+            };
+            descriptor_matches_specialty(
+                model,
+                path,
+                descriptors,
+                matches!(target, InferenceTarget::Local(_)),
+                required,
+            )
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    drop(state);
+    if matching.is_empty() {
+        candidates
+    } else {
+        matching
+    }
+}
+
+pub(crate) fn descriptor_matches_specialty(
+    model: &str,
+    path: &str,
+    descriptors: &[ServedModelDescriptor],
+    is_local: bool,
+    required: &mesh::ModelSpecialty,
+) -> bool {
+    let advertised = collect_model_specialties(model, path, descriptors, is_local);
+    advertised
+        .iter()
+        .any(|spec| spec.domain == required.domain && spec.scope == required.scope)
 }
 
 /// Sum of per-placement draw weights for `model`. The local placement weighs

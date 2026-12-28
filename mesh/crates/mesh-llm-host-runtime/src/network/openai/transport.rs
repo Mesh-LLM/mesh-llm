@@ -545,7 +545,8 @@ async fn serve_mesh_request(
     // Tokenization remains a direct capability RPC. A plugin's own nested
     // single-model call (one-use capability) must not re-enter the plugin;
     // the bootstrap proxy serves the same port before the full API proxy.
-    let tcp_stream = if super::nested_inference::consume(request.request_id) {
+    let nested_single_model = super::nested_inference::consume(request.request_id);
+    let tcp_stream = if nested_single_model {
         Ok(tcp_stream)
     } else {
         super::virtual_model::route_virtual_model_or_passthrough(
@@ -578,6 +579,7 @@ async fn serve_mesh_request(
     let plan = match build_mesh_request_plan(&node, &mut request, track_demand, &affinity).await {
         Ok(plan) => plan,
         Err(failure) => {
+            super::specialist_routing::clear_selected_specialty(request.request_id);
             let outcome = terminal_outcome_for_mesh_request_failure(&failure);
             handle_mesh_request_failure(
                 &node,
@@ -591,39 +593,50 @@ async fn serve_mesh_request(
             return;
         }
     };
-    let outcome = {
-        let route_observer = lifecycle.route_observer();
-        route_observer.route_selected(plan.effective_model.as_deref());
-        match route_mesh_request_attempts(
-            &node,
-            tcp_stream,
-            &request,
-            &plan,
-            &affinity,
-            route_observer,
-        )
-        .await
-        {
-            MeshRouteResult::Exhausted(tcp_stream) => {
-                finish_exhausted_mesh_request(
-                    &node,
-                    tcp_stream,
-                    plan.effective_model.as_deref(),
-                    plan.target_hosts.len() + plan.media_fallback.len(),
-                    &affinity,
-                    route_observer,
-                )
-                .await;
-                crate::logging::TerminalOutcome::Failed("mesh_route_exhausted".into())
-            }
-            MeshRouteResult::RefusedByTrustPolicy(tcp_stream) => {
-                mesh_route_trust::answer_refused(tcp_stream, &request, &plan, route_observer).await
-            }
-            MeshRouteResult::Finished(result) => terminal_outcome_for_mesh_route_result(result),
-        }
-    };
+
+    let outcome = execute_mesh_request_plan(
+        &node,
+        tcp_stream,
+        &request,
+        &plan,
+        &affinity,
+        lifecycle.route_observer(),
+    )
+    .await;
+    super::specialist_routing::clear_selected_specialty(request.request_id);
     lifecycle.terminal(outcome);
     release_request_objects(&node, &request.request_object_request_ids).await;
+}
+
+async fn execute_mesh_request_plan(
+    node: &mesh::Node,
+    tcp_stream: ClientStream,
+    request: &BufferedHttpRequest,
+    plan: &MeshRequestPlan,
+    affinity: &AffinityRouter,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> crate::logging::TerminalOutcome {
+    route_observer.route_selected(plan.effective_model.as_deref());
+    match route_mesh_request_attempts(node, tcp_stream, request, plan, affinity, route_observer)
+        .await
+    {
+        MeshRouteResult::Exhausted(tcp_stream) => {
+            finish_exhausted_mesh_request(
+                node,
+                tcp_stream,
+                plan.effective_model.as_deref(),
+                plan.target_hosts.len() + plan.media_fallback.len(),
+                affinity,
+                route_observer,
+            )
+            .await;
+            crate::logging::TerminalOutcome::Failed("mesh_route_exhausted".into())
+        }
+        MeshRouteResult::RefusedByTrustPolicy(tcp_stream) => {
+            mesh_route_trust::answer_refused(tcp_stream, request, plan, route_observer).await
+        }
+        MeshRouteResult::Finished(result) => terminal_outcome_for_mesh_route_result(result),
+    }
 }
 
 async fn build_mesh_request_plan(
@@ -661,7 +674,9 @@ async fn build_mesh_request_plan(
     })
     .await
     {
-        AutoModelResolution::Model(model) => model.or(request.model_name.clone()),
+        AutoModelResolution::Model(effective_model) => {
+            effective_model.or(request.model_name.clone())
+        }
         AutoModelResolution::UnsupportedMedia => {
             return Err(MeshRequestFailure::UnsupportedMedia);
         }
@@ -692,8 +707,35 @@ async fn build_mesh_request_plan(
     };
 
     let resolved_hosts = if let Some(model) = effective_model.as_deref() {
-        workload_routing::eligible_remote_hosts(node, model, &request.client_path, &resolved_hosts)
-            .await
+        let hosts = workload_routing::eligible_remote_hosts(
+            node,
+            model,
+            &request.client_path,
+            &resolved_hosts,
+        )
+        .await;
+        let required_spec =
+            super::specialist_routing::selected_specialty_for_request(request.request_id, model);
+        if let Some(specialty) = required_spec {
+            let capable = workload_routing::specialty_capable_targets(
+                node,
+                model,
+                &request.client_path,
+                Some(&specialty),
+                hosts
+                    .iter()
+                    .copied()
+                    .map(election::InferenceTarget::Remote)
+                    .collect(),
+            )
+            .await;
+            hosts
+                .into_iter()
+                .filter(|id| capable.contains(&election::InferenceTarget::Remote(*id)))
+                .collect()
+        } else {
+            hosts
+        }
     } else {
         resolved_hosts
     };
@@ -1481,38 +1523,91 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
         affinity,
     )
     .await;
-    if let Some(model) = lookup_cached_auto_model(
+    let pool = auto_route::pool_for_ready_models(&available, &ready_models);
+    let has_specialists = pool.iter().any(router::RoutingCandidate::is_specialist);
+    let cached_generalist = lookup_cached_generalist_auto_model(
         node,
         descriptors,
         affinity,
         auto_session_key,
         &media,
         &ready_models,
+        &available,
     )
-    .await
-    {
-        if available.iter().any(|candidate| candidate.name == model) {
-            return AutoModelResolution::Model(Some(model));
-        }
-        if let Some(key) = auto_session_key {
-            affinity.forget_auto_model(key);
-        }
+    .await;
+    if !has_specialists && let Some(model) = cached_generalist {
+        return AutoModelResolution::Model(Some(model));
     }
 
-    let available = auto_route::pool_for_ready_models(&available, &ready_models);
     let cl = router::classify(body_json);
-    let picked = router::pick_model_classified(&cl, &available).map(str::to_string);
-    if let Some(name) = picked.as_deref() {
-        tracing::info!(
-            "router: tools={} media={} → {name}",
-            cl.needs_tools,
-            cl.has_media_inputs
-        );
-        if let Some(key) = auto_session_key {
-            affinity.remember_auto_model(key, name);
-        }
+    let baseline =
+        cached_generalist.or_else(|| router::pick_model_classified(&cl, &pool).map(str::to_string));
+    let Some(general_model) = baseline else {
+        return AutoModelResolution::Model(None);
+    };
+    let pre_route = Box::pin(super::specialist_routing::select_specialist_or_general(
+        node,
+        None,
+        request,
+        descriptors,
+        &pool,
+        &general_model,
+        cl.needs_tools,
+        media.has_media,
+    ))
+    .await;
+    super::specialist_routing::record_selected_specialty(
+        request.request_id,
+        &pre_route.selected_model,
+        pre_route.selected_specialty,
+    );
+    tracing::info!(
+        "router: tools={} media={} → {}",
+        cl.needs_tools,
+        cl.has_media_inputs,
+        pre_route.selected_model
+    );
+    // Pin the generalist baseline in session affinity so a single specialist
+    // turn does not force off-domain turns onto that specialist, while keeping
+    // generalist turns on one host/model for prompt-cache locality.
+    if let Some(key) = auto_session_key
+        && available
+            .iter()
+            .any(|cand| cand.name == pre_route.general_model && !cand.is_specialist())
+    {
+        affinity.remember_auto_model(key, &pre_route.general_model);
     }
-    AutoModelResolution::Model(picked)
+    AutoModelResolution::Model(Some(pre_route.selected_model))
+}
+
+async fn lookup_cached_generalist_auto_model(
+    node: &mesh::Node,
+    descriptors: &[mesh::ServedModelDescriptor],
+    affinity: &AffinityRouter,
+    auto_session_key: Option<u64>,
+    media: &router::MediaRequirements,
+    ready_models: &[&str],
+    available: &[router::RoutingCandidate<'_>],
+) -> Option<String> {
+    let model = lookup_cached_auto_model(
+        node,
+        descriptors,
+        affinity,
+        auto_session_key,
+        media,
+        ready_models,
+    )
+    .await?;
+    if available
+        .iter()
+        .any(|cand| cand.name == model && !cand.is_specialist())
+    {
+        return Some(model);
+    }
+    if let Some(key) = auto_session_key {
+        affinity.forget_auto_model(key);
+    }
+    None
 }
 
 async fn lookup_cached_auto_model(

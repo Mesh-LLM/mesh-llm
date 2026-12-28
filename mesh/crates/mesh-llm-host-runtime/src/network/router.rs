@@ -45,6 +45,8 @@ pub struct RoutingCandidate<'a> {
     pub caps: crate::models::ModelCapabilities,
     /// Total model parameter count in billions, when advertised.
     pub parameter_count_b: Option<f64>,
+    /// Curated or configured domain specialties advertised for this model.
+    pub specialties: Vec<mesh_llm_types::mesh::ModelSpecialty>,
     /// Routable placements of this model (at least 1). Exploration draws a
     /// placement uniformly, so it is replica-aware too.
     pub replicas: usize,
@@ -53,6 +55,10 @@ pub struct RoutingCandidate<'a> {
 }
 
 impl<'a> RoutingCandidate<'a> {
+    pub fn is_specialist(&self) -> bool {
+        !self.specialties.is_empty()
+    }
+
     /// Build a candidate for one unmeasured placement. Useful for pre-startup
     /// paths or test fixtures.
     #[cfg(test)]
@@ -61,6 +67,7 @@ impl<'a> RoutingCandidate<'a> {
             name,
             caps,
             parameter_count_b: None,
+            specialties: Vec::new(),
             replicas: 1,
             capacity: TPS_NEUTRAL_WEIGHT,
         }
@@ -184,17 +191,41 @@ pub fn pick_model_classified<'a>(
         return Some(available_models[0].name);
     }
 
-    // Capability filter based on what the request needs.
-    let filtered: Vec<&RoutingCandidate<'a>> = available_models
+    // Prefer generalist models for ordinary auto picks: domain specialists
+    // (such as MedGemma or Saul) should only serve domain-routed requests
+    // unless no generalist candidate is available in the pool.
+    let generalists: Vec<&RoutingCandidate<'a>> = available_models
         .iter()
+        .filter(|c| !c.is_specialist())
+        .collect();
+    let base_pool: Vec<&RoutingCandidate<'a>> = if generalists.is_empty() {
+        available_models.iter().collect()
+    } else {
+        generalists
+    };
+
+    // Capability filter based on what the request needs.
+    let filtered: Vec<&RoutingCandidate<'a>> = base_pool
+        .iter()
+        .copied()
         .filter(|c| !classification.needs_tools || c.caps.tool_use != CapabilityLevel::None)
         .collect();
 
-    // Fall back to all models if the filter matched nothing.
-    let candidates: Vec<&RoutingCandidate<'a>> = if filtered.is_empty() {
-        available_models.iter().collect()
-    } else {
+    // Fall back to the base pool (and then all models if only a specialist has tool_use).
+    let candidates: Vec<&RoutingCandidate<'a>> = if !filtered.is_empty() {
         filtered
+    } else if classification.needs_tools {
+        let specialist_tools: Vec<&RoutingCandidate<'a>> = available_models
+            .iter()
+            .filter(|c| c.caps.tool_use != CapabilityLevel::None)
+            .collect();
+        if specialist_tools.is_empty() {
+            base_pool
+        } else {
+            specialist_tools
+        }
+    } else {
+        base_pool
     };
 
     // Bias toward larger models: explicit metadata below 10B goes to the
@@ -849,6 +880,7 @@ mod tests {
             name,
             caps,
             parameter_count_b: None,
+            specialties: Vec::new(),
             replicas: 1,
             capacity: placement_weight(Some(tps), samples),
         }

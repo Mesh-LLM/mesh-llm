@@ -162,6 +162,7 @@ pub(super) async fn handle_buffered_api_request(
                 super::record_pre_routing_rejection(&ctx.route, routing_model.as_deref(), 409)
                     .await;
             }
+            super::super::specialist_routing::clear_selected_specialty(request.request_id);
             finish_exchange(&mut exchange, outcome).await;
             lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
             return;
@@ -181,6 +182,7 @@ pub(super) async fn handle_buffered_api_request(
     .await
     {
         VirtualModelInterceptResult::Handled(outcome) => {
+            super::super::specialist_routing::clear_selected_specialty(request.request_id);
             proxy::record_virtual_model_stream_lifecycle(
                 lifecycle.route_observer(),
                 routing_model.as_deref().unwrap_or("virtual-model"),
@@ -194,36 +196,54 @@ pub(super) async fn handle_buffered_api_request(
         VirtualModelInterceptResult::NotVirtual(stream) => stream,
     };
 
-    let tcp_stream = tcp_stream;
-    let outcome = {
-        let route_observer = lifecycle.route_observer();
-        if automatic_single_model && routing_model.is_some() {
-            automatic_dispatch::dispatch(
-                tcp_stream,
-                &mut request,
-                &ctx.route,
-                &mut routing_model,
-                decision.required_tokens,
-                route_observer,
-            )
-            .await
-        } else {
-            route_request(
-                false,
-                tcp_stream,
-                &mut request,
-                &ctx.route,
-                routing_model.as_deref(),
-                decision.required_tokens,
-                route_observer,
-            )
-            .await
-        }
-    };
+    let outcome = dispatch_resolved_ingress_route(
+        tcp_stream,
+        &mut request,
+        &ctx.route,
+        automatic_single_model,
+        &mut routing_model,
+        decision.required_tokens,
+        lifecycle.route_observer(),
+    )
+    .await;
+    super::super::specialist_routing::clear_selected_specialty(request.request_id);
     audit_model_access(&request, routing_model.as_deref(), outcome);
     proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
     finish_exchange(&mut exchange, outcome).await;
     lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
+}
+
+async fn dispatch_resolved_ingress_route(
+    tcp_stream: ClientStream,
+    request: &mut proxy::BufferedHttpRequest,
+    ctx: &IngressRouteContext<'_>,
+    automatic_single_model: bool,
+    routing_model: &mut Option<String>,
+    required_tokens: Option<u32>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> proxy::RouteDispatchOutcome {
+    if automatic_single_model && routing_model.is_some() {
+        automatic_dispatch::dispatch(
+            tcp_stream,
+            request,
+            ctx,
+            routing_model,
+            required_tokens,
+            route_observer,
+        )
+        .await
+    } else {
+        route_request(
+            false,
+            tcp_stream,
+            request,
+            ctx,
+            routing_model.as_deref(),
+            required_tokens,
+            route_observer,
+        )
+        .await
+    }
 }
 
 /// Records the routed model's access in the audit log; a tokenize request

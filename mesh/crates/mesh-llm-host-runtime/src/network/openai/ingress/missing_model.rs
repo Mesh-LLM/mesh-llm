@@ -71,7 +71,21 @@ pub(super) async fn route_missing_local_model(
 
     // Try remote mesh first.
     let (trust, path) = (request.trust, request.client_path.as_str());
-    match resolve_remote_mesh_route(ctx, model_name, target, excluded, trust, path).await {
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.request_id,
+        model_name,
+    );
+    match resolve_remote_mesh_route_with_specialty(
+        ctx,
+        model_name,
+        target,
+        excluded,
+        trust,
+        path,
+        required_spec.as_ref(),
+    )
+    .await
+    {
         RemoteMeshRoute::TargetUnavailable {
             target_hex,
             blocked,

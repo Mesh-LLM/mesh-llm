@@ -420,6 +420,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
                         mesh_llm_plugin::host_capabilities::STAGE_SESSION.to_string(),
                         mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
+                        mesh_llm_plugin::host_capabilities::VIRTUAL_MODEL_DECISIONS.to_string(),
                         mesh_llm_plugin::host_capabilities::WELL_KNOWN.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
