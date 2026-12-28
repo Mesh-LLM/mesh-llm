@@ -1,4 +1,4 @@
-import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { openDB, unwrap, type DBSchema, type IDBPDatabase } from 'idb'
 import type { ConversationGroup, ThreadMessage } from '@/features/app-tabs/types'
 import type { ChatConversation } from '@/features/chat/lib/chat-types'
 
@@ -432,57 +432,9 @@ function v1SavedAt(value: unknown): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
-async function readV1ChatState(): Promise<StoredChatStateEnvelope | undefined> {
-  if (typeof indexedDB === 'undefined') return undefined
-
-  return new Promise((resolve) => {
-    let db: IDBDatabase | undefined
-    const openRequest = indexedDB.open(DB_NAME)
-
-    openRequest.onerror = () => resolve(undefined)
-    openRequest.onupgradeneeded = () => {
-      openRequest.transaction?.abort()
-    }
-    openRequest.onsuccess = () => {
-      db = openRequest.result
-      try {
-        if (db.version >= DB_VERSION) {
-          db.close()
-          resolve(undefined)
-          return
-        }
-        if (!db.objectStoreNames.contains(STORE_NAME)) {
-          db.close()
-          resolve(undefined)
-          return
-        }
-
-        const tx = db.transaction(STORE_NAME, 'readonly')
-        const store = tx.objectStore(STORE_NAME)
-        const getRequest = store.get(V1_STATE_KEY)
-
-        getRequest.onsuccess = () => {
-          db?.close()
-          const record: unknown = getRequest.result
-          if (!isRecord(record) || !isChatState(record.state)) {
-            resolve(undefined)
-            return
-          }
-
-          resolve(createStoredChatStateEnvelope(record.state, v1SavedAt(record.updatedAt)))
-        }
-        getRequest.onerror = () => {
-          db?.close()
-          resolve(undefined)
-        }
-      } catch {
-        db?.close()
-        resolve(undefined)
-      }
-    }
-  })
-}
-
+// A save based on fallback data would hide unread history even if it only reached localStorage.
+const unreadScopes = new Set<ChatStorageScope>()
+const pendingLoads: Partial<Record<ChatStorageScope, Promise<ChatState | undefined>>> = {}
 let openPromise: Promise<IDBPDatabase<ChatDB>> | null = null
 
 async function openChatDB(): Promise<IDBPDatabase<ChatDB>> {
@@ -495,40 +447,58 @@ async function openChatDB(): Promise<IDBPDatabase<ChatDB>> {
   return openPromise
 }
 
-async function openChatDBOnce(): Promise<IDBPDatabase<ChatDB>> {
-  const migratedState = await readV1ChatState()
-
-  const db = await openDB<ChatDB>(DB_NAME, DB_VERSION, {
+function openChatDBOnce(): Promise<IDBPDatabase<ChatDB>> {
+  return openDB<ChatDB>(DB_NAME, DB_VERSION, {
     upgrade(database, oldVersion, _newVersion, transaction) {
-      const hasExistingStore = oldVersion < 2 && database.objectStoreNames.contains(STORE_NAME)
-      const shouldRecreateLegacyStore = hasExistingStore && transaction.objectStore(STORE_NAME).keyPath !== null
-
-      if (shouldRecreateLegacyStore) {
-        database.deleteObjectStore(STORE_NAME)
-      }
+      transaction.done.catch(() => {
+        if (oldVersion === 1) unreadScopes.add('live')
+      })
       if (!database.objectStoreNames.contains(STORE_NAME)) {
         database.createObjectStore(STORE_NAME)
+        return
+      }
+
+      // Keep the read, schema change and write in the same version-change transaction.
+      const tx = unwrap(transaction)
+      const store = tx.objectStore(STORE_NAME)
+      const read = store.get(V1_STATE_KEY)
+      read.onsuccess = () => {
+        try {
+          const record: unknown = read.result
+          const envelope =
+            isRecord(record) && isChatState(record.state)
+              ? createStoredChatStateEnvelope(record.state, v1SavedAt(record.updatedAt))
+              : undefined
+
+          if (store.keyPath !== null) {
+            tx.db.deleteObjectStore(STORE_NAME)
+            tx.db.createObjectStore(STORE_NAME)
+          }
+          if (envelope) tx.objectStore(STORE_NAME).put(envelope, STATE_KEYS.live)
+        } catch {
+          tx.abort()
+        }
       }
     }
   })
-
-  if (migratedState) {
-    try {
-      await db.put(STORE_NAME, migratedState, STATE_KEYS.live)
-    } catch (error) {
-      void error
-    }
-  }
-
-  return db
 }
 
-export async function loadChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
+export function loadChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
+  return (pendingLoads[scope] ??= readChatState(scope).finally(() => {
+    delete pendingLoads[scope]
+  }))
+}
+
+async function readChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
   const localState = loadLocalChatState(scope)
+  const db = await openChatDB().catch(() => undefined)
+  if (!db) return localState?.state
 
   try {
-    const db = await openChatDB()
-    const indexedState = resolveStoredChatState(await db.get(STORE_NAME, STATE_KEYS[scope]))
+    const tx = db.transaction(STORE_NAME, 'readonly')
+    const [record] = await Promise.all([tx.store.get(STATE_KEYS[scope]), tx.done])
+    const indexedState = resolveStoredChatState(record)
+    unreadScopes.delete(scope)
     const selectedState = newestStoredChatState(indexedState, localState)
     if (
       selectedState &&
@@ -543,6 +513,7 @@ export async function loadChatState(scope: ChatStorageScope): Promise<ChatState 
 
     return selectedState && (await restoreFiles(db, scope, selectedState.state))
   } catch {
+    unreadScopes.add(scope)
     return localState?.state
   }
 }
@@ -644,7 +615,11 @@ function queueChatStateWrite(
   return queueWrite(scope, () => writeChatState({ scope, envelope, files, onlyIfNewer }))
 }
 
-export function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
+export async function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
+  // A save started before hydration can only be safe if there was no history to restore.
+  const pending = pendingLoads[scope]
+  if ((pending && (await pending)) || unreadScopes.has(scope)) return
+
   const persistedState = prepareChatStateForStorage(state)
   const envelope = createStoredChatStateEnvelope(
     mapThreadMessages(persistedState, (message) => withDocumentContents(message))

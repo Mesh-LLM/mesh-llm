@@ -29,7 +29,7 @@ const LIVE_STATE_KEY = 'chat-state:live'
 const LIVE_LOCAL_STORAGE_KEY = 'mesh-llm.chat-state.live'
 
 /** Like IndexedDB, applies every change of a transaction or, when the store is full, none. */
-function mockTransaction() {
+function mockTransaction(_name: string, mode: IDBTransactionMode) {
   const changed = new Map(mockStore)
   const delays: Promise<void>[] = []
   return {
@@ -44,6 +44,7 @@ function mockTransaction() {
       delete: async (key: string) => void changed.delete(key)
     },
     get done() {
+      if (mode === 'readonly') return Promise.resolve()
       return Promise.all(delays).then(() => {
         const content = JSON.stringify([...changed.values()])
         if (content.length > storeLimit) throw new DOMException('Quota exceeded', 'QuotaExceededError')
@@ -62,15 +63,7 @@ vi.mock('idb', () => ({
       if (fileReadsFail && !key.startsWith('chat-state')) throw new DOMException('Read failed', 'UnknownError')
       return mockStore.get(key)
     }),
-    getAllKeys: vi.fn(async () => [...mockStore.keys()]),
-    put: vi.fn(async (_storeName: string, value: unknown, key: string) => {
-      const tx = mockTransaction()
-      await Promise.all([tx.store.put(value, key), tx.done])
-    }),
-    delete: vi.fn(async (_storeName: string, key: string) => {
-      const tx = mockTransaction()
-      await Promise.all([tx.store.delete(key), tx.done])
-    })
+    getAllKeys: vi.fn(async () => [...mockStore.keys()])
   }))
 }))
 
