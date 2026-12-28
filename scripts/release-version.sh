@@ -127,28 +127,15 @@ const fs = require("fs");
 const [previous, next, file] = process.argv.slice(2);
 const input = fs.readFileSync(file, "utf8");
 const data = JSON.parse(input);
-let changed = false;
-
-function updateVersion(owner, label) {
-  if (!owner || !Object.prototype.hasOwnProperty.call(owner, "version")) {
-    return;
-  }
-  if (owner.version === next) {
-    return;
-  }
-  if (owner.version !== previous) {
-    throw new Error(`${file}: ${label}.version is ${owner.version}, expected ${previous}`);
-  }
-  owner.version = next;
-  changed = true;
+if (data.version !== previous && data.version !== next) {
+  throw new Error(`${file}: version is ${data.version}, expected ${previous}`);
 }
-
-updateVersion(data, "root");
-if (data.packages && data.packages[""]) {
-  updateVersion(data.packages[""], "packages[\"\"]");
+if (data.version === next) {
+  process.stdout.write(input);
+} else {
+  data.version = next;
+  process.stdout.write(JSON.stringify(data, null, 2));
 }
-
-process.stdout.write(changed ? `${JSON.stringify(data, null, 2)}\n` : input);
 JS
     )"
     if [[ "$before" == "$after" ]]; then
@@ -279,7 +266,6 @@ versioned_files+=("$kotlin_build_file")
 literal_version_files=(
     "mesh/crates/mesh-llm-sdk/README.md"
     "mesh/crates/mesh-llm-ui/package.json"
-    "mesh/crates/mesh-llm-ui/package-lock.json"
     "mesh/sdk/node/package.json"
     "mesh/docs/sdk/node.md"
     "mesh/docs/sdk/rust.md"
@@ -304,7 +290,7 @@ for logical_file in "${literal_version_files[@]}"; do
     file="$REPO_ROOT/$relative_file"
     require_file "$file"
     case "$relative_file" in
-        mesh/crates/mesh-llm-ui/package.json | mesh/crates/mesh-llm-ui/package-lock.json | mesh/sdk/node/package.json)
+        mesh/crates/mesh-llm-ui/package.json | mesh/sdk/node/package.json)
             update_json_package_version_references "$file" "$previous_version" "$version"
             ;;
         *)

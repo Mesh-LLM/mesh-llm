@@ -22,9 +22,8 @@ use super::producers::{RuntimeDataProducer, RuntimeDataSource};
 use super::runtime_status::{RuntimeStatusDerivationInput, derive_runtime_status};
 use super::snapshots::{
     HardwareViewInput, HardwareViewSnapshot, LocalInstancesSnapshot, ModelRouteStats,
-    ModelViewInput, ModelViewSnapshot, PluginDataKey, PluginDataSnapshot, PluginEndpointKey,
-    PluginEndpointsSnapshot, RuntimeDataSnapshots, RuntimeStatusSnapshot, StatusViewInput,
-    StatusViewSnapshot,
+    ModelViewInput, ModelViewSnapshot, PluginDataKey, PluginEndpointKey, RuntimeDataSnapshots,
+    RuntimeStatusSnapshot, StatusViewInput, StatusViewSnapshot,
 };
 use super::subscriptions::{
     RuntimeDataDirty, RuntimeDataSubscriptionState, RuntimeDataSubscriptions,
@@ -154,27 +153,30 @@ impl RuntimeDataCollector {
     }
 
     pub(crate) fn runtime_status_snapshot(&self) -> RuntimeStatusSnapshot {
-        self.snapshots().runtime_status
+        self.with_runtime_status(Clone::clone)
     }
 
     pub(crate) fn runtime_processes_snapshot(&self) -> Vec<RuntimeProcessSnapshot> {
-        self.runtime_status_snapshot().local_processes
+        self.with_runtime_status(|status| status.local_processes.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshot(&self) -> RuntimeLlamaRuntimeSnapshot {
-        self.runtime_status_snapshot().llama_runtime
+        self.with_runtime_status(|status| status.llama_runtime.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshots_by_model(
         &self,
     ) -> BTreeMap<String, RuntimeLlamaRuntimeSnapshot> {
-        self.runtime_status_snapshot().llama_runtime_by_model
+        self.with_runtime_status(|status| status.llama_runtime_by_model.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshots_by_instance(
         &self,
     ) -> BTreeMap<String, RuntimeLlamaRuntimeSnapshot> {
-        self.runtime_status_snapshot().llama_runtime_by_instance
+        self.with_runtime_status(|status| status.llama_runtime_by_instance.clone())
     }
 
     pub(crate) fn routing_snapshot(&self) -> RoutingCollectorSnapshot {
@@ -303,14 +305,6 @@ impl RuntimeDataCollector {
                 InventoryScanDisposition::Coalesced
             },
         })
-    }
-
-    pub(crate) fn plugin_data_snapshot(&self) -> PluginDataSnapshot {
-        self.snapshots().plugin_data
-    }
-
-    pub(crate) fn plugin_endpoints_snapshot(&self) -> PluginEndpointsSnapshot {
-        self.snapshots().plugin_endpoints
     }
 
     pub(crate) fn plugins_snapshot(&self) -> PluginsSnapshotView {

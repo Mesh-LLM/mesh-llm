@@ -89,7 +89,8 @@ vi.mock('@/components/ui/select', async () => {
 
 import { defaultQueryClient } from '@/lib/query/query-client'
 import { DATA_MODE_STORAGE_KEY } from '@/lib/data-mode'
-import { attachmentForMessage, describeImageAttachmentForPrompt, describeRenderedPagesAsText } from '@/App'
+import { attachmentForMessage } from '@/features/chat/lib/message-content'
+import { describeImageAttachmentForPrompt, describeRenderedPagesAsText } from '@/features/chat/lib/vision-describe'
 import type { StatusPayload } from '@/features/app-shell/lib/status-types'
 
 const statusTemplate: StatusPayload = {

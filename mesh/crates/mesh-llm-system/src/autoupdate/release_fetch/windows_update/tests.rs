@@ -52,6 +52,84 @@ fn windows_handoff_installs_under_a_non_ascii_path() -> Result<()> {
 }
 
 #[test]
+fn windows_handoff_installs_under_a_path_with_typographic_quotes() -> Result<()> {
+    let fixture = UpdateFixture::with_prefix("mesh l\u{2019}atelier \u{2018}\u{201A}\u{201B} ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_installs_under_a_path_with_brackets() -> Result<()> {
+    // PowerShell reads them as a pattern unless the path is given as literal.
+    let fixture = UpdateFixture::with_prefix("mesh update [atelier] ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_restarts_with_the_arguments_it_was_given() -> Result<()> {
+    let restart_args = [
+        "serve",
+        "--auto-update",
+        "it's",
+        "PC de l\u{2019}atelier",
+        "\u{2018}a\u{2019} \u{201A}b\u{201B} \u{2019}'\u{2019}",
+    ]
+    .map(String::from);
+    let fixture = UpdateFixture::new()?;
+    let staged = staged_files(&fixture.extracted, false)?;
+    let update = WindowsUpdate {
+        exe: &fixture.install_dir.join(mesh_binary_name()),
+        install_dir: &fixture.install_dir,
+        workspace: &fixture.workspace,
+        extracted: &fixture.extracted,
+        backup: &fixture.workspace.join("backup"),
+        staged_files: &staged,
+    };
+    let script = update.script(
+        PostInstallAction::RestartCurrentProcess,
+        exited_process_id()?,
+        &restart_args,
+    )?;
+    // The fixture's binary cannot run: record the arguments it would get.
+    let restart = "& $exePath @args";
+    assert_eq!(script.matches(restart).count(), 2);
+    let script = script.replace(
+        restart,
+        "[System.IO.File]::WriteAllLines($env:MESH_LLM_TEST_RESTART_ARGS, [string[]]$args)",
+    );
+    let script_path = fixture.workspace.join("apply-update.ps1");
+    write_script(&script_path, &script)?;
+    let received_path = fixture.root.path().join("restart-args.txt");
+    let stderr_path = fixture.root.path().join("updater.stderr");
+    let status = UpdateChild(
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script_path)
+            .env("MESH_LLM_TEST_RESTART_ARGS", &received_path)
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&stderr_path)?)
+            .spawn()?,
+    )
+    .wait_for_exit()?;
+
+    let stderr = read_captured_stderr(&stderr_path)?;
+    assert!(status.success(), "{stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    let received = fs::read_to_string(&received_path)?;
+    assert_eq!(received.lines().collect::<Vec<_>>(), restart_args);
+    Ok(())
+}
+
+#[test]
 fn windows_handoff_restores_the_previous_product_after_a_partial_swap() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let stderr = fixture.run_live_handoff(true)?;
@@ -95,15 +173,6 @@ fn windows_handoff_removes_a_runtime_that_was_installed_half_way() -> Result<()>
 fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let staged = staged_files(&fixture.extracted, true)?;
-    let mut caller = UpdateChild(
-        Command::new(std::env::current_exe()?)
-            .arg("--list")
-            .stdout(Stdio::null())
-            .spawn()?,
-    );
-    assert!(caller.wait_for_exit()?.success());
-    let caller_pid = caller.0.id();
-    drop(caller);
     let exe = fixture.install_dir.join(mesh_binary_name());
     let backup = fixture.workspace.join("backup");
     let update = WindowsUpdate {
@@ -115,7 +184,11 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
         staged_files: &staged,
     };
     // Inject a restore failure at the first attempted backup move.
-    let script = update.script(PostInstallAction::ExitAfterInstall, caller_pid)?;
+    let script = update.script(
+        PostInstallAction::ExitAfterInstall,
+        exited_process_id()?,
+        &[],
+    )?;
     let restore = "Move-Item -Force -LiteralPath $backupPath -Destination $dest";
     assert_eq!(script.matches(restore).count(), 1);
     let script = script.replace(restore, "throw 'Injected backup restore failure.'");
@@ -154,15 +227,6 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
 fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let staged = staged_files(&fixture.extracted, true)?;
-    let mut caller = UpdateChild(
-        Command::new(std::env::current_exe()?)
-            .arg("--list")
-            .stdout(Stdio::null())
-            .spawn()?,
-    );
-    assert!(caller.wait_for_exit()?.success());
-    let caller_pid = caller.0.id();
-    drop(caller);
     // cmd.exe stands in for the previous version, to see that it was started.
     let exe = fixture.install_dir.join(mesh_binary_name());
     let cmd = std::env::var_os("ComSpec").context("missing ComSpec")?;
@@ -175,7 +239,11 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
         backup: &fixture.workspace.join("backup"),
         staged_files: &staged,
     };
-    let script = update.script(PostInstallAction::RestartCurrentProcess, caller_pid)?;
+    let script = update.script(
+        PostInstallAction::RestartCurrentProcess,
+        exited_process_id()?,
+        &[],
+    )?;
     let args = script
         .lines()
         .find(|line| line.starts_with("$args = "))
@@ -255,6 +323,18 @@ fn open_denying_moves(path: &Path) -> io::Result<fs::File> {
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .open(path)
+}
+
+/// The id of a process that has ended, for a script that must not wait.
+fn exited_process_id() -> Result<u32> {
+    let mut process = UpdateChild(
+        Command::new(std::env::current_exe()?)
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+    assert!(process.wait_for_exit()?.success());
+    Ok(process.0.id())
 }
 
 fn staged_files(extracted: &Path, missing_manifest: bool) -> Result<Vec<String>> {
