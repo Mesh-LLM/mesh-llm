@@ -524,7 +524,8 @@ fn test_replace_bundle_files_installs_and_backs_up_runtime_tree() {
         .unwrap(),
         b"old-runtime"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[cfg(not(windows))]
@@ -620,7 +621,8 @@ fn test_replace_bundle_files_restores_previous_runtime_tree() {
             .exists(),
         "the failed update's runtime files must not survive rollback"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[test]
