@@ -10,7 +10,7 @@
 //! 1. **It only fills in values nobody has stated.** Every write checks for
 //!    `None` first, so an explicit config-file value survives, and the CLI
 //!    mechanism overrides that run after this (`apply_runtime_cli_*`) win
-//!    outright. Adopting a strategy cannot change an existing deployment.
+//!    outright. Split placement is resolved separately at launch.
 //!
 //!    Everything it writes lands in `[defaults]`, never on a model, so a
 //!    `[models.*]` block still wins at resolution. The report names the full
@@ -19,7 +19,7 @@
 //!    still written when some model overrides it, because the models that do
 //!    not override it need it.
 //! 2. **It composes only axes that exist.** The remaining ones in #2112 —
-//!    min-sum placement, the RTT-derived run-ahead budget, the speculation
+//!    the RTT-derived run-ahead budget and the speculation
 //!    break-even gate — are not wired yet, and a strategy that silently
 //!    promised them would be the same defect this flag exists to remove. The
 //!    report says which axes it actually set.
@@ -31,7 +31,7 @@ use mesh_llm_config::{BoolOrAuto, SpeculativeConfig, ThroughputConfig};
 /// What the deployment is optimising for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServingStrategy {
-    /// Today's defaults, unchanged.
+    /// One-shot latency placement for splits, otherwise leave settings alone.
     Balanced,
     /// Single-stream and agentic work: speculation amortises the split hop.
     Interactive,
@@ -348,14 +348,12 @@ pub(in crate::runtime) fn strategy_placement_policy(
         return SplitPlacementPolicy::AUTO_BALANCE;
     }
     match strategy {
-        // Aggregate tokens per second: level the stages, and keep them level
-        // as load and measurement drift.
         Some(ServingStrategy::Throughput) => SplitPlacementPolicy::AUTO_BALANCE,
-        // One request pays the sum of its stages, so pack the fastest node —
-        // and leave it there, because a single stream's busy-time signal is
-        // too noisy to rebalance on and each trial costs a drain and cutover.
-        Some(ServingStrategy::Interactive) => SplitPlacementPolicy::LATENCY_RECUT,
-        Some(ServingStrategy::Balanced) | None => SplitPlacementPolicy::CAPACITY_ONLY,
+        // The default optimises a single stream without changing speculation,
+        // batching or the number of active lanes.
+        Some(ServingStrategy::Interactive | ServingStrategy::Balanced) | None => {
+            SplitPlacementPolicy::LATENCY_RECUT
+        }
     }
 }
 
@@ -609,11 +607,11 @@ mod tests {
         );
         assert_eq!(
             strategy_placement_policy(Some(ServingStrategy::Balanced), context()),
-            SplitPlacementPolicy::CAPACITY_ONLY
+            SplitPlacementPolicy::LATENCY_RECUT
         );
         assert_eq!(
             strategy_placement_policy(None, context()),
-            SplitPlacementPolicy::CAPACITY_ONLY
+            SplitPlacementPolicy::LATENCY_RECUT
         );
     }
 
@@ -622,7 +620,7 @@ mod tests {
     #[test]
     fn interactive_recuts_without_the_closed_loop() {
         let policy = strategy_placement_policy(Some(ServingStrategy::Interactive), context());
-        assert!(policy.recuts());
+        assert_eq!(policy, SplitPlacementPolicy::LATENCY_RECUT);
         assert!(!policy.closed_loop);
     }
 
@@ -630,15 +628,28 @@ mod tests {
     /// strategy must pick the layer cut there too.
     #[test]
     fn a_split_started_without_the_flag_keeps_the_strategy_placement() {
-        let options = crate::runtime::RuntimeOptions {
-            strategy: Some(ServingStrategy::Interactive),
-            ..Default::default()
-        };
-        assert!(!options.split);
-        assert_eq!(
-            crate::runtime::placement_policy_for(&options),
-            SplitPlacementPolicy::LATENCY_RECUT
-        );
+        for (strategy, expected) in [
+            (None, SplitPlacementPolicy::LATENCY_RECUT),
+            (
+                Some(ServingStrategy::Balanced),
+                SplitPlacementPolicy::LATENCY_RECUT,
+            ),
+            (
+                Some(ServingStrategy::Interactive),
+                SplitPlacementPolicy::LATENCY_RECUT,
+            ),
+            (
+                Some(ServingStrategy::Throughput),
+                SplitPlacementPolicy::AUTO_BALANCE,
+            ),
+        ] {
+            let options = crate::runtime::RuntimeOptions {
+                strategy,
+                ..Default::default()
+            };
+            assert!(!options.split);
+            assert_eq!(crate::runtime::placement_policy_for(&options), expected);
+        }
     }
 
     /// An explicit `--auto-balance` outranks whatever the strategy would pick.
@@ -650,6 +661,22 @@ mod tests {
         assert_eq!(
             strategy_placement_policy(Some(ServingStrategy::Interactive), asked),
             SplitPlacementPolicy::AUTO_BALANCE
+        );
+    }
+
+    #[test]
+    fn throughput_does_not_decline_balancing_before_startup_selects_a_topology() {
+        let mut config = plugin::MeshConfig::default();
+        let plan =
+            apply_serving_strategy(&mut config, Some(ServingStrategy::Throughput), context());
+
+        assert!(
+            plan.declined
+                .iter()
+                .all(|decision| decision.axis != "auto_balance")
+        );
+        assert!(
+            strategy_placement_policy(Some(ServingStrategy::Throughput), context()).closed_loop
         );
     }
 }

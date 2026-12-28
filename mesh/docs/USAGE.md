@@ -1133,16 +1133,15 @@ mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy through
 
 | Strategy | For | Composes |
 | --- | --- | --- |
-| `balanced` | the default; unchanged behaviour | nothing |
+| `balanced` | default for a single request | one-time latency placement on splits, leaving batching and speculation alone |
 | `interactive` | single-stream and agentic coding | `ngram-suffix` speculation, a run-ahead admission budget, final-stage batching off, layers packed onto the fastest node |
 | `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when the model is split |
 
 **It only fills in values nobody has stated.** An explicit `[defaults.*]` or
 `[models.*]` value survives, and an explicit flag such as
 `--speculative-strategy` or `--parallel` overrides whatever the strategy chose.
-Adopting a strategy therefore cannot change an existing deployment. Startup logs
-every axis it set and every one it deferred on, so a hand-set value is visibly
-kept rather than silently replaced.
+Startup logs show which settings the strategy applied and which settings
+the operator supplied.
 
 Everything a strategy sets lands in `[defaults]`, never on an individual model,
 so a `[models.*]` block still wins. The log names the full path it wrote —
@@ -1150,17 +1149,61 @@ so a `[models.*]` block still wins. The log names the full path it wrote —
 that overrides the same key keeps its own value while the global default is
 still written for the models that do not.
 
-On a split, whether you passed `--split` or the model is too big for one node,
-the two strategies also want different layer boundaries. Aggregate
-throughput is paced by the slowest stage, so `throughput` levels the stages and
-keeps them level as measurement drifts — the same cut `--auto-balance` makes. A
-single request is not paced by the bottleneck: its stages run serialised per
-token, so it pays the *sum* of `bytes / rate` across them. `interactive`
-therefore packs the fastest node to its memory limit and leaves the cut alone,
-because one stream's busy-time signal is too noisy to rebalance on.
+When a split is needed, the default and `balanced` optimise one request.
+Each token runs through the stages in sequence, so they minimise the sum
+of predicted stage times plus the network cost. This applies to explicit
+splits and to models that exceed local capacity. It does not force a split
+or enable live rebalancing. `interactive` uses the same placement.
 
-`--auto-balance` always wins over either. It is an explicit request, so a
-strategy only chooses placement when you have not.
+`throughput` estimates how quickly the pipeline can produce tokens across
+the available lanes. Both the slowest stage and total work per lane limit
+that rate. Mesh also charges for network hops, so adding another worker
+must save enough compute time to pay for the extra transfer. Throughput
+enables live rebalancing whenever the model is split, including models too
+large for one node. An explicit `--auto-balance` takes precedence.
+
+Mesh compares workers and layer cuts only when every candidate has a valid
+decode rate. A locally pinned GPU contributes only its own rate. An explicit
+`--device` also applies to incoming worker stages. A CPU pin or a pin to
+one of several GPUs skips the all-device benchmark, so those workers use
+capacity-based placement. Mesh refreshes expired or mismatched hardware
+measurements at startup and checks their age again when advertising or
+planning a split. Measurements expire after 30 days. A heartbeat cannot
+extend that window.
+
+For a host that spreads layers over several GPUs, each token visits those
+layers in sequence. Mesh uses the slowest measured device rate when the
+layer shares are unknown. It checks whole layers against the individual
+card budgets and checks CPU-resident blocks against available host RAM.
+A CPU-only stage needs a reported RAM or RAM offload budget. If a worker
+hides both, Mesh skips that worker for CPU-only placement.
+Other processes can change the free memory before the backend loads a
+stage. The backend makes the final allocation decision.
+
+Remote estimates require recent direct contact and the original measurement
+time in the advertised GPU inventory. Older peers can still participate
+without this optional timestamp. If any candidate has a missing, expired,
+future-dated or invalid measurement, Mesh uses capacity and network costs
+for the whole pool. A late benchmark does not interrupt an active request.
+
+Check the topology log for `placement_objective`, `closed_loop`,
+`auto_balance_applied` and `placement_fallback`. An initial cut override
+suppresses predicted times for the replaced cut. A topology lock follows
+its own validation path (`validated locked split runtime topology`). Every
+automatic placement must still fit weights, context, lanes, recurrent state
+and runtime headroom within the device and configured memory limits.
+`--max-vram` limits the planning budget. It does not enforce a physical
+high-water mark on GPU allocations.
+
+During a live change the coordinator keeps its current stage until the
+replacement is ready. If the two stages would exceed its memory budget,
+Mesh keeps the healthy split. After a worker loss it falls back to a local
+load if the model fits, or withdraws the split. A manual unload takes
+priority over an in-progress swap.
+
+If a planned replacement fails after draining requests, Mesh checks the
+previous run and coordinator term on every worker. A missing or replaced
+stage triggers withdrawal and a fresh election before serving resumes.
 
 `throughput` and `interactive` are opposed on purpose. A batched final stage
 produces no native multi-token-prediction drafts, so last-stage batching and

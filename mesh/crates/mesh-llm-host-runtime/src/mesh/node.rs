@@ -238,9 +238,8 @@ pub struct Node {
     pub gpu_reserved_bytes: Option<String>,
     /// Itemized view of the advertised capacity, sent with the GPU inventory.
     pub advertised_memory: AdvertisedMemory,
-    pub gpu_mem_bandwidth_gbps: Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
-    pub gpu_compute_tflops_fp32: Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
-    pub gpu_compute_tflops_fp16: Arc<tokio::sync::Mutex<Option<Vec<f64>>>>,
+    /// Keep the hardware measurements and their original time in a single snapshot.
+    pub(crate) gpu_benchmark: Arc<Mutex<Option<crate::system::benchmark::BenchmarkResult>>>,
     pub(crate) config_state: Arc<tokio::sync::Mutex<crate::runtime::config_state::ConfigState>>,
     /// This node's request-defaults tracker; the same one `config_state` swaps
     /// through, so a config apply reaches only this node's models.
@@ -879,9 +878,7 @@ impl Node {
             is_soc: None,
             gpu_vram: None,
             gpu_reserved_bytes: None,
-            gpu_mem_bandwidth_gbps: Arc::new(tokio::sync::Mutex::new(None)),
-            gpu_compute_tflops_fp32: Arc::new(tokio::sync::Mutex::new(None)),
-            gpu_compute_tflops_fp16: Arc::new(tokio::sync::Mutex::new(None)),
+            gpu_benchmark: Arc::default(),
             config_state: Arc::new(tokio::sync::Mutex::new(test_config_state)),
             live_request_defaults: test_live_request_defaults,
             peer_blocks: crate::network::peer_blocks::PeerBlocks::in_memory(),

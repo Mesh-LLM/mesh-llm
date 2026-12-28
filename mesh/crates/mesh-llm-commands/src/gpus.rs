@@ -279,12 +279,9 @@ fn print_json(value: Value) -> Result<()> {
 
 fn attach_cached_bandwidth(hw: &mut HardwareSurvey) {
     let path = benchmark::fingerprint_path();
-    let Some(fingerprint) = benchmark::load_fingerprint(&path) else {
+    let Some(fingerprint) = benchmark::load_fingerprint_for(&path, hw) else {
         return;
     };
-    if benchmark::hardware_changed(&fingerprint, hw) {
-        return;
-    }
 
     for (gpu, cached) in hw.gpus.iter_mut().zip(fingerprint.gpus.iter()) {
         gpu.mem_bandwidth_gbps = Some(cached.p90_gbps);
@@ -785,6 +782,7 @@ mod tests {
         let saved = SavedBenchmark {
             path: PathBuf::from("/tmp/benchmark-fingerprint.json"),
             result: benchmark::BenchmarkResult {
+                timestamp_secs: 1_700_000_000,
                 mem_bandwidth_gbps: vec![1008.0, 912.5],
                 compute_tflops_fp32: Some(vec![82.4, 70.2]),
                 compute_tflops_fp16: Some(vec![164.8, 140.4]),
@@ -814,6 +812,7 @@ mod tests {
         let saved = SavedBenchmark {
             path: PathBuf::from("/tmp/benchmark-fingerprint.json"),
             result: benchmark::BenchmarkResult {
+                timestamp_secs: 1_700_000_000,
                 mem_bandwidth_gbps: vec![1008.0],
                 compute_tflops_fp32: Some(vec![82.4]),
                 compute_tflops_fp16: Some(vec![164.8]),

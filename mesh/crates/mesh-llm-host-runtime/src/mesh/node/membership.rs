@@ -313,12 +313,10 @@ impl Node {
             None
         };
         // Benchmarks are host detail, kept back as the GPU name is.
-        let host_figure = |figure: &Arc<tokio::sync::Mutex<Option<Vec<f64>>>>| {
-            if config.enumerate_host {
-                figure.clone()
-            } else {
-                Arc::new(tokio::sync::Mutex::new(None))
-            }
+        let gpu_benchmark = if config.enumerate_host {
+            self.gpu_benchmark.clone()
+        } else {
+            Arc::default()
         };
         self.local_endpoints.insert(self.endpoint.id());
         self.local_endpoints.insert(endpoint_id);
@@ -452,9 +450,7 @@ impl Node {
             gpu_vram: self.gpu_vram.clone(),
             gpu_reserved_bytes: self.gpu_reserved_bytes.clone(),
             advertised_memory: self.advertised_memory,
-            gpu_mem_bandwidth_gbps: host_figure(&self.gpu_mem_bandwidth_gbps),
-            gpu_compute_tflops_fp32: host_figure(&self.gpu_compute_tflops_fp32),
-            gpu_compute_tflops_fp16: host_figure(&self.gpu_compute_tflops_fp16),
+            gpu_benchmark,
             config_state: self.config_state.clone(),
             live_request_defaults: self.live_request_defaults.clone(),
             peer_blocks: self.peer_blocks.clone(),

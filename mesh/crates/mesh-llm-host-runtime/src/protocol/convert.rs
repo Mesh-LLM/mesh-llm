@@ -475,10 +475,15 @@ fn proto_runtime_descriptor_to_local(
 }
 
 fn local_gpu_info_to_proto(ann: &PeerAnnouncement) -> Vec<crate::proto::node::GpuInfo> {
+    let mem_bandwidth = split_optional_csv(
+        ann.gpu_mem_bandwidth_gbps
+            .as_ref()
+            .map(|sample| sample.csv.as_str()),
+    );
     let legacy_field_count = [
         split_optional_csv(ann.gpu_vram.as_deref()).len(),
         split_optional_csv(ann.gpu_reserved_bytes.as_deref()).len(),
-        split_optional_csv(ann.gpu_mem_bandwidth_gbps.as_deref()).len(),
+        mem_bandwidth.len(),
         split_optional_csv(ann.gpu_compute_tflops_fp32.as_deref()).len(),
         split_optional_csv(ann.gpu_compute_tflops_fp16.as_deref()).len(),
     ]
@@ -489,7 +494,6 @@ fn local_gpu_info_to_proto(ann: &PeerAnnouncement) -> Vec<crate::proto::node::Gp
         crate::system::hardware::expand_gpu_names(ann.gpu_name.as_deref(), legacy_field_count);
     let vram = split_optional_csv(ann.gpu_vram.as_deref());
     let reserved = split_optional_csv(ann.gpu_reserved_bytes.as_deref());
-    let mem_bandwidth = split_optional_csv(ann.gpu_mem_bandwidth_gbps.as_deref());
     let fp32 = split_optional_csv(ann.gpu_compute_tflops_fp32.as_deref());
     let fp16 = split_optional_csv(ann.gpu_compute_tflops_fp16.as_deref());
     let count = [
@@ -530,6 +534,10 @@ fn local_hardware_info_to_proto(
             hostname: ann.hostname.clone(),
             gpus,
             memory,
+            gpu_benchmark_unix_secs: ann
+                .gpu_mem_bandwidth_gbps
+                .as_ref()
+                .and_then(|sample| sample.measured_at_unix_secs),
         })
     }
 }
@@ -543,6 +551,7 @@ fn local_memory_to_proto(memory: &crate::mesh::AdvertisedMemory) -> crate::proto
         system_ram_bytes: memory.system_ram_bytes,
         ram_offload_bytes: Some(memory.ram_offload_bytes),
         platform_reserve_bytes: Some(memory.platform_reserve_bytes),
+        worker_device_pinned: memory.worker_device_pinned.then_some(true),
     }
 }
 
@@ -573,6 +582,7 @@ fn proto_memory_to_local(
         usable_bytes,
         system_ram_bytes: memory.system_ram_bytes,
         ram_offload_bytes: memory.ram_offload_bytes.unwrap_or(0),
+        worker_device_pinned: memory.worker_device_pinned.unwrap_or(false),
     })
 }
 
@@ -995,7 +1005,10 @@ pub(crate) fn local_ann_to_proto_ann(
         // Legacy GPU metric fields (29-32) are populated alongside `hardware` so that
         // pre-v0.60.0 peers that do not decode the new `hardware` block can still read
         // bandwidth/tflops/reserved data from the flat fields they already know.
-        gpu_mem_bandwidth_gbps: ann.gpu_mem_bandwidth_gbps.clone(),
+        gpu_mem_bandwidth_gbps: ann
+            .gpu_mem_bandwidth_gbps
+            .as_ref()
+            .map(|sample| sample.csv.clone()),
         gpu_compute_tflops_fp32: ann.gpu_compute_tflops_fp32.clone(),
         gpu_compute_tflops_fp16: ann.gpu_compute_tflops_fp16.clone(),
         gpu_reserved_bytes: ann.gpu_reserved_bytes.clone(),
@@ -1183,6 +1196,8 @@ fn cap_remote_model_names(names: &[String]) -> Vec<String> {
 pub(crate) fn proto_ann_to_local(
     pa: &crate::proto::node::PeerAnnouncement,
 ) -> Option<(EndpointAddr, PeerAnnouncement)> {
+    use mesh_llm_membership::peer_state::AdvertisedGpuBandwidth;
+
     let id_arr: [u8; 32] = pa.endpoint_id.as_slice().try_into().ok()?;
     let pk = iroh::PublicKey::from_bytes(&id_arr).ok()?;
     let peer_id = EndpointId::from(pk);
@@ -1258,9 +1273,21 @@ pub(crate) fn proto_ann_to_local(
             .and_then(|hardware| hardware.memory.as_ref())
             .and_then(proto_memory_to_local)
             .filter(|memory| memory.usable_bytes <= pa.vram_bytes),
+        // A timestamp applies only to the structured GPU list it accompanied.
         gpu_mem_bandwidth_gbps: legacy_gpu_fields
             .gpu_mem_bandwidth_gbps
-            .or_else(|| pa.gpu_mem_bandwidth_gbps.clone()),
+            .map(|csv| AdvertisedGpuBandwidth {
+                csv,
+                measured_at_unix_secs: hardware.and_then(|hw| hw.gpu_benchmark_unix_secs),
+            })
+            .or_else(|| {
+                pa.gpu_mem_bandwidth_gbps
+                    .clone()
+                    .map(|csv| AdvertisedGpuBandwidth {
+                        csv,
+                        measured_at_unix_secs: None,
+                    })
+            }),
         gpu_compute_tflops_fp32: legacy_gpu_fields
             .gpu_compute_tflops_fp32
             .or_else(|| pa.gpu_compute_tflops_fp32.clone()),

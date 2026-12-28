@@ -2,7 +2,7 @@
 //!
 //! Every token passes through every stage, so over a window each stage does
 //! the same logical work and the stage with the most compute-busy time paces
-//! the pipeline. A stage's measured rate — the weight bytes it holds divided
+//! the pipeline. A stage's measured rate — the weight bytes it scans divided
 //! by its busy time — is the speed the planner balances, which captures what
 //! a bandwidth estimate misses (host overheads on the stage-0 node, thermal
 //! throttling, other work on the machine).
@@ -12,6 +12,10 @@
 //! that follows, rolling back a move that made things worse. The coordinator
 //! owns planning and the drain/re-cut/resume.
 
+use super::coordinator::SplitTopologyGeneration;
+use crate::inference::skippy;
+use crate::mesh::StageRuntimeStatus;
+use skippy_serving::compute_meter::StageComputeSnapshot;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,22 +73,81 @@ impl Default for AutoBalanceControllerConfig {
 
 /// Cumulative counters for one stage at one instant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct StageBusy {
-    pub(super) layer_start: u32,
-    pub(super) layer_end: u32,
-    /// Weight bytes resident on the stage.
-    pub(super) weight_bytes: u64,
+struct StageBusy {
+    layer_start: u32,
+    layer_end: u32,
+    /// Weight bytes read per decode step, excluding the input lookup table.
+    decode_bytes: u64,
     /// Cumulative compute-busy nanoseconds.
-    pub(super) busy_nanos: u64,
+    busy_nanos: u64,
 }
 
 /// One observation of the running split, stage order preserved.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct AutoBalanceSample {
-    pub(super) at: Instant,
-    pub(super) stages: Vec<StageBusy>,
+    at: Instant,
+    generation: u64,
+    stages: Vec<StageBusy>,
     /// Cumulative decode tokens produced by the split.
-    pub(super) decode_tokens: u64,
+    decode_tokens: u64,
+}
+
+/// Only exact layer weights identify where the lookup table was charged.
+/// Keep the projection on the final stage, including for tied embeddings.
+pub(super) fn input_lookup_bytes(package: &skippy::SkippyPackageIdentity) -> u64 {
+    let weights = &package.layer_weight_bytes;
+    if weights.is_empty() || weights.len() != package.layer_count as usize || weights.contains(&0) {
+        return 0;
+    }
+    let lookup = skippy_api::package::input_lookup_bytes(package);
+    if lookup < weights[0] { lookup } else { 0 }
+}
+
+impl AutoBalanceSample {
+    /// Every remote counter must come from this refresh of the active cut.
+    pub(super) fn capture(
+        active: &SplitTopologyGeneration,
+        stage0: StageComputeSnapshot,
+        observed: &[StageRuntimeStatus],
+        input_lookup_bytes: u64,
+    ) -> Option<Self> {
+        let mut stages = active.stages.iter().collect::<Vec<_>>();
+        stages.sort_by_key(|stage| stage.stage_index);
+        let mut busy = Vec::with_capacity(stages.len());
+        for stage in stages {
+            let (busy_nanos, decode_bytes) = if stage.stage_index == 0 {
+                (
+                    stage0.busy_nanos,
+                    stage.parameter_bytes.checked_sub(input_lookup_bytes)?,
+                )
+            } else {
+                let status = observed.iter().find(|status| {
+                    status.state == skippy::StageRuntimeState::Ready
+                        && status.topology_id == active.topology_id
+                        && status.run_id == active.run_id
+                        && status.shutdown_generation == active.generation
+                        && status.node_id == Some(stage.node_id)
+                        && status.stage_id == stage.stage_id
+                        && status.stage_index == stage.stage_index
+                        && status.layer_start == stage.layer_start
+                        && status.layer_end == stage.layer_end
+                })?;
+                (status.compute_busy_nanos, stage.parameter_bytes)
+            };
+            busy.push(StageBusy {
+                layer_start: stage.layer_start,
+                layer_end: stage.layer_end,
+                decode_bytes,
+                busy_nanos,
+            });
+        }
+        Some(Self {
+            at: Instant::now(),
+            generation: active.generation,
+            stages: busy,
+            decode_tokens: stage0.decode_tokens,
+        })
+    }
 }
 
 /// What the measured window says about the split.
@@ -116,6 +179,7 @@ pub(super) enum AutoBalanceDecision {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Trial {
+    generation: u64,
     baseline_tokens_per_second: f64,
     previous_boundaries: Vec<(u32, u32)>,
     /// Windows skipped because the load was too low to judge the move.
@@ -131,11 +195,19 @@ const TRIAL_JUDGE_LOAD_FRACTION: f64 = 0.5;
 /// cannot sit unjudged forever under a permanently reduced load.
 const TRIAL_MAX_DEFERRED_WINDOWS: u32 = 3;
 
+/// A slow serial request can occupy several stages in succession without
+/// any single one computing for half the window. Count the work across
+/// the pipeline, but never judge a window containing only prefill.
+fn busy_trial_window(measurement: &WindowMeasurement) -> bool {
+    measurement.decode_tokens_per_second > 0.0 && measurement.utilization.iter().sum::<f64>() >= 0.5
+}
+
 #[derive(Debug)]
 pub(super) struct AutoBalanceController {
     config: AutoBalanceControllerConfig,
     last: Option<AutoBalanceSample>,
-    imbalanced_windows: u32,
+    /// The bottleneck stage and the number of consecutive windows it paced.
+    imbalance: Option<(usize, u32)>,
     cooldown_until: Option<Instant>,
     trial: Option<Trial>,
 }
@@ -145,33 +217,47 @@ impl AutoBalanceController {
         Self {
             config,
             last: None,
-            imbalanced_windows: 0,
+            imbalance: None,
             cooldown_until: None,
             trial: None,
         }
     }
 
+    /// Require two fresh endpoints before measuring again. A missing sample
+    /// alone says nothing about the success of a pending trial.
+    pub(super) fn note_sample_gap(&mut self) {
+        self.last = None;
+        self.imbalance = None;
+    }
+
     /// Feed the latest cumulative counters and get a decision.
     pub(super) fn observe(&mut self, sample: AutoBalanceSample) -> AutoBalanceDecision {
+        // A peer can disappear between cutover and the first sample. Bind
+        // rollback to the generation that actually received the move, even
+        // when its replacement happens to have identical layer boundaries.
+        let superseded = self.trial.as_ref().is_some_and(|trial| {
+            trial.generation != sample.generation
+                || trial.previous_boundaries.len() != sample.stages.len()
+        });
+        if superseded
+            || self
+                .last
+                .as_ref()
+                .is_some_and(|last| !same_shape(last, &sample))
+        {
+            self.last = Some(sample);
+            self.trial = None;
+            self.imbalance = None;
+            return AutoBalanceDecision::Hold {
+                why: "topology changed; new window",
+            };
+        }
         let Some(last) = self.last.as_ref() else {
             self.last = Some(sample);
             return AutoBalanceDecision::Hold {
                 why: "first sample",
             };
         };
-        if !same_shape(last, &sample) {
-            // The topology changed underneath us (a move, a replan, a
-            // restart): start a fresh window on the new shape. A pending
-            // trial was measured on the old shape, so its next window would
-            // judge the old move against the new generation and could issue
-            // an unrelated rollback. Cancel it and re-learn the new shape.
-            self.last = Some(sample);
-            self.trial = None;
-            self.imbalanced_windows = 0;
-            return AutoBalanceDecision::Hold {
-                why: "topology changed; new window",
-            };
-        }
         let elapsed = sample.at.saturating_duration_since(last.at);
         if elapsed < self.config.min_window {
             return AutoBalanceDecision::Hold {
@@ -179,14 +265,23 @@ impl AutoBalanceController {
             };
         }
         let measurement = measure(last, &sample, elapsed);
-        self.last = Some(sample.clone());
+        let at = sample.at;
+        self.last = Some(sample);
 
-        if measurement.decode_tokens_per_second < self.config.min_decode_tokens_per_second {
-            self.imbalanced_windows = 0;
+        if measurement.decode_tokens_per_second < self.config.min_decode_tokens_per_second
+            && !(self.trial.is_some() && busy_trial_window(&measurement))
+        {
+            self.imbalance = None;
             return AutoBalanceDecision::Hold { why: "idle" };
         }
+        if measurement.bytes_per_second.contains(&0) {
+            self.imbalance = None;
+            return AutoBalanceDecision::Hold {
+                why: "a stage reported no busy time",
+            };
+        }
 
-        if let Some(trial) = self.trial.take() {
+        if let Some(trial) = self.trial.as_mut() {
             let observed = measurement.decode_tokens_per_second;
             let judge_floor = trial.baseline_tokens_per_second * TRIAL_JUDGE_LOAD_FRACTION;
             if observed < judge_floor && trial.deferred_windows < TRIAL_MAX_DEFERRED_WINDOWS {
@@ -194,61 +289,57 @@ impl AutoBalanceController {
                 // move: a 21 tok/s baseline judged over 30s idle + 30s busy
                 // reads ~10.5 and would roll back a move whose steady state
                 // is better. Defer to the next full window.
-                self.trial = Some(Trial {
-                    deferred_windows: trial.deferred_windows + 1,
-                    ..trial
-                });
+                trial.deferred_windows += 1;
                 return AutoBalanceDecision::Hold {
                     why: "trial window partially loaded; deferring judgment",
                 };
             }
-            self.cooldown_until = Some(sample.at + self.config.cooldown);
-            self.imbalanced_windows = 0;
-            let floor = trial.baseline_tokens_per_second * (1.0 - self.config.rollback_margin);
-            return if observed < floor {
-                AutoBalanceDecision::Rollback {
-                    boundaries: trial.previous_boundaries,
-                    baseline: trial.baseline_tokens_per_second,
+            self.imbalance = None;
+            let baseline = trial.baseline_tokens_per_second;
+            if observed < baseline * (1.0 - self.config.rollback_margin) {
+                // The coordinator only calls note_rolled_back after a successful
+                // cutover. A failed attempt leaves the trial open for reassessment.
+                return AutoBalanceDecision::Rollback {
+                    boundaries: trial.previous_boundaries.clone(),
+                    baseline,
                     observed,
-                }
-            } else {
-                AutoBalanceDecision::Accept {
-                    baseline: trial.baseline_tokens_per_second,
-                    observed,
-                }
-            };
+                };
+            }
+            self.trial = None;
+            self.cooldown_until = Some(at + self.config.cooldown);
+            return AutoBalanceDecision::Accept { baseline, observed };
         }
 
-        if self.cooldown_until.is_some_and(|until| sample.at < until) {
+        if self.cooldown_until.is_some_and(|until| at < until) {
             return AutoBalanceDecision::Hold {
                 why: "cooling down after a move",
             };
         }
-        if measurement.bytes_per_second.contains(&0) {
-            self.imbalanced_windows = 0;
-            return AutoBalanceDecision::Hold {
-                why: "a stage reported no busy time",
-            };
-        }
-        let (min, max) = utilization_range(&measurement.utilization);
-        if max - min < self.config.imbalance_threshold {
-            self.imbalanced_windows = 0;
+        let Some(bottleneck) =
+            imbalanced_stage(&measurement.utilization, self.config.imbalance_threshold)
+        else {
+            self.imbalance = None;
             return AutoBalanceDecision::Hold { why: "balanced" };
-        }
-        self.imbalanced_windows += 1;
-        if self.imbalanced_windows < self.config.required_windows {
+        };
+        let windows = match self.imbalance {
+            Some((stage, count)) if stage == bottleneck => count + 1,
+            _ => 1,
+        };
+        if windows < self.config.required_windows {
+            self.imbalance = Some((bottleneck, windows));
             return AutoBalanceDecision::Hold {
                 why: "imbalance not yet sustained",
             };
         }
-        self.imbalanced_windows = 0;
+        self.imbalance = None;
         AutoBalanceDecision::Rebalance { measurement }
     }
 
     /// The coordinator applied a move proposed by `Rebalance`. The next full
     /// window is judged against `baseline` and may roll back to `previous`.
-    pub(super) fn note_moved(&mut self, baseline: f64, previous: Vec<(u32, u32)>) {
+    pub(super) fn note_moved(&mut self, generation: u64, baseline: f64, previous: Vec<(u32, u32)>) {
         self.trial = Some(Trial {
+            generation,
             baseline_tokens_per_second: baseline,
             previous_boundaries: previous,
             deferred_windows: 0,
@@ -269,52 +360,9 @@ impl AutoBalanceController {
     }
 }
 
-/// Move each internal stage boundary at most halfway toward `target`, and
-/// always at least one layer when it moves, keeping every stage non-empty.
-///
-/// The measured-rate model treats a stage's time as proportional to its
-/// weight bytes, but part of each step is fixed (output head, sampling,
-/// activation I/O). Measured from a far-off cut that error sends a single
-/// full jump past the optimum; halving the step converges without
-/// oscillating, and each step is re-measured before the next.
-pub(super) fn damped_boundaries(current: &[(u32, u32)], target: &[(u32, u32)]) -> Vec<(u32, u32)> {
-    if current.len() != target.len() || current.is_empty() {
-        return current.to_vec();
-    }
-    let layer_end = current.last().map(|(_, end)| *end).unwrap_or(0);
-    let mut ends = Vec::with_capacity(current.len());
-    for (index, ((_, now), (_, goal))) in current.iter().zip(target).enumerate() {
-        if index + 1 == current.len() {
-            ends.push(layer_end);
-            break;
-        }
-        let delta = i64::from(*goal) - i64::from(*now);
-        let step = if delta == 0 {
-            0
-        } else {
-            (delta / 2).signum() * (delta.abs() / 2).max(1)
-        };
-        let step = if delta != 0 && step == 0 {
-            delta.signum()
-        } else {
-            step
-        };
-        let lowest = ends.last().map(|end| end + 1).unwrap_or(1);
-        let highest = layer_end - (current.len() - 1 - index) as u32;
-        ends.push(((i64::from(*now) + step).clamp(i64::from(lowest), i64::from(highest))) as u32);
-    }
-    let mut start = 0;
-    ends.into_iter()
-        .map(|end| {
-            let range = (start, end);
-            start = end;
-            range
-        })
-        .collect()
-}
-
 fn same_shape(left: &AutoBalanceSample, right: &AutoBalanceSample) -> bool {
-    left.stages.len() == right.stages.len()
+    left.generation == right.generation
+        && left.stages.len() == right.stages.len()
         && left
             .stages
             .iter()
@@ -334,7 +382,8 @@ fn measure(
     elapsed: Duration,
 ) -> WindowMeasurement {
     let seconds = elapsed.as_secs_f64().max(f64::MIN_POSITIVE);
-    let decode_tokens_per_second = (now.decode_tokens - last.decode_tokens) as f64 / seconds;
+    let tokens = now.decode_tokens - last.decode_tokens;
+    let decode_tokens_per_second = tokens as f64 / seconds;
     let (utilization, bytes_per_second) = last
         .stages
         .iter()
@@ -345,8 +394,10 @@ fn measure(
             let rate = if busy == 0 {
                 0
             } else {
-                (u128::from(after.weight_bytes) * 1_000_000_000 / u128::from(busy))
-                    .min(u128::from(u64::MAX)) as u64
+                ((u128::from(after.decode_bytes) * u128::from(tokens))
+                    .saturating_mul(1_000_000_000)
+                    / u128::from(busy))
+                .min(u128::from(u64::MAX)) as u64
             };
             (utilization, rate)
         })
@@ -359,12 +410,13 @@ fn measure(
     }
 }
 
-fn utilization_range(utilization: &[f64]) -> (f64, f64) {
-    utilization
+fn imbalanced_stage(utilization: &[f64], threshold: f64) -> Option<usize> {
+    let (index, &max) = utilization
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(min, max), value| {
-            (min.min(*value), max.max(*value))
-        })
+        .enumerate()
+        .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
+    let min = utilization.iter().copied().reduce(f64::min)?;
+    (max - min >= threshold).then_some(index)
 }
 
 #[cfg(test)]
@@ -394,22 +446,117 @@ mod tests {
         let nanos = |share: f64| (share * seconds_elapsed as f64 * 1e9) as u64;
         AutoBalanceSample {
             at,
+            generation: 1,
             stages: vec![
                 StageBusy {
                     layer_start: 0,
                     layer_end: cut,
-                    weight_bytes: u64::from(cut) * LAYER_BYTES,
+                    decode_bytes: u64::from(cut) * LAYER_BYTES,
                     busy_nanos: nanos(busy_share.0),
                 },
                 StageBusy {
                     layer_start: cut,
                     layer_end: 36,
-                    weight_bytes: u64::from(36 - cut) * LAYER_BYTES,
+                    decode_bytes: u64::from(36 - cut) * LAYER_BYTES,
                     busy_nanos: nanos(busy_share.1),
                 },
             ],
             decode_tokens: (tokens_per_second * seconds_elapsed as f64) as u64,
         }
+    }
+
+    #[test]
+    fn capture_requires_a_current_worker_and_measures_only_scanned_weights() {
+        use super::super::test_support::{runtime_status_for_stage, stage};
+        let unit = 1_000_000;
+        let mut input = stage(1, 0, 0, 1);
+        input.parameter_bytes += 6 * unit;
+        let active = SplitTopologyGeneration::new(
+            "topology".into(),
+            "run".into(),
+            3,
+            vec![],
+            vec![input, stage(2, 1, 1, 7)],
+        );
+        let mut worker =
+            runtime_status_for_stage(&active, &active.stages[1], skippy::StageRuntimeState::Ready);
+        let capture = |seconds: u64, replies: &[StageRuntimeStatus]| {
+            let meter = StageComputeSnapshot {
+                busy_nanos: seconds * 1_000_000_000,
+                decode_tokens: seconds * 3,
+                ..Default::default()
+            };
+            AutoBalanceSample::capture(&active, meter, replies, 6 * unit)
+        };
+        let before = capture(0, std::slice::from_ref(&worker)).unwrap();
+        worker.compute_busy_nanos = 6_000_000_000;
+        let after = capture(4, std::slice::from_ref(&worker)).unwrap();
+        let measured = measure(&before, &after, Duration::from_secs(10));
+        assert_eq!(measured.bytes_per_second, [3 * unit, 12 * unit]);
+        assert_eq!(active.stages[0].parameter_bytes, 7 * unit);
+
+        // The health cache can still say Ready when this tick timed out.
+        assert!(capture(4, &[]).is_none());
+        worker.shutdown_generation -= 1;
+        assert!(capture(4, std::slice::from_ref(&worker)).is_none());
+        worker.shutdown_generation += 1;
+        worker.node_id = Some(active.stages[0].node_id);
+        assert!(capture(4, std::slice::from_ref(&worker)).is_none());
+        worker.node_id = Some(active.stages[1].node_id);
+        worker.state = skippy::StageRuntimeState::Stopped;
+        assert!(capture(4, &[worker]).is_none());
+    }
+
+    #[test]
+    fn a_gap_discards_the_window_and_the_imbalance_streak() {
+        let start = Instant::now();
+        let mut controller = AutoBalanceController::new(config());
+        let next = |seconds| {
+            sample(
+                start + Duration::from_secs(seconds),
+                18,
+                seconds,
+                (0.90, 0.30),
+                15.0,
+            )
+        };
+        controller.observe(next(0));
+        controller.observe(next(60));
+        controller.note_sample_gap();
+        assert_eq!(
+            controller.observe(next(180)),
+            AutoBalanceDecision::Hold {
+                why: "first sample"
+            }
+        );
+        assert!(matches!(
+            controller.observe(next(240)),
+            AutoBalanceDecision::Hold { .. }
+        ));
+        assert!(matches!(
+            controller.observe(next(300)),
+            AutoBalanceDecision::Rebalance { .. }
+        ));
+    }
+
+    #[test]
+    fn alternating_bottlenecks_do_not_count_as_sustained_imbalance() {
+        let start = Instant::now();
+        let mut controller = AutoBalanceController::new(config());
+        let at = |s| start + Duration::from_secs(s);
+        controller.observe(sample(start, 18, 0, (0.0, 0.0), 0.0));
+        // The first window is 90%/30%, the second and third 30%/90%.
+        controller.observe(sample(at(60), 18, 60, (0.90, 0.30), 15.0));
+        assert_eq!(
+            controller.observe(sample(at(120), 18, 120, (0.60, 0.60), 15.0)),
+            AutoBalanceDecision::Hold {
+                why: "imbalance not yet sustained"
+            },
+        );
+        assert!(matches!(
+            controller.observe(sample(at(180), 18, 180, (0.50, 0.70), 15.0)),
+            AutoBalanceDecision::Rebalance { .. },
+        ));
     }
 
     #[test]
@@ -487,7 +634,7 @@ mod tests {
         let at = |s| t0 + Duration::from_secs(s);
 
         let mut good = AutoBalanceController::new(config());
-        good.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        good.note_moved(1, 21.0, vec![(0, 18), (18, 36)]);
         good.observe(sample(at(0), 12, 0, (0.0, 0.0), 0.0));
         assert!(matches!(
             good.observe(sample(at(60), 12, 60, (0.88, 0.86), 31.0)),
@@ -501,7 +648,7 @@ mod tests {
         );
 
         let mut bad = AutoBalanceController::new(config());
-        bad.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        bad.note_moved(1, 21.0, vec![(0, 18), (18, 36)]);
         bad.observe(sample(at(0), 30, 0, (0.0, 0.0), 0.0));
         assert_eq!(
             bad.observe(sample(at(60), 30, 60, (0.99, 0.10), 12.0)),
@@ -514,29 +661,42 @@ mod tests {
     }
 
     #[test]
-    fn damping_moves_halfway_and_at_least_one_layer() {
-        // 35/1 toward 12/24 moves to 24/12, then 18/18, then 15/21 ...
+    fn failed_rollback_is_retried_until_the_coordinator_confirms_cutover() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut controller = AutoBalanceController::new(config());
+        let previous = vec![(0, 18), (18, 36)];
+        controller.note_moved(1, 21.0, previous.clone());
+        controller.observe(sample(start, 30, 0, (0.0, 0.0), 0.0));
+        for seconds in [60, 300] {
+            if seconds == 300 {
+                // A failed drain consumed three whole windows. Resume
+                // admission and sample afresh before attempting another.
+                controller.note_sample_gap();
+                assert_eq!(
+                    controller.observe(sample(at(240), 30, 240, (0.99, 0.10), 12.0)),
+                    AutoBalanceDecision::Hold {
+                        why: "first sample"
+                    }
+                );
+            }
+            assert_eq!(
+                controller.observe(sample(at(seconds), 30, seconds, (0.99, 0.10), 12.0)),
+                AutoBalanceDecision::Rollback {
+                    boundaries: previous.clone(),
+                    baseline: 21.0,
+                    observed: 12.0,
+                }
+            );
+        }
+        controller.note_rolled_back(at(300));
+        controller.observe(sample(at(300), 18, 0, (0.0, 0.0), 0.0));
         assert_eq!(
-            damped_boundaries(&[(0, 35), (35, 36)], &[(0, 12), (12, 36)]),
-            vec![(0, 24), (24, 36)]
+            controller.observe(sample(at(360), 18, 60, (0.99, 0.10), 12.0)),
+            AutoBalanceDecision::Hold {
+                why: "cooling down after a move"
+            }
         );
-        // One layer away still moves one layer.
-        assert_eq!(
-            damped_boundaries(&[(0, 13), (13, 36)], &[(0, 12), (12, 36)]),
-            vec![(0, 12), (12, 36)]
-        );
-        // Already there: no change.
-        assert_eq!(
-            damped_boundaries(&[(0, 12), (12, 36)], &[(0, 12), (12, 36)]),
-            vec![(0, 12), (12, 36)]
-        );
-    }
-
-    #[test]
-    fn damping_keeps_every_stage_non_empty() {
-        let damped = damped_boundaries(&[(0, 2), (2, 3), (3, 10)], &[(0, 9), (9, 9), (9, 10)]);
-        assert!(damped.iter().all(|(start, end)| end > start), "{damped:?}");
-        assert_eq!(damped.last().unwrap().1, 10);
     }
 
     #[test]
@@ -559,11 +719,56 @@ mod tests {
     }
 
     #[test]
+    fn a_busy_trial_below_the_idle_threshold_still_rolls_back() {
+        let start = Instant::now();
+        let mut controller = AutoBalanceController::new(config());
+        let previous = vec![(0, 18), (18, 36)];
+        controller.note_moved(1, 1.6, previous.clone());
+        controller.observe(sample(start, 30, 0, (0.0, 0.0), 0.0));
+        // Neither prefill alone nor a trickle of work is evidence of a
+        // sustained slowdown. Neither should consume a trial deferral.
+        let mut window = sample(start + Duration::from_secs(60), 30, 60, (0.98, 0.30), 0.0);
+        assert_eq!(
+            controller.observe(window.clone()),
+            AutoBalanceDecision::Hold { why: "idle" }
+        );
+        window.at += Duration::from_secs(60);
+        window.decode_tokens += 42;
+        for stage in &mut window.stages {
+            stage.busy_nanos += 1_000_000_000;
+        }
+        assert_eq!(
+            controller.observe(window.clone()),
+            AutoBalanceDecision::Hold { why: "idle" }
+        );
+        for elapsed in 0..=TRIAL_MAX_DEFERRED_WINDOWS {
+            window.at += Duration::from_secs(60);
+            window.decode_tokens += 42;
+            // Serial work across two 45% busy stages is still active.
+            for stage in &mut window.stages {
+                stage.busy_nanos += 27_000_000_000;
+            }
+            let expected = if elapsed < TRIAL_MAX_DEFERRED_WINDOWS {
+                AutoBalanceDecision::Hold {
+                    why: "trial window partially loaded; deferring judgment",
+                }
+            } else {
+                AutoBalanceDecision::Rollback {
+                    boundaries: previous.clone(),
+                    baseline: 1.6,
+                    observed: 0.7,
+                }
+            };
+            assert_eq!(controller.observe(window.clone()), expected);
+        }
+    }
+
+    #[test]
     fn a_partially_loaded_trial_window_defers_judgment() {
         let t0 = Instant::now();
         let at = |s| t0 + Duration::from_secs(s);
         let mut controller = AutoBalanceController::new(config());
-        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.note_moved(1, 21.0, vec![(0, 18), (18, 36)]);
         controller.observe(sample(at(0), 12, 0, (0.0, 0.0), 0.0));
         // Half the window idle: the 21 tok/s baseline judged over 30s idle
         // plus 30s busy reads ~9 tok/s and must not roll back the move.
@@ -581,11 +786,56 @@ mod tests {
     }
 
     #[test]
+    fn replacement_before_first_sample_never_rolls_back_the_old_generation() {
+        let start = Instant::now();
+        for previous in [vec![(0, 12), (12, 24), (24, 36)], vec![(0, 18), (18, 36)]] {
+            let mut controller = AutoBalanceController::new(config());
+            controller.note_moved(1, 21.0, previous);
+            let replacement = |seconds| AutoBalanceSample {
+                generation: 2,
+                ..sample(
+                    start + Duration::from_secs(seconds),
+                    24,
+                    seconds,
+                    (0.90, 0.30),
+                    12.0,
+                )
+            };
+            controller.observe(replacement(0));
+            assert_eq!(
+                controller.observe(replacement(60)),
+                AutoBalanceDecision::Hold {
+                    why: "imbalance not yet sustained"
+                }
+            );
+            assert!(matches!(
+                controller.observe(replacement(120)),
+                AutoBalanceDecision::Rebalance { .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn identical_boundaries_do_not_share_a_window_across_generations() {
+        let start = Instant::now();
+        let mut controller = AutoBalanceController::new(config());
+        controller.observe(sample(start, 24, 0, (0.0, 0.0), 0.0));
+        let mut next = sample(start + Duration::from_secs(60), 24, 60, (0.90, 0.30), 12.0);
+        next.generation += 1;
+        assert_eq!(
+            controller.observe(next),
+            AutoBalanceDecision::Hold {
+                why: "topology changed; new window"
+            }
+        );
+    }
+
+    #[test]
     fn a_topology_change_mid_trial_cancels_the_trial() {
         let t0 = Instant::now();
         let at = |s| t0 + Duration::from_secs(s);
         let mut controller = AutoBalanceController::new(config());
-        controller.note_moved(21.0, vec![(0, 18), (18, 36)]);
+        controller.note_moved(1, 21.0, vec![(0, 18), (18, 36)]);
         // First post-move sample starts the trial window on the new shape.
         controller.observe(sample(at(0), 30, 0, (0.0, 0.0), 0.0));
         // An unrelated replan changes the topology while the trial is open.

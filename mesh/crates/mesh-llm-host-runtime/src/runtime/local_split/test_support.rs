@@ -129,6 +129,60 @@ fn split_generation_cli_device_override_survives_pinned_stage_selection() {
             .map(|device| device.backend_device.as_str()),
         Some("CPU")
     );
+    assert_eq!(config.split_mode, skippy_protocol::SplitMode::None);
+    assert_eq!(config.main_gpu, None);
+}
+
+#[test]
+fn split_cpu_disables_automatic_device_selection_only_for_the_local_stage() {
+    let worker = skippy_protocol::StageConfig {
+        split_mode: skippy_protocol::SplitMode::Layer,
+        main_gpu: Some(1),
+        ..Default::default()
+    };
+    for (name, cpu) in [("CPU", true), ("CPU0", true), ("CUDA1", false)] {
+        let mut local = worker.clone();
+        local.selected_device = Some(skippy_protocol::StageDevice {
+            backend_device: name.to_owned(),
+            stable_id: None,
+            index: None,
+            vram_bytes: None,
+        });
+        apply_split_generation_pinned_device(&mut local, None, None);
+        if cpu {
+            assert_eq!(local.split_mode, skippy_protocol::SplitMode::None);
+            assert_eq!(local.main_gpu, None);
+        } else {
+            assert_eq!(local.split_mode, worker.split_mode);
+            assert_eq!(local.main_gpu, worker.main_gpu);
+        }
+    }
+}
+
+#[test]
+fn stage_zero_cpu_pin_keeps_the_multimodal_projector_on_cpu() {
+    for projector_use_gpu in [None, Some(true), Some(false)] {
+        for backend in ["CPU", "CPU0", "CUDA1"] {
+            let mut config = skippy_protocol::StageConfig {
+                selected_device: Some(skippy_protocol::StageDevice {
+                    backend_device: backend.into(),
+                    stable_id: None,
+                    index: None,
+                    vram_bytes: None,
+                }),
+                projector_path: Some("/models/mmproj.gguf".into()),
+                projector_use_gpu,
+                ..Default::default()
+            };
+            apply_split_generation_pinned_device(&mut config, None, Some(backend));
+            let expected = if backend == "CUDA1" {
+                projector_use_gpu
+            } else {
+                Some(false)
+            };
+            assert_eq!(config.projector_use_gpu, expected);
+        }
+    }
 }
 
 pub(super) fn split_test_peer(
@@ -398,9 +452,10 @@ pub(super) fn local_stage(
 
 #[tokio::test]
 async fn split_generation_load_settings_preserves_unpinned_budget_and_resolved_config() {
-    let node = mesh::Node::new_for_tests(NodeRole::Host { http_port: 9337 })
+    let mut node = mesh::Node::new_for_tests(NodeRole::Host { http_port: 9337 })
         .await
         .unwrap();
+    node.vram_bytes = 8_000_000_000;
     let temp_dir = tempfile::tempdir().unwrap();
     let model_path = temp_dir.path().join("qwen.gguf");
     let draft_model_path = temp_dir.path().join("qwen-draft.gguf");
@@ -806,10 +861,10 @@ async fn split_load_of_a_paired_native_mtp_target_keeps_native_mtp() {
     );
 }
 
-/// A Qwen3.8-27B split load spec on one test node.
-fn split_dflash_spec<'a>(
+pub(super) fn split_load_spec<'a>(
     node: &'a mesh::Node,
     mesh_config: &'a plugin::MeshConfig,
+    model_ref: &'a str,
     model_path: &'a Path,
     identity: &'a skippy::SkippyPackageIdentity,
     generation: &'a SplitTopologyGeneration,
@@ -818,7 +873,7 @@ fn split_dflash_spec<'a>(
     SplitGenerationLoadSpec {
         node,
         mesh_config,
-        model_ref: "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
+        model_ref,
         config_model_id: None,
         runtime_profile: "",
         model_path,
@@ -875,9 +930,10 @@ async fn a_final_stage_with_its_own_draft_copy_settles_split_dflash() {
             local_stage(local_id, 1, 32, 64),
         ],
     );
-    let spec = split_dflash_spec(
+    let spec = split_load_spec(
         &node,
         &mesh_config,
+        "unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M",
         &model_path,
         &identity,
         &generation,

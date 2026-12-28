@@ -72,15 +72,17 @@ when the name is only shared with your team. For restricted membership, configur
 
 A split is for models that are too big for each machine on its own. For every token, the machines run their layers one after the other and send the result over the network. If the model fits on your fastest machine, run it there instead.
 
-By default, the machine with the most memory gets as many layers as it can hold, even if it is the slowest. If your machines have different speeds, choose a strategy and use the same one on every machine:
+By default, Mesh chooses machines and layer boundaries for one conversation. It estimates the time to run each stage and transfer its output, subject to memory limits. The `balanced` strategy uses the same placement. To change how the model serves requests, choose the same strategy on every machine.
 
 ```sh
 mesh-llm serve --discover=my-mesh --model <model-ref> --strategy interactive
 ```
 
-- `interactive` is for one conversation at a time. It puts as many layers as possible on the fastest machine in the split. It also turns on speculation, which guesses the next words from text already seen: a gain on code, but it can be a loss on prose. Add `--speculative-strategy disabled` to leave it out.
-- `throughput` is for several requests at once. It gives each machine the share it can run in the same time, and keeps adjusting while it serves.
+- `interactive` is for one conversation at a time. It keeps the default placement and turns on speculation, which guesses the next words from text already seen: a gain on code, but it can be a loss on prose. Add `--speculative-strategy disabled` to leave it out.
+- `throughput` is for several requests at once. It considers the slowest stage, the number of parallel requests and the cost of each network hop. It can adjust the split while serving.
 
-On one laptop and desktop pair, the layer placement of `interactive` took a single request from 10 to 21.5 tokens per second, with the memory limited by hand and speculation off ([measurements](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)).
+In an earlier comparison on a laptop and desktop, switching from memory-based placement to `interactive` took a single request from 10 to 21.5 tokens per second, with the memory limited by hand and speculation off ([measurements](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)).
 
-Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If a machine in the split has no measured speed when the split starts, Mesh logs a warning and keeps the default placement. The first launch on a new machine can split the model before the measurement ends. With `interactive`, start it again to get the faster placement.
+Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If any candidate lacks a valid speed measurement, Mesh chooses the split using capacity and network information. The first launch can split the model before measurement ends. Restart after the benchmark finishes to use the measured speeds for a new initial placement.
+
+Live rebalancing needs enough free memory on the coordinator to load its new stage while the current one is still resident. If both stages would exceed the budget, Mesh keeps the running split.

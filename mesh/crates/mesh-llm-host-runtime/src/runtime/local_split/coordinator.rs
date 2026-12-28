@@ -1,3 +1,5 @@
+mod cutover;
+
 use super::activation_codec::SplitActivationCodec;
 use super::loading::{configured_split_activation_codec, stage_health_ticks};
 use super::recovery::{
@@ -9,12 +11,13 @@ use super::recovery::{
     split_unavailable_active_stage_nodes, split_withdraw_grace_action,
 };
 use super::{
-    OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan, SPLIT_PARTICIPANT_STABLE_FOR,
-    SplitCoordinatorAck, SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent,
-    SplitCoordinatorReplaceEvent, SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec,
-    SplitParticipant, SplitParticipantExclusion, SplitTopologyResourceInputs,
-    canonical_split_coordinator, collect_split_participants, load_split_runtime_generation,
-    model_fits_runtime_capacity, now_unix_nanos, plan_runtime_slice_topology_with_resources,
+    LocalStageResources, OpenAiGuardrailPolicyHandle, RuntimeSliceStagePlan,
+    SPLIT_PARTICIPANT_STABLE_FOR, SplitCoordinatorAck, SplitCoordinatorEvent,
+    SplitCoordinatorLocalFallbackEvent, SplitCoordinatorReplaceEvent,
+    SplitCoordinatorWithdrawEvent, SplitGenerationLoadSpec, SplitParticipant,
+    SplitParticipantExclusion, SplitTopologyResourceInputs, canonical_split_coordinator,
+    collect_split_participants, load_split_runtime_generation, model_fits_runtime_capacity,
+    now_unix_nanos, plan_runtime_slice_topology_with_resources,
     split_coordinator_lease_until_unix_ms, split_participant_exclusion_labels,
     split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
 };
@@ -47,6 +50,7 @@ pub(super) struct SplitTopologyGeneration {
     pub(super) lease_until_unix_ms: u64,
     pub(super) participants: Vec<SplitParticipant>,
     pub(super) stages: Vec<RuntimeSliceStagePlan>,
+    speed_aware: bool,
     pub(super) admissions: BTreeMap<String, skippy_protocol::StageAdmissionDescriptor>,
     pub(super) activation_codec: skippy_protocol::StageActivationCodec,
     pub(super) activation_codec_policy: skippy_protocol::StageActivationCodecPolicy,
@@ -68,10 +72,18 @@ impl SplitTopologyGeneration {
             lease_until_unix_ms: split_coordinator_lease_until_unix_ms(),
             participants,
             stages,
+            speed_aware: false,
             admissions: BTreeMap::new(),
             activation_codec: SplitActivationCodec::DEFAULT.codec,
             activation_codec_policy: SplitActivationCodec::DEFAULT.policy,
         }
+    }
+
+    // The generation keeps only selected participants. Their rates alone
+    // cannot tell us whether placement had complete pool measurements.
+    pub(super) fn with_speed_placement(mut self, speed_aware: bool) -> Self {
+        self.speed_aware = speed_aware;
+        self
     }
 
     /// Run this generation with `choice` on every hop. The codec rides each
@@ -130,6 +142,7 @@ pub(super) struct PlannedReplanCandidate {
 }
 
 pub(super) struct SplitTopologyCoordinator {
+    pub(super) device_tail: super::DeviceTail,
     pub(super) node: mesh::Node,
     pub(super) mesh_config: plugin::MeshConfig,
     pub(super) model_name: String,
@@ -149,7 +162,7 @@ pub(super) struct SplitTopologyCoordinator {
     pub(super) n_ubatch_override: Option<u32>,
     pub(super) flash_attention_override: FlashAttentionType,
     pub(super) openai_guardrail_policy: OpenAiGuardrailPolicyHandle,
-    pub(super) capacity_budget_bytes: Option<u64>,
+    pub(super) local: LocalStageResources,
     pub(super) pinned_gpu: Option<crate::runtime::StartupPinnedGpuTarget>,
     pub(super) device_override: Option<String>,
     pub(super) slots: usize,
@@ -169,6 +182,8 @@ pub(super) struct SplitTopologyCoordinator {
     pub(super) topology_locked: bool,
     pub(super) local_source_required: bool,
     pub(super) health_interval: Duration,
+    /// Cached once for this package, shared across all cuts and sampling windows.
+    pub(super) input_lookup_bytes: u64,
     /// `--auto-balance` closed-loop rebalancing; `None` when off or the
     /// topology is locked.
     pub(super) auto_balance: Option<super::auto_balance::AutoBalanceController>,
@@ -186,8 +201,25 @@ pub(super) fn spawn_split_topology_coordinator(
     tokio::spawn(Box::pin(coordinator.run()))
 }
 
+/// A forced unload can drop the startup task without awaiting the coordinator.
+/// Dropping its receiver must cancel even an in-progress candidate load.
+pub(super) async fn run_until_runtime_stops(
+    events: tokio::sync::mpsc::Sender<SplitCoordinatorEvent>,
+    run: impl Future<Output = ()>,
+) {
+    tokio::select! {
+        biased;
+        _ = events.closed() => {}
+        _ = run => {}
+    }
+}
+
 impl SplitTopologyCoordinator {
-    async fn run(mut self) {
+    async fn run(self) {
+        run_until_runtime_stops(self.event_tx.clone(), self.run_loop()).await;
+    }
+
+    async fn run_loop(mut self) {
         let mut peer_rx = self.node.peer_change_rx.clone();
         let mut health_tick = stage_health_ticks(self.health_interval);
         health_tick.tick().await;
@@ -208,10 +240,10 @@ impl SplitTopologyCoordinator {
                     }
                 }
                 _ = health_tick.tick() => {
-                    if !self.evaluate_replan("periodic_check").await {
+                    let Some(observed) = self.evaluate_replan("periodic_check").await else {
                         break;
-                    }
-                    self.evaluate_auto_balance().await;
+                    };
+                    self.evaluate_auto_balance(&observed).await;
                 }
             }
         }
@@ -231,7 +263,7 @@ impl SplitTopologyCoordinator {
         }
         tokio::time::sleep(SPLIT_PARTICIPANT_STABLE_FOR).await;
         drain_split_peer_changes(peer_rx);
-        self.evaluate_replan("membership_changed").await
+        self.evaluate_replan("membership_changed").await.is_some()
     }
 
     /// Withdraw the active generation when a newer coordinator has claimed
@@ -259,33 +291,39 @@ impl SplitTopologyCoordinator {
         )
     }
 
-    async fn evaluate_replan(&mut self, reason: &'static str) -> bool {
-        if let Some(should_continue) = self.withdraw_if_superseded(reason).await {
-            return should_continue;
-        }
-        let local_capacity_override = split_replan_local_capacity_override(
-            self.capacity_budget_bytes,
-            self.pinned_gpu
-                .as_ref()
-                .map(|gpu| gpu.allocatable_vram_bytes()),
-        );
-        let snapshot = collect_split_participants(
+    async fn replan_participants(&self) -> SplitParticipantSnapshot {
+        let mut snapshot = collect_split_participants(
             &self.node,
             &self.model_name,
             &self.model_ref,
             &self.runtime_profile,
             &self.package,
-            local_capacity_override,
+            self.local,
             self.local_source_required,
         )
         .await;
+        self.device_tail
+            .apply(&self.package, &mut snapshot.participants)
+            .await;
+        snapshot
+    }
+
+    /// Return only this round's observations, or `None` to stop the coordinator.
+    async fn evaluate_replan(
+        &mut self,
+        reason: &'static str,
+    ) -> Option<Vec<mesh::StageRuntimeStatus>> {
+        if let Some(should_continue) = self.withdraw_if_superseded(reason).await {
+            return should_continue.then(Vec::new);
+        }
+        let snapshot = self.replan_participants().await;
         let connected_node_ids = split_connected_node_ids(&self.node).await;
-        let failed_stage_statuses = self
+        let refresh = self
             .node
-            .refresh_stage_runtime_statuses(Duration::from_secs(2))
+            .refresh_stage_runtime_snapshot(Duration::from_secs(2))
             .await;
         let (missing_stage_nodes, unavailable_stage_nodes) = self
-            .active_stage_loss(&connected_node_ids, &failed_stage_statuses)
+            .active_stage_loss(&connected_node_ids, &refresh.failed)
             .await;
         let pending_eligibility_nodes = split_active_stage_nodes_pending_eligibility(
             &self.active,
@@ -293,7 +331,10 @@ impl SplitTopologyCoordinator {
             &snapshot.participants,
             &unavailable_stage_nodes,
         );
-        let candidate = if self.topology_locked {
+        let stage_loss = !missing_stage_nodes.is_empty() || !unavailable_stage_nodes.is_empty();
+        let candidate = if self.topology_locked
+            || !split_replan_needed(self.active.speed_aware, stage_loss, &snapshot.participants)
+        {
             None
         } else if pending_eligibility_nodes.is_empty() {
             self.replan_candidate(reason, &snapshot, &unavailable_stage_nodes)
@@ -307,7 +348,6 @@ impl SplitTopologyCoordinator {
             None
         };
 
-        let stage_loss = !missing_stage_nodes.is_empty() || !unavailable_stage_nodes.is_empty();
         let (candidate, loss_candidate) = self
             .split_candidate_on_stage_loss(reason, candidate, stage_loss)
             .await;
@@ -321,14 +361,15 @@ impl SplitTopologyCoordinator {
             )
             .await
         {
-            return should_continue;
+            return should_continue.then(Vec::new);
         }
 
         if self.topology_locked {
-            return true;
+            return Some(Vec::new());
         }
         self.apply_replan_candidate(reason, snapshot.participants.len(), candidate)
             .await
+            .then_some(refresh.observed)
     }
 
     /// The active stage nodes that are off the mesh, and those unavailable:
@@ -405,7 +446,6 @@ impl SplitTopologyCoordinator {
         if let Some(elected) = split_replan_yields_to(
             &planned_participants,
             self.node.id(),
-            self.node.vram_bytes(),
             !unavailable_stage_nodes.is_empty(),
         ) {
             tracing::info!(
@@ -566,7 +606,7 @@ impl SplitTopologyCoordinator {
             "split topology lost an active stage peer; loading replacement split generation"
         );
         match self
-            .load_and_publish_candidate(reason, candidate.clone())
+            .load_and_publish_candidate(reason, candidate.clone(), None)
             .await
         {
             Ok(()) => true,
@@ -685,14 +725,7 @@ impl SplitTopologyCoordinator {
             participants = ?split_participant_labels(&candidate.participants),
             "split topology replan candidate accepted; loading candidate generation"
         );
-        if let Err(err) = self.load_and_publish_candidate(reason, candidate).await {
-            tracing::warn!(
-                model_ref = self.model_ref,
-                reason,
-                error = %err,
-                "split topology replan candidate failed during load-and-cutover"
-            );
-        }
+        self.replace_healthy_generation(reason, candidate).await;
     }
 
     async fn publish_loss_fallback(
@@ -772,9 +805,8 @@ impl SplitTopologyCoordinator {
             pairwise_rtt: Some(pairwise_rtt.clone()),
             ..self.topology_resources.clone()
         };
-        // As for the first plan, this node owns stage 0. With an unmeasured
-        // pair the planner orders stages by memory, so it finds no plan here
-        // when another participant has more memory than this node.
+        // Stage zero stays local during recovery, even when a worker has
+        // more memory or its path has not been measured yet.
         let planned = plan_runtime_slice_topology_with_resources(
             &topology_id,
             &self.model_ref,
@@ -792,6 +824,7 @@ impl SplitTopologyCoordinator {
         );
         let generation =
             SplitTopologyGeneration::new(topology_id, run_id, generation, participants, stages)
+                .with_speed_placement(planned.speed_aware)
                 .with_activation_codec(configured_split_activation_codec(
                     &self.mesh_config,
                     self.config_model_id.as_deref(),
@@ -845,13 +878,7 @@ impl SplitTopologyCoordinator {
     }
 
     fn local_model_fits(&self) -> bool {
-        let local_capacity = split_replan_local_capacity_override(
-            self.capacity_budget_bytes,
-            self.pinned_gpu
-                .as_ref()
-                .map(|gpu| gpu.allocatable_vram_bytes()),
-        )
-        .unwrap_or_else(|| self.node.vram_bytes());
+        let local_capacity = self.local.capacity(self.node.vram_bytes());
         // Use the package's source model bytes when available — layer-package
         // refs use `hf://` pseudo-paths that `total_model_bytes` cannot stat.
         let model_bytes = if self.package.source_model_bytes > 0 {
@@ -866,8 +893,13 @@ impl SplitTopologyCoordinator {
         &mut self,
         reason: &'static str,
         candidate: SplitTopologyGeneration,
+        cutover_drain: Option<std::time::Instant>,
     ) -> Result<()> {
-        let previous = self.active.clone();
+        // Voluntary changes already checked this before starting the drain.
+        // Emergency replacements still overlap the previous local handle.
+        if cutover_drain.is_none() {
+            self.check_stage0_overlap(&candidate)?;
+        }
         let loaded = load_split_runtime_generation(SplitGenerationLoadSpec {
             node: &self.node,
             mesh_config: &self.mesh_config,
@@ -880,7 +912,7 @@ impl SplitTopologyCoordinator {
             projector_path: self.projector_path.clone(),
             ctx_size: self.ctx_size,
             compact_meta: &self.compact_meta,
-            capacity_budget_bytes: self.capacity_budget_bytes,
+            capacity_budget_bytes: self.local.vram_override,
             cache_type_k_override: self.cache_type_k_override.as_deref(),
             cache_type_v_override: self.cache_type_v_override.as_deref(),
             n_batch_override: self.n_batch_override,
@@ -899,6 +931,7 @@ impl SplitTopologyCoordinator {
         let (ack_tx, ack_rx) = tokio::sync::oneshot::channel();
         let event = SplitCoordinatorEvent::Replace(Box::new(SplitCoordinatorReplaceEvent {
             reason,
+            cutover_drain,
             generation: candidate.generation,
             loaded,
             ack: ack_tx,
@@ -909,13 +942,14 @@ impl SplitTopologyCoordinator {
             };
             let event = *event;
             event.loaded.handle.shutdown().await;
-            stop_split_generation(&self.node, &candidate, candidate.generation).await;
+            if let Some(cleanup) = event.loaded.cleanup {
+                super::stop_split_generation_cleanup(cleanup, candidate.generation).await;
+            }
             anyhow::bail!("publish split topology candidate to runtime loop: receiver closed");
         }
         match ack_rx.await {
             Ok(SplitCoordinatorAck::Accepted) => {
                 self.active = candidate;
-                stop_split_generation(&self.node, &previous, self.active.generation).await;
                 tracing::info!(
                     model_ref = self.model_ref,
                     topology_id = self.active.topology_id,
@@ -926,7 +960,6 @@ impl SplitTopologyCoordinator {
                 Ok(())
             }
             Err(_) => {
-                stop_split_generation(&self.node, &candidate, candidate.generation).await;
                 anyhow::bail!("runtime loop dropped split topology candidate ack");
             }
         }
@@ -985,59 +1018,54 @@ pub(super) fn split_replan_local_capacity_override(
 ) -> Option<u64> {
     capacity_budget_bytes
         .filter(|bytes| *bytes > 0)
-        .or(pinned_gpu_capacity_bytes)
+        .into_iter()
+        .chain(pinned_gpu_capacity_bytes)
+        .min()
 }
 
 /// The other node `participants` now elect as coordinator, by the startup
 /// election's rule: its takeover should not compete with a plan from this one.
 /// After a stage loss this node plans anyway, because an elected node may never
 /// take over (having the model on disk is enough to be a participant).
-///
-/// The local entry carries this node's capacity for placement, which is only
-/// the pinned GPU's when one is set: electing on it could pick another node
-/// although nobody joined or left, so the local entry counts the memory this
-/// node advertises.
 pub(super) fn split_replan_yields_to(
     participants: &[SplitParticipant],
     local_node_id: iroh::EndpointId,
-    local_advertised_vram_bytes: u64,
     stage_loss: bool,
 ) -> Option<iroh::EndpointId> {
     if stage_loss {
         return None;
     }
-    let mut members = participants.to_vec();
-    for member in &mut members {
-        if member.node_id == local_node_id {
-            member.vram_bytes = local_advertised_vram_bytes;
-        }
-    }
-    canonical_split_coordinator(&members).filter(|elected| *elected != local_node_id)
+    canonical_split_coordinator(participants).filter(|elected| *elected != local_node_id)
 }
 
 /// Longest a planned performance cutover waits for in-flight requests.
 const AUTO_BALANCE_DRAIN_TIMEOUT: Duration = Duration::from_secs(180);
 
-/// Lifecycle record the runtime loop hands back once a generation drained.
+/// Serving lifecycle the coordinator may drain after acknowledgement.
 type DrainAckLifecycle =
     std::sync::Arc<tokio::sync::Mutex<crate::runtime::instance_lifecycle::InstanceLifecycleRecord>>;
-/// Smallest predicted bottleneck improvement worth a cutover.
+/// Smallest predicted compute cycle improvement worth a cutover.
 const AUTO_BALANCE_MIN_PREDICTED_GAIN: f64 = 0.10;
 
 impl SplitTopologyCoordinator {
     /// Sample stage busy time and let the performance controller decide.
-    async fn evaluate_auto_balance(&mut self) {
-        if self.auto_balance.is_none() {
-            return;
-        }
-        let Some(sample) = self.auto_balance_sample().await else {
+    async fn evaluate_auto_balance(&mut self, observed: &[mesh::StageRuntimeStatus]) {
+        let Some(controller) = self.auto_balance.as_mut() else {
             return;
         };
-        let decision = match self.auto_balance.as_mut() {
-            Some(controller) => controller.observe(sample),
-            None => return,
+        let sample = skippy::stage0_compute_meter(&self.active.run_id).and_then(|meter| {
+            super::auto_balance::AutoBalanceSample::capture(
+                &self.active,
+                meter.snapshot(),
+                observed,
+                self.input_lookup_bytes,
+            )
+        });
+        let Some(sample) = sample else {
+            controller.note_sample_gap();
+            return;
         };
-        match decision {
+        match controller.observe(sample) {
             super::auto_balance::AutoBalanceDecision::Hold { why } => {
                 tracing::debug!(model_ref = self.model_ref, why, "auto-balance holding");
             }
@@ -1090,47 +1118,15 @@ impl SplitTopologyCoordinator {
             if let Some(controller) = self.auto_balance.as_mut() {
                 controller.note_rolled_back(Instant::now());
             }
-        } else {
-            // The degraded candidate is still active. Keep the trial open so
-            // the next sample can retry the rollback instead of cooling down
-            // around a move that never completed.
+        } else if let Some(controller) = self.auto_balance.as_mut() {
+            // Time spent draining is not a new observation. Keep the trial
+            // but allow a fresh serving window before another drain.
+            controller.note_sample_gap();
             tracing::warn!(
                 model_ref = self.model_ref,
-                "auto-balance rollback cutover failed; keeping the trial open for the next sample"
+                "auto-balance rollback cutover failed; waiting for a fresh serving window"
             );
         }
-    }
-
-    /// Cumulative busy time per active stage plus stage-0 decode tokens.
-    async fn auto_balance_sample(&self) -> Option<super::auto_balance::AutoBalanceSample> {
-        let stage0 = skippy::stage0_compute_meter(&self.active.run_id)?.snapshot();
-        let statuses = self.node.stage_runtime_statuses().await;
-        let mut stages = self.active.stages.clone();
-        stages.sort_by_key(|stage| stage.stage_index);
-        let mut busy = Vec::with_capacity(stages.len());
-        for stage in &stages {
-            let busy_nanos = if stage.stage_index == 0 {
-                stage0.busy_nanos
-            } else {
-                statuses
-                    .iter()
-                    .find(|status| {
-                        status.run_id == self.active.run_id && status.stage_id == stage.stage_id
-                    })?
-                    .compute_busy_nanos
-            };
-            busy.push(super::auto_balance::StageBusy {
-                layer_start: stage.layer_start,
-                layer_end: stage.layer_end,
-                weight_bytes: stage.parameter_bytes,
-                busy_nanos,
-            });
-        }
-        Some(super::auto_balance::AutoBalanceSample {
-            at: Instant::now(),
-            stages: busy,
-            decode_tokens: stage0.decode_tokens,
-        })
     }
 
     /// The planner's answer for this window, or `None` when nothing is worth a
@@ -1157,8 +1153,7 @@ impl SplitTopologyCoordinator {
             &self.active.participants,
             resources,
             stages,
-            self.ctx_size,
-            self.slots,
+            self.input_lookup_bytes,
             &rates,
         );
         let Some(proposal) = proposal else {
@@ -1169,9 +1164,8 @@ impl SplitTopologyCoordinator {
             );
             return None;
         };
-        let gain = proposal.bottleneck_before_nanos as f64
-            / proposal.bottleneck_after_nanos.max(1) as f64
-            - 1.0;
+        let gain =
+            proposal.cycle_before_nanos as f64 / proposal.cycle_after_nanos.max(1) as f64 - 1.0;
         tracing::info!(
             model_ref = self.model_ref,
             decode_tokens_per_second = measurement.decode_tokens_per_second,
@@ -1201,28 +1195,16 @@ impl SplitTopologyCoordinator {
             .iter()
             .map(|stage| (stage.layer_start, stage.layer_end))
             .collect::<Vec<_>>();
-        let target = proposal
-            .boundaries
-            .iter()
-            .map(|(_, start, end)| (*start, *end))
-            .collect::<Vec<_>>();
-        let damped = super::auto_balance::damped_boundaries(&previous, &target);
-        let next = stages
-            .iter()
-            .zip(&damped)
-            .map(|(stage, (start, end))| (stage.node_id, *start, *end))
-            .collect::<Vec<_>>();
-        tracing::info!(
-            model_ref = self.model_ref,
-            next = ?damped,
-            "auto-balance moving part of the way toward the proposed cut"
-        );
         let moved = self
-            .cut_over_to_boundaries("auto_balance_rebalance", next)
+            .cut_over_to_boundaries("auto_balance_rebalance", proposal.boundaries)
             .await;
         if let Some(controller) = self.auto_balance.as_mut() {
             if moved {
-                controller.note_moved(measurement.decode_tokens_per_second, previous);
+                controller.note_moved(
+                    self.active.generation,
+                    measurement.decode_tokens_per_second,
+                    previous,
+                );
             } else {
                 controller.note_not_moved(Instant::now());
             }
@@ -1243,76 +1225,7 @@ impl SplitTopologyCoordinator {
                 return false;
             }
         };
-        let Some(lifecycle) = self.drain_serving_generation(reason).await else {
-            return false;
-        };
-        let previous_run_id = self.active.run_id.clone();
-        match self.load_and_publish_candidate(reason, candidate).await {
-            Ok(()) => {
-                skippy::forget_stage0_compute_meter(&previous_run_id);
-                true
-            }
-            Err(error) => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    %error,
-                    "auto-balance cutover load failed; resuming the current generation"
-                );
-                crate::runtime::startup_handles::rearm_lifecycle_for_cutover(&lifecycle).await;
-                let _ = lifecycle.lock().await.transition_to(
-                    crate::runtime::instance_lifecycle::InstanceLifecycleState::Serving,
-                );
-                false
-            }
-        }
-    }
-
-    /// Bounded wait for the runtime loop's drain acknowledgement. `None` when
-    /// the acknowledgement does not arrive within the cutover deadline.
-    async fn await_drain_ack(
-        &self,
-        reason: &'static str,
-        ack_rx: tokio::sync::oneshot::Receiver<Option<DrainAckLifecycle>>,
-    ) -> Option<DrainAckLifecycle> {
-        match tokio::time::timeout(AUTO_BALANCE_DRAIN_TIMEOUT, ack_rx).await {
-            Ok(Ok(Some(lifecycle))) => Some(lifecycle),
-            _ => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    "runtime loop did not acknowledge the drain within the cutover deadline"
-                );
-                None
-            }
-        }
-    }
-
-    /// Stop new admissions and wait (bounded) for in-flight requests.
-    async fn drain_serving_generation(&self, reason: &'static str) -> Option<DrainAckLifecycle> {
-        let (ack, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::Drain(super::SplitCoordinatorDrainEvent {
-            reason,
-            deadline: Instant::now() + AUTO_BALANCE_DRAIN_TIMEOUT,
-            ack,
-        });
-        self.event_tx.send(event).await.ok()?;
-        let lifecycle = self.await_drain_ack(reason, ack_rx).await?;
-        let started = Instant::now();
-        let result = crate::runtime::instance_lifecycle::DrainCoordinator::default()
-            .wait_for_unload_ready(&lifecycle)
-            .await;
-        tracing::info!(
-            model_ref = self.model_ref,
-            reason,
-            drain_ms = started.elapsed().as_millis() as u64,
-            graceful = matches!(
-                result,
-                crate::runtime::instance_lifecycle::DrainResult::Graceful
-            ),
-            "split generation drained for a planned cutover"
-        );
-        Some(lifecycle)
+        self.replace_healthy_generation(reason, candidate).await
     }
 
     fn plan_boundary_candidate(
@@ -1356,6 +1269,7 @@ impl SplitTopologyCoordinator {
         let stages = planned.stages;
         let participants = split_participants_for_stages(&self.active.participants, &stages);
         SplitTopologyGeneration::new(topology_id, run_id, generation, participants, stages)
+            .with_speed_placement(true)
             .with_activation_codec(configured_split_activation_codec(
                 &self.mesh_config,
                 self.config_model_id.as_deref(),
@@ -1372,14 +1286,32 @@ pub(super) fn split_replan_decision(
     split_replan_decision_with_reason(active, candidate).0
 }
 
+/// Late benchmarks cannot trigger a healthy cutover. Skip such searches
+/// before the planner reports their cuts as selected.
+pub(super) fn split_replan_needed(
+    active_speed_aware: bool,
+    stage_loss: bool,
+    participants: &[SplitParticipant],
+) -> bool {
+    stage_loss
+        || (!active_speed_aware
+            && !crate::runtime::split_planning::has_complete_rates(participants))
+}
+
 /// Whether a healthy split reloads as `candidate`: stage losses and ineligible
-/// stage peers are handled before. Only more stages, or a better balance over
-/// as many, are worth it. A candidate that only picks other nodes is not, or
-/// the split would move each time the measured RTTs drift.
+/// stage peers are handled before. Counts of stages and layers can only
+/// compare two capacity plans. A measured cut can be intentionally uneven.
+/// Live changes to that cut belong to the drain-aware controller.
 pub(super) fn split_replan_decision_with_reason(
     active: &SplitTopologyGeneration,
     candidate: &SplitTopologyGeneration,
 ) -> (SplitReplanDecision, &'static str) {
+    if active.speed_aware || candidate.speed_aware {
+        return (
+            SplitReplanDecision::Keep,
+            "preserve_healthy_speed_placement",
+        );
+    }
     if candidate.stages.len() > active.stages.len() {
         return (SplitReplanDecision::Candidate, "candidate_has_more_stages");
     }
@@ -1410,8 +1342,8 @@ pub(super) fn split_recovery_candidate_participants(
     }
     participants
         .iter()
-        .copied()
         .filter(|participant| !unavailable_stage_nodes.contains(&participant.node_id))
+        .cloned()
         .collect()
 }
 
@@ -1459,6 +1391,8 @@ pub(super) async fn stop_split_generation(
         // stop) all come through here, so the registry cannot outlive the
         // generation it describes.
         skippy::forget_stage0_compute_meter(&generation.run_id);
+        node.withdraw_stage_topology(&generation.topology_id, &generation.run_id)
+            .await;
     }
     for stage in generation.stages.iter().skip(1) {
         let stop = skippy::StageStopRequest {

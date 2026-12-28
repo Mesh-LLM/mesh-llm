@@ -10,9 +10,12 @@ async fn test_api_status_includes_local_gpu_benchmark_metrics() {
         inner.node.is_soc = Some(false);
         inner.node.clone()
     };
-    *node.gpu_mem_bandwidth_gbps.lock().await = Some(vec![1948.7]);
-    *node.gpu_compute_tflops_fp32.lock().await = Some(vec![19.5]);
-    *node.gpu_compute_tflops_fp16.lock().await = Some(vec![312.0]);
+    *node.gpu_benchmark.lock().await = Some(crate::system::benchmark::BenchmarkResult {
+        timestamp_secs: crate::mesh::current_time_unix_ms() / 1_000,
+        mem_bandwidth_gbps: vec![1948.7],
+        compute_tflops_fp32: Some(vec![19.5]),
+        compute_tflops_fp16: Some(vec![312.0]),
+    });
 
     let (addr, handle) = spawn_management_test_server(state).await;
     let response = send_management_request(

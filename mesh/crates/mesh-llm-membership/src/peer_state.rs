@@ -75,6 +75,15 @@ pub fn model_identity_score(identity: &ServedModelIdentity) -> u8 {
     kind_score + canonical_bonus + revision_bonus
 }
 
+/// Bandwidths in device order. Keep the measurement time with the values so
+/// forwarding an older peer's inventory cannot attach a newer timestamp.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdvertisedGpuBandwidth {
+    pub csv: String,
+    /// Absent from older peers. Useful for display, insufficient for planning.
+    pub measured_at_unix_secs: Option<u64>,
+}
+
 /// Gossip payload — extends EndpointAddr with role metadata.
 /// Internal mesh gossip model. Legacy JSON v0 is adapted at the boundary.
 #[derive(Debug, Clone)]
@@ -104,7 +113,7 @@ pub struct PeerAnnouncement {
     /// Itemized view of `vram_bytes`; absent from peers that predate it or
     /// that do not enumerate their hardware.
     pub memory: Option<AdvertisedMemory>,
-    pub gpu_mem_bandwidth_gbps: Option<String>,
+    pub gpu_mem_bandwidth_gbps: Option<AdvertisedGpuBandwidth>,
     pub gpu_compute_tflops_fp32: Option<String>,
     pub gpu_compute_tflops_fp16: Option<String>,
     pub available_model_metadata: Vec<proto_node::CompactModelMetadata>,
@@ -368,7 +377,7 @@ pub struct PeerInfo {
     pub gpu_reserved_bytes: Option<String>,
     /// Itemized view of `vram_bytes` when the peer advertised one.
     pub memory: Option<AdvertisedMemory>,
-    pub gpu_mem_bandwidth_gbps: Option<String>,
+    pub gpu_mem_bandwidth_gbps: Option<AdvertisedGpuBandwidth>,
     pub gpu_compute_tflops_fp32: Option<String>,
     pub gpu_compute_tflops_fp16: Option<String>,
     pub available_model_metadata: Vec<proto_node::CompactModelMetadata>,

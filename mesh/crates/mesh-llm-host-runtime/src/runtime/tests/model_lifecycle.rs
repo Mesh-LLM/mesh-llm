@@ -799,27 +799,25 @@ async fn test_runtime_load_unload_regossips_across_nodes() {
 }
 
 #[tokio::test]
-async fn test_benchmark_result_bandwidth_still_works() {
-    let mem_arc = std::sync::Arc::new(tokio::sync::Mutex::new(None));
-    let fp32_arc = std::sync::Arc::new(tokio::sync::Mutex::new(None));
-    let fp16_arc = std::sync::Arc::new(tokio::sync::Mutex::new(None));
+async fn a_running_node_rechecks_the_original_benchmark_time() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .unwrap();
     let result = benchmark::BenchmarkResult {
+        timestamp_secs: mesh::current_time_unix_ms() / 1_000,
         mem_bandwidth_gbps: vec![10.5, 20.0],
         compute_tflops_fp32: None,
         compute_tflops_fp16: None,
     };
-
-    store_benchmark_metrics(
-        mem_arc.clone(),
-        fp32_arc.clone(),
-        fp16_arc.clone(),
-        Some(&result),
-    )
-    .await;
-
-    assert_eq!(*mem_arc.lock().await, Some(vec![10.5, 20.0]));
-    assert!(fp32_arc.lock().await.is_none());
-    assert!(fp16_arc.lock().await.is_none());
+    *node.gpu_benchmark.lock().await = Some(result.clone());
+    assert_eq!(node.current_gpu_benchmark().await, Some(result));
+    node.gpu_benchmark
+        .lock()
+        .await
+        .as_mut()
+        .unwrap()
+        .timestamp_secs -= 30 * 24 * 60 * 60;
+    assert!(node.current_gpu_benchmark().await.is_none());
 }
 
 #[test]

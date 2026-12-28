@@ -187,8 +187,7 @@ pub fn apply_transitive_ann(
     existing.hosted_models_known = ann.hosted_models.is_some();
     existing.role = ann.role.clone();
     merge_first_joined_mesh_ts(&mut existing.first_joined_mesh_ts, ann.first_joined_mesh_ts);
-    let capacity_changed = existing.vram_bytes != ann.vram_bytes;
-    existing.vram_bytes = ann.vram_bytes;
+    merge_relayed_capacity(existing, ann);
     // Only advance addr if the transitive announcement is at least as path-rich,
     // so a direct peer's richer address is not overwritten by a weaker transitive one.
     if !addr.addrs.is_empty() && addr.addrs.len() >= existing.addr.addrs.len() {
@@ -197,31 +196,12 @@ pub fn apply_transitive_ann(
     if ann.version.is_some() {
         existing.version = ann.version.clone();
     }
-    if ann.gpu_name.is_some() {
-        existing.gpu_name = ann.gpu_name.clone();
-    }
     if ann.hostname.is_some() {
         existing.hostname = ann.hostname.clone();
     }
-    if ann.is_soc.is_some() {
-        existing.is_soc = ann.is_soc;
-    }
-    if ann.gpu_vram.is_some() {
-        existing.gpu_vram = ann.gpu_vram.clone();
-    }
-    if ann.gpu_reserved_bytes.is_some() {
-        existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
-    }
-    match ann.memory {
-        Some(memory) => existing.memory = Some(memory),
-        // A relay that predates the block strips it. The cached block only
-        // explains the capacity it arrived with: keep it while that capacity
-        // is unchanged, drop it once the capacity moved, so a stale breakdown
-        // is never paired with the new budget and rebroadcast as such.
-        None if capacity_changed => existing.memory = None,
-        None => {}
-    }
-    if ann.gpu_mem_bandwidth_gbps.is_some() {
+    // A bridge cannot replace a directly admitted peer's measurement or
+    // resurrect one that the peer has since withdrawn.
+    if !existing.is_admitted() && ann.gpu_mem_bandwidth_gbps.is_some() {
         existing.gpu_mem_bandwidth_gbps = ann.gpu_mem_bandwidth_gbps.clone();
     }
     if ann.gpu_compute_tflops_fp32.is_some() {
@@ -374,6 +354,42 @@ pub fn peer_hardware_changed(old_peer: &PeerInfo, updated_peer: &PeerInfo) -> bo
         || old_peer.gpu_mem_bandwidth_gbps != updated_peer.gpu_mem_bandwidth_gbps
         || old_peer.gpu_compute_tflops_fp32 != updated_peer.gpu_compute_tflops_fp32
         || old_peer.gpu_compute_tflops_fp16 != updated_peer.gpu_compute_tflops_fp16
+}
+
+fn merge_relayed_capacity(existing: &mut PeerInfo, ann: &PeerAnnouncement) {
+    // The pin, budget and inventory describe a single device selection.
+    // A stale direct peer can receive relayed updates while still admitted.
+    // Only that worker may replace its pinned snapshot or release the pin.
+    if existing.is_admitted()
+        && (ann.vram_bytes > existing.vram_bytes
+            || existing.memory.is_none_or(|m| m.worker_device_pinned))
+    {
+        return;
+    }
+    let changed = existing.vram_bytes != ann.vram_bytes;
+    existing.vram_bytes = ann.vram_bytes;
+    if ann.gpu_name.is_some() {
+        existing.gpu_name = ann.gpu_name.clone();
+    }
+    if ann.is_soc.is_some() {
+        existing.is_soc = ann.is_soc;
+    }
+    if ann.gpu_vram.is_some() {
+        existing.gpu_vram = ann.gpu_vram.clone();
+    }
+    if ann.gpu_reserved_bytes.is_some() {
+        existing.gpu_reserved_bytes = ann.gpu_reserved_bytes.clone();
+    }
+    match ann.memory {
+        Some(mut memory) => {
+            memory.worker_device_pinned &= !existing.is_admitted();
+            existing.memory = Some(memory);
+        }
+        // A legacy relay may strip the breakdown. Keep it only for the
+        // budget it described.
+        None if changed => existing.memory = None,
+        None => {}
+    }
 }
 
 pub fn update_existing_direct_peer(

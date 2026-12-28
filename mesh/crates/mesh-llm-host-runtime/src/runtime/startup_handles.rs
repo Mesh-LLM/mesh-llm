@@ -507,20 +507,19 @@ pub(super) async fn startup_register_loaded_runtime(
     ctx: &StartupLoopContext<'_>,
     loaded_name: &str,
     handle: &LocalRuntimeModelHandle,
+    mut lifecycle: tokio::sync::MutexGuard<'_, InstanceLifecycleRecord>,
 ) -> api::RuntimeProcessPayload {
     let previous_port = ctx.lifecycle_port.swap(handle.port, Ordering::AcqRel);
     if previous_port != 0 && previous_port != handle.port {
         ctx.node
             .unregister_runtime_instance_lifecycle(previous_port);
     }
-    {
-        let mut lifecycle = ctx.lifecycle.lock().await;
-        lifecycle
-            .transition_to(InstanceLifecycleState::Serving)
-            .expect("managed runtime lifecycle must reach serving from warming");
-    }
+    lifecycle
+        .transition_to(InstanceLifecycleState::Serving)
+        .expect("managed runtime lifecycle must reach serving from warming");
     ctx.node
         .register_runtime_instance_lifecycle(handle.port, ctx.lifecycle.clone());
+    drop(lifecycle);
     // Publish Skippy's render-only reasoning-control observations for this model,
     // so `/mesh/v1/models` can attach them to the entry this node serves. The
     // on-demand lifecycle does this in `finish_runtime_model_load`; the startup
@@ -620,6 +619,7 @@ pub(super) fn startup_local_capacity_bytes(
         .map(|gpu| {
             gpu.allocatable_vram_bytes()
                 .saturating_add(node_ram_share_bytes)
+                .min(node_local_capacity_bytes)
         })
         .unwrap_or(node_local_capacity_bytes)
 }
@@ -1316,6 +1316,16 @@ mod capacity_fallback_tests {
             startup_local_capacity_bytes(None, 12_878_610_432, 0),
             12_878_610_432
         );
+    }
+
+    #[test]
+    fn a_device_pin_cannot_bypass_the_node_cap_before_split_election() {
+        let capacity = startup_local_capacity_bytes(Some(&pinned_12gb()), 4_000_000_000, 0);
+        assert_eq!(capacity, 4_000_000_000);
+        assert!(matches!(
+            super::startup_runtime_plan(false, capacity, 8_000_000_000),
+            super::StartupRuntimePlan::Split { .. }
+        ));
     }
 
     #[test]

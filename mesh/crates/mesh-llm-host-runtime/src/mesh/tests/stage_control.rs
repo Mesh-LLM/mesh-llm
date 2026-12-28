@@ -149,17 +149,31 @@ async fn persistent_lane_marker_requires_known_capable_peer() -> Result<()> {
     let node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
     let peer_id = make_test_endpoint_id(0xD3);
     assert!(!node.stage_peer_supports_persistent_lane_marker(None).await);
-    assert!(!node.stage_peer_supports_persistent_lane_marker(Some(peer_id)).await);
+    assert!(
+        !node
+            .stage_peer_supports_persistent_lane_marker(Some(peer_id))
+            .await
+    );
     let mut peer = make_test_peer(peer_id, Some(10), 8);
     peer.persistent_lane_marker_supported = false;
     node.state.lock().await.peers.insert(peer_id, peer.clone());
-    assert!(!node.stage_peer_supports_persistent_lane_marker(Some(peer_id)).await);
+    assert!(
+        !node
+            .stage_peer_supports_persistent_lane_marker(Some(peer_id))
+            .await
+    );
 
     peer.persistent_lane_marker_supported = true;
     node.state.lock().await.peers.insert(peer_id, peer);
 
-    assert!(node.stage_peer_supports_persistent_lane_marker(Some(peer_id)).await);
-    assert!(node.stage_peer_supports_persistent_lane_marker(Some(node.id())).await);
+    assert!(
+        node.stage_peer_supports_persistent_lane_marker(Some(peer_id))
+            .await
+    );
+    assert!(
+        node.stage_peer_supports_persistent_lane_marker(Some(node.id()))
+            .await
+    );
     Ok(())
 }
 
@@ -176,12 +190,10 @@ async fn stage_control_bundle_gate_rejects_legacy_peer() -> Result<()> {
         .await
         .expect_err("legacy peer must not reach stage-control execution");
     assert!(
-        error
-            .to_string()
-            .contains(&format!(
-                "does not advertise the required generation-{} control bundle",
-                skippy_protocol::STAGE_PROTOCOL_GENERATION
-            )),
+        error.to_string().contains(&format!(
+            "does not advertise the required generation-{} control bundle",
+            skippy_protocol::STAGE_PROTOCOL_GENERATION
+        )),
         "unexpected error: {error:#}"
     );
 
@@ -272,13 +284,19 @@ fn status_conversions_preserve_activation_codec_policy() {
     let status = stage_status_from_load(&load, crate::inference::skippy::StageRuntimeState::Ready);
     assert_eq!(status.activation_codec_policy, load.activation_codec_policy);
     let runtime = stage_runtime_status_from_snapshot(Some(node_id), status);
-    assert_eq!(runtime.activation_codec_policy, load.activation_codec_policy);
+    assert_eq!(
+        runtime.activation_codec_policy,
+        load.activation_codec_policy
+    );
     let snapshot = stage_snapshot_from_runtime_status(
         &runtime,
         crate::inference::skippy::StageRuntimeState::Ready,
         None,
     );
-    assert_eq!(snapshot.activation_codec_policy, load.activation_codec_policy);
+    assert_eq!(
+        snapshot.activation_codec_policy,
+        load.activation_codec_policy
+    );
 }
 
 #[test]
@@ -457,7 +475,7 @@ fn stage_control_inventory_response_round_trips_plain_gguf_source() {
     );
 
     let decoded =
-        stage_control_response_from_proto(stage_control_response_to_proto(response)).unwrap();
+        stage_control_response_from_proto(stage_control_response_to_proto(response, true)).unwrap();
 
     let crate::inference::skippy::StageControlResponse::Inventory(inventory) = decoded else {
         panic!("expected inventory response");
@@ -489,7 +507,7 @@ fn stage_control_status_list_response_round_trips_all_statuses() {
         crate::inference::skippy::StageControlResponse::Status(vec![first.clone(), second.clone()]);
 
     let decoded =
-        stage_control_response_from_proto(stage_control_response_to_proto(response)).unwrap();
+        stage_control_response_from_proto(stage_control_response_to_proto(response, true)).unwrap();
 
     let crate::inference::skippy::StageControlResponse::Status(statuses) = decoded else {
         panic!("expected status response");
@@ -505,7 +523,7 @@ fn empty_stage_control_status_list_response_round_trips_as_empty() {
     let response = crate::inference::skippy::StageControlResponse::Status(Vec::new());
 
     let decoded =
-        stage_control_response_from_proto(stage_control_response_to_proto(response)).unwrap();
+        stage_control_response_from_proto(stage_control_response_to_proto(response, true)).unwrap();
 
     let crate::inference::skippy::StageControlResponse::Status(statuses) = decoded else {
         panic!("expected status response");
@@ -1067,7 +1085,10 @@ async fn peer_load_without_downloads_is_refused_before_execution() -> Result<()>
         message.contains("model model-a is not on local disk"),
         "{message}"
     );
-    assert!(message.contains("refuses peer model downloads"), "{message}");
+    assert!(
+        message.contains("refuses peer model downloads"),
+        "{message}"
+    );
     assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
     Ok(())
 }

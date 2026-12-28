@@ -1,3 +1,8 @@
+pub(super) mod decode_speed;
+pub(super) mod device_budget;
+use decode_speed::LocalStageResources;
+use device_budget::StageDevices;
+
 use super::split_planning::{
     RuntimeSliceStagePlan, split_participant_exclusion_labels, split_participant_labels,
 };
@@ -155,23 +160,85 @@ pub(super) async fn split_runtime_compact_meta(
     Ok(meta)
 }
 
-pub(super) fn split_runtime_kv_bytes_per_token(
+/// The aggregate solver folds NextN state into the final trunk block.
+/// Keep the original vectors for device-specific placement.
+#[cfg(test)]
+pub(super) fn split_recurrent_bytes_by_layer(
+    meta: &models::gguf::GgufCompactMeta,
+    layer_count: u32,
+) -> Result<Vec<u64>> {
+    anyhow::ensure!(
+        meta.executable_layer_count() == Some(layer_count),
+        "GGUF executable layer count does not match split package ({layer_count})"
+    );
+    split_block_costs(
+        meta.recurrent_bytes_per_configured_lane_by_layer(),
+        layer_count,
+    )
+}
+
+pub(super) fn split_block_costs(mut bytes: Vec<u64>, layer_count: u32) -> Result<Vec<u64>> {
+    let last = (layer_count as usize)
+        .checked_sub(1)
+        .context("empty split package")?;
+    anyhow::ensure!(last < bytes.len(), "missing split block costs");
+    bytes[last] = bytes[last..]
+        .iter()
+        .try_fold(0u64, |total, &cost| total.checked_add(cost))
+        .context("split final layer memory size overflow")?;
+    bytes.truncate(layer_count as usize);
+    Ok(bytes)
+}
+
+#[cfg(test)]
+pub(super) fn split_kv_costs(
     package: &skippy::SkippyPackageIdentity,
     compact_meta: &models::gguf::GgufCompactMeta,
     cache_type_k_override: Option<&str>,
     cache_type_v_override: Option<&str>,
-) -> Result<u64> {
+) -> Result<(u64, Vec<u64>)> {
+    let blocks = split_kv_blocks(
+        package,
+        compact_meta,
+        cache_type_k_override,
+        cache_type_v_override,
+    )?;
+    split_kv_totals(blocks, package.layer_count)
+}
+
+pub(super) fn split_kv_totals(blocks: Vec<u64>, layer_count: u32) -> Result<(u64, Vec<u64>)> {
+    if blocks.is_empty() {
+        return Ok((0, Vec::new()));
+    }
+    let costs = split_block_costs(blocks, layer_count)?;
+    let total = costs
+        .iter()
+        .try_fold(0u64, |sum, &n| sum.checked_add(n))
+        .context("split KV size overflow")?;
+    Ok((total, costs))
+}
+
+pub(super) fn split_kv_blocks(
+    package: &skippy::SkippyPackageIdentity,
+    compact_meta: &models::gguf::GgufCompactMeta,
+    cache_type_k_override: Option<&str>,
+    cache_type_v_override: Option<&str>,
+) -> Result<Vec<u64>> {
+    anyhow::ensure!(
+        compact_meta.executable_layer_count() == Some(package.layer_count),
+        "GGUF executable layer count does not match split package"
+    );
     let kv_cache_quant = split_effective_kv_cache_quant(
         package,
         compact_meta,
         cache_type_k_override,
         cache_type_v_override,
     );
-    if let Some(bytes) = kv_cache_quant.kv_cache_bytes_per_token(compact_meta) {
+    if let Some(bytes) = kv_cache_quant.kv_cache_bytes_per_token_by_layer(compact_meta) {
         return Ok(bytes);
     }
     if compact_meta.has_only_recurrent_layers_without_kv_cache() {
-        return Ok(0);
+        return Ok(Vec::new());
     }
     anyhow::bail!("split topology planning requires KV cache byte metadata")
 }
@@ -306,7 +373,9 @@ pub(super) fn pairwise_rtt_from<'a>(
             rtt.insert(local, &id, ms);
         }
         for (other, ms) in gossiped {
-            if *ms > 0 && *other != id {
+            // A reverse report cannot turn a relayed or unmeasured path
+            // back into a direct hop. Still take the worse of two probes.
+            if *ms > 0 && *other != id && (other != local || local_ms.is_some_and(|ms| ms > 0)) {
                 rtt.insert(&id, other, *ms);
             }
         }
@@ -412,10 +481,14 @@ pub(super) struct SplitParticipantBlockerSummary {
 
 type SplitParticipantSignature = Vec<(String, u64, u64, u64, Option<u32>, bool, u32)>;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct SplitParticipant {
     pub(super) node_id: iroh::EndpointId,
+    /// Coordinator election must be independent of the current model's
+    /// pins and main GPU, which may reduce the usable stage budget.
+    pub(super) advertised_vram_bytes: u64,
     pub(super) vram_bytes: u64,
+    pub(super) devices: StageDevices,
     first_joined_mesh_ts: Option<u64>,
     pub(super) cached_slice_bytes: u64,
     pub(super) missing_artifact_bytes: u64,
@@ -427,8 +500,8 @@ pub(super) struct SplitParticipant {
     /// to be inferred.
     pub(super) decode_batch_policy_supported: bool,
     availability_score: u32,
-    /// Weight bytes per second this node streams during decode, from its GPU
-    /// memory-bandwidth benchmark. Used by `--auto-balance` placement.
+    /// Estimated weight bytes per second during decode. Missing or stale
+    /// bandwidth leaves this unknown until a running stage can be observed.
     pub(super) decode_bytes_per_second: Option<u64>,
 }
 
@@ -440,7 +513,9 @@ impl SplitParticipant {
     ) -> Self {
         Self {
             node_id,
+            advertised_vram_bytes: vram_bytes,
             vram_bytes,
+            devices: StageDevices::default(),
             first_joined_mesh_ts,
             cached_slice_bytes: 0,
             missing_artifact_bytes: 0,
@@ -450,6 +525,17 @@ impl SplitParticipant {
             availability_score: 0,
             decode_bytes_per_second: None,
         }
+    }
+
+    pub(super) fn with_stage_capacity(mut self, capacity: u64) -> Self {
+        self.vram_bytes = capacity.min(self.advertised_vram_bytes);
+        self
+    }
+
+    fn with_devices(mut self, devices: StageDevices) -> Self {
+        self.vram_bytes = devices.capacity(self.vram_bytes);
+        self.devices = devices;
+        self
     }
 
     pub(super) fn with_decode_speed(mut self, decode_bytes_per_second: Option<u64>) -> Self {
@@ -495,7 +581,7 @@ impl SplitParticipant {
     }
 
     #[cfg(test)]
-    pub(super) fn to_topology_participant(self) -> skippy::StageTopologyParticipant {
+    pub(super) fn to_topology_participant(&self) -> skippy::StageTopologyParticipant {
         skippy::StageTopologyParticipant {
             node_id: self.node_id,
             vram_bytes: self.vram_bytes,
@@ -699,50 +785,29 @@ pub(super) async fn collect_split_participant_membership(
     }
 }
 
-/// Total GPU memory bandwidth across a node's GPUs, as bytes per second.
-///
-/// A stage runs on one device, but on Apple Silicon there is one GPU and on
-/// multi-GPU hosts a stage spans the devices its layers are spread over, so
-/// the sum is the right first-order rate. Absolute accuracy does not matter —
-/// only the ratio between nodes moves the cut — and runtime measurement
-/// replaces it once stages are serving.
-pub(super) fn decode_bytes_per_second_from_gbps(gbps: Option<&[f64]>) -> Option<u64> {
-    let total: f64 = gbps?
-        .iter()
-        .filter(|value| value.is_finite() && **value > 0.0)
-        .sum();
-    (total > 0.0).then_some((total * 1_000_000_000.0) as u64)
-}
-
-/// Parse the comma-joined per-GPU bandwidth a peer gossips.
-pub(super) fn decode_bytes_per_second_from_gossip(gbps: Option<&str>) -> Option<u64> {
-    let values = gbps?
-        .split(',')
-        .filter_map(|value| value.trim().parse::<f64>().ok())
-        .collect::<Vec<_>>();
-    decode_bytes_per_second_from_gbps(Some(&values))
-}
-
 pub(super) async fn collect_split_participants(
     node: &mesh::Node,
     model_name: &str,
     model_ref: &str,
     runtime_profile: &str,
     package: &skippy::SkippyPackageIdentity,
-    local_vram_override: Option<u64>,
+    local: LocalStageResources,
     local_source_required: bool,
 ) -> SplitParticipantSnapshot {
-    let local_bandwidth = node.gpu_mem_bandwidth_gbps.lock().await.clone();
+    let local_bandwidth = node
+        .current_gpu_benchmark()
+        .await
+        .map(|r| r.mem_bandwidth_gbps);
     let mut participants = vec![
         SplitParticipant::local_package(
             node.id(),
-            local_vram_override.unwrap_or_else(|| node.vram_bytes()),
+            node.vram_bytes(),
             Some(node.first_joined_mesh_ts().await.unwrap_or(0)),
             package,
         )
-        .with_decode_speed(decode_bytes_per_second_from_gbps(
-            local_bandwidth.as_deref(),
-        )),
+        .with_stage_capacity(local.capacity(node.vram_bytes()))
+        .with_devices(local.local_devices(node))
+        .with_decode_speed(local.local_rate(local_bandwidth.as_deref())),
     ];
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
@@ -778,6 +843,14 @@ pub(super) async fn collect_split_participants(
             continue;
         }
 
+        let worker = local.for_worker(&peer);
+        let Some(budget) = worker.worker_capacity(&peer) else {
+            excluded.push(SplitParticipantExclusion {
+                node_id: peer.id,
+                reason: SplitParticipantExclusionReason::MissingVram,
+            });
+            continue;
+        };
         // A peer that refuses downloads also skips the artifact prefetch.
         let artifact_transfer_allowed = !peer.refuses_peer_model_downloads
             && node.artifact_transfer_allowed_for_peer(&peer).await;
@@ -795,14 +868,19 @@ pub(super) async fn collect_split_participants(
             Ok(package_signal) => {
                 participants.push(
                     SplitParticipant::new(peer.id, peer.vram_bytes, peer.first_joined_mesh_ts)
+                        .with_stage_capacity(budget)
+                        .with_devices(worker.worker_devices(&peer))
                         .with_package_signals(
                             package_signal,
-                            peer.rtt_ms,
+                            peer.stage_path_rtt_ms(),
                             artifact_transfer_allowed,
                         )
                         .with_decode_batch_policy(peer.decode_batch_policy_supported)
-                        .with_decode_speed(decode_bytes_per_second_from_gossip(
-                            peer.gpu_mem_bandwidth_gbps.as_deref(),
+                        .with_decode_speed(worker.worker_rate(
+                            mesh::current_gpu_bandwidth(&peer),
+                            peer.gpu_vram.as_deref(),
+                            peer.memory.map(|memory| memory.total_bytes),
+                            peer.last_seen.elapsed(),
                         )),
                 );
             }
@@ -1268,7 +1346,6 @@ pub(super) fn collect_topology_participants(
 ) -> Vec<skippy::StageTopologyParticipant> {
     participants
         .iter()
-        .copied()
         .map(SplitParticipant::to_topology_participant)
         .collect()
 }

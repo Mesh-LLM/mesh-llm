@@ -161,6 +161,122 @@ fn test_hardware_changed_same() {
     assert!(!hardware_changed(&fp, &hw));
 }
 
+#[test]
+fn measurements_must_cover_the_inventory_in_device_order() {
+    let mut hw = make_survey(2, vec![8_000_000_000, 16_000_000_000], Some("A, B"), false);
+    let mut outputs = [build_output(None, None), build_output(None, None)];
+    outputs[0].device = "A".into();
+    outputs[1].device = "B".into();
+    assert!(measured_devices(&hw, &outputs).is_ok());
+    assert!(measured_devices(&hw, &outputs[..1]).is_err());
+    outputs.swap(0, 1);
+    assert!(measured_devices(&hw, &outputs).is_err());
+    hw.gpu_count = 1;
+    hw.gpu_vram.pop();
+    assert!(measured_devices(&hw, &outputs).is_err());
+}
+
+#[test]
+fn legacy_multi_gpu_cache_requires_one_verified_measurement() {
+    let hw = make_survey(2, vec![8_000_000_000, 16_000_000_000], Some("A, B"), false);
+    let mut outputs = [build_output(None, None), build_output(None, None)];
+    outputs[0].device = "A".into();
+    outputs[1].device = "B".into();
+    let (gpus, _) = measured_devices(&hw, &outputs).unwrap();
+    let fp = make_fingerprint(gpus, false);
+    let path = unique_temp_json_path("multi-gpu-cache");
+    std::fs::write(&path, serde_json::to_vec(&fp).unwrap()).unwrap();
+    assert!(load_fingerprint(&path).is_none());
+    try_save_fingerprint(&path, &fp).unwrap();
+    assert_eq!(load_fingerprint(&path).unwrap().gpus, fp.gpus);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn a_single_visible_gpu_uses_its_uuid_even_in_the_same_pci_slot() {
+    let mut hw = make_hw_with_gpus();
+    let path = unique_temp_json_path("single-device-cache");
+    let output = [build_output(None, None)];
+    save_result_from_outputs(&path, &hw, &output).unwrap();
+    assert!(load_fingerprint_for(&path, &hw).is_some());
+
+    hw.gpus[0].stable_id = Some("pci:0000:ca:00.0".into());
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    save_result_from_outputs(&path, &hw, &output).unwrap();
+    assert!(load_fingerprint_for(&path, &hw).is_some());
+
+    hw.gpus[0].vendor_uuid = Some("GPU-first".into());
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    save_result_from_outputs(&path, &hw, &output).unwrap();
+    assert!(load_fingerprint_for(&path, &hw).is_some());
+    let cached = std::fs::read_to_string(&path).unwrap();
+    assert!(!cached.contains("GPU-first"));
+    assert!(!cached.contains("0000:ca:00.0"));
+    hw.gpus[0].vendor_uuid = Some("GPU-second".into());
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    hw.gpus[0].vendor_uuid = None;
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn identical_cards_require_the_same_physical_order_on_cache_hits() {
+    let mut hw = make_survey(2, vec![8_000_000_000; 2], Some("A, A"), false);
+    hw.gpus = (0..2)
+        .map(|index| GpuFacts {
+            index,
+            stable_id: Some(format!("uuid:gpu-{index}")),
+            ..Default::default()
+        })
+        .collect();
+    let mut outputs = [build_output(None, None), build_output(None, None)];
+    outputs[0].device = "A".into();
+    outputs[1].device = "A".into();
+    outputs[1].p90_gbps = 100.0;
+    let path = unique_temp_json_path("gpu-order");
+    save_result_from_outputs(&path, &hw, &outputs).unwrap();
+    assert_eq!(
+        load_fingerprint_for(&path, &hw).unwrap().gpus[1].p90_gbps,
+        100.0
+    );
+
+    hw.gpus[0].stable_id = Some("uuid:gpu-1".into());
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    hw.gpus[1].stable_id = Some("uuid:gpu-0".into());
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    // No physical identity in an earlier cache or an ordinal-only backend.
+    hw.gpus[0].stable_id = Some("index:0".into());
+    save_result_from_outputs(&path, &hw, &outputs).unwrap();
+    assert!(load_fingerprint_for(&path, &hw).is_none());
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn startup_reuses_only_current_complete_fingerprints() {
+    let hw = make_hw_with_gpus();
+    let (gpus, _) = build_benchmark_result(&hw, &[build_output(None, None)]);
+    let mut fp = make_fingerprint(gpus, hw.is_soc);
+    let now = 2 * FINGERPRINT_MAX_AGE_SECS;
+    for invalid in [0, now + 1, now - FINGERPRINT_MAX_AGE_SECS] {
+        fp.timestamp_secs = invalid;
+        assert!(!reusable_fingerprint(&fp, &hw, now));
+    }
+    fp.timestamp_secs = now - FINGERPRINT_MAX_AGE_SECS + 1;
+    assert!(reusable_fingerprint(&fp, &hw, now));
+    let loaded = BenchmarkResult::from_gpus(&fp.gpus, fp.timestamp_secs);
+    assert!(measurement_is_current(loaded.timestamp_secs, now));
+    assert!(!measurement_is_current(loaded.timestamp_secs, now + 1));
+    let mut changed = hw.clone();
+    changed.gpu_vram[0] /= 2;
+    assert!(!reusable_fingerprint(&fp, &changed, now));
+    for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+        fp.gpus[0].p90_gbps = invalid;
+        assert!(!reusable_fingerprint(&fp, &hw, now));
+    }
+    fp.gpus.clear();
+    assert!(!reusable_fingerprint(&fp, &hw, now));
+}
+
 // 2. VRAM differs → true
 #[test]
 fn test_hardware_changed_vram() {

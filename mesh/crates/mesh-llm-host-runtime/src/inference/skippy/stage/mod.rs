@@ -41,6 +41,7 @@ struct StageControlState {
     sessions: Option<SessionRegistry>,
     stages: HashMap<String, RunningStage>,
     coordinator_claims: ClaimFence,
+    worker_tuning: skippy_serving::settings::ServingTuning,
     readiness_probe: Option<StageReadinessProbe>,
     telemetry: super::SkippyTelemetryOptions,
 }
@@ -72,15 +73,17 @@ impl StageControlHandle {
 pub(crate) fn spawn_stage_control_loop(
     telemetry: super::SkippyTelemetryOptions,
 ) -> StageControlHandle {
-    spawn_stage_control_with_sessions(telemetry, None)
+    spawn_stage_control_with_sessions(telemetry, None, Default::default())
 }
 
 pub(crate) fn spawn_stage_control_with_sessions(
     telemetry: super::SkippyTelemetryOptions,
     sessions: Option<SessionRegistry>,
+    worker_tuning: skippy_serving::settings::ServingTuning,
 ) -> StageControlHandle {
     spawn_stage_control_loop_with_state(StageControlState {
         sessions,
+        worker_tuning,
         telemetry,
         ..Default::default()
     })
@@ -456,7 +459,7 @@ impl StageControlState {
         let config = stage_config(&effective_load, resolved_package.as_ref())?;
         let compute_meter = Arc::new(skippy_serving::compute_meter::StageComputeMeter::default());
         let options = BinaryStageOptions {
-            tuning: Default::default(),
+            tuning: self.worker_tuning.clone(),
             config,
             topology: None,
             bind_addr,

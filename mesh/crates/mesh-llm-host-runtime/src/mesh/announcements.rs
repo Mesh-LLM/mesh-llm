@@ -9,6 +9,8 @@ use super::{
 };
 use crate::mesh::requirements::current_time_unix_ms;
 use crate::models::append_external_inference_models;
+use crate::system::benchmark::{BenchmarkResult, measurement_is_current};
+use mesh_llm_membership::peer_state::AdvertisedGpuBandwidth;
 use std::collections::HashMap;
 
 pub(crate) struct LocalAnnouncementData {
@@ -36,7 +38,7 @@ pub(crate) struct LocalAnnouncementData {
     artifact_transfer_supported: bool,
     advertised_model_throughput: Vec<crate::network::metrics::ModelThroughputHint>,
     cache_affinity: Option<mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement>,
-    gpu_mem_bandwidth_gbps: Option<String>,
+    gpu_mem_bandwidth_gbps: Option<AdvertisedGpuBandwidth>,
     gpu_compute_tflops_fp32: Option<String>,
     gpu_compute_tflops_fp16: Option<String>,
     inference_admission_state: Option<crate::proto::node::InferenceAdmissionState>,
@@ -58,7 +60,26 @@ pub fn backfill_legacy_descriptors(ann: &mut PeerAnnouncement) {
     }
 }
 
+fn format_gpu_metrics(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|f| format!("{f:.2}"))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 impl Node {
+    pub(crate) async fn current_gpu_benchmark(&self) -> Option<BenchmarkResult> {
+        self.gpu_benchmark
+            .lock()
+            .await
+            .as_ref()
+            .filter(|sample| {
+                measurement_is_current(sample.timestamp_secs, current_time_unix_ms() / 1_000)
+            })
+            .cloned()
+    }
+
     pub(crate) async fn collect_rebroadcast_announcements(
         &self,
         stale_cutoff: std::time::Instant,
@@ -147,6 +168,7 @@ impl Node {
             .iter()
             .filter_map(|(id, peer)| Some((id.to_string(), peer.stage_path_rtt_ms()?)))
             .collect();
+        let benchmark = self.current_gpu_benchmark().await;
         LocalAnnouncementData {
             peer_rtt_ms,
             role: self.role.lock().await.clone(),
@@ -174,18 +196,18 @@ impl Node {
                 && crate::models::artifact_transfer::artifact_transfer_advertised(&owner_summary),
             advertised_model_throughput,
             cache_affinity: Some(cache_affinity),
-            gpu_mem_bandwidth_gbps: Self::format_optional_locked_f32_list(
-                &self.gpu_mem_bandwidth_gbps,
-            )
-            .await,
-            gpu_compute_tflops_fp32: Self::format_optional_locked_f32_list(
-                &self.gpu_compute_tflops_fp32,
-            )
-            .await,
-            gpu_compute_tflops_fp16: Self::format_optional_locked_f32_list(
-                &self.gpu_compute_tflops_fp16,
-            )
-            .await,
+            gpu_mem_bandwidth_gbps: benchmark.as_ref().map(|sample| AdvertisedGpuBandwidth {
+                csv: format_gpu_metrics(&sample.mem_bandwidth_gbps),
+                measured_at_unix_secs: Some(sample.timestamp_secs),
+            }),
+            gpu_compute_tflops_fp32: benchmark
+                .as_ref()
+                .and_then(|sample| sample.compute_tflops_fp32.as_deref())
+                .map(format_gpu_metrics),
+            gpu_compute_tflops_fp16: benchmark
+                .as_ref()
+                .and_then(|sample| sample.compute_tflops_fp16.as_deref())
+                .map(format_gpu_metrics),
             inference_admission_state: activity_advertisement.admission_state,
         }
     }
@@ -241,18 +263,6 @@ impl Node {
         self.mark_receipts(&mut descriptors);
         descriptors.extend(self.plugin_inference_descriptors().await);
         descriptors
-    }
-
-    pub(crate) async fn format_optional_locked_f32_list(
-        values: &tokio::sync::Mutex<Option<Vec<f64>>>,
-    ) -> Option<String> {
-        values.lock().await.as_ref().map(|values| {
-            values
-                .iter()
-                .map(|f| format!("{:.2}", f))
-                .collect::<Vec<_>>()
-                .join(",")
-        })
     }
 
     /// Builds this node's own gossip announcement from freshly collected

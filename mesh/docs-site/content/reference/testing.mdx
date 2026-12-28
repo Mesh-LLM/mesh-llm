@@ -155,7 +155,8 @@ mesh-llm serve --model Qwen2.5-32B --join <TOKEN>
 
 - `--split` forces tensor split even when model fits on host
 - Both nodes participate in the distributed serving path.
-- Tensor split proportional to VRAM (e.g. `0.67,0.33`)
+- The default minimises single-request decode time within memory limits
+  when all candidates have valid rates. Otherwise check the capacity fallback.
 - Draft model auto-detected and used
 
 ### 4. Two GPU nodes, model too big for one
@@ -526,7 +527,7 @@ mesh-llm serve --model Qwen2.5-3B --join <TOKEN> --port 9338 --split --max-vram 
 
 - Host starts solo, then re-elects with split when worker joins
 - Worker joins the mesh and proxies assigned inference traffic to the serving path
-- Tensor split proportional to VRAM (e.g. `0.98,0.02`)
+- Check that the worker's assigned layers and runtime allocations fit its cap.
 - Kill worker → host detects via heartbeat (~60s), reverts to solo mode
 
 ### 15. Passive client on one machine

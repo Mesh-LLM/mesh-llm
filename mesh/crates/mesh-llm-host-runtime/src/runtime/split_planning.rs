@@ -3,15 +3,21 @@ use anyhow::{Context, Result};
 pub(crate) use skippy_coordinator::topology::PlacementObjective;
 use skippy_coordinator::topology::{
     LockedTopologyStage, PairwiseRtt, ThroughputEstimate, TopologyNode, TopologyPlan,
-    TopologyPlanningInput, TopologyStagePlan, context_scaled_kv_bytes,
-    default_runtime_headroom_bytes, diagnostic_candidate_bytes_per_layer, estimate_plan_throughput,
-    minimum_valid_context, plan_locked_topology, plan_topology_with_stage0, rebalance_topology,
-    repriced_stage_weight_bytes, required_stage_bytes,
+    TopologyPlanningInput, TopologyStagePlan, default_runtime_headroom_bytes,
+    diagnostic_candidate_bytes_per_layer, estimate_plan_throughput, minimum_valid_context,
+    plan_locked_topology_with_stage_admission, plan_topology_with_stage_admission,
+    plan_topology_with_stage0, repriced_stage_weight_bytes,
 };
 use std::collections::HashMap;
 
 use super::local::{SplitParticipant, SplitParticipantExclusion};
 use super::split_topology_lock::LockedSplitStageAssignment;
+
+mod admission;
+mod placement;
+pub(super) use admission::validate_split_capacity;
+pub(crate) use placement::SplitPlacementPolicy;
+pub(super) use placement::has_complete_rates;
 
 // Skippy owns the split runtime's fixed headroom and KV compute reserve.
 // Mesh supplies measured node budgets and reports the selected placement.
@@ -24,6 +30,7 @@ pub(super) struct SplitTopologyPlanInput {
     pub(super) model_weight_bytes: u64,
     pub(super) layer_weight_bytes: Vec<u64>,
     pub(super) kv_bytes_per_token: u64,
+    pub(super) kv_bytes_per_token_by_layer: Vec<u64>,
     /// KV per token the final stage holds beyond its layers'.
     pub(super) final_layer_kv_bytes_per_token: u64,
     pub(super) recurrent_bytes_per_sequence_by_layer: Vec<u64>,
@@ -113,59 +120,11 @@ pub(super) fn warn_if_decode_batch_policy_unsupported(
     );
 }
 
-/// How a split chooses its layer boundaries, and whether they keep moving.
-///
-/// These were one `auto_balance: bool`, which conflated two decisions that do
-/// not always travel together. `--auto-balance` wants both: cut by measured
-/// node speed, then keep re-cutting from observed stage busy time. A
-/// latency-shaped deployment wants the speed-aware cut and *not* the closed
-/// loop — one in-flight request produces too noisy a busy-time signal to
-/// rebalance on, and the controller's propose/measure/rollback cycle costs a
-/// drain and a cutover each time it tries.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct SplitPlacementPolicy {
-    /// Re-cut by measured node speed instead of packing the largest node
-    /// first, optimising for this objective. `None` keeps capacity-only
-    /// placement, which is what a split does without `--auto-balance`.
-    pub(crate) speed_aware: Option<PlacementObjective>,
-    /// Keep re-cutting from observed stage busy time while serving.
-    pub(crate) closed_loop: bool,
-}
-
-impl SplitPlacementPolicy {
-    /// Capacity-only placement: the historical default.
-    pub(crate) const CAPACITY_ONLY: Self = Self {
-        speed_aware: None,
-        closed_loop: false,
-    };
-
-    /// What `--auto-balance` has always meant.
-    pub(crate) const AUTO_BALANCE: Self = Self {
-        speed_aware: Some(PlacementObjective::Throughput),
-        closed_loop: true,
-    };
-
-    /// Cut for one request's total serial decode time, and leave it there.
-    pub(crate) const LATENCY_RECUT: Self = Self {
-        speed_aware: Some(PlacementObjective::Latency),
-        closed_loop: false,
-    };
-
-    /// Whether the planner should re-cut at all.
-    pub(crate) const fn recuts(self) -> bool {
-        self.speed_aware.is_some()
-    }
-
-    /// The objective to re-cut for. Meaningless unless [`Self::recuts`].
-    pub(crate) fn objective(self) -> PlacementObjective {
-        self.speed_aware.unwrap_or_default()
-    }
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct SplitTopologyResourceInputs {
     pub(super) native_context_length: u32,
     pub(super) kv_bytes_per_token: u64,
+    pub(super) kv_bytes_per_token_by_layer: Vec<u64>,
     pub(super) recurrent_bytes_per_sequence_by_layer: Vec<u64>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) parallel_override: Option<usize>,
@@ -193,6 +152,7 @@ pub(super) struct SplitTopologyResourceInputs {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct SplitCapacityModel {
     kv_bytes_per_token: u64,
+    kv_bytes_per_token_by_layer: Vec<u64>,
     recurrent_bytes_per_sequence_by_layer: Vec<u64>,
     context_length: u32,
     parallel_lanes: usize,
@@ -217,6 +177,7 @@ impl SplitCapacityModel {
     ) -> Self {
         Self {
             kv_bytes_per_token: resources.kv_bytes_per_token,
+            kv_bytes_per_token_by_layer: resources.kv_bytes_per_token_by_layer.clone(),
             recurrent_bytes_per_sequence_by_layer: resources
                 .recurrent_bytes_per_sequence_by_layer
                 .clone(),
@@ -236,6 +197,7 @@ impl SplitCapacityModel {
     pub(super) fn weights_only() -> Self {
         Self {
             kv_bytes_per_token: 0,
+            kv_bytes_per_token_by_layer: Vec::new(),
             recurrent_bytes_per_sequence_by_layer: Vec::new(),
             context_length: 0,
             parallel_lanes: 1,
@@ -251,16 +213,35 @@ pub(super) struct PlannedRuntimeSliceTopology {
     pub(super) stages: Vec<RuntimeSliceStagePlan>,
     pub(super) context_length: u32,
     pub(super) slots: usize,
+    pub(super) speed_aware: bool,
+    /// Maximum resident model bytes in stage order after runtime and draft reservations.
+    pub(super) weight_limits: Vec<u64>,
 }
 
 fn plan_split_topology_with_stage0(
     input: SplitTopologyPlanInput,
     required_stage0: iroh::EndpointId,
+    package: &skippy::SkippyPackageIdentity,
+    participants: &[SplitParticipant],
 ) -> Result<SplitTopologyPlan> {
-    let input = topology_planning_input(input);
+    let mut input = topology_planning_input(input);
+    if input.auto_balance && package.layer_weight_bytes.len() == input.layer_count as usize {
+        input.input_lookup_bytes = skippy_api::package::input_lookup_bytes(package);
+    }
     let required_stage0 = required_stage0.to_string();
-    let plan = plan_topology_with_stage0(&input, &required_stage0)
-        .context("plan skippy split topology with canonical stage 0")?;
+    let plan = if participants.iter().any(|peer| peer.devices.needs_ranges()) {
+        let peers = participant_index_by_id(participants);
+        plan_topology_with_stage_admission(
+            &input,
+            &required_stage0,
+            |id, start, costs, context, lanes| {
+                validate_device_range(&peers, id, start, costs, context, lanes).is_ok()
+            },
+        )
+    } else {
+        plan_topology_with_stage0(&input, &required_stage0)
+    }
+    .context("plan skippy split topology with canonical stage 0")?;
     Ok(split_topology_plan(plan))
 }
 
@@ -281,7 +262,9 @@ fn topology_planning_input(input: SplitTopologyPlanInput) -> TopologyPlanningInp
         layer_count: input.layer_count,
         model_weight_bytes: input.model_weight_bytes,
         layer_weight_bytes: input.layer_weight_bytes,
+        input_lookup_bytes: 0,
         kv_bytes_per_token: input.kv_bytes_per_token,
+        kv_bytes_per_token_by_layer: input.kv_bytes_per_token_by_layer,
         recurrent_bytes_per_sequence_by_layer: input.recurrent_bytes_per_sequence_by_layer,
         reserved_sequence_ids: input.reserved_sequence_ids,
         minimum_nodes: input.minimum_nodes,
@@ -313,12 +296,12 @@ pub(super) fn split_participants_for_stages(
 ) -> Vec<SplitParticipant> {
     let participant_by_node = participants
         .iter()
-        .copied()
         .map(|participant| (participant.node_id, participant))
         .collect::<HashMap<_, _>>();
     stages
         .iter()
         .filter_map(|stage| participant_by_node.get(&stage.node_id).copied())
+        .cloned()
         .collect()
 }
 
@@ -341,7 +324,7 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
     );
 
     let participant_by_id = participant_index_by_id(participants);
-    let plan_auto_balance = resources.placement.recuts();
+    let placement = resources.placement;
     // The initial-cut override is an acceptance-test knob for the *controller*,
     // so it is gated on the closed loop and not on "did we re-cut". A
     // latency-shaped plan re-cuts and runs no controller, so letting the
@@ -351,6 +334,7 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
     let closed_loop_placement = resources.placement.closed_loop;
     let capacity_resources = resources.clone();
     let plan_input = runtime_slice_plan_input(package, participants, resources.clone());
+    let speed_aware = plan_input.auto_balance;
     let plan = plan_runtime_slice_topology_result(
         SplitPlanAttempt {
             topology_id,
@@ -364,16 +348,7 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
         required_stage0,
     )?;
 
-    let plan_labels = PlannedSliceTopologyLabels {
-        context_length: plan.context_length,
-        slots: plan.parallel_lanes,
-        estimated_decode_network_ms_per_token: plan.estimated_decode_network_ms_per_token,
-        decode_tpot_target_met: plan.decode_tpot_target_met,
-        auto_balance_applied: plan.throughput.is_some(),
-        stage_decode_ms: plan.throughput.as_ref().map(stage_decode_ms_labels),
-        stage_idle_pct: plan.throughput.as_ref().map(stage_idle_pct_labels),
-    };
-    let mut stages = map_runtime_slice_stages(plan.stages, &participant_by_id)?;
+    let mut stages = map_runtime_slice_stages(&plan.stages, &participant_by_id)?;
     stages.sort_by_key(|stage| stage.stage_index);
     apply_initial_cut_override(&mut stages, package, closed_loop_placement);
     let capacity = SplitCapacityModel::new(
@@ -381,7 +356,7 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
         plan.context_length,
         plan.parallel_lanes,
     );
-    validate_split_capacity(
+    let weight_limits = validate_split_capacity(
         model_ref,
         package,
         participants,
@@ -389,75 +364,14 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
         excluded,
         &capacity,
     )?;
-    log_planned_slice_topology(
-        topology_id,
-        model_ref,
-        plan_auto_balance,
-        plan_labels,
-        &stages,
-    );
+    placement.log_plan(topology_id, model_ref, &plan, &stages, speed_aware);
     Ok(PlannedRuntimeSliceTopology {
         stages,
+        weight_limits,
+        speed_aware,
         context_length: plan.context_length,
         slots: plan.parallel_lanes,
     })
-}
-
-/// Summary of a finished plan, captured before its stages are mapped so the
-/// placement summary can be logged after capacity validation.
-struct PlannedSliceTopologyLabels {
-    context_length: u32,
-    slots: usize,
-    estimated_decode_network_ms_per_token: Option<u32>,
-    decode_tpot_target_met: Option<bool>,
-    auto_balance_applied: bool,
-    stage_decode_ms: Option<Vec<String>>,
-    stage_idle_pct: Option<Vec<String>>,
-}
-
-/// Log the planned placement, calling out a speed-aware request that fell back
-/// to the memory-only cut because a placed peer has no measured speed.
-///
-/// `speed_aware_placement_requested` rather than `auto_balance_requested`: a
-/// latency-shaped plan re-cuts by speed without running the controller, so
-/// naming the field after `--auto-balance` would report a controller that is
-/// not there.
-fn log_planned_slice_topology(
-    topology_id: &str,
-    model_ref: &str,
-    plan_auto_balance: bool,
-    labels: PlannedSliceTopologyLabels,
-    stages: &[RuntimeSliceStagePlan],
-) {
-    let PlannedSliceTopologyLabels {
-        context_length,
-        slots,
-        estimated_decode_network_ms_per_token,
-        decode_tpot_target_met,
-        auto_balance_applied,
-        stage_decode_ms,
-        stage_idle_pct,
-    } = labels;
-    if plan_auto_balance && !auto_balance_applied {
-        tracing::warn!(
-            model_ref,
-            "speed-aware placement requested but at least one placed peer has no measured decode speed; keeping the memory-only placement"
-        );
-    }
-    tracing::info!(
-        topology_id,
-        model_ref,
-        context_length,
-        slots,
-        estimated_decode_network_ms_per_token,
-        decode_tpot_target_met,
-        stages = ?split_stage_plan_labels(stages),
-        speed_aware_placement_requested = plan_auto_balance,
-        auto_balance_applied,
-        stage_decode_ms = ?stage_decode_ms,
-        stage_idle_pct = ?stage_idle_pct,
-        "planned resource-aware split runtime topology"
-    );
 }
 
 pub(super) fn plan_locked_runtime_slice_topology_with_resources(
@@ -489,16 +403,34 @@ pub(super) fn plan_locked_runtime_slice_topology_with_resources(
         .collect::<Vec<_>>();
     let capacity_resources = resources.clone();
     let input = runtime_slice_plan_input(package, participants, resources);
-    let plan = plan_locked_topology(&topology_planning_input(input), &locked_stages)
-        .context("validate locked skippy split topology")?;
-    let mut stages = map_runtime_slice_stages(plan.stages, &participant_by_id)?;
+    let mut rejection = None;
+    let plan = plan_locked_topology_with_stage_admission(
+        &topology_planning_input(input),
+        &locked_stages,
+        |id, start, costs, context, lanes| {
+            if let Err(error) =
+                validate_device_range(&participant_by_id, id, start, costs, context, lanes)
+            {
+                rejection = Some(error);
+                return false;
+            }
+            true
+        },
+    )
+    // Keep the device-specific diagnostic if no workload fits the lock.
+    .map_err(|error| {
+        rejection.unwrap_or_else(|| {
+            anyhow::Error::new(error).context("validate locked skippy split topology")
+        })
+    })?;
+    let mut stages = map_runtime_slice_stages(&plan.stages, &participant_by_id)?;
     stages.sort_by_key(|stage| stage.stage_index);
     let capacity = SplitCapacityModel::new(
         &capacity_resources,
         plan.context_length,
         plan.parallel_lanes,
     );
-    validate_split_capacity(
+    let weight_limits = validate_split_capacity(
         model_ref,
         package,
         participants,
@@ -518,6 +450,8 @@ pub(super) fn plan_locked_runtime_slice_topology_with_resources(
     );
     Ok(PlannedRuntimeSliceTopology {
         stages,
+        weight_limits,
+        speed_aware: false,
         context_length: plan.context_length,
         slots: plan.parallel_lanes,
     })
@@ -537,7 +471,12 @@ fn plan_runtime_slice_topology_result(
     plan_input: SplitTopologyPlanInput,
     required_stage0: iroh::EndpointId,
 ) -> Result<SplitTopologyPlan> {
-    match plan_split_topology_with_stage0(plan_input, required_stage0) {
+    match plan_split_topology_with_stage0(
+        plan_input,
+        required_stage0,
+        attempt.package,
+        attempt.participants,
+    ) {
         Ok(plan) => Ok(plan),
         Err(err) => {
             let reason = split_topology_failure_reason(
@@ -561,74 +500,8 @@ fn plan_runtime_slice_topology_result(
     }
 }
 
-/// A throughput re-cut of a running split, from measured per-node rates.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct MeasuredRebalance {
-    pub(super) boundaries: Vec<(iroh::EndpointId, u32, u32)>,
-    pub(super) bottleneck_before_nanos: u64,
-    pub(super) bottleneck_after_nanos: u64,
-}
-
-/// Re-cut `stages` (same nodes, same order) so stage decode times balance
-/// under `measured_rates` (weight bytes per busy second, per stage node).
-/// `None` when a node has no measurement, no feasible cut exists, or the
-/// current cut is already the balanced one.
-pub(super) fn measured_rebalance(
-    package: &skippy::SkippyPackageIdentity,
-    participants: &[SplitParticipant],
-    resources: SplitTopologyResourceInputs,
-    stages: &[RuntimeSliceStagePlan],
-    context_length: u32,
-    parallel_lanes: usize,
-    measured_rates: &HashMap<iroh::EndpointId, u64>,
-) -> Option<MeasuredRebalance> {
-    let measured = participants
-        .iter()
-        .map(|participant| {
-            participant.with_decode_speed(measured_rates.get(&participant.node_id).copied())
-        })
-        .collect::<Vec<_>>();
-    let input = topology_planning_input(runtime_slice_plan_input(package, &measured, resources));
-    let current = TopologyPlan {
-        context_length,
-        parallel_lanes,
-        stages: stages
-            .iter()
-            .map(|stage| TopologyStagePlan {
-                stage_id: stage.stage_id.clone(),
-                stage_index: stage.stage_index,
-                node_id: stage.node_id.to_string(),
-                layer_start: stage.layer_start,
-                layer_end: stage.layer_end,
-                parameter_bytes: stage.parameter_bytes,
-            })
-            .collect(),
-        estimated_decode_network_ms_per_token: None,
-        decode_tpot_target_met: None,
-        throughput: None,
-    };
-    let before = estimate_plan_throughput(&input, &current)?;
-    let rebalanced = rebalance_topology(&input, &current)?;
-    let after = rebalanced.throughput.as_ref()?;
-    let node_by_id = stages
-        .iter()
-        .map(|stage| (stage.node_id.to_string(), stage.node_id))
-        .collect::<HashMap<_, _>>();
-    let boundaries = rebalanced
-        .stages
-        .iter()
-        .map(|stage| {
-            node_by_id
-                .get(&stage.node_id)
-                .map(|node| (*node, stage.layer_start, stage.layer_end))
-        })
-        .collect::<Option<Vec<_>>>()?;
-    Some(MeasuredRebalance {
-        boundaries,
-        bottleneck_before_nanos: before.bottleneck_decode_nanos,
-        bottleneck_after_nanos: after.bottleneck_decode_nanos,
-    })
-}
+mod rebalance;
+pub(super) use rebalance::{MeasuredRebalance, measured_rebalance};
 
 /// `stage-N@node:ms` per stage, for plan logs.
 pub(super) fn stage_decode_ms_labels(throughput: &ThroughputEstimate) -> Vec<String> {
@@ -647,22 +520,38 @@ pub(super) fn stage_decode_ms_labels(throughput: &ThroughputEstimate) -> Vec<Str
         .collect()
 }
 
-/// Share of each pipeline cycle a stage waits on the bottleneck, as percent.
-pub(super) fn stage_idle_pct_labels(throughput: &ThroughputEstimate) -> Vec<String> {
+/// Predicted idle share of each compute cycle at the planned concurrency.
+pub(super) fn stage_idle_pct_labels(throughput: &ThroughputEstimate, lanes: usize) -> Vec<String> {
     throughput
-        .idle_basis_points()
+        .idle_basis_points_for_lanes(
+            std::num::NonZeroUsize::new(lanes).unwrap_or(std::num::NonZeroUsize::MIN),
+        )
         .into_iter()
         .enumerate()
         .map(|(index, idle)| format!("stage-{index}:{:.0}%", f64::from(idle) / 100.0))
         .collect()
 }
 
-fn participant_index_by_id(participants: &[SplitParticipant]) -> HashMap<String, SplitParticipant> {
+fn participant_index_by_id(
+    participants: &[SplitParticipant],
+) -> HashMap<String, &SplitParticipant> {
     participants
         .iter()
-        .copied()
         .map(|participant| (participant.node_id.to_string(), participant))
         .collect()
+}
+
+fn validate_device_range(
+    peers: &HashMap<String, &SplitParticipant>,
+    id: &str,
+    start: usize,
+    costs: &[u64],
+    context: u32,
+    lanes: usize,
+) -> Result<()> {
+    let peer = peers.get(id).context("unknown split stage owner")?;
+    peer.devices
+        .validate_at(peer.node_id, start, costs, context, lanes)
 }
 
 fn runtime_slice_plan_input(
@@ -682,6 +571,7 @@ fn runtime_slice_plan_input(
             charged_layer_weight_bytes(package, resources.final_stage_reserve_bytes)
         },
         kv_bytes_per_token: resources.kv_bytes_per_token,
+        kv_bytes_per_token_by_layer: resources.kv_bytes_per_token_by_layer,
         final_layer_kv_bytes_per_token: resources.final_stage_kv_bytes_per_token,
         recurrent_bytes_per_sequence_by_layer: resources.recurrent_bytes_per_sequence_by_layer,
         reserved_sequence_ids: 0,
@@ -696,12 +586,12 @@ fn runtime_slice_plan_input(
                 detected_vram_bytes: participant.vram_bytes,
                 max_vram_bytes: Some(participant.vram_bytes),
                 runtime_headroom_bytes: default_runtime_headroom_bytes(participant.vram_bytes),
-                stage_transfer_latency_ms: participant.rtt_ms,
+                stage_transfer_latency_ms: participant.rtt_ms.filter(|&ms| ms > 0),
                 decode_bytes_per_second: participant.decode_bytes_per_second,
             })
             .collect(),
-        auto_balance: resources.placement.recuts(),
-        placement_objective: resources.placement.objective(),
+        auto_balance: placement::has_complete_rates(participants),
+        placement_objective: resources.placement.objective,
         pairwise_rtt: resources.pairwise_rtt,
     }
 }
@@ -804,35 +694,16 @@ fn charged_layer_weight_bytes(
     weights
 }
 
-/// Per-layer recurrent-state bytes, mirroring the topology planner: the
-/// declared per-layer costs when complete for every layer, otherwise zero.
-fn planner_recurrent_bytes_by_layer(recurrent: &[u64], layer_count: u32) -> Vec<u64> {
-    if recurrent.len() == layer_count as usize {
-        return recurrent.to_vec();
+/// Only an omitted state vector denotes zero cost, just as in Skippy.
+fn planner_recurrent_bytes_by_layer(recurrent: &[u64], layer_count: u32) -> Result<Vec<u64>> {
+    if recurrent.is_empty() {
+        return Ok(vec![0; layer_count as usize]);
     }
-    vec![0; layer_count as usize]
-}
-
-/// Ask Skippy to recheck a stage against the same lane-scaled KV, recurrent,
-/// and compute-reserve costs used by its topology planner.
-fn stage_required_bytes(
-    stage: &RuntimeSliceStagePlan,
-    layer_weights: &[u64],
-    recurrent_by_layer: &[u64],
-    kv_per_layer: u64,
-    context_length: u32,
-    parallel_lanes: usize,
-) -> u64 {
-    required_stage_bytes(
-        layer_weights,
-        recurrent_by_layer,
-        kv_per_layer,
-        context_length,
-        parallel_lanes,
-        stage.layer_start,
-        stage.layer_end,
-    )
-    .unwrap_or(u64::MAX)
+    anyhow::ensure!(
+        recurrent.len() == layer_count as usize,
+        "expected recurrent state costs for {layer_count} executable layers"
+    );
+    Ok(recurrent.to_vec())
 }
 
 /// Move the cut to `boundaries`, keeping each stage's node and order. Ignored
@@ -869,17 +740,17 @@ fn package_layer_weight_bytes(package: &skippy::SkippyPackageIdentity) -> Vec<u6
 }
 
 fn map_runtime_slice_stages(
-    stages: Vec<TopologyStagePlan>,
-    participant_by_id: &HashMap<String, SplitParticipant>,
+    stages: &[TopologyStagePlan],
+    participant_by_id: &HashMap<String, &SplitParticipant>,
 ) -> Result<Vec<RuntimeSliceStagePlan>> {
     stages
-        .into_iter()
+        .iter()
         .map(|stage| {
             let participant = participant_by_id.get(&stage.node_id).ok_or_else(|| {
                 anyhow::anyhow!("topology planner returned unknown node {}", stage.node_id)
             })?;
             Ok(RuntimeSliceStagePlan {
-                stage_id: stage.stage_id,
+                stage_id: stage.stage_id.clone(),
                 stage_index: stage.stage_index,
                 node_id: participant.node_id,
                 layer_start: stage.layer_start,
@@ -919,7 +790,7 @@ fn split_topology_failure_reason(
                 .vram_bytes
                 .saturating_sub(default_runtime_headroom_bytes(participant.vram_bytes))
         })
-        .sum::<u64>();
+        .fold(0u64, u64::saturating_add);
     let max_placeable_layers = participants
         .iter()
         .map(|participant| {
@@ -929,7 +800,7 @@ fn split_topology_failure_reason(
                 bytes_per_layer,
             )
         })
-        .sum::<u64>();
+        .fold(0u64, u64::saturating_add);
     let estimated_total_bytes = bytes_per_layer.saturating_mul(u64::from(package.layer_count));
 
     format!(
@@ -1002,13 +873,14 @@ pub(super) fn split_participant_labels(participants: &[SplitParticipant]) -> Vec
         .iter()
         .map(|participant| {
             format!(
-                "{}:{} cached={} missing={} rtt={}ms transfer={}",
+                "{}:{} cached={} missing={} rtt={}ms transfer={} decode_bytes_per_second={:?}",
                 participant.node_id.fmt_short(),
                 format_gb(participant.vram_bytes),
                 format_gb(participant.cached_slice_bytes),
                 format_gb(participant.missing_artifact_bytes),
                 participant.rtt_ms.unwrap_or_default(),
-                participant.artifact_transfer_supported
+                participant.artifact_transfer_supported,
+                participant.decode_bytes_per_second
             )
         })
         .collect()
@@ -1027,101 +899,6 @@ pub(super) fn split_participant_exclusion_labels(
             )
         })
         .collect()
-}
-
-/// Validate a finished split placement against aggregate mesh capacity and
-/// the topology planner's per-node capacity model.
-///
-/// The per-stage check re-runs the planner's own budgeting — usable VRAM
-/// after runtime headroom, context-scaled KV charged at the compute reserve,
-/// and lane-scaled recurrent state — over the ranges the stages actually
-/// hold. For planner-produced placement this is idempotent: the planner never
-/// emits a stage exceeding the same budget it planned with. For boundaries
-/// moved after planning by `apply_initial_cut_override` it is the only real
-/// check, because the planner never saw the overridden cut.
-pub(super) fn validate_split_capacity(
-    model_ref: &str,
-    package: &skippy::SkippyPackageIdentity,
-    participants: &[SplitParticipant],
-    stages: &[RuntimeSliceStagePlan],
-    excluded: &[SplitParticipantExclusion],
-    capacity: &SplitCapacityModel,
-) -> Result<()> {
-    let total_vram_bytes = participants
-        .iter()
-        .map(|participant| participant.vram_bytes)
-        .sum::<u64>();
-    // Use raw model weight for aggregate split check — the topology planner
-    // already performed detailed per-node budgeting with KV and headroom.
-    let required_total_bytes = package.source_model_bytes;
-    anyhow::ensure!(
-        total_vram_bytes >= required_total_bytes,
-        "{}",
-        format_aggregate_split_capacity_error(
-            model_ref,
-            required_total_bytes,
-            total_vram_bytes,
-            participants,
-            excluded
-        )
-    );
-
-    let vram_by_node = participants
-        .iter()
-        .map(|participant| (participant.node_id, participant.vram_bytes))
-        .collect::<HashMap<_, _>>();
-    let layer_weights = charged_layer_weight_bytes(package, capacity.final_stage_reserve_bytes);
-    let recurrent_by_layer = planner_recurrent_bytes_by_layer(
-        &capacity.recurrent_bytes_per_sequence_by_layer,
-        package.layer_count,
-    );
-    let kv_per_layer = capacity
-        .kv_bytes_per_token
-        .div_ceil(u64::from(package.layer_count.max(1)));
-    for stage in stages {
-        let node_vram = vram_by_node
-            .get(&stage.node_id)
-            .copied()
-            .unwrap_or_default();
-        let headroom = if capacity.budgets_runtime_headroom {
-            default_runtime_headroom_bytes(node_vram)
-        } else {
-            0
-        };
-        let usable_vram_bytes = node_vram.saturating_sub(headroom);
-        let required_bytes = stage_required_bytes(
-            stage,
-            &layer_weights,
-            &recurrent_by_layer,
-            kv_per_layer,
-            capacity.context_length,
-            capacity.parallel_lanes,
-        )
-        .saturating_add(if stage.layer_end >= package.layer_count {
-            context_scaled_kv_bytes(
-                capacity.final_stage_kv_bytes_per_token,
-                capacity.context_length,
-                capacity.parallel_lanes,
-            )
-            .unwrap_or(u64::MAX)
-        } else {
-            0
-        });
-        anyhow::ensure!(
-            usable_vram_bytes >= required_bytes,
-            "{} assigned to {} for {model_ref} exceeds node capacity: requires {} against usable {} (node budget {} minus {} runtime headroom) for {} layer(s) of repriced weights plus context-scaled KV at the compute reserve and recurrent state (context {}, {} lane(s))",
-            stage.stage_id,
-            stage.node_id.fmt_short(),
-            format_gb(required_bytes),
-            format_gb(usable_vram_bytes),
-            format_gb(node_vram),
-            format_gb(headroom),
-            stage.layer_end.saturating_sub(stage.layer_start),
-            capacity.context_length,
-            capacity.parallel_lanes,
-        );
-    }
-    Ok(())
 }
 
 pub(super) fn format_aggregate_split_capacity_error(
@@ -1203,6 +980,8 @@ impl SplitCapacityReadinessReport {
 
 #[cfg(test)]
 mod tests {
+    mod placement;
+
     use super::super::local_package::SplitParticipantExclusionReason;
     use super::*;
     use iroh::SecretKey;
@@ -1305,6 +1084,7 @@ mod tests {
     ) -> SplitCapacityModel {
         SplitCapacityModel {
             kv_bytes_per_token,
+            kv_bytes_per_token_by_layer: Vec::new(),
             recurrent_bytes_per_sequence_by_layer,
             context_length,
             parallel_lanes,
@@ -1336,8 +1116,15 @@ mod tests {
             ..capacity_model(128, Vec::new(), 65_536, 1)
         };
         // 12 GiB of layers fit 18 GiB usable with room for a 1 GiB embedding.
-        validate_split_capacity("model-a", &pkg, &participants, &stages, &[], &charged(GIB))
-            .expect("the borrowed embeddings fit beside the final stage's layers");
+        let limits =
+            validate_split_capacity("model-a", &pkg, &participants, &stages, &[], &charged(GIB))
+                .expect("the borrowed embeddings fit beside the final stage's layers");
+        let plain =
+            validate_split_capacity("model-a", &pkg, &participants, &stages, &[], &charged(0))
+                .unwrap();
+        assert_eq!(limits[0], plain[0]);
+        assert_eq!(limits[1] + GIB, plain[1]);
+        assert!(plain[1] < 18 * GIB, "KV and headroom stay reserved");
         // 7 GiB more does not fit the final stage, though stage 0 is unchanged.
         let error = validate_split_capacity(
             "model-a",
@@ -1493,7 +1280,7 @@ mod tests {
     #[test]
     fn only_closed_loop_placement_accepts_the_controller_knob() {
         let latency = SplitPlacementPolicy::LATENCY_RECUT;
-        assert!(latency.recuts(), "it does re-cut by speed");
+        assert_eq!(latency.objective, PlacementObjective::Latency);
 
         let pkg = package(36, 3_600);
         let original = vec![stage(0, 1, 0, 18), stage(1, 2, 18, 36)];
@@ -1504,8 +1291,7 @@ mod tests {
             "a plan with no controller must keep its own cut"
         );
 
-        // Keyed on the closed loop, not on `recuts()`: the two policies differ
-        // on exactly this field, which is what the override must read.
+        // Only a running controller can converge an arbitrary starting cut.
         assert_ne!(
             latency.closed_loop,
             SplitPlacementPolicy::AUTO_BALANCE.closed_loop,
@@ -1717,6 +1503,7 @@ mod tests {
             },
         ];
 
+        let expected = vec![b.node_id, a.node_id];
         let selected = split_participants_for_stages(&[a, b], &stages);
 
         assert_eq!(
@@ -1724,7 +1511,7 @@ mod tests {
                 .iter()
                 .map(|participant| participant.node_id)
                 .collect::<Vec<_>>(),
-            vec![b.node_id, a.node_id]
+            expected
         );
     }
 
@@ -1746,6 +1533,7 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 65_536,
                 kv_bytes_per_token: 16 * 1024,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: None,
                 parallel_override: None,
@@ -1794,6 +1582,7 @@ mod tests {
                 pairwise_rtt: Some(rtt.clone()),
                 native_context_length: 8_192,
                 kv_bytes_per_token: 1024,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: Some(8_192),
                 parallel_override: Some(1),
@@ -1819,18 +1608,20 @@ mod tests {
     fn pairwise_rtt_joins_local_and_gossiped_measurements() {
         let gossiped =
             std::collections::BTreeMap::from([("c".to_string(), 7), ("b".to_string(), 1)]);
-        let empty = std::collections::BTreeMap::new();
+        let reverse = std::collections::BTreeMap::from([("a".to_string(), 1)]);
         let rtt = super::super::local_package::pairwise_rtt_from(
             "a",
             [
                 ("b".to_string(), Some(30), &gossiped),
-                ("d".to_string(), None, &empty),
+                ("d".to_string(), None, &reverse),
+                ("e".to_string(), Some(0), &reverse),
             ],
         );
         assert_eq!(rtt.get("a", "b"), Some(30));
         assert_eq!(rtt.get("c", "b"), Some(7));
         assert!(!rtt.covers(&["b", "d"]), "self entries add nothing");
         assert_eq!(rtt.get("a", "d"), None, "unmeasured peers stay unknown");
+        assert_eq!(rtt.get("a", "e"), None);
     }
 
     #[test]
@@ -1850,6 +1641,7 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: Some(1),
                 parallel_override: Some(1),
@@ -1894,6 +1686,16 @@ mod tests {
         .unwrap();
         assert_eq!(metadata.layer_count, package.layer_count);
         assert_eq!(metadata.layer_weight_bytes, package.layer_weight_bytes);
+        let meta = crate::models::gguf::GgufCompactMeta {
+            layer_count,
+            nextn_predict_layers,
+            ..Default::default()
+        };
+        let recurrent = crate::runtime::local_package::split_recurrent_bytes_by_layer(
+            &meta,
+            package.layer_count,
+        )
+        .unwrap();
         let plan = plan_runtime_slice_topology_with_resources(
             "topology-test",
             "model-a",
@@ -1904,7 +1706,8 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
-                recurrent_bytes_per_sequence_by_layer: Vec::new(),
+                kv_bytes_per_token_by_layer: Vec::new(),
+                recurrent_bytes_per_sequence_by_layer: recurrent,
                 ctx_size_override: Some(1),
                 parallel_override: Some(1),
                 placement: Default::default(),
@@ -1961,9 +1764,8 @@ mod tests {
     #[test]
     fn resource_planner_assigns_mi300x_a_capacity_weighted_share() {
         const GIB: u64 = 1024 * 1024 * 1024;
-        let mi300x = participant(1, 192 * GIB);
-        let smaller_accelerator = participant(2, 48 * GIB);
-        let participants = vec![mi300x, smaller_accelerator];
+        let participants = [participant(1, 192 * GIB), participant(2, 48 * GIB)];
+        let [mi300x, smaller_accelerator] = &participants;
         let package = package(100, 200 * GIB);
 
         let plan = plan_runtime_slice_topology_with_resources(
@@ -1976,6 +1778,7 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 1,
                 kv_bytes_per_token: 1,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: Some(1),
                 parallel_override: Some(1),
@@ -2024,6 +1827,7 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 262_144,
                 kv_bytes_per_token: 64 * 1024,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: None,
                 parallel_override: None,
@@ -2082,6 +1886,7 @@ mod tests {
                 pairwise_rtt: None,
                 native_context_length: 131_072,
                 kv_bytes_per_token: 1024,
+                kv_bytes_per_token_by_layer: Vec::new(),
                 recurrent_bytes_per_sequence_by_layer: Vec::new(),
                 ctx_size_override: None,
                 parallel_override: None,

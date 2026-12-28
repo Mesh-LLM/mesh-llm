@@ -1,6 +1,7 @@
 use super::*;
 use crate::types::NodeRole;
 use iroh::SecretKey;
+use mesh_llm_types::mesh::AdvertisedMemory;
 use std::collections::HashMap;
 
 pub(crate) fn test_endpoint_id(seed: u8) -> EndpointId {
@@ -214,7 +215,15 @@ fn a_relay_cannot_restore_v17_after_a_direct_withdrawal_goes_stale() {
     };
     assert!(peer.stage_protocol_v17_supported);
 
-    let direct = test_announcement(None);
+    // A relay can lower a known, unpinned budget, so the VRAM assertion
+    // below proves that the stale record was actually refreshed.
+    let mut direct = test_announcement(None);
+    direct.vram_bytes = 2048;
+    direct.memory = Some(AdvertisedMemory {
+        total_bytes: direct.vram_bytes,
+        usable_bytes: direct.vram_bytes,
+        ..Default::default()
+    });
     let stale = Instant::now() - Duration::from_secs(PEER_STALE_SECS + 1);
     state
         .upsert_existing_direct_peer(
@@ -233,8 +242,50 @@ fn a_relay_cannot_restore_v17_after_a_direct_withdrawal_goes_stale() {
         panic!("expected existing peer");
     };
     assert_eq!(peer.vram_bytes, 1024);
+    assert_eq!(peer.memory, None);
     assert!(peer.stage_protocol_generation_supported);
     assert!(!peer.stage_protocol_v17_supported);
+}
+
+#[test]
+fn a_stale_direct_budget_cannot_be_raised_or_replaced_when_hidden() {
+    let mut state = MembershipState::default();
+    let mut direct = test_announcement(None);
+    let id = direct.addr.id;
+    state.insert_new_direct_peer(
+        id,
+        direct.addr.clone(),
+        &direct,
+        OwnershipSummary::default(),
+    );
+    let stale = Instant::now() - Duration::from_secs(PEER_STALE_SECS + 1);
+    for (budget, disclosed, offered) in [(0, false, 1024), (2048, false, 1024), (1024, true, 2048)]
+    {
+        direct.vram_bytes = budget;
+        direct.memory = disclosed.then_some(AdvertisedMemory {
+            total_bytes: budget,
+            usable_bytes: budget,
+            ..Default::default()
+        });
+        state
+            .upsert_existing_direct_peer(
+                id,
+                direct.addr.clone(),
+                &direct,
+                OwnershipSummary::default(),
+                stale,
+            )
+            .unwrap();
+        let mut relayed = test_announcement(None);
+        relayed.vram_bytes = offered;
+        relayed.hostname = Some("refreshed".into());
+        let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &relayed) else {
+            panic!("expected existing peer");
+        };
+        assert_eq!(peer.hostname, relayed.hostname);
+        assert_eq!(peer.vram_bytes, budget);
+        assert_eq!(peer.memory, direct.memory);
+    }
 }
 
 #[test]

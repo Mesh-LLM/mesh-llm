@@ -47,6 +47,7 @@ impl Peer {
         node.set_stage_control_handle(spawn_stage_control_with_sessions(
             Default::default(),
             plugin.map(|_| registry.clone()),
+            Default::default(),
         ))
         .await;
         node.start_accepting();
@@ -878,8 +879,12 @@ async fn coordinator_shutdown_waits_for_its_terminal_call_and_rejects_more_work(
 #[tokio::test]
 async fn session_free_nodes_keep_their_existing_serving_hooks() -> Result<()> {
     let node = Node::new_for_tests(NodeRole::Worker).await?;
-    node.set_stage_control_handle(spawn_stage_control_with_sessions(Default::default(), None))
-        .await;
+    node.set_stage_control_handle(spawn_stage_control_with_sessions(
+        Default::default(),
+        None,
+        Default::default(),
+    ))
+    .await;
     assert!(
         node.stage_session_hooks(&stage_load_request(), None)
             .await?

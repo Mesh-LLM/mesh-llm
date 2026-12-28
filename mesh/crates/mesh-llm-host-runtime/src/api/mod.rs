@@ -1357,13 +1357,22 @@ async fn node_hardware_input(
     my_vram_gb: f64,
     model_size_bytes: u64,
 ) -> runtime_data::HardwareViewInput {
+    let benchmark = node.current_gpu_benchmark().await;
     runtime_data::HardwareViewInput {
         gpu_name: node.gpu_name.clone(),
         gpu_vram: node.gpu_vram.clone(),
         gpu_reserved_bytes: node.gpu_reserved_bytes.clone(),
-        gpu_mem_bandwidth_gbps: node_metric_csv(&node.gpu_mem_bandwidth_gbps).await,
-        gpu_compute_tflops_fp32: node_metric_csv(&node.gpu_compute_tflops_fp32).await,
-        gpu_compute_tflops_fp16: node_metric_csv(&node.gpu_compute_tflops_fp16).await,
+        gpu_mem_bandwidth_gbps: benchmark
+            .as_ref()
+            .map(|sample| node_metric_csv(&sample.mem_bandwidth_gbps)),
+        gpu_compute_tflops_fp32: benchmark
+            .as_ref()
+            .and_then(|sample| sample.compute_tflops_fp32.as_deref())
+            .map(node_metric_csv),
+        gpu_compute_tflops_fp16: benchmark
+            .as_ref()
+            .and_then(|sample| sample.compute_tflops_fp16.as_deref())
+            .map(node_metric_csv),
         my_hostname: node.hostname.clone(),
         my_is_soc: node.is_soc,
         memory: node.advertised_memory,
@@ -1373,14 +1382,12 @@ async fn node_hardware_input(
     }
 }
 
-async fn node_metric_csv(metric: &Arc<Mutex<Option<Vec<f64>>>>) -> Option<String> {
-    metric.lock().await.as_ref().map(|values| {
-        values
-            .iter()
-            .map(|value| value.to_string())
-            .collect::<Vec<_>>()
-            .join(",")
-    })
+fn node_metric_csv(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn current_unix_secs() -> u64 {

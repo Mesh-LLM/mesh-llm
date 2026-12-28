@@ -235,6 +235,9 @@ pub struct AdvertisedMemory {
     /// Portion of the local fit budget backed by system RAM, after any
     /// `max_vram_gb` cap. Never advertised as accelerator capacity.
     pub ram_offload_bytes: u64,
+    /// The advertised budget already reflects this worker's device pin.
+    /// The coordinator's main GPU ordinal does not apply to incoming stages.
+    pub worker_device_pinned: bool,
 }
 
 pub fn merge_demand(

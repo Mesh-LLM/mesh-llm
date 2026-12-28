@@ -429,6 +429,46 @@ async fn the_coordinator_can_stop_its_older_stage_after_a_newer_claim() {
 }
 
 #[test]
+fn worker_pin_survives_incoming_coordinator_settings() {
+    for (backend, draft_layers) in [("CPU", 0), ("CUDA1", 11)] {
+        let mut load = load_request();
+        load.stage_index = 1;
+        load.downstream = None;
+        load.dflash = Some(skippy_serving::split_dflash::SplitDFlashStage {
+            draft_model_path: Some("/models/draft.gguf".into()),
+            draft_device: Some("CUDA0".into()),
+            draft_n_gpu_layers: Some(11),
+            ..Default::default()
+        });
+        load.runtime_settings.op_offload = Some(true);
+        load.runtime_settings.kv_offload = Some(true);
+        let device = StageDevice {
+            backend_device: backend.into(),
+            stable_id: None,
+            index: None,
+            vram_bytes: None,
+        };
+        load.apply_worker_device(&device);
+        settle_final_stage_dflash(&mut load);
+        let draft = load.dflash.as_ref().unwrap();
+        assert_eq!(draft.draft_device, None);
+        assert_eq!(draft.draft_n_gpu_layers, Some(draft_layers));
+        let config = stage_config(&load, None).unwrap();
+        assert_eq!(config.selected_device, Some(device));
+        assert_eq!(config.split_mode, skippy_protocol::SplitMode::None);
+        assert_eq!(config.main_gpu, None);
+        if backend == "CPU" {
+            assert_eq!(config.n_gpu_layers, 0);
+            assert_eq!(config.op_offload, Some(false));
+            assert_eq!(config.kv_offload, Some(false));
+            assert_eq!(config.projector_use_gpu, Some(false));
+        } else {
+            assert_eq!(config.n_gpu_layers, -1);
+        }
+    }
+}
+
+#[test]
 fn stage_config_preserves_backend_neutral_load_fields() {
     let request = load_request();
     let config = stage_config(&request, None).unwrap();

@@ -489,6 +489,9 @@ message HardwareInfo {
   optional string hostname = 2;
   repeated GpuInfo gpus = 3;
   optional MemoryInfo memory = 4;                    // Introduced in v0.77.0; itemizes the capacity behind PeerAnnouncement.vram_bytes
+  // Original measurement time for gpus[].mem_bandwidth_gbps. Older peers omit
+  // it. A heartbeat or relay must never refresh a cached GPU measurement.
+  optional uint64 gpu_benchmark_unix_secs = 5;
 }
 
 message GpuInfo {
@@ -512,6 +515,7 @@ message MemoryInfo {
   optional uint64 system_ram_bytes = 5;          // Total system RAM, when the platform reports it
   optional uint64 ram_offload_bytes = 6;         // Portion of the node's local fit budget backed by system RAM; never advertised as accelerator capacity
   optional uint64 platform_reserve_bytes = 7;    // Withheld by platform policy on unified-memory hosts (for example the 10% of RAM the Tegra collector keeps back); zero for discrete GPUs
+  optional bool worker_device_pinned = 8;  // Incoming stages use a locally selected device already reflected in the advertised budget
 }
 
 message SignedNodeOwnership {

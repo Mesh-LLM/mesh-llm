@@ -41,9 +41,22 @@ pub struct BenchmarkFingerprint {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct BenchmarkResult {
+    /// Original measurement time, including when this result came from disk.
+    pub timestamp_secs: u64,
     pub mem_bandwidth_gbps: Vec<f64>,
     pub compute_tflops_fp32: Option<Vec<f64>>,
     pub compute_tflops_fp16: Option<Vec<f64>>,
+}
+
+impl BenchmarkResult {
+    fn from_gpus(gpus: &[GpuBandwidth], timestamp_secs: u64) -> Self {
+        Self {
+            timestamp_secs,
+            mem_bandwidth_gbps: gpus.iter().map(|gpu| gpu.p90_gbps).collect(),
+            compute_tflops_fp32: gpus.iter().map(|gpu| gpu.compute_tflops_fp32).collect(),
+            compute_tflops_fp16: gpus.iter().map(|gpu| gpu.compute_tflops_fp16).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -348,10 +361,83 @@ pub fn fingerprint_path() -> PathBuf {
         .join("benchmark-fingerprint.json")
 }
 
-/// Load a `BenchmarkFingerprint` from disk.  Returns `None` on any error.
-pub fn load_fingerprint(path: &Path) -> Option<BenchmarkFingerprint> {
+// Older writers paired results with survey names by index without checking
+// the device order. Only single-GPU caches are unambiguous across that change.
+#[derive(Deserialize, Serialize)]
+struct FingerprintCache<T> {
+    #[serde(default)]
+    device_order_checked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device_ids: Option<Vec<String>>,
+    #[serde(flatten)]
+    fingerprint: T,
+}
+
+fn read_cache(path: &Path) -> Option<FingerprintCache<BenchmarkFingerprint>> {
     let content = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&content).ok()
+    let cached: FingerprintCache<BenchmarkFingerprint> = serde_json::from_str(&content).ok()?;
+    (cached.device_order_checked || cached.fingerprint.gpus.len() == 1).then_some(cached)
+}
+
+/// Read a measurement without attributing its slots to the current devices.
+pub fn load_fingerprint(path: &Path) -> Option<BenchmarkFingerprint> {
+    Some(read_cache(path)?.fingerprint)
+}
+
+// A PCI slot can receive another card of the same model. Prefer the
+// vendor's physical UUID even when the survey uses PCI as its pin selector.
+// Only the local cache uses the digest, never the published benchmark.
+fn device_id(gpu: &crate::hardware::GpuFacts) -> Option<String> {
+    use sha2::{Digest, Sha256};
+
+    let selectors = crate::hardware::pinnable_gpu_stable_ids(std::slice::from_ref(gpu));
+    let id = gpu
+        .vendor_uuid
+        .as_deref()
+        .filter(|uuid| !uuid.trim().is_empty())
+        .map(|uuid| format!("uuid:{uuid}"))
+        .or_else(|| selectors.iter().find(|id| id.starts_with("uuid:")).cloned())
+        .or_else(|| selectors.into_iter().find(|id| id.starts_with("pci:")))?;
+    Some(hex::encode(Sha256::digest(id.as_bytes())))
+}
+
+fn device_ids(hw: &HardwareSurvey) -> Option<Vec<String>> {
+    if hw.gpus.is_empty() || hw.gpus.len() != hw.gpu_vram.len() {
+        return None;
+    }
+    let mut ids = Vec::with_capacity(hw.gpus.len());
+    for gpu in &hw.gpus {
+        let id = device_id(gpu)?;
+        if gpu.index != ids.len() || ids.contains(&id) {
+            return None;
+        }
+        ids.push(id);
+    }
+    Some(ids)
+}
+
+/// Match the current device order before assigning per-slot rates. Without
+/// stable IDs, only distinct name and memory pairs can prove the order.
+pub fn load_fingerprint_for(path: &Path, hw: &HardwareSurvey) -> Option<BenchmarkFingerprint> {
+    let cached = read_cache(path)?;
+    let fp = cached.fingerprint;
+    if !reusable_fingerprint(&fp, hw, unix_secs()) {
+        return None;
+    }
+    if let Some(ids) = cached.device_ids {
+        return (device_ids(hw)? == ids).then_some(fp);
+    }
+    // Refresh a legacy or incomplete cache once a physical identity is
+    // available, even on hosts exposing only one GPU at a time.
+    if hw.gpus.iter().any(|gpu| device_id(gpu).is_some()) {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let unambiguous = fp
+        .gpus
+        .iter()
+        .all(|gpu| seen.insert((&gpu.name, gpu.vram_bytes)));
+    unambiguous.then_some(fp)
 }
 
 /// Atomically write a `BenchmarkFingerprint` to disk.
@@ -364,13 +450,25 @@ pub fn save_fingerprint(path: &Path, fp: &BenchmarkFingerprint) {
 }
 
 pub fn try_save_fingerprint(path: &Path, fp: &BenchmarkFingerprint) -> Result<()> {
+    write_cache(path, fp, None)
+}
+
+fn write_cache(
+    path: &Path,
+    fp: &BenchmarkFingerprint,
+    device_ids: Option<Vec<String>>,
+) -> Result<()> {
     let tmp = path.with_extension("json.tmp");
 
     std::fs::create_dir_all(path.parent().unwrap_or_else(|| Path::new(".")))
         .with_context(|| format!("failed to create cache dir for {}", path.display()))?;
 
-    let json =
-        serde_json::to_string_pretty(fp).context("failed to serialize benchmark fingerprint")?;
+    let json = serde_json::to_string_pretty(&FingerprintCache {
+        device_order_checked: true,
+        device_ids,
+        fingerprint: fp,
+    })
+    .context("failed to serialize benchmark fingerprint")?;
 
     std::fs::write(&tmp, &json)
         .with_context(|| format!("failed to write temporary fingerprint {}", tmp.display()))?;
@@ -437,8 +535,69 @@ fn run_backend_for_hardware(
     run_benchmark_subprocess(&runner, timeout)
 }
 
-/// Load a cached fingerprint if hardware is unchanged, otherwise run the
-/// compiled benchmark backend and persist the result.
+// Expire after a month even if GPU identity has not changed:
+// driver and power settings can change independently of the device.
+const FINGERPRINT_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
+
+fn unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// One validity window for cached, in-memory and announced measurements.
+pub fn measurement_is_current(timestamp_secs: u64, now_secs: u64) -> bool {
+    timestamp_secs != 0
+        && now_secs
+            .checked_sub(timestamp_secs)
+            .is_some_and(|age| age < FINGERPRINT_MAX_AGE_SECS)
+}
+
+fn usable_bandwidth(gpus: &[GpuBandwidth], hw: &HardwareSurvey) -> bool {
+    !gpus.is_empty()
+        && gpus.len() == usize::from(hw.gpu_count)
+        && gpus
+            .iter()
+            .all(|gpu| gpu.p90_gbps.is_finite() && gpu.p90_gbps > 0.0)
+}
+
+/// Validate before pairing measurements with inventory slots. In particular,
+/// truncating extra devices can silently assign the wrong speed to a GPU pin.
+fn measured_devices(
+    hw: &HardwareSurvey,
+    outputs: &[BenchmarkOutput],
+) -> Result<(Vec<GpuBandwidth>, BenchmarkResult)> {
+    let count = usize::from(hw.gpu_count);
+    if outputs.len() != count || hw.gpu_vram.len() != count {
+        bail!("GPU benchmark device count differs from the hardware survey");
+    }
+    let (gpus, result) = build_benchmark_result(hw, outputs);
+    if !usable_bandwidth(&gpus, hw) {
+        bail!("GPU benchmark returned incomplete or invalid bandwidth measurements");
+    }
+    if count > 1
+        && gpus.iter().zip(outputs).any(|(gpu, output)| {
+            gpu.name.is_empty() || !gpu.name.eq_ignore_ascii_case(output.device.trim())
+        })
+    {
+        bail!("GPU benchmark device order differs from the hardware survey");
+    }
+    Ok((gpus, result))
+}
+
+fn reusable_fingerprint(
+    fingerprint: &BenchmarkFingerprint,
+    hw: &HardwareSurvey,
+    now_secs: u64,
+) -> bool {
+    measurement_is_current(fingerprint.timestamp_secs, now_secs)
+        && usable_bandwidth(&fingerprint.gpus, hw)
+        && !hardware_changed(fingerprint, hw)
+}
+
+/// Load a current fingerprint for this hardware, otherwise run the compiled
+/// benchmark backend. A failed refresh leaves bandwidth unknown.
 ///
 /// Not `async` — intended for use inside `tokio::task::spawn_blocking`.
 pub fn run_or_load(
@@ -447,53 +606,34 @@ pub fn run_or_load(
     timeout: Duration,
 ) -> Option<BenchmarkResult> {
     let path = fingerprint_path();
-
-    // Cache-hit path
-    match load_fingerprint(&path) {
-        Some(ref cached) if !hardware_changed(cached, hw) => {
-            let mem_bandwidth: Vec<f64> = cached.gpus.iter().map(|g| g.p90_gbps).collect();
-            let compute_tflops_fp32 = cached
-                .gpus
-                .iter()
-                .map(|g| g.compute_tflops_fp32)
-                .collect::<Option<Vec<f64>>>();
-            let compute_tflops_fp16 = cached
-                .gpus
-                .iter()
-                .map(|g| g.compute_tflops_fp16)
-                .collect::<Option<Vec<f64>>>();
-            let result = BenchmarkResult {
-                mem_bandwidth_gbps: mem_bandwidth,
-                compute_tflops_fp32,
-                compute_tflops_fp16,
-            };
-            tracing::info!(
-                "Using cached bandwidth fingerprint: {} GPUs",
-                result.mem_bandwidth_gbps.len()
-            );
-            return Some(result);
-        }
-        _ => {}
+    if let Some(cached) = load_fingerprint_for(&path, hw) {
+        let result = BenchmarkResult::from_gpus(&cached.gpus, cached.timestamp_secs);
+        tracing::info!(
+            "Using cached bandwidth fingerprint: {} GPUs",
+            result.mem_bandwidth_gbps.len()
+        );
+        return Some(result);
     }
 
-    tracing::info!("Hardware changed or no cache — running memory bandwidth benchmark");
+    tracing::info!("No current bandwidth fingerprint for this hardware, running benchmark");
 
     let outputs = run_backend_for_hardware(hw, bin_dir, timeout)
         .map_err(|err| tracing::warn!("benchmark failed: {err:#}"))
         .ok()?;
 
-    let (gpus, result) = build_benchmark_result(hw, &outputs);
+    let (gpus, result) = measured_devices(hw, &outputs)
+        .map_err(|err| tracing::warn!("unusable bandwidth measurements: {err}"))
+        .ok()?;
 
     let fingerprint = BenchmarkFingerprint {
         gpus,
         is_soc: hw.is_soc,
-        timestamp_secs: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
+        timestamp_secs: result.timestamp_secs,
     };
 
-    save_fingerprint(&path, &fingerprint);
+    if let Err(err) = write_cache(&path, &fingerprint, device_ids(hw)) {
+        tracing::warn!("benchmark: failed to persist fingerprint: {err}");
+    }
     Some(result)
 }
 
@@ -529,18 +669,15 @@ fn save_result_from_outputs(
     hw: &HardwareSurvey,
     outputs: &[BenchmarkOutput],
 ) -> Result<BenchmarkResult> {
-    let (gpus, result) = build_benchmark_result(hw, outputs);
+    let (gpus, result) = measured_devices(hw, outputs)?;
 
     let fingerprint = BenchmarkFingerprint {
         gpus,
         is_soc: hw.is_soc,
-        timestamp_secs: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs(),
+        timestamp_secs: result.timestamp_secs,
     };
 
-    try_save_fingerprint(path, &fingerprint)?;
+    write_cache(path, &fingerprint, device_ids(hw))?;
     Ok(result)
 }
 
@@ -570,24 +707,8 @@ fn build_benchmark_result(
         })
         .collect();
 
-    let mem_bandwidth_gbps = gpus.iter().map(|g| g.p90_gbps).collect();
-    let compute_tflops_fp32 = gpus
-        .iter()
-        .map(|g| g.compute_tflops_fp32)
-        .collect::<Option<Vec<f64>>>();
-    let compute_tflops_fp16 = gpus
-        .iter()
-        .map(|g| g.compute_tflops_fp16)
-        .collect::<Option<Vec<f64>>>();
-
-    (
-        gpus,
-        BenchmarkResult {
-            mem_bandwidth_gbps,
-            compute_tflops_fp32,
-            compute_tflops_fp16,
-        },
-    )
+    let result = BenchmarkResult::from_gpus(&gpus, unix_secs());
+    (gpus, result)
 }
 #[cfg(test)]
 mod tests;

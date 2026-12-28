@@ -163,6 +163,31 @@ pub(crate) fn test_stage_admission(
     }
 }
 
+impl StageLoadRequest {
+    /// A worker's process-wide device choice also applies when it lost
+    /// coordinator election. Device ordinals in the request are host-local.
+    pub(crate) fn apply_worker_device(&mut self, device: &StageDevice) {
+        self.selected_device = Some(device.clone());
+        self.runtime_settings.split_mode = skippy_protocol::SplitMode::None;
+        self.runtime_settings.main_gpu = None;
+        let cpu = device.backend_device == "CPU";
+        if let Some(plan) = &mut self.dflash {
+            // An unset draft device inherits the target's local pin. Draft
+            // offload has its own override, which must also respect a CPU pin.
+            plan.draft_device = None;
+            if cpu {
+                plan.draft_n_gpu_layers = Some(0);
+            }
+        }
+        if cpu {
+            self.n_gpu_layers = 0;
+            self.runtime_settings.kv_offload = Some(false);
+            self.runtime_settings.op_offload = Some(false);
+            self.projector_use_gpu = Some(false);
+        }
+    }
+}
+
 pub(crate) use skippy_api::stage_load::StageLoadRuntimeSettings;
 
 #[derive(Clone, Debug)]

@@ -224,6 +224,7 @@ layer_end = 40
             pairwise_rtt: None,
             native_context_length: 4096,
             kv_bytes_per_token: 1,
+            kv_bytes_per_token_by_layer: Vec::new(),
             recurrent_bytes_per_sequence_by_layer: vec![0; 40],
             ctx_size_override: Some(1024),
             parallel_override: Some(1),
@@ -376,7 +377,7 @@ fn noncanonical_gate_returns_standby_without_invoking_package_planning() {
     let local = SplitParticipant::new(make_id(1), 24_000_000_000, None);
     let coordinator = SplitParticipant::new(make_id(2), 48_000_000_000, None);
 
-    let gate = canonical_coordinator_gate(local.node_id, vec![local, coordinator])
+    let gate = canonical_coordinator_gate(local.node_id, vec![local, coordinator.clone()])
         .expect("canonical coordinator gate");
     match gate {
         CanonicalCoordinatorGate::Standby {
@@ -448,7 +449,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
         Some(1),
         true,
     );
-    let participants = [canonical, fast_a, fast_b];
+    let participants = [canonical.clone(), fast_a, fast_b];
     let package = package(40);
 
     let planned = plan_runtime_slice_topology_with_resources(
@@ -461,6 +462,7 @@ fn resource_planner_keeps_canonical_coordinator_at_stage_zero() {
             pairwise_rtt: None,
             native_context_length: 65_536,
             kv_bytes_per_token: 64 * 1024,
+            kv_bytes_per_token_by_layer: Vec::new(),
             recurrent_bytes_per_sequence_by_layer: Vec::new(),
             ctx_size_override: Some(65_536),
             parallel_override: Some(1),
@@ -2043,7 +2045,7 @@ fn split_planning_uses_safe_f16_without_publisher_metadata() {
     let mut identity = package(66);
     identity.source_model_bytes = 318 * 1024 * 1024 * 1024;
 
-    let planned = split_runtime_kv_bytes_per_token(&identity, &meta, None, None).unwrap();
+    let planned = split_kv_costs(&identity, &meta, None, None).unwrap().0;
     let expected_f16 = crate::models::gguf::GgufKvCacheQuant::from_llama_args("f16", "f16")
         .unwrap()
         .kv_cache_bytes_per_token(&meta)
@@ -2051,8 +2053,9 @@ fn split_planning_uses_safe_f16_without_publisher_metadata() {
     assert_eq!(planned, expected_f16);
 
     // Explicit user overrides still win over the safe package fallback.
-    let overridden =
-        split_runtime_kv_bytes_per_token(&identity, &meta, Some("q8_0"), Some("q8_0")).unwrap();
+    let overridden = split_kv_costs(&identity, &meta, Some("q8_0"), Some("q8_0"))
+        .unwrap()
+        .0;
     assert!(overridden < planned);
 }
 
@@ -2069,7 +2072,9 @@ fn split_planning_allows_zero_kv_only_for_proven_pure_recurrent_metadata() {
         ..Default::default()
     };
     assert_eq!(
-        split_runtime_kv_bytes_per_token(&identity, &pure_recurrent, None, None).unwrap(),
+        split_kv_costs(&identity, &pure_recurrent, None, None)
+            .unwrap()
+            .0,
         0
     );
 
@@ -2079,7 +2084,7 @@ fn split_planning_allows_zero_kv_only_for_proven_pure_recurrent_metadata() {
         layer_count: 24,
         ..Default::default()
     };
-    assert!(split_runtime_kv_bytes_per_token(&identity, &dense_missing_heads, None, None).is_err());
+    assert!(split_kv_costs(&identity, &dense_missing_heads, None, None).is_err());
 }
 
 /// A package's quantised K/V declaration must be guarded by the actual GGUF
@@ -2112,7 +2117,7 @@ fn split_planning_guards_publisher_kv_default_against_incompatible_meta() {
         }),
     });
 
-    let planned = split_runtime_kv_bytes_per_token(&identity, &meta, None, None).unwrap();
+    let planned = split_kv_costs(&identity, &meta, None, None).unwrap().0;
     let expected_f16 = crate::models::gguf::GgufKvCacheQuant::from_llama_args("f16", "f16")
         .unwrap()
         .kv_cache_bytes_per_token(&meta)
@@ -2124,8 +2129,9 @@ fn split_planning_guards_publisher_kv_default_against_incompatible_meta() {
 
     // An explicit override is never guarded — it still selects q4_0 even
     // though the metadata cannot load it (fails loudly at load instead).
-    let overridden =
-        split_runtime_kv_bytes_per_token(&identity, &meta, Some("q4_0"), Some("q4_0")).unwrap();
+    let overridden = split_kv_costs(&identity, &meta, Some("q4_0"), Some("q4_0"))
+        .unwrap()
+        .0;
     let expected_q4 = crate::models::gguf::GgufKvCacheQuant::from_llama_args("q4_0", "q4_0")
         .unwrap()
         .kv_cache_bytes_per_token(&meta)
@@ -2159,7 +2165,7 @@ fn real_inkling_metadata_uses_safe_f16_without_publisher_defaults() {
     let mut identity = package(meta.layer_count);
     identity.source_model_bytes = 318 * 1024 * 1024 * 1024;
 
-    let planned = split_runtime_kv_bytes_per_token(&identity, &meta, None, None).unwrap();
+    let planned = split_kv_costs(&identity, &meta, None, None).unwrap().0;
     let expected_f16 = crate::models::gguf::GgufKvCacheQuant::from_llama_args("f16", "f16")
         .unwrap()
         .kv_cache_bytes_per_token(&meta)

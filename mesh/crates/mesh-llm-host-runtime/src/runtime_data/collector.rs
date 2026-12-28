@@ -1231,7 +1231,9 @@ fn build_peer_payload(peer: &mesh::PeerInfo, has_connection: bool) -> PeerPayloa
             peer.gpu_name.as_deref(),
             peer.gpu_vram.as_deref(),
             peer.gpu_reserved_bytes.as_deref(),
-            peer.gpu_mem_bandwidth_gbps.as_deref(),
+            peer.gpu_mem_bandwidth_gbps
+                .as_ref()
+                .map(|sample| sample.csv.as_str()),
             peer.gpu_compute_tflops_fp32.as_deref(),
             peer.gpu_compute_tflops_fp16.as_deref(),
         ),

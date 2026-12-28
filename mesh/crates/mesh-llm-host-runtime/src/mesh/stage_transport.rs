@@ -9,8 +9,8 @@ use crate::protocol::{
     ControlProtocol, decode_stage_response, read_len_prefixed, write_len_prefixed,
 };
 use anyhow::{Context, Result};
+use iroh::EndpointId;
 use iroh::endpoint::Connection;
-use iroh::{EndpointId, TransportAddr};
 use prost::Message;
 use serde_json::json;
 use skippy_protocol::proto::stage as skippy_stage_proto;
@@ -19,8 +19,11 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::watch;
 
-pub use mesh_llm_membership::selected_path::{
-    SelectedPathObservation, SplitStagePathSnapshot, split_stage_path_snapshot_from_observation,
+mod selected_path;
+
+pub use mesh_llm_membership::selected_path::{SelectedPathObservation, SplitStagePathSnapshot};
+pub(crate) use selected_path::{
+    selected_path_observation, split_stage_path_snapshot_from_connection,
 };
 
 pub(crate) struct ConnectionCaptureEvent<'a> {
@@ -55,44 +58,6 @@ pub(crate) struct HttpCaptureEvent<'a> {
     pub(crate) model_name: Option<&'a str>,
     pub(crate) completion_tokens: Option<u32>,
     pub(crate) stream: Option<bool>,
-}
-
-pub(crate) fn selected_path_observation(conn: &Connection) -> Option<SelectedPathObservation> {
-    let path_list = conn.paths();
-    for path_info in &path_list {
-        if !path_info.is_selected() {
-            continue;
-        }
-
-        let path_type = if path_info.is_ip() { "direct" } else { "relay" };
-        let rtt = path_info.rtt();
-        let rtt_ms = if rtt.is_zero() {
-            None
-        } else {
-            Some(rtt.as_millis().min(u128::from(u32::MAX)) as u32)
-        };
-        let observed_direct_remote_addr = match path_info.remote_addr() {
-            TransportAddr::Ip(addr) => Some(*addr),
-            _ => None,
-        };
-
-        return Some(SelectedPathObservation {
-            path_type,
-            rtt_ms,
-            observed_direct_remote_addr,
-        });
-    }
-
-    None
-}
-
-pub(crate) fn split_stage_path_snapshot_from_connection(
-    conn: &Connection,
-) -> SplitStagePathSnapshot {
-    let Some(observation) = selected_path_observation(conn) else {
-        return SplitStagePathSnapshot::unknown();
-    };
-    split_stage_path_snapshot_from_observation(observation)
 }
 
 pub(crate) fn endpoint_id_capture_fields(id: EndpointId) -> serde_json::Value {
@@ -139,7 +104,7 @@ pub(crate) fn peer_capture_fields(
         "vram_bytes": peer.vram_bytes,
         "gpu_vram": &peer.gpu_vram,
         "gpu_reserved_bytes": &peer.gpu_reserved_bytes,
-        "gpu_mem_bandwidth_gbps": &peer.gpu_mem_bandwidth_gbps,
+        "gpu_mem_bandwidth_gbps": peer.gpu_mem_bandwidth_gbps.as_ref().map(|sample| &sample.csv),
         "gpu_compute_tflops_fp32": &peer.gpu_compute_tflops_fp32,
         "gpu_compute_tflops_fp16": &peer.gpu_compute_tflops_fp16,
         "direct_rtt_ms": direct_rtt_ms.or(peer.rtt_ms),
@@ -459,11 +424,12 @@ pub(crate) enum StageStatusRefreshFailure {
     Transient,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum StageStatusRefreshOutcome {
-    Answered,
-    Failed,
-    TimedOut,
+/// A timeout retains the last known status for health checks but does not
+/// supply a measurement for this round.
+#[derive(Default)]
+pub(crate) struct StageRuntimeRefresh {
+    pub(crate) failed: Vec<StageRuntimeStatus>,
+    pub(crate) observed: Vec<StageRuntimeStatus>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -812,30 +778,33 @@ impl Node {
         &self,
         timeout: std::time::Duration,
     ) -> Vec<StageRuntimeStatus> {
+        self.refresh_stage_runtime_snapshot(timeout).await.failed
+    }
+
+    pub(crate) async fn refresh_stage_runtime_snapshot(
+        &self,
+        timeout: std::time::Duration,
+    ) -> StageRuntimeRefresh {
         let active_statuses = self.stage_topologies.lock().await.active_statuses();
-        let mut failed = Vec::new();
+        let mut refresh = StageRuntimeRefresh::default();
         for status in active_statuses {
-            if self
-                .refresh_stage_runtime_status(status.clone(), timeout)
-                .await
-                == StageStatusRefreshOutcome::Failed
-            {
-                failed.push(status);
-            }
+            self.refresh_stage_runtime_status(status, timeout, &mut refresh)
+                .await;
         }
-        failed
+        refresh
     }
 
     async fn refresh_stage_runtime_status(
         &self,
         status: StageRuntimeStatus,
         timeout: std::time::Duration,
-    ) -> StageStatusRefreshOutcome {
+        result: &mut StageRuntimeRefresh,
+    ) {
         let Some(peer_id) = status.node_id else {
-            return StageStatusRefreshOutcome::Answered;
+            return;
         };
         if peer_id == self.endpoint.id() {
-            return StageStatusRefreshOutcome::Answered;
+            return;
         }
         let filter = crate::inference::skippy::StageStatusFilter {
             topology_id: Some(status.topology_id.clone()),
@@ -857,50 +826,37 @@ impl Node {
             }
         };
         match tokio::time::timeout(timeout, refresh).await {
-            Ok(Ok(response)) => {
-                self.record_stage_status_refresh(&status, peer_id, response)
-                    .await;
-                StageStatusRefreshOutcome::Answered
-            }
-            Ok(Err(error)) => {
-                self.record_transient_stage_status_refresh_failure(&status, peer_id, Some(&error))
-                    .await;
-                StageStatusRefreshOutcome::Failed
-            }
-            Err(_) => {
-                self.record_transient_stage_status_refresh_failure(&status, peer_id, None)
-                    .await;
-                StageStatusRefreshOutcome::TimedOut
-            }
-        }
-    }
-
-    async fn record_stage_status_refresh(
-        &self,
-        status: &StageRuntimeStatus,
-        peer_id: EndpointId,
-        response: crate::inference::skippy::StageControlResponse,
-    ) {
-        match response {
-            crate::inference::skippy::StageControlResponse::Status(statuses) => {
+            Ok(Ok(crate::inference::skippy::StageControlResponse::Status(statuses))) => {
+                // send_stage_control already recorded the reply in the health
+                // cache. Only an exact answer is evidence for a live window.
                 if statuses.is_empty() {
                     self.stage_topologies
                         .lock()
                         .await
                         .record_status_refresh_failure(
-                            status,
+                            &status,
                             StageStatusRefreshFailure::MissingFromRuntime,
                         );
-                    return;
-                }
-                for status in statuses {
-                    self.record_stage_status(Some(peer_id), status).await;
+                } else if let Ok([reply]) = <[_; 1]>::try_from(statuses)
+                    && reply.topology_id == status.topology_id
+                    && reply.run_id == status.run_id
+                    && reply.stage_id == status.stage_id
+                {
+                    result
+                        .observed
+                        .push(stage_runtime_status_from_snapshot(Some(peer_id), reply));
                 }
             }
-            crate::inference::skippy::StageControlResponse::Ready(ready) => {
-                self.record_stage_status(Some(peer_id), ready.status).await;
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                self.record_transient_stage_status_refresh_failure(&status, peer_id, Some(&error))
+                    .await;
+                result.failed.push(status);
             }
-            _ => {}
+            Err(_) => {
+                self.record_transient_stage_status_refresh_failure(&status, peer_id, None)
+                    .await;
+            }
         }
     }
 

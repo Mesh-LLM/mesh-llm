@@ -293,16 +293,38 @@ pub(super) fn advertised_hardware_for_start(
     config: &crate::plugin::MeshConfig,
     role: &NodeRole,
     max_vram_gb: Option<f64>,
+    cpu_stage: bool,
 ) -> NodeHardwareSnapshot {
     let safety_margin_bytes =
         crate::inference::skippy::effective_safety_margin_bytes(config.defaults.as_ref());
+    let hw = crate::system::hardware::survey();
+    let max_vram_gb = if cpu_stage {
+        Some(cpu_stage_limit_gb(&hw, max_vram_gb))
+    } else {
+        max_vram_gb
+    };
     hardware_snapshot_for_start(
-        crate::system::hardware::survey(),
+        hw,
         role,
         max_vram_gb,
         safety_margin_bytes,
         config.gpu.host_ram_offload.unwrap_or(false),
     )
+}
+
+// Use the same survey for the CPU limit and the advertised breakdown. A
+// discrete GPU can have more memory than the worker can use on the CPU.
+fn cpu_stage_limit_gb(
+    hw: &crate::system::hardware::HardwareSurvey,
+    max_vram_gb: Option<f64>,
+) -> f64 {
+    let bytes = mesh_llm_system::capacity::cpu_stage_capacity_bytes(
+        hw.vram_bytes,
+        hw.system_ram_bytes,
+        hw.ram_offload_bytes,
+    );
+    let cap = bytes as f64 / 1e9;
+    max_vram_gb.map_or(cap, |limit| limit.min(cap))
 }
 
 pub(crate) fn hardware_snapshot_for_start(
@@ -533,6 +555,21 @@ impl Node {
 mod tests {
     use super::*;
     use mesh_llm_config::DnsFallbackMode;
+
+    #[test]
+    fn cpu_stage_respects_host_ram_and_a_lower_operator_cap() {
+        let mut hw = crate::system::hardware::HardwareSurvey {
+            vram_bytes: 32_000_000_000,
+            system_ram_bytes: Some(8_000_000_000),
+            ram_offload_bytes: 4_000_000_000,
+            ..Default::default()
+        };
+        assert_eq!(cpu_stage_limit_gb(&hw, None), 4.0);
+        assert_eq!(cpu_stage_limit_gb(&hw, Some(2.0)), 2.0);
+        assert_eq!(cpu_stage_limit_gb(&hw, Some(0.0)), 0.0);
+        hw.ram_offload_bytes = 0;
+        assert_eq!(cpu_stage_limit_gb(&hw, None), 8.0);
+    }
 
     #[test]
     fn dns_fallback_mode_maps_all_variants() {
