@@ -919,3 +919,78 @@ async fn decision_routing_enforces_receipts_trust_and_remote_peer_exclude_header
 
     rig.node.endpoint.close().await;
 }
+
+/// A session hint (`user`, `session_id`, `prompt_cache_key`) pins one model for
+/// every request that carries it. A turn that brings tools must still reach a
+/// model that can use them, with or without a specialist in the pool.
+#[tokio::test]
+async fn pinned_model_without_tool_use_yields_when_a_turn_brings_tools() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("node");
+    let (plain_port, _) = spawn_chat_backend(GENERAL_MODEL, "plain", 20, 10).await;
+    let (tools_port, _) = spawn_chat_backend(GENERAL_MODEL_B, "tools", 20, 10).await;
+    node.set_hosted_models(vec![GENERAL_MODEL.to_owned()]).await;
+    let mut plain = chat_descriptor(GENERAL_MODEL, Vec::new(), true);
+    plain.capabilities.tool_use = CapabilityLevel::None;
+    node.set_served_model_descriptors(vec![
+        plain,
+        chat_descriptor(GENERAL_MODEL_B, Vec::new(), true),
+    ])
+    .await;
+
+    let mut targets = election::ModelTargets::default();
+    targets.targets.insert(
+        GENERAL_MODEL.to_owned(),
+        vec![election::InferenceTarget::Local(plain_port)],
+    );
+    let affinity = affinity::AffinityRouter::new();
+    let chat = json!({
+        "model": "auto",
+        "user": "alice",
+        "messages": [{"role": "user", "content": "Hello."}],
+    });
+    let first = parse_http_json_body(
+        &send_ingress_http_with_affinity(
+            &node,
+            &targets,
+            &affinity,
+            "/v1/chat/completions",
+            "",
+            &chat,
+        )
+        .await,
+    );
+    assert_eq!(first["model"], GENERAL_MODEL);
+    let session = affinity::auto_model_session_key(Some(&chat)).expect("session key");
+    assert_eq!(
+        affinity.lookup_auto_model(session).as_deref(),
+        Some(GENERAL_MODEL)
+    );
+
+    // A model with tool use joins, then the same session sends tools.
+    node.set_hosted_models(vec![GENERAL_MODEL.to_owned(), GENERAL_MODEL_B.to_owned()])
+        .await;
+    targets.targets.insert(
+        GENERAL_MODEL_B.to_owned(),
+        vec![election::InferenceTarget::Local(tools_port)],
+    );
+    let mut with_tools = chat.clone();
+    with_tools["tools"] = json!([{
+        "type": "function",
+        "function": {"name": "read_file", "parameters": {"type": "object"}},
+    }]);
+    let second = parse_http_json_body(
+        &send_ingress_http_with_affinity(
+            &node,
+            &targets,
+            &affinity,
+            "/v1/chat/completions",
+            "",
+            &with_tools,
+        )
+        .await,
+    );
+    assert_eq!(second["model"], GENERAL_MODEL_B);
+    node.endpoint.close().await;
+}

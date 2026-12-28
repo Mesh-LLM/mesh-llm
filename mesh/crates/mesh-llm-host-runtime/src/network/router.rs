@@ -167,6 +167,23 @@ pub(crate) fn locality_factor(rtt_ms: Option<u32>) -> f64 {
     }
 }
 
+/// Whether a model pinned by an earlier turn still fits this one. A turn that
+/// brings tools leaves a model that cannot use them, unless no other can.
+pub fn pinned_model_fits(
+    classification: &Classification,
+    available_models: &[RoutingCandidate<'_>],
+    pinned: &str,
+) -> bool {
+    use crate::models::CapabilityLevel;
+    let uses_tools =
+        |candidate: &RoutingCandidate<'_>| candidate.caps.tool_use != CapabilityLevel::None;
+    !classification.needs_tools
+        || !available_models.iter().any(uses_tools)
+        || available_models
+            .iter()
+            .any(|candidate| candidate.name == pinned && uses_tools(candidate))
+}
+
 /// Pick the best model for a classified request using gossiped capabilities
 /// and locally observed throughput.
 ///

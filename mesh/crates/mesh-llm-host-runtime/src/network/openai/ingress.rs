@@ -448,14 +448,22 @@ async fn select_ingress_auto_model(
     media: &router::MediaRequirements,
     affinity: &affinity::AffinityRouter,
 ) -> Option<String> {
+    let classification = body_json.map_or(
+        router::Classification {
+            needs_tools: false,
+            has_media_inputs: media.has_media,
+        },
+        router::classify,
+    );
     let session_key = workload_routing::supports_generation_affinity(&request.client_path)
         .then(|| affinity::auto_model_session_key(body_json))
         .flatten();
     let cached_general = session_key.and_then(|key| {
         let cached = affinity.lookup_auto_model(key)?;
-        if available
-            .iter()
-            .any(|cand| cand.name == cached && !cand.is_specialist())
+        if router::pinned_model_fits(&classification, available, &cached)
+            && available
+                .iter()
+                .any(|cand| cand.name == cached && !cand.is_specialist())
         {
             Some(cached)
         } else {
@@ -471,14 +479,6 @@ async fn select_ingress_auto_model(
     {
         return Some(model);
     }
-
-    let classification = body_json.map_or(
-        router::Classification {
-            needs_tools: false,
-            has_media_inputs: media.has_media,
-        },
-        router::classify,
-    );
 
     let baseline_model = cached_general.or_else(|| {
         router::pick_model_classified(&classification, available).map(|name| {

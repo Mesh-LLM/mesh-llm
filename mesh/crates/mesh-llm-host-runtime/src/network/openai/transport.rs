@@ -1525,6 +1525,7 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
     .await;
     let pool = auto_route::pool_for_ready_models(&available, &ready_models);
     let has_specialists = pool.iter().any(router::RoutingCandidate::is_specialist);
+    let cl = router::classify(body_json);
     let cached_generalist = lookup_cached_generalist_auto_model(
         node,
         descriptors,
@@ -1534,12 +1535,12 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
         &ready_models,
         &available,
     )
-    .await;
+    .await
+    .filter(|model| router::pinned_model_fits(&cl, &pool, model));
     if !has_specialists && let Some(model) = cached_generalist {
         return AutoModelResolution::Model(Some(model));
     }
 
-    let cl = router::classify(body_json);
     let baseline =
         cached_generalist.or_else(|| router::pick_model_classified(&cl, &pool).map(str::to_string));
     let Some(general_model) = baseline else {
