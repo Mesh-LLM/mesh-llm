@@ -1072,7 +1072,9 @@ Switches:
 - `--model <MODEL>`: model id from `/v1/models`.
 - `--port <PORT>`: mesh-llm API port (default `9337`).
 
-The exit code follows goose: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing. On macOS with Goose.app installed, mesh-llm launches the app detached and cannot observe its exit.
+The exit code follows goose: its own when it exits nonzero (128 + signal when killed), or 1 when the binary is missing. On macOS with Goose.app installed, mesh-llm launches the app detached and cannot observe its exit. A node started for the app keeps running after you close the terminal; mesh-llm prints the command that stops it.
+
+On Windows, the `goose` command comes first. Without it, mesh-llm opens the Goose desktop app, from its installer or its ZIP. Run Goose once if you unpacked the ZIP, so that Windows knows where it is.
 
 ### `claude`
 

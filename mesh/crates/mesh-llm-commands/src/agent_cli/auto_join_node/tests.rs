@@ -1,4 +1,6 @@
-use super::{BackgroundNodeOptions, LOOKS_WITHOUT_A_NODE, client_args, spawn, wait_for_models};
+use super::{
+    BackgroundNodeOptions, LOOKS_WITHOUT_A_NODE, NodeLifetime, client_args, spawn, wait_for_models,
+};
 use clap::Parser;
 use mesh_llm_cli::Cli;
 use std::process::{Child, Command};
@@ -138,7 +140,8 @@ fn a_config_the_node_would_refuse_is_reported_before_it_starts() {
             joining: &cli.joining,
             config: Some(config),
         };
-        let error = spawn(9337, None, options).expect_err("the config is refused");
+        let error =
+            spawn(9337, None, options, NodeLifetime::Terminal).expect_err("the config is refused");
         let name = config.file_name().and_then(|name| name.to_str()).unwrap();
         assert!(format!("{error:#}").contains(name), "{error:#}");
     }
