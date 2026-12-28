@@ -9,6 +9,7 @@ use std::time::SystemTime;
 pub(in crate::runtime) enum SourceVersion {
     Synthetic,
     File {
+        path: PathBuf,
         target: PathBuf,
         length: u64,
         modified: SystemTime,
@@ -19,13 +20,14 @@ pub(in crate::runtime) enum SourceVersion {
 }
 
 impl SourceVersion {
-    pub(in crate::runtime::model_lifecycle) fn read(path: &Path) -> Option<Self> {
+    pub(in crate::runtime) fn read(path: &Path) -> Option<Self> {
         if crate::runtime::local_synthetic::is_synthetic_path(path) {
             return Some(Self::Synthetic);
         }
         let target = path.canonicalize().ok()?;
         let metadata = target.metadata().ok()?;
         Some(Self::File {
+            path: path.to_owned(),
             target,
             length: metadata.len(),
             modified: metadata.modified().ok()?,
@@ -35,8 +37,42 @@ impl SourceVersion {
         })
     }
 
+    pub(in crate::runtime) fn projector(path: Option<&Path>) -> Result<Option<Box<Self>>> {
+        path.map(|path| {
+            Self::read(path)
+                .map(Box::new)
+                .ok_or_else(|| anyhow::anyhow!("cannot verify local projector {}", path.display()))
+        })
+        .transpose()
+    }
+
+    pub(in crate::runtime) fn unchanged(&self) -> bool {
+        match self {
+            Self::Synthetic => true,
+            Self::File { path, .. } => self.matches(path),
+        }
+    }
+
     pub(in crate::runtime::model_lifecycle) fn matches(&self, path: &Path) -> bool {
         Self::read(path).as_ref() == Some(self)
+    }
+}
+
+pub(in crate::runtime) struct RecoverySources {
+    pub(in crate::runtime) model: SourceVersion,
+    pub(in crate::runtime) projector: Option<SourceVersion>,
+}
+
+impl RecoverySources {
+    pub(in crate::runtime) fn verify_projector(
+        &self,
+        actual: Option<&SourceVersion>,
+    ) -> Result<()> {
+        ensure!(
+            self.projector.as_ref() == actual && actual.is_none_or(SourceVersion::unchanged),
+            "recovery projector changed during replacement"
+        );
+        Ok(())
     }
 }
 
@@ -45,7 +81,7 @@ pub(in crate::runtime::model_lifecycle) fn check_local_source(
     config: &plugin::MeshConfig,
     row: Option<&plugin::ModelConfigEntry>,
     path: &Path,
-) -> Result<()> {
+) -> Result<Option<PathBuf>> {
     if crate::runtime::local_synthetic::is_synthetic_path(path) {
         ensure!(
             crate::runtime::local_synthetic::model_bytes(path).is_some(),
@@ -99,7 +135,7 @@ pub(in crate::runtime::model_lifecycle) fn check_local_source(
             "reconciliation requires a local projector instead of multimodal.mmproj_url"
         );
     }
-    if let Some(spec) = spec
+    if let Some(spec) = &spec
         && (spec.model_ref.is_absolute() || spec.model_ref.is_file())
     {
         ensure!(
@@ -108,7 +144,7 @@ pub(in crate::runtime::model_lifecycle) fn check_local_source(
             spec.model_ref.display()
         );
     }
-    Ok(())
+    Ok(projector.map(Path::to_owned))
 }
 
 pub(in crate::runtime::model_lifecycle) fn check_local_metadata(
@@ -138,6 +174,27 @@ mod tests {
         assert!(saved.matches(file.path()));
         std::fs::write(file.path(), b"new weights").unwrap();
         assert!(!saved.matches(file.path()));
+    }
+
+    #[test]
+    fn recovery_requires_the_original_projector_even_when_weights_are_unchanged() {
+        let weights = tempfile::NamedTempFile::new().unwrap();
+        let projector = tempfile::NamedTempFile::new().unwrap();
+        let saved = RecoverySources {
+            model: SourceVersion::read(weights.path()).unwrap(),
+            projector: SourceVersion::read(projector.path()),
+        };
+        let original = saved.projector.as_ref();
+        saved.verify_projector(original).unwrap();
+        assert!(saved.verify_projector(None).is_err());
+        std::fs::write(projector.path(), b"new projector").unwrap();
+        assert!(saved.model.unchanged());
+        assert!(saved.verify_projector(original).is_err());
+        assert!(
+            saved
+                .verify_projector(SourceVersion::read(projector.path()).as_ref())
+                .is_err()
+        );
     }
 
     #[test]

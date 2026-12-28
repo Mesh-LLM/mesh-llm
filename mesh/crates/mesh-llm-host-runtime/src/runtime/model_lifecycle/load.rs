@@ -753,7 +753,7 @@ pub(in crate::runtime) struct RuntimeLoadOptions<'a> {
     pub(in crate::runtime) sizing: api::RuntimeLoadSizing,
     pub(in crate::runtime) local_only: bool,
     pub(in crate::runtime) replacement: Option<&'a mut super::reconciliation::Replacement>,
-    pub(in crate::runtime) restore: Option<(&'a str, &'a super::reconciliation::SourceVersion)>,
+    pub(in crate::runtime) restore: Option<(&'a str, &'a super::reconciliation::RecoverySources)>,
 }
 
 /// Run auto-load for a runtime model.
@@ -826,7 +826,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         ctx_size_override,
         &hardware,
         local_only,
-        restore.map(|(_, version)| version),
+        restore.map(|(_, sources)| &sources.model),
     )
     .await;
     let admission = audit_runtime_model_load_result(
@@ -879,6 +879,8 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
                 .and_then(|plan| plan.preindexed_split_package.as_ref()),
             model_bytes: admission.sizing.model_bytes,
             local_only,
+            source_version: admission.source_version.as_ref(),
+            recovery: restore.map(|(_, sources)| sources),
             mmproj_override: hardware.mmproj_path,
             ctx_size_override,
             pinned_gpu: hardware.pinned_gpu,
@@ -909,14 +911,6 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
         load_op.progress_ingress(),
     )
     .await;
-    // A file can be refreshed outside the control loop, including while loading.
-    let launch = match (launch, restore) {
-        (Ok((_, handle, _)), Some((_, expected))) if !expected.matches(&model_path) => {
-            handle.shutdown().await;
-            Err(anyhow::anyhow!("recovery model changed during replacement"))
-        }
-        (result, _) => result,
-    };
     let (loaded_name, handle, death_rx) = match launch {
         Ok(result) => result,
         Err(err) => {

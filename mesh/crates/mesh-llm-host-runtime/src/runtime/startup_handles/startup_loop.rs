@@ -269,6 +269,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
             preindexed_split_package: ctx.preindexed_split_package,
             model_bytes,
             local_only: false,
+            source_version: None,
+            recovery: None,
             mmproj_override: ctx.mmproj_path.map(PathBuf::as_path),
             ctx_size_override: ctx.ctx_size,
             pinned_gpu: ctx.pinned_gpu,

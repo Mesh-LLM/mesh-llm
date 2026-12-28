@@ -8,6 +8,7 @@ use super::local_memory_plan::{
     MemoryPlanMeasurementKey, MemoryPlanStartPath, context_planning_budget_bytes,
     emit_measured_memory_reconciliation, emit_memory_plan_resolved, measured_buffers_footprint,
 };
+use super::model_lifecycle::reconciliation::{RecoverySources, SourceVersion};
 use super::split_planning::format_gb;
 use crate::api;
 use crate::inference::{election, skippy};
@@ -97,6 +98,7 @@ pub(super) enum RuntimeEvent {
 
 pub(super) enum LocalRuntimeBackendHandle {
     Skippy {
+        projector: Option<Box<SourceVersion>>,
         model: Box<skippy::SkippyModelHandle>,
         http: skippy::SkippyHttpHandle,
         _death_tx: tokio::sync::oneshot::Sender<()>,
@@ -146,6 +148,13 @@ pub(super) struct LocalRuntimeModelHandle {
 }
 
 impl LocalRuntimeModelHandle {
+    pub(super) fn projector_version(&self) -> Option<&SourceVersion> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { projector, .. } => projector.as_deref(),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
     pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
         match &self.inner {
             LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
@@ -324,6 +333,8 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) mesh_config: &'a plugin::MeshConfig,
     pub(super) config_model_id: Option<&'a str>,
     pub(super) runtime_profile: &'a str,
+    pub(super) source_version: Option<&'a SourceVersion>,
+    pub(super) recovery: Option<&'a RecoverySources>,
     pub(super) model_path: &'a Path,
     pub(super) preindexed_split_package: Option<&'a skippy::SkippyPackageIdentity>,
     pub(super) model_bytes: u64,
@@ -923,6 +934,8 @@ pub(super) async fn start_runtime_local_model(
     )
     .await;
 
+    let start_result =
+        readiness::verify_sources(start_result, spec.source_version, spec.recovery).await;
     // Commit the weights digest onto the served-model descriptor only after
     // local startup has actually succeeded. `gossip.rs` includes
     // served_model_descriptors in every announcement, so upserting this
@@ -1144,8 +1157,6 @@ async fn start_local_native_model(
         planning_profile: spec.planning_profile,
         measured_buffers: measured_buffers_footprint(&measurement_key),
     };
-    // Choose from the published DFlash pairing index once it is cached.
-    crate::inference::skippy::refresh_dflash_pairing_index();
     // Only a direct GGUF load keeps a DFlash draft (package loads are staged).
     let default_dflash_draft = package
         .is_none()
@@ -1234,6 +1245,7 @@ async fn start_local_skippy_model(
         resolved.speculative.drop_default_dflash();
     }
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     crate::inference::skippy::materialize_default_dflash_draft(&mut resolved).await;
     tracing::info!(
         model = model_name,
@@ -1245,14 +1257,7 @@ async fn start_local_skippy_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let live_defaults_generation =
         spec.live_request_defaults
@@ -1327,6 +1332,7 @@ async fn start_local_skippy_model(
             thinking: skippy_model.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(skippy_model),
                 http,
                 _death_tx: death_tx,
@@ -1476,6 +1482,7 @@ async fn start_local_package_v2_model(
     // Package loads are staged and never attach the default DFlash draft.
     resolved.speculative.drop_default_dflash();
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1486,14 +1493,7 @@ async fn start_local_package_v2_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let run_id = format!("mesh-skippy-{}", now_unix_nanos());
     let mut embedded_openai = resolved.to_embedded_openai_args(0, true)?;
@@ -1620,6 +1620,7 @@ async fn start_local_package_v2_model(
             thinking: handle.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(handle),
                 http,
                 _death_tx: death_tx,

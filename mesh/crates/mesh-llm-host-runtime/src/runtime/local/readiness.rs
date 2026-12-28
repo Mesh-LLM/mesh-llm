@@ -9,15 +9,45 @@ use std::time::Duration;
 const OPENAI_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const OPENAI_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
+type StartedModel = (
+    String,
+    LocalRuntimeModelHandle,
+    tokio::sync::oneshot::Receiver<()>,
+);
+
+/// Reject a source change before the node creates a descriptor or binds a generation.
+pub(super) async fn verify_sources(
+    result: Result<StartedModel>,
+    source: Option<&super::SourceVersion>,
+    recovery: Option<&super::RecoverySources>,
+) -> Result<StartedModel> {
+    let (name, handle, death) = result?;
+    let projector = handle.projector_version();
+    let verified = match recovery {
+        Some(expected) => expected.verify_projector(projector),
+        None if projector.is_some_and(|file| !file.unchanged()) => {
+            Err(anyhow::anyhow!("projector changed during startup"))
+        }
+        None => Ok(()),
+    };
+    if let Err(error) = verified.and_then(|()| {
+        anyhow::ensure!(
+            source.is_none_or(super::SourceVersion::unchanged),
+            "model changed during startup"
+        );
+        Ok(())
+    }) {
+        handle.shutdown().await;
+        return Err(error);
+    }
+    Ok((name, handle, death))
+}
+
 pub(in crate::runtime) async fn start_local_openai_model(
     spec: LocalOpenAiModelStartSpec<'_>,
     runtime_model_name: &str,
     progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
-) -> Result<(
-    String,
-    LocalRuntimeModelHandle,
-    tokio::sync::oneshot::Receiver<()>,
-)> {
+) -> Result<StartedModel> {
     let bind_addr = spec.http_bind_addr;
     let (name, handle, death_rx) = if local_synthetic::is_synthetic_path(spec.model_path) {
         local_synthetic::start(spec, runtime_model_name.to_string()).await

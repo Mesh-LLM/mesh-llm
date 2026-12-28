@@ -85,6 +85,10 @@ pub(super) fn planned_default_dflash_draft(
     model_name: &str,
     compact_meta: Option<&models::gguf::GgufCompactMeta>,
 ) -> Option<PlannedDFlashDraft> {
+    // Choose from the published DFlash pairing index once it is cached.
+    if !spec.local_only {
+        crate::inference::skippy::refresh_dflash_pairing_index();
+    }
     let resolved = resolve_local_openai_skippy_config(
         spec,
         model_name,

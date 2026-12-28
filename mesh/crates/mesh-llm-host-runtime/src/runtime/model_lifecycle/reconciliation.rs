@@ -125,7 +125,7 @@ fn target_selector(config: &plugin::MeshConfig, model_ref: &str) -> Result<Optio
 }
 
 mod source;
-pub(in crate::runtime) use source::SourceVersion;
+pub(in crate::runtime) use source::{RecoverySources, SourceVersion};
 pub(super) use source::{check_local_metadata, check_local_source};
 
 pub(super) async fn run_model_target_reconciliation_action(
@@ -193,7 +193,7 @@ pub(in crate::runtime) struct Replacement {
 }
 
 struct Recovery {
-    version: SourceVersion,
+    sources: RecoverySources,
     path: String,
     native_residency: bool,
     sizing: api::RuntimeLoadSizing,
@@ -238,7 +238,11 @@ impl Replacement {
             resolved_profile == entry.profile,
             "configuration changed the recovery profile"
         );
-        check_local_source(ctx.options, config, row, &entry.model_path)?;
+        let projector =
+            check_local_source(ctx.options, config, row, &entry.model_path)?.or_else(|| {
+                crate::runtime::local::mmproj_path_for_model(&entry.model_name, &entry.model_path)
+                    .filter(|path| path.is_file())
+            });
         let source = entry.model_path.clone();
         let sizing =
             tokio::task::spawn_blocking(move || super::runtime_model_sizing(&source)).await??;
@@ -248,8 +252,13 @@ impl Replacement {
             .as_ref()
             .filter(|version| version.matches(&entry.model_path))
             .context("the serving model file changed or cannot be verified for recovery")?;
+        let sources = RecoverySources {
+            model: version.clone(),
+            projector: entry.handle.projector_version().cloned(),
+        };
+        sources.verify_projector(SourceVersion::projector(projector.as_deref())?.as_deref())?;
         let recovery = Recovery {
-            version: version.clone(),
+            sources,
             path,
             native_residency: entry.native_residency,
             sizing: api::RuntimeLoadSizing {
@@ -293,7 +302,7 @@ impl Replacement {
             native_residency: recovery.native_residency,
             sizing: recovery.sizing,
             local_only: true,
-            restore: Some((&previous.model_name, &recovery.version)),
+            restore: Some((&previous.model_name, &recovery.sources)),
             replacement: None,
         };
         let restored = run_auto_load_runtime_model(

@@ -104,6 +104,8 @@ fn undersized_start_spec<'a>(
         preindexed_split_package: None,
         model_bytes,
         local_only: false,
+        source_version: None,
+        recovery: None,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,

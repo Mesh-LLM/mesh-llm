@@ -157,6 +157,47 @@ mod synthetic {
 
     #[tokio::test]
     #[serial_test::serial(sim_runtime_env)]
+    async fn rejected_recovery_does_not_publish_a_descriptor() {
+        with_serving_model("first", async |ctx, config, first| {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            let sources = RecoverySources {
+                model: SourceVersion::Synthetic,
+                projector: SourceVersion::read(file.path()),
+            };
+            // The backend binds successfully, but opened no projector.
+            let error = run_auto_load_runtime_model(
+                ctx,
+                config,
+                "sim://candidate?size_gb=1".into(),
+                None,
+                String::new(),
+                RuntimeLoadOptions {
+                    local_only: true,
+                    restore: Some(("candidate", &sources)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(error.to_string().contains("projector changed"), "{error}");
+            let descriptors = ctx.node.served_model_descriptors().await;
+            assert!(
+                descriptors
+                    .iter()
+                    .all(|d| d.identity.model_name != "candidate")
+            );
+            assert!(
+                descriptors
+                    .iter()
+                    .any(|d| d.identity.model_name == "stable")
+            );
+            assert_serving(ctx, "stable", &first.instance_id).await;
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    #[serial_test::serial(sim_runtime_env)]
     async fn new_profile_defaults_cannot_change_the_recovery_profile() {
         with_serving_model("", async |ctx, config, first| {
             let mut config = config.clone();
