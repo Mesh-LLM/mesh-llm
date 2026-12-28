@@ -1,6 +1,20 @@
 use super::*;
 use crate::runtime::{DrainCoordinator, DrainResult};
 
+pub(super) async fn rollback_failed_launch(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    model: &str,
+    profile: &str,
+) {
+    crate::runtime::runtime_registry::rollback_serving_assignment(
+        ctx.runtime_instance_registry,
+        ctx.node,
+        model,
+    )
+    .await;
+    unregister_local_source_policy_if_unused(ctx, model, profile);
+}
+
 pub(super) fn unregister_local_source_policy_if_unused(
     ctx: &RunAutoRuntimeLoopContext<'_>,
     model: &str,

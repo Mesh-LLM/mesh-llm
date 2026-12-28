@@ -60,7 +60,6 @@ impl Node {
         let rtt_ms = t0.elapsed().as_millis() as u32;
         // Before the decode, so that the decoded message never waits for the remote.
         let _ = recv.read_to_end(0).await;
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 
         let (reply, theirs) = self.receive_gossip_reply(remote, protocol, &buf).await?;
         drop(buf);

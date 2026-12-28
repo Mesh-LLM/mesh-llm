@@ -481,6 +481,7 @@ async fn finish_runtime_model_load(
             backend: handle.inference_backend(),
             task_executor: handle.task_executor(),
             port: handle.port,
+            dynamic_api_port: Some(ctx.startup_ready_reporter.api_port),
             capabilities: handle.capabilities,
             workload_class: handle.workload_class,
             discovery_metadata: handle.discovery_metadata.as_ref(),
@@ -960,12 +961,7 @@ pub(crate) async fn run_auto_load_runtime_model(
         Ok(result) => result,
         Err(err) => {
             drop(capacity_reservation);
-            remove_serving_assignment(ctx.node, &runtime_model_name).await;
-            super::unload::unregister_local_source_policy_if_unused(
-                ctx,
-                &runtime_model_name,
-                &profile,
-            );
+            super::unload::rollback_failed_launch(ctx, &runtime_model_name, &profile).await;
             record_runtime_model_launch_failure_survey(
                 ctx,
                 &err,
