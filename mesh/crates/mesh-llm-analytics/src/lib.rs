@@ -113,9 +113,10 @@ impl Reporter {
         self.sender.lock().ok().and_then(|slot| slot.clone())
     }
 
-    /// Whether events can still be queued, which [`shutdown`] ends.
+    /// Whether events can still be queued. [`shutdown`] ends that, and so does
+    /// a flush loop that could not start.
     fn is_open(&self) -> bool {
-        self.sender().is_some()
+        self.sender().is_some_and(|sender| !sender.is_closed())
     }
 }
 

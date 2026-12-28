@@ -201,3 +201,15 @@ fn a_reporter_is_open_until_its_sender_is_dropped() {
     reporter.sender.lock().unwrap().take();
     assert!(!reporter.is_open());
 }
+
+#[test]
+fn a_reporter_whose_flush_loop_is_gone_is_not_open() {
+    let (sender, receiver) = mpsc::channel(QUEUE_CAPACITY);
+    let reporter = Reporter {
+        sender: std::sync::Mutex::new(Some(sender)),
+        worker: std::sync::Mutex::new(None),
+    };
+    // What the flush loop does when it cannot build its HTTP client.
+    drop(receiver);
+    assert!(!reporter.is_open());
+}
