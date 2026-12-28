@@ -123,7 +123,7 @@ async fn run_hook(capabilities: Option<ModelCapabilities>, media: Value) -> (Str
     }))
     .unwrap()
     .into();
-    let outcome = MeshAutoHookPolicy::new(node.clone())
+    let outcome = MeshAutoHookPolicy::new_without_debug(node.clone())
         .before_chat_completion(&mut request)
         .await
         .unwrap();
