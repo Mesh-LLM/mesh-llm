@@ -1,7 +1,10 @@
 use super::tune::{
-    TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneFieldStatus, TuneFlashAttentionValue,
-    TuneGpuLayersValue, TuneKvCacheType, TunePlan, matched_model_entry,
+    TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneField, TuneFieldStatus,
+    TuneFlashAttentionValue, TuneGpuLayersValue, TuneKvCacheType, TunePlan, base_config_parallel,
+    effective_tuning_profile, existing_cache_type_k, existing_cache_type_v, matched_model_entry,
+    placement_constraints, preserved_value,
 };
+use super::tune_hardware::device_request::effective_tune_hardware;
 use super::tune_resolver::{
     LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection, resolve_explicit_tune_targets,
 };
@@ -61,15 +64,6 @@ fn validate_tune_targets(
         bail!("tune targets disappeared or became ambiguous. Rerun tuning to replan");
     }
 
-    let before = planned.defaults.as_ref();
-    let after = current.defaults.as_ref();
-    if before.and_then(|d| d.model_fit.as_ref()) != after.and_then(|d| d.model_fit.as_ref())
-        || before.and_then(|d| d.hardware.as_ref()) != after.and_then(|d| d.hardware.as_ref())
-        || before.and_then(|d| d.throughput.as_ref()) != after.and_then(|d| d.throughput.as_ref())
-    {
-        bail!("tuning defaults changed. Rerun tuning to replan");
-    }
-
     for (prepared, now) in targets.iter().zip(resolved.resolved) {
         let target = &prepared.target;
         let previous = matched_model_entry(planned, target);
@@ -81,6 +75,7 @@ fn validate_tune_targets(
             || row.map(|r| &r.model) != prepared.plan.target.config_model_ref.as_ref()
             || previous.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
                 != row.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
+            || tuning_inputs_changed(planned, current, prepared)
         {
             bail!(
                 "tune target `{}` or its settings changed. Rerun tuning to replan",
@@ -89,6 +84,39 @@ fn validate_tune_targets(
         }
     }
     Ok(())
+}
+
+fn tuning_inputs_changed(
+    planned: &MeshConfig,
+    current: &MeshConfig,
+    prepared: &PreparedTunePlan,
+) -> bool {
+    let inputs = |config: &MeshConfig| {
+        let row = matched_model_entry(config, &prepared.target);
+        let defaults = config.defaults.as_ref();
+        let fields = [
+            TuneField::FlashAttention,
+            TuneField::CtxSize,
+            TuneField::Batch,
+            TuneField::Ubatch,
+            TuneField::GpuLayers,
+            TuneField::FitTargetMib,
+            TuneField::Mmap,
+            TuneField::Mlock,
+            TuneField::CpuMoe,
+            TuneField::NCpuMoe,
+        ];
+        (
+            fields.map(|field| preserved_value(field, row, defaults)),
+            existing_cache_type_k(row, defaults).map(|(value, _)| value),
+            existing_cache_type_v(row, defaults).map(|(value, _)| value),
+            effective_tuning_profile(row, defaults).map(str::to_owned),
+            base_config_parallel(config, prepared),
+            effective_tune_hardware(config, &prepared.target),
+            placement_constraints(prepared.plan.apply_mode, row, defaults),
+        )
+    };
+    inputs(planned) != inputs(current)
 }
 
 fn collect_writable_targets(prepared: &[PreparedTunePlan]) -> Result<Vec<&PreparedTunePlan>> {

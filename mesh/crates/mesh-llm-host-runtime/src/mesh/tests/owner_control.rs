@@ -715,6 +715,7 @@ async fn control_plane_watch_without_snapshot_observes_apply_revision() -> Resul
 
 #[tokio::test]
 async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
+    use crate::mesh::request_tier::InferenceRequestTier;
     use crate::proto::node::{
         NodeConfigSnapshot, NodeGpuConfig, OwnerControlErrorCode, OwnerControlRequest,
     };
@@ -722,7 +723,16 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     let owner_keypair = test_owner_keypair(0x95, 0x96);
     let tmp =
         std::env::temp_dir().join(format!("mesh-llm-control-stale-{}", rand::random::<u64>()));
-    std::fs::create_dir_all(&tmp).ok();
+    std::fs::create_dir_all(&tmp)?;
+    let private_peer = make_test_endpoint_id(41);
+    let tier_peer = make_test_endpoint_id(42);
+    let owner = "11".repeat(32);
+    std::fs::write(
+        tmp.join("config.toml"),
+        format!(
+            "[private]\nnodes = [\"{private_peer}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+        ),
+    )?;
     let (server, _secret_key, config_path) =
         start_owner_control_test_server(&owner_keypair, &tmp).await?;
 
@@ -793,6 +803,19 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     );
     assert_ne!(initial_hash, hash_after_first);
 
+    let mut peer = make_test_peer(tier_peer, None, 0);
+    peer.owner_summary = OwnershipSummary {
+        owner_id: Some(owner),
+        status: OwnershipStatus::Verified,
+        verified: true,
+        ..Default::default()
+    };
+    server.insert_test_peer_without_liveness(peer).await;
+    assert!(server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Trusted
+    );
     let edit = "[gpu]\nparallel = 2\n";
     std::fs::write(&config_path, edit)?;
     write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;
@@ -807,6 +830,11 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     assert_eq!(conflict.current_revision, Some(1));
     assert!(conflict.message.contains("changed on disk"));
     assert_eq!(std::fs::read_to_string(&config_path)?, edit);
+    assert!(!server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Mesh
+    );
     assert_eq!(
         *server.config_state.lock().await.config_hash(),
         hash_after_first

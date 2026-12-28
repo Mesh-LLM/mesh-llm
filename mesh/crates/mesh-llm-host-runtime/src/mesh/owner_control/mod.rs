@@ -759,13 +759,14 @@ impl Node {
         }
     }
 
-    /// Takes up the access settings of the configuration just applied. Blocks
-    /// on the config lock, so it runs off the async runtime.
-    fn read_applied_access_settings(&self) {
+    /// Even a refused draft can reveal a newer access policy on disk.
+    fn read_applied_access_settings(&self, applied: bool) {
         let state = self.config_state.blocking_lock();
         if state.is_in_memory() {
-            self.private_nodes.apply_in_memory(state.config());
-            self.request_tier_owners.apply_in_memory(state.config());
+            if applied {
+                self.private_nodes.apply_in_memory(state.config());
+                self.request_tier_owners.apply_in_memory(state.config());
+            }
         } else {
             drop(state);
             self.private_nodes.reload_now();
@@ -861,9 +862,7 @@ impl Node {
                 || runtime.block_on(node.plugin_manager()),
                 runtime.clone(),
             );
-            if applied.0.is_applied() {
-                node.read_applied_access_settings();
-            }
+            node.read_applied_access_settings(applied.0.is_applied());
             Ok(applied)
         })
         .await

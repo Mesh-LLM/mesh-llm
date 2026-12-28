@@ -23,8 +23,21 @@ fn toml_path_value(path: &std::path::Path) -> String {
     toml_edit::value(path.display().to_string()).to_string()
 }
 
+// Resolving even a local GGUF can scan the entire Hugging Face cache.
+fn in_private_cache(test: &str) -> bool {
+    let cache = tempdir().unwrap();
+    mesh_llm_config::env_override_in_child_for_test(
+        &format!("{}::{test}", module_path!()),
+        "HF_HUB_CACHE",
+        cache.path().to_str().unwrap(),
+    )
+}
+
 #[test]
 fn gpu_tune_apply_preserves_comments_and_writes_nested_fields() {
+    if !in_private_cache("gpu_tune_apply_preserves_comments_and_writes_nested_fields") {
+        return;
+    }
     let temp = tempdir().expect("tempdir should be created");
     let model_path = write_local_gguf_file(temp.path(), "configured.gguf");
     let canonical_model_path = model_path
@@ -54,56 +67,30 @@ fn gpu_tune_apply_preserves_comments_and_writes_nested_fields() {
     assert!(written_toml.contains("# keep row comment"));
     assert!(written_toml.contains("service_name = \"keep-me\""));
 
-    let (_, model_fit_and_rest) = written_toml
+    let (prefix, model_fit_and_rest) = written_toml
         .split_once("[models.model_fit]")
         .expect("model_fit section should be written");
-    let (model_fit_section, hardware_and_rest) = model_fit_and_rest
+    let (model_fit_section, hardware_section) = model_fit_and_rest
         .split_once("[models.hardware]")
         .expect("hardware section should be written");
-    let prefix = written_toml
-        .split_once("[models.model_fit]")
-        .expect("model_fit section should be present")
-        .0;
-    let hardware_section = hardware_and_rest;
 
     assert!(prefix.contains("ctx_size = 8192"));
     assert!(prefix.contains("gpu_id = \"pci:0000:00:00.0\""));
-    assert!(
-        !prefix
-            .lines()
-            .any(|line| line.trim() == "cache_type_k = \"q8_0\"")
-    );
-    assert!(
-        !prefix
-            .lines()
-            .any(|line| line.trim() == "cache_type_v = \"q8_0\"")
-    );
-    assert!(
-        !prefix
-            .lines()
-            .any(|line| line.trim() == "flash_attention = \"enabled\"")
-    );
-    assert!(!prefix.lines().any(|line| line.trim() == "ubatch = 512"));
-    assert!(
-        model_fit_section
-            .lines()
-            .any(|line| line.trim() == "cache_type_k = \"q8_0\"")
-    );
-    assert!(
-        model_fit_section
-            .lines()
-            .any(|line| line.trim() == "cache_type_v = \"q8_0\"")
-    );
-    assert!(
-        model_fit_section
-            .lines()
-            .any(|line| line.trim() == "flash_attention = \"enabled\"")
-    );
-    assert!(
-        model_fit_section
-            .lines()
-            .any(|line| line.trim() == "ubatch = 512")
-    );
+    for setting in [
+        "cache_type_k = \"q8_0\"",
+        "cache_type_v = \"q8_0\"",
+        "flash_attention = \"enabled\"",
+        "ubatch = 512",
+    ] {
+        assert!(
+            !prefix.lines().any(|line| line.trim() == setting),
+            "{setting}"
+        );
+        assert!(
+            model_fit_section.lines().any(|line| line.trim() == setting),
+            "{setting}"
+        );
+    }
     assert!(
         !model_fit_section
             .lines()
@@ -133,6 +120,9 @@ fn gpu_tune_apply_preserves_comments_and_writes_nested_fields() {
 
 #[test]
 fn gpu_tune_apply_appends_unconfigured_local_target_with_canonical_path() {
+    if !in_private_cache("gpu_tune_apply_appends_unconfigured_local_target_with_canonical_path") {
+        return;
+    }
     let temp = tempdir().expect("tempdir should be created");
     let model_path = write_local_gguf_file(temp.path(), "append-only.gguf");
     let canonical_model_path = model_path
@@ -168,6 +158,9 @@ fn gpu_tune_apply_appends_unconfigured_local_target_with_canonical_path() {
 
 #[test]
 fn gpu_tune_apply_missing_preserves_legacy_manual_model_fit_fields() {
+    if !in_private_cache("gpu_tune_apply_missing_preserves_legacy_manual_model_fit_fields") {
+        return;
+    }
     let temp = tempdir().expect("tempdir should be created");
     let model_path = write_local_gguf_file(temp.path(), "legacy-manual.gguf");
     let canonical_model_path = model_path
@@ -204,6 +197,11 @@ fn gpu_tune_apply_missing_preserves_legacy_manual_model_fit_fields() {
 
 #[test]
 fn gpu_tune_replace_existing_writes_nested_recommendations_over_legacy_manual_fields() {
+    if !in_private_cache(
+        "gpu_tune_replace_existing_writes_nested_recommendations_over_legacy_manual_fields",
+    ) {
+        return;
+    }
     let temp = tempdir().expect("tempdir should be created");
     let model_path = write_local_gguf_file(temp.path(), "legacy-replace.gguf");
     let canonical_model_path = model_path
@@ -303,6 +301,9 @@ fn assert_replan(
 
 #[test]
 fn gpu_tune_apply_rejects_reordered_removed_or_ambiguous_rows() {
+    if !in_private_cache("gpu_tune_apply_rejects_reordered_removed_or_ambiguous_rows") {
+        return;
+    }
     let temp = tempdir().unwrap();
     let a = write_local_gguf_file(temp.path(), "a.gguf")
         .canonicalize()
@@ -330,6 +331,11 @@ fn gpu_tune_apply_rejects_reordered_removed_or_ambiguous_rows() {
 
 #[test]
 fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
+    if !in_private_cache(
+        "gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch",
+    ) {
+        return;
+    }
     let temp = tempdir().unwrap();
     let a = write_local_gguf_file(temp.path(), "a.gguf")
         .canonicalize()
@@ -362,18 +368,24 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
         "[models.hardware]\nmlock = true",
         "[models.throughput]\nparallel = 2",
         "[defaults.model_fit]\nbatch = 256",
+        "[defaults.hardware]\ncpu_moe = true",
+        "[defaults.hardware]\nn_cpu_moe = 2",
+        "[defaults.throughput]\nparallel = 2",
     ] {
         let edited = format!("{rows}{edit}\n");
         parse_config_toml(&edited).expect("valid concurrent edit");
         assert_replan(&store, &config, &plans, &edited);
     }
-    let unrelated = format!("{rows}# concurrent edit\n[telemetry]\nservice_name = 'other'\n");
+    let unrelated = format!(
+        "{rows}[defaults.throughput]\nthreads = 4\n# concurrent edit\n[telemetry]\nservice_name = 'other'\n"
+    );
     std::fs::write(store.path(), &unrelated).unwrap();
     assert_eq!(
         apply_prepared_tune_plans(&store, &config, &plans).unwrap(),
         2
     );
     let saved = std::fs::read_to_string(store.path()).unwrap();
+    assert!(saved.contains("threads = 4"));
     assert!(saved.contains("# concurrent edit"));
     assert!(saved.contains("service_name = 'other'"));
     assert_eq!(saved.matches("[models.hardware]").count(), 2);
@@ -381,6 +393,9 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
 
 #[test]
 fn gpu_tune_rechecks_append_and_explicit_replacement() {
+    if !in_private_cache("gpu_tune_rechecks_append_and_explicit_replacement") {
+        return;
+    }
     let temp = tempdir().unwrap();
     let a = write_local_gguf_file(temp.path(), "a.gguf")
         .canonicalize()
@@ -417,4 +432,53 @@ fn gpu_tune_rechecks_append_and_explicit_replacement() {
         1
     );
     assert_eq!(store.load().unwrap().models[0].ctx_size, Some(65_536));
+}
+
+#[test]
+fn gpu_tune_apply_compares_defaults_for_each_target() {
+    if !in_private_cache("gpu_tune_apply_compares_defaults_for_each_target") {
+        return;
+    }
+    let temp = tempdir().unwrap();
+    let store = ConfigStore::open(temp.path().join("config.toml"));
+    let a = write_local_gguf_file(temp.path(), "a.gguf")
+        .canonicalize()
+        .unwrap();
+    let b = write_local_gguf_file(temp.path(), "b.gguf")
+        .canonicalize()
+        .unwrap();
+    let rows = format!(
+        "[[models]]\nmodel = {}\nbatch = 512\n[[models]]\nmodel = {}\n",
+        toml_path_value(&a),
+        toml_path_value(&b)
+    );
+    for second_override in ["", "[models.model_fit]\nbatch = 512\n"] {
+        let raw = format!("{rows}{second_override}[defaults.model_fit]\nbatch = 128\n");
+        let config = parse_config_toml(&raw).unwrap();
+        let plans = [
+            prepare(
+                &config,
+                configured_target(&a, 0),
+                TuneApplyMode::ApplyMissing,
+            ),
+            prepare(
+                &config,
+                configured_target(&b, 1),
+                TuneApplyMode::ApplyMissing,
+            ),
+        ];
+        let edited = raw.replace("batch = 128", "batch = 256");
+        if second_override.is_empty() {
+            assert_replan(&store, &config, &plans, &edited);
+        } else {
+            std::fs::write(store.path(), edited).unwrap();
+            assert_eq!(
+                apply_prepared_tune_plans(&store, &config, &plans).unwrap(),
+                2
+            );
+            let saved = store.load().unwrap();
+            assert_eq!(saved.defaults.unwrap().model_fit.unwrap().batch, Some(256));
+            assert!(saved.models.iter().all(|row| row.batch == Some(512)));
+        }
+    }
 }

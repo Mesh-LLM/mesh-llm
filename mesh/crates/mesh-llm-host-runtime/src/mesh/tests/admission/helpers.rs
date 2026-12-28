@@ -156,7 +156,7 @@ pub(super) async fn start_owner_control_test_server(
     owner_keypair: &crate::crypto::OwnerKeypair,
     config_dir: &std::path::Path,
 ) -> Result<(Node, SecretKey, std::path::PathBuf)> {
-    let (node, secret_key) =
+    let (mut node, secret_key) =
         Node::new_for_tests_with_secret(super::NodeRole::Host { http_port: 9337 }).await?;
     // Config semantics tests must not race the 5 s production ApplyConfig
     // watchdog on loaded runners; none of them asserts that watchdog.
@@ -164,8 +164,20 @@ pub(super) async fn start_owner_control_test_server(
         .set(std::time::Duration::from_secs(120))
         .unwrap();
     let config_path = config_dir.join("config.toml");
-    *node.config_state.lock().await =
-        crate::runtime::config_state::ConfigState::load(&config_path).unwrap_or_default();
+    let state = crate::runtime::config_state::ConfigState::load(&config_path)?;
+    if config_path.is_file() {
+        node.private_nodes = crate::mesh::private_nodes::PrivateNodes::kept_current(
+            state.config(),
+            Some(&config_path),
+            true,
+        );
+        node.request_tier_owners = crate::mesh::request_tier::RequestTierOwners::kept_current(
+            state.config(),
+            Some(&config_path),
+            true,
+        );
+    }
+    *node.config_state.lock().await = state;
 
     let ownership = sign_node_ownership(
         owner_keypair,

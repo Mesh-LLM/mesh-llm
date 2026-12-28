@@ -203,7 +203,7 @@ pub(crate) fn apply_base_parallel_override(
 
 /// The effective parallel of the tune target in the base config, resolved the
 /// way the trial child host resolves it at startup.
-fn base_config_parallel(
+pub(crate) fn base_config_parallel(
     config: &mesh_llm_config::MeshConfig,
     prepared: &PreparedTunePlan,
 ) -> Option<usize> {
