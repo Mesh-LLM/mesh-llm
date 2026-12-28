@@ -714,10 +714,8 @@ async fn build_mesh_request_plan(
             &resolved_hosts,
         )
         .await;
-        let required_spec = super::specialist_routing::selected_specialty_for_request(
-            request.exchange_seq,
-            model,
-        );
+        let required_spec =
+            super::specialist_routing::selected_specialty_for_request(request.exchange_seq, model);
         if let Some(specialty) = required_spec {
             let capable = workload_routing::specialty_capable_targets(
                 node,
@@ -1545,10 +1543,14 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
         auto_session_key,
         &media,
         &ready_models,
-        &available,
+        &pool,
     )
     .await
-    .filter(|model| router::pinned_model_fits(&cl, &pool, model));
+    .filter(|model| {
+        pool.iter()
+            .any(|candidate| candidate.name == model.as_str())
+            && router::pinned_model_fits(&cl, &pool, model)
+    });
     if !has_specialists && let Some(model) = cached_generalist {
         return AutoModelResolution::Model(Some(model));
     }

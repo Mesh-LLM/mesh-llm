@@ -479,9 +479,7 @@ async fn select_ingress_auto_model(
         }
     });
 
-    if !eligible
-        .iter()
-        .any(router::RoutingCandidate::is_specialist)
+    if !eligible.iter().any(router::RoutingCandidate::is_specialist)
         && let Some(model) = cached_general
     {
         return Some(model);

@@ -979,7 +979,7 @@ pub(super) async fn virtual_model_candidates(
         {
             let context_length = node.local_model_context_length(&model_id).await;
             if context_can_satisfy(required_tokens, context_length) {
-                let local_desc = super::workload_routing::descriptor_for_request(
+                let local_desc = super::workload_routing::unambiguous_descriptor_for_request(
                     &model_id,
                     CHAT_PATH,
                     &local_descriptors,
@@ -1011,7 +1011,9 @@ pub(super) async fn virtual_model_candidates(
             let context_length = node.peer_model_context_length(host, &model_id).await;
             if context_can_satisfy(required_tokens, context_length) {
                 let peer_desc = peer_descriptors.get(&host).and_then(|descs| {
-                    super::workload_routing::descriptor_for_request(&model_id, CHAT_PATH, descs)
+                    super::workload_routing::unambiguous_descriptor_for_request(
+                        &model_id, CHAT_PATH, descs,
+                    )
                 });
                 candidates.push(candidate_from(
                     Some(hex::encode(host.as_bytes())),
@@ -1038,7 +1040,7 @@ pub(super) async fn virtual_model_candidates(
         //
         // A model still loading locally is not plugin-backed either: its
         // nested call would get 404 until the load finishes (#2674).
-        let plugin_desc = super::workload_routing::descriptor_for_request(
+        let plugin_desc = super::workload_routing::unambiguous_descriptor_for_request(
             &model_id,
             CHAT_PATH,
             &plugin_descriptors,

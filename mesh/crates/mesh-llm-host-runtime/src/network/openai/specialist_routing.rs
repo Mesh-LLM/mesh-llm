@@ -121,8 +121,7 @@ struct SelectedSpecialistSpecialty {
 }
 
 fn pending_selected_specialties() -> &'static Mutex<HashMap<u64, SelectedSpecialistSpecialty>> {
-    static PENDING: OnceLock<Mutex<HashMap<u64, SelectedSpecialistSpecialty>>> =
-        OnceLock::new();
+    static PENDING: OnceLock<Mutex<HashMap<u64, SelectedSpecialistSpecialty>>> = OnceLock::new();
     PENDING.get_or_init(Mutex::default)
 }
 
