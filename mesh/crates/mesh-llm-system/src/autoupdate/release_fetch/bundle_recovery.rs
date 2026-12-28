@@ -11,7 +11,8 @@ pub(super) fn with_rollback(
     replace: impl FnOnce(&mut Vec<String>, &mut Vec<String>) -> Result<()>,
 ) -> Result<()> {
     // Protect originals even if the updater stops between renames.
-    let marker = backup.with_file_name(UPDATE_RECOVERY_MARKER);
+    let workspace = backup.parent().context("Missing update workspace")?;
+    let marker = workspace.join(UPDATE_RECOVERY_MARKER);
     fs::File::create_new(&marker).with_context(|| {
         format!(
             "Failed to create update recovery marker {}",
@@ -34,8 +35,13 @@ pub(super) fn with_rollback(
         }
     }
 
-    if let Err(error) = fs::remove_file(&marker) {
-        tracing::warn!(%error, path = %marker.display(), "Failed to clear update recovery marker");
+    if let Err(error) = fs::remove_file(&marker)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(
+            %error, path = %marker.display(), workspace = %workspace.display(),
+            "Failed to clear recovery marker. Keeping the update workspace"
+        );
     }
     result
 }
@@ -123,6 +129,30 @@ mod tests {
         assert_eq!(
             fs::read(backup.join(runtime).join("lib")).unwrap(),
             b"old runtime"
+        );
+    }
+
+    #[test]
+    fn uncleared_marker_keeps_the_backup_after_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("work");
+        let backup = workspace.join("backup");
+        let marker = workspace.join(UPDATE_RECOVERY_MARKER);
+        fs::create_dir_all(&backup).unwrap();
+        fs::write(backup.join(mesh_binary_name()), b"original").unwrap();
+
+        with_rollback(dir.path(), &backup, |_, _| {
+            // A directory makes remove_file fail even when running as root.
+            fs::remove_file(&marker)?;
+            fs::create_dir(&marker)?;
+            Ok(())
+        })
+        .unwrap();
+
+        remove_update_workspace(&workspace);
+        assert_eq!(
+            fs::read(backup.join(mesh_binary_name())).unwrap(),
+            b"original"
         );
     }
 
