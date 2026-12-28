@@ -33,7 +33,7 @@ pub(super) fn config_conflict(
     current_revision: u64,
 ) -> node::OwnerControlEnvelope {
     let message = if current_revision == expected_revision {
-        "Config changed on disk. Restart the node and fetch a fresh snapshot before applying again."
+        "Config changed on disk. Check the file, restore it if missing, and validate its access rules before restarting the node. Fetch a fresh snapshot before applying again."
     } else {
         "revision conflict: expected_revision does not match current"
     };

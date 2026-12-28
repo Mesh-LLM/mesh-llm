@@ -852,6 +852,27 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     assert_eq!(std::fs::read_to_string(&config_path)?, narrowed);
     assert!(!server.is_private_node(revoked));
     assert!(server.is_private_node(private_peer));
+
+    std::fs::remove_file(&config_path)?;
+    write_len_prefixed(&mut apply_send, &apply_once(24, 1).encode_to_vec()).await?;
+    let missing = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("missing config");
+    assert_eq!(missing.code, OwnerControlErrorCode::RevisionConflict as i32);
+    assert!(missing.message.contains("restore it if missing"));
+    assert!(
+        missing
+            .message
+            .contains("validate its access rules before restarting")
+    );
+    assert!(!config_path.try_exists()?);
+    assert!(!server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Trusted
+    );
+
     let edit = "[gpu]\nparallel = 2\n";
     std::fs::write(&config_path, edit)?;
     write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;

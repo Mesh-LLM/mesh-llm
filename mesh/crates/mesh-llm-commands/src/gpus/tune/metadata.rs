@@ -85,15 +85,31 @@ pub(crate) struct TuneModelVersion {
     source: TuneMetadataSource,
     size: u64,
     modified: std::time::SystemTime,
+    // A replacement can preserve both size and modification time.
+    #[cfg(unix)]
+    device_and_inode: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
 }
 
 impl TuneMetadataSource {
     fn version(&self) -> Option<TuneModelVersion> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+
         let file = std::fs::metadata(&self.gguf_path).ok()?;
         Some(TuneModelVersion {
             source: self.clone(),
             size: file.len(),
             modified: file.modified().ok()?,
+            #[cfg(unix)]
+            device_and_inode: (file.dev(), file.ino()),
+            #[cfg(unix)]
+            changed: (file.ctime(), file.ctime_nsec()),
+            #[cfg(not(unix))]
+            created: file.created().ok(),
         })
     }
 }
