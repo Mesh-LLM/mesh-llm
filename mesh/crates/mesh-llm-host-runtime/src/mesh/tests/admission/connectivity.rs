@@ -1323,3 +1323,51 @@ async fn a_peer_reported_dead_is_probed_by_an_exchange() -> Result<()> {
     );
     Ok(())
 }
+
+/// The peer connects again while its old connection is probed. The probe fails
+/// on the old one, and the new one stays. Without a new one, the peer goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_connected_again_survives_the_probe_of_its_old_connection() -> Result<()> {
+    let (node, remote, old, _) = connected_pair().await?;
+    let reporter = EndpointId::from(SecretKey::generate().public());
+    let report = |conn: &Connection| super::super::PeerDownReport {
+        conn_opt: Some(conn.clone()),
+        peer_addr: None,
+        recently_seen: false,
+        reporter_cooled: false,
+        known_target: true,
+    };
+    let new = crate::protocol::connect_mesh(
+        &node.endpoint,
+        remote.endpoint_addr_for_advertisement(),
+    )
+    .await?;
+    node.state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), new.clone());
+    old.close(0u32.into(), b"connection-replaced");
+
+    node.probe_and_apply_peer_down(reporter, remote.id(), report(&old))
+        .await;
+
+    {
+        let state = node.state.lock().await;
+        assert_eq!(
+            state.connections[&remote.id()].stable_id(),
+            new.stable_id(),
+            "the new connection stays"
+        );
+        assert!(state.peers.contains_key(&remote.id()));
+        assert!(!state.dead_peers.contains_key(&remote.id()));
+    }
+
+    // Marked dead only by the probe of the connection it still has.
+    node.remove_confirmed_peer_down(reporter, remote.id(), Some(new.stable_id()))
+        .await;
+    let state = node.state.lock().await;
+    assert!(!state.connections.contains_key(&remote.id()));
+    assert!(state.dead_peers.contains_key(&remote.id()));
+    Ok(())
+}
