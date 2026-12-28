@@ -196,18 +196,26 @@ mod tests {
     use crate::runtime::RuntimeModelSizing;
 
     #[test]
-    fn a_changed_onnx_tokenizer_invalidates_the_recovery_source() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("onnx")).unwrap();
-        let graph = dir.path().join("onnx/model.onnx");
-        let tokenizer = dir.path().join("tokenizer.json");
-        std::fs::write(&graph, b"graph").unwrap();
-        std::fs::write(dir.path().join("config.json"), b"{}").unwrap();
-        std::fs::write(&tokenizer, b"{}").unwrap();
-        let saved = SourceVersion::read(&graph).unwrap();
-        assert!(saved.unchanged());
-        std::fs::write(&tokenizer, b"changed").unwrap();
-        assert!(!saved.unchanged());
+    fn changing_an_onnx_sidecar_invalidates_the_recovery_source() {
+        for (asset, extra) in [
+            ("tokenizer.json", None),
+            ("onnx/model.onnx_data", Some("preprocessor_config.json")),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join("onnx")).unwrap();
+            let graph = dir.path().join("onnx/model.onnx");
+            let sidecar = dir.path().join(asset);
+            std::fs::write(&graph, b"graph").unwrap();
+            std::fs::write(dir.path().join("config.json"), b"{}").unwrap();
+            if let Some(extra) = extra {
+                std::fs::write(dir.path().join(extra), b"{}").unwrap();
+            }
+            std::fs::write(&sidecar, b"{}").unwrap();
+            let saved = SourceVersion::read(&graph).unwrap();
+            assert!(saved.unchanged());
+            std::fs::write(&sidecar, b"changed").unwrap();
+            assert!(!saved.unchanged(), "{asset}");
+        }
     }
 
     #[test]

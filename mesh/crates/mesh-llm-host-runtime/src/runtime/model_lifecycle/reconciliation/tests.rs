@@ -267,11 +267,33 @@ mod synthetic {
                 reserved_bytes: 4 << 30,
                 required_bytes: 5 << 30,
             };
-            replacement
-                .make_room(ctx, config, error.clone())
+            // Unload withdraws the route after marking the instance draining, then
+            // needs the registry lock. Hold it until shutdown is visible.
+            let registry = ctx.runtime_instance_registry.clone();
+            let guard = registry.lock().await;
+            let mut routes = ctx.target_tx.subscribe();
+            let during_drain = async {
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(30),
+                    routes.wait_for(|targets| !targets.targets.contains_key("stable")),
+                )
                 .await
+                .unwrap()
                 .unwrap();
-            stop.send_replace(true);
+                stop.send_replace(true);
+                drop(guard);
+            };
+            let eviction = crate::sdk::embedded_shutdown::SHUTDOWN.scope(
+                shutdown.clone(),
+                replacement.make_room(ctx, config, error.clone()),
+            );
+            let (result, ()) = tokio::join!(eviction, during_drain);
+            assert!(
+                result
+                    .unwrap_err()
+                    .is::<crate::sdk::embedded_shutdown::StoppedDuringStartup>()
+            );
+            assert!(ctx.runtime_models.is_empty());
             let result = crate::sdk::embedded_shutdown::SHUTDOWN
                 .scope(
                     shutdown,
