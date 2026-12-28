@@ -762,6 +762,52 @@ pub(super) async fn save_last_mesh_id_after_join(
         .await;
 }
 
+/// The mesh ID that a late join brings, or `None` when the node's endpoint closes
+/// first.
+pub(super) async fn late_mesh_id(
+    node: &mesh::Node,
+    mut changes: tokio::sync::watch::Receiver<()>,
+) -> Option<String> {
+    let closed = node.endpoint.closed();
+    closed
+        .run_until(async {
+            loop {
+                changes.changed().await.ok()?;
+                if let Some(id) = node.mesh_id().await {
+                    return Some(id);
+                }
+            }
+        })
+        .await
+        .flatten()
+}
+
+async fn emit_invite(node: &mesh::Node, mesh_id: String, mesh_name: Option<String>) {
+    let _ = emit_event(OutputEvent::InviteToken {
+        token: node.invite_token().await,
+        mesh_id,
+        mesh_name,
+    });
+}
+
+/// Show the invite, and once more with the mesh's ID when it is not known yet.
+async fn show_invite(options: &RuntimeOptions, node: &mesh::Node) {
+    // Subscribed before the ID is read, so none can slip in between.
+    let changes = node.subscribe_mesh_id_changes();
+    let mesh_name = options.mesh_name.clone();
+    if let Some(mesh_id) = node.mesh_id().await {
+        emit_invite(node, mesh_id, mesh_name).await;
+        return;
+    }
+    emit_invite(node, "pending".to_string(), mesh_name.clone()).await;
+    let node = node.clone();
+    tokio::spawn(async move {
+        if let Some(mesh_id) = late_mesh_id(&node, changes).await {
+            emit_invite(&node, mesh_id, mesh_name).await;
+        }
+    });
+}
+
 pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, node: &mesh::Node) {
     tokio::spawn(save_last_mesh_id_after_join(
         node.clone(),
@@ -769,15 +815,7 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
         std::time::Duration::from_secs(5),
     ));
 
-    let mesh_id = node
-        .mesh_id()
-        .await
-        .unwrap_or_else(|| "pending".to_string());
-    let _ = emit_event(OutputEvent::InviteToken {
-        token: node.invite_token().await,
-        mesh_id,
-        mesh_name: options.mesh_name.clone(),
-    });
+    show_invite(options, node).await;
 
     let rejoin_node = node.clone();
     // Literals only, by construction: `options.join` never carries a
