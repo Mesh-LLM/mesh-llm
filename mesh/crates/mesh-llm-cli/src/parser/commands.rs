@@ -1087,7 +1087,7 @@ pub enum SkillAgentArg {
 pub enum DoctorCommand {
     /// Diagnose split-readiness for a model on a running local mesh node.
     Split {
-        /// Model ref/name to diagnose.
+        /// Model ref, name, or GGUF file to diagnose, as given to `serve --model`.
         #[arg(long, visible_alias = "model")]
         model_ref: String,
         /// Console/API port of the running mesh-llm instance.
