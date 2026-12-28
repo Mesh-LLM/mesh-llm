@@ -8,6 +8,7 @@ use super::{
     PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name,
     parse_update_workspace_name,
 };
+use crate::powershell::escape_single_quoted;
 
 const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
@@ -30,7 +31,11 @@ pub(super) struct WindowsUpdate<'a> {
 impl WindowsUpdate<'_> {
     pub(super) fn launch(&self, action: PostInstallAction, wait_pid: u32) -> Result<Child> {
         let script = self.workspace.join("apply-update.ps1");
-        write_script(&script, &self.script(action, wait_pid)?)?;
+        let restart_args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect();
+        write_script(&script, &self.script(action, wait_pid, &restart_args)?)?;
 
         let pid_file = self.workspace.join(UPDATE_SCRIPT_PID_FILE);
         // An empty owner record protects the workspace across a failed PID write.
@@ -55,23 +60,24 @@ impl WindowsUpdate<'_> {
         Ok(child)
     }
 
-    fn script(&self, action: PostInstallAction, wait_pid: u32) -> Result<String> {
+    fn script(
+        &self,
+        action: PostInstallAction,
+        wait_pid: u32,
+        restart_args: &[String],
+    ) -> Result<String> {
         let staged_json = serde_json::to_string(self.staged_files)?;
         let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
-        let args: Vec<String> = std::env::args_os()
-            .skip(1)
-            .map(|arg| arg.to_string_lossy().to_string())
-            .collect();
-        let args_json = serde_json::to_string(&args)?;
+        let args_json = serde_json::to_string(restart_args)?;
 
         let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
         let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
 
-        let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+        let quote = |path: &Path| escape_single_quoted(&path.to_string_lossy());
 
-        let args_json_ps = args_json.replace('\'', "''");
-        let managed_json_ps = managed_json.replace('\'', "''");
-        let staged_json_ps = staged_json.replace('\'', "''");
+        let args_json_ps = escape_single_quoted(&args_json);
+        let managed_json_ps = escape_single_quoted(&managed_json);
+        let staged_json_ps = escape_single_quoted(&staged_json);
 
         Ok(format!(
             r#"$ErrorActionPreference = 'Stop'
@@ -93,21 +99,21 @@ Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID 
 
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
+    if (-not (Test-Path -LiteralPath $parent)) {{
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }}
 }}
 
 function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
     $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
+    if (-not (Test-Path -LiteralPath $dest)) {{
         return
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
     # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
-    Move-Item -Force $dest $backupPath
+    Move-Item -Force -LiteralPath $dest -Destination $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
