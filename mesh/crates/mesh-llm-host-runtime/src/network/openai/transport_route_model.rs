@@ -240,7 +240,7 @@ async fn automatic_execution_candidates(
         )
         .await;
         let required_spec = super::super::specialist_routing::selected_specialty_for_request(
-            request.request_id,
+            request.exchange_seq,
             model,
         );
         return super::super::workload_routing::specialty_capable_targets(
@@ -265,8 +265,10 @@ async fn automatic_execution_candidates(
         candidates,
     )
     .await;
-    let required_spec =
-        super::super::specialist_routing::selected_specialty_for_request(request.request_id, model);
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.exchange_seq,
+        model,
+    );
     super::super::workload_routing::specialty_capable_targets(
         node,
         model,

@@ -61,7 +61,7 @@ pub(super) async fn dispatch(
             );
         };
         tracing::info!(previous = ?model, next = %next, repick = repicks + 1, "automatic route spilling to another model");
-        super::super::specialist_routing::clear_selected_specialty(request.request_id);
+        super::super::specialist_routing::clear_selected_specialty(request.exchange_seq);
         proxy::rewrite_model_field(request, &next);
         request.automatic_repick = repicks as u32 + 1;
         *model = Some(next);

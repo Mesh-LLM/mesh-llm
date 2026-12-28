@@ -118,6 +118,8 @@ pub(super) async fn handle_buffered_api_request(
         .as_deref()
         .is_none_or(automatic::is_directive);
     let single_model_only = super::super::nested_inference::consume(request.request_id);
+    let _selected_specialty_guard =
+        super::super::specialist_routing::selected_specialty_guard(request.exchange_seq);
     let decision = match prepare_auto_route_decision_with_mode(
         &mut request,
         &ctx.route,
@@ -162,7 +164,6 @@ pub(super) async fn handle_buffered_api_request(
                 super::record_pre_routing_rejection(&ctx.route, routing_model.as_deref(), 409)
                     .await;
             }
-            super::super::specialist_routing::clear_selected_specialty(request.request_id);
             finish_exchange(&mut exchange, outcome).await;
             lifecycle.terminal(terminal_outcome_for_dispatch(outcome));
             return;
@@ -182,7 +183,6 @@ pub(super) async fn handle_buffered_api_request(
     .await
     {
         VirtualModelInterceptResult::Handled(outcome) => {
-            super::super::specialist_routing::clear_selected_specialty(request.request_id);
             proxy::record_virtual_model_stream_lifecycle(
                 lifecycle.route_observer(),
                 routing_model.as_deref().unwrap_or("virtual-model"),
@@ -206,7 +206,6 @@ pub(super) async fn handle_buffered_api_request(
         lifecycle.route_observer(),
     )
     .await;
-    super::super::specialist_routing::clear_selected_specialty(request.request_id);
     audit_model_access(&request, routing_model.as_deref(), outcome);
     proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids).await;
     finish_exchange(&mut exchange, outcome).await;

@@ -572,7 +572,7 @@ async fn multi_turn_conversation_preserves_pinned_generalist_when_specialist_is_
     //    must stay on the same generalist instead of jumping between the two.
     let mut targets_no_dec = targets_with_dec.clone();
     targets_no_dec.targets.remove(DECISION_MODEL);
-    let affinity_no_dec = affinity::AffinityRouter::new();
+    let affinity_no_dec = affinity::AffinityRouter::with_config(true, true);
     let mut messages = vec![
         json!({"role": "system", "content": "You are a helpful coding assistant."}),
         json!({"role": "user", "content": "Explain ownership in Rust."}),
@@ -611,7 +611,7 @@ async fn multi_turn_conversation_preserves_pinned_generalist_when_specialist_is_
     gen_a_hits.store(0, Ordering::SeqCst);
     gen_b_hits.store(0, Ordering::SeqCst);
     med_hits.store(0, Ordering::SeqCst);
-    let affinity_with_dec = affinity::AffinityRouter::new();
+    let affinity_with_dec = affinity::AffinityRouter::with_config(true, true);
     let mut conv = vec![
         json!({"role": "system", "content": "Workspace assistant session 42."}),
         json!({"role": "user", "content": "Write a small helper function in Rust."}),
@@ -944,7 +944,7 @@ async fn pinned_model_without_tool_use_yields_when_a_turn_brings_tools() {
         GENERAL_MODEL.to_owned(),
         vec![election::InferenceTarget::Local(plain_port)],
     );
-    let affinity = affinity::AffinityRouter::new();
+    let affinity = affinity::AffinityRouter::with_config(true, true);
     let chat = json!({
         "model": "auto",
         "user": "alice",

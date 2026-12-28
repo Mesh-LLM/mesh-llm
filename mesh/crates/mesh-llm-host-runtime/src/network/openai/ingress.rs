@@ -455,13 +455,20 @@ async fn select_ingress_auto_model(
         },
         router::classify,
     );
+    let eligible = super::specialist_routing::filter_candidates_for_routing_headers(
+        node,
+        Some(targets),
+        request,
+        available,
+    )
+    .await;
     let session_key = workload_routing::supports_generation_affinity(&request.client_path)
         .then(|| affinity::auto_model_session_key(body_json))
         .flatten();
     let cached_general = session_key.and_then(|key| {
         let cached = affinity.lookup_auto_model(key)?;
-        if router::pinned_model_fits(&classification, available, &cached)
-            && available
+        if router::pinned_model_fits(&classification, &eligible, &cached)
+            && eligible
                 .iter()
                 .any(|cand| cand.name == cached && !cand.is_specialist())
         {
@@ -472,7 +479,7 @@ async fn select_ingress_auto_model(
         }
     });
 
-    if !available
+    if !eligible
         .iter()
         .any(router::RoutingCandidate::is_specialist)
         && let Some(model) = cached_general
@@ -481,7 +488,7 @@ async fn select_ingress_auto_model(
     }
 
     let baseline_model = cached_general.or_else(|| {
-        router::pick_model_classified(&classification, available).map(|name| {
+        router::pick_model_classified(&classification, &eligible).map(|name| {
             tracing::info!("router: tools={} → {name}", classification.needs_tools);
             name.to_string()
         })
@@ -492,7 +499,7 @@ async fn select_ingress_auto_model(
         Some(targets),
         request,
         descriptors,
-        available,
+        &eligible,
         &baseline_model,
         classification.needs_tools,
         media.has_media,
@@ -500,7 +507,7 @@ async fn select_ingress_auto_model(
     .await;
 
     super::specialist_routing::record_selected_specialty(
-        request.request_id,
+        request.exchange_seq,
         &pre_route.selected_model,
         pre_route.selected_specialty,
     );

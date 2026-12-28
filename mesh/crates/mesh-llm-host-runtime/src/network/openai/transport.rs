@@ -576,10 +576,11 @@ async fn serve_mesh_request(
         }
     };
 
+    let _selected_specialty_guard =
+        super::specialist_routing::selected_specialty_guard(request.exchange_seq);
     let plan = match build_mesh_request_plan(&node, &mut request, track_demand, &affinity).await {
         Ok(plan) => plan,
         Err(failure) => {
-            super::specialist_routing::clear_selected_specialty(request.request_id);
             let outcome = terminal_outcome_for_mesh_request_failure(&failure);
             handle_mesh_request_failure(
                 &node,
@@ -603,7 +604,6 @@ async fn serve_mesh_request(
         lifecycle.route_observer(),
     )
     .await;
-    super::specialist_routing::clear_selected_specialty(request.request_id);
     lifecycle.terminal(outcome);
     release_request_objects(&node, &request.request_object_request_ids).await;
 }
@@ -714,8 +714,10 @@ async fn build_mesh_request_plan(
             &resolved_hosts,
         )
         .await;
-        let required_spec =
-            super::specialist_routing::selected_specialty_for_request(request.request_id, model);
+        let required_spec = super::specialist_routing::selected_specialty_for_request(
+            request.exchange_seq,
+            model,
+        );
         if let Some(specialty) = required_spec {
             let capable = workload_routing::specialty_capable_targets(
                 node,
@@ -1264,10 +1266,16 @@ fn handle_delivered_mesh_attempt(context: &MeshAttemptResultContext<'_>, status_
         .auto_session_key
         .filter(|_| (500..600).contains(&status_code))
     {
-        tracing::debug!(
-            "auto: upstream returned {status_code}, forgetting cached model for session {key:016x}"
-        );
-        context.affinity.forget_auto_model(key);
+        let pinned_matches = context
+            .affinity
+            .lookup_auto_model(key)
+            .is_some_and(|pinned| Some(pinned.as_str()) == context.effective_model);
+        if pinned_matches {
+            tracing::debug!(
+                "auto: upstream returned {status_code}, forgetting cached model for session {key:016x}"
+            );
+            context.affinity.forget_auto_model(key);
+        }
     }
     context.node.record_routed_request(
         context.effective_model,
@@ -1524,6 +1532,10 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
     )
     .await;
     let pool = auto_route::pool_for_ready_models(&available, &ready_models);
+    let pool = super::specialist_routing::filter_candidates_for_routing_headers(
+        node, None, request, &pool,
+    )
+    .await;
     let has_specialists = pool.iter().any(router::RoutingCandidate::is_specialist);
     let cl = router::classify(body_json);
     let cached_generalist = lookup_cached_generalist_auto_model(
@@ -1558,7 +1570,7 @@ async fn resolve_auto_model_request(args: AutoModelRequestArgs<'_>) -> AutoModel
     ))
     .await;
     super::specialist_routing::record_selected_specialty(
-        request.request_id,
+        request.exchange_seq,
         &pre_route.selected_model,
         pre_route.selected_specialty,
     );

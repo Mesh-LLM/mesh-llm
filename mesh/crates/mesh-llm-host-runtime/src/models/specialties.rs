@@ -27,8 +27,10 @@ struct RuntimeSpecialtyBinding {
 #[derive(Clone, Default)]
 struct ActiveSpecialtiesState {
     per_model: BTreeMap<String, Vec<ModelSpecialty>>,
+    runtime_per_model: BTreeMap<String, Vec<ModelSpecialty>>,
     per_repo: BTreeMap<String, Option<Vec<ModelSpecialty>>>,
     per_path: BTreeMap<String, Vec<ModelSpecialty>>,
+    runtime_per_path: BTreeMap<String, Vec<ModelSpecialty>>,
     runtime_bindings: BTreeMap<String, RuntimeSpecialtyBinding>,
     #[cfg(test)]
     held_by_test: bool,
@@ -124,16 +126,21 @@ fn build_state_from_config(
         .flatten();
 
     for entry in &config.models {
+        let trimmed = entry.model.trim();
         let Some(raw_specialties) = entry.specialties.as_deref() else {
+            // An unset row sharing a repo with an overridden row makes the
+            // repo-level fallback ambiguous — keep curated inference for it.
+            if let Some(repo) = extract_repo_identity(trimmed) {
+                repo_candidates.push((repo, None));
+            }
             continue;
         };
         let sanitized = sanitize_specialties(raw_specialties);
-        let trimmed = entry.model.trim();
         if !trimmed.is_empty() {
             per_model.insert(normalize_key(trimmed), sanitized.clone());
             exact_names.push((trimmed.to_string(), sanitized.clone()));
             if let Some(repo) = extract_repo_identity(trimmed) {
-                repo_candidates.push((repo, sanitized.clone()));
+                repo_candidates.push((repo, Some(sanitized.clone())));
             }
             if let Some(catalog_model) =
                 crate::models::remote_catalog::find_loaded_model_exact(trimmed)
@@ -145,7 +152,7 @@ fn build_state_from_config(
                     .entry(normalize_key(&catalog_model.exact_ref()))
                     .or_insert_with(|| sanitized.clone());
                 if let Some(repo) = extract_repo_identity(&catalog_model.repo) {
-                    repo_candidates.push((repo, sanitized.clone()));
+                    repo_candidates.push((repo, Some(sanitized.clone())));
                 }
             }
         }
@@ -198,17 +205,19 @@ fn build_state_from_config(
         per_repo
             .entry(repo)
             .and_modify(|existing| {
-                if existing.as_ref() != Some(&specs) {
+                if *existing != specs {
                     *existing = None;
                 }
             })
-            .or_insert_with(|| Some(specs));
+            .or_insert(specs);
     }
 
     let mut state = ActiveSpecialtiesState {
         per_model,
+        runtime_per_model: BTreeMap::new(),
         per_repo,
         per_path,
+        runtime_per_path: BTreeMap::new(),
         runtime_bindings,
         #[cfg(test)]
         held_by_test: false,
@@ -256,12 +265,12 @@ impl ActiveSpecialtiesState {
         if let Some(specs) = self
             .lookup_binding_specialties(binding.config_model_id.as_deref(), &binding.resolved_path)
         {
-            self.per_model
+            self.runtime_per_model
                 .insert(runtime_model_name.trim().to_string(), specs.clone());
-            self.per_model
+            self.runtime_per_model
                 .insert(normalize_key(runtime_model_name), specs.clone());
             if let Ok(canon) = binding.resolved_path.canonicalize() {
-                self.per_path
+                self.runtime_per_path
                     .insert(canon.to_string_lossy().into_owned(), specs);
             }
         }
@@ -319,12 +328,19 @@ pub(crate) fn configured_specialties_for(
     let state = SPECIALTIES_STATE
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if state.per_model.is_empty() && state.per_repo.is_empty() && state.per_path.is_empty() {
+    if state.per_model.is_empty()
+        && state.runtime_per_model.is_empty()
+        && state.per_repo.is_empty()
+        && state.per_path.is_empty()
+        && state.runtime_per_path.is_empty()
+    {
         return None;
     }
     if let Some(specs) = state
-        .per_model
+        .runtime_per_model
         .get(model_name.trim())
+        .or_else(|| state.runtime_per_model.get(&normalize_key(model_name)))
+        .or_else(|| state.per_model.get(model_name.trim()))
         .or_else(|| state.per_model.get(&normalize_key(model_name)))
     {
         return Some(specs.clone());
@@ -335,13 +351,23 @@ pub(crate) fn configured_specialties_for(
         return Some(specs.clone());
     }
     if let Some(path) = path {
-        if let Some(specs) = state.per_path.get(&path.to_string_lossy().into_owned()) {
-            return Some(specs.clone());
-        }
-        if let Ok(canon) = path.canonicalize()
-            && let Some(specs) = state.per_path.get(&canon.to_string_lossy().into_owned())
+        let raw = path.to_string_lossy().into_owned();
+        if let Some(specs) = state
+            .runtime_per_path
+            .get(&raw)
+            .or_else(|| state.per_path.get(&raw))
         {
             return Some(specs.clone());
+        }
+        if let Ok(canon) = path.canonicalize() {
+            let canon_str = canon.to_string_lossy().into_owned();
+            if let Some(specs) = state
+                .runtime_per_path
+                .get(&canon_str)
+                .or_else(|| state.per_path.get(&canon_str))
+            {
+                return Some(specs.clone());
+            }
         }
     }
     None

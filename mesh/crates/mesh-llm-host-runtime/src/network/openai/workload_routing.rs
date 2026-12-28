@@ -513,6 +513,10 @@ pub(super) async fn routing_candidates<'a>(
 /// Remote placements with empty or absent `metadata.specialties` stay
 /// generalist (`specialties = []` on a peer is preserved); curated fallback
 /// inference applies only when a local placement has no descriptor metadata.
+/// Maximum number of specialties accepted per model record during merge to
+/// bound work from untrusted or oversized peer metadata.
+const MAX_MERGED_SPECIALTIES: usize = 64;
+
 fn collect_model_specialties(
     model: &str,
     path: &str,
@@ -521,6 +525,8 @@ fn collect_model_specialties(
 ) -> Vec<mesh::ModelSpecialty> {
     let mut saw_any_metadata = false;
     let mut merged = Vec::new();
+    let mut seen: std::collections::HashSet<(&str, Option<&str>)> =
+        std::collections::HashSet::new();
     for descriptor in descriptors.iter().filter(|descriptor| {
         descriptor_matches_routable_name(descriptor, model)
             && model_satisfies_request(model, path, std::slice::from_ref(*descriptor))
@@ -528,9 +534,10 @@ fn collect_model_specialties(
         if let Some(metadata) = descriptor.metadata.as_ref() {
             saw_any_metadata = true;
             for spec in &metadata.specialties {
-                if !merged.iter().any(|existing: &mesh::ModelSpecialty| {
-                    existing.domain == spec.domain && existing.scope == spec.scope
-                }) {
+                if merged.len() >= MAX_MERGED_SPECIALTIES {
+                    break;
+                }
+                if seen.insert((spec.domain.as_str(), spec.scope.as_deref())) {
                     merged.push(spec.clone());
                 }
             }
@@ -582,11 +589,7 @@ pub(super) async fn specialty_capable_targets(
         .cloned()
         .collect::<Vec<_>>();
     drop(state);
-    if matching.is_empty() {
-        candidates
-    } else {
-        matching
-    }
+    matching
 }
 
 pub(crate) fn descriptor_matches_specialty(

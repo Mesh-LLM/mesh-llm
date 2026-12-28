@@ -934,7 +934,7 @@ pub(super) async fn virtual_model_candidates(
                 let deprioritized = target_node_id
                     .as_ref()
                     .is_some_and(|target| deprioritized_peers.contains(target));
-                let specialties = descriptor
+                let specialties = placement_descriptor
                     .and_then(|descriptor| descriptor.metadata.as_ref())
                     .map(|metadata| {
                         metadata
@@ -964,7 +964,7 @@ pub(super) async fn virtual_model_candidates(
                     }),
                     supports_audio: descriptor
                         .is_some_and(|descriptor| descriptor.capabilities.supports_audio_runtime()),
-                    supports_system_one: descriptor
+                    supports_system_one: placement_descriptor
                         .is_some_and(super::workload_routing::descriptor_supports_system_one),
                     specialties,
                 }

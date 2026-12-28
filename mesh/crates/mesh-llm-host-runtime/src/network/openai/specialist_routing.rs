@@ -120,17 +120,17 @@ struct SelectedSpecialistSpecialty {
     specialty: ModelSpecialty,
 }
 
-fn pending_selected_specialties() -> &'static Mutex<HashMap<RequestId, SelectedSpecialistSpecialty>>
-{
-    static PENDING: OnceLock<Mutex<HashMap<RequestId, SelectedSpecialistSpecialty>>> =
+fn pending_selected_specialties() -> &'static Mutex<HashMap<u64, SelectedSpecialistSpecialty>> {
+    static PENDING: OnceLock<Mutex<HashMap<u64, SelectedSpecialistSpecialty>>> =
         OnceLock::new();
     PENDING.get_or_init(Mutex::default)
 }
 
-/// Bind the selected specialist's advertised specialty to `request_id` so
-/// placement selection dispatches only to replicas backing that claim.
+/// Bind the selected specialist's advertised specialty to the host-owned
+/// `exchange_seq` so overlapping requests with the same caller-supplied
+/// `x-request-id` cannot overwrite or clear each other's selection.
 pub(crate) fn record_selected_specialty(
-    request_id: RequestId,
+    exchange_seq: u64,
     model: &str,
     specialty: Option<ModelSpecialty>,
 ) {
@@ -140,7 +140,7 @@ pub(crate) fn record_selected_specialty(
     match specialty {
         Some(specialty) => {
             map.insert(
-                request_id,
+                exchange_seq,
                 SelectedSpecialistSpecialty {
                     model: model.to_string(),
                     specialty,
@@ -148,28 +148,42 @@ pub(crate) fn record_selected_specialty(
             );
         }
         None => {
-            map.remove(&request_id);
+            map.remove(&exchange_seq);
         }
     }
 }
 
 pub(crate) fn selected_specialty_for_request(
-    request_id: RequestId,
+    exchange_seq: u64,
     model: &str,
 ) -> Option<ModelSpecialty> {
     let map = pending_selected_specialties()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    map.get(&request_id)
+    map.get(&exchange_seq)
         .filter(|entry| entry.model == model)
         .map(|entry| entry.specialty.clone())
 }
 
-pub(crate) fn clear_selected_specialty(request_id: RequestId) {
+pub(crate) fn clear_selected_specialty(exchange_seq: u64) {
     pending_selected_specialties()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(&request_id);
+        .remove(&exchange_seq);
+}
+
+/// Drop guard that clears any pending selected-specialty entry on normal
+/// return, early return, or task abort (e.g. WebSocket close).
+pub(crate) struct SelectedSpecialtyGuard(u64);
+
+impl Drop for SelectedSpecialtyGuard {
+    fn drop(&mut self) {
+        clear_selected_specialty(self.0);
+    }
+}
+
+pub(crate) fn selected_specialty_guard(exchange_seq: u64) -> SelectedSpecialtyGuard {
+    SelectedSpecialtyGuard(exchange_seq)
 }
 
 #[derive(Serialize)]
@@ -697,16 +711,25 @@ async fn query_decision_choice(
         }
         bail!("/v1/decisions returned HTTP {status_code}");
     }
-    let parsed: DecisionsWireResponse =
-        serde_json::from_slice(&response_bytes).context("parse /v1/decisions JSON response")?;
-    let answer = parsed
+    let parsed: DecisionsWireResponse = match serde_json::from_slice(&response_bytes) {
+        Ok(parsed) => parsed,
+        Err(err) => {
+            record_decision_target_failure(node.id(), &endpoint.target);
+            return Err(err).context("parse /v1/decisions JSON response");
+        }
+    };
+    let Some(answer) = parsed
         .answers
         .into_iter()
         .find(|ans| ans.name == question_name)
-        .ok_or_else(|| anyhow!("/v1/decisions missing answer '{question_name}'"))?;
-    let choice = answer
-        .choice
-        .ok_or_else(|| anyhow!("/v1/decisions answer missing 'choice'"))?;
+    else {
+        record_decision_target_failure(node.id(), &endpoint.target);
+        bail!("/v1/decisions missing answer '{question_name}'");
+    };
+    let Some(choice) = answer.choice else {
+        record_decision_target_failure(node.id(), &endpoint.target);
+        bail!("/v1/decisions answer missing 'choice'");
+    };
     let probabilities = answer
         .probabilities
         .into_iter()
@@ -836,6 +859,48 @@ struct ServableSpecialistOption<'a> {
     specialties: Vec<ModelSpecialty>,
 }
 
+/// Filter `candidates` to those servable under `x-mesh-target` / `x-mesh-exclude`
+/// headers when the request carries routing constraints. Falls back to the full
+/// slice if headers are absent, invalid, or match nothing.
+pub(crate) async fn filter_candidates_for_routing_headers<'a>(
+    node: &mesh::Node,
+    targets: Option<&election::ModelTargets>,
+    request: &BufferedHttpRequest,
+    candidates: &[RoutingCandidate<'a>],
+) -> Vec<RoutingCandidate<'a>> {
+    let Ok((forced_target, excluded)) = parse_mesh_routing_headers(request) else {
+        return candidates.to_vec();
+    };
+    let filter = RoutingHeaderFilter {
+        forced_target,
+        excluded: &excluded,
+    };
+    if !filter.is_constrained() {
+        return candidates.to_vec();
+    }
+    let mut filtered = Vec::with_capacity(candidates.len());
+    for cand in candidates {
+        if model_servable_under_routing_headers(
+            node,
+            targets,
+            cand.name,
+            &request.client_path,
+            request.trust,
+            filter,
+            None,
+        )
+        .await
+        {
+            filtered.push(cand.clone());
+        }
+    }
+    if filtered.is_empty() {
+        candidates.to_vec()
+    } else {
+        filtered
+    }
+}
+
 async fn resolve_servable_baseline(
     node: &mesh::Node,
     targets: Option<&election::ModelTargets>,
@@ -915,20 +980,16 @@ async fn collect_servable_specialists<'a>(
         }
         let mut servable_specs = Vec::with_capacity(cand.specialties.len());
         for spec in &cand.specialties {
-            let servable = if filter.is_constrained() {
-                model_servable_under_routing_headers(
-                    node,
-                    targets,
-                    cand.name,
-                    &request.client_path,
-                    request.trust,
-                    filter,
-                    Some(spec),
-                )
-                .await
-            } else {
-                true
-            };
+            let servable = model_servable_under_routing_headers(
+                node,
+                targets,
+                cand.name,
+                &request.client_path,
+                request.trust,
+                filter,
+                Some(spec),
+            )
+            .await;
             if servable {
                 servable_specs.push(spec.clone());
             }
