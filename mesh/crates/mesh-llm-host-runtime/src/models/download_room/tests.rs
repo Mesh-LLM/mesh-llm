@@ -95,16 +95,33 @@ async fn only_what_is_left_to_download_needs_room() {
 }
 
 /// Without developer mode, Windows refuses the link from the snapshot to the blob, and the file
-/// itself is in the snapshot. It needs no room, and no request.
+/// itself is in the snapshot. It needs no room.
 #[tokio::test]
 async fn a_cached_file_without_a_blob_needs_no_room() {
     let hub = Hub::start(1 << 60).await;
     hub.keep("refs/main", COMMIT.as_bytes());
     hub.keep(&format!("snapshots/{COMMIT}/model.gguf"), b"GGUF");
+    for revision in ["main", COMMIT] {
+        let wanted = [("owner/model", revision, "model.gguf")];
+        ensure_room(&hub.client, "owner/model", wanted.into_iter())
+            .await
+            .unwrap();
+    }
+    // For a commit, the cache alone is enough.
+    assert_eq!(hub.file_requests(), 0);
+}
+
+#[tokio::test]
+async fn a_branch_that_moved_needs_room_for_its_new_file() {
+    let hub = Hub::start(1 << 60).await;
+    let before = "9876543210987654321098765432109876543210";
+    hub.keep("refs/main", before.as_bytes());
+    hub.keep(&format!("snapshots/{before}/model.gguf"), b"GGUF");
     let wanted = [("owner/model", "main", "model.gguf")];
-    ensure_room(&hub.client, "owner/model", wanted.into_iter())
+    let error = ensure_room(&hub.client, "owner/model", wanted.into_iter())
         .await
-        .unwrap();
+        .unwrap_err();
+    assert!(error.to_string().contains("not enough disk space"));
 }
 
 #[tokio::test]

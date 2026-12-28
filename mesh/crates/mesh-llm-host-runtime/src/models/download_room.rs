@@ -1,5 +1,6 @@
 //! Refuses a model download that the disk can't hold.
 
+use super::plugin_cache::is_valid_commit_sha;
 use anyhow::{Context, Result, ensure};
 use hf_hub::{HFClient, repository::RepoTreeEntry};
 use std::collections::BTreeMap;
@@ -21,7 +22,9 @@ pub(super) async fn ensure_room<'a>(
 ) -> Result<()> {
     let mut missing: BTreeMap<_, Vec<String>> = BTreeMap::new();
     for (repo, revision, file) in files {
-        if !is_cached(api, repo, revision, file).await {
+        // A branch may have moved since its files were cached, so only the Hub can tell for one.
+        let cached = is_valid_commit_sha(revision) && is_cached(api, repo, revision, file).await;
+        if !cached {
             missing
                 .entry((repo, revision))
                 .or_default()
@@ -43,8 +46,7 @@ pub(super) async fn ensure_room<'a>(
     }
 }
 
-/// Reads only the disk. It also finds a file that Windows keeps in the snapshot folder, without a
-/// blob, because it refused the link.
+/// Reads only the disk.
 async fn is_cached(api: &HFClient, repo: &str, revision: &str, file: &str) -> bool {
     let (owner, name) = repo.split_once('/').unwrap_or(("", repo));
     api.model(owner, name)
