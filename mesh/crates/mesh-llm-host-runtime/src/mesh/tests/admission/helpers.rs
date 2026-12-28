@@ -164,18 +164,12 @@ pub(super) async fn start_owner_control_test_server(
         .set(std::time::Duration::from_secs(120))
         .unwrap();
     let config_path = config_dir.join("config.toml");
-    let state = crate::runtime::config_state::ConfigState::load(&config_path)?;
+    let state = crate::runtime::config_state::ConfigState::load_fixture(&config_path)?;
     if config_path.is_file() {
-        node.private_nodes = crate::mesh::private_nodes::PrivateNodes::kept_current(
-            state.config(),
-            Some(&config_path),
-            true,
-        );
-        node.request_tier_owners = crate::mesh::request_tier::RequestTierOwners::kept_current(
-            state.config(),
-            Some(&config_path),
-            true,
-        );
+        node.private_nodes =
+            crate::mesh::private_nodes::PrivateNodes::manual(state.config(), &config_path);
+        node.request_tier_owners =
+            crate::mesh::request_tier::RequestTierOwners::manual(state.config(), &config_path);
     }
     *node.config_state.lock().await = state;
 

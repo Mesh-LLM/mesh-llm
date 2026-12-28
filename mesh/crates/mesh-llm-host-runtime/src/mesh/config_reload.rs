@@ -86,6 +86,18 @@ impl<T: Default + PartialEq + Send + Sync + 'static> ReloadedSetting<T> {
         }
     }
 
+    /// File-backed without a timer, so only an explicit reload updates the test.
+    #[cfg(test)]
+    pub(super) fn manual(
+        spec: SettingSpec<T>,
+        config: &mesh_llm_config::MeshConfig,
+        path: &Path,
+    ) -> Self {
+        let mut setting = Self::fixed(spec, (spec.read)(config));
+        setting.file = Some(Arc::new(path.to_owned()));
+        setting
+    }
+
     /// The setting in `config`, kept current from the config file it came
     /// from when `reload` (a node with its own config file, not a scoped
     /// shared-serving membership).

@@ -720,17 +720,28 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
         NodeConfigSnapshot, NodeGpuConfig, OwnerControlErrorCode, OwnerControlRequest,
     };
 
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::control_plane_apply_rejects_stale_revision"
+        ),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return Ok(());
+    }
     let owner_keypair = test_owner_keypair(0x95, 0x96);
     let tmp =
         std::env::temp_dir().join(format!("mesh-llm-control-stale-{}", rand::random::<u64>()));
     std::fs::create_dir_all(&tmp)?;
     let private_peer = make_test_endpoint_id(41);
     let tier_peer = make_test_endpoint_id(42);
+    let revoked = make_test_endpoint_id(43);
     let owner = "11".repeat(32);
     std::fs::write(
         tmp.join("config.toml"),
         format!(
-            "[private]\nnodes = [\"{private_peer}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+            "[private]\nnodes = [\"{private_peer}\", \"{revoked}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
         ),
     )?;
     let (server, _secret_key, config_path) =
@@ -804,18 +815,43 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
     assert_ne!(initial_hash, hash_after_first);
 
     let mut peer = make_test_peer(tier_peer, None, 0);
-    peer.owner_summary = OwnershipSummary {
-        owner_id: Some(owner),
-        status: OwnershipStatus::Verified,
-        verified: true,
-        ..Default::default()
-    };
+    peer.owner_summary = verified_owner_summary(&owner);
     server.insert_test_peer_without_liveness(peer).await;
     assert!(server.is_private_node(private_peer));
     assert_eq!(
         server.peer_request_tier(tier_peer).await,
         InferenceRequestTier::Trusted
     );
+    assert!(server.is_private_node(revoked));
+    let narrowed = format!(
+        "[private]\nnodes = [\"{private_peer}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+    );
+    std::fs::write(&config_path, &narrowed)?;
+    let mut invalid = apply_once(23, 1);
+    let draft = invalid
+        .request
+        .as_mut()
+        .unwrap()
+        .apply_config
+        .as_mut()
+        .unwrap()
+        .config
+        .as_mut()
+        .unwrap();
+    draft.gpu.as_mut().unwrap().assignment = crate::proto::node::GpuAssignment::Pinned as i32;
+    draft.models[0].gpu_id = Some("pci:ffff:ff:1f.7".into());
+    write_len_prefixed(&mut apply_send, &invalid.encode_to_vec()).await?;
+    let refusal = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("preflight refusal");
+    assert!(
+        refusal.message.contains("failed pinned GPU preflight"),
+        "{refusal:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&config_path)?, narrowed);
+    assert!(!server.is_private_node(revoked));
+    assert!(server.is_private_node(private_peer));
     let edit = "[gpu]\nparallel = 2\n";
     std::fs::write(&config_path, edit)?;
     write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;

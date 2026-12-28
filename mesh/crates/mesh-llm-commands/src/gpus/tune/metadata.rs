@@ -80,12 +80,37 @@ impl fmt::Display for TuneGgufMetadataError {
     }
 }
 
-pub fn inspect_tune_target_metadata(
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TuneModelVersion {
+    source: TuneMetadataSource,
+    size: u64,
+    modified: std::time::SystemTime,
+}
+
+impl TuneMetadataSource {
+    fn version(&self) -> Option<TuneModelVersion> {
+        let file = std::fs::metadata(&self.gguf_path).ok()?;
+        Some(TuneModelVersion {
+            source: self.clone(),
+            size: file.len(),
+            modified: file.modified().ok()?,
+        })
+    }
+}
+
+pub(crate) fn tune_model_version(model: &str, path: &Path) -> Option<TuneModelVersion> {
+    tune_metadata_source(model, path).ok()?.version()
+}
+
+pub(crate) fn inspect_tune_target_metadata(
     model: &str,
     path: &Path,
-) -> Result<TuneGgufMetadata, TuneGgufMetadataError> {
+) -> Result<(TuneGgufMetadata, Option<TuneModelVersion>), TuneGgufMetadataError> {
     let source = tune_metadata_source(model, path)?;
-    inspect_gguf_metadata(model, &source.gguf_path, source.model_bytes)
+    // Capture before inspection. A later replacement must invalidate the plan.
+    let version = source.version();
+    let metadata = inspect_gguf_metadata(model, &source.gguf_path, source.model_bytes)?;
+    Ok((metadata, version))
 }
 
 pub fn inspect_local_gguf_metadata(
@@ -131,7 +156,7 @@ fn inspect_gguf_metadata(
     })
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TuneMetadataSource {
     gguf_path: PathBuf,
     model_bytes: Option<u64>,

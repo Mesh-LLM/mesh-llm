@@ -147,8 +147,13 @@ fn gpu_tune_reads_layer_package_metadata_from_shared_metadata_artifact() {
     )
     .expect("manifest should be written");
 
-    let metadata = inspect_tune_target_metadata("package-model", package_dir.path())
+    let (metadata, version) = inspect_tune_target_metadata("package-model", package_dir.path())
         .expect("layer package metadata should parse through shared metadata GGUF");
+    assert!(version.is_some());
+    assert_eq!(
+        version,
+        super::tune_model_version("package-model", package_dir.path())
+    );
 
     assert_eq!(metadata.compact_meta.architecture, "llama");
     assert_eq!(metadata.compact_meta.layer_count, 24);

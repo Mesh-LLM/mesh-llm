@@ -635,6 +635,10 @@ impl Default for ConfigState {
 impl ConfigState {
     pub(crate) fn load(path: &Path) -> Result<Self> {
         let (config, disk_toml) = load_config_with_source(path)?;
+        Ok(Self::from_file(path, config, disk_toml))
+    }
+
+    fn from_file(path: &Path, config: MeshConfig, disk_toml: Option<String>) -> Self {
         let revision = read_revision(&revision_sidecar_path(path));
         let proto = mesh_config_to_proto(&config);
         let config_hash = canonical_config_hash(&proto);
@@ -643,7 +647,7 @@ impl ConfigState {
         } else {
             [0xFF; 32]
         };
-        Ok(Self {
+        Self {
             revision,
             config_hash,
             config,
@@ -652,7 +656,7 @@ impl ConfigState {
             last_write_config_hash,
             apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
             live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
-        })
+        }
     }
 
     pub(crate) fn in_memory(config: MeshConfig) -> Self {

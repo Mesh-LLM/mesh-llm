@@ -1,8 +1,9 @@
 use super::tune::{
     TuneApplyMode, TuneBoolOrAutoValue, TuneConfigEdit, TuneField, TuneFieldStatus,
-    TuneFlashAttentionValue, TuneGpuLayersValue, TuneKvCacheType, TunePlan, base_config_parallel,
-    effective_tuning_profile, existing_cache_type_k, existing_cache_type_v, matched_model_entry,
-    placement_constraints, preserved_value,
+    TuneFlashAttentionValue, TuneGpuLayersValue, TuneKvCacheType, TuneModelVersion, TunePlan,
+    base_config_parallel, effective_tuning_profile, existing_cache_type_k, existing_cache_type_v,
+    matched_model_entry, placement_constraints, preserved_value, recommended_u32,
+    tune_model_version,
 };
 use super::tune_hardware::device_request::effective_tune_hardware;
 use super::tune_resolver::{
@@ -17,11 +18,18 @@ use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, value};
 pub(crate) struct PreparedTunePlan {
     pub(crate) target: ResolvedTuneTarget,
     pub(crate) plan: TunePlan,
+    pub(crate) model_version: Option<TuneModelVersion>,
 }
 
+#[cfg(test)]
 impl PreparedTunePlan {
     pub(crate) fn new(target: ResolvedTuneTarget, plan: TunePlan) -> Self {
-        Self { target, plan }
+        let model_version = tune_model_version(&target.requested_input, &target.resolved_path);
+        Self {
+            target,
+            plan,
+            model_version,
+        }
     }
 }
 
@@ -71,6 +79,9 @@ fn validate_tune_targets(
         if now.canonical_model_ref != target.canonical_model_ref
             || now.resolved_path != target.resolved_path
             || now.config_matches != target.config_matches
+            || prepared.model_version.is_none()
+            || prepared.model_version
+                != tune_model_version(&now.requested_input, &now.resolved_path)
             || row.map(ModelConfigEntry::derived_profile) != prepared.plan.target.derived_profile
             || row.map(|r| &r.model) != prepared.plan.target.config_model_ref.as_ref()
             || previous.map(|r| (&r.provider, &r.variant, &r.model_fit, &r.hardware))
@@ -107,7 +118,18 @@ fn tuning_inputs_changed(
             TuneField::NCpuMoe,
         ];
         (
-            fields.map(|field| preserved_value(field, row, defaults)),
+            fields.map(|field| {
+                // Replacement trials use recommended batch sizes before defaults.
+                // ApplyMissing must still notice a newly filled default.
+                if prepared.plan.apply_mode == TuneApplyMode::ReplaceExisting
+                    && matches!(field, TuneField::Batch | TuneField::Ubatch)
+                    && recommended_u32(&prepared.plan, field).is_some()
+                {
+                    None
+                } else {
+                    preserved_value(field, row, defaults)
+                }
+            }),
             existing_cache_type_k(row, defaults).map(|(value, _)| value),
             existing_cache_type_v(row, defaults).map(|(value, _)| value),
             effective_tuning_profile(row, defaults).map(str::to_owned),

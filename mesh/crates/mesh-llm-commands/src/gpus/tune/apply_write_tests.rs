@@ -340,7 +340,11 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
     let a = write_local_gguf_file(temp.path(), "a.gguf")
         .canonicalize()
         .unwrap();
-    let b = write_local_gguf_file(temp.path(), "b.gguf")
+    // A cached model keeps its repository and revision when the file changes.
+    let snapshot = std::path::PathBuf::from(std::env::var_os("HF_HUB_CACHE").unwrap())
+        .join("models--meshllm--fixture/snapshots/rev-123");
+    std::fs::create_dir_all(&snapshot).unwrap();
+    let b = write_local_gguf_file(&snapshot, "b.gguf")
         .canonicalize()
         .unwrap();
     let rows = format!(
@@ -389,6 +393,13 @@ fn gpu_tune_apply_rejects_filled_fields_and_profile_changes_across_the_batch() {
     assert!(saved.contains("# concurrent edit"));
     assert!(saved.contains("service_name = 'other'"));
     assert_eq!(saved.matches("[models.hardware]").count(), 2);
+
+    std::fs::write(&b, b"GGUF replacement").unwrap();
+    assert_eq!(
+        configured_target(&b, 1).canonical_model_ref,
+        plans[1].target.canonical_model_ref
+    );
+    assert_replan(&store, &config, &plans, &rows);
 }
 
 #[test]
@@ -421,17 +432,36 @@ fn gpu_tune_rechecks_append_and_explicit_replacement() {
         );
     }
 
+    // A profile can preserve ubatch even when replacing other recommendations.
+    let profile = format!("{row}[defaults.throughput]\ntuning_profile = 'throughput'\n");
+    let profiled = parse_config_toml(&profile).unwrap();
+    let plan = prepare(
+        &profiled,
+        configured_target(&a, 0),
+        TuneApplyMode::ReplaceExisting,
+    );
+    assert_replan(
+        &store,
+        &profiled,
+        &[plan],
+        &format!("{profile}[defaults.model_fit]\nubatch = 128\n"),
+    );
+
     // Moving a legacy field to its nested spelling preserves the planned value.
     std::fs::write(
         store.path(),
-        format!("{row}[models.model_fit]\nctx_size = 8192\n"),
+        format!("{row}[models.model_fit]\nctx_size = 8192\n[defaults.model_fit]\nbatch = 256\nubatch = 128\n"),
     )
     .unwrap();
     assert_eq!(
         apply_prepared_tune_plans(&store, &config, &[replace]).unwrap(),
         1
     );
-    assert_eq!(store.load().unwrap().models[0].ctx_size, Some(65_536));
+    let saved = store.load().unwrap();
+    assert_eq!(saved.models[0].ctx_size, Some(65_536));
+    assert_eq!(saved.models[0].batch, Some(2048));
+    assert_eq!(saved.models[0].ubatch, Some(512));
+    assert_eq!(saved.defaults.unwrap().model_fit.unwrap().batch, Some(256));
 }
 
 #[test]
