@@ -162,7 +162,7 @@ mod tests {
             crate::plugin::config_to_toml(&config).unwrap(),
         )
         .unwrap();
-        let state = Arc::new(Mutex::new(ConfigState::load(&config_path).unwrap()));
+        let state = Arc::new(Mutex::new(ConfigState::load_fixture(&config_path).unwrap()));
         let (tx, _rx) = tokio::sync::mpsc::channel(4);
         let manager = PluginManager::start(
             &ResolvedPlugins {
@@ -225,6 +225,56 @@ mod tests {
         assert!(manager.approver_is_disabled("rules"));
         manager.shutdown().await;
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn revision_write_failure_still_records_approvals_and_revokes_grants() {
+        let (directory, state, manager) = granted_fixture().await;
+        assert!(manager.effective_exchange_grant("observer").is_some());
+        assert!(manager.approvers_of("wallet_pay").is_empty());
+        let mut config = state.lock().await.config().clone();
+        config.plugins[0].openai_exchange_grant = None;
+        config.plugins[0].approve_operations = vec!["wallet_pay".into()];
+        // Block only the revision file's atomic rename, leaving config.toml writable.
+        std::fs::create_dir(directory.join("config.toml.revision")).unwrap();
+
+        let runtime = tokio::runtime::Handle::current();
+        let applying = manager.clone();
+        let ((result, revision, _), approvers_at_publication) =
+            tokio::task::spawn_blocking(move || {
+                // Grant publication also records approvals. Check what it sees on entry.
+                let approvers = std::cell::Cell::default();
+                let applied = apply_with_exchange_grants(
+                    state,
+                    config,
+                    0,
+                    PendingConfigApply::persist,
+                    || {
+                        approvers.set(applying.approvers_of("wallet_pay"));
+                        Some(applying.clone())
+                    },
+                    runtime,
+                );
+                (applied, approvers.into_inner())
+            })
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(
+                result,
+                ApplyResult::PersistedWithRevisionTrackingError { .. }
+            ),
+            "{result:?}"
+        );
+        assert_eq!(revision, 1);
+        let saved = ConfigState::load_fixture(&directory.join("config.toml")).unwrap();
+        assert_eq!(saved.config().plugins[0].approve_operations, ["wallet_pay"]);
+        assert!(saved.config().plugins[0].openai_exchange_grant.is_none());
+        assert!(manager.effective_exchange_grant("observer").is_none());
+        assert_eq!(approvers_at_publication, ["observer"]);
+        manager.shutdown().await;
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[tokio::test]
