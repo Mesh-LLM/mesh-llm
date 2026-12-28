@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod attestation;
 pub mod autoupdate;
 pub mod backend;
 pub mod benchmark;

@@ -1,0 +1,229 @@
+use mesh_llm_system::attestation::{
+    AttestationOutcome, AttestationPolicy, AttestationTarget, GITHUB_ACTIONS_OIDC_ISSUER,
+    decode_bundle_bytes, fetch_and_verify_github_attestation, verify_bundle_for_sha256,
+};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::thread;
+
+const CLI_SNAPPY_BUNDLE: &[u8] =
+    include_bytes!("fixtures/cli_cli_v2_108_0_linux_amd64.sigstore.snappy");
+const CLI_SHA256: &str = "09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e";
+
+#[test]
+fn verifies_real_github_snappy_sigstore_bundle_offline() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+
+    let target = AttestationTarget::repo_workflow("cli/cli", ".github/workflows/deployment.yml");
+    let verified = verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &target)
+        .expect("real GitHub Actions Sigstore bundle should verify");
+
+    assert_eq!(verified.issuer, GITHUB_ACTIONS_OIDC_ISSUER);
+    assert!(
+        verified
+            .identity
+            .starts_with("https://github.com/cli/cli/.github/workflows/deployment.yml@"),
+        "unexpected identity: {}",
+        verified.identity
+    );
+}
+
+#[test]
+fn verifies_repo_any_workflow_mode_for_plugins() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, None)
+        .expect("snappy auto-detection should decompress");
+    let target = AttestationTarget::repo_any_workflow("cli/cli");
+    verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &target)
+        .expect("repo-only target should accept any workflow in that repo");
+}
+
+#[test]
+fn rejects_tampered_artifact_digest() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+    let wrong_sha = "0000000000000000000000000000000000000000000000000000000000000000";
+    let target = AttestationTarget::repo_any_workflow("cli/cli");
+    let err = verify_bundle_for_sha256(wrong_sha, &bundle_json, &target)
+        .expect_err("wrong digest must fail Sigstore verification");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("Sigstore bundle cryptographic verification failed"),
+        "unexpected error: {msg}"
+    );
+}
+
+#[test]
+fn rejects_wrong_repository_or_workflow() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+
+    let wrong_repo = AttestationTarget::repo_any_workflow("Mesh-LLM/skippy");
+    let err = verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &wrong_repo)
+        .expect_err("wrong repo must fail");
+    assert!(
+        err.to_string()
+            .contains("does not match expected repository"),
+        "unexpected error: {err}"
+    );
+
+    let wrong_workflow = AttestationTarget::repo_workflow("cli/cli", ".github/workflows/other.yml");
+    let err = verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &wrong_workflow)
+        .expect_err("wrong workflow must fail");
+    assert!(
+        err.to_string().contains("does not match expected workflow"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn rejects_tampered_bundle_signature() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+    let mut parsed: serde_json::Value = serde_json::from_str(&bundle_json).unwrap();
+    let sig = parsed["dsseEnvelope"]["signatures"][0]["sig"]
+        .as_str()
+        .expect("bundle should have DSSE signature");
+    let mut tampered = sig.to_string();
+    let replacement = if tampered.starts_with('A') { 'B' } else { 'A' };
+    tampered.replace_range(0..1, &replacement.to_string());
+    parsed["dsseEnvelope"]["signatures"][0]["sig"] = serde_json::Value::String(tampered);
+
+    let target = AttestationTarget::repo_any_workflow("cli/cli");
+    verify_bundle_for_sha256(CLI_SHA256, &parsed.to_string(), &target)
+        .expect_err("tampered DSSE signature must fail verification");
+}
+
+fn spawn_mock_attestation_server(
+    api_status: &str,
+    api_body: String,
+    bundle_bytes: Option<Vec<u8>>,
+) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+    let addr = listener.local_addr().unwrap();
+    let status = api_status.to_string();
+    thread::spawn(move || {
+        for _ in 0..2 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("/");
+
+            if path.starts_with("/bundle") {
+                let body = bundle_bytes.clone().unwrap_or_default();
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/x-snappy\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(&body);
+            } else {
+                let header = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    api_body.len()
+                );
+                let _ = stream.write_all(header.as_bytes());
+                let _ = stream.write_all(api_body.as_bytes());
+            }
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn fetch_and_verify_handles_bundle_url_and_policy_modes() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let client = reqwest::Client::new();
+
+        // 1. Valid bundle via bundle_url (snappy) -> Verified
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().unwrap();
+        let base = format!("http://{addr}");
+        let api_body = serde_json::json!({
+            "attestations": [{
+                "bundle": null,
+                "bundle_url": format!("{base}/bundle.snappy")
+            }]
+        })
+        .to_string();
+        thread::spawn(move || {
+            for _ in 0..2 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let path = req
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                if path == "/bundle.snappy" {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/x-snappy\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        CLI_SNAPPY_BUNDLE.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(CLI_SNAPPY_BUNDLE);
+                } else {
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        api_body.len()
+                    );
+                    let _ = stream.write_all(header.as_bytes());
+                    let _ = stream.write_all(api_body.as_bytes());
+                }
+            }
+        });
+
+        let target = AttestationTarget::repo_workflow("cli/cli", ".github/workflows/deployment.yml")
+            .with_api_base_url(&base);
+        let outcome = fetch_and_verify_github_attestation(
+            &client,
+            CLI_SHA256,
+            &target,
+            AttestationPolicy::Required,
+        )
+        .await
+        .expect("mock GitHub attestation should verify");
+        assert!(matches!(outcome, AttestationOutcome::Verified(_)));
+
+        // 2. 404 under VerifyIfPresent -> Unattested; under Required -> error
+        let base_404 = spawn_mock_attestation_server("404 Not Found", "{}".into(), None);
+        let target_404 =
+            AttestationTarget::repo_any_workflow("Mesh-LLM/skippy").with_api_base_url(&base_404);
+        let outcome = fetch_and_verify_github_attestation(
+            &client,
+            CLI_SHA256,
+            &target_404,
+            AttestationPolicy::VerifyIfPresent,
+        )
+        .await
+        .expect("404 allowed under VerifyIfPresent");
+        assert_eq!(outcome, AttestationOutcome::Unattested);
+
+        let base_404_req = spawn_mock_attestation_server("404 Not Found", "{}".into(), None);
+        let target_404_req =
+            AttestationTarget::repo_any_workflow("Mesh-LLM/skippy").with_api_base_url(&base_404_req);
+        fetch_and_verify_github_attestation(
+            &client,
+            CLI_SHA256,
+            &target_404_req,
+            AttestationPolicy::Required,
+        )
+        .await
+        .expect_err("404 must fail under Required");
+    });
+}

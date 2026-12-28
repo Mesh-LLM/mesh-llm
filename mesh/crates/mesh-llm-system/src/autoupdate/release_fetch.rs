@@ -628,10 +628,11 @@ async fn download_optional_url(url: &str, path: &Path, expected_sha256: &str) ->
 }
 
 async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<()> {
-    let response = reqwest::Client::builder()
+    let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(300))
         .build()
-        .context("Build release download HTTP client")?
+        .context("Build release download HTTP client")?;
+    let response = client
         .get(url)
         .header("User-Agent", "mesh-llm")
         .send()
@@ -645,6 +646,18 @@ async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<(
         .with_context(|| format!("Read release asset body from {url}"))?;
     verify_release_asset_bytes(&bytes, expected_sha256)
         .with_context(|| format!("Verify release asset {url}"))?;
+    let target = crate::attestation::AttestationTarget::repo_workflow(
+        release_repo(),
+        ".github/workflows/release.yml",
+    );
+    crate::attestation::fetch_and_verify_github_attestation(
+        &client,
+        expected_sha256,
+        &target,
+        crate::attestation::AttestationPolicy::from_env(),
+    )
+    .await
+    .with_context(|| format!("Verify GitHub attestation for release asset {url}"))?;
     std::fs::write(path, &bytes)
         .with_context(|| format!("Write release asset {}", path.display()))?;
     Ok(())
