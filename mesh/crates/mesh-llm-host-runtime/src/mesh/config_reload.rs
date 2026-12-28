@@ -50,7 +50,7 @@ pub(crate) struct ReloadedSetting<T> {
     file: Option<Arc<PathBuf>>,
     /// Held across each read of the file and the swap that follows, so an
     /// older read cannot replace a newer one.
-    reload: Arc<std::sync::Mutex<()>>,
+    reload: Arc<std::sync::Mutex<FileWatch>>,
     spec: SettingSpec<T>,
 }
 
@@ -146,18 +146,27 @@ impl<T: Default + PartialEq + Send + Sync + 'static> ReloadedSetting<T> {
             .clone()
     }
 
-    /// Read the setting from `path` and install it. `warn` logs a file that
-    /// does not load as a warning rather than at debug level.
-    fn reload_from(&self, path: &Path, warn: bool) -> Reload {
-        let _reload = self
+    /// Serialize installation and the watcher's record of the installed file.
+    fn reload_from(&self, path: &Path, force: bool) -> bool {
+        let mut watch = self
             .reload
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let read = self.read(path, warn);
-        Reload {
-            changed: read.value.is_some_and(|value| self.replace(value)),
-            loaded: read.loaded,
+        // An immediate read can pick up an intervening edit. Always recheck
+        // on the next poll, even if the original file has been restored.
+        let version = (!force).then(|| file_version(path));
+        if version.is_some() && watch.loaded == version {
+            return false;
         }
+        let read = self.read(path, force || watch.failed != version);
+        if read.loaded {
+            watch.loaded = version;
+            watch.failed = None;
+        } else {
+            watch.loaded = None;
+            watch.failed = version;
+        }
+        read.value.is_some_and(|value| self.replace(value))
     }
 
     /// The setting in the config file at `path`; when there is no file or it
@@ -235,12 +244,6 @@ struct Read<T> {
     loaded: bool,
 }
 
-/// What one reload did.
-struct Reload {
-    changed: bool,
-    loaded: bool,
-}
-
 /// What identifies one version of the file: its modification time and size.
 type FileVersion = Option<(SystemTime, u64)>;
 
@@ -261,28 +264,6 @@ struct FileWatch {
     failed: Option<FileVersion>,
 }
 
-impl FileWatch {
-    /// Read the setting again unless the file is the version that last
-    /// loaded; true when the value changed.
-    fn check<T: Default + PartialEq + Send + Sync + 'static>(
-        &mut self,
-        setting: &ReloadedSetting<T>,
-        path: &Path,
-    ) -> bool {
-        let version = file_version(path);
-        if self.loaded == Some(version) {
-            return false;
-        }
-        let reload = setting.reload_from(path, self.failed != Some(version));
-        if reload.loaded {
-            (self.loaded, self.failed) = (Some(version), None);
-        } else {
-            (self.loaded, self.failed) = (None, Some(version));
-        }
-        reload.changed
-    }
-}
-
 /// Read the setting again whenever the config file at `path` changes, until
 /// every copy of `setting` is dropped.
 fn spawn_reload<T: Default + PartialEq + Send + Sync + 'static>(
@@ -299,7 +280,6 @@ fn spawn_reload<T: Default + PartialEq + Send + Sync + 'static>(
     tokio::spawn(async move {
         // An edit or removal made between the node's first read and this
         // task starting counts: the first check reads the file again.
-        let mut watch = FileWatch::default();
         loop {
             tokio::time::sleep(RELOAD_INTERVAL).await;
             let Some(value) = value.upgrade() else {
@@ -312,16 +292,11 @@ fn spawn_reload<T: Default + PartialEq + Send + Sync + 'static>(
                 spec,
             };
             let reload_path = path.clone();
-            let mut checking = std::mem::take(&mut watch);
-            let Ok((checked, changed)) = tokio::task::spawn_blocking(move || {
-                let changed = checking.check(&setting, &reload_path);
-                (checking, changed)
-            })
-            .await
+            let Ok(changed) =
+                tokio::task::spawn_blocking(move || setting.reload_from(&reload_path, false)).await
             else {
                 continue;
             };
-            watch = checked;
             if changed {
                 tracing::info!(setting = spec.name, "setting reloaded from the config file");
             }
@@ -391,7 +366,7 @@ mod tests {
         );
         // A missing file must never supply an empty override map.
         assert!(read_setting_config(&path).unwrap().is_none());
-        assert!(!restricting.reload_from(&path, true).changed);
+        assert!(!restricting.reload_from(&path, true));
         assert_eq!(*restricting.current(), [node(1)]);
         assert_eq!(granting.load(&path), Some(vec![]));
         assert_eq!(restricting.load(&path), None);
@@ -399,12 +374,12 @@ mod tests {
         std::fs::write(&path, "[private]\nnodes = [\"studio\"]\n").unwrap();
         assert_eq!(granting.load(&path), Some(vec![]));
         assert_eq!(restricting.load(&path), None);
-        assert!(!restricting.reload_from(&path, true).changed);
+        assert!(!restricting.reload_from(&path, true));
         assert_eq!(*restricting.current(), [node(1)]);
 
         // A valid file can explicitly remove the restriction.
         write_config(&path, &[]);
-        assert!(restricting.reload_from(&path, true).changed);
+        assert!(restricting.reload_from(&path, true));
         assert!(restricting.current().is_empty());
     }
 
@@ -493,6 +468,39 @@ mod tests {
         assert_eq!(*setting.current(), [node(2)]);
     }
 
+    #[test]
+    fn a_manual_reload_cannot_hide_a_restored_file_from_the_watcher() {
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::a_manual_reload_cannot_hide_a_restored_file_from_the_watcher"
+            ),
+            mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+            "never",
+        ) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let backup = dir.path().join("saved.toml");
+        write_config(&path, &[node(1)]);
+        let original = file_version(&path).unwrap();
+        let setting = ReloadedSetting::manual(NODES, &Default::default(), &path);
+        assert!(setting.reload_from(&path, false));
+
+        std::fs::rename(&path, &backup).unwrap();
+        write_config(&path, &[node(2)]);
+        setting.reload_now();
+        assert_eq!(*setting.current(), [node(2)]);
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::rename(&backup, &path).unwrap();
+        assert_eq!(file_version(&path), Some(original));
+        assert!(setting.reload_from(&path, false));
+        assert_eq!(*setting.current(), [node(1)]);
+        assert!(!setting.reload_from(&path, false));
+    }
+
     /// A file that failed to load is read again even when the fix leaves
     /// its modification time and size unchanged.
     #[test]
@@ -514,10 +522,9 @@ mod tests {
                 .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds))
                 .unwrap();
         };
-        let mut watch = FileWatch::default();
         write_config(&path, &[node(1)]);
         set_mtime(1_000);
-        assert!(watch.check(&setting, &path));
+        assert!(setting.reload_from(&path, false));
 
         // The same length, but not a node id.
         let broken = std::fs::read_to_string(&path)
@@ -525,14 +532,14 @@ mod tests {
             .replacen('1', "g", 1);
         std::fs::write(&path, broken).unwrap();
         set_mtime(2_000);
-        assert!(!watch.check(&setting, &path));
+        assert!(!setting.reload_from(&path, false));
         assert_eq!(*setting.current(), [node(1)]);
 
         write_config(&path, &[node(2)]);
         set_mtime(2_000);
-        assert!(watch.check(&setting, &path));
+        assert!(setting.reload_from(&path, false));
         assert_eq!(*setting.current(), [node(2)]);
-        assert!(!watch.check(&setting, &path));
+        assert!(!setting.reload_from(&path, false));
     }
 
     /// A config file that cannot be checked is a failed load, not an absent
