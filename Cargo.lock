@@ -1960,6 +1960,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "directories"
+version = "6.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16f5094c54661b38d03bd7e50df373292118db60b585c08a411c6d840017fe7d"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
 name = "dirs"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8023,6 +8032,7 @@ version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c32b0a309a9ed243ca413958d4086fcbec948a99f66b1b8be7192fae67cb7102"
 dependencies = [
+ "directories",
  "jiff",
  "serde",
  "serde_json",
@@ -8030,6 +8040,7 @@ dependencies = [
  "sigstore-tuf",
  "sigstore-types",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

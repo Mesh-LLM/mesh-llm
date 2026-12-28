@@ -657,7 +657,12 @@ async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<(
         crate::attestation::AttestationPolicy::from_env(),
     )
     .await
-    .with_context(|| format!("Verify GitHub attestation for release asset {url}"))?;
+    .with_context(|| {
+        format!(
+            "Verify GitHub attestation for release asset {url} \
+             (if this installation is older than a Sigstore key rotation, reinstall with the install script)"
+        )
+    })?;
     std::fs::write(path, &bytes)
         .with_context(|| format!("Write release asset {}", path.display()))?;
     Ok(())

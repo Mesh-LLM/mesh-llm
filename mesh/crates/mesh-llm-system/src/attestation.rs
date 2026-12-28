@@ -132,7 +132,7 @@ struct GitHubAttestationRecord {
     bundle_url: Option<String>,
 }
 
-fn production_verifier() -> Result<&'static Verifier> {
+fn bundled_production_verifier() -> Result<&'static Verifier> {
     static VERIFIER: OnceLock<std::result::Result<Verifier, String>> = OnceLock::new();
     VERIFIER
         .get_or_init(|| {
@@ -142,6 +142,13 @@ fn production_verifier() -> Result<&'static Verifier> {
         })
         .as_ref()
         .map_err(|err| anyhow!("{err}"))
+}
+
+async fn refreshed_production_verifier() -> Result<Verifier> {
+    let root = TrustedRoot::production()
+        .await
+        .context("fetch live Sigstore production trusted root via TUF")?;
+    Verifier::new(&root).context("initialize Sigstore verifier from TUF trusted root")
 }
 
 /// Decode a Sigstore bundle payload returned by GitHub's attestation store.
@@ -172,13 +179,22 @@ pub fn verify_bundle_for_sha256(
     bundle_json: &str,
     target: &AttestationTarget,
 ) -> Result<VerifiedAttestation> {
+    let verifier = bundled_production_verifier()?;
+    verify_bundle_with_verifier(verifier, sha256_hex, bundle_json, target)
+}
+
+fn verify_bundle_with_verifier(
+    verifier: &Verifier,
+    sha256_hex: &str,
+    bundle_json: &str,
+    target: &AttestationTarget,
+) -> Result<VerifiedAttestation> {
     let hash = Sha256Hash::from_hex(sha256_hex.trim())
         .with_context(|| format!("invalid SHA-256 hex digest: {sha256_hex}"))?;
     let artifact = Artifact::Digest(ArtifactDigest::sha256(hash));
 
     let bundle = Bundle::from_json(bundle_json).context("parse Sigstore attestation bundle")?;
     let policy = VerificationPolicy::any_identity().require_issuer(GITHUB_ACTIONS_OIDC_ISSUER);
-    let verifier = production_verifier()?;
     let result = verifier
         .verify(artifact, &bundle, &policy)
         .context("Sigstore bundle cryptographic verification failed")?;
@@ -272,6 +288,8 @@ pub async fn fetch_and_verify_github_attestation(
     }
 
     let mut last_error: Option<anyhow::Error> = None;
+    let mut tuf_verifier: Option<Verifier> = None;
+    let mut tuf_attempted = false;
     for record in &payload.attestations {
         let bundle_json = match resolve_record_bundle_json(client, record).await {
             Ok(json) => json,
@@ -282,7 +300,29 @@ pub async fn fetch_and_verify_github_attestation(
         };
         match verify_bundle_for_sha256(sha256_hex, &bundle_json, target) {
             Ok(verified) => return Ok(AttestationOutcome::Verified(verified)),
-            Err(err) => last_error = Some(err),
+            Err(err) => {
+                // If the bundled Sigstore trusted root is older than a rotated
+                // Rekor/Fulcio key, refresh via TUF once (skip when using a
+                // custom test API base URL so offline tests never hit the network).
+                if target.api_base_url.is_none() {
+                    if !tuf_attempted {
+                        tuf_attempted = true;
+                        match refreshed_production_verifier().await {
+                            Ok(v) => tuf_verifier = Some(v),
+                            Err(tuf_err) => {
+                                tracing::debug!(error = %tuf_err, "Sigstore TUF root refresh failed");
+                            }
+                        }
+                    }
+                    if let Some(ref verifier) = tuf_verifier
+                        && let Ok(verified) =
+                            verify_bundle_with_verifier(verifier, sha256_hex, &bundle_json, target)
+                    {
+                        return Ok(AttestationOutcome::Verified(verified));
+                    }
+                }
+                last_error = Some(err);
+            }
         }
     }
 

@@ -30,7 +30,7 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-sigstore-verify = "0.18"
+sigstore-verify = { version = "0.18", features = ["tuf"] }
 snap = "1"
 skippy-runtime = { workspace = true, optional = true }
 tracing = "0.1"

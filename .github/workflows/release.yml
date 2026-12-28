@@ -622,6 +622,13 @@ jobs:
             echo "skippy_release=$skippy_release"
             echo "skippy_catalog_sha256=$skippy_catalog_sha256"
           } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance for release artifacts
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            release-artifacts/*.tar.gz
+            release-artifacts/*.zip
+            release-artifacts/release-assets.sha256
       # Swift Package Manager and the SDK packages read these files from the
       # tagged source, so the tag is one commit past main: main plus the
       # Package.swift for this XCFramework, its binding, and the console assets.
@@ -654,13 +661,6 @@ jobs:
           previous_tag: ${{ needs.metadata.outputs.release_notes_base }}
           overwrite_files: false
           files: release-artifacts/*
-      - name: Attest build provenance for release artifacts
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            release-artifacts/*.tar.gz
-            release-artifacts/*.zip
-            release-artifacts/release-assets.sha256
 
   # Enable the dispatch only after a two-repository dry run verifies the
   # contract in mesh/docs/design/PACKAGING_HANDOFF.md.
