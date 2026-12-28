@@ -1,6 +1,7 @@
 use super::shutdown_steps::shutdown_step;
 use super::waiting_startup_models::{
     is_network_failure, start_settled_startup_model, stop_waiting_for_startup_model,
+    unloaded_model_names,
 };
 use super::{
     DASHBOARD_CONTEXT_USAGE_REFRESH_INTERVAL, IntentSource, MODEL_TARGET_RECONCILIATION_INTERVAL,
@@ -834,7 +835,9 @@ async fn run_auto_handle_unload_intent(
     // The model may be loaded under one profile and still wait under another.
     if let UnloadTarget::Model(model) = &target {
         let model = canonical_model_ref.as_deref().unwrap_or(model);
-        stop_waiting_for_startup_model(ctx, model, "").await;
+        for name in unloaded_model_names(model, resolved_unload.as_ref()) {
+            stop_waiting_for_startup_model(ctx, name, "").await;
+        }
     }
     let intent_id = if let Some(candidate) = &resolved_unload {
         suppress_desired_for_resolved_unload_candidate(

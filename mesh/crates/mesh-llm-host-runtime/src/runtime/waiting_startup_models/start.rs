@@ -2,6 +2,7 @@
 //! to whatever runs by then, or leave it once the user decided otherwise.
 
 use super::super::model_presentation::{advertise_startup_sources, relist_available_models};
+use super::super::run_auto::RuntimeUnloadCandidate;
 use super::super::serving_surface::{RunAutoAdditionalModelsContext, spawn_additional_model_task};
 use super::super::{
     RunAutoRuntimeLoopContext, add_serving_assignment, skippy_telemetry_options, survey,
@@ -21,6 +22,16 @@ pub(in crate::runtime) async fn stop_waiting_for_startup_model(
         let still_waiting = ctx.waiting_startup_models.resolution();
         ctx.node.set_startup_resolution(still_waiting).await;
     }
+}
+
+/// The names under which a model being unloaded may still wait: the one in the request, and the
+/// one of its config entry when the loaded model goes by another.
+pub(in crate::runtime) fn unloaded_model_names<'a>(
+    requested: &'a str,
+    loaded: Option<&'a RuntimeUnloadCandidate>,
+) -> impl Iterator<Item = &'a str> {
+    let configured = loaded.and_then(|loaded| loaded.config_model_id.as_deref());
+    std::iter::once(requested).chain(configured)
 }
 
 /// Load the model if it is still wanted, or report why it never will be.

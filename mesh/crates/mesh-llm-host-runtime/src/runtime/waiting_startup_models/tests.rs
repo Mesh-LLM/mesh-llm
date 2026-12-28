@@ -1,6 +1,9 @@
 use super::super::control_loop::{run_auto_finish_load_intent, run_auto_handle_model_intent};
 use super::super::model_lifecycle::model_target_reconciliation_policy;
-use super::super::run_auto::{RunAutoRuntimeState, initialize_run_auto_runtime_state};
+use super::super::run_auto::{
+    RunAutoRuntimeState, RuntimeUnloadCandidate, RuntimeUnloadOwner,
+    initialize_run_auto_runtime_state,
+};
 use super::super::survey::SurveyTelemetry;
 use super::super::{
     InstanceLifecycleRecord, InstanceLifecycleState, IntentSource, ManagedModelController,
@@ -442,6 +445,20 @@ async fn an_unload_also_ends_the_wait_of_another_profile() {
 
     assert!(ctx.managed_models.is_empty());
     assert!(ctx.waiting_startup_models.waiting.is_empty());
+}
+
+#[test]
+fn an_unload_by_the_loaded_name_also_reaches_the_config_entry() {
+    let loaded = RuntimeUnloadCandidate {
+        owner: RuntimeUnloadOwner::Runtime,
+        config_model_id: Some(MODEL.into()),
+        instance_id: "runtime-1".into(),
+        model_name: "short-name".into(),
+        profile: "gaming".into(),
+    };
+    let names: Vec<_> = unloaded_model_names("short-name", Some(&loaded)).collect();
+    assert_eq!(names, ["short-name", MODEL]);
+    assert_eq!(unloaded_model_names(MODEL, None).count(), 1);
 }
 
 #[tokio::test]

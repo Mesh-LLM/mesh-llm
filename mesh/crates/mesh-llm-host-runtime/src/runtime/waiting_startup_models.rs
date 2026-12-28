@@ -24,7 +24,9 @@ use tokio::sync::Mutex;
 use tokio::task::{AbortHandle, JoinSet};
 
 pub(super) use network_failure::is_network_failure;
-pub(super) use start::{start_settled_startup_model, stop_waiting_for_startup_model};
+pub(super) use start::{
+    start_settled_startup_model, stop_waiting_for_startup_model, unloaded_model_names,
+};
 
 const FIRST_DELAY: Duration = Duration::from_secs(15);
 const LONGEST_DELAY: Duration = Duration::from_secs(5 * 60);
