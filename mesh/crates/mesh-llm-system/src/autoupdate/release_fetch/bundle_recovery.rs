@@ -38,10 +38,11 @@ pub(super) fn with_rollback(
     if let Err(error) = fs::remove_file(&marker)
         && error.kind() != io::ErrorKind::NotFound
     {
-        tracing::warn!(
-            %error, path = %marker.display(), workspace = %workspace.display(),
-            "Failed to clear recovery marker. Keeping the update workspace"
-        );
+        mesh_llm_events::warn_operator(format!(
+            "Failed to clear recovery marker {}: {error}. Keeping the update workspace at {}",
+            marker.display(),
+            workspace.display()
+        ));
     }
     result
 }
@@ -133,6 +134,7 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn uncleared_marker_keeps_the_backup_after_success() {
         let dir = tempfile::tempdir().unwrap();
         let workspace = dir.path().join("work");
