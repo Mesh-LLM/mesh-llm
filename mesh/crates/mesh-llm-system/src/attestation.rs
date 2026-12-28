@@ -1,0 +1,367 @@
+//! GitHub Artifact Attestation (Sigstore OIDC) verification for releases and plugins.
+//!
+//! Verifies SLSA build-provenance Sigstore bundles published by
+//! `actions/attest-build-provenance` against Sigstore's production trusted root
+//! (`sigstore-verify`), matching `gh attestation verify` without requiring the
+//! `gh` CLI.
+
+use anyhow::{Context, Result, anyhow, bail};
+use serde::Deserialize;
+use sigstore_verify::trust_root::{SIGSTORE_PRODUCTION_TRUSTED_ROOT, TrustedRoot};
+use sigstore_verify::types::{Artifact, ArtifactDigest, Bundle, Sha256Hash};
+use sigstore_verify::{SubjectAltName, VerificationPolicy, Verifier};
+use std::sync::OnceLock;
+
+/// GitHub Actions OIDC issuer required for GitHub Artifact Attestations.
+pub const GITHUB_ACTIONS_OIDC_ISSUER: &str = "https://token.actions.githubusercontent.com";
+
+/// SLSA v1 build provenance predicate type used by `actions/attest-build-provenance`.
+pub const SLSA_PROVENANCE_V1_PREDICATE: &str = "https://slsa.dev/provenance/v1";
+
+/// Environment variable overriding the default attestation policy.
+///
+/// - `1` / `true`: require a valid attestation (`AttestationPolicy::Required`)
+/// - `0` / `false`: skip attestation checks (`AttestationPolicy::Off`)
+/// - unset / empty: verify whenever an attestation exists (`AttestationPolicy::VerifyIfPresent`)
+pub const REQUIRE_ATTESTATION_ENV: &str = "MESH_LLM_REQUIRE_ATTESTATION";
+
+/// Default GitHub REST API base URL.
+const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
+
+/// Enforcement mode for GitHub Artifact Attestation checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttestationPolicy {
+    /// Do not fetch or verify attestations.
+    Off,
+    /// Verify whenever GitHub has an attestation for the artifact; hard-fail if
+    /// an attestation is present but invalid, and allow unattested legacy releases.
+    VerifyIfPresent,
+    /// Require a valid GitHub Artifact Attestation; fail if missing or invalid.
+    Required,
+}
+
+impl AttestationPolicy {
+    /// Resolve the default policy from `MESH_LLM_REQUIRE_ATTESTATION`.
+    pub fn from_env() -> Self {
+        match std::env::var(REQUIRE_ATTESTATION_ENV)
+            .ok()
+            .as_deref()
+            .map(str::trim)
+        {
+            Some("1" | "true" | "TRUE" | "yes" | "YES") => Self::Required,
+            Some("0" | "false" | "FALSE" | "no" | "NO") => Self::Off,
+            _ => Self::VerifyIfPresent,
+        }
+    }
+}
+
+/// Expected GitHub repository and optional workflow for an attested artifact.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttestationTarget {
+    /// GitHub repository in `owner/repo` form (e.g. `Mesh-LLM/mesh-llm`).
+    pub repo: String,
+    /// Optional workflow path within `repo` (e.g. `.github/workflows/release.yml`).
+    /// When `None`, any workflow in `repo` is accepted (useful for third-party plugins).
+    pub workflow_path: Option<String>,
+    /// Optional GitHub API base URL override for offline/local tests.
+    pub api_base_url: Option<String>,
+}
+
+impl AttestationTarget {
+    /// Target for a repository and specific workflow path.
+    pub fn repo_workflow(repo: impl Into<String>, workflow_path: impl Into<String>) -> Self {
+        Self {
+            repo: repo.into(),
+            workflow_path: Some(workflow_path.into()),
+            api_base_url: None,
+        }
+    }
+
+    /// Target for any workflow in a repository (e.g. third-party plugins).
+    pub fn repo_any_workflow(repo: impl Into<String>) -> Self {
+        Self {
+            repo: repo.into(),
+            workflow_path: None,
+            api_base_url: None,
+        }
+    }
+
+    /// Override the GitHub API base URL (for tests).
+    pub fn with_api_base_url(mut self, base: impl Into<String>) -> Self {
+        self.api_base_url = Some(base.into());
+        self
+    }
+
+    fn api_base(&self) -> &str {
+        self.api_base_url
+            .as_deref()
+            .unwrap_or(DEFAULT_GITHUB_API_BASE)
+            .trim_end_matches('/')
+    }
+}
+
+/// Provenance details extracted from a cryptographically verified Sigstore bundle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedAttestation {
+    /// Fulcio certificate SAN URI (the GitHub Actions workflow reference).
+    pub identity: String,
+    /// OIDC issuer from the Fulcio certificate.
+    pub issuer: String,
+}
+
+/// Result of checking a GitHub Artifact Attestation under an [`AttestationPolicy`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttestationOutcome {
+    /// A Sigstore bundle was cryptographically verified against the expected target.
+    Verified(VerifiedAttestation),
+    /// No attestation was published for this digest, allowed under `VerifyIfPresent`.
+    Unattested,
+    /// Verification was disabled (`AttestationPolicy::Off`).
+    Skipped,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubAttestationsResponse {
+    #[serde(default)]
+    attestations: Vec<GitHubAttestationRecord>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GitHubAttestationRecord {
+    bundle: Option<serde_json::Value>,
+    bundle_url: Option<String>,
+}
+
+fn production_verifier() -> Result<&'static Verifier> {
+    static VERIFIER: OnceLock<std::result::Result<Verifier, String>> = OnceLock::new();
+    VERIFIER
+        .get_or_init(|| {
+            let root = TrustedRoot::from_json(SIGSTORE_PRODUCTION_TRUSTED_ROOT)
+                .map_err(|err| format!("load Sigstore production trusted root: {err}"))?;
+            Verifier::new(&root).map_err(|err| format!("initialize Sigstore verifier: {err}"))
+        })
+        .as_ref()
+        .map_err(|err| anyhow!("{err}"))
+}
+
+/// Decode a Sigstore bundle payload returned by GitHub's attestation store.
+///
+/// GitHub serves `bundle_url` blobs either as plain UTF-8 JSON or raw Snappy
+/// (`Content-Type: application/x-snappy`).
+pub fn decode_bundle_bytes(bytes: &[u8], content_type: Option<&str>) -> Result<String> {
+    let is_snappy = content_type
+        .map(|ct| ct.to_ascii_lowercase().contains("snappy"))
+        .unwrap_or(false);
+
+    if is_snappy || (!bytes.is_empty() && bytes[0] != b'{' && !bytes[0].is_ascii_whitespace()) {
+        let mut decoder = snap::raw::Decoder::new();
+        let decompressed = decoder
+            .decompress_vec(bytes)
+            .context("decompress snappy-encoded Sigstore bundle")?;
+        return String::from_utf8(decompressed)
+            .context("decompressed Sigstore bundle is not valid UTF-8");
+    }
+
+    String::from_utf8(bytes.to_vec()).context("Sigstore bundle is not valid UTF-8")
+}
+
+/// Verify a single Sigstore bundle JSON string against an artifact's SHA-256 hex digest
+/// and expected GitHub repository/workflow target.
+pub fn verify_bundle_for_sha256(
+    sha256_hex: &str,
+    bundle_json: &str,
+    target: &AttestationTarget,
+) -> Result<VerifiedAttestation> {
+    let hash = Sha256Hash::from_hex(sha256_hex.trim())
+        .with_context(|| format!("invalid SHA-256 hex digest: {sha256_hex}"))?;
+    let artifact = Artifact::Digest(ArtifactDigest::sha256(hash));
+
+    let bundle = Bundle::from_json(bundle_json).context("parse Sigstore attestation bundle")?;
+    let policy = VerificationPolicy::any_identity().require_issuer(GITHUB_ACTIONS_OIDC_ISSUER);
+    let verifier = production_verifier()?;
+    let result = verifier
+        .verify(artifact, &bundle, &policy)
+        .context("Sigstore bundle cryptographic verification failed")?;
+
+    let identity = match result.identity() {
+        Some(SubjectAltName::Uri(uri)) => uri.clone(),
+        Some(other) => bail!("unexpected Fulcio certificate SAN type: {other:?}"),
+        None => bail!("verified Sigstore bundle has no Fulcio certificate identity"),
+    };
+    let issuer = result
+        .issuer()
+        .unwrap_or(GITHUB_ACTIONS_OIDC_ISSUER)
+        .to_string();
+
+    validate_github_identity(&identity, target)?;
+    Ok(VerifiedAttestation { identity, issuer })
+}
+
+fn validate_github_identity(identity: &str, target: &AttestationTarget) -> Result<()> {
+    let identity_lower = identity.to_ascii_lowercase();
+    let repo_prefix = format!(
+        "https://github.com/{}/",
+        target.repo.trim().to_ascii_lowercase()
+    );
+    if !identity_lower.starts_with(&repo_prefix) {
+        bail!(
+            "attestation identity '{identity}' does not match expected repository '{}'",
+            target.repo
+        );
+    }
+
+    if let Some(workflow_path) = target.workflow_path.as_deref() {
+        let workflow_prefix = format!(
+            "{}{}@",
+            repo_prefix,
+            workflow_path.trim_start_matches('/').to_ascii_lowercase()
+        );
+        if !identity_lower.starts_with(&workflow_prefix) {
+            bail!(
+                "attestation identity '{identity}' does not match expected workflow '{workflow_path}' in '{}'",
+                target.repo
+            );
+        }
+    }
+
+    Ok(())
+}
+
+/// Fetch GitHub Artifact Attestations for `sha256_hex` and verify them under `policy`.
+pub async fn fetch_and_verify_github_attestation(
+    client: &reqwest::Client,
+    sha256_hex: &str,
+    target: &AttestationTarget,
+    policy: AttestationPolicy,
+) -> Result<AttestationOutcome> {
+    if policy == AttestationPolicy::Off {
+        return Ok(AttestationOutcome::Skipped);
+    }
+
+    let url = format!(
+        "{}/repos/{}/attestations/sha256:{}?predicate_type={}",
+        target.api_base(),
+        target.repo.trim(),
+        sha256_hex.trim().to_ascii_lowercase(),
+        SLSA_PROVENANCE_V1_PREDICATE,
+    );
+
+    let response = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .header(reqwest::header::USER_AGENT, "mesh-llm")
+        .send()
+        .await
+        .with_context(|| format!("fetch GitHub attestations from {url}"))?;
+
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return handle_missing_attestation(policy, target, sha256_hex);
+    }
+    if !response.status().is_success() {
+        let status = response.status();
+        match policy {
+            AttestationPolicy::Required => {
+                bail!(
+                    "GitHub attestation lookup for {} (sha256:{sha256_hex}) failed with HTTP {status}",
+                    target.repo
+                );
+            }
+            AttestationPolicy::VerifyIfPresent => {
+                tracing::warn!(
+                    repo = %target.repo,
+                    %status,
+                    "GitHub attestation lookup unavailable; continuing with SHA-256 verification"
+                );
+                return Ok(AttestationOutcome::Unattested);
+            }
+            AttestationPolicy::Off => return Ok(AttestationOutcome::Skipped),
+        }
+    }
+
+    let payload: GitHubAttestationsResponse = response
+        .json()
+        .await
+        .context("parse GitHub attestations API response")?;
+
+    if payload.attestations.is_empty() {
+        return handle_missing_attestation(policy, target, sha256_hex);
+    }
+
+    let mut last_error: Option<anyhow::Error> = None;
+    for record in &payload.attestations {
+        let bundle_json = match resolve_record_bundle_json(client, record).await {
+            Ok(json) => json,
+            Err(err) => {
+                last_error = Some(err);
+                continue;
+            }
+        };
+        match verify_bundle_for_sha256(sha256_hex, &bundle_json, target) {
+            Ok(verified) => return Ok(AttestationOutcome::Verified(verified)),
+            Err(err) => last_error = Some(err),
+        }
+    }
+
+    Err(last_error.unwrap_or_else(|| {
+        anyhow!(
+            "no valid GitHub attestation found for {} (sha256:{sha256_hex})",
+            target.repo
+        )
+    }))
+}
+
+fn handle_missing_attestation(
+    policy: AttestationPolicy,
+    target: &AttestationTarget,
+    sha256_hex: &str,
+) -> Result<AttestationOutcome> {
+    match policy {
+        AttestationPolicy::Required => bail!(
+            "no GitHub Artifact Attestation found for {} (sha256:{sha256_hex})",
+            target.repo
+        ),
+        AttestationPolicy::VerifyIfPresent => {
+            tracing::debug!(
+                repo = %target.repo,
+                sha256 = sha256_hex,
+                "no GitHub Artifact Attestation published for artifact; falling back to SHA-256"
+            );
+            Ok(AttestationOutcome::Unattested)
+        }
+        AttestationPolicy::Off => Ok(AttestationOutcome::Skipped),
+    }
+}
+
+async fn resolve_record_bundle_json(
+    client: &reqwest::Client,
+    record: &GitHubAttestationRecord,
+) -> Result<String> {
+    if let Some(bundle) = &record.bundle {
+        return serde_json::to_string(bundle).context("serialize inline Sigstore bundle");
+    }
+    let Some(bundle_url) = record.bundle_url.as_deref() else {
+        bail!("GitHub attestation record has neither inline bundle nor bundle_url");
+    };
+    let response = client
+        .get(bundle_url)
+        .header(reqwest::header::USER_AGENT, "mesh-llm")
+        .send()
+        .await
+        .with_context(|| format!("fetch Sigstore bundle from {bundle_url}"))?;
+    if !response.status().is_success() {
+        bail!(
+            "Sigstore bundle download failed with HTTP {} from {bundle_url}",
+            response.status()
+        );
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+    let bytes = response
+        .bytes()
+        .await
+        .context("read Sigstore bundle response bytes")?;
+    decode_bundle_bytes(&bytes, content_type.as_deref())
+}
