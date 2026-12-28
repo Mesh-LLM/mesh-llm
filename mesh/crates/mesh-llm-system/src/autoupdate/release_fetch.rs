@@ -12,6 +12,8 @@ use crate::release_target::{CanonicalOs, ReleaseTarget};
 #[path = "release_integrity.rs"]
 mod release_integrity;
 
+#[cfg(not(windows))]
+mod bundle_recovery;
 #[cfg(windows)]
 mod windows_update;
 #[cfg(windows)]
@@ -36,7 +38,7 @@ const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
 /// Where the Windows update script records its own PID, so cleanup can tell
 /// it still runs after the updater that started it has exited.
 const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
-/// Marks a Windows update whose backups may still be needed for recovery.
+/// Marks an update whose backups may still be needed for recovery.
 const UPDATE_RECOVERY_MARKER: &str = "rollback-required";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
@@ -466,7 +468,7 @@ pub(super) async fn install_latest_bundle(
     .await;
 
     if !matches!(result, Ok(InstallOutcome::HandoffAndExit)) {
-        let _ = std::fs::remove_dir_all(&workspace);
+        remove_update_workspace(&workspace);
     }
     result
 }
@@ -478,7 +480,7 @@ pub(super) async fn install_latest_bundle(
 /// A workspace is removed only when it is an hour old and nothing that may
 /// still use it runs: neither the updater whose PID is in its name nor the
 /// Windows update script, which records its PID inside. A PID that cannot be
-/// checked, or that a new process reused, keeps the workspace. A Windows
+/// checked, or that a new process reused, keeps the workspace. A
 /// workspace marked for recovery stays available for manual restoration.
 /// Cleanup retries files that are still held open at the next update.
 fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
@@ -501,10 +503,13 @@ fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
         if update_workspace_in_use(&workspace, updater_pid) {
             continue;
         }
-        let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
-        if !matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
-            continue;
-        }
+        remove_update_workspace(&workspace);
+    }
+}
+
+fn remove_update_workspace(workspace: &Path) {
+    let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
+    if matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
         let _ = std::fs::remove_dir_all(workspace);
     }
 }
@@ -721,7 +726,7 @@ mod stale_workspace_tests {
     const TWO_HOURS_AGO: u64 = NOW - 2 * 60 * 60;
 
     /// The PID of a process that has exited.
-    fn exited_pid() -> u32 {
+    pub(super) fn exited_pid() -> u32 {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(std::process::Stdio::null())
@@ -1230,22 +1235,13 @@ fn replace_bundle_files(
     backup: &Path,
     staged_files: &[String],
 ) -> Result<()> {
-    use std::collections::BTreeSet;
-
     std::fs::create_dir_all(backup)
         .with_context(|| format!("Failed to create backup dir {}", backup.display()))?;
 
-    let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
-
-    let mut backed_up = Vec::new();
-    let mut installed = Vec::new();
-
-    let result = (|| {
-        for name in managed_names {
-            backup_existing_path(install_dir, backup, &name, &mut backed_up)?;
-        }
+    bundle_recovery::with_rollback(install_dir, backup, |backed_up, installed| {
+        backup_existing_path(install_dir, backup, &mesh_binary_name(), backed_up)?;
         for relative in staged_files {
-            backup_existing_path(install_dir, backup, relative, &mut backed_up)?;
+            backup_existing_path(install_dir, backup, relative, backed_up)?;
         }
 
         for relative in staged_files {
@@ -1264,13 +1260,7 @@ fn replace_bundle_files(
         }
 
         Ok(())
-    })();
-
-    if result.is_err() {
-        rollback_bundle_replace(install_dir, backup, &installed, &backed_up);
-    }
-
-    result
+    })
 }
 
 #[cfg(not(windows))]
@@ -1319,35 +1309,6 @@ fn finish_bundle_install(
     }
     .launch(action, std::process::id())?;
     Ok(())
-}
-
-#[cfg(not(windows))]
-fn rollback_bundle_replace(
-    install_dir: &Path,
-    backup: &Path,
-    installed: &[String],
-    backed_up: &[String],
-) {
-    // Staged entries can be whole trees (`native-runtimes`). `remove_file`
-    // no-ops on a directory, which would leave the new tree in place and make
-    // the restore rename below fail.
-    for relative in installed.iter().rev() {
-        let dest = install_dir.join(relative);
-        match std::fs::symlink_metadata(&dest) {
-            Ok(metadata) if metadata.is_dir() => {
-                let _ = std::fs::remove_dir_all(&dest);
-            }
-            Ok(_) => {
-                let _ = std::fs::remove_file(&dest);
-            }
-            Err(_) => {}
-        }
-    }
-    for relative in backed_up.iter().rev() {
-        let backup_path = backup.join(relative);
-        let dest = install_dir.join(relative);
-        let _ = std::fs::rename(&backup_path, &dest);
-    }
 }
 
 #[cfg(unix)]
