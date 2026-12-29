@@ -89,7 +89,7 @@ fn decision(backend: &DecisionBackend, schema: Value) -> anyhow::Result<TaskResp
         samples: None,
         think: None,
     };
-    futures_util::FutureExt::now_or_never(decision.run(backend))
+    futures_util::FutureExt::now_or_never(decision.run(backend, InferenceRequestContext::new()))
         .expect("a scripted backend resolves immediately")
 }
 

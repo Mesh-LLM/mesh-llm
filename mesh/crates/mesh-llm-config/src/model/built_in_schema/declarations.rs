@@ -273,6 +273,12 @@ fn model_entry_settings() -> Vec<ConfigSettingSchema> {
                 items: Box::new(ConfigValueSchema::String),
             },
         ),
+        basic_setting(
+            &format!("{model_prefix}.specialties"),
+            ConfigValueSchema::Array {
+                items: Box::new(ConfigValueSchema::object()),
+            },
+        ),
     ]);
     settings.extend(model_fit_settings(
         &format!("{model_prefix}.model_fit"),

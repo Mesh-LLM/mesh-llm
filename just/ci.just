@@ -4,7 +4,7 @@
 # Format, lint, and shell checks.
 lint *ARGS:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
     shellcheck scripts/*.sh scripts/tests/*.sh mesh/scripts/*.sh
     scripts/tests/skippy-pin-test.sh
     scripts/tests/skippy-source-test.sh
@@ -56,6 +56,10 @@ deny:
 # Rust tests for the whole workspace.
 test-rust *ARGS:
     cargo test --workspace {{ ARGS }}
+
+# A separate invocation keeps the host's default ONNX feature out of SDK tests.
+test-sdk-task-routing:
+    cargo test --locked -p mesh-llm-host-runtime --lib --no-default-features --features dynamic-native-runtime native_inference::task::tests
 
 # Console lint, type check, unit tests, and build.
 test-ui:

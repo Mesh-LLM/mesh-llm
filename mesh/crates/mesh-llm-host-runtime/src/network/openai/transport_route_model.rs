@@ -232,11 +232,23 @@ async fn automatic_execution_candidates(
 ) -> Vec<election::InferenceTarget> {
     let path = &request.client_path;
     let Ok((None, excluded)) = super::super::ingress::parse_mesh_routing_headers(request) else {
-        return super::super::workload_routing::eligible_targets(
+        let eligible = super::super::workload_routing::eligible_targets(
             node,
             model,
             path,
             &targets.candidates(model),
+        )
+        .await;
+        let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+            request.exchange_seq,
+            model,
+        );
+        return super::super::workload_routing::specialty_capable_targets(
+            node,
+            model,
+            path,
+            required_spec.as_ref(),
+            eligible,
         )
         .await;
     };
@@ -245,11 +257,23 @@ async fn automatic_execution_candidates(
     candidates.retain(|target| {
         !matches!(target, election::InferenceTarget::Remote(peer) if excluded.contains(peer))
     });
-    super::super::workload_routing::media_capable_targets(
+    let candidates = super::super::workload_routing::media_capable_targets(
         node,
         model,
         path,
         request.body_json.as_ref(),
+        candidates,
+    )
+    .await;
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.exchange_seq,
+        model,
+    );
+    super::super::workload_routing::specialty_capable_targets(
+        node,
+        model,
+        path,
+        required_spec.as_ref(),
         candidates,
     )
     .await

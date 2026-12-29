@@ -42,6 +42,16 @@ model = "codellama/CodeLlama-7b-Instruct-GGUF"
 gpu_layers = "auto"
 ```
 
+Domain-specialized models can advertise `specialties` for [domain-specialist automatic routing](/docs/capabilities/automatic-routing/#domain-specialist-routing), or set `specialties = []` to override automatic detection and treat the model as a generalist:
+
+```toml
+[[models]]
+model = "Equall/Saul-Instruct-v1-GGUF"
+specialties = [
+  { domain = "legal", scope = "Australian, US, UK, and EU case law", description = "Closed-book case-law recall" }
+]
+```
+
 ## Managed inference providers
 
 A model entry can select an installed inference plugin that implements managed

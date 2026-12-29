@@ -5,7 +5,6 @@ license.workspace = true
 version.workspace = true
 description = "Shared runtime event and output contracts for mesh-llm"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 keywords = ["llm", "mesh", "events"]
 categories = ["command-line-interface"]

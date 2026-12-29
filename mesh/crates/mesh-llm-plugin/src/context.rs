@@ -231,6 +231,25 @@ impl<'a> PluginContext<'a> {
             .await
     }
 
+    /// Run a System One `/v1/decisions` read through the host's inference
+    /// bridge, preserving the active invocation's privacy scope, request tier,
+    /// and parent exchange link.
+    ///
+    /// Fails immediately without sending a request if the host does not list
+    /// [`crate::host_capabilities::VIRTUAL_MODEL_DECISIONS`].
+    pub async fn decide(
+        &self,
+        request: crate::HostDecisionRequest,
+    ) -> Result<crate::HostDecisionResponse> {
+        if !self.host_supports(crate::host_capabilities::VIRTUAL_MODEL_DECISIONS) {
+            bail!(
+                "Host does not advertise {}",
+                crate::host_capabilities::VIRTUAL_MODEL_DECISIONS
+            );
+        }
+        self.request_host("inference/decisions", request).await
+    }
+
     pub async fn open_mesh_stream(
         &mut self,
         request: proto::OpenMeshStreamRequest,
@@ -1205,5 +1224,61 @@ mod tests {
         let mut probe = slot.open().start(Default::default());
         slot.close();
         assert!(probe.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn decide_requires_virtual_model_decisions_host_capability() {
+        let (legacy_ctx, mut legacy_rx, _) = context(&[]);
+        let err = legacy_ctx
+            .decide(crate::HostDecisionRequest {
+                model_id: Some("mesh".into()),
+                target_node_id: None,
+                request: serde_json::json!({"input": "q", "questions": []}),
+                timeout_ms: Some(1_000),
+            })
+            .await
+            .expect_err("older host without capability must reject immediately");
+        assert!(
+            err.to_string()
+                .contains(crate::host_capabilities::VIRTUAL_MODEL_DECISIONS),
+            "{err}"
+        );
+        assert!(legacy_rx.try_recv().is_err(), "no RPC should be sent");
+
+        let (ctx, mut rx, pending) = context(&[crate::host_capabilities::VIRTUAL_MODEL_DECISIONS]);
+        let host = tokio::spawn(async move {
+            let envelope = rx.recv().await.expect("decision RPC sent");
+            let Some(proto::envelope::Payload::RpcRequest(rpc)) = envelope.payload else {
+                panic!("expected RpcRequest");
+            };
+            assert_eq!(rpc.method, "inference/decisions");
+            remove_pending_host_response(&pending, envelope.request_id)
+                .unwrap()
+                .send(Ok(proto::Envelope {
+                    request_id: envelope.request_id,
+                    payload: Some(proto::envelope::Payload::RpcResponse(proto::RpcResponse {
+                        result_json: serde_json::json!({
+                            "status_code": 200,
+                            "body": {"answers": []},
+                            "served_by": "node-1"
+                        })
+                        .to_string(),
+                    })),
+                    ..Default::default()
+                }))
+                .unwrap();
+        });
+        let resp = ctx
+            .decide(crate::HostDecisionRequest {
+                model_id: Some("mesh".into()),
+                target_node_id: None,
+                request: serde_json::json!({"input": "q", "questions": []}),
+                timeout_ms: Some(1_000),
+            })
+            .await
+            .expect("decision RPC succeeds");
+        assert_eq!(resp.status_code, 200);
+        assert_eq!(resp.served_by.as_deref(), Some("node-1"));
+        host.await.unwrap();
     }
 }

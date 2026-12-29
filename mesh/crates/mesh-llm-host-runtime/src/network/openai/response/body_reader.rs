@@ -3,7 +3,7 @@ use super::common::RelayIoError;
 use anyhow::{Result, anyhow, bail};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader, Chain};
 
-pub(super) struct BodyReader<R> {
+pub(in crate::network::openai) struct BodyReader<R> {
     reader: BufReader<Chain<std::io::Cursor<Vec<u8>>, R>>,
     chunked: bool,
     remaining: Option<usize>,
@@ -13,7 +13,12 @@ pub(super) struct BodyReader<R> {
 }
 
 impl<R: AsyncRead + Unpin> BodyReader<R> {
-    pub(super) fn new(reader: R, buffered: Vec<u8>, chunked: bool, length: Option<usize>) -> Self {
+    pub(in crate::network::openai) fn new(
+        reader: R,
+        buffered: Vec<u8>,
+        chunked: bool,
+        length: Option<usize>,
+    ) -> Self {
         Self {
             reader: BufReader::new(std::io::Cursor::new(buffered).chain(reader)),
             chunked,
@@ -24,7 +29,7 @@ impl<R: AsyncRead + Unpin> BodyReader<R> {
         }
     }
 
-    pub(super) async fn next(&mut self) -> Result<Option<Vec<u8>>> {
+    pub(in crate::network::openai) async fn next(&mut self) -> Result<Option<Vec<u8>>> {
         if self.ended {
             return Ok(None);
         }
