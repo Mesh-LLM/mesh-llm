@@ -48,6 +48,10 @@ async fn build_test_mesh_api() -> api::MeshApi {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .expect("test node");
+    build_test_mesh_api_for(node).await
+}
+
+async fn build_test_mesh_api_for(node: mesh::Node) -> api::MeshApi {
     let resolved_plugins = plugin::ResolvedPlugins {
         externals: vec![],
         inactive: vec![],
@@ -82,7 +86,7 @@ async fn build_test_mesh_api() -> api::MeshApi {
     })
 }
 
-mod auto_join;
+pub(super) mod auto_join;
 mod dashboard;
 mod lifecycle_log_parser;
 mod local_model_only;
@@ -90,5 +94,6 @@ mod logging;
 mod model_lifecycle;
 mod publication;
 mod serving_surface;
+mod startup_identity;
 mod startup_models;
 mod tracing_writer;

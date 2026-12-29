@@ -811,6 +811,10 @@ pub(super) async fn install(
         return Ok(());
     };
     let models = configured_residencies(config);
+    if !models.is_empty() {
+        sources::keep_listed_names(models.values().map(|residency| &residency.names));
+        crate::runtime::model_presentation::relist_available_models(node).await;
+    }
     let lifecycle = Arc::new(NativeModelLifecycle {
         models,
         targets,

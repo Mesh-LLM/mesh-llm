@@ -813,3 +813,37 @@ async fn test_api_proxy_counts_healthy_streams_as_success_and_truncated_ones_as_
     assert_eq!((truncated.requests, truncated.successful_requests), (1, 0));
     assert_eq!(truncated.penalized_targets, 1);
 }
+
+#[tokio::test]
+async fn test_api_proxy_does_not_count_inline_image_bytes_as_prompt_text() {
+    let image = base64::engine::general_purpose::STANDARD.encode(vec![0u8; 200 * 1024]);
+    let (upstream_port, _upstream_rx, upstream_handle) =
+        spawn_capturing_upstream(r#"{"ok":true}"#).await;
+    let (proxy_addr, proxy_handle) = spawn_api_proxy_test_harness_with_contexts(
+        local_targets(&[("test", upstream_port)]),
+        &[("test", 8_192)],
+    )
+    .await;
+    let body = json!({
+        "model": "test",
+        "max_tokens": 64,
+        "messages": [{"role": "user", "content": [
+            {"type": "text", "text": "describe this image"},
+            {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{image}")}},
+        ]}],
+    })
+    .to_string();
+    let request = format!(
+        "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+
+    let response = send_request_and_read_response(proxy_addr, vec![request.into_bytes()]).await;
+
+    proxy_handle.abort();
+    upstream_handle.abort();
+    assert!(
+        response.starts_with("HTTP/1.1 200 OK"),
+        "a 200 KB image must not be sized as text: {response}"
+    );
+}

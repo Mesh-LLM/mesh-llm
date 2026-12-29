@@ -7,6 +7,7 @@ pub use delete::DeleteResult;
 pub mod download_acquire;
 mod download_parts;
 pub mod download_policy;
+mod download_room;
 mod download_transfer;
 mod external_inference;
 pub mod gguf;
@@ -22,6 +23,7 @@ pub(crate) use resolve::is_onnx_ref;
 #[cfg(test)]
 mod delete_tests;
 pub mod search;
+pub(crate) mod specialties;
 pub mod topology;
 mod usage;
 
@@ -39,8 +41,9 @@ pub use local::{
     HuggingFaceModelIdentity, InstalledModelArtifact, find_mmproj_path, find_model_path,
     huggingface_hub_cache_dir, huggingface_identity_for_path, is_served_model_ref,
     layered_package_layer_count_for_path, layered_package_total_bytes_for_path, mesh_llm_cache_dir,
-    model_ref_for_path, remember_served_model_ref, scan_installed_artifacts_in,
-    scan_installed_models, scan_installed_models_in, scan_local_models,
+    model_ref_for_path, model_ref_for_request, remember_served_model_ref,
+    scan_installed_artifacts_in, scan_installed_models, scan_installed_models_in,
+    scan_local_models, served_model_path,
 };
 pub use maintenance::{run_update, warn_about_updates_for_paths};
 pub(crate) use profile::{served_model_metadata_for_model, served_model_metadata_for_path};

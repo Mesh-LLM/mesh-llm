@@ -4,8 +4,10 @@
 applications that want a local OpenAI-compatible `/v1` endpoint without
 spawning the `mesh-llm` CLI as a sidecar.
 
-This crate is intentionally separate from the default `mesh-llm-sdk` facade so
-client-only consumers do not pull in the full host runtime graph.
+This crate depends on [the host runtime](../mesh-llm-host-runtime/README.md).
+The [Rust SDK](../mesh-llm-sdk/README.md) enables it through the default
+`serving` feature. Choosing `client()` at runtime still builds the host, but
+the client can run without a native inference runtime.
 
 ## ONNX task models
 

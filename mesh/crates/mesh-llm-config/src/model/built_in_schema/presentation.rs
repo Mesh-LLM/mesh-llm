@@ -126,6 +126,7 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| kv_disk_presentation(rendered))
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
+        .or_else(|| network_setting_presentation(rendered))
         .or_else(|| runtime_policy_presentation(rendered))
         .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
@@ -225,6 +226,30 @@ fn gpu_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     }
 }
 
+fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "network.dns_fallback" => Some(sp(
+            "DNS fallback mode",
+            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
+            MESHLLM_CATEGORY,
+            50,
+        )),
+        "network.iroh_relays" => Some(sp(
+            "iroh relays",
+            "iroh relay URLs (http, https, ws or wss) this node uses to reach peers behind NAT. Empty keeps the built-in relays. `--relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            51,
+        )),
+        "network.nostr_relays" => Some(sp(
+            "Nostr relays",
+            "Nostr relay URLs (ws:// or wss://) used to discover and publish meshes. Empty keeps the built-in relays. `--nostr-relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            52,
+        )),
+        _ => None,
+    }
+}
+
 fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "analytics.enabled" => Some(sp(
@@ -236,17 +261,11 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         .hint("toggle")),
         "updates.check" => Some(sp(
             "Check for updates",
-            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
+            "Look for a newer release at startup, then once a day, and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
             MESHLLM_CATEGORY,
             40,
         )
         .hint("toggle")),
-        "network.dns_fallback" => Some(sp(
-            "DNS fallback mode",
-            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
-            MESHLLM_CATEGORY,
-            50,
-        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
@@ -911,6 +930,12 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             "Per-model override for the ordered list of model download sources.",
             RUNTIME_CATEGORY,
             15,
+        )),
+        "models.<model-ref>.specialties" => Some(sp(
+            "Domain specialties",
+            "Domain specialties ({ domain, scope, description }) advertised for specialist decision routing.",
+            RUNTIME_CATEGORY,
+            16,
         )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(

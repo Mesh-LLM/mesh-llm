@@ -390,7 +390,9 @@ impl OwnerControlClient {
             .alpns(vec![ALPN_CONTROL_V2.to_vec()])
             .bind_addr(owner_control_client_bind_addr())
             .map_err(|error| ControlPlaneClientError::Transport(error.to_string()))?;
-        builder = builder.relay_mode(relay_mode_from_endpoint_addr(&control_addr));
+        builder = builder
+            .ca_tls_config(mesh_llm_transport::relay_tls_config())
+            .relay_mode(relay_mode_from_endpoint_addr(&control_addr));
         let endpoint = builder
             .bind()
             .await
@@ -1127,6 +1129,7 @@ async fn legacy_mesh_probe(_endpoint: &Endpoint, control_addr: EndpointAddr) -> 
     let Ok(probe_endpoint) = Endpoint::builder(iroh::endpoint::presets::Minimal)
         .secret_key(iroh::SecretKey::generate())
         .alpns(vec![ALPN_V1.to_vec()])
+        .ca_tls_config(mesh_llm_transport::relay_tls_config())
         .relay_mode(relay_mode_from_endpoint_addr(&control_addr))
         .bind_addr(owner_control_client_bind_addr())
     else {

@@ -8,7 +8,7 @@
 
 pub(crate) mod readiness;
 
-use super::workload_routing;
+use super::{context_budget::preferred_context_budget, workload_routing};
 use crate::inference::election;
 use crate::mesh;
 use crate::network::affinity::AffinityRouter;
@@ -54,6 +54,29 @@ async fn context_compatible_targets(
         }
     }
     compatible
+}
+
+/// Keeps in `candidates` the targets with room for the inline media of `body`,
+/// and returns the smaller ones that still fit `required_tokens`, to try last.
+/// When no target has that room, `candidates` stays as it is.
+pub(super) async fn split_off_media_fallback(
+    node: &mesh::Node,
+    model: &str,
+    body: Option<&serde_json::Value>,
+    required_tokens: Option<u32>,
+    candidates: &mut Vec<election::InferenceTarget>,
+) -> Vec<election::InferenceTarget> {
+    let Some(preferred_tokens) = preferred_context_budget(body, required_tokens) else {
+        return Vec::new();
+    };
+    let roomy = context_compatible_targets(node, model, Some(preferred_tokens), candidates).await;
+    if roomy.is_empty() {
+        return Vec::new();
+    }
+    let mut fallback = context_compatible_targets(node, model, required_tokens, candidates).await;
+    fallback.retain(|target| !roomy.contains(target));
+    *candidates = roomy;
+    fallback
 }
 
 /// Require a workload-compatible target that fits context and passes strict health routing.

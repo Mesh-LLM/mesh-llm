@@ -279,3 +279,70 @@ try {
 Inspect stream failures the same way. The original status and body remain
 available. `details` is `null` for transport failures or an unstructured body;
 missing optional fields stay `null`. Unknown codes are preserved.
+
+## Native inference tasks
+
+Use a running embedded node and a model ID from native discovery. The default
+routing prefers a compatible local provider and can select a peer. The example
+uses that policy, so audio, documents and images can leave this device. Use
+`TaskRoutingNative.LOCAL_ONLY` to require execution here. Configure each model alias for the corresponding
+workload and supply the audio, PDF, and image as `ByteArray` values.
+
+```kotlin
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import uniffi.mesh_ffi.TaskRequestNative
+import uniffi.mesh_ffi.TaskResponseNative
+import uniffi.mesh_ffi.TaskRoutingNative
+import uniffi.mesh_ffi.TaskUploadNative
+
+val audio = TaskUploadNative(wavBytes, "speech.wav", "audio/wav")
+val document = TaskUploadNative(pdfBytes, "scan.pdf", "application/pdf")
+val image = TaskUploadNative(imageBytes, "photo.png", "image/png")
+val choiceSchema = """
+    {
+      "type": "object",
+      "properties": {"choice": {"type": "string", "enum": ["keep", "discard"]}},
+      "required": ["choice"],
+      "additionalProperties": false
+    }
+""".trimIndent()
+val tasks = listOf(
+    "embedder" to TaskRequestNative.Embed(listOf("mesh inference")),
+    "reranker" to TaskRequestNative.Rerank("shipping", listOf("shipping", "returns"), 1uL),
+    "tts" to TaskRequestNative.Synthesize("Hello", "alloy", "wav", null),
+    "decider" to TaskRequestNative.Decide("Keep the receipt?", choiceSchema, null, null, null),
+    "speech-file" to TaskRequestNative.Transcribe(audio, "en"),
+    "ocr" to TaskRequestNative.Ocr(document, "1-2", null),
+    "image-search" to TaskRequestNative.ImageSimilarity(image, listOf("cat", "dog"), 1uL),
+    "depth" to TaskRequestNative.Depth(image, "native", true),
+    "classifier" to TaskRequestNative.Classify(image, 3uL),
+)
+
+for ((model, request) in tasks) {
+    when (val result = node.runTask(model, request, TaskRoutingNative.LOCAL_FIRST)) {
+        is TaskResponseNative.Embed -> println(result.embeddings.firstOrNull())
+        is TaskResponseNative.Rerank -> println(result.results.firstOrNull()?.index)
+        is TaskResponseNative.Synthesize -> println("${result.contentType}: ${result.audio.size} bytes")
+        is TaskResponseNative.Decide -> println(Json.parseToJsonElement(result.valueJson).jsonObject["choice"])
+        is TaskResponseNative.Transcribe -> println(result.text)
+        is TaskResponseNative.Ocr -> println(result.text)
+        is TaskResponseNative.ImageSimilarity -> println(result.scores.firstOrNull()?.label)
+        is TaskResponseNative.Depth -> println("${result.width}×${result.height}: ${result.values.size} depth values")
+        is TaskResponseNative.Classify -> println(result.scores.firstOrNull()?.label)
+    }
+}
+```
+
+The packaged SDK can send the example task to a compatible peer. To require local
+execution, use `TaskRoutingNative.LOCAL_ONLY`. Workloads using the ONNX task
+backend, such as the OCR and image examples, also need a native build with
+`onnx-task-runtime` and a compatible ONNX Runtime for the target platform.
+Other local workloads, such as embedding through the backend trait, do not
+require that feature. Cancelling
+the awaiting coroutine signals the native request. The native task exception
+includes its kind, model when available, and supported operations.
+
+The pinned ONNX Runtime has a prebuilt Android library for `arm64-v8a`.
+On `armeabi-v7a` and `x86_64`, local-first tasks can use a compatible peer.
+Local ONNX execution on those ABIs requires a compatible runtime build.

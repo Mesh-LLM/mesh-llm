@@ -171,7 +171,7 @@ async fn aggregate_queue_limit_applies_even_with_spare_member_budgets() {
         .acquire(a, CancellationToken::new())
         .await
         .unwrap();
-    let mut waiting = Box::pin(admission.acquire(b, CancellationToken::new()));
+    let mut waiting = std::pin::pin!(admission.acquire(b, CancellationToken::new()));
     assert!(poll!(waiting.as_mut()).is_pending());
     assert!(
         admission

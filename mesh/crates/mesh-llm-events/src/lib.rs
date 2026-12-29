@@ -3,7 +3,7 @@
 use clap::ValueEnum;
 use serde_json::Value;
 use std::future::Future;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -263,6 +263,20 @@ pub fn emit_event(event: OutputEvent) -> io::Result<()> {
     match output_sink() {
         Some(sink) => sink.emit_event(event),
         None => Ok(()),
+    }
+}
+
+/// Warns the operator, and returns whether the warning went out. A one-shot
+/// command installs no output sink, so its warning goes to stderr.
+pub fn warn_operator(message: String) -> bool {
+    match output_sink() {
+        Some(sink) => sink
+            .emit_event(OutputEvent::Warning {
+                message,
+                context: None,
+            })
+            .is_ok(),
+        None => writeln!(io::stderr(), "warning: {message}").is_ok(),
     }
 }
 

@@ -11,42 +11,22 @@ use crate::network::openai::request_parse::{MAX_HEADER_BYTES, MAX_HEADERS};
 
 const MAX_RESPONSE_BODY_PREVIEW_BYTES: usize = 4 * 1024;
 
-pub(in crate::network::openai::response) struct ParsedResponseHeaders {
-    pub(in crate::network::openai::response) header_end: usize,
-    pub(in crate::network::openai::response) status_code: u16,
-    pub(in crate::network::openai::response) content_length: Option<usize>,
-    pub(in crate::network::openai::response) content_type: Option<String>,
-    pub(super) chunked: bool,
-    /// The capsule client nonce and, if the inner frontend minted it itself,
-    /// the origin marker — both echoed on the inner frontend's response, but
-    /// otherwise lost because the public-proxy response adapters below
-    /// rebuild fresh HTTP responses instead of forwarding upstream headers.
-    pub(in crate::network::openai::response) client_nonce: Option<String>,
-    pub(in crate::network::openai::response) nonce_origin: Option<String>,
-    /// The serving node's served-model headers, kept for the same reason: a
-    /// rebuilt response must still carry them back to the routing node.
-    pub(in crate::network::openai::response) served_model: ServedModelHeaders,
+pub(in crate::network::openai) struct ParsedResponseHeaders {
+    pub(in crate::network::openai) header_end: usize,
+    pub(in crate::network::openai) status_code: u16,
+    pub(in crate::network::openai) content_length: Option<usize>,
+    pub(in crate::network::openai) content_type: Option<String>,
+    pub(in crate::network::openai) chunked: bool,
+    /// The serving node's served-model headers: a rebuilt response must still
+    /// carry them back to the routing node.
+    pub(in crate::network::openai) served_model: ServedModelHeaders,
 }
 
-/// Append the capsule client nonce and origin-marker headers (when present)
-/// to a hand-built response header string, so response adapters that
-/// otherwise discard the upstream headers still echo them to the client.
-pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
-    header: &mut String,
-    client_nonce: Option<&str>,
-    nonce_origin: Option<&str>,
-) {
-    if let Some(nonce) = client_nonce {
-        header.push_str(&format!(
-            "{}: {nonce}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str()
-        ));
-    }
-    if let Some(origin) = nonce_origin {
-        header.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str()
-        ));
+impl ParsedResponseHeaders {
+    /// Whether only the closing connection ends the body, so that a cut one
+    /// looks like a whole one.
+    pub(super) fn body_ends_with_connection(&self) -> bool {
+        !self.chunked && self.content_length.is_none()
     }
 }
 
@@ -56,8 +36,8 @@ pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
 pub(in crate::network::openai::response) const MESH_SERVED_BY_HEADER: &str = "x-mesh-served-by";
 
 /// Append the `x-mesh-served-by` header (when present) to a hand-built
-/// response header string. Sibling of `append_capsule_nonce_headers` for
-/// response adapters that rebuild headers instead of relaying them raw.
+/// response header string, for response adapters that rebuild headers instead
+/// of relaying them raw.
 pub(in crate::network::openai::response) fn append_mesh_served_by_header(
     header: &mut String,
     served_by: Option<&str>,
@@ -163,17 +143,17 @@ pub(in crate::network::openai::response) const RESPONSE_BODY_IDLE_TIMEOUT: Durat
     Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
-pub(in crate::network::openai::response) struct ResponseBodyReadLimits {
-    pub(in crate::network::openai::response) max_body_bytes: usize,
-    pub(in crate::network::openai::response) idle_timeout: Duration,
+pub(in crate::network::openai) struct ResponseBodyReadLimits {
+    pub(in crate::network::openai) max_body_bytes: usize,
+    pub(in crate::network::openai) idle_timeout: Duration,
 }
 
 #[derive(Clone)]
-pub(in crate::network::openai::response) struct ResponseProbe {
-    pub(in crate::network::openai::response) buffered: Vec<u8>,
-    pub(in crate::network::openai::response) header_end: usize,
-    pub(in crate::network::openai::response) status_code: u16,
-    pub(in crate::network::openai::response) retryable_context_overflow: bool,
+pub(in crate::network::openai) struct ResponseProbe {
+    pub(in crate::network::openai) buffered: Vec<u8>,
+    pub(in crate::network::openai) header_end: usize,
+    pub(in crate::network::openai) status_code: u16,
+    pub(in crate::network::openai) retryable_context_overflow: bool,
 }
 
 /// Case-insensitive lookup of a single response header's value, scanning
@@ -226,7 +206,7 @@ pub(in crate::network::openai::response) fn response_is_event_stream(
         .unwrap_or(false)
 }
 
-pub(in crate::network::openai::response) fn try_parse_response_headers(
+pub(in crate::network::openai) fn try_parse_response_headers(
     buf: &[u8],
 ) -> Result<Option<ParsedResponseHeaders>> {
     let mut headers_buf = [httparse::EMPTY_HEADER; MAX_HEADERS];
@@ -236,12 +216,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
             let mut content_length = None;
             let mut content_type = None;
             let mut chunked = false;
-            let mut client_nonce = None;
-            let mut nonce_origin = None;
             let mut served_model = ServedModelHeaders::default();
-            let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-            let nonce_origin_header =
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
             let mut transfer_encoding_seen = false;
             for header in response.headers.iter() {
                 if header.name.eq_ignore_ascii_case("content-length") {
@@ -273,14 +248,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                             .trim()
                             .to_string(),
                     );
-                } else if header.name.eq_ignore_ascii_case(nonce_header) {
-                    client_nonce = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
-                } else if header.name.eq_ignore_ascii_case(nonce_origin_header) {
-                    nonce_origin = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
                 } else if header
                     .name
                     .eq_ignore_ascii_case(SERVED_WEIGHTS_DIGEST_HEADER)
@@ -306,8 +273,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                 content_length,
                 content_type,
                 chunked,
-                client_nonce,
-                nonce_origin,
                 served_model,
             }))
         }
@@ -413,7 +378,7 @@ pub(in crate::network::openai::response) async fn read_transformed_response_body
 
 /// Probes a remote OpenAI response using the configured remote first-byte
 /// budget and returns its parsed status and headers.
-pub(in crate::network::openai::response) async fn probe_http_response<R: AsyncRead + Unpin>(
+pub(in crate::network::openai) async fn probe_http_response<R: AsyncRead + Unpin>(
     reader: &mut R,
 ) -> Result<ResponseProbe> {
     probe_http_response_with_timeout(reader, response_first_byte_timeout()).await
@@ -429,9 +394,7 @@ pub(in crate::network::openai::response) async fn probe_http_response<R: AsyncRe
 ///
 /// The budget is passed as a plain `Duration` on purpose: see the note on
 /// [`probe_http_response_with_timeout`].
-pub(in crate::network::openai::response) async fn probe_http_response_local<
-    R: AsyncRead + Unpin,
->(
+pub(in crate::network::openai) async fn probe_http_response_local<R: AsyncRead + Unpin>(
     reader: &mut R,
 ) -> Result<ResponseProbe> {
     probe_http_response_with_timeout(reader, local_response_first_byte_timeout()).await

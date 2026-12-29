@@ -253,7 +253,7 @@ mod tests {
                 RequestTransforms::Apply,
                 None,
                 None,
-                false,
+                crate::network::openai::client_stream::RequestSender::Client,
             )
             .await
             .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -302,7 +302,7 @@ mod tests {
             transforms,
             None,
             None,
-            false,
+            crate::network::openai::client_stream::RequestSender::Client,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -477,6 +477,7 @@ mod tests {
             path: path.into(),
             client_path: path.into(),
             request_id: super::super::RequestId::new(),
+            client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
             body_json: None,
             body_json_attempted: true,
             body_bytes: None,
@@ -624,7 +625,7 @@ mod tests {
             RequestTransforms::Apply,
             None,
             None,
-            false,
+            crate::network::openai::client_stream::RequestSender::Client,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)
@@ -653,7 +654,7 @@ mod tests {
             RequestTransforms::Apply,
             None,
             None,
-            false,
+            crate::network::openai::client_stream::RequestSender::Client,
         )
         .await
         .map_err(super::super::OpenAiRequestReadError::into_error)

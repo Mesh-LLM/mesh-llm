@@ -108,6 +108,26 @@ limits, capabilities, thinking controls and plugin requirements stay under their
 provider; they are not guarantees for every replica. Missing metadata means
 unknown. `node.inference.listModels()` is the LLM-only compatibility view.
 
+## Native inference tasks
+
+`node.runTask(model, request, options)` takes a model ID from native discovery
+and a request with a `task` discriminator. The default `local_first` prefers a
+compatible local provider. Use `local_only` to require this node and pass an
+`AbortSignal` for cancellation.
+
+```js
+const controller = new AbortController()
+const result = await node.runTask('embedder', { task: 'embed', input: ['mesh inference'] }, {
+  routing: 'local_only',
+  signal: controller.signal
+})
+if (result.task === 'embed') console.log(result.embeddings[0])
+```
+
+A `TaskError` exposes `kind`, `model` when available, and `operations`.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-node.mdx#run-native-inference-tasks)
+for the typed request and response fields.
+
 ## Document OCR
 
 Discover an OCR provider, then submit the PDF or image bytes through Mesh:

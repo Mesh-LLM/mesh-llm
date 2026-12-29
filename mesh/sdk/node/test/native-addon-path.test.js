@@ -72,3 +72,17 @@ test('npm-layout installs never probe the application target directory', t => {
     path.join(installed, 'native', 'mesh_llm_nodejs.node')
   ])
 })
+
+test('an npm install inside the Mesh workspace ignores its Cargo output', () => {
+  const root = path.resolve(directory, '../../..')
+  const installed = path.join(root, 'node_modules', '@mesh-llm', 'sdk')
+  const bundled = path.join(installed, 'native', 'linux-x64', 'mesh_llm_nodejs.node')
+  const explicit = path.join(root, 'custom.node')
+  assert.deepEqual(load(undefined, { directory: installed, missing: true }), [
+    bundled, path.join(installed, 'native', 'mesh_llm_nodejs.node')
+  ])
+  assert.deepEqual(load(bundled, { directory: installed }), [bundled])
+  assert.deepEqual(load(explicit, {
+    directory: installed, env: { MESHLLM_NODE_NATIVE_PATH: explicit }
+  }), [explicit])
+})

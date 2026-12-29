@@ -182,17 +182,7 @@ fn quic_bind_addr_uses_explicit_ip_with_ephemeral_port() {
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-fn quic_bind_addr_falls_back_to_localhost_ephemeral_on_windows() {
-    assert_eq!(
-        quic_bind_addr(QuicBindSelection::default()),
-        Some(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "windows"))]
-fn quic_bind_addr_keeps_endpoint_default_on_non_windows() {
+fn quic_bind_addr_keeps_endpoint_default_on_all_platforms() {
     assert_eq!(quic_bind_addr(QuicBindSelection::default()), None);
 }
 
@@ -276,7 +266,7 @@ fn endpoint_addr_filter_for_lan_only_bind_ip_strips_public_candidates() {
     );
 }
 
-fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
+pub(super) fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     crate::inference::skippy::StageLoadRequest {
         topology_id: "topology-a".to_string(),
         run_id: "run-a".to_string(),
@@ -335,7 +325,7 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     }
 }
 
-async fn make_test_node(role: super::NodeRole) -> Result<Node> {
+pub(super) async fn make_test_node(role: super::NodeRole) -> Result<Node> {
     make_test_node_with_requirements(role, crate::MeshRequirements::unrestricted()).await
 }
 
@@ -389,12 +379,15 @@ async fn make_configured_test_node(
     let live_request_defaults = config_state.live_request_defaults();
     let mut node = Node {
         gossip_verification: Arc::default(),
+        unadmitted_decodes: Arc::default(),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
+        // A test node leaves the home folder alone unless the test says otherwise.
+        state_owner: crate::mesh::state_owner::StateOwner::Nobody,
         receipt_evidence_dir: None,
         full_model_only: false,
         endpoint,
@@ -473,6 +466,7 @@ async fn make_configured_test_node(
         owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
         control_listener: Arc::new(Mutex::new(None)),
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
+        trust_store_source: None,
         trust_policy: TrustPolicy::Off,
         private_nodes: Default::default(),
         request_tier_owners: Default::default(),
@@ -505,6 +499,7 @@ async fn make_configured_test_node(
         drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
         drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
         peer_stage_source_fetch: Default::default(),
+        stage_device: None,
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),

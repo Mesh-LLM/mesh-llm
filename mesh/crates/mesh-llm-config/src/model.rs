@@ -1,5 +1,6 @@
 mod built_in_schema;
 mod downloads;
+mod exchange_grant;
 mod multimodal;
 mod native_runtime;
 mod network;
@@ -358,6 +359,7 @@ pub struct ModelConfigEntry {
     pub lifecycle: crate::managed_models::ModelLifecycle,
     pub source: crate::managed_models::ModelSource,
     pub download_sources: Option<Vec<String>>,
+    pub specialties: Option<Vec<mesh_llm_types::mesh::ModelSpecialty>>,
     pub mmproj: Option<String>,
     pub ctx_size: Option<u32>,
     pub gpu_id: Option<String>,
@@ -384,12 +386,9 @@ impl Serialize for ModelConfigEntry {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("ModelConfigEntry", 20)?;
+        let mut state = serializer.serialize_struct("ModelConfigEntry", 21)?;
         state.serialize_field("model", &self.model)?;
         self.serialize_model_management(&mut state)?;
-        if let Some(value) = &self.download_sources {
-            state.serialize_field("download_sources", value)?;
-        }
         if let Some(value) = &self.mmproj {
             state.serialize_field("mmproj", value)?;
         }
@@ -1372,6 +1371,8 @@ pub(crate) struct RawModelConfigEntry {
     #[serde(default)]
     download_sources: Option<Vec<String>>,
     #[serde(default)]
+    specialties: Option<Vec<mesh_llm_types::mesh::ModelSpecialty>>,
+    #[serde(default)]
     mmproj: Option<String>,
     #[serde(default)]
     ctx_size: Option<u32>,
@@ -1532,6 +1533,7 @@ impl ModelConfigEntry {
             lifecycle: raw.lifecycle,
             source: raw.source,
             download_sources: raw.download_sources,
+            specialties: raw.specialties,
 
             mmproj: multimodal
                 .as_ref()
@@ -1912,6 +1914,13 @@ pub struct PluginConfigEntry {
     /// Explicit local-service permissions. Installing a plugin grants nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operation_bindings: Vec<crate::PluginOperationBinding>,
+    /// Bound operations (such as `wallet_pay`) the host sends to this plugin's
+    /// `approve_operation` and does not dispatch unless it allows them. A
+    /// plugin that is disabled, missing or does not answer refuses. Host-owned;
+    /// an owner-control apply adds a name at once, anything else waits for a restart. A name that no
+    /// binding or installed manifest lists is refused with the config.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approve_operations: Vec<String>,
     pub name: String,
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -1940,8 +1949,13 @@ pub struct PluginConfigEntry {
     /// plugin. Host-owned; off unless the operator turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive_gpu: Option<bool>,
-    /// Explicit operator lifecycle permissions. An absent grant gives no access.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit operator lifecycle permissions. An absent grant leaves an
+    /// installed plugin the access it was installed with; an empty one gives none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exchange_grant"
+    )]
     pub openai_exchange_grant: Option<crate::OpenAiExchangeGrant>,
     #[serde(default)]
     pub command: Option<String>,

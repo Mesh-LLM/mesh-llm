@@ -16,9 +16,9 @@ pub mod discovery {
     pub use crate::mesh::load_last_mesh_id;
     pub use crate::network::discovery::{LAN_SERVICE_TYPE, LanDiscoveredMesh, discover_lan};
     pub use crate::runtime::instance::{
-        RuntimeProcessTarget, collect_runtime_stop_targets, runtime_root,
+        RuntimeProcessTarget, child_runtime_root, collect_runtime_stop_targets, runtime_root,
     };
-    pub use crate::runtime::nostr_relays;
+    pub use crate::runtime::{discover_relays, nostr_relays};
 }
 
 pub mod models {
@@ -68,6 +68,13 @@ pub mod plugin {
 
 pub mod config {
     pub use crate::plugin::{config_path, validate_config_file};
+    /// A config named with `--config` or `MESH_LLM_CONFIG` must exist:
+    /// `load_config` reads a missing file as the defaults.
+    pub use mesh_llm_config::ensure_explicit_config_exists;
+    /// Loads and validates the config without running plugin commands, for
+    /// read-only commands such as `discover`. `plugin::load_config` also
+    /// checks plugin settings, which runs each configured plugin command.
+    pub use mesh_llm_config::load_config;
     pub use mesh_llm_config::{
         ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource,
         ConfigDiagnosticSeverity, ConfigDiagnosticSource, ConfigPath,

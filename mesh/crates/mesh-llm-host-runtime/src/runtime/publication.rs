@@ -42,11 +42,11 @@ pub(super) fn bridge_publication_state(
     });
 }
 
-pub(super) async fn unpublish_run_auto_nostr_listing(options: &RuntimeOptions) {
+pub(super) async fn unpublish_run_auto_nostr_listing(options: &RuntimeOptions, node: &mesh::Node) {
     if !options.publish || options.mesh_discovery_mode != mesh_discovery::MeshDiscoveryMode::Nostr {
         return;
     }
-    let Ok(keys) = nostr::load_or_create_keys() else {
+    let Ok(keys) = nostr::node_keys(node) else {
         return;
     };
     let relays = nostr_relays(&options.nostr_relay);
