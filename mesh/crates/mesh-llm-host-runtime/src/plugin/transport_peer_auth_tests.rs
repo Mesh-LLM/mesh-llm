@@ -50,6 +50,35 @@ async fn unverified_identity_requests_are_rejected_without_forwarding_to_mesh() 
 }
 
 #[tokio::test(start_paused = true)]
+async fn runtime_control_releases_a_reply_when_the_plugin_stops_reading() {
+    let (mesh_tx, mut events) = mpsc::channel(1);
+    let (outbound, mut replies) = mpsc::channel(1);
+    outbound.send(proto::Envelope::default()).await.unwrap();
+    forward_plugin_runtime_control_request(
+        "operator".into(),
+        42,
+        123,
+        proto::RuntimeControlRequest::default(),
+        mesh_tx,
+        outbound,
+    );
+    let Some(PluginMeshEvent::RuntimeControl { response_tx, .. }) = events.recv().await else {
+        panic!("expected runtime control");
+    };
+    response_tx
+        .send(Ok(proto::RuntimeControlResponse::default()))
+        .unwrap();
+    // Keep the only queue slot occupied while the paused clock runs the deadline.
+    tokio::time::sleep(PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT + Duration::from_secs(1)).await;
+    assert!(
+        replies.is_closed(),
+        "the forwarding task retained its sender"
+    );
+    assert_eq!(replies.recv().await.unwrap().request_id, 0);
+    assert!(replies.recv().await.is_none());
+}
+
+#[tokio::test(start_paused = true)]
 async fn runtime_control_preserves_the_generation_and_the_scan_timeout_response() {
     let (mesh_tx, mut events) = mpsc::channel(1);
     let (outbound, mut replies) = mpsc::channel(1);

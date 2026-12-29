@@ -947,13 +947,18 @@ fn forward_plugin_request_pair<Response>(
             Ok(response) => payload(response),
             Err(error) => super::proto::envelope::Payload::ErrorResponse(error),
         };
+        // The handler may already have timed out. Give even that error a
+        // chance to reach the plugin, but release the task if the queue stalls.
         let _ = outbound_tx
-            .send(super::proto::Envelope {
-                protocol_version: PROTOCOL_VERSION,
-                plugin_id: plugin_name,
-                request_id,
-                payload: Some(payload),
-            })
+            .send_timeout(
+                super::proto::Envelope {
+                    protocol_version: PROTOCOL_VERSION,
+                    plugin_id: plugin_name,
+                    request_id,
+                    payload: Some(payload),
+                },
+                PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT,
+            )
             .await;
     });
 }
