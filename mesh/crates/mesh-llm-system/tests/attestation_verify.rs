@@ -84,7 +84,7 @@ fn repo_workflow_ref_enforces_exact_ref() {
     let exact_ref = AttestationTarget::repo_workflow_ref(
         "cli/cli",
         ".github/workflows/deployment.yml",
-        "refs/tags/v2.49.2",
+        "refs/heads/trunk",
     );
     verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &exact_ref)
         .expect("matching repo, workflow, and ref must pass");
