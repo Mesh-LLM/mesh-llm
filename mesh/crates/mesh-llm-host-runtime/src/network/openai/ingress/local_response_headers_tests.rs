@@ -302,32 +302,68 @@ async fn a_nonce_that_is_not_one_uuidv4_is_replaced_and_never_repeated() {
     }
 }
 
+// Pick a host absent from both configured lists without changing process
+// state while other tests serve requests.
+fn unlisted_authority() -> String {
+    let hosts = std::env::var("MESH_LLM_OPENAI_ALLOWED_HOSTS").unwrap_or_default();
+    let origins = std::env::var("MESH_LLM_OPENAI_ALLOWED_ORIGINS").unwrap_or_default();
+    let configured = format!("{hosts},{origins}").to_ascii_lowercase();
+    (0..)
+        .map(|i| format!("foreign-{i}.invalid"))
+        .find(|host| !configured.contains(host))
+        .unwrap()
+}
+
 #[tokio::test]
 async fn local_openai_ingress_rejects_foreign_host_and_cross_origin_requests() {
     let node = virtual_model_node().await;
-    for (host, origin) in [
-        ("evil.example:9337", None),
-        ("localhost:9337", Some("https://evil.example")),
-        ("127.0.0.1:9337", Some("http://evil.example:8080")),
+    let foreign = unlisted_authority();
+    let host = format!("{foreign}:9337");
+    let origin = format!("https://{foreign}");
+    let http = format!("http://{foreign}:8080");
+    for (path, host, origin) in [
+        ("/v1/chat/completions", host.as_str(), None),
+        (
+            "/v1/chat/completions",
+            "localhost:9337",
+            Some(origin.as_str()),
+        ),
+        (
+            "/v1/chat/completions",
+            "127.0.0.1:9337",
+            Some(http.as_str()),
+        ),
+        ("/v1/responses", "localhost", Some(origin.as_str())),
+        ("/v1/messages", "localhost", Some(origin.as_str())),
     ] {
         let (mut client, ingress) = open_client(&node, &[9]).await;
         let origin_line = origin
             .map(|o| format!("Origin: {o}\r\n"))
             .unwrap_or_default();
+        // Keep the socket open and withhold the body. Headers alone must
+        // trigger rejection using the dialect of the requested endpoint.
         let req = format!(
-            "POST /v1/chat/completions HTTP/1.1\r\nHost: {host}\r\n{origin_line}Content-Type: text/plain\r\nContent-Length: 2\r\n\r\n{{}}"
+            "POST {path} HTTP/1.1\r\nHost: {host}\r\n{origin_line}Content-Type: application/json\r\nContent-Length: 50\r\n\r\n"
         );
         client.write_all(req.as_bytes()).await.unwrap();
         let mut buf = Vec::new();
         tokio::time::timeout(Duration::from_secs(5), client.read_to_end(&mut buf))
             .await
-            .unwrap()
+            .expect("rejection needs only headers")
             .unwrap();
-        let head = String::from_utf8_lossy(&buf);
+        let response = String::from_utf8(buf).unwrap();
+        let (head, body) = response.split_once("\r\n\r\n").unwrap();
         assert!(
             head.starts_with("HTTP/1.1 403 "),
             "expected 403 for host={host} origin={origin:?}, got: {head}"
         );
-        let _ = ingress.await;
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        if path == "/v1/messages" {
+            assert_eq!(body["type"], "error");
+            assert_eq!(body["error"]["type"], "permission_error");
+        } else {
+            assert!(body["type"].is_null());
+        }
+        ingress.await.unwrap();
     }
 }

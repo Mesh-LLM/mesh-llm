@@ -1698,24 +1698,3 @@ fn loopback_accepts_docker_bridge_and_rejects_duplicate_authorities() {
         assert!(!trusted_openai_headers(ip, raw.as_bytes()));
     }
 }
-
-#[tokio::test]
-async fn foreign_loopback_host_fails_before_waiting_for_body() {
-    let (mut reader, mut writer) = tokio::io::duplex(2048);
-    writer.write_all(b"POST /v1/responses HTTP/1.1\r\nHost: localhost\r\nOrigin: https://example.invalid\r\nContent-Length: 50\r\n\r\n").await.unwrap();
-    let result = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        read_http_request_with_limits_with_context(
-            &mut reader,
-            HTTP_READ_LIMITS,
-            None,
-            RequestTransforms::Apply,
-            None,
-            Some(std::net::Ipv4Addr::LOCALHOST.into()),
-            RequestSender::Client,
-        ),
-    )
-    .await
-    .expect("rejection needs only headers");
-    assert!(result.is_err_and(|error| error.forbidden()));
-}

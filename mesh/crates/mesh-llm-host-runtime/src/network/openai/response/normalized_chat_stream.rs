@@ -1,9 +1,11 @@
 //! Client-facing chat SSE normalization. Billing watermarks remain on the peer transport.
 use super::normalized_stream_completion::finish_normalized_chat_stream;
 use super::*;
-use crate::network::openai::response::raw_stream_inspector::BodyFraming;
+#[path = "normalized_chat_sse.rs"]
+mod sse;
 use crate::network::openai::response::stream_resume;
 use serde_json::Value;
+use sse::ChatFrames;
 
 fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, first: &mut bool) {
     if errored {
@@ -15,52 +17,6 @@ fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, fir
         observer.stream_first_token();
         *first = true;
     }
-}
-
-// Match the 8 MiB frame limit for both complete and fragmented SSE events.
-fn check_sse_frame_size(bytes: usize) -> Result<()> {
-    anyhow::ensure!(bytes <= 8 * 1024 * 1024, "upstream SSE frame exceeds 8 MiB");
-    Ok(())
-}
-
-fn append_sse_bytes(carry: &mut String, partial_char: &mut Vec<u8>, chunk: &[u8]) {
-    push_utf8(carry, partial_char, chunk);
-    if carry.contains('\r') {
-        *carry = carry.replace("\r\n", "\n");
-    }
-}
-
-fn frame_data(frame: &str) -> Option<String> {
-    let lines = frame
-        .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .map(str::trim_start)
-        .collect::<Vec<_>>();
-    (!lines.is_empty()).then(|| lines.join("\n"))
-}
-
-/// Append `bytes` to `text`. A character cut by the end of `bytes` waits in
-/// `partial` for the read that completes it; bytes that can never be valid
-/// become U+FFFD.
-fn push_utf8(text: &mut String, partial: &mut Vec<u8>, bytes: &[u8]) {
-    partial.extend_from_slice(bytes);
-    let mut consumed = 0;
-    for chunk in partial.utf8_chunks() {
-        text.push_str(chunk.valid());
-        consumed += chunk.valid().len();
-        let invalid = chunk.invalid();
-        if invalid.is_empty() {
-            continue;
-        }
-        let cut_short = consumed + invalid.len() == partial.len()
-            && std::str::from_utf8(invalid).is_err_and(|error| error.error_len().is_none());
-        if cut_short {
-            break;
-        }
-        text.push(char::REPLACEMENT_CHARACTER);
-        consumed += invalid.len();
-    }
-    partial.drain(..consumed);
 }
 
 fn hold_usage_frame(data: &str, pending: &mut Option<String>) -> bool {
@@ -446,16 +402,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
-    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
-    framing.feed(&probe.buffered[parsed.header_end..], |_| {});
+    let mut frames = ChatFrames::new(parsed.chunked, parsed.content_length);
+    frames.feed(&probe.buffered[parsed.header_end..]);
     let mut read_failed = false;
-    let mut carry = String::new();
-    let mut partial_char = Vec::new();
-    append_sse_bytes(
-        &mut carry,
-        &mut partial_char,
-        &probe.buffered[parsed.header_end..],
-    );
     let mut state = ChatStreamNormalizationState::default();
     let mut assembly = initial_assembly(continuation.as_ref());
     let mut observed_usage = None;
@@ -483,15 +432,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut first_chunk_seen = false;
     let mut upstream_error_seen = false;
     loop {
-        let mut processed = 0usize;
-        while let Some(frame_end_rel) = carry[processed..].find("\n\n") {
-            check_sse_frame_size(frame_end_rel)?;
-            let frame_end = processed + frame_end_rel;
-            let frame = &carry[processed..frame_end];
-            processed = frame_end + 2;
-            let Some(data) = frame_data(frame) else {
-                continue;
-            };
+        while let Some(data) = frames.next_data()? {
             if data == "[DONE]" {
                 done_seen = true;
                 flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
@@ -530,14 +471,10 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             write_captured_sse_event(tcp_stream, &mut response_capture, None, &normalized).await?;
             observe_output_progress(route_observer, upstream_error_seen, &mut first_chunk_seen);
         }
-        if processed > 0 {
-            carry = carry[processed..].to_string();
-        }
 
         if done_seen {
             break;
         }
-        check_sse_frame_size(carry.trim_end_matches('\n').len())?;
 
         let mut chunk = [0u8; 8192];
         let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
@@ -546,8 +483,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         if n == 0 {
             break;
         }
-        framing.feed(&chunk[..n], |_| {});
-        append_sse_bytes(&mut carry, &mut partial_char, &chunk[..n]);
+        frames.feed(&chunk[..n]);
     }
 
     // Truncated with another target left: keep the caller's stream open and
@@ -574,7 +510,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     finish_normalized_chat_stream(
         tcp_stream,
         route_observer,
-        (done_seen, upstream_error_seen, framing.is_cut(read_failed)),
+        (done_seen, upstream_error_seen, frames.is_cut(read_failed)),
         response_capture,
         &assembly,
         observed_usage,
@@ -970,22 +906,6 @@ mod tests {
             result.unwrap();
             assert!(wire.contains(text), "split at byte {split}: {wire}");
         }
-    }
-
-    #[test]
-    fn invalid_bytes_are_replaced_and_do_not_hold_back_the_stream() {
-        let mut text = String::new();
-        let mut partial = Vec::new();
-        push_utf8(&mut text, &mut partial, b"a\xffb\xc3");
-        assert_eq!(
-            (text.as_str(), partial.as_slice()),
-            ("a\u{fffd}b", &b"\xc3"[..])
-        );
-        push_utf8(&mut text, &mut partial, b"(\xf0\x9f");
-        assert_eq!(text, "a\u{fffd}b\u{fffd}(");
-        push_utf8(&mut text, &mut partial, b"\x8e\x89");
-        assert_eq!(text, "a\u{fffd}b\u{fffd}(🎉");
-        assert!(partial.is_empty());
     }
 
     fn result_is_upstream_read_error(result: Result<RouteAttemptResult>) -> bool {

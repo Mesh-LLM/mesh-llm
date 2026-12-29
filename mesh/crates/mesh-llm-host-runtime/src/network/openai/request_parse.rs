@@ -697,8 +697,9 @@ where
         && sender == RequestSender::Client
         && !trusted_openai_headers(ip, &raw[..parsed.header_end])
     {
-        return Err(OpenAiRequestReadError::before_headers(
+        return Err(OpenAiRequestReadError::after_headers(
             ForeignLoopbackRequest.into(),
+            &parsed,
         ));
     }
     let body_limits = body_limits_for_path(&parsed.path, limits);
