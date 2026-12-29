@@ -520,14 +520,16 @@ impl TurnExecution {
             let mut request = request;
             let trust_decided =
                 Box::pin(super::trust_policy::decide(&self.node, &mut request, false)).await;
-            let dispatch = handle_buffered_api_request(
+            // Keep the large routing future off the stack when join! moves
+            // both branches into its polling state.
+            let dispatch = Box::pin(handle_buffered_api_request(
                 capture_writer,
                 request,
                 ProxyConnectionContext { route },
                 self.source_addr,
                 IngressType::LocalOpenAi,
                 trust_decided,
-            );
+            ));
             let capture = async {
                 tokio::select! {
                     outcome = crate::network::openai::response::capture_responses_events(
