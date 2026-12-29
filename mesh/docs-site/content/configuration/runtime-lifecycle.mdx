@@ -67,7 +67,10 @@ startup_failure_policy = "best_effort"
 ```
 
 - `best_effort` is the default. The daemon records an eager model failure,
-  continues bringing up durable surfaces, and may enter `degraded`.
+  continues bringing up durable surfaces, and may enter `degraded`. A model that
+  could not be fetched because the network was down is tried again after 15
+  seconds, then less and less often, at least every 5 minutes. The wait ends
+  when you unload that model, or load it yourself.
 - `fail_fast` aborts startup when an eager startup model fails.
 
 The policy applies to eager startup work, not to later accepted lifecycle

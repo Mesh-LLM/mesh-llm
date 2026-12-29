@@ -261,7 +261,7 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         .hint("toggle")),
         "updates.check" => Some(sp(
             "Check for updates",
-            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
+            "Look for a newer release at startup, then once a day, and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
             MESHLLM_CATEGORY,
             40,
         )

@@ -223,7 +223,7 @@ struct TunnellingPeer {
     peer: Node,
     mesh: Connection,
     tunnel: (iroh::endpoint::SendStream, iroh::endpoint::RecvStream),
-    _tunnels: Tunnels,
+    tunnels: Tunnels,
     _served: (
         EndpointId,
         iroh::endpoint::SendStream,
@@ -251,7 +251,7 @@ impl TunnellingPeer {
             peer,
             mesh,
             tunnel,
-            _tunnels: tunnels,
+            tunnels,
             _served: served,
         })
     }
@@ -280,17 +280,19 @@ async fn a_revocation_ends_the_tunnel_of_a_peer_that_announced_its_leave() -> Re
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_revocation_ends_a_tunnel_that_outlives_the_stream_dispatcher() -> Result<()> {
-    let tunnelling = TunnellingPeer::join().await?;
-    // The dispatcher gives up at a stream without a type, and the node dials back.
-    let (mut untyped, _recv) = tunnelling.mesh.open_bi().await?;
-    untyped.finish()?;
-    let redial = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        tunnelling.peer.endpoint.accept(),
-    )
-    .await?
-    .expect("open");
-    redial.refuse();
+    let mut tunnelling = TunnellingPeer::join().await?;
+    // The dispatcher gives up at a tunnel that nothing in the node takes.
+    tunnelling.tunnels.close();
+    let (mut send, mut recv) = tunnelling.mesh.open_bi().await?;
+    send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
+    let dropped =
+        tokio::time::timeout(std::time::Duration::from_secs(30), recv.read(&mut [0])).await?;
+    assert!(!matches!(dropped, Ok(Some(_))), "the node has no answer");
+    // A connection that the node still tracks is closed along with its peer.
+    let id = tunnelling.peer.id();
+    let tracked = tunnelling.node.state.lock().await.connections.remove(&id);
+    assert!(tracked.is_some());
+    drop(tracked);
     tunnelling.assert_revocation_ends_the_tunnel().await
 }
 

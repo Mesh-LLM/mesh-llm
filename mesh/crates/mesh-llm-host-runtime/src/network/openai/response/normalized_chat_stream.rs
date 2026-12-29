@@ -17,6 +17,19 @@ fn observe_output_progress(observer: OpenAiRouteObserver<'_>, errored: bool, fir
     }
 }
 
+// Match the 8 MiB frame limit for both complete and fragmented SSE events.
+fn check_sse_frame_size(bytes: usize) -> Result<()> {
+    anyhow::ensure!(bytes <= 8 * 1024 * 1024, "upstream SSE frame exceeds 8 MiB");
+    Ok(())
+}
+
+fn append_sse_bytes(carry: &mut String, partial_char: &mut Vec<u8>, chunk: &[u8]) {
+    push_utf8(carry, partial_char, chunk);
+    if carry.contains('\r') {
+        *carry = carry.replace("\r\n", "\n");
+    }
+}
+
 fn frame_data(frame: &str) -> Option<String> {
     let lines = frame
         .lines()
@@ -433,15 +446,12 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
-    /// Most bytes buffered for a single incomplete SSE frame before failing
-    /// the relay, matching `chat_stream.rs`.
-    const MAX_SSE_CARRY_BYTES: usize = 8 * 1024 * 1024;
     let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
     framing.feed(&probe.buffered[parsed.header_end..], |_| {});
     let mut read_failed = false;
     let mut carry = String::new();
     let mut partial_char = Vec::new();
-    push_utf8(
+    append_sse_bytes(
         &mut carry,
         &mut partial_char,
         &probe.buffered[parsed.header_end..],
@@ -475,6 +485,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     loop {
         let mut processed = 0usize;
         while let Some(frame_end_rel) = carry[processed..].find("\n\n") {
+            check_sse_frame_size(frame_end_rel)?;
             let frame_end = processed + frame_end_rel;
             let frame = &carry[processed..frame_end];
             processed = frame_end + 2;
@@ -526,6 +537,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         if done_seen {
             break;
         }
+        check_sse_frame_size(carry.trim_end_matches('\n').len())?;
 
         let mut chunk = [0u8; 8192];
         let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
@@ -535,13 +547,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
             break;
         }
         framing.feed(&chunk[..n], |_| {});
-        push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
-        if carry.len() > MAX_SSE_CARRY_BYTES {
-            return Err(anyhow!("upstream SSE frame exceeds 8 MiB"));
-        }
-        if carry.contains('\r') {
-            carry = carry.replace("\r\n", "\n");
-        }
+        append_sse_bytes(&mut carry, &mut partial_char, &chunk[..n]);
     }
 
     // Truncated with another target left: keep the caller's stream open and
@@ -938,6 +944,17 @@ mod tests {
             String::from_utf8_lossy(&bytes).into_owned(),
             task.await.unwrap(),
         )
+    }
+
+    #[tokio::test]
+    async fn sse_limit_applies_to_one_frame_and_excludes_its_delimiter() {
+        let limit = 8 * 1024 * 1024;
+        let mut body = String::from(":");
+        body.push_str(&"x".repeat(limit - 1));
+        let (_, result) = relay(format!("{body}\n\ndata: [DONE]\n\n"), RequestId::new()).await;
+        assert!(result.is_ok());
+        let (_, result) = relay(format!("{body}x\n\ndata: [DONE]\n\n"), RequestId::new()).await;
+        assert!(result.is_err());
     }
 
     #[tokio::test]

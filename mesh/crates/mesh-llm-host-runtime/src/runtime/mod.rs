@@ -82,10 +82,13 @@ mod startup_models;
 mod startup_retry;
 pub(crate) mod startup_update_check;
 mod status;
+#[cfg(windows)]
+mod stop_window;
 pub(crate) mod survey;
 #[cfg(test)]
 mod tests;
 mod tracing_writer;
+mod waiting_startup_models;
 pub(crate) mod wakeable;
 
 pub(crate) use self::capacity::runtime_model_required_bytes;

@@ -367,10 +367,7 @@ async fn relay_remote(
     let (mut send, recv) = node.open_inference_http_tunnel(peer).await?;
     // The peer serves the session no higher than this node's client.
     let mut opening = opening.to_vec();
-    mesh::request_tier::insert_request_tier_header(
-        &mut opening,
-        mesh::request_tier::current_request_tier(),
-    );
+    crate::network::openai::forwarded_request::stamp_peer_headers(&mut opening);
     send.write_all(&opening).await?;
     let upstream = ClientStream::from_quic_with_prefix(recv, send, Vec::new());
     relay_bytes(client, upstream, REALTIME_IDLE_TIMEOUT).await

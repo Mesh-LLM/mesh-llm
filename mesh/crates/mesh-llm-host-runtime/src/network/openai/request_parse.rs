@@ -216,7 +216,15 @@ pub(crate) struct OpenAiRequestReadError {
     context: Option<ParsedOpenAiRequestContext>,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Local OpenAI API rejects cross-origin or foreign Host requests")]
+struct ForeignLoopbackRequest;
+
 impl OpenAiRequestReadError {
+    pub(super) fn forbidden(&self) -> bool {
+        self.error.is::<ForeignLoopbackRequest>()
+    }
+
     fn before_headers(error: anyhow::Error) -> Self {
         Self {
             error,
@@ -637,6 +645,33 @@ where
     .map_err(OpenAiRequestReadError::into_error)
 }
 
+// Check the wire headers before body resolution or plugin transforms.
+fn trusted_openai_headers(ip: std::net::IpAddr, raw: &[u8]) -> bool {
+    use mesh_llm_control_api::access::{is_trusted_local_request, request_host, request_origin};
+    if !ip.to_canonical().is_loopback() {
+        return true;
+    }
+    let (Ok(origin), Ok(host)) = (request_origin(raw), request_host(raw)) else {
+        return false;
+    };
+    let peer = Some(std::net::SocketAddr::new(ip, 0));
+    let configured = |key: &str, value: &str| {
+        std::env::var(key).is_ok_and(|list| {
+            list.split(',')
+                .map(str::trim)
+                .any(|entry| !entry.is_empty() && entry.eq_ignore_ascii_case(value))
+        })
+    };
+    let host = host.filter(|value| {
+        let docker = value
+            .parse::<http::uri::Authority>()
+            .is_ok_and(|a| a.host().eq_ignore_ascii_case("host.docker.internal"));
+        !docker && !configured("MESH_LLM_OPENAI_ALLOWED_HOSTS", value)
+    });
+    let origin = origin.filter(|value| !configured("MESH_LLM_OPENAI_ALLOWED_ORIGINS", value));
+    is_trusted_local_request(peer, origin, host)
+}
+
 async fn read_http_request_with_limits_with_context<S>(
     stream: &mut S,
     limits: HttpReadLimits,
@@ -658,6 +693,14 @@ where
     .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out reading request headers")))
     .map_err(OpenAiRequestReadError::before_headers)?;
     checked.map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
+    if let Some(ip) = response_peer
+        && sender == RequestSender::Client
+        && !trusted_openai_headers(ip, &raw[..parsed.header_end])
+    {
+        return Err(OpenAiRequestReadError::before_headers(
+            ForeignLoopbackRequest.into(),
+        ));
+    }
     let body_limits = body_limits_for_path(&parsed.path, limits);
     let header_end = parsed.header_end;
     let body = read_buffered_request_body(stream, &mut raw, &parsed, header_end, body_limits)

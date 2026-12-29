@@ -264,10 +264,15 @@ fn finalize_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
         .chain(OMITTED_ON_PEER_FORWARD.iter().copied());
     let mut forwarded =
         finalize_forwarded_request(raw, false, None, None, &omitted.collect::<Vec<_>>())?;
+    stamp_peer_headers(&mut forwarded);
+    Ok(forwarded)
+}
+
+pub(super) fn stamp_peer_headers(forwarded: &mut Vec<u8>) {
     // Name the tier of this node's client, so the peer serves the request no
     // higher. The peer keeps the lower of this and its own view of this node.
     crate::mesh::request_tier::insert_request_tier_header(
-        &mut forwarded,
+        forwarded,
         crate::mesh::request_tier::current_request_tier(),
     );
     // A private request only reaches nodes in this node's private scope. Tell that node
@@ -284,7 +289,6 @@ fn finalize_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
             + &super::routing_scope::node_limit_header_line(&scope);
         forwarded.splice(request_line_end..request_line_end, marker.into_bytes());
     }
-    Ok(forwarded)
 }
 
 #[cfg(test)]

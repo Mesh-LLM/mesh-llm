@@ -621,6 +621,7 @@ async fn a_peer_removed_after_a_failed_redial_is_recorded_as_dead() -> Result<()
     for reason in [
         super::super::MeshPeerRemovalReason::ReconnectFailed,
         super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
     ] {
         let peer_id = EndpointId::from(SecretKey::generate().public());
         node.state
@@ -905,6 +906,7 @@ async fn failed_redial_keeps_a_peer_that_reconnected_meanwhile() -> Result<()> {
     for reason in [
         super::super::MeshPeerRemovalReason::ReconnectFailed,
         super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
     ] {
         requester.remove_peer(remote.id(), reason).await;
         assert!(
@@ -1251,4 +1253,161 @@ async fn listed_models(node: &Node) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Two connected nodes, and the connection each one holds to the other.
+async fn connected_pair() -> Result<(Node, Node, Connection, Connection)> {
+    let node = make_test_node(super::super::NodeRole::Worker).await?;
+    let remote = make_test_node(super::super::NodeRole::Worker).await?;
+    node.start_accepting();
+    remote.start_accepting();
+    node.join(&encode_endpoint_addr_token(
+        &remote.endpoint_addr_for_advertisement(),
+    ))
+    .await?;
+    wait_for_peer(&remote, node.id()).await;
+    let to_remote = node.state.lock().await.connections[&remote.id()].clone();
+    let to_node = remote.state.lock().await.connections[&node.id()].clone();
+    Ok((node, remote, to_remote, to_node))
+}
+
+/// Dropping a stream before its type byte sends an empty stream. The receiver
+/// skips it and keeps serving the connection, instead of dropping it with
+/// every stream it carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_dropped_before_its_type_byte_keeps_the_connection() -> Result<()> {
+    let (node, remote, to_remote, to_node) = connected_pair().await?;
+
+    drop(to_remote.open_bi().await?);
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        node.gossip_round_trip(&to_remote, remote.id()),
+    )
+    .await
+    .expect("the remote must keep serving the connection")?;
+    let current = remote.state.lock().await.connections[&node.id()].stable_id();
+    assert_eq!(current, to_node.stable_id());
+    assert!(to_remote.close_reason().is_none());
+    Ok(())
+}
+
+/// A peer reported dead is asked for an answer, which counts as proof of life
+/// and leaves its connection alone. Only a closed connection confirms.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_reported_dead_is_probed_by_an_exchange() -> Result<()> {
+    let (node, remote, to_remote, to_node) = connected_pair().await?;
+    let long_ago = std::time::Instant::now()
+        - std::time::Duration::from_secs(super::super::PEER_STALE_SECS * 2);
+    node.state
+        .lock()
+        .await
+        .peers
+        .get_mut(&remote.id())
+        .expect("the remote is a peer")
+        .last_seen = long_ago;
+
+    let dead = node
+        .peer_down_probe_should_remove(remote.id(), Some(to_remote.clone()), None)
+        .await;
+
+    assert!(!dead, "a peer that answers is alive");
+    let seen = node.state.lock().await.peers[&remote.id()].last_seen;
+    assert!(seen > long_ago, "the answer is proof of life");
+    let current = remote.state.lock().await.connections[&node.id()].stable_id();
+    assert_eq!(current, to_node.stable_id());
+
+    remote.close_endpoint().await;
+    to_remote.closed().await;
+    assert!(
+        node.peer_down_probe_should_remove(remote.id(), Some(to_remote), None)
+            .await
+    );
+    Ok(())
+}
+
+/// The peer connects again while its old connection is probed. The probe fails
+/// on the old one, and the new one stays. Without a new one, the peer goes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_connected_again_survives_the_probe_of_its_old_connection() -> Result<()> {
+    let (node, remote, old, _) = connected_pair().await?;
+    let reporter = EndpointId::from(SecretKey::generate().public());
+    let report = |conn: &Connection| super::super::PeerDownReport {
+        conn_opt: Some(conn.clone()),
+        peer_addr: None,
+        recently_seen: false,
+        reporter_cooled: false,
+        known_target: true,
+    };
+    let new = crate::protocol::connect_mesh(
+        &node.endpoint,
+        remote.endpoint_addr_for_advertisement(),
+    )
+    .await?;
+    node.state
+        .lock()
+        .await
+        .connections
+        .insert(remote.id(), new.clone());
+    old.close(0u32.into(), b"connection-replaced");
+
+    node.probe_and_apply_peer_down(reporter, remote.id(), report(&old))
+        .await;
+
+    {
+        let state = node.state.lock().await;
+        assert_eq!(
+            state.connections[&remote.id()].stable_id(),
+            new.stable_id(),
+            "the new connection stays"
+        );
+        assert!(state.peers.contains_key(&remote.id()));
+        assert!(!state.dead_peers.contains_key(&remote.id()));
+    }
+
+    // Marked dead only by the probe of the connection it still has.
+    node.remove_confirmed_peer_down(reporter, remote.id(), Some(new.stable_id()))
+        .await;
+    let state = node.state.lock().await;
+    assert!(!state.connections.contains_key(&remote.id()));
+    assert!(state.dead_peers.contains_key(&remote.id()));
+    Ok(())
+}
+
+/// Two reports about one peer are probed at once. The first fails and marks the
+/// peer dead, the second reaches it before the removal. The peer stays, without
+/// the records that would block its next redial.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_reached_by_a_second_probe_is_no_longer_marked_dead() -> Result<()> {
+    let (node, remote, _, _) = connected_pair().await?;
+    let reached = crate::protocol::connect_mesh(
+        &node.endpoint,
+        remote.endpoint_addr_for_advertisement(),
+    )
+    .await?;
+    {
+        let mut state = node.state.lock().await;
+        let now = std::time::Instant::now();
+        state.dead_peers.insert(remote.id(), now);
+        state.departed_peers.insert(remote.id(), now);
+        state.connections.remove(&remote.id());
+    }
+
+    node.keep_reachable_peer_down_connection(remote.id(), reached.clone())
+        .await;
+    node.remove_peer(
+        remote.id(),
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
+    )
+    .await;
+
+    let state = node.state.lock().await;
+    assert!(state.peers.contains_key(&remote.id()));
+    assert_eq!(
+        state.connections[&remote.id()].stable_id(),
+        reached.stable_id()
+    );
+    assert!(!state.dead_peers.contains_key(&remote.id()));
+    assert!(!state.departed_peers.contains_key(&remote.id()));
+    Ok(())
 }

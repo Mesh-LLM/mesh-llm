@@ -1388,36 +1388,6 @@ async fn admit_buffered_api_request(
     .await
 }
 
-/// Rejects browser CSRF (`Origin`) and DNS-rebinding (`Host`) against the
-/// loopback OpenAI listener using the same policy as the management API.
-/// Non-loopback peers (when `--listen-all` is enabled) skip this loopback gate.
-fn is_trusted_local_openai_request(
-    source_addr: Option<std::net::SocketAddr>,
-    raw_request: &[u8],
-) -> bool {
-    let Some(peer) = source_addr else {
-        return true;
-    };
-    let is_loopback = match peer.ip() {
-        std::net::IpAddr::V4(ip) => ip.is_loopback(),
-        std::net::IpAddr::V6(ip) => {
-            ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|m| m.is_loopback())
-        }
-    };
-    if !is_loopback {
-        return true;
-    }
-    match (
-        mesh_llm_control_api::access::request_origin(raw_request),
-        mesh_llm_control_api::access::request_host(raw_request),
-    ) {
-        (Ok(origin), Ok(host)) => {
-            mesh_llm_control_api::access::is_trusted_local_request(Some(peer), origin, host)
-        }
-        _ => false,
-    }
-}
-
 // Keep the large per-connection state out of each caller's async frame. Boxing
 // inside an async fn is too late: that fn's callers already reserve its state.
 fn handle_api_proxy_connection(
@@ -1493,17 +1463,6 @@ async fn handle_api_proxy_connection_inner(
             return;
         }
     };
-    if ingress_type == crate::runtime::IngressType::LocalOpenAi
-        && !is_trusted_local_openai_request(source_addr, &request.raw)
-    {
-        let _ = crate::network::openai::response::send_error(
-            tcp_stream,
-            403,
-            "Local OpenAI API rejects cross-origin or foreign Host requests",
-        )
-        .await;
-        return;
-    }
     let Some((tcp_stream, request, scope)) = super::routing_scope::resolve_at_ingress(
         &node,
         tcp_stream,
