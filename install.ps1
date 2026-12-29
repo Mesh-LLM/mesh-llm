@@ -43,8 +43,8 @@ if (Test-Truthy $env:MESH_LLM_INSTALL_NO_TRAY) {
 # that every icon update is a reviewed change to this script. The digest is
 # the one GitHub's release metadata gives for the asset.
 $TrayRepo = "Mesh-LLM/mesh-llm-tray"
-$TrayVersion = "v0.2.2"
-$TraySha256 = "bda66c35404fd59ed1f7482dfb6d5332b7488a30494ef3943da70ee3bea1ae10"
+$TrayVersion = "v0.4.6"
+$TraySha256 = "b0450c39b9e23471d2b98ca0c1eb548c80a0c1e34b5dafe02ea57bc57ae67b6d"
 $TrayExeName = "mesh-llm-tray.exe"
 $TrayRecordName = "mesh-llm-tray.path"
 
