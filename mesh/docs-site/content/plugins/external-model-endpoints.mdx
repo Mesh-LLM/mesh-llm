@@ -47,22 +47,17 @@ an existing shared service. See the API-key FAQ below.
 
 ### 2. Install the compatible adapter
 
-Install a protocol 3 adapter package whose `plugin-manifest.json` declares the
-`url` setting. The published v0.2.0 archive uses the older URL configuration.
-Follow the [adapter's build and packaging instructions](https://github.com/Mesh-LLM/openai-endpoint-plugin#build-from-source),
-then install the resulting archive.
+Install the [v0.3.1 adapter](https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.3.1).
+This version uses plugin protocol 3 and declares the `url` setting in its
+manifest.
 
 ```bash
-mesh-llm plugins install --archive dist/openai-endpoint-local.tar.gz --name openai-endpoint
+mesh-llm plugins install Mesh-LLM/openai-endpoint-plugin@v0.3.1
+mesh-llm plugins info openai-endpoint
 ```
 
-To replace an older installation, install the new archive, remove any `command`
-override that points at the old binary, and restart Mesh.
-
-Adapter **0.1.2 uses protocol 2 and is incompatible with Mesh 0.76.0**. Older
-protocol-2 hosts must retain it using
-`mesh-llm plugins install Mesh-LLM/openai-endpoint@0.1.2` rather than updating.
-Those hosts need the repository's former name, as written here.
+If you previously ran a local build, remove any `command` override pointing
+to the old binary. Restart Mesh after configuring the URL.
 
 ### 3. Set the URL once
 
@@ -109,7 +104,9 @@ Leave it running. In another terminal:
 curl --fail --silent --show-error http://127.0.0.1:9337/v1/models
 ```
 
-Copy an exact `id` from **Mesh's** response into `model` below:
+Replace `REPLACE_WITH_LISTED_ID` with a model ID from your provider that
+appears in **Mesh's** response. Choosing the virtual `mesh` ID could route
+the test to a different model.
 
 ```bash
 curl --fail --silent --show-error http://127.0.0.1:9337/v1/chat/completions \
@@ -160,7 +157,7 @@ or OpenAI API key. Use `openai-endpoint` as the install/config name, regardless 
 
 ### What about upstream API keys?
 
-This adapter reads a URL only; it has no provider API-key/header configuration.
+The adapter accepts upstream URLs but has no provider API-key or header setting.
 Mesh's endpoint health/model probe makes its own request to `/v1/models` without
 an injected upstream bearer token. Setting `OPENAI_API_KEY` in your app does not
 configure that probe. Do not put credentials in the URL or assume caller
@@ -221,8 +218,8 @@ namespace, not that other host/container.
 ### Why does startup say “uses protocol 2, host uses 3”?
 
 The adapter and host releases are incompatible, even if installation succeeded.
-Use a protocol-3 build for Mesh 0.76.0; retain adapter 0.1.2 for protocol-2 hosts.
-Do not bypass the handshake. See the [adapter compatibility notes](https://github.com/Mesh-LLM/openai-endpoint-plugin/blob/v0.2.0/README.md#compatibility).
+Use the protocol 3 adapter in step 2 with a protocol 3 host. For older
+hosts, follow the [adapter compatibility notes](https://github.com/Mesh-LLM/openai-endpoint-plugin/blob/v0.3.1/README.md#compatibility).
 
 ### Does this split my provider's model across Mesh GPUs?
 

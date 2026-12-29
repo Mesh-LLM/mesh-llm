@@ -7,8 +7,7 @@ description: "Installing Mesh"
 
 Mesh runs on macOS, Linux, and Windows. Choose your platform for detailed install instructions.
 
-The shell and PowerShell installers below remain the simplest installation
-path. Versioned Homebrew formulas, Linux native packages, checksums, SBOMs, and
+The platform guides below include shell and PowerShell installers. Versioned Homebrew formulas, Linux native packages, checksums, SBOMs, and
 OCI images are published by the public
 [`Mesh-LLM/mesh-packaging`](https://github.com/Mesh-LLM/mesh-packaging)
 repository. Homebrew formulas are published through the canonical
@@ -23,7 +22,10 @@ packages are release assets rather than apt or pacman repositories.
 
 ## What the installer does
 
-The installer downloads the `mesh-llm` executable. On Windows it adds the install directory to your user `PATH` when needed; on macOS and Linux it prints the two commands to run for bash or zsh (in fish, run `fish_add_path ~/.local/bin`). After that, run `mesh-llm setup` to finish runtime configuration and service setup.
+The installer downloads the executable and its bundled runtime. On Windows,
+open a new terminal if the installer changed your user `PATH`. On macOS and
+Linux, follow the printed `PATH` instructions for your shell. In fish, use
+`fish_add_path ~/.local/bin` for the default installation.
 
 Default install locations:
 
@@ -40,7 +42,10 @@ mesh-llm --version
 
 ## Next step
 
-Run `mesh-llm setup` to finish machine setup, then follow the [Quickstart](/docs/getting-started/) to start a private node and open the console.
+Interactive Windows installs normally run setup. If you haven't seen a setup
+summary, run `mesh-llm setup`. To skip the optional background service, use
+`mesh-llm setup --no-service`. Follow the [quickstart](/docs/getting-started/)
+to start a node or load a model into an already running service.
 
 ## Uninstall
 
