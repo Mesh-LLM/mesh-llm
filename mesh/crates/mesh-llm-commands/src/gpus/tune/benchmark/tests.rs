@@ -1194,6 +1194,17 @@ fn trial_startup_failure_scans_plain_serve_logs() {
 }
 
 #[test]
+fn a_trial_waiting_for_a_split_peer_is_a_startup_failure() {
+    let line = format!(
+        r#"{{"level":"WARN","message":"Model big needs 20.2 GB but this node plans on 12.9 GB: {}."}}"#,
+        mesh_llm_events::WAITING_FOR_SPLIT_PEER
+    );
+
+    let error = trial_startup_failure_from_log_line(&line).expect("startup error");
+    assert!(error.starts_with("Model big needs 20.2 GB"), "{error}");
+}
+
+#[test]
 fn metrics_schema_default_is_non_streaming_historical() {
     assert_eq!(
         TuneBenchmarkMetricsSchema::default(),
@@ -1393,4 +1404,34 @@ fn tune_trial_request_routes_to_batched_mtp_verify_not_serial_fallback() {
         TuneMtpVerifyPath::Serial,
         "legacy model:auto form is force-routed through hooks to the serial fallback"
     );
+}
+
+#[test]
+fn trial_http_client_builds() {
+    trial::trial_http_client(std::time::Duration::from_secs(1)).unwrap();
+}
+
+// SSL_CERT_FILE and SSL_CERT_DIR point the system root loading at an empty
+// file and directory, as on a Linux host without a CA bundle.
+#[test]
+fn trial_http_client_builds_without_a_ca_bundle() {
+    let temp = tempfile::tempdir().unwrap();
+    let empty_file = temp.path().join("empty.pem");
+    std::fs::write(&empty_file, "").unwrap();
+    let empty_dir = temp.path().join("certs");
+    std::fs::create_dir(&empty_dir).unwrap();
+    let test = "gpus::tune::benchmark::tests::trial_http_client_builds";
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env("SSL_CERT_FILE", &empty_file)
+        .env("SSL_CERT_DIR", &empty_dir)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "{test} failed without a CA bundle:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("1 passed"), "{test} did not run:\n{stdout}");
 }

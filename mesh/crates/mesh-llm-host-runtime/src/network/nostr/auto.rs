@@ -180,13 +180,7 @@ pub fn smart_auto(
     let candidates: Vec<&DiscoveredMesh> = if let Some(target) = target_name {
         meshes
             .iter()
-            .filter(|m| {
-                m.listing
-                    .name
-                    .as_ref()
-                    .map(|n| n.eq_ignore_ascii_case(target))
-                    .unwrap_or(false)
-            })
+            .filter(|m| m.listing.is_named(target))
             .collect()
     } else {
         meshes

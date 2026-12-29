@@ -1,6 +1,8 @@
 param([string]$Installer = (Join-Path $PSScriptRoot "../../install.ps1"))
 $ErrorActionPreference = "Stop"
 
+& (Join-Path $PSScriptRoot "windows-install-path-test.ps1") -Installer $Installer
+
 # Load the installer's functions without running it.
 $parseErrors = $null
 $script = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $Installer).Path, [ref]$null, [ref]$parseErrors)

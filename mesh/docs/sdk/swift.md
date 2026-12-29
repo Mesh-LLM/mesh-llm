@@ -2,6 +2,14 @@
 
 ## Read local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 For a started serving node and an exact local serving ID:
 
 ```swift
@@ -110,6 +118,25 @@ Runtime limits, capability evidence, thinking controls and plugin requirements a
 to their provider. A model's operation list means at least one provider offers
 each operation. `node.inference.listModels()` remains the LLM-only compatibility
 view. Full discovery does not make an OpenAI HTTP request.
+
+## Native inference tasks
+
+Use `node.runTask` with a model ID from native discovery and a
+`TaskRequestNative` case. The default routing prefers a compatible local
+provider and can send your audio, documents, or images to a peer. Choose
+`.localOnly` to keep inputs on this device.
+
+```swift
+let result = try await node.runTask(
+    model: "embedder", request: .embed(input: ["mesh inference"]), routing: .localOnly
+)
+if case .embed(let embeddings, _) = result { print(embeddings.first ?? []) }
+```
+
+Cancelling the awaiting Swift task signals the native request.
+`TaskErrorNative` contains the error kind, model when available, and operations.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-swift.mdx#native-inference-tasks)
+for request constructors and result cases.
 
 ## Document OCR
 

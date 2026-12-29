@@ -297,16 +297,6 @@ pub(super) async fn unregister_runtime_instance(
     became_empty
 }
 
-pub(super) async fn rollback_serving_assignment(
-    registry: &RuntimeInstanceRegistry,
-    node: &mesh::Node,
-    model_name: &str,
-) {
-    if !runtime_registry_has_model(registry, model_name).await {
-        remove_serving_assignment(node, model_name).await;
-    }
-}
-
 pub(super) async fn runtime_registry_has_model(
     registry: &RuntimeInstanceRegistry,
     model_name: &str,
@@ -451,24 +441,6 @@ mod tests {
         host.release_host_role(mesh::HostRoleClaim::PluginInference)
             .await;
         assert_eq!(host.role().await, mesh::NodeRole::Worker);
-    }
-
-    #[tokio::test]
-    async fn failed_load_only_withdraws_an_unserved_model() {
-        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let registry = Arc::default();
-        add_serving_assignment(&node, "", "test-model").await;
-        rollback_serving_assignment(&registry, &node, "test-model").await;
-        assert!(node.serving_models().await.is_empty());
-        assert_eq!(node.role().await, mesh::NodeRole::Worker);
-
-        register(&registry, &node, "one", &[]).await;
-        rollback_serving_assignment(&registry, &node, "test-model").await;
-        assert_eq!(node.serving_models().await, ["test-model"]);
-        assert!(unregister_runtime_instance(&registry, &node, "test-model", "one").await);
-        assert_eq!(node.role().await, mesh::NodeRole::Worker);
     }
 
     #[tokio::test]

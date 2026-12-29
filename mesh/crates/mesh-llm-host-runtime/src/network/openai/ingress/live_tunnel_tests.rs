@@ -54,7 +54,7 @@ async fn quic_request_with_id(host: &LiveHost, body: &[u8], exchange_id: uuid::U
         let mut marker = [0];
         recv.read_exact(&mut marker).await.unwrap();
         assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
+        http_tx.send((remote.into(), send, recv)).await.unwrap();
         connection
     });
     let connection = tokio::time::timeout(
@@ -351,11 +351,7 @@ async fn ask_through_gateway(buyer: &LiveHost, streaming: bool) {
 fn accept_tunnel(
     serving_node: Node,
     buyer_id: iroh::EndpointId,
-    http_tx: tokio::sync::mpsc::Sender<(
-        iroh::EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    )>,
+    http_tx: tokio::sync::mpsc::Sender<crate::mesh::pre_admission::HttpTunnel>,
 ) -> tokio::task::JoinHandle<iroh::endpoint::Connection> {
     tokio::spawn(async move {
         let connection = serving_node.endpoint.accept().await.unwrap().await.unwrap();
@@ -365,7 +361,7 @@ fn accept_tunnel(
         let mut marker = [0];
         recv.read_exact(&mut marker).await.unwrap();
         assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
+        http_tx.send((remote.into(), send, recv)).await.unwrap();
         connection
     })
 }

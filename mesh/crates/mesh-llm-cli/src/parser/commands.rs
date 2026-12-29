@@ -1087,7 +1087,7 @@ pub enum SkillAgentArg {
 pub enum DoctorCommand {
     /// Diagnose split-readiness for a model on a running local mesh node.
     Split {
-        /// Model ref/name to diagnose.
+        /// Model ref, name, or GGUF file to diagnose, as given to `serve --model`.
         #[arg(long, visible_alias = "model")]
         model_ref: String,
         /// Console/API port of the running mesh-llm instance.
@@ -1124,6 +1124,56 @@ mod tests {
             let cli = Cli::try_parse_from(["mesh-llm", spelling, "owner/model"])
                 .expect("model preparation spelling should parse");
             assert!(matches!(cli.command, Some(Command::ModelPrepare(_))));
+        }
+    }
+
+    #[test]
+    fn model_prepare_mode_matrix_matches_the_declared_relations() {
+        let source = "owner/model";
+        let modes: &[&[&str]] = &[
+            &[source],
+            &["--status", "job-1"],
+            &["--logs", "job-1"],
+            &["--cancel", "job-1"],
+            &["--list"],
+            &["--update-script"],
+            &["--confirm"],
+            &["--dry-run"],
+            &["--follow"],
+        ];
+        let command = ["mesh-llm", "model-prepare"];
+        for &mode_a in modes {
+            Cli::try_parse_from(command.into_iter().chain(mode_a.iter().copied()))
+                .unwrap_or_else(|error| panic!("single mode {mode_a:?} must parse, got: {error}"));
+            for &mode_b in modes {
+                if mode_a == mode_b {
+                    continue;
+                }
+                let result = Cli::try_parse_from(
+                    command
+                        .into_iter()
+                        .chain(mode_a.iter().copied())
+                        .chain(mode_b.iter().copied()),
+                );
+                let planning_flags = ["--confirm", "--dry-run", "--follow"];
+                let pair = [mode_a[0], mode_b[0]];
+                let allowed = (pair.contains(&"--confirm") && pair.contains(&"--follow"))
+                    || (pair.contains(&source)
+                        && pair.iter().any(|flag| planning_flags.contains(flag)));
+                if allowed {
+                    result.unwrap_or_else(|error| {
+                        panic!("{mode_a:?} + {mode_b:?} must parse, got: {error}")
+                    });
+                } else {
+                    let error =
+                        result.expect_err(&format!("{mode_a:?} + {mode_b:?} must conflict"));
+                    assert_eq!(
+                        error.kind(),
+                        ErrorKind::ArgumentConflict,
+                        "{mode_a:?} + {mode_b:?}"
+                    );
+                }
+            }
         }
     }
 

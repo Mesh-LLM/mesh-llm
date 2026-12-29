@@ -76,6 +76,8 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
             port: None,
         },
         max_vram_gb: Some(0.0),
+        stage_device: None,
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
         enumerate_host: false,
         owner_config: Some(OwnerRuntimeConfig {
             keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),

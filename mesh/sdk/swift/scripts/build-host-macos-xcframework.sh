@@ -12,7 +12,11 @@ GENERATED_SWIFT="$SWIFT_DIR/Sources/MeshLLM/Generated/mesh_ffi.swift"
 echo "Building host macOS $FRAMEWORK_NAME XCFramework..."
 echo "Repo root: $REPO_ROOT"
 
-if ! cargo metadata --no-deps --format-version 1 2>/dev/null | grep -q '"name":"mesh-llm-ffi"'; then
+# Use the same toolchain for target installation, Cargo and rustc, even with Homebrew first.
+RUSTUP_RUSTC="$(rustup which rustc)"
+export PATH="${RUSTUP_RUSTC%/*}:$PATH"
+
+if ! cargo metadata --no-deps --format-version 1 2>/dev/null | grep -F '"name":"mesh-llm-ffi"' >/dev/null; then
   echo "ERROR: mesh-llm-ffi crate not found. Ensure the workspace is configured."
   exit 1
 fi
@@ -28,11 +32,10 @@ case "$HOST_ARCH" in
     ;;
 esac
 
-rustup target add "$RUST_TARGET" 2>/dev/null || true
+rustup target add "$RUST_TARGET"
 
 export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 
-RUSTUP_RUSTC="$(rustup which --toolchain "${RUSTUP_TOOLCHAIN:-stable}" rustc)"
 echo "Using rustc: $RUSTUP_RUSTC"
 echo "Building for $RUST_TARGET..."
 echo "macOS deployment target: $MACOSX_DEPLOYMENT_TARGET"

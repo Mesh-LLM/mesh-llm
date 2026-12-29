@@ -31,7 +31,27 @@ use tokio::sync::OwnedSemaphorePermit;
 /// Tests get longer, so that they don't depend on the speed of the machine.
 const PUSH_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 120 } else { 10 });
 
+/// This node has left the mesh. It gossips no more, since a peer lists whoever
+/// gossips with it. This says nothing about the peer.
+#[derive(Debug)]
+pub(crate) struct NodeHasLeft;
+
+impl std::fmt::Display for NodeHasLeft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("this node has left the mesh")
+    }
+}
+
+impl std::error::Error for NodeHasLeft {}
+
 impl Node {
+    async fn ensure_not_left(&self) -> Result<()> {
+        if self.state.lock().await.left {
+            return Err(NodeHasLeft.into());
+        }
+        Ok(())
+    }
+
     /// One gossip exchange: the remote's validated reply, for the caller to
     /// apply (`apply_gossip_reply`), and the round-trip time.
     pub(crate) async fn gossip_round_trip(
@@ -39,6 +59,7 @@ impl Node {
         conn: &Connection,
         remote: EndpointId,
     ) -> Result<(ReceivedGossip, u32)> {
+        self.ensure_not_left().await?;
         let protocol = connection_protocol(conn);
         let t0 = std::time::Instant::now();
         let (mut send, mut recv) = conn.open_bi().await?;
@@ -240,6 +261,7 @@ impl Node {
         outbound.with_index(PeerIndex::default())
     }
 
+    /// Every gossip frame goes out here: the first one, the reply and the push.
     async fn write_gossip(
         &self,
         send: &mut SendStream,
@@ -247,6 +269,7 @@ impl Node {
         outbound: &OutboundGossip,
         remote: EndpointId,
     ) -> Result<()> {
+        self.ensure_not_left().await?;
         write_gossip_payload(
             send,
             protocol,

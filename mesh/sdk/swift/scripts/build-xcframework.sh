@@ -58,7 +58,11 @@ esac
 echo "Building $FRAMEWORK_NAME XCFramework..."
 echo "Repo root: $REPO_ROOT"
 
-if ! cargo metadata --no-deps --format-version 1 2>/dev/null | grep -q '"name":"mesh-llm-ffi"'; then
+# Use the same toolchain for target installation, Cargo and rustc, even with Homebrew first.
+RUSTUP_RUSTC="$(rustup which rustc)"
+export PATH="${RUSTUP_RUSTC%/*}:$PATH"
+
+if ! cargo metadata --no-deps --format-version 1 2>/dev/null | grep -F '"name":"mesh-llm-ffi"' >/dev/null; then
   echo "ERROR: mesh-llm-ffi crate not found. Ensure the workspace is configured."
   exit 1
 fi
@@ -66,23 +70,13 @@ fi
 IPHONEOS_DEPLOYMENT_TARGET="${IPHONEOS_DEPLOYMENT_TARGET:-16.0}"
 MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-13.0}"
 export -n IPHONEOS_DEPLOYMENT_TARGET MACOSX_DEPLOYMENT_TARGET 2>/dev/null || true
-RUSTUP_RUSTC=""
 
 if [[ "$MODE" != "assemble" ]]; then
   if [[ "$MODE" == "target" ]]; then
-    rustup target add "$SELECTED_TARGET" 2>/dev/null || true
+    rustup target add "$SELECTED_TARGET"
   else
-    rustup target add "${APPLE_TARGETS[@]}" 2>/dev/null || true
+    rustup target add "${APPLE_TARGETS[@]}"
   fi
-
-  # Resolve stable rustc from rustup (avoids Homebrew rustc shadowing)
-  RUSTUP_RUSTC="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin/rustc"
-  if [ ! -x "$RUSTUP_RUSTC" ]; then
-    # Fallback: find any stable toolchain
-    STABLE_TOOLCHAIN=$(rustup toolchain list | grep stable | head -1 | awk '{print $1}')
-    RUSTUP_RUSTC="$(rustup run "$STABLE_TOOLCHAIN" which rustc)"
-  fi
-  echo "Using rustc: $RUSTUP_RUSTC"
 fi
 
 build_rust_target() {

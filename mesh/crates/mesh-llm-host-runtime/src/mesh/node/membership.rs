@@ -339,10 +339,12 @@ impl Node {
             local_mesh_requirements: crate::MeshRequirements::unrestricted(),
             local_endpoints: self.local_endpoints.clone(),
             is_membership: true,
+            local_stream_mode: self.local_stream_mode.clone(),
             // This membership's mesh: peers, demand, and mesh identity.
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),
             unadmitted_decodes: self.unadmitted_decodes.clone(),
+            inbound_connection_slots: self.inbound_connection_slots.clone(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -397,6 +399,8 @@ impl Node {
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
             #[cfg(test)]
             test_apply_config_deadline: Arc::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: self.native_model_lifecycle.clone(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -465,6 +469,7 @@ impl Node {
             drain_timeout_secs: self.drain_timeout_secs,
             drain_timeout_max_secs: self.drain_timeout_max_secs,
             peer_stage_source_fetch: self.peer_stage_source_fetch,
+            stage_device: self.stage_device.clone(),
             runtime_intents: self.runtime_intents.clone(),
             runtime_instance_lifecycles: self.runtime_instance_lifecycles.clone(),
         };

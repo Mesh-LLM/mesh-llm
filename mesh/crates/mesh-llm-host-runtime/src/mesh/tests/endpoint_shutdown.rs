@@ -88,3 +88,46 @@ async fn shutdown_control_listener_closes_the_control_endpoint() -> anyhow::Resu
     );
     Ok(())
 }
+
+/// A node says it leaves first, then stops its models, and each model that
+/// stops is announced. Peers used to list the node again on that announcement,
+/// as a standby worker, until its heartbeat gave up on it minutes later. They
+/// also do on a heartbeat that was already under way, and on the answer to their
+/// own gossip.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_node_that_left_is_not_listed_again() -> anyhow::Result<()> {
+    let leaving = make_test_node(super::NodeRole::Worker).await?;
+    leaving.start_accepting();
+    let staying = make_test_node(super::NodeRole::Worker).await?;
+    staying.join(&leaving.invite_token().await).await?;
+    wait_for_peer(&staying, leaving.id()).await;
+    wait_for_peer(&leaving, staying.id()).await;
+    let heartbeat = leaving.heartbeat_peer_targets().await;
+    assert_eq!(heartbeat.len(), 1);
+    let token = leaving.invite_token().await;
+
+    leaving.broadcast_leaving().await;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !staying.peers().await.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a peer that leaves is no longer listed");
+
+    // Both ways a node announces a change on its own.
+    leaving.gossip_one_peer().await;
+    leaving
+        .run_heartbeat_cycle(&mut std::collections::HashMap::new())
+        .await;
+    for (peer, connection) in heartbeat {
+        let outcome = leaving.probe_heartbeat_peer(peer, connection).await;
+        assert_eq!(outcome, crate::mesh::heartbeat::GossipHealth::Deferred);
+    }
+    assert!(staying.peers().await.is_empty());
+
+    let newcomer = make_test_node(super::NodeRole::Worker).await?;
+    assert!(newcomer.join(&token).await.is_err());
+    assert!(newcomer.peers().await.is_empty());
+    Ok(())
+}

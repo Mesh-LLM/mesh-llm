@@ -49,7 +49,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
         .open_http_tunnel(receiver.id())
         .await
         .expect("open authenticated HTTP tunnel");
-    let (remote, _send, _recv) = tokio::time::timeout(
+    let (caller, _send, _recv) = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         receiver_channels.http.recv(),
     )
@@ -57,7 +57,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
     .expect("HTTP tunnel should reach receiver")
     .expect("HTTP tunnel channel should remain open");
 
-    assert_eq!(remote, sender.id());
+    assert_eq!(caller.remote, sender.id());
 }
 
 #[tokio::test]
@@ -380,6 +380,9 @@ async fn make_configured_test_node(
     let mut node = Node {
         gossip_verification: Arc::default(),
         unadmitted_decodes: Arc::default(),
+        inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
+            crate::mesh::pre_admission::MAX_INBOUND_CONNECTIONS,
+        )),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
@@ -487,7 +490,7 @@ async fn make_configured_test_node(
         route_target_health: Arc::new(std::sync::OnceLock::new()),
         plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
         model_requirements: Default::default(),
-            unmatched_model_requirements: Default::default(),
+        unmatched_model_requirements: Default::default(),
         config_revision_tx: {
             let (tx, _rx) = tokio::sync::watch::channel(0u64);
             Arc::new(tx)
@@ -499,10 +502,13 @@ async fn make_configured_test_node(
         drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
         drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
         peer_stage_source_fetch: Default::default(),
+        stage_device: None,
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
         test_apply_config_deadline: Arc::default(),
+        #[cfg(test)]
+        test_admission_deadline: None,
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),
@@ -510,6 +516,7 @@ async fn make_configured_test_node(
         unsaved_owner_attestation: Arc::default(),
         local_endpoints: super::node::LocalEndpoints::default(),
         is_membership: false,
+        local_stream_mode: Arc::new(super::node::AtomicLocalStreamMode::default()),
     };
     configure(&mut node);
 

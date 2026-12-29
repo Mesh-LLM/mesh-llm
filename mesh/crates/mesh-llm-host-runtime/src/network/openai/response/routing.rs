@@ -35,6 +35,28 @@ pub(in crate::network::openai) async fn route_local_attempt(
     prefetched: &[u8],
     logging: RouteAttemptLoggingContext<'_>,
 ) -> RouteAttemptResult {
+    if node.local_stream_mode().is_experimental_streaming() {
+        if let Some(result) = super::local_stream::try_route_local_streaming(
+            node, tcp_stream, port, model, prefetched, logging,
+        )
+        .await
+        {
+            tracing::debug!("routed local request through experimental streaming");
+            return result;
+        }
+        tracing::debug!("experimental streaming unavailable for request, using local HTTP");
+    }
+    route_local_http(node, tcp_stream, port, model, prefetched, logging).await
+}
+
+async fn route_local_http(
+    node: &mesh::Node,
+    tcp_stream: &mut ClientStream,
+    port: u16,
+    model: Option<&str>,
+    prefetched: &[u8],
+    logging: RouteAttemptLoggingContext<'_>,
+) -> RouteAttemptResult {
     let RouteAttemptLoggingContext {
         request_id,
         retry_policy,
@@ -101,7 +123,7 @@ pub(in crate::network::openai) async fn route_local_attempt(
 /// that asked this node to serve it (see `served_model_headers`). `None` for
 /// a local client, which reads this node's own exchange events, and when this
 /// node knows nothing about the model.
-async fn served_model_headers_for_mesh_peer(
+pub(super) async fn served_model_headers_for_mesh_peer(
     node: &mesh::Node,
     tcp_stream: &ClientStream,
     model: Option<&str>,

@@ -25,6 +25,16 @@ impl MediaRequirements {
     }
 }
 
+/// Require support in the serving runtime for each requested modality.
+#[must_use]
+pub fn model_satisfies_media_requirements(
+    caps: &crate::models::ModelCapabilities,
+    media: &MediaRequirements,
+) -> bool {
+    (!media.needs_vision || caps.supports_vision_runtime())
+        && (!media.needs_audio || caps.supports_audio_runtime())
+}
+
 /// Strip a split GGUF suffix such as `-00001-of-00004` from a model name.
 #[must_use]
 pub fn strip_split_suffix(name: &str) -> &str {
@@ -91,44 +101,73 @@ fn has_tool_blocks(body: &Value) -> bool {
 /// Extract requested image/audio/file modalities from OpenAI/Anthropic content blocks.
 #[must_use]
 pub fn media_requirements(body: &Value) -> MediaRequirements {
-    let mut requirements = MediaRequirements::default();
-    let Some(messages) = body.get("messages").and_then(Value::as_array) else {
-        return requirements;
-    };
+    media_requirements_from_parts(message_content_parts(body))
+}
 
-    for message in messages {
-        let Some(blocks) = message.get("content").and_then(Value::as_array) else {
-            continue;
-        };
-        for block in blocks {
-            match block
-                .get("type")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-            {
-                "image_url" | "input_image" | "image" => {
+/// Content parts in chat messages, including normalized Responses requests.
+pub fn message_content_parts(body: &Value) -> impl Iterator<Item = &Value> + Clone {
+    body.get("messages")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|message| message.get("content")?.as_array())
+        .flatten()
+}
+
+/// Inspect the original Responses input before the host translates it to chat.
+/// A turn may contain messages, tool outputs, or bare content parts.
+pub fn responses_content_parts(body: &Value) -> impl Iterator<Item = &Value> + Clone {
+    fn items(value: &Value) -> &[Value] {
+        match value {
+            Value::Array(items) => items,
+            Value::Object(_) => std::slice::from_ref(value),
+            _ => &[],
+        }
+    }
+
+    let input = body.get("input").unwrap_or(&body["messages"]);
+    items(input).iter().flat_map(|item| {
+        if item["type"] == "function_call_output" {
+            items(&item["output"])
+        } else {
+            items(item.get("content").unwrap_or(item))
+        }
+    })
+}
+
+/// Derive the capabilities needed to serve a set of content parts.
+pub fn media_requirements_from_parts<'a>(
+    blocks: impl Iterator<Item = &'a Value>,
+) -> MediaRequirements {
+    let mut requirements = MediaRequirements::default();
+    for block in blocks {
+        match block
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
+            "image_url" | "input_image" | "image" => {
+                requirements.has_media = true;
+                requirements.needs_vision = true;
+            }
+            "audio_url" | "input_audio" | "audio" => {
+                requirements.has_media = true;
+                requirements.needs_audio = true;
+            }
+            "file" | "input_file" => {
+                requirements.has_media = true;
+            }
+            _ => {
+                if block.get("image_url").is_some() || block.get("image").is_some() {
                     requirements.has_media = true;
                     requirements.needs_vision = true;
                 }
-                "audio_url" | "input_audio" | "audio" => {
+                if block.get("audio_url").is_some()
+                    || block.get("audio").is_some()
+                    || block.get("input_audio").is_some()
+                {
                     requirements.has_media = true;
                     requirements.needs_audio = true;
-                }
-                "file" | "input_file" => {
-                    requirements.has_media = true;
-                }
-                _ => {
-                    if block.get("image_url").is_some() || block.get("image").is_some() {
-                        requirements.has_media = true;
-                        requirements.needs_vision = true;
-                    }
-                    if block.get("audio_url").is_some()
-                        || block.get("audio").is_some()
-                        || block.get("input_audio").is_some()
-                    {
-                        requirements.has_media = true;
-                        requirements.needs_audio = true;
-                    }
                 }
             }
         }
@@ -139,7 +178,10 @@ pub fn media_requirements(body: &Value) -> MediaRequirements {
 
 #[cfg(test)]
 mod tests {
-    use super::{classify, media_requirements, strip_split_suffix};
+    use super::{
+        classify, media_requirements, media_requirements_from_parts, responses_content_parts,
+        strip_split_suffix,
+    };
     use serde_json::json;
 
     #[test]
@@ -186,6 +228,25 @@ mod tests {
         assert!(result.needs_vision);
         assert!(result.needs_audio);
         assert!(result.requires_runtime_modality());
+    }
+
+    #[test]
+    fn responses_reads_single_parts_and_tool_outputs_without_scanning_unrelated_fields() {
+        let image = json!({"type":"input_image", "image_url":"https://example.com/photo.png"});
+        for input in [
+            image.clone(),
+            json!([image]),
+            json!({"role":"user","content":image}),
+            json!([{"type":"function_call_output","output":[image]}]),
+        ] {
+            let body = json!({"input":input});
+            assert!(media_requirements_from_parts(responses_content_parts(&body)).needs_vision);
+            assert!(!media_requirements(&body).has_media);
+        }
+        let mut body = json!({"messages":[{"role":"user","content":[image]}]});
+        assert!(media_requirements_from_parts(responses_content_parts(&body)).needs_vision);
+        body["input"] = json!("plain text");
+        assert!(!media_requirements_from_parts(responses_content_parts(&body)).has_media);
     }
 
     #[test]

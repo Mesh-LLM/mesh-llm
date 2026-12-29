@@ -65,6 +65,7 @@ let package = Package(
                 .linkedFramework("Foundation"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),
+                .linkedFramework("OpenDirectory", .when(platforms: [.macOS])),
                 .linkedFramework("SystemConfiguration"),
                 .linkedLibrary("c++"),
             ]

@@ -16,8 +16,9 @@ mod nested_inference;
 mod parse_failure;
 mod request_normalize;
 pub(crate) mod request_parse;
-mod response;
+pub(crate) mod response;
 pub(crate) use response::ServedModelHeaders;
+pub(crate) use response::endpoint_url;
 #[cfg(test)]
 pub(crate) use response::models_response;
 pub(crate) use response::send_503;
@@ -26,6 +27,7 @@ mod response_quality;
 mod routing_rank;
 pub(crate) mod routing_scope;
 pub(crate) mod runtime_events;
+pub(crate) mod specialist_routing;
 pub(crate) mod transport;
 mod trust_policy;
 pub(crate) mod virtual_model;

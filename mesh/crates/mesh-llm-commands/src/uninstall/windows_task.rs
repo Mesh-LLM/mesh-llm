@@ -370,11 +370,11 @@ pub enum BackgroundServiceStop {
 }
 
 /// For `mesh-llm stop` on Windows. The service host starts `mesh-llm serve`
-/// again after any failed exit, and `stop` can only force-end a node that has
-/// no console window, so ending the node alone does not stop the service.
-/// End the scheduled task instead, then the host itself if it outlived its
-/// task, as uninstall does; the host's job takes the node down with it. The
-/// task stays registered and starts again at the next logon.
+/// again after any failed exit, such as that of a node that had to be killed,
+/// so ending the node alone does not stop the service. End the scheduled task
+/// instead: the host then asks its node to stop. End the host itself if it
+/// outlived its task, as uninstall does; its job takes the node down with it.
+/// The task stays registered and starts again at the next logon.
 ///
 /// Only when the node uses `root`, as the running host recorded at its start:
 /// a `stop` aimed at another root (`MESH_LLM_RUNTIME_ROOT`, as tests set it)
