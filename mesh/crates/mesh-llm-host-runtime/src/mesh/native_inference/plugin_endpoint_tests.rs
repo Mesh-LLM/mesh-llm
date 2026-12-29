@@ -13,6 +13,12 @@ const MODEL: &str = "plugin-model";
 /// A minimal OpenAI server: a listing with context, and a chat that answers in
 /// one response or two streamed chunks. Records each chat body.
 async fn spawn_upstream() -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
+    spawn_gated_upstream(None).await
+}
+
+async fn spawn_gated_upstream(
+    chat_gate: Option<Arc<tokio::sync::Notify>>,
+) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}/v1", listener.local_addr().unwrap());
     let bodies: Arc<std::sync::Mutex<Vec<serde_json::Value>>> = Default::default();
@@ -23,6 +29,7 @@ async fn spawn_upstream() -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value
                 return;
             };
             let seen = seen.clone();
+            let chat_gate = chat_gate.clone();
             tokio::spawn(async move {
                 let mut request = Vec::new();
                 let mut buf = [0u8; 8192];
@@ -80,7 +87,17 @@ async fn spawn_upstream() -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value
                     "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
                     payload.len()
                 );
-                let _ = stream.write_all(response.as_bytes()).await;
+                if let Some(gate) = chat_gate
+                    && head.starts_with("POST ")
+                {
+                    // Hold a unary response before headers, or a stream before its terminal event.
+                    let split = response.find("data: [DONE]").unwrap_or(0);
+                    let _ = stream.write_all(&response.as_bytes()[..split]).await;
+                    gate.notified().await;
+                    let _ = stream.write_all(&response.as_bytes()[split..]).await;
+                } else {
+                    let _ = stream.write_all(response.as_bytes()).await;
+                }
                 let _ = stream.shutdown().await;
             });
         }
@@ -335,24 +352,11 @@ async fn native_model_shadows_plugin_descriptor_and_capacity() {
 
 #[tokio::test]
 async fn invocation_guards_follow_stream_until_done() {
-    use crate::mesh::request_tier::{InferenceRequestTier, with_request_tier};
+    use crate::mesh::request_tier::InferenceRequestTier;
     let (address, _) = spawn_upstream().await;
     let provider = plugin_node(address).await;
     let manager = provider.plugin_manager().await.unwrap();
-    let mut request = call(&provider, true);
-    let scope = provider.entry_private_scope();
-    let plugin = super::super::with_private_scope(
-        Some(scope),
-        with_request_tier(
-            InferenceRequestTier::Mesh,
-            provider.prepare_plugin_chat(&mut request, None),
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let mut chunks = plugin.stream();
-    use futures_util::StreamExt;
+    let mut chunks = restricted_chat(&provider, true).await;
     assert!(chunks.next().await.unwrap().is_ok());
     assert_eq!(
         manager.nested_request_tier("engine"),
@@ -366,4 +370,101 @@ async fn invocation_guards_follow_stream_until_done() {
         InferenceRequestTier::Local
     );
     assert!(manager.private_nested_scope("engine").is_none());
+}
+
+async fn restricted_chat(provider: &Node, stream: bool) -> super::plugin_endpoint::PluginChat {
+    use crate::mesh::request_tier::{InferenceRequestTier, with_request_tier};
+    let mut request = call(provider, stream);
+    let scope = provider.entry_private_scope();
+    super::super::with_private_scope(
+        Some(scope),
+        with_request_tier(
+            InferenceRequestTier::Mesh,
+            provider.prepare_plugin_chat(&mut request, None),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+}
+
+#[tokio::test]
+async fn cancelled_chat_drains_to_done_or_disconnects_the_stalled_worker() {
+    use crate::mesh::request_tier::InferenceRequestTier;
+
+    for (streaming, stalled) in [(true, false), (true, true), (false, false)] {
+        let gate = Arc::new(tokio::sync::Notify::new());
+        let (address, bodies) = spawn_gated_upstream(Some(gate.clone())).await;
+        let provider = plugin_node(address).await;
+        let manager = provider.plugin_manager().await.unwrap();
+        let generation = manager.endpoint_generation("engine").await.unwrap();
+        let slots = &provider.native_inference.slots;
+        let available = slots.available_permits();
+        let mut chat = restricted_chat(&provider, streaming).await;
+        if streaming {
+            assert!(chat.next().await.unwrap().is_ok());
+            drop(chat);
+        } else {
+            let task = tokio::spawn(chat.complete());
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while bodies.lock().unwrap().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(slots.available_permits(), available - 1);
+        assert_eq!(
+            manager.nested_request_tier("engine"),
+            InferenceRequestTier::Mesh
+        );
+        assert!(manager.private_nested_scope("engine").is_some());
+
+        if stalled {
+            tokio::time::pause();
+            tokio::time::advance(
+                crate::plugin::private_invocations::ABANDONED_LINGER + Duration::from_secs(1),
+            )
+            .await;
+            tokio::time::resume();
+        } else {
+            gate.notify_one();
+        }
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while manager.private_nested_scope("engine").is_some() {
+                if manager.endpoint_generation("engine").await == Some(generation) {
+                    assert_eq!(
+                        manager.nested_request_tier("engine"),
+                        InferenceRequestTier::Mesh
+                    );
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        let after = manager.endpoint_generation("engine").await;
+        if stalled {
+            // Health probing can already have started a replacement worker.
+            assert_ne!(after, Some(generation));
+            manager.stop_abandoned_chat("engine", generation).await;
+            if after.is_some() {
+                assert_eq!(manager.endpoint_generation("engine").await, after);
+            }
+        } else {
+            assert_eq!(after, Some(generation));
+        }
+        assert_eq!(
+            manager.nested_request_tier("engine"),
+            InferenceRequestTier::Local
+        );
+        assert_eq!(slots.available_permits(), available);
+        assert_eq!(bodies.lock().unwrap().len(), 1);
+        gate.notify_one();
+        provider.endpoint.close().await;
+    }
 }

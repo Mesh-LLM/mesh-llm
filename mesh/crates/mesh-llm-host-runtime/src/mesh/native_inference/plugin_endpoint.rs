@@ -5,33 +5,63 @@ use crate::plugin::{
     private_invocations::PrivateInvocationGuard, tiered_invocations::TieredInvocationGuard,
 };
 use crate::sdk::embedded_openai::SseDecoder;
-use futures_util::{Stream, StreamExt};
+use futures_util::{Stream, StreamExt, TryStreamExt, stream::BoxStream};
 use serde_json::Value;
 
 const CHAT_PATH: &str = "/v1/chat/completions";
 
 pub(super) struct PluginChat {
-    response: reqwest::Response,
-    guards: PluginGuards,
+    replies: Option<BoxStream<'static, Result<Value>>>,
+    drain_on_drop: bool,
+    started: bool,
 }
 
 struct PluginGuards {
-    tier: Option<TieredInvocationGuard>,
-    private: Option<PrivateInvocationGuard>,
+    binding: Option<RestrictedChat>,
     _gpu: Option<plugin_gpu_handoff::PluginGpuHandoffLease>,
     _slot: tokio::sync::OwnedSemaphorePermit,
     _inflight: InflightRequestGuard,
 }
 
-impl PluginGuards {
-    // On cancellation or a broken connection the plugin may still be
-    // working. Drop unfinished guards so the restrictions linger.
+struct RestrictedChat {
+    manager: crate::plugin::PluginManager,
+    name: String,
+    generation: u64,
+    tier: Option<TieredInvocationGuard>,
+    private: Option<PrivateInvocationGuard>,
+}
+
+impl RestrictedChat {
     fn finish(self) {
         if let Some(guard) = self.tier {
             guard.finish();
         }
         if let Some(guard) = self.private {
             guard.finish();
+        }
+    }
+}
+
+impl PluginGuards {
+    fn finish(mut self) {
+        if let Some(binding) = self.binding.take() {
+            binding.finish();
+        }
+    }
+}
+
+impl Drop for PluginGuards {
+    fn drop(&mut self) {
+        // No terminal reply, even after draining. A broken HTTP connection
+        // does not stop nested calls over the plugin's separate control link.
+        if let Some(binding) = self.binding.take() {
+            tokio::spawn(async move {
+                binding
+                    .manager
+                    .stop_abandoned_chat(&binding.name, binding.generation)
+                    .await;
+                binding.finish();
+            });
         }
     }
 }
@@ -147,40 +177,112 @@ impl Node {
         let gpu = Box::pin(plugin_gpu_handoff::acquire_lease(self, name, Some(model)))
             .await
             .map_err(anyhow::Error::msg)?;
-        let guards = PluginGuards {
-            tier: manager
-                .begin_tiered_invocation(name, super::request_tier::current_request_tier()),
-            private: scope.map(|nodes| manager.begin_private_invocation(name, Some(nodes))),
-            _gpu: gpu,
-            _slot: slot,
-            _inflight: inflight,
-        };
-        let response = request
-            .send()
-            .await
-            .context("plugin inference endpoint is unreachable")?;
-        let status = response.status();
-        if !status.is_success() {
-            guards.finish();
-            anyhow::bail!("plugin inference endpoint returned {status}");
-        }
-        Ok(Some(PluginChat { response, guards }))
+        let tier = super::request_tier::current_request_tier();
+        let generation =
+            if scope.is_some() || tier != super::request_tier::InferenceRequestTier::Local {
+                Some(
+                    manager
+                        .endpoint_generation(name)
+                        .await
+                        .context("plugin is not running")?,
+                )
+            } else {
+                None
+            };
+        let name = name.clone();
+        let streaming = call.request.stream;
+        let replies = futures_util::stream::once(async move {
+            // Bind at dispatch, so cancelling an unpolled request never stops a worker.
+            let binding = generation.map(|generation| RestrictedChat {
+                generation,
+                tier: manager.begin_tiered_invocation(&name, tier),
+                private: scope.map(|nodes| manager.begin_private_invocation(&name, Some(nodes))),
+                name,
+                manager,
+            });
+            let guards = PluginGuards {
+                binding,
+                _gpu: gpu,
+                _slot: slot,
+                _inflight: inflight,
+            };
+            dispatch(request, streaming, guards).await
+        })
+        .try_flatten()
+        .boxed();
+        Ok(Some(PluginChat {
+            replies: Some(replies),
+            drain_on_drop: generation.is_some(),
+            started: false,
+        }))
     }
 }
 
+async fn dispatch(
+    request: reqwest::RequestBuilder,
+    streaming: bool,
+    guards: PluginGuards,
+) -> Result<BoxStream<'static, Result<Value>>> {
+    let response = match request.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            if error.is_connect() {
+                guards.finish();
+            }
+            return Err(error).context("plugin inference endpoint is unreachable");
+        }
+    };
+    let status = response.status();
+    if !status.is_success() {
+        guards.finish();
+        anyhow::bail!("plugin inference endpoint returned {status}");
+    }
+    if streaming {
+        return Ok(sse_chunks(response.bytes_stream(), Some(guards)).boxed());
+    }
+    let bytes = response
+        .bytes()
+        .await
+        .context("read plugin chat response")?;
+    guards.finish();
+    let value = serde_json::from_slice(&bytes).context("decode plugin chat response")?;
+    Ok(futures_util::stream::iter([check_response(value)]).boxed())
+}
+
 impl PluginChat {
-    pub(super) async fn complete(self) -> Result<Value> {
-        let value: Value = self
-            .response
-            .json()
-            .await
-            .context("decode plugin chat response")?;
-        self.guards.finish();
-        check_response(value)
+    pub(super) async fn complete(mut self) -> Result<Value> {
+        let response = self.next().await.context("missing plugin chat response")?;
+        self.replies = None;
+        response
     }
 
-    pub(super) fn stream(self) -> impl Stream<Item = Result<Value>> + Unpin {
-        Box::pin(sse_chunks(self.response.bytes_stream(), Some(self.guards)))
+    pub(super) async fn next(&mut self) -> Option<Result<Value>> {
+        self.started = true;
+        let next = self.replies.as_mut()?.next().await;
+        if matches!(next, None | Some(Err(_))) {
+            self.replies = None;
+        }
+        next
+    }
+}
+
+impl Drop for PluginChat {
+    fn drop(&mut self) {
+        if self.started
+            && self.drain_on_drop
+            && let Some(mut replies) = self.replies.take()
+        {
+            // Continue the same HTTP request, including a pending send. Keep
+            // backpressure and the admission limits until the worker replies.
+            tokio::spawn(async move {
+                let drain = async { while let Some(Ok(_)) = replies.next().await {} };
+                let _ = tokio::time::timeout(
+                    crate::plugin::private_invocations::ABANDONED_LINGER,
+                    drain,
+                )
+                .await;
+            });
+        }
     }
 }
 
@@ -201,14 +303,12 @@ fn sse_chunks<B: AsRef<[u8]>>(
         |(mut bytes, mut decoder, guards)| async move {
             loop {
                 if let Some(event) = decoder.pop() {
-                    anyhow::ensure!(
-                        event.event_type.as_deref() != Some("error"),
-                        "plugin inference failed"
-                    );
-                    if event.data.trim() == "[DONE]" {
+                    let error = event.event_type.as_deref() == Some("error");
+                    if error || event.data.trim() == "[DONE]" {
                         if let Some(guards) = guards {
                             guards.finish();
                         }
+                        anyhow::ensure!(!error, "plugin inference failed");
                         return Ok(None);
                     }
                     if event.data.is_empty() {
@@ -216,7 +316,15 @@ fn sse_chunks<B: AsRef<[u8]>>(
                     }
                     let value =
                         serde_json::from_str(&event.data).context("decode plugin chat chunk")?;
-                    return Ok(Some((check_response(value)?, (bytes, decoder, guards))));
+                    match check_response(value) {
+                        Ok(chunk) => return Ok(Some((chunk, (bytes, decoder, guards)))),
+                        Err(error) => {
+                            if let Some(guards) = guards {
+                                guards.finish();
+                            }
+                            return Err(error);
+                        }
+                    }
                 }
                 let part = bytes
                     .next()

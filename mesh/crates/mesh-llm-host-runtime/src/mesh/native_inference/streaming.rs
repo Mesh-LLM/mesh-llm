@@ -68,7 +68,7 @@ impl Node {
         if let Some(plugin) =
             progress_within(idle, Box::pin(self.prepare_plugin_chat(&mut call, None))).await??
         {
-            let mut chunks = plugin.stream();
+            let mut chunks = plugin;
             let mut normalization = ChatStreamNormalizationState::default();
             loop {
                 let chunk = tokio::select! {
@@ -212,11 +212,11 @@ async fn serve_plugin_chat(
     if !stream {
         let response = tokio::select! {
             _ = send.stopped() => return Ok(()),
-            response = plugin.complete() => response?,
+            response = progress_within(idle, plugin.complete()) => response??,
         };
         return send_value(send, &response).await;
     }
-    let mut chunks = plugin.stream();
+    let mut chunks = plugin;
     let mut normalization = ChatStreamNormalizationState::default();
     loop {
         let chunk = tokio::select! {
