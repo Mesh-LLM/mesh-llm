@@ -241,3 +241,36 @@ fn assert_missing_plugin_snapshots(collector: &RuntimeDataCollector) {
     );
     assert!(collector.plugin_endpoint_snapshot("beta", "chat").is_none());
 }
+
+#[test]
+fn endpoint_refresh_replaces_one_plugins_routes_and_preserves_other_reports() {
+    let collector = RuntimeDataCollector::new();
+    publish_alpha_plugin_reports(&collector);
+    publish_beta_plugin_reports(&collector);
+    let alpha = plugin_data_producer(&collector, "alpha");
+    let mut route = collector.plugin_endpoint_snapshot("alpha", "chat").unwrap();
+    assert!(!alpha.replace_plugin_endpoints(vec![route.clone()]));
+    route.endpoint_id = "next".into();
+    assert!(alpha.replace_plugin_endpoints(vec![route.clone()]));
+    assert!(
+        collector
+            .plugin_endpoint_snapshot("alpha", "chat")
+            .is_none()
+    );
+    assert_eq!(
+        collector.plugin_endpoint_snapshot("alpha", "next"),
+        Some(route)
+    );
+    assert!(
+        collector
+            .plugin_endpoint_snapshot("beta", "embed")
+            .is_some()
+    );
+    assert!(alpha.replace_plugin_endpoints(vec![]));
+    assert!(
+        collector
+            .plugin_endpoint_snapshot("alpha", "next")
+            .is_none()
+    );
+    assert!(collector.plugin_snapshot("alpha").summary.is_some());
+}

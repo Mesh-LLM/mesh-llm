@@ -339,6 +339,7 @@ impl RuntimeDataCollector {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn publish_plugin_endpoint(
         &self,
         key: PluginEndpointKey,
@@ -346,6 +347,38 @@ impl RuntimeDataCollector {
     ) -> bool {
         self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
             upsert_plugin_endpoint(&mut snapshots.plugin_endpoints, key, value)
+        })
+    }
+
+    /// Publish a complete health round in one snapshot. Routes no longer
+    /// declared by this plugin disappear in the same update.
+    pub(crate) fn replace_plugin_endpoints(
+        &self,
+        plugin: &str,
+        endpoints: Vec<PluginEndpointSummary>,
+    ) -> bool {
+        if endpoints
+            .iter()
+            .any(|endpoint| endpoint.plugin_name != plugin)
+        {
+            return false;
+        }
+        self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
+            let snapshot = &mut snapshots.plugin_endpoints;
+            let before = snapshot.entries.len();
+            snapshot.entries.retain(|key, _| {
+                key.plugin_name != plugin
+                    || endpoints.iter().any(|e| e.endpoint_id == key.endpoint_id)
+            });
+            let mut changed = before != snapshot.entries.len();
+            for endpoint in endpoints {
+                let key = PluginEndpointKey {
+                    plugin_name: endpoint.plugin_name.clone(),
+                    endpoint_id: endpoint.endpoint_id.clone(),
+                };
+                changed |= upsert_plugin_endpoint(snapshot, key, endpoint);
+            }
+            changed
         })
     }
 
