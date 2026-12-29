@@ -230,9 +230,12 @@ pub fn apply_transitive_ann(
     existing.models = ann.models.clone();
     existing.available_models.clear();
     // A peer's requested models and model interests are for its direct
-    // peers to see: a relay's copy, signed or not, is ignored.
-    existing.requested_models.clear();
-    existing.explicit_model_interests.clear();
+    // peers to see: a relay's copy, signed or not, is ignored. Keep what an
+    // admitted direct peer already told us directly.
+    if !existing.is_admitted() {
+        existing.requested_models.clear();
+        existing.explicit_model_interests.clear();
+    }
     existing.owner_attestation = ann.owner_attestation.clone();
     if ann.model_source.is_some() {
         existing.model_source = ann.model_source.clone();

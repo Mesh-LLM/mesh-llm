@@ -50,15 +50,7 @@ pub(super) async fn execute_peer_request(
             .native_model_lifecycle
             .get()
             .is_some_and(|lifecycle| lifecycle.manages(&model))
-        || match ctx.plugin_manager {
-            Some(manager) => matches!(
-                manager
-                    .inference_endpoint_for_request(&model, &request.client_path)
-                    .await,
-                Ok(Some(_))
-            ),
-            None => false,
-        };
+        || plugin_serves_request(ctx, &model, &request.client_path).await;
     if runs_here {
         ctx.node.record_request(&model);
     }
@@ -74,6 +66,22 @@ pub(super) async fn execute_peer_request(
     .await
 }
 
+async fn plugin_serves_request(
+    ctx: &IngressRouteContext<'_>,
+    model: &str,
+    client_path: &str,
+) -> bool {
+    match ctx.plugin_manager {
+        Some(manager) => matches!(
+            manager
+                .inference_endpoint_for_request(model, client_path)
+                .await,
+            Ok(Some(_))
+        ),
+        None => false,
+    }
+}
+
 pub(super) async fn local_model_unavailable(
     stream: ClientStream,
     request: &proxy::BufferedHttpRequest,
@@ -86,16 +94,7 @@ pub(super) async fn local_model_unavailable(
     // loading or draining (all-`None` candidates) can share that id with a
     // plugin that serves a different class, and a peer request assigned here
     // must not 503 while the plugin could answer it.
-    let plugin_serves_request = match ctx.plugin_manager {
-        Some(manager) => matches!(
-            manager
-                .inference_endpoint_for_request(model, &request.client_path)
-                .await,
-            Ok(Some(_))
-        ),
-        None => false,
-    };
-    if plugin_serves_request {
+    if plugin_serves_request(ctx, model, &request.client_path).await {
         return try_route_plugin_model(ctx, stream, request, model, observer).await;
     }
     super::record_pre_routing_rejection(ctx, Some(model), 503).await;

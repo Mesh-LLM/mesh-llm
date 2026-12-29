@@ -287,9 +287,8 @@ Scales to hundreds of clients without O(n²) gossip cost.
 
 ## Demand-Aware Rebalancing
 
-- `record_request(model)` increments per-model counter on every API proxy request
-- `snapshot_request_rates()` computes delta each gossip cycle (requests/min)
-- Rates gossipped in `PeerAnnouncement.request_rates`
+- `record_request(model)` increments the local per-model demand counter on every API proxy request (and on peer requests for models this node runs)
+- Demand stays local to each node and is not gossiped across the mesh
 - Standby nodes check on 60s timer + topology changes via `tokio::select!`
 - Promotion triggers: (1) model with 0 servers, (2) ≥3x demand imbalance + ≥10 req/min, (3) single hot model ≥10 req/min
 
