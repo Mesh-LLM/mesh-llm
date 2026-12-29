@@ -297,6 +297,7 @@ pub(super) async fn mark_plugin_running(plugin: &ExternalPlugin, generation: u64
     let pid = child.id();
     let (outbound_tx, _outbound_rx) = mpsc::channel(1);
     *plugin.runtime.lock().await = Some(PluginRuntime {
+        lifetime: tokio::sync::watch::Sender::new(()),
         managed_models: Vec::new(),
         generation,
         started: true,
@@ -908,6 +909,7 @@ async fn try_send_channel_message_does_not_block_on_a_full_outbound_queue() {
         .expect("sleep process should start for outbound-queue test");
     let (outbound_tx, outbound_rx) = mpsc::channel(1);
     *plugin.runtime.lock().await = Some(PluginRuntime {
+        lifetime: tokio::sync::watch::Sender::new(()),
         managed_models: Vec::new(),
         generation: 1,
         started: true,

@@ -97,7 +97,29 @@ pub(crate) fn plugin_inference_descriptor(
     }
 }
 
+pub(crate) struct ChatWorker {
+    pub(crate) generation: u64,
+    pub(super) stopped: tokio::sync::watch::Receiver<()>,
+}
+
+impl ChatWorker {
+    pub(crate) async fn wait_stopped(&mut self) {
+        // Nothing is sent. Closure signals that even a concurrent shutdown
+        // which already took this runtime has finished with it.
+        let _ = self.stopped.changed().await;
+    }
+}
+
 impl PluginManager {
+    pub(crate) async fn chat_worker(&self, route: &InferenceEndpointRoute) -> Option<ChatWorker> {
+        self.inner
+            .plugins
+            .get(&route.plugin_name)?
+            .chat_worker(route)
+            .await
+    }
+
+    #[cfg(test)]
     pub(crate) async fn endpoint_generation(&self, name: &str) -> Option<u64> {
         self.inner.plugins.get(name)?.current_generation().await
     }

@@ -109,6 +109,10 @@ async fn spawn_gated_upstream(
 }
 
 async fn plugin_node(address: String) -> Node {
+    plugin_node_with_address(move || address.clone()).await
+}
+
+async fn plugin_node_with_address(address: impl Fn() -> String + Send + Sync + 'static) -> Node {
     let node = Node::new_for_tests(NodeRole::Host { http_port: 9 })
         .await
         .unwrap();
@@ -116,7 +120,7 @@ async fn plugin_node(address: String) -> Node {
         let manifest = mesh_llm_plugin::plugin_manifest()
             .item(mesh_llm_plugin::openai_http_inference_endpoint(
                 "upstream",
-                address.clone(),
+                address(),
             ))
             .build();
         let plugin = SimplePlugin::new(
@@ -474,6 +478,13 @@ async fn cancelled_chat_drains_to_done_or_disconnects_the_stalled_worker() {
 
 async fn exclusive_gpu_node(address: String) -> Node {
     let node = plugin_node(address).await;
+    enable_exclusive_gpu(&node).await;
+    node
+}
+
+async fn enable_exclusive_gpu(
+    node: &Node,
+) -> tokio::sync::mpsc::Receiver<crate::runtime::ModelIntent> {
     let config = toml::from_str(
         r#"
         [[models]]
@@ -489,11 +500,11 @@ async fn exclusive_gpu_node(address: String) -> Node {
     "#,
     )
     .unwrap();
-    let (lifecycle, _, _) =
+    let (lifecycle, intents, _) =
         crate::runtime::native_model_lifecycle::NativeModelLifecycle::test_service(&config);
     node.set_applied_config_for_test(config).await;
     assert!(node.native_model_lifecycle.set(lifecycle).is_ok());
-    node
+    intents
 }
 
 #[tokio::test]
@@ -614,4 +625,131 @@ async fn prepared_chat_never_sends_to_a_replacement_at_the_same_address() {
     // A new selection can still use the replacement.
     assert!(restricted_chat(&node, false).await.complete().await.is_ok());
     assert_eq!(bodies.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn worker_change_during_gpu_wait_never_sends_to_the_old_address() {
+    let (old, old_bodies) = spawn_upstream().await;
+    let (new, new_bodies) = spawn_upstream().await;
+    let address = Arc::new(std::sync::Mutex::new(old.clone()));
+    let advertised = address.clone();
+    let node = plugin_node_with_address(move || advertised.lock().unwrap().clone()).await;
+    enable_exclusive_gpu(&node).await;
+    let manager = node.plugin_manager().await.unwrap();
+    let generation = manager.endpoint_generation("engine").await.unwrap();
+    let lifecycle = node.native_model_lifecycle.get().unwrap();
+    let lease = lifecycle.acquire_exclusive_gpu_handoff().await.unwrap();
+    let mut waits = lifecycle.install_gate_wait_checkpoint();
+    let provider = node.clone();
+    let chat = tokio::spawn(async move {
+        super::super::with_private_scope(
+            Some(provider.entry_private_scope()),
+            provider.native_chat_completion(call(&provider, false)),
+        )
+        .await
+    });
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), waits.recv())
+            .await
+            .unwrap(),
+        Some("exclusive_gpu_handoff_write")
+    );
+    *address.lock().unwrap() = new.clone();
+    manager.stop_abandoned_chat("engine", generation).await;
+    manager.manifest("engine").await.unwrap().unwrap();
+    let replacement = manager.endpoint_generation("engine").await.unwrap();
+    assert_ne!(generation, replacement);
+    drop(lease);
+    assert!(chat.await.unwrap().is_err());
+    // A stale discovery report must also fail before a new handoff.
+    manager
+        .set_test_inference_endpoints(vec![endpoint(old)])
+        .await;
+    assert!(
+        node.native_chat_completion(call(&node, false))
+            .await
+            .is_err()
+    );
+    assert!(old_bodies.lock().unwrap().is_empty());
+    assert!(new_bodies.lock().unwrap().is_empty());
+    manager
+        .set_test_inference_endpoints(vec![endpoint(new)])
+        .await;
+    node.native_chat_completion(call(&node, false))
+        .await
+        .unwrap();
+    assert_eq!(new_bodies.lock().unwrap().len(), 1);
+    assert_eq!(
+        manager.endpoint_generation("engine").await,
+        Some(replacement)
+    );
+}
+
+#[tokio::test]
+async fn worker_change_holds_gpu_until_concurrent_shutdown_finishes() {
+    use futures_util::FutureExt;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (address, _) = spawn_gated_upstream(Some(gate.clone()), true).await;
+    let node = exclusive_gpu_node(address).await;
+    let lifecycle = node.native_model_lifecycle.get().unwrap();
+    let manager = node.plugin_manager().await.unwrap();
+    let generation = manager.endpoint_generation("engine").await.unwrap();
+    let mut chat = restricted_chat(&node, true).await;
+    assert!(chat.next().await.unwrap().is_ok());
+    assert!(chat.next().await.unwrap().is_ok());
+    // Pause the same runtime failure path used by supervision at the join,
+    // after it has removed the worker but before it drops the runtime.
+    let shutdown = manager.stop_abandoned_chat("engine", generation);
+    tokio::pin!(shutdown);
+    assert!(shutdown.as_mut().now_or_never().is_none());
+    assert_ne!(
+        manager.endpoint_generation("engine").await,
+        Some(generation)
+    );
+    gate.notify_one();
+    assert!(chat.next().await.unwrap().is_err());
+    tokio::task::yield_now().await;
+    assert!(lifecycle.gate_is_held("native"));
+    assert!(manager.private_nested_scope("engine").is_some());
+    shutdown.await;
+    let _next = tokio::time::timeout(
+        Duration::from_secs(5),
+        lifecycle.acquire_exclusive_gpu_handoff(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!manager.has_active_exclusive_gpu_handoff("engine"));
+    assert!(manager.private_nested_scope("engine").is_none());
+}
+
+#[tokio::test]
+async fn native_plugin_endpoint_never_receives_chat_after_failed_gpu_handoff() {
+    use crate::runtime::ModelIntent;
+
+    let (address, bodies) = spawn_upstream().await;
+    let node = plugin_node(address).await;
+    let mut intents = enable_exclusive_gpu(&node).await;
+    node.native_model_lifecycle
+        .get()
+        .unwrap()
+        .record_loaded("native", "runtime-1", "native", 4321);
+    let dispatch =
+        tokio::spawn(async move { node.native_chat_completion(call(&node, false)).await });
+    let Some(ModelIntent::Unload {
+        completion: Some(completion),
+        ..
+    }) = tokio::time::timeout(Duration::from_secs(5), intents.recv())
+        .await
+        .unwrap()
+    else {
+        panic!("expected GPU unload intent")
+    };
+    assert!(bodies.lock().unwrap().is_empty());
+    completion
+        .send(Err(anyhow::anyhow!("cannot unload")))
+        .unwrap();
+    let error = dispatch.await.unwrap().unwrap_err();
+    assert!(error.to_string().contains("plugin_gpu_handoff_failed"));
+    assert!(bodies.lock().unwrap().is_empty());
 }

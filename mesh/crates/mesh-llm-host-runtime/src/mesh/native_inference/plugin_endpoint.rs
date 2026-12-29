@@ -2,7 +2,8 @@
 use super::*;
 use crate::network::openai::ingress::plugin_gpu_handoff;
 use crate::plugin::{
-    private_invocations::PrivateInvocationGuard, tiered_invocations::TieredInvocationGuard,
+    inference_routing::ChatWorker, private_invocations::PrivateInvocationGuard,
+    tiered_invocations::TieredInvocationGuard,
 };
 use crate::sdk::embedded_openai::SseDecoder;
 use futures_util::{Stream, StreamExt, TryStreamExt, stream::BoxStream};
@@ -30,7 +31,7 @@ struct PluginGuards {
 struct WorkerBinding {
     manager: crate::plugin::PluginManager,
     name: String,
-    generation: u64,
+    worker: ChatWorker,
     tier: Option<TieredInvocationGuard>,
     private: Option<PrivateInvocationGuard>,
 }
@@ -61,13 +62,14 @@ impl Drop for PendingChat {
         // No terminal reply, even after draining. A broken HTTP connection
         // does not stop nested calls over the plugin's separate control link.
         if let Some(mut guards) = self.0.take()
-            && let Some(binding) = guards.binding.take()
+            && let Some(mut binding) = guards.binding.take()
         {
             tokio::spawn(async move {
                 binding
                     .manager
-                    .stop_abandoned_chat(&binding.name, binding.generation)
+                    .stop_abandoned_chat(&binding.name, binding.worker.generation)
                     .await;
+                binding.worker.wait_stopped().await;
                 binding.finish();
                 drop(guards);
             });
@@ -177,39 +179,31 @@ impl Node {
                 .redirect(reqwest::redirect::Policy::none()),
             _ => anyhow::bail!("unsupported plugin endpoint scheme"),
         };
+        // Pin the admitted target before handoff can wait for native models.
+        let worker = manager
+            .chat_worker(&endpoint)
+            .await
+            .context("plugin endpoint changed before handoff")?;
         let gpu = Box::pin(plugin_gpu_handoff::acquire_lease(self, name, Some(model)))
             .await
             .map_err(anyhow::Error::msg)?;
         let tier = super::request_tier::current_request_tier();
-        let generation = if gpu.is_some()
+        let drain_on_drop = gpu.is_some()
             || scope.is_some()
-            || tier != super::request_tier::InferenceRequestTier::Local
-        {
-            Some(
-                manager
-                    .endpoint_generation(name)
-                    .await
-                    .context("plugin is not running")?,
-            )
-        } else {
-            None
-        };
-        let builder = match generation {
-            Some(generation) => bind_connection(builder, manager.clone(), name.clone(), generation),
-            None => builder,
-        };
+            || tier != super::request_tier::InferenceRequestTier::Local;
+        let name = name.clone();
+        let builder = bind_connection(builder, manager.clone(), endpoint, worker.generation);
         let request = builder
             .build()
             .context("build plugin HTTP client")?
             .post(url)
             .header("content-type", "application/json")
             .body(body);
-        let name = name.clone();
         let streaming = call.request.stream;
         let replies = futures_util::stream::once(async move {
             // Bind at dispatch, so cancelling an unpolled request never stops a worker.
-            let binding = generation.map(|generation| WorkerBinding {
-                generation,
+            let binding = drain_on_drop.then(|| WorkerBinding {
+                worker,
                 tier: manager.begin_tiered_invocation(&name, tier),
                 private: scope.map(|nodes| manager.begin_private_invocation(&name, Some(nodes))),
                 name,
@@ -227,7 +221,7 @@ impl Node {
         .boxed();
         Ok(Some(PluginChat {
             replies: Some(replies),
-            drain_on_drop: generation.is_some(),
+            drain_on_drop,
             started: false,
         }))
     }
@@ -239,14 +233,20 @@ impl Node {
 fn bind_connection(
     builder: reqwest::ClientBuilder,
     manager: crate::plugin::PluginManager,
-    name: String,
+    endpoint: crate::plugin::InferenceEndpointRoute,
     generation: u64,
 ) -> reqwest::ClientBuilder {
+    let endpoint = Arc::new(endpoint);
     builder.connector_layer(tower::ServiceBuilder::new().and_then(move |connection| {
         let manager = manager.clone();
-        let name = name.clone();
+        let endpoint = endpoint.clone();
         async move {
-            if manager.endpoint_generation(&name).await != Some(generation) {
+            if manager
+                .chat_worker(&endpoint)
+                .await
+                .map(|worker| worker.generation)
+                != Some(generation)
+            {
                 return Err(tower::BoxError::from("plugin restarted before dispatch"));
             }
             Ok(connection)
