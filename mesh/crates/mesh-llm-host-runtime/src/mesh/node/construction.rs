@@ -271,9 +271,7 @@ impl Node {
         node.maybe_start_control_listener(
             secret_key,
             owner_config.as_ref().and_then(|config| config.control_bind),
-            owner_config
-                .as_ref()
-                .and_then(|config| config.control_advertise_addr),
+            owner_config.as_ref().and_then(|c| c.control_advertise_addr),
         )
         .await?;
 
