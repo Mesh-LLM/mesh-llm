@@ -931,6 +931,12 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             RUNTIME_CATEGORY,
             15,
         )),
+        "models.<model-ref>.specialties" => Some(sp(
+            "Domain specialties",
+            "Domain specialties ({ domain, scope, description }) advertised for specialist decision routing.",
+            RUNTIME_CATEGORY,
+            16,
+        )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(
                 "Context window size",

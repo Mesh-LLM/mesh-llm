@@ -215,3 +215,51 @@ async fn automatic_draw_under_the_receipts_tier_keeps_only_qualifying_hosts() {
         "under the receipts tier only the peer with receipts is drawn, not {plain:?} or this node"
     );
 }
+
+#[tokio::test]
+/// Passive client (`build_mesh_request_plan`) must apply `x-mesh-target` and
+/// `x-mesh-exclude` to the final host list before ranking so an excluded
+/// replica cannot reappear on the first attempt or a 503 retry.
+async fn passive_plan_applies_mesh_target_and_exclude_to_final_hosts() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .expect("node");
+    let peer_a = peer(&node, Some(ModelWorkloadClass::CausalGeneration), false).await;
+    let peer_b = peer(&node, Some(ModelWorkloadClass::CausalGeneration), false).await;
+    let affinity = AffinityRouter::new();
+    let hex_of = |id: iroh::EndpointId| hex::encode(id.as_bytes());
+
+    let mut excluded_req = automatic_request_with_headers(&[("x-mesh-exclude", hex_of(peer_b))]);
+    let excluded_plan = build_mesh_request_plan(&node, &mut excluded_req, false, &affinity)
+        .await
+        .unwrap_or_else(|_| panic!("eligible replica A must remain routable"));
+    assert_eq!(
+        excluded_plan.target_hosts,
+        vec![peer_a],
+        "x-mesh-exclude must remove peer B from the final host plan"
+    );
+
+    let mut targeted_req = automatic_request_with_headers(&[("x-mesh-target", hex_of(peer_a))]);
+    let targeted_plan = build_mesh_request_plan(&node, &mut targeted_req, false, &affinity)
+        .await
+        .unwrap_or_else(|_| panic!("pinned replica A must remain routable"));
+    assert_eq!(
+        targeted_plan.target_hosts,
+        vec![peer_a],
+        "x-mesh-target must restrict the final host plan to peer A"
+    );
+
+    // Excluding both replicas must fail with NoHostsAvailable rather than
+    // falling back to an excluded host.
+    let mut both_excluded = automatic_request_with_headers(&[(
+        "x-mesh-exclude",
+        format!("{},{}", hex_of(peer_a), hex_of(peer_b)),
+    )]);
+    assert!(
+        matches!(
+            build_mesh_request_plan(&node, &mut both_excluded, false, &affinity).await,
+            Err(MeshRequestFailure::NoHostsAvailable)
+        ),
+        "excluding every replica must yield NoHostsAvailable"
+    );
+}

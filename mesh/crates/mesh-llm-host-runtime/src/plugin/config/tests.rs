@@ -351,6 +351,7 @@ fn test_model(name: &str) -> ModelConfigEntry {
         request_defaults: None,
         multimodal: None,
         advanced: None,
+        specialties: None,
         gpu_id_from_legacy_shim: false,
     }
 }

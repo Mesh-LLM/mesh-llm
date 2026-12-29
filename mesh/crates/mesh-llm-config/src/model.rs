@@ -359,6 +359,7 @@ pub struct ModelConfigEntry {
     pub lifecycle: crate::managed_models::ModelLifecycle,
     pub source: crate::managed_models::ModelSource,
     pub download_sources: Option<Vec<String>>,
+    pub specialties: Option<Vec<mesh_llm_types::mesh::ModelSpecialty>>,
     pub mmproj: Option<String>,
     pub ctx_size: Option<u32>,
     pub gpu_id: Option<String>,
@@ -385,12 +386,9 @@ impl Serialize for ModelConfigEntry {
     where
         S: serde::Serializer,
     {
-        let mut state = serializer.serialize_struct("ModelConfigEntry", 20)?;
+        let mut state = serializer.serialize_struct("ModelConfigEntry", 21)?;
         state.serialize_field("model", &self.model)?;
         self.serialize_model_management(&mut state)?;
-        if let Some(value) = &self.download_sources {
-            state.serialize_field("download_sources", value)?;
-        }
         if let Some(value) = &self.mmproj {
             state.serialize_field("mmproj", value)?;
         }
@@ -1373,6 +1371,8 @@ pub(crate) struct RawModelConfigEntry {
     #[serde(default)]
     download_sources: Option<Vec<String>>,
     #[serde(default)]
+    specialties: Option<Vec<mesh_llm_types::mesh::ModelSpecialty>>,
+    #[serde(default)]
     mmproj: Option<String>,
     #[serde(default)]
     ctx_size: Option<u32>,
@@ -1533,6 +1533,7 @@ impl ModelConfigEntry {
             lifecycle: raw.lifecycle,
             source: raw.source,
             download_sources: raw.download_sources,
+            specialties: raw.specialties,
 
             mmproj: multimodal
                 .as_ref()
