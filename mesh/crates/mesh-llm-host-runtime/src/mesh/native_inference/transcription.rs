@@ -1,4 +1,5 @@
 use super::*;
+use crate::network::openai::workload_routing::descriptor_supports_live_transcription;
 use crate::sdk::native::transcription::{RealtimeTranscriptionConfig, TranscriptionSession};
 
 struct SessionAdmission {
@@ -31,12 +32,7 @@ impl Node {
             .into_iter()
             .filter(|model| {
                 model.target.provider_node_id == self.endpoint.id().to_string()
-                    && model
-                        .descriptor
-                        .metadata
-                        .as_ref()
-                        .and_then(|meta| meta.workload_class.as_ref())
-                        == Some(&ModelWorkloadClass::SpeechRecognition)
+                    && descriptor_supports_live_transcription(&model.descriptor)
             })
             .collect();
         let callable: Vec<_> = local
@@ -256,6 +252,19 @@ mod tests {
 
     #[tokio::test]
     async fn a_local_speech_backend_executes_without_any_http_server() {
+        assert_native_speech_session(ModelWorkloadClass::SpeechRecognition, &[]).await;
+    }
+
+    #[tokio::test]
+    async fn a_live_onnx_speech_backend_uses_the_same_native_session() {
+        assert_native_speech_session(
+            ModelWorkloadClass::Transcription,
+            &["transcription", "live_transcription"],
+        )
+        .await;
+    }
+
+    async fn assert_native_speech_session(workload_class: ModelWorkloadClass, operations: &[&str]) {
         let node = Node::new_for_tests(NodeRole::Host { http_port: 9 })
             .await
             .unwrap();
@@ -269,7 +278,8 @@ mod tests {
             },
             capabilities_known: true,
             metadata: Some(ServedModelMetadata {
-                workload_class: Some(ModelWorkloadClass::SpeechRecognition),
+                workload_class: Some(workload_class),
+                operations: operations.iter().map(ToString::to_string).collect(),
                 ..Default::default()
             }),
             ..Default::default()
@@ -294,7 +304,7 @@ mod tests {
             model: "speech#fast".into(),
             input_sample_rate: 48_000,
             language: Some("de".into()),
-            prompt: Some("jargon".into()),
+            prompt: None,
             turn_detection: None,
             step_ms: Some(400),
             tentative: true,
