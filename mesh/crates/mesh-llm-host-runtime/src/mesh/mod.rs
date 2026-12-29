@@ -104,7 +104,7 @@ mod plugin_events;
 pub(crate) mod plugin_keys;
 mod plugin_mesh;
 mod plugin_streams;
-mod pre_admission;
+pub(crate) mod pre_admission;
 pub(crate) mod private_nodes;
 mod private_scope;
 pub(crate) mod request_tier;

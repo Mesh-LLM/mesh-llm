@@ -7,7 +7,7 @@ impl Node {
         conn: Connection,
         remote: EndpointId,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        Box::pin(self._dispatch_streams(conn, remote))
+        Box::pin(self._dispatch_streams(conn, remote, None))
     }
 
     pub(crate) async fn dispatch_mesh_stream(
@@ -21,9 +21,6 @@ impl Node {
     ) -> bool {
         if stream_type == STREAM_TUNNEL {
             return self.forward_tunnel_stream(send, recv).await;
-        }
-        if stream_type == STREAM_TUNNEL_HTTP {
-            return self.forward_tunnel_http_stream(remote, send, recv).await;
         }
 
         self.spawn_non_tunnel_mesh_stream(remote, protocol, stream_type, send, recv, slot);
@@ -42,15 +39,15 @@ impl Node {
         true
     }
 
-    pub(crate) async fn forward_tunnel_http_stream(
+    async fn forward_tunnel_http_stream(
         &self,
-        remote: EndpointId,
+        caller: crate::mesh::pre_admission::HttpCaller,
         send: iroh::endpoint::SendStream,
         recv: iroh::endpoint::RecvStream,
     ) -> bool {
         if self
             .tunnel_http_tx
-            .send((remote, send, recv))
+            .send((caller, send, recv))
             .await
             .is_err()
         {
@@ -60,7 +57,12 @@ impl Node {
         true
     }
 
-    pub(crate) async fn _dispatch_streams(&self, conn: Connection, remote: EndpointId) {
+    pub(crate) async fn _dispatch_streams(
+        &self,
+        conn: Connection,
+        remote: EndpointId,
+        passive_http: Option<tokio::sync::watch::Sender<usize>>,
+    ) {
         let protocol = connection_protocol(&conn);
         let dispatcher_stable_id = conn.stable_id();
         let pre_admission_slots = super::super::pre_admission::PreAdmissionSlots::new();
@@ -89,6 +91,20 @@ impl Node {
             // An enforced owner policy lets only gossip in before admission.
             if accepted.stream_type != STREAM_GOSSIP {
                 admitted_stream.notify_one();
+            }
+            if accepted.stream_type == STREAM_TUNNEL_HTTP {
+                let caller = crate::mesh::pre_admission::HttpCaller {
+                    remote: accepted.remote,
+                    activity: passive_http.clone(),
+                };
+                if !self.forward_tunnel_http_stream(caller, send, recv).await {
+                    break;
+                }
+                continue;
+            }
+            if accepted.stream_type == STREAM_PEER_LEAVING {
+                self.spawn_peer_leaving_stream(accepted.remote, recv, dispatcher_stable_id);
+                continue;
             }
             let slot = match pre_admission_slots.claim(accepted.stream_type) {
                 super::super::pre_admission::SlotClaim::Unlimited => None,

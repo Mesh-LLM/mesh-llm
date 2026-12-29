@@ -593,16 +593,26 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     transforms: RequestTransforms,
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
+    read_ingress_request(stream, plugin_manager, transforms, response_store, || {}).await
+}
+
+pub(super) async fn read_ingress_request(
+    stream: &mut super::client_stream::ClientStream,
+    plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
+    response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
+    on_headers: impl FnOnce(),
+) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
     let response_peer = stream.peer_addr().ok().map(|address| address.ip());
     let sender = stream.sender();
-    let result = read_http_request_with_limits_with_context(
+    let result = read_buffered_request(
         stream,
         HTTP_READ_LIMITS,
         plugin_manager,
         transforms,
         response_store,
-        response_peer,
-        sender,
+        (response_peer, sender),
+        on_headers,
     )
     .await;
     let known = match &result {
@@ -685,6 +695,30 @@ async fn read_http_request_with_limits_with_context<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    read_buffered_request(
+        stream,
+        limits,
+        plugin_manager,
+        transforms,
+        response_store,
+        (response_peer, sender),
+        || {},
+    )
+    .await
+}
+
+async fn read_buffered_request<S>(
+    stream: &mut S,
+    limits: HttpReadLimits,
+    plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
+    response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
+    (response_peer, sender): (Option<std::net::IpAddr>, RequestSender),
+    on_headers: impl FnOnce(),
+) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let mut raw = Vec::with_capacity(8192);
     let (parsed, checked) = tokio::time::timeout(
         HTTP_HEADER_READ_TIMEOUT,
@@ -705,6 +739,9 @@ where
     }
     let body_limits = body_limits_for_path(&parsed.path, limits);
     let header_end = parsed.header_end;
+    // Valid uploads can outlast the mesh admission window. Body size and
+    // throughput are still enforced by the bounded reader below.
+    on_headers();
     let body = read_buffered_request_body(stream, &mut raw, &parsed, header_end, body_limits)
         .await
         .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
@@ -949,6 +986,21 @@ where
     Ok(Vec::new())
 }
 
+// Waiting for response credit must not suspend the upload deadline. Charge
+// the interim response to the same grace period as the first body bytes.
+async fn write_continue<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    deadline: &BodyReadDeadline,
+) -> Result<()> {
+    tokio::time::timeout_at(
+        deadline.at(0),
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n"),
+    )
+    .await
+    .context("timed out writing HTTP 100 Continue")??;
+    Ok(())
+}
+
 async fn read_chunked_request_body<S>(
     stream: &mut S,
     raw: &mut Vec<u8>,
@@ -968,7 +1020,7 @@ where
             return Ok(decoder.into_body());
         }
         if !sent_continue && parsed.expects_continue {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;
@@ -1000,7 +1052,7 @@ where
     let mut sent_continue = false;
     while raw.len() < body_end {
         if !sent_continue && parsed.expects_continue && content_length > 0 {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;

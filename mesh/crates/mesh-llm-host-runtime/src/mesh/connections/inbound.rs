@@ -4,7 +4,11 @@ use crate::logging::OperationalAuditContext;
 mod stage;
 
 impl Node {
-    pub(crate) async fn handle_incoming(&self, incoming: iroh::endpoint::Incoming) -> Result<()> {
+    pub(crate) async fn handle_incoming(
+        &self,
+        incoming: iroh::endpoint::Incoming,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<()> {
         let started = std::time::Instant::now();
         let mut accepting = incoming.accept().inspect_err(|_| {
             record_mesh_operational_event_with_context(
@@ -31,6 +35,15 @@ impl Node {
             );
         })?;
         let remote = conn.remote_id();
+        // The connection owns the permit, even when dispatch returns early
+        // or recovery continues after the transport has closed.
+        let closed = conn.weak_handle();
+        tokio::spawn(async move {
+            closed.closed().await;
+            drop(permit);
+        });
+        let (passive_http, activity) = tokio::sync::watch::channel(0);
+        self.spawn_admission_deadline(&conn, remote, activity);
         if self.handle_stage_alpn(&alpn, conn.clone(), remote).await {
             return Ok(());
         }
@@ -78,10 +91,57 @@ impl Node {
             self.spawn_reconnect_gossip(conn.clone(), remote);
         }
 
-        self.dispatch_streams(conn, remote).await;
+        self._dispatch_streams(conn, remote, Some(passive_http))
+            .await;
         Ok(())
     }
 
+    pub(crate) fn spawn_admission_deadline(
+        &self,
+        conn: &Connection,
+        remote: EndpointId,
+        mut activity: tokio::sync::watch::Receiver<usize>,
+    ) {
+        let node = self.clone();
+        let weak = conn.weak_handle();
+        let deadline = super::super::pre_admission::INBOUND_ADMISSION_DEADLINE;
+        #[cfg(test)]
+        let deadline = self.test_admission_deadline.unwrap_or(deadline);
+        tokio::spawn(async move {
+            loop {
+                let idle = *activity.borrow_and_update() == 0;
+                tokio::select! {
+                    _ = weak.closed() => return,
+                    Ok(()) = activity.changed() => continue,
+                    _ = tokio::time::sleep(deadline), if idle => {}
+                }
+                let state = node.state.lock().await;
+                if state.peers.get(&remote).is_some_and(PeerInfo::is_admitted) {
+                    return;
+                }
+                // A request may have begun (and even finished) while waiting for
+                // the mesh lock. Keep the watch read guard through close so a new
+                // request and expiration cannot both win.
+                let latest = activity.borrow();
+                if latest.has_changed() || *latest != 0 {
+                    continue;
+                }
+                if let Some(conn) = weak.upgrade() {
+                    tracing::warn!(
+                        "Closing idle connection from {} after {:?} without admission",
+                        remote.fmt_short(),
+                        deadline
+                    );
+                    conn.close(0u32.into(), b"admission-timeout");
+                }
+                return;
+            }
+        });
+    }
+
+    /// The next stream that says what it carries. Fails only once the
+    /// connection is closed: a stream dropped before its type byte says
+    /// nothing about the connection, which may be carrying other streams.
     pub(crate) async fn accept_mesh_stream(
         &self,
         conn: &Connection,

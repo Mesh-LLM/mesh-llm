@@ -343,6 +343,7 @@ impl Node {
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),
             unadmitted_decodes: self.unadmitted_decodes.clone(),
+            inbound_connection_slots: self.inbound_connection_slots.clone(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -393,6 +394,8 @@ impl Node {
             plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
             model_requirements: Default::default(),
             unmatched_model_requirements: Default::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: self.native_model_lifecycle.clone(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
