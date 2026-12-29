@@ -17,17 +17,7 @@ export const metadata: Metadata = {
 
 const logo = (
   <span className="mesh-brand">
-    <img
-      className="mesh-brand-mark"
-      src="/assets/images/jelly-logo-color.png"
-      width="180"
-      height="180"
-      alt=""
-      decoding="async"
-    />
-    <span className="mesh-brand-name">
-      mesh<span>llm</span>
-    </span>
+    <span className="mesh-brand-lockup" role="img" aria-label="Mesh LLM" />
   </span>
 );
 
@@ -87,7 +77,9 @@ export default async function RootLayout({
 
   return (
     <html lang="en" dir="ltr" suppressHydrationWarning>
-      <Head />
+      <Head>
+        <link rel="icon" href="/mesh-llm-logo.svg" type="image/svg+xml" />
+      </Head>
       <body>
         <Layout
           navbar={navbar}

@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { MeshLlmWordmark } from '@/components/mesh-llm-wordmark'
 import * as NavigationMenu from '@radix-ui/react-navigation-menu'
 import * as Select from '@radix-ui/react-select'
 import {
@@ -87,19 +88,6 @@ const tabIcons: Record<AppTab, LucideIcon> = {
 
 const supportsNavigationMenu = typeof globalThis.ResizeObserver === 'function'
 
-function MeshLogo() {
-  return (
-    <img
-      src="/meshllm-apple-touch-icon.png"
-      width={32}
-      height={32}
-      alt=""
-      aria-hidden="true"
-      className="size-8 shrink-0"
-    />
-  )
-}
-
 function isTheme(value: string): value is Theme {
   return themeOptions.some((option) => option.value === value)
 }
@@ -113,15 +101,23 @@ function BrandCluster({
   renderLogo?: () => ReactNode
   brand?: { primary: string; accent: string }
 }) {
-  const primary = brand?.primary ?? 'mesh'
-  const accent = brand?.accent ?? 'llm'
+  // The default mesh/llm brand renders the outlined lockup; anything else is a custom text brand.
+  const customBrand = brand && !(brand.primary === 'mesh' && brand.accent === 'llm') ? brand : undefined
   return (
     <div className="mr-[var(--brand-margin-end)] flex min-w-0 shrink-0 items-center gap-[var(--brand-gap)]">
-      {renderLogo ? renderLogo() : <MeshLogo />}
-      <span style={{ fontSize: 'var(--brand-font-size)', fontWeight: 700, letterSpacing: -0.3 }}>
-        {primary}
-        <span className="text-accent">{accent}</span>
-      </span>
+      {customBrand || renderLogo ? (
+        <>
+          {renderLogo?.()}
+          {customBrand ? (
+            <span style={{ fontSize: 'var(--brand-font-size)', fontWeight: 700, letterSpacing: -0.3 }}>
+              {customBrand.primary}
+              <span className="text-accent">{customBrand.accent}</span>
+            </span>
+          ) : null}
+        </>
+      ) : (
+        <MeshLlmWordmark className="h-8 text-foreground" />
+      )}
       <span
         className="hidden items-center rounded-full border border-border px-[var(--version-pad-x)] py-px font-sans text-[length:var(--version-font-size)] font-medium text-fg-faint min-[420px]:inline-flex"
         style={{ letterSpacing: 0.02, lineHeight: 1.4 }}

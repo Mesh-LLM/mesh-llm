@@ -67,33 +67,22 @@ body {
   border-color: var(--mesh-blue);
 }
 
-/* Navbar brand lockup, matching the marketing homepage: colored jellyfish
-   mark plus the mesh-llm wordmark with the blue "llm". Text color inherits
-   from the theme so it adapts to light and dark modes. */
+/* Navbar brand lockup, matching the marketing homepage: the outlined MESH LLM
+   lockup drawn as a mask, so it takes the theme text color in light and dark. */
 .mesh-brand {
   display: inline-flex;
   align-items: center;
   gap: 10px;
 }
 
-.mesh-brand-mark {
+.mesh-brand-lockup {
   display: block;
-  width: auto;
-  height: 30px;
+  height: 34px;
+  aspect-ratio: 686 / 201;
   flex: 0 0 auto;
-  object-fit: contain;
-}
-
-.mesh-brand-name {
-  color: inherit;
-  font-size: 1.0625rem;
-  font-weight: 750;
-  line-height: 1;
-  letter-spacing: 0;
-}
-
-.mesh-brand-name > span {
-  color: var(--mesh-blue-fg);
+  background-color: currentColor;
+  -webkit-mask: url("/assets/images/mesh-llm-lockup.svg") center / contain no-repeat;
+  mask: url("/assets/images/mesh-llm-lockup.svg") center / contain no-repeat;
 }
 
 .nextra-content {
@@ -125,6 +114,13 @@ body {
   margin: 1.5rem 0;
   overflow-x: auto;
   text-align: center;
+}
+
+.mesh-not-found__mascot {
+  display: block;
+  width: 96px;
+  height: auto;
+  margin-bottom: 16px;
 }
 
 .mesh-not-found {
@@ -234,11 +230,8 @@ body {
 }
 
 @media (max-width: 767px) {
-  .mesh-brand-mark {
-    height: 28px;
-  }
-  .mesh-brand-name {
-    font-size: 15.5px;
+  .mesh-brand-lockup {
+    height: 30px;
   }
   /* Mobile docs navigation lives in the Nextra sidebar; the site links stay
      on the homepage navbar. */
