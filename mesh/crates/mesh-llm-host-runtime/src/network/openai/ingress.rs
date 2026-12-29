@@ -1016,7 +1016,30 @@ async fn finish_plugin_response(
 
 /// Route a model-bearing or model-less request: local candidates unless
 /// `x-mesh-target`/`x-mesh-exclude` force this node out of consideration.
-async fn route_prepared_request(
+///
+/// Boxed here because its callers await it in several branches, and a debug
+/// build reserves its large state once per branch.
+fn route_prepared_request(
+    local_execution_only: bool,
+    tcp_stream: ClientStream,
+    request: &mut proxy::BufferedHttpRequest,
+    ctx: &IngressRouteContext<'_>,
+    effective_model: Option<&str>,
+    required_tokens: Option<u32>,
+    route_observer: OpenAiRouteObserver<'_>,
+) -> impl std::future::Future<Output = proxy::RouteDispatchOutcome> + Send {
+    Box::pin(route_prepared_request_inner(
+        local_execution_only,
+        tcp_stream,
+        request,
+        ctx,
+        effective_model,
+        required_tokens,
+        route_observer,
+    ))
+}
+
+async fn route_prepared_request_inner(
     local_execution_only: bool,
     tcp_stream: ClientStream,
     request: &mut proxy::BufferedHttpRequest,
