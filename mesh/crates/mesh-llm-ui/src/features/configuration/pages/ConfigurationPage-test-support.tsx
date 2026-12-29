@@ -209,9 +209,12 @@ function pluginOnlyMeshConfig(): RuntimeControlMeshConfig {
   }
 }
 
-function pluginOnlyConfigurationData(config = pluginOnlyMeshConfig()): ConfigurationHarnessData {
-  const defaultsValues = createConfigurationDefaultsValuesFromMeshConfig(config, PLUGIN_ONLY_SCHEMA)
-  return adaptStatusToConfiguration(STATUS_PAYLOAD, [], defaultsValues, PLUGIN_ONLY_SCHEMA, config)
+function pluginOnlyConfigurationData(
+  config = pluginOnlyMeshConfig(),
+  schema: RuntimeConfigSchemaReference = PLUGIN_ONLY_SCHEMA
+): ConfigurationHarnessData {
+  const defaultsValues = createConfigurationDefaultsValuesFromMeshConfig(config, schema)
+  return adaptStatusToConfiguration(STATUS_PAYLOAD, [], defaultsValues, schema, config)
 }
 
 function integrationsOnlyConfigurationData(): ConfigurationHarnessData {

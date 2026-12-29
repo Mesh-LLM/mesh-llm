@@ -35,6 +35,10 @@ dynamic-native-runtime = [
 claude-code-integration = []
 # Extends the real-client smoke through a credentialed Anthropic Claude model.
 claude-live-model-integration = ["claude-code-integration"]
+# Compile-gated synthetic inference backend and virtual hardware personas for
+# fast local multi-node, UI, routing, and fault-injection verification without
+# a native Skippy runtime or model weights. Never enabled in release builds.
+synthetic-runtime = ["mesh-llm-system/synthetic-runtime"]
 
 [lints]
 workspace = true
@@ -53,7 +57,7 @@ mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0"  }
 mesh-llm-log-store = { path = "../mesh-llm-log-store", version = "0.81.0"  }
 mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0", features = ["host-io"] }
 mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0"  }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0"  }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0", features = ["config-validation"] }
 mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"]  }
 skippy-native-runtime = { workspace = true }
 mesh-native-serving-plugin-host = { path = "../mesh-native-serving-plugin-host", version = "0.81.0" }
@@ -124,8 +128,9 @@ urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2.183"
 mdns-sd = "0.21"
+process-wrap = { version = "11", features = ["tokio1"] }
 regex-lite = "0.1"
-rmcp = { version = "3.4", features = ["client", "server", "transport-child-process", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+rmcp = { version = "3.12.1", features = ["client", "server", "transport-child-process", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
 schemars = "1"

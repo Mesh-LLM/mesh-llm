@@ -61,6 +61,21 @@ returns `None`; stopped nodes raise the native error. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```python
+for sample in await node.runtime_metrics("exact-serving-id"):
+    print(sample.shared_kv_pool, sample.active_requests,
+          sample.waiting_requests, sample.decode_tokens_per_second,
+          sample.decode_captured_at_unix_ms, sample.l2, sample.l3)
+```
+
+Each entry is a local instance. A missing gauge is `None`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Component tests
 
 From the repository root, use an existing Python 3.10 or newer interpreter:

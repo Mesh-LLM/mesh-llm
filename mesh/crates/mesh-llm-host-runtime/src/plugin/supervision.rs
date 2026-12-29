@@ -1,4 +1,5 @@
 //! Periodic plugin health checks must not own the manager between rounds.
+use super::support::describe_error;
 use super::{PluginManager, health};
 use std::sync::{Arc, atomic::Ordering};
 
@@ -36,10 +37,10 @@ impl PluginManager {
 
     async fn supervise_plugin(&self, plugin_name: &str, plugin: &super::runtime::ExternalPlugin) {
         if let Err(err) = plugin.supervise().await {
-            tracing::warn!(plugin = %plugin.name(), error = %err, "Plugin supervision round failed");
+            tracing::warn!(plugin = %plugin.name(), error = %describe_error(&err), "Plugin supervision round failed");
         }
         if let Err(err) = self.refresh_plugin_endpoints(plugin_name).await {
-            tracing::warn!(plugin = %plugin_name, error = %err, "Endpoint supervision round failed");
+            tracing::warn!(plugin = %plugin_name, error = %describe_error(&err), "Endpoint supervision round failed");
         }
     }
 }

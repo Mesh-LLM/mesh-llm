@@ -17,6 +17,11 @@
 //! limit that cannot take gossip slots. A plugin mesh stream's opening request
 //! has the same deadline; channel and bulk frames are the whole payload and are
 //! bounded by the limit alone, so a slow link can still deliver a large one.
+//!
+//! A decoded gossip message can take many times its size, and connections have
+//! no limit of their own. [`UnadmittedDecodes`] therefore limits how much gossip
+//! from peers that aren't admitted a node has decoded at once, and how many held
+//! records it has decoded because a peer named them.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +40,19 @@ pub(crate) const MAX_PRE_ADMISSION_STREAMS_PER_CONNECTION: usize = 8;
 pub(crate) const MAX_PLUGIN_STREAMS_PER_CONNECTION: usize = 32;
 /// How long a peer has to send a gossip or route-request frame.
 pub(crate) const PRE_ADMISSION_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+/// The largest gossip message that needn't wait for large ones. A node that
+/// joins on its own sends a few KiB.
+pub(crate) const MAX_SMALL_MESSAGE_BYTES: usize = 64 * 1024;
+/// How much small gossip messages may have in total while they're decoded.
+const SMALL_MESSAGES_BYTES: usize = 2 * 1024 * 1024;
+/// The most that the held records that one frame names may have in total. That's
+/// more than a full frame has to say about 2,000 ordinary peers.
+pub(crate) const MAX_NAMED_RECORDS_BYTES: usize = MAX_CONTROL_FRAME_BYTES / 2;
+/// How many frames may wait at once for the turn of the records that they name.
+/// More would hardly tell more, because most name the same peers.
+const MAX_WAITING_FRAMES: usize = 64;
+/// How long a message from a peer that isn't admitted waits for its turn.
+const DECODE_TURN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The handler slots of one connection.
 pub(crate) struct PreAdmissionSlots {
@@ -74,6 +92,118 @@ impl PreAdmissionSlots {
             Ok(permit) => SlotClaim::Granted(permit),
             Err(_) => SlotClaim::Full,
         }
+    }
+}
+
+/// How many bytes of gossip from peers that aren't admitted a node, with all its
+/// memberships, decodes at once: small messages, large ones, and large answers
+/// to this node. Large messages and answers each have room for one of the
+/// largest size. Answers are apart so that a crowd of strangers can't keep this
+/// node from joining a mesh.
+///
+/// The records that peer indexes name count like one more message, also from
+/// admitted peers: a few bytes name a record of any size, and where anyone may
+/// join, one small message is enough to be admitted. Half of it is for answers.
+pub(crate) struct UnadmittedDecodes {
+    small: Arc<Semaphore>,
+    large: Arc<Semaphore>,
+    large_answer: Arc<Semaphore>,
+    named_records: NamedRecordsRoom,
+    named_in_answers: NamedRecordsRoom,
+}
+
+struct NamedRecordsRoom {
+    bytes: Arc<Semaphore>,
+    waiting: Semaphore,
+}
+
+impl Default for NamedRecordsRoom {
+    fn default() -> Self {
+        Self {
+            bytes: Arc::new(Semaphore::new(MAX_NAMED_RECORDS_BYTES)),
+            waiting: Semaphore::new(MAX_WAITING_FRAMES),
+        }
+    }
+}
+
+impl Default for UnadmittedDecodes {
+    fn default() -> Self {
+        Self {
+            small: Arc::new(Semaphore::new(SMALL_MESSAGES_BYTES)),
+            large: Arc::new(Semaphore::new(MAX_CONTROL_FRAME_BYTES)),
+            large_answer: Arc::new(Semaphore::new(MAX_CONTROL_FRAME_BYTES)),
+            named_records: NamedRecordsRoom::default(),
+            named_in_answers: NamedRecordsRoom::default(),
+        }
+    }
+}
+
+impl UnadmittedDecodes {
+    /// Waits for the turn of a message of `bytes`. Hold the permit until the
+    /// decoded message and its converted copy are gone, but never while waiting
+    /// for a peer.
+    pub(crate) async fn claim(&self, bytes: usize, answer: bool) -> Result<OwnedSemaphorePermit> {
+        let room = if bytes <= MAX_SMALL_MESSAGE_BYTES {
+            &self.small
+        } else if answer {
+            &self.large_answer
+        } else {
+            &self.large
+        };
+        Self::turn(room, bytes).await
+    }
+
+    fn room_for_named_records(&self, answer: bool) -> &NamedRecordsRoom {
+        if answer {
+            &self.named_in_answers
+        } else {
+            &self.named_records
+        }
+    }
+
+    /// The turn of held records of `bytes` in total that a peer named, if that
+    /// is now.
+    pub(crate) fn try_claim_named_records(
+        &self,
+        bytes: usize,
+        answer: bool,
+    ) -> Option<OwnedSemaphorePermit> {
+        let room = Arc::clone(&self.room_for_named_records(answer).bytes);
+        room.try_acquire_many_owned(bytes as u32).ok()
+    }
+
+    /// Waits for that turn, unless too many wait already. No exchange may wait
+    /// with it.
+    pub(crate) async fn claim_named_records(
+        &self,
+        bytes: usize,
+        answer: bool,
+    ) -> Result<OwnedSemaphorePermit> {
+        let room = self.room_for_named_records(answer);
+        let _waiting = room.waiting.try_acquire()?;
+        Self::turn(&room.bytes, bytes).await
+    }
+
+    async fn turn(room: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermit> {
+        let turn = Arc::clone(room).acquire_many_owned(bytes as u32);
+        tokio::time::timeout(DECODE_TURN_TIMEOUT, turn)
+            .await
+            .map_err(|_| anyhow::anyhow!("too much gossip to decode at once"))?
+            .map_err(Into::into)
+    }
+
+    /// The large messages of strangers that have their turn or wait for it.
+    #[cfg(test)]
+    pub(crate) fn large_claims_for_tests(&self) -> usize {
+        Arc::strong_count(&self.large) - 1
+    }
+
+    #[cfg(test)]
+    pub(crate) fn claim_everything_for_tests(&self) -> [OwnedSemaphorePermit; 3] {
+        [&self.small, &self.large, &self.large_answer].map(|room| {
+            let all = room.available_permits() as u32;
+            Arc::clone(room).try_acquire_many_owned(all).unwrap()
+        })
     }
 }
 
@@ -167,5 +297,63 @@ mod tests {
         let error = read_pre_admission_frame(&mut node).await.unwrap_err();
         assert!(error.to_string().contains("did not arrive"), "{error}");
         drop(peer);
+    }
+
+    #[tokio::test]
+    async fn many_strangers_stay_under_the_limit() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        for (bytes, allowed) in [
+            (MAX_CONTROL_FRAME_BYTES, 1),
+            (MAX_CONTROL_FRAME_BYTES / 8, 8),
+            (MAX_SMALL_MESSAGE_BYTES, 32),
+        ] {
+            let decodes = Arc::new(UnadmittedDecodes::default());
+            let (running, most) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let mut strangers = tokio::task::JoinSet::new();
+            for _ in 0..100 {
+                let (decodes, running, most) = (decodes.clone(), running.clone(), most.clone());
+                strangers.spawn(async move {
+                    let _turn = decodes.claim(bytes, false).await.unwrap();
+                    most.fetch_max(running.fetch_add(1, SeqCst) + 1, SeqCst);
+                    tokio::task::yield_now().await;
+                    running.fetch_sub(1, SeqCst);
+                });
+            }
+            while let Some(stranger) = strangers.join_next().await {
+                stranger.unwrap();
+            }
+            assert_eq!(most.load(SeqCst), allowed, "messages of {bytes} bytes");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_large_message_gives_up_and_delays_only_its_own_kind() {
+        let decodes = UnadmittedDecodes::default();
+        let _turn = decodes.claim(MAX_CONTROL_FRAME_BYTES, false).await.unwrap();
+        let start = tokio::time::Instant::now();
+        let _small = decodes.claim(MAX_SMALL_MESSAGE_BYTES, false).await.unwrap();
+        let _answer = decodes.claim(MAX_CONTROL_FRAME_BYTES, true).await.unwrap();
+        assert_eq!(start.elapsed(), Duration::ZERO);
+
+        let refused = decodes.claim(MAX_CONTROL_FRAME_BYTES, false).await;
+        assert!(refused.is_err());
+        assert_eq!(start.elapsed(), DECODE_TURN_TIMEOUT);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn only_so_many_frames_wait_for_the_records_that_they_name() {
+        let decodes = UnadmittedDecodes::default();
+        let _all = decodes.try_claim_named_records(MAX_NAMED_RECORDS_BYTES, false);
+        let start = tokio::time::Instant::now();
+        let waits = (0..MAX_WAITING_FRAMES + 3).map(async |_| {
+            assert!(decodes.claim_named_records(1, false).await.is_err());
+            start.elapsed()
+        });
+
+        let waited = futures_util::future::join_all(waits).await;
+
+        let refused = waited.iter().filter(|waited| waited.is_zero());
+        assert_eq!(refused.count(), 3);
+        assert!(decodes.claim_named_records(1, true).await.is_ok());
     }
 }

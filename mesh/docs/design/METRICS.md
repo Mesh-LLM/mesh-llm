@@ -109,6 +109,7 @@ Current-node routing outcome summary for operator and API inspection. These coun
 | --- | --- |
 | `request_count`, `successful_requests`, `success_rate` | Request-level routing outcomes for traffic fronted by this node |
 | `retry_count`, `failover_count` | Local reroute and failover pressure |
+| `resumed_requests` | Requests whose committed stream another target finished (opt-in stream resume); also counted in `successful_requests` |
 | `attempt_timeout_count`, `attempt_unavailable_count`, `attempt_context_overflow_count`, `attempt_reject_count` | Attempt outcome breakdown observed by this node |
 | `avg_queue_wait_ms`, `avg_attempt_ms` | Bounded timing summary from locally observed attempts |
 | `avg_tokens_per_second`, `completion_tokens_observed`, `throughput_samples` | Throughput summary from locally observed successful attempts |
@@ -160,6 +161,7 @@ Per-model routing outcome summary observed on the current node. These values des
 | --- | --- |
 | `request_count`, `successful_requests`, `success_rate` | Per-model request outcomes observed locally |
 | `retry_count`, `failover_count` | Per-model instability and recovery pressure observed locally |
+| `resumed_requests` | Per-model requests whose committed stream another target finished |
 | `attempt_timeout_count`, `attempt_unavailable_count`, `attempt_context_overflow_count`, `attempt_reject_count` | Per-model attempt outcome breakdown observed locally |
 | `avg_queue_wait_ms`, `avg_attempt_ms`, `avg_tokens_per_second`, `completion_tokens_observed`, `throughput_samples` | Per-model bounded timing and throughput summary observed locally |
 

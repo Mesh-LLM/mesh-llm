@@ -14,11 +14,16 @@ use windows_sys::Win32::System::JobObjects::{
 };
 
 use super::super::{
-    NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, UPDATE_RECOVERY_MARKER, collect_bundle_files,
-    finish_bundle_install,
+    NATIVE_RUNTIMES_DIR_NAME, PRODUCT_MANIFEST_NAME, ReleaseInfo, UPDATE_RECOVERY_MARKER,
+    collect_bundle_files, finish_bundle_install, install_native_runtime_after_update,
 };
-use super::{PostInstallAction, WindowsUpdate, mesh_binary_name, write_script};
+use super::{
+    PostInstallAction, WindowsUpdate, mesh_binary_name, remove_other_runtimes, write_script,
+};
 use crate::backend::BinaryFlavor;
+use crate::native_runtime_install::{
+    MESH_NATIVE_RUNTIME_CACHE_DIR_ENV, current_runtime_release, native_runtime_cache,
+};
 use crate::process_lifetime::kill_on_close_job;
 
 const OLD_VERSION: &str = "0.80.0";
@@ -27,6 +32,8 @@ const HELPER_TIMEOUT: Duration = Duration::from_secs(60);
 const WAITING_MESSAGE: &str = "Waiting for MeshLLM to exit before installing the update.";
 const FIXTURE_ROOT: &str = "MESH_LLM_WINDOWS_UPDATE_FIXTURE_ROOT";
 const FIXTURE_MISSING_MANIFEST: &str = "MESH_LLM_WINDOWS_UPDATE_FIXTURE_MISSING_MANIFEST";
+/// Holds the pinned runtime version. Without it, reading the pin fails.
+const FIXTURE_PIN_FILE: &str = "pinned-runtime";
 
 #[test]
 fn windows_handoff_installs_the_composed_product_and_cleans_up() -> Result<()> {
@@ -52,6 +59,141 @@ fn windows_handoff_installs_under_a_non_ascii_path() -> Result<()> {
 }
 
 #[test]
+fn windows_handoff_installs_under_a_path_with_typographic_quotes() -> Result<()> {
+    let fixture = UpdateFixture::with_prefix("mesh l\u{2019}atelier \u{2018}\u{201A}\u{201B} ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_installs_under_a_path_with_brackets() -> Result<()> {
+    // PowerShell reads them as a pattern unless the path is given as literal.
+    let fixture = UpdateFixture::with_prefix("mesh update [atelier] ")?;
+    let stderr = fixture.run_live_handoff(false)?;
+
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_restarts_with_the_arguments_it_was_given() -> Result<()> {
+    let restart_args = [
+        "serve",
+        "--auto-update",
+        "it's",
+        "PC de l\u{2019}atelier",
+        "\u{2018}a\u{2019} \u{201A}b\u{201B} \u{2019}'\u{2019}",
+    ]
+    .map(String::from);
+    let fixture = UpdateFixture::new()?;
+    let staged = staged_files(&fixture.extracted, false)?;
+    let update = WindowsUpdate {
+        exe: &fixture.install_dir.join(mesh_binary_name()),
+        install_dir: &fixture.install_dir,
+        workspace: &fixture.workspace,
+        extracted: &fixture.extracted,
+        backup: &fixture.workspace.join("backup"),
+        staged_files: &staged,
+    };
+    let script = update.script(
+        PostInstallAction::RestartCurrentProcess,
+        exited_process_id()?,
+        &restart_args,
+    )?;
+    // The fixture's binary cannot run: record the arguments it would get.
+    let restart = "& $exePath @args";
+    assert_eq!(script.matches(restart).count(), 2);
+    let script = script.replace(
+        restart,
+        "[System.IO.File]::WriteAllLines($env:MESH_LLM_TEST_RESTART_ARGS, [string[]]$args)",
+    );
+    let script_path = fixture.workspace.join("apply-update.ps1");
+    write_script(&script_path, &script)?;
+    let received_path = fixture.root.path().join("restart-args.txt");
+    let stderr_path = fixture.root.path().join("updater.stderr");
+    let status = UpdateChild(
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script_path)
+            .env("MESH_LLM_TEST_RESTART_ARGS", &received_path)
+            .stdout(Stdio::null())
+            .stderr(fs::File::create(&stderr_path)?)
+            .spawn()?,
+    )
+    .wait_for_exit()?;
+
+    let stderr = read_captured_stderr(&stderr_path)?;
+    assert!(status.success(), "{stderr}");
+    fixture.assert_installed_product(NEW_VERSION, OLD_VERSION)?;
+    let received = fs::read_to_string(&received_path)?;
+    assert_eq!(received.lines().collect::<Vec<_>>(), restart_args);
+    Ok(())
+}
+
+#[test]
+fn windows_update_removes_old_runtimes_but_not_a_pinned_one() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let old = write_cached_runtime(&fixture.runtime_cache(), "0.0.9")?;
+    let pinned = write_cached_runtime(&fixture.runtime_cache(), "0.0.16")?;
+    let current = write_cached_runtime(&fixture.runtime_cache(), current_runtime_release())?;
+    fs::write(fixture.root.path().join(FIXTURE_PIN_FILE), "0.0.16")?;
+
+    fixture.run_live_handoff(false)?;
+
+    assert!(!old.exists());
+    assert!(pinned.join("backend.dll").exists());
+    assert!(current.join("backend.dll").exists());
+    Ok(())
+}
+
+#[test]
+fn windows_update_removes_no_runtime_when_the_pin_cannot_be_read() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let old = write_cached_runtime(&fixture.runtime_cache(), "0.0.9")?;
+
+    fixture.run_live_handoff(false)?;
+
+    assert!(old.join("backend.dll").exists());
+    Ok(())
+}
+
+#[test]
+fn a_native_runtime_that_a_node_has_loaded_stays_whole() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let cache = native_runtime_cache(Some(root.path()))?;
+    let loaded = write_cached_runtime(root.path(), "0.0.16")?;
+    let old = write_cached_runtime(root.path(), "0.0.9")?;
+    // A running cmd.exe stands in for a loaded library: Windows holds both alike.
+    let library = loaded.join("lib").join("loaded.exe");
+    fs::copy(
+        std::env::var_os("ComSpec").context("missing ComSpec")?,
+        &library,
+    )?;
+    let mut node = UpdateChild(
+        Command::new(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+
+    remove_other_runtimes(&cache, "0.0.17", None)?;
+    assert!(loaded.join("backend.dll").exists());
+    assert!(!old.exists());
+
+    drop(node.0.stdin.take());
+    node.wait_for_exit()?;
+    remove_other_runtimes(&cache, "0.0.17", None)?;
+    assert!(!loaded.exists());
+    Ok(())
+}
+
+#[test]
 fn windows_handoff_restores_the_previous_product_after_a_partial_swap() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let stderr = fixture.run_live_handoff(true)?;
@@ -62,18 +204,39 @@ fn windows_handoff_restores_the_previous_product_after_a_partial_swap() -> Resul
 }
 
 #[test]
+fn windows_handoff_restores_a_runtime_that_was_backed_up_half_way() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let held = open_denying_moves(&runtime_library(&fixture.install_dir, OLD_VERSION))?;
+    let stderr = fixture.run_live_handoff(false)?;
+    drop(held);
+    assert!(!stderr.is_empty(), "the update should have failed");
+    fixture.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
+fn windows_handoff_removes_a_runtime_that_was_installed_half_way() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let held = open_denying_moves(&runtime_library(&fixture.extracted, NEW_VERSION))?;
+    let stderr = fixture.run_live_handoff(false)?;
+    drop(held);
+    assert!(
+        stderr.contains(&format!(
+            "Failed to move staged update entry '{NATIVE_RUNTIMES_DIR_NAME}'."
+        )),
+        "{stderr}"
+    );
+    fixture.assert_installed_product(OLD_VERSION, NEW_VERSION)?;
+    // Only the held file is left, and a later update may remove it.
+    assert!(!fixture.workspace.join(UPDATE_RECOVERY_MARKER).exists());
+    Ok(())
+}
+
+#[test]
 fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
     let fixture = UpdateFixture::new()?;
     let staged = staged_files(&fixture.extracted, true)?;
-    let mut caller = UpdateChild(
-        Command::new(std::env::current_exe()?)
-            .arg("--list")
-            .stdout(Stdio::null())
-            .spawn()?,
-    );
-    assert!(caller.wait_for_exit()?.success());
-    let caller_pid = caller.0.id();
-    drop(caller);
     let exe = fixture.install_dir.join(mesh_binary_name());
     let backup = fixture.workspace.join("backup");
     let update = WindowsUpdate {
@@ -85,7 +248,11 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
         staged_files: &staged,
     };
     // Inject a restore failure at the first attempted backup move.
-    let script = update.script(PostInstallAction::ExitAfterInstall, caller_pid)?;
+    let script = update.script(
+        PostInstallAction::ExitAfterInstall,
+        exited_process_id()?,
+        &[],
+    )?;
     let restore = "Move-Item -Force -LiteralPath $backupPath -Destination $dest";
     assert_eq!(script.matches(restore).count(), 1);
     let script = script.replace(restore, "throw 'Injected backup restore failure.'");
@@ -121,6 +288,71 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
 }
 
 #[test]
+fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let staged = staged_files(&fixture.extracted, true)?;
+    // cmd.exe stands in for the previous version, to see that it was started.
+    let exe = fixture.install_dir.join(mesh_binary_name());
+    let cmd = std::env::var_os("ComSpec").context("missing ComSpec")?;
+    fs::copy(cmd, &exe)?;
+    let update = WindowsUpdate {
+        exe: &exe,
+        install_dir: &fixture.install_dir,
+        workspace: &fixture.workspace,
+        extracted: &fixture.extracted,
+        backup: &fixture.workspace.join("backup"),
+        staged_files: &staged,
+    };
+    let script = update.script(
+        PostInstallAction::RestartCurrentProcess,
+        exited_process_id()?,
+        &[],
+    )?;
+    let args = script
+        .lines()
+        .find(|line| line.starts_with("$args = "))
+        .context("script arguments")?;
+    let marker = Path::new(".mesh-llm-update-test").join(UPDATE_RECOVERY_MARKER);
+    let script = script.replace(
+        args,
+        &format!(
+            "$args = @('/d', '/c', 'echo previous-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& (if exist {} echo marked)& exit 7')",
+            marker.display()
+        ),
+    );
+    let script_path = fixture.workspace.join("apply-update.ps1");
+    write_script(&script_path, &script)?;
+    let stdout_path = fixture.root.path().join("updater.stdout");
+    let stderr_path = fixture.root.path().join("updater.stderr");
+    let status = UpdateChild(
+        Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script_path)
+            .current_dir(&fixture.install_dir)
+            // Only the script may set it, or the check below proves nothing.
+            .env_remove("MESH_LLM_SELF_UPDATE_ATTEMPTED")
+            .stdout(fs::File::create(&stdout_path)?)
+            .stderr(fs::File::create(&stderr_path)?)
+            .spawn()?,
+    )
+    .wait_for_exit()?;
+    let stdout = read_captured_stderr(&stdout_path)?;
+    let stderr = read_captured_stderr(&stderr_path)?;
+    assert!(stdout.contains("previous-1"), "{stdout}{stderr}");
+    assert!(!stdout.contains("marked"), "the recovery marker was left");
+    assert_eq!(status.code(), Some(7), "{stderr}");
+    assert_manifest_move_failed(&stderr);
+    assert!(
+        fixture
+            .install_dir
+            .join(runtime_directory(OLD_VERSION))
+            .exists()
+    );
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+#[test]
 #[ignore = "runs in a fixture subprocess"]
 fn updater_caller() -> Result<()> {
     let mut input = io::stdin().lock();
@@ -133,12 +365,7 @@ fn updater_caller() -> Result<()> {
     let missing_manifest = std::env::var_os(FIXTURE_MISSING_MANIFEST).is_some();
     let staged = staged_files(&extracted, missing_manifest)?;
     let exe = install_dir.join(mesh_binary_name());
-    // A live executable permits reads but denies rename and deletion.
-    const FILE_SHARE_READ: u32 = 1;
-    let _installed_file = fs::OpenOptions::new()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(&exe)?;
+    let _installed_file = open_denying_moves(&exe)?;
     finish_bundle_install(
         &exe,
         &install_dir,
@@ -148,9 +375,41 @@ fn updater_caller() -> Result<()> {
         &staged,
         PostInstallAction::ExitAfterInstall,
     )?;
+    // The parent gives this process a runtime cache of its own.
+    std::env::var_os(MESH_NATIVE_RUNTIME_CACHE_DIR_ENV).context("missing runtime cache")?;
+    let release = ReleaseInfo::with_assets("v0.81.0", NEW_VERSION, &[]);
+    tokio::runtime::Builder::new_current_thread()
+        .build()?
+        .block_on(install_native_runtime_after_update(
+            &install_dir,
+            &release,
+            &workspace,
+            || Ok(Some(fs::read_to_string(root.join(FIXTURE_PIN_FILE))?)),
+        ));
     // Keep the process and its file handle alive until the parent closes stdin.
     io::copy(&mut input, &mut io::sink())?;
     Ok(())
+}
+
+/// Opens a file as a live executable is: it can be read, not renamed or deleted.
+fn open_denying_moves(path: &Path) -> io::Result<fs::File> {
+    const FILE_SHARE_READ: u32 = 1;
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(path)
+}
+
+/// The id of a process that has ended, for a script that must not wait.
+fn exited_process_id() -> Result<u32> {
+    let mut process = UpdateChild(
+        Command::new(std::env::current_exe()?)
+            .arg("--list")
+            .stdout(Stdio::null())
+            .spawn()?,
+    );
+    assert!(process.wait_for_exit()?.success());
+    Ok(process.0.id())
 }
 
 fn staged_files(extracted: &Path, missing_manifest: bool) -> Result<Vec<String>> {
@@ -209,6 +468,10 @@ impl UpdateFixture {
         })
     }
 
+    fn runtime_cache(&self) -> PathBuf {
+        self.root.path().join("cache")
+    }
+
     fn run_live_handoff(&self, missing_manifest: bool) -> Result<String> {
         let (_, module) = module_path!()
             .split_once("::")
@@ -219,6 +482,7 @@ impl UpdateFixture {
         command
             .args(["--ignored", "--exact", &format!("{module}::updater_caller")])
             .env(FIXTURE_ROOT, self.root.path())
+            .env(MESH_NATIVE_RUNTIME_CACHE_DIR_ENV, self.runtime_cache())
             .env_remove(FIXTURE_MISSING_MANIFEST)
             .stdin(Stdio::piped())
             .stdout(fs::File::create(&stdout_path)?)
@@ -268,8 +532,23 @@ impl UpdateFixture {
     }
 }
 
+/// A cached runtime of `version`, whose first file by name is `backend.dll`.
+fn write_cached_runtime(cache: &Path, version: &str) -> Result<PathBuf> {
+    let runtime = cache.join(version).join("runtime");
+    fs::create_dir_all(runtime.join("lib"))?;
+    fs::write(runtime.join("backend.dll"), version)?;
+    Ok(runtime)
+}
+
 fn runtime_directory(version: &str) -> PathBuf {
     Path::new(NATIVE_RUNTIMES_DIR_NAME).join(format!("runtime-{version}"))
+}
+
+fn runtime_library(directory: &Path, version: &str) -> PathBuf {
+    directory
+        .join(runtime_directory(version))
+        .join("bin")
+        .join("ggml.dll")
 }
 
 fn product_files(version: &str) -> [(PathBuf, String); 5] {

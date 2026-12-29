@@ -22,6 +22,9 @@ pub(super) fn apply_skippy_behavior(setting: &mut ConfigSettingSchema, prefix: &
         "lifecycle_startup_timeout_ms" | "lifecycle_health_interval_ms" => {
             set_numeric(setting, Some(1.0), None, Some(1.0), Some("ms"));
         }
+        "generation_admission_timeout_secs" => {
+            set_numeric(setting, Some(0.0), None, Some(1.0), Some("s"));
+        }
         "prefill_chunk_size" => {
             set_numeric(setting, Some(1.0), None, Some(1.0), Some("tokens"));
             push_chunk_dependency(setting, prefix, "fixed", "prefill_chunk_size");

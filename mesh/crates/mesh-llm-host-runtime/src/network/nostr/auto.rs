@@ -171,9 +171,8 @@ pub fn smart_auto(
     meshes: &[DiscoveredMesh],
     my_vram_gb: f64,
     target_name: Option<&str>,
+    last_mesh_id: Option<&str>,
 ) -> AutoDecision {
-    let last_mesh_id = crate::mesh::load_last_mesh_id();
-
     // If target name is set, only consider meshes with that exact name.
     // Otherwise `--auto` considers only the community mesh: unnamed listings
     // plus the blessed name "mesh-llm". Other named meshes are still publicly
@@ -192,7 +191,7 @@ pub fn smart_auto(
     } else {
         meshes
             .iter()
-            .filter(|m| is_auto_eligible(m) && score_mesh(m, 0, last_mesh_id.as_deref()) > 0)
+            .filter(|m| is_auto_eligible(m) && score_mesh(m, 0, last_mesh_id) > 0)
             .collect()
     };
 
@@ -202,7 +201,7 @@ pub fn smart_auto(
     // If the user specified --mesh-name, take all candidates (they already
     // filtered by name above — the user explicitly asked for this mesh).
     // Untargeted candidates already passed the per-listing capacity gate.
-    let viable: Vec<(String, DiscoveredMesh)> = rank_meshes(&candidates, last_mesh_id.as_deref())
+    let viable: Vec<(String, DiscoveredMesh)> = rank_meshes(&candidates, last_mesh_id)
         .into_iter()
         .flat_map(|mesh| mesh.listings)
         .map(|m| (m.listing.invite_token.clone(), m))
@@ -600,43 +599,6 @@ mod scoring_tests {
 #[cfg(test)]
 mod smart_auto_tests {
     use super::*;
-    use std::ffi::OsString;
-
-    struct HomeEnvGuard {
-        previous: Option<OsString>,
-        previous_test_home: Option<OsString>,
-    }
-
-    impl HomeEnvGuard {
-        fn set(path: &std::path::Path) -> Self {
-            let previous = std::env::var_os("HOME");
-            let previous_test_home = std::env::var_os("MESH_LLM_TEST_HOME");
-            unsafe {
-                std::env::set_var("HOME", path);
-                // SAFETY: this guard is used only by #[serial] tests and restores both values.
-                // `dirs::home_dir()` ignores HOME on Windows, so the identity paths would
-                // resolve to the real home without this.
-                std::env::set_var("MESH_LLM_TEST_HOME", path);
-            };
-            Self {
-                previous,
-                previous_test_home,
-            }
-        }
-    }
-
-    impl Drop for HomeEnvGuard {
-        fn drop(&mut self) {
-            match self.previous.take() {
-                Some(value) => unsafe { std::env::set_var("HOME", value) },
-                None => unsafe { std::env::remove_var("HOME") },
-            }
-            match self.previous_test_home.take() {
-                Some(value) => unsafe { std::env::set_var("MESH_LLM_TEST_HOME", value) },
-                None => unsafe { std::env::remove_var("MESH_LLM_TEST_HOME") },
-            }
-        }
-    }
 
     /// The `StartNew` branch reaches `default_models_for_vram`, which
     /// refreshes the remote catalog from Hugging Face whenever the on-disk
@@ -679,10 +641,7 @@ mod smart_auto_tests {
     }
 
     #[test]
-    #[serial_test::serial]
     fn smart_auto_filters_full_publishers_before_grouping_unless_explicitly_named() {
-        let home = tempfile::tempdir().unwrap();
-        let _home = HomeEnvGuard::set(home.path());
         let mut full = make_mesh(Some("mesh-llm"), "same", &["m1"], 2, 0, 1, 1);
         full.listing.invite_token = "full".into();
         full.listing.publisher_serves = Some(true);
@@ -695,7 +654,7 @@ mod smart_auto_tests {
             (None, vec!["available"]),
             (Some("mesh-llm"), vec!["full", "available"]),
         ] {
-            let AutoDecision::Join { candidates } = smart_auto(&meshes, 8.0, target) else {
+            let AutoDecision::Join { candidates } = smart_auto(&meshes, 8.0, target, None) else {
                 panic!("the available publisher must remain joinable");
             };
             let tokens: Vec<_> = candidates.iter().map(|(token, _)| token.as_str()).collect();
@@ -729,7 +688,7 @@ mod smart_auto_tests {
             unnamed_score, alias_score,
             "None and 'mesh-llm' should score equally as community aliases",
         );
-        match smart_auto(&meshes, 8.0, None) {
+        match smart_auto(&meshes, 8.0, None, None) {
             AutoDecision::Join { candidates } => {
                 assert_eq!(candidates.len(), 2);
             }
@@ -765,7 +724,7 @@ mod smart_auto_tests {
                 0,
             ),
         ];
-        match smart_auto(&meshes, 8.0, None) {
+        match smart_auto(&meshes, 8.0, None, None) {
             AutoDecision::Join { .. } => {
                 panic!("other named meshes must not be joined by --auto")
             }
@@ -801,7 +760,7 @@ mod smart_auto_tests {
                 0,
             ),
         ];
-        match smart_auto(&meshes, 8.0, None) {
+        match smart_auto(&meshes, 8.0, None, None) {
             AutoDecision::Join { candidates } => {
                 assert_eq!(candidates.len(), 2);
                 assert_eq!(candidates[0].0, "invite-unnamed-1");
@@ -823,7 +782,7 @@ mod smart_auto_tests {
             10,
             10,
         )];
-        match smart_auto(&meshes, 8.0, None) {
+        match smart_auto(&meshes, 8.0, None, None) {
             AutoDecision::Join { candidates } => {
                 // Full mesh should still appear (score might be negative but target_name is None
                 // so it filters on score > 0)
@@ -857,7 +816,7 @@ mod smart_auto_tests {
                 0,
             ),
         ];
-        match smart_auto(&meshes, 8.0, Some("private")) {
+        match smart_auto(&meshes, 8.0, Some("private"), None) {
             AutoDecision::Join { candidates } => {
                 assert!(!candidates.is_empty());
                 // Only "private" mesh should match
@@ -873,7 +832,7 @@ mod smart_auto_tests {
     #[serial_test::serial]
     fn smart_auto_empty_starts_new() {
         let _catalog = empty_catalog();
-        match smart_auto(&[], 24.0, None) {
+        match smart_auto(&[], 24.0, None, None) {
             AutoDecision::StartNew { models } => {
                 assert!(!models.is_empty());
             }
@@ -882,12 +841,7 @@ mod smart_auto_tests {
     }
 
     #[test]
-    #[serial_test::serial]
     fn smart_auto_sticky_preference() {
-        let temp = tempfile::tempdir().expect("temp home");
-        let _home = HomeEnvGuard::set(temp.path());
-        crate::mesh::save_last_mesh_id("sticky-mesh").expect("save last mesh id");
-
         let meshes = vec![
             make_mesh(None, "other", &["Qwen3-8B-Q4_K_M"], 3, 24_000_000_000, 0, 0),
             make_mesh(
@@ -900,7 +854,7 @@ mod smart_auto_tests {
                 0,
             ),
         ];
-        let result = smart_auto(&meshes, 8.0, None);
+        let result = smart_auto(&meshes, 8.0, None, Some("sticky-mesh"));
 
         match result {
             AutoDecision::Join { candidates } => {

@@ -171,6 +171,13 @@ Every mesh has a stable `mesh_id`:
 - **Legacy unnamed unrestricted mesh**: random UUID, persisted to
   `~/.mesh-llm/mesh-id`
 
+A node on a throwaway key (`MESH_LLM_EPHEMERAL_KEY`, or a client without
+`MESH_LLM_NODE_KEY_PATH`) neither reads nor saves the genesis policy, the mesh
+ID or the Nostr key, so an unnamed, published or requirement-aware mesh that it
+starts gets a new ID on every run. An unrestricted mesh with `--mesh-name` and no
+`--publish` is the exception: its ID is a hash of the name alone, the same for every
+node that uses that name.
+
 For requirement-aware meshes, the immutable inputs are node-version bounds,
 protocol-generation bounds, and release-attestation policy. Local owner-trust
 policy is excluded from the mesh identity hash.
@@ -178,6 +185,8 @@ policy is excluded from the mesh identity hash.
 Propagated via gossip (`PeerAnnouncement.mesh_id`) and routing table (`RoutingTable.mesh_id`).
 Published in Nostr listings (`MeshListing.mesh_id`).
 Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring.
+A client on a throwaway key saves it to `~/.mesh-llm/client-last-mesh` instead, and
+a node run with `MESH_LLM_EPHEMERAL_KEY` saves none.
 
 Mesh metadata and admission facts are different things:
 
@@ -283,6 +292,31 @@ Scales to hundreds of clients without O(n²) gossip cost.
 - Rates gossipped in `PeerAnnouncement.request_rates`
 - Standby nodes check on 60s timer + topology changes via `tokio::select!`
 - Promotion triggers: (1) model with 0 servers, (2) ≥3x demand imbalance + ≥10 req/min, (3) single hot model ≥10 req/min
+
+## Direct-Path Address Advertisement
+
+Iroh finds direct paths: the relay handles discovery and hole punching, and
+traffic moves to a direct UDP path when one works. Mesh's job is to give it
+correct candidates, never to remove working ones.
+
+Public candidates in invites and gossip come from three sources, strongest first:
+
+1. **Host-published port forward.** Providers with a static inbound forward
+   (vast.ai: `PUBLIC_IPADDR` + `VAST_UDP_PORT_<bind>`, read from our env or
+   PID 1's) publish the tuple inbound packets actually arrive on. It goes to
+   iroh's `external_addr` and is the startup public address.
+2. **Relay-observed tuple (QAD).** This shows how our *outgoing* packets leave,
+   so it carries a NAT-mapped port (#1300, #1774). When outbound mapping and
+   inbound forwarding differ, as on vast where outgoing packets keep the bind
+   port, it is unreachable inbound and must not displace (1).
+3. **Locally enumerated public IPv4.** Its port was never verified, so it only
+   fills a gap.
+
+The startup public address replaces same-IP candidates in the advertisement,
+because an unverified same-IP tuple sorts first and is dead (#1300).
+
+Placement uses the RTT iroh measures on the path it has selected. A relayed
+link is costed at its real RTT, with no separate multiplier.
 
 ## Latency-Aware Tensor Split
 

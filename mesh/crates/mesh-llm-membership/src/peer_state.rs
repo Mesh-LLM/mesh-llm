@@ -129,6 +129,9 @@ pub struct PeerAnnouncement {
     /// The peer refuses split-stage requests that would make it fetch model
     /// files it does not already have. False for peers that predate the field.
     pub refuses_peer_model_downloads: bool,
+    /// The peer's own measured direct RTT to other peers, keyed by endpoint id
+    /// hex. Empty for peers that predate the field.
+    pub peer_rtt_ms: std::collections::BTreeMap<String, u32>,
     pub advertised_model_throughput: Vec<ModelThroughputHint>,
     pub cache_affinity: Option<CacheAffinityAdvertisement>,
     pub latency_ms: Option<u32>,
@@ -386,6 +389,7 @@ pub struct PeerInfo {
     pub private_routing_supported: bool,
     pub persistent_lane_marker_supported: bool,
     pub refuses_peer_model_downloads: bool,
+    pub peer_rtt_ms: std::collections::BTreeMap<String, u32>,
     pub advertised_model_throughput: Vec<ModelThroughputHint>,
     pub cache_affinity: Option<mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement>,
     /// Most recent direct RTT sample for display purposes (refreshed periodically).
@@ -456,6 +460,7 @@ impl PeerInfo {
             private_routing_supported: ann.private_routing_supported,
             persistent_lane_marker_supported: ann.persistent_lane_marker_supported,
             refuses_peer_model_downloads: ann.refuses_peer_model_downloads,
+            peer_rtt_ms: ann.peer_rtt_ms.clone(),
             advertised_model_throughput: ann.advertised_model_throughput.clone(),
             cache_affinity: ann.cache_affinity.clone(),
             display_rtt: None,
@@ -473,6 +478,22 @@ impl PeerInfo {
     /// Return the most recent direct RTT sample for display, falling back to best-seen RTT.
     pub fn current_direct_rtt_ms(&self) -> Option<u32> {
         self.display_rtt.as_ref().map(|d| d.rtt_ms).or(self.rtt_ms)
+    }
+
+    /// Direct round trip for latency-aware placement. `None` while stage
+    /// traffic to this peer goes through a relay: a relayed probe RTT badly
+    /// understates relayed stage latency (live Inkling run: 87 ms probe,
+    /// ~230 ms one-way median), so the pair stays unmeasured and the planner
+    /// keeps capacity order rather than route a ring through the relay.
+    pub fn stage_path_rtt_ms(&self) -> Option<u32> {
+        match self.selected_path {
+            Some(path) if path.path_type != "direct" => None,
+            Some(path) => path
+                .rtt_ms
+                .filter(|rtt| *rtt > 0)
+                .or(self.current_direct_rtt_ms()),
+            None => self.current_direct_rtt_ms(),
+        }
     }
 
     pub fn split_stage_path_fallback(&self) -> Option<SelectedPathObservation> {

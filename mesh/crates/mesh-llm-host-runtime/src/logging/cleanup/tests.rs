@@ -733,6 +733,56 @@ async fn default_retention_drains_a_backlog_after_startup_without_delaying_it() 
 }
 
 #[tokio::test]
+async fn a_startup_pass_that_ends_before_anyone_waits_is_still_seen() {
+    let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    let worker = start_with_defaults(&store, &service);
+
+    tokio::time::timeout(Duration::from_secs(60), async {
+        while worker
+            .status
+            .lock()
+            .expect("cleanup status")
+            .last_outcome
+            .is_none()
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("startup pass finishes");
+
+    let outcome = tokio::time::timeout(Duration::from_secs(10), worker.wait_for_startup())
+        .await
+        .expect("a late waiter gets the finished outcome");
+    assert_eq!(outcome, CleanupOutcome::Completed { deleted_count: 0 });
+    assert!(worker.shutdown().await);
+}
+
+#[tokio::test]
+async fn startup_does_not_wait_for_a_worker_that_died() {
+    let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
+    let stall = Arc::new(CleanupStallHook::new());
+    let worker = CleanupWorker::start_with_test_stall(
+        Arc::clone(&store),
+        None,
+        service,
+        100,
+        3_600,
+        Duration::from_secs(3_600),
+        Arc::default(),
+        Some(Arc::clone(&stall)),
+    );
+    stall.wait_until_entered().await;
+    let task = worker.task.lock().expect("cleanup task").take();
+    task.expect("running task").abort();
+
+    let outcome = tokio::time::timeout(Duration::from_secs(10), worker.wait_for_startup())
+        .await
+        .expect("a waiter learns that the worker is gone");
+    assert_eq!(outcome, CleanupOutcome::Failed);
+}
+
+#[tokio::test]
 async fn shutdown_stops_a_running_catch_up() {
     let (_root, store, _capture, service) = setup("2026-08-03T12:00:00Z", 3_600, 100);
     insert_audit_rows(&store, 10_000, "2026-08-01T00:00:00Z", "expired");

@@ -1,26 +1,18 @@
 use super::collector::RuntimeDataCollector;
-use super::snapshots::{
-    LocalInstancesSnapshot, ModelViewSnapshot, PluginDataSnapshot, PluginEndpointsSnapshot,
-    RuntimeStatusSnapshot, StatusViewSnapshot,
-};
+use super::snapshots::{ModelViewSnapshot, StatusViewSnapshot};
 use crate::api::status::{
     MeshModelPayload, PluginFrameTelemetryPayload, RuntimeStatusPayload, StatusPayload,
 };
 
-#[derive(Clone, Debug, Default)]
-pub(crate) struct RuntimeDataApiViews {
-    pub runtime_status: RuntimeStatusSnapshot,
-    pub local_instances: LocalInstancesSnapshot,
-    pub plugin_data: PluginDataSnapshot,
-    pub plugin_endpoints: PluginEndpointsSnapshot,
-}
-
-pub(crate) fn collect_views(collector: &RuntimeDataCollector) -> RuntimeDataApiViews {
-    RuntimeDataApiViews {
-        runtime_status: collector.runtime_status_snapshot(),
-        local_instances: collector.local_instances_snapshot(),
-        plugin_data: collector.plugin_data_snapshot(),
-        plugin_endpoints: collector.plugin_endpoints_snapshot(),
+impl RuntimeDataCollector {
+    pub(crate) fn runtime_llama_payload(&self) -> crate::api::status::RuntimeLlamaPayload {
+        let (primary, instances) = self.with_runtime_status(|status| {
+            (
+                status.llama_runtime.clone(),
+                status.llama_runtime_by_instance.clone(),
+            )
+        });
+        crate::api::status::build_runtime_llama_payload(primary, instances)
     }
 }
 
@@ -109,6 +101,35 @@ mod tests {
     use crate::runtime_data::snapshots::{HardwareViewInput, ModelViewInput, StatusViewInput};
     use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
+
+    #[test]
+    fn llama_payload_tracks_the_primary_and_its_instance_together() {
+        use crate::runtime_data::{
+            RuntimeLlamaEndpointStatus, RuntimeLlamaSlotSnapshot, RuntimeLlamaSlotsSnapshot,
+        };
+
+        let collector = RuntimeDataCollector::new();
+        collector.register_runtime_instance("model", "one");
+        assert!(
+            collector.replace_active_llama_slots_snapshot(RuntimeLlamaSlotsSnapshot {
+                model: Some("model".into()),
+                instance_id: Some("one".into()),
+                status: RuntimeLlamaEndpointStatus::Ready,
+                slots: vec![RuntimeLlamaSlotSnapshot::default()],
+                ..Default::default()
+            })
+        );
+        let payload = collector.runtime_llama_payload();
+        collector.unregister_runtime_instance("one");
+        assert_eq!(payload.instances.len(), 1);
+        assert_eq!(payload.instances[0].instance_id, "one");
+        assert_eq!(payload.slots.instance_id.as_deref(), Some("one"));
+        assert_eq!(payload.items.slots_total, 1);
+        assert_eq!(payload.instances[0].items.slots_total, 1);
+        let retired = collector.runtime_llama_payload();
+        assert!(retired.instances.is_empty());
+        assert_eq!(retired.items.slots_total, 0);
+    }
 
     #[test]
     fn runtime_data_status_snapshot_matches_api_payloads() {

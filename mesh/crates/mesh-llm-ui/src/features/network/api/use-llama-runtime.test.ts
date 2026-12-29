@@ -78,7 +78,7 @@ function encodeFrame(event: string, sequence: number, body: Record<string, unkno
 }
 
 /** Routes every URL the hook touches, with a per-test v1 capability answer. */
-function installFetch(capability: unknown, llamaStatuses: string[]) {
+function installFetch(capability: unknown, llamaStatuses: (string | Promise<string>)[]) {
   let llamaCalls = 0
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString()
@@ -89,12 +89,22 @@ function installFetch(capability: unknown, llamaStatuses: string[]) {
     if (url.includes('/api/runtime/llama')) {
       const status = llamaStatuses[Math.min(llamaCalls, llamaStatuses.length - 1)] ?? 'ready'
       llamaCalls += 1
-      return jsonResponse(runtimeLlamaPayload(status))
+      return jsonResponse(runtimeLlamaPayload(await status))
     }
     throw new Error(`unexpected fetch: ${url}`)
   })
   vi.stubGlobal('fetch', fetchMock)
   return { fetchMock, llamaCallCount: () => llamaCalls }
+}
+
+function renderPendingRuntime() {
+  let finish!: (status: string) => void
+  const pending = new Promise<string>((resolve) => {
+    finish = resolve
+  })
+  const { llamaCallCount } = installFetch(ADVERTISED, [pending, 'ready'])
+  const { result } = renderHook(() => useLlamaRuntime(true))
+  return { result, finish, llamaCallCount }
 }
 
 async function settle() {
@@ -108,6 +118,33 @@ describe('useLlamaRuntime (network)', () => {
     streamController = undefined
     installFakeEventSource()
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+  })
+
+  it('keeps the current request in flight when the poll timer fires', async () => {
+    vi.useFakeTimers()
+    const { result, finish, llamaCallCount } = renderPendingRuntime()
+    expect(result.current.loading).toBe(true)
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_500)
+    })
+    expect(llamaCallCount()).toBe(1)
+    await act(async () => finish('ready'))
+    expect(result.current).toMatchObject({ loading: false, error: null })
+  })
+
+  it('coalesces a burst of v1 frames into a single trailing refresh', async () => {
+    const { result, finish, llamaCallCount } = renderPendingRuntime()
+    await settle()
+    await act(async () => {
+      for (let sequence = 1; sequence <= 10; sequence += 1) {
+        streamController?.enqueue(new TextEncoder().encode(encodeFrame('runtime_health', sequence, { health: {} })))
+      }
+    })
+    expect(llamaCallCount()).toBe(1)
+    await act(async () => finish('loading'))
+    await waitFor(() => expect(result.current.data?.metrics.status).toBe('ready'))
+    expect(llamaCallCount()).toBe(2)
   })
 
   it('consumes the advertised v1 stream instead of the legacy runtime EventSource', async () => {
@@ -125,6 +162,7 @@ describe('useLlamaRuntime (network)', () => {
 
     const { result } = renderHook(() => useLlamaRuntime(true))
     await settle()
+    expect(result.current.data?.metrics.status).toBe('loading')
     const before = llamaCallCount()
 
     await act(async () => {
@@ -147,13 +185,13 @@ describe('useLlamaRuntime (network)', () => {
     expect(eventSources[0]?.url).not.toContain('/v1')
   })
 
-  it('falls back to the legacy path when the v1 stream answers 404', async () => {
+  it.each([403, 404])('falls back to the legacy path when the v1 stream answers %i', async (status) => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString()
       if (url.includes('/api/status')) {
         return jsonResponse({ runtime: { capabilities: { runtime_events: ADVERTISED } } })
       }
-      if (url.includes('/api/runtime/events/v1')) return jsonResponse({}, 404)
+      if (url.includes('/api/runtime/events/v1')) return jsonResponse({}, status)
       return jsonResponse(runtimeLlamaPayload('ready'))
     })
     vi.stubGlobal('fetch', fetchMock)

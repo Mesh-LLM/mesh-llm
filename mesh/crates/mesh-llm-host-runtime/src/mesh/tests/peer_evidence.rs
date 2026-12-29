@@ -589,9 +589,11 @@ async fn under_a_verifier_only_accepted_providers_describe_other_nodes() -> Resu
             announcements: Vec::new(),
             signed_records: records,
             signed_cache_affinity: Vec::new(),
+            peer_index: None,
         };
         node.resolve_inbound_gossip(sender, gossip)
             .await
+            .0
             .iter()
             .any(|(addr, _)| addr.id == planted_id)
     };
@@ -643,6 +645,7 @@ async fn a_verifier_takes_third_party_descriptions_only_from_signed_records() ->
     let third_party = make_test_endpoint_id(0x61);
     let resolved_ids = |node: Node| async move {
         let gossip = crate::protocol::InboundGossip {
+            peer_index: None,
             announcements: vec![describe(0x62), describe(0x61)],
             signed_records: Vec::new(),
             signed_cache_affinity: Vec::new(),
@@ -650,6 +653,7 @@ async fn a_verifier_takes_third_party_descriptions_only_from_signed_records() ->
         let ids: Vec<_> = node
             .resolve_inbound_gossip(relay, gossip)
             .await
+            .0
             .iter()
             .map(|(addr, _)| addr.id)
             .collect();

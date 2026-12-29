@@ -734,7 +734,7 @@ pub(crate) async fn build_local_mesh_listing(
         .map(String::as_str)
         .collect::<std::collections::HashSet<_>>();
     let wanted = lan_wanted_models(node, &served_set).await;
-    let available = lan_available_models(node, &peers, &served_set).await;
+    let available = nostr::collect_available_models(node, &peers, &served_set).await;
     let total_vram_bytes = lan_total_vram_bytes(node, &peers);
     let node_count = lan_serving_node_count(&peers);
 
@@ -876,27 +876,6 @@ async fn lan_wanted_models(
         }
     }
     wanted
-}
-
-async fn lan_available_models(
-    node: &crate::mesh::Node,
-    peers: &[crate::mesh::PeerInfo],
-    served_set: &std::collections::HashSet<&str>,
-) -> Vec<String> {
-    let mut available = Vec::new();
-    for model in node.available_models().await {
-        if !served_set.contains(model.as_str()) {
-            push_unique(&mut available, model);
-        }
-    }
-    for peer in peers {
-        for model in &peer.available_models {
-            if !served_set.contains(model.as_str()) {
-                push_unique(&mut available, model.clone());
-            }
-        }
-    }
-    available
 }
 
 fn lan_total_vram_bytes(node: &crate::mesh::Node, peers: &[crate::mesh::PeerInfo]) -> u64 {

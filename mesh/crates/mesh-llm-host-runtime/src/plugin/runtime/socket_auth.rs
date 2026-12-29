@@ -178,7 +178,7 @@ mod tests {
         let error = plugin
             .await_plugin_connection(
                 LocalListener::Unix(listener, UnixSocketFile(path)),
-                child.id(),
+                child.as_mut(),
             )
             .await
             .err()
@@ -189,7 +189,7 @@ mod tests {
                 .contains("does not match the launched process")
         );
         assert!(plugin.runtime.lock().await.is_none());
-        child.kill().await.unwrap();
+        Box::into_pin(child.kill()).await.unwrap();
     }
 
     #[cfg(unix)]
@@ -213,7 +213,7 @@ mod tests {
         let mut stream = plugin
             .await_plugin_connection(
                 LocalListener::Unix(listener, UnixSocketFile(path)),
-                child.id(),
+                child.as_mut(),
             )
             .await
             .unwrap();

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .client import Inference, Models, Node
 from .types import (
+    CacheTier,
     LaneCapacity,
     MeshError,
     MeshModel,
@@ -14,10 +15,13 @@ from .types import (
     OpenAIStreamChunk,
     OpenAIStreamEvent,
     OpenAIStreamStarted,
+    RuntimeMetrics,
+    SharedKvPool,
     Status,
 )
 
 __all__ = [
+    "CacheTier",
     "Inference",
     "LaneCapacity",
     "MeshError",
@@ -33,6 +37,8 @@ __all__ = [
     "OpenAIStreamChunk",
     "OpenAIStreamEvent",
     "OpenAIStreamStarted",
+    "RuntimeMetrics",
+    "SharedKvPool",
     "Status",
 ]
 

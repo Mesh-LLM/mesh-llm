@@ -427,3 +427,19 @@ fn verify_node_reports_a_nonzero_exit_when_the_node_id_does_not_match() {
         Some(1)
     );
 }
+
+#[test]
+fn the_certificate_follows_the_key_it_is_for() {
+    let state = mesh_llm_membership::identity_home_dir().join(".mesh-llm");
+    let for_key = |name: &str| resolve_node_ownership_path(None, &state.join(name)).unwrap();
+    assert_eq!(for_key("key"), state.join("node-ownership.json"));
+    let second = for_key("second.key");
+    assert!(second.starts_with(state.join("identities")), "{second:?}");
+    assert_ne!(second, for_key("third.key"));
+
+    let named = PathBuf::from("elsewhere.json");
+    assert_eq!(
+        resolve_node_ownership_path(Some(named.clone()), &state.join("second.key")).unwrap(),
+        named
+    );
+}

@@ -225,14 +225,6 @@ impl PersistSink for LogStoreSink {
         }
     }
 
-    async fn persist_artifact_pointer(
-        &self,
-        _request_id: String,
-        _artifact_data: serde_json::Value,
-    ) -> Result<(), String> {
-        Err("artifact persistence is not wired by the lifecycle service".to_string())
-    }
-
     async fn persist_artifact_capture(
         &self,
         entry: ArtifactCaptureEntry,
@@ -363,19 +355,6 @@ impl PersistSink for LogStoreSink {
             )
         })
         .await
-    }
-
-    async fn persist_webhook_delivery(
-        &self,
-        _request_id: Option<String>,
-        _status_code: u16,
-        _error: Option<String>,
-    ) -> Result<(), String> {
-        Err("webhook persistence is not wired by the lifecycle service".to_string())
-    }
-
-    async fn persist_cleanup_run(&self, _deleted_count: u64) -> Result<(), String> {
-        Err("cleanup persistence is not wired by the lifecycle service".to_string())
     }
 }
 
@@ -739,6 +718,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial]
     async fn persistence_defensively_sanitizes_untrusted_lifecycle_strings() {
         let (store, _root) = open_store();
         let sink = LogStoreSink::new(Arc::clone(&store));

@@ -105,7 +105,8 @@ async fn run_lan_rediscovery_tick(
         return;
     }
 
-    let ranked = rank_lan_rediscovery_candidates(&candidates);
+    let last_mesh_id = node.state_owner.load_last_mesh_id();
+    let ranked = rank_lan_rediscovery_candidates(&candidates, last_mesh_id.as_deref());
     let our_mesh_id = node.mesh_id().await;
     if try_rejoin_rediscovery_candidates(node, &ranked, our_mesh_id.as_deref()).await {
         *alone_since = None;
@@ -143,7 +144,8 @@ async fn run_rediscovery_tick(
         return;
     }
 
-    let candidates = rank_rediscovery_candidates(&filtered);
+    let last_mesh_id = node.state_owner.load_last_mesh_id();
+    let candidates = rank_rediscovery_candidates(&filtered, last_mesh_id.as_deref());
     let our_mesh_id = node.mesh_id().await;
     if try_rejoin_rediscovery_candidates(node, &candidates, our_mesh_id.as_deref()).await {
         *alone_since = None;
@@ -299,27 +301,23 @@ fn report_no_lan_rediscovery_meshes(
 
 fn rank_rediscovery_candidates<'a>(
     meshes: &[&'a nostr::DiscoveredMesh],
+    last_mesh_id: Option<&str>,
 ) -> Vec<(&'a nostr::DiscoveredMesh, i64)> {
     let now_ts = current_unix_secs();
-    let last_mesh_id = mesh::load_last_mesh_id();
     let mut candidates: Vec<_> = meshes
         .iter()
-        .map(|mesh| {
-            (
-                *mesh,
-                nostr::score_mesh(mesh, now_ts, last_mesh_id.as_deref()),
-            )
-        })
+        .map(|mesh| (*mesh, nostr::score_mesh(mesh, now_ts, last_mesh_id)))
         .collect();
     candidates.sort_by_key(|candidate| Reverse(candidate.1));
     candidates
 }
 
-fn rank_lan_rediscovery_candidates(
-    candidates: &[(String, nostr::DiscoveredMesh)],
-) -> Vec<(&nostr::DiscoveredMesh, i64)> {
+fn rank_lan_rediscovery_candidates<'a>(
+    candidates: &'a [(String, nostr::DiscoveredMesh)],
+    last_mesh_id: Option<&str>,
+) -> Vec<(&'a nostr::DiscoveredMesh, i64)> {
     let meshes = candidates.iter().map(|(_, mesh)| mesh).collect::<Vec<_>>();
-    rank_rediscovery_candidates(&meshes)
+    rank_rediscovery_candidates(&meshes, last_mesh_id)
 }
 
 fn dedupe_lan_rediscovery_candidates(candidates: &mut Vec<(String, nostr::DiscoveredMesh)>) {
@@ -462,9 +460,57 @@ pub fn nostr_relays(cli_relays: &[String]) -> Vec<String> {
     }
 }
 
+/// The relays `mesh-llm discover` searches: `--relay` wins, then
+/// `[network].nostr_relays`, then the built-in relays. The config is read
+/// only when the command line names no relay, and a config that does not
+/// load stops the command: searching other relays than the configured ones
+/// would report a different set of meshes.
+pub fn discover_relays(
+    cli_relays: Vec<String>,
+    load_config: impl FnOnce() -> anyhow::Result<crate::plugin::MeshConfig>,
+) -> anyhow::Result<Vec<String>> {
+    use anyhow::Context as _;
+
+    if !cli_relays.is_empty() {
+        return Ok(cli_relays);
+    }
+    let config = load_config().context(
+        "discover reads network.nostr_relays from the config; fix the config, \
+         or pass --relay to search named relays without reading it",
+    )?;
+    Ok(nostr_relays(&config.network.nostr_relays))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discover_relays_prefer_the_command_line_then_the_config_then_the_defaults() {
+        let mut config = crate::plugin::MeshConfig::default();
+        config.network.nostr_relays = vec!["wss://config-nostr.example".to_string()];
+
+        let cli = vec!["wss://cli-nostr.example".to_string()];
+        let from_cli = discover_relays(cli.clone(), || panic!("config not read")).unwrap();
+        assert_eq!(from_cli, cli);
+
+        let from_config = discover_relays(Vec::new(), || Ok(config.clone())).unwrap();
+        assert_eq!(from_config, config.network.nostr_relays);
+
+        let defaults =
+            discover_relays(Vec::new(), || Ok(crate::plugin::MeshConfig::default())).unwrap();
+        assert_eq!(defaults, nostr_relays(&[]));
+        assert!(!defaults.is_empty());
+
+        let err = discover_relays(Vec::new(), || anyhow::bail!("Invalid config x.toml"))
+            .expect_err("a config that does not load stops discover");
+        let message = format!("{err:#}");
+        assert!(
+            message.contains("fix the config, or pass --relay"),
+            "{message}"
+        );
+        assert!(message.contains("Invalid config x.toml"), "{message}");
+    }
 
     fn rediscovery_mesh(
         publisher: &str,
@@ -535,7 +581,7 @@ mod tests {
             ),
         ];
 
-        let ranked = rank_lan_rediscovery_candidates(&candidates);
+        let ranked = rank_lan_rediscovery_candidates(&candidates, None);
 
         assert_eq!(ranked[0].0.publisher_npub, "mdns:large");
     }

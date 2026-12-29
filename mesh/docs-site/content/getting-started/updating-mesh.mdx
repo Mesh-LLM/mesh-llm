@@ -26,7 +26,7 @@ mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 
 ## Release checks
 
-At startup, mesh-llm checks for a newer release and shows it as a notice and in the web console. To turn these checks off, for example when a package manager updates mesh-llm, set this in `~/.mesh-llm/config.toml`:
+At startup, mesh-llm checks for a newer release and shows it as a notice and in the web console. While the node runs, the console checks again once a day. To turn these checks off, for example when a package manager updates mesh-llm, set this in `~/.mesh-llm/config.toml`:
 
 ```toml
 [updates]

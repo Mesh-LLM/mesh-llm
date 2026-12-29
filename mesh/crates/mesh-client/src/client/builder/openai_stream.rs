@@ -267,8 +267,9 @@ async fn consume_response<R: AsyncRead + Unpin>(
     let mut body = BodyDecoder::new(head.chunked, head.content_length);
 
     if !(200..300).contains(&head.status_code) {
+        // The status says more than a cut in its body.
         let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+            read_until_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
         let body = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure::http(head.status_code, body));
     }
@@ -285,7 +286,8 @@ async fn consume_response<R: AsyncRead + Unpin>(
         .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
     {
         let bytes =
-            read_body_to_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+            read_until_end(reader, &mut body, body_prefix, &cancelled, &cancel_notify).await?;
+        body.finish()?;
         let received = String::from_utf8_lossy(&bytes).into_owned();
         return Err(StreamFailure {
             status_code: Some(head.status_code),
@@ -397,7 +399,8 @@ fn header<'a>(response: &'a httparse::Response<'a, 'a>, name: &str) -> Option<&'
         .map(|header| header.value)
 }
 
-async fn read_body_to_end<R: AsyncRead + Unpin>(
+/// Reads until the body or the connection ends; `BodyDecoder::finish` tells which.
+async fn read_until_end<R: AsyncRead + Unpin>(
     reader: &mut R,
     body: &mut BodyDecoder,
     prefix: Vec<u8>,
@@ -418,7 +421,6 @@ async fn read_body_to_end<R: AsyncRead + Unpin>(
             ));
         }
     }
-    body.finish()?;
     Ok(output)
 }
 
@@ -936,6 +938,39 @@ mod tests {
         assert_eq!(failure.status_code, Some(429));
         assert_eq!(failure.body.as_deref(), Some(body));
         assert!(failure.message.contains("429"));
+    }
+
+    #[tokio::test]
+    async fn a_cut_body_keeps_an_error_status_but_fails_a_success() {
+        let part = "{\"error\":";
+        for framing in [
+            "Content-Length: 90\r\n\r\n",
+            "Transfer-Encoding: chunked\r\n\r\n5a\r\n",
+        ] {
+            for (status, media_type) in [
+                (500, "application/json"),
+                (200, "application/json"),
+                (200, "text/event-stream"),
+            ] {
+                let response =
+                    format!("HTTP/1.1 {status} X\r\nContent-Type: {media_type}\r\n{framing}{part}");
+                let failure = consume_response(
+                    &mut response.as_bytes(),
+                    "request-1",
+                    Arc::new(AtomicBool::new(false)),
+                    Arc::new(Notify::new()),
+                    Arc::new(RecordingListener::default()),
+                )
+                .await
+                .expect_err("neither is a whole stream");
+                let expected = (status == 500).then_some((500, part));
+                assert_eq!(
+                    failure.status_code.zip(failure.body.as_deref()),
+                    expected,
+                    "{framing}"
+                );
+            }
+        }
     }
 
     #[tokio::test]

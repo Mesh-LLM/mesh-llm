@@ -1,6 +1,7 @@
 //! Durable, safe-to-display cleanup selection predicates.
 
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 
 use super::MaintenanceTimestamp;
 use crate::LogStoreError;
@@ -118,6 +119,14 @@ impl TryFrom<&str> for CleanupOutcome {
             "dropped" => Ok(Self::Dropped),
             _ => Err(LogStoreError::MaintenanceScopeInvalid { field: "outcome" }),
         }
+    }
+}
+
+impl FromStr for CleanupOutcome {
+    type Err = LogStoreError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
     }
 }
 

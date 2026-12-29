@@ -90,7 +90,8 @@ provider implementation; passing the settings does not create session management
 inside a plugin.
 
 The provider's `GET /v1/models` inventory includes `workload_class` and
-`availability` per model. `loadable`, `ready` and `busy` entries remain eligible
+`availability` per model, and may state `parameter_count_b` (total parameters in
+billions), which Mesh advertises as the model's size. `loadable`, `ready` and `busy` entries remain eligible
 for routing, partitioned by each registered task protocol. Unloaded therefore
 does not mean undiscoverable. Mesh's public `/v1/models` remains a chat-compatible
 listing and excludes these task-only entries.

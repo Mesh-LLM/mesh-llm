@@ -23,6 +23,7 @@ pub(crate) mod diagnostics;
 mod hooks;
 mod loading;
 mod local_source;
+mod lost_gpu;
 mod materialization;
 pub(crate) mod metal_pipeline_cache;
 mod model_capabilities;
@@ -79,7 +80,7 @@ use skippy_serving::serving_hooks::SharedModelServingHooksFactory;
 use skippy_serving::{
     EmbeddedRuntimeOptions, EmbeddedRuntimeStatus, EmbeddedServerHandle, EmbeddedState,
     InferenceGuardrailsConfig, InferenceGuardrailsStatus, SkippyRuntimeHandle,
-    binary_transport::PredictionReturnListener, binary_transport::WireCondition,
+    binary_transport::WireCondition,
 };
 
 pub use certification::{
@@ -128,16 +129,17 @@ pub(crate) use skippy_api::family_policy;
 pub(crate) use skippy_api::family_policy::family_policy_for_stage_config;
 pub(crate) use skippy_serving::InferenceGuardrailsStatus as SkippyOpenAiGuardrailsStatus;
 pub(crate) use source_fetch::StageSourceFetch;
-#[cfg(test)]
-pub(crate) use stage::test_stage_admission;
 pub(crate) use stage::{
     LayerRange, SourceModelKind, StageControlCommand, StageControlHandle, StageControlRequest,
     StageControlResponse, StageCoordinatorClaim, StageCoordinatorClaimAck, StageInventoryRequest,
     StageLayerInventory, StageLoadRequest, StageLoadRuntimeSettings, StagePeerDescriptor,
     StageReadyResponse, StageRuntimeState, StageStatusFilter, StageStatusSnapshot,
-    StageStopRequest, StageTopologyStageDescriptor, spawn_stage_control_loop, stage_load_timeout,
+    StageStopRequest, StageTopologyStageDescriptor, spawn_stage_control_with_sessions,
+    stage_load_timeout,
 };
 pub(crate) use stage::{admitted_activation_frontier, admitted_resident_tensor_names};
+#[cfg(test)]
+pub(crate) use stage::{spawn_stage_control_loop, test_stage_admission};
 #[cfg(test)]
 pub(crate) use topology::{StageTopologyParticipant, plan_package_identity_topology};
 
@@ -265,7 +267,9 @@ struct HandleState {
 }
 
 pub(crate) struct SkippyModelHandle {
-    runtime: SkippyRuntimeHandle,
+    /// Skippy's loaded model, kept whole: its drop stops the stage scheduler with its shutdown
+    /// prefix flush, and it owns the runtime handle and the prediction-return listener.
+    loaded: skippy_api::serving::LoadedModelBackend,
     backend: Arc<dyn InferenceBackend>,
     openai_guardrails: Option<InferenceGuardrailsConfig>,
     config: StageConfig,
@@ -276,7 +280,6 @@ pub(crate) struct SkippyModelHandle {
     thinking: Option<ThinkingControls>,
     started_at_unix_nanos: i64,
     status: Arc<Mutex<HandleState>>,
-    _prediction_return_listener: Option<PredictionReturnListener>,
 }
 
 pub(crate) struct SkippyHttpHandle {
@@ -335,6 +338,10 @@ impl SkippyHttpHandle {
 }
 
 impl SkippyModelHandle {
+    pub(crate) fn runtime_metrics(&self) -> skippy_serving::RuntimeMetricsSnapshot {
+        self.loaded.runtime_metrics.snapshot()
+    }
+
     pub(crate) fn backend(&self) -> Arc<dyn InferenceBackend> {
         self.backend.clone()
     }
@@ -364,6 +371,7 @@ impl SkippyModelHandle {
     ) -> Result<SkippyHttpHandle> {
         let port = bind_addr.port();
         let tokenizer = self
+            .loaded
             .runtime
             .tokenizer_capability()
             .context("loaded Skippy runtime cannot provide its stage-0 tokenizer capability")?;
@@ -378,7 +386,7 @@ impl SkippyModelHandle {
             self.backend(),
             tokenizer,
             lifecycle_observer,
-            self.runtime.receipts_router().unwrap_or_default(),
+            self.loaded.runtime.receipts_router().unwrap_or_default(),
         );
         Ok(SkippyHttpHandle {
             port,
@@ -389,7 +397,7 @@ impl SkippyModelHandle {
     }
 
     pub(crate) fn status(&self) -> SkippyModelStatus {
-        let embedded = self.runtime.status();
+        let embedded = self.loaded.runtime.status();
         let local = self.status.lock().expect("skippy status lock poisoned");
         status_from_parts(
             &self.config,
@@ -411,7 +419,7 @@ impl SkippyModelHandle {
         record_native_skippy_operational_event(
             NativeSkippyOperationalEvent::RuntimeShutdownStarted,
         );
-        self.runtime.shutdown();
+        self.loaded.runtime.shutdown();
         let mut state = self.status.lock().expect("skippy status lock poisoned");
         state.state = SkippyModelState::Stopped;
         state.stopped_at_unix_nanos = Some(now_unix_nanos());

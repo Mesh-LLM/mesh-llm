@@ -60,7 +60,9 @@ only one placement is eligible, or every eligible one is small (under 10B) or
 of unknown size, the
 plugin answers from one model and sends no `x-moa-*` headers. Streaming,
 image/audio/file requests and named models still use a single model. See
-`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps.
+`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps. A model served
+through a plugin has a known size only when its endpoint's `/v1/models` entry
+states `parameter_count_b` ([Developing plugins](/docs/plugins/developing-plugins/)).
 
 ### Capturing committee turns
 
@@ -97,13 +99,22 @@ will be routed to that model.
 ## Choosing a model yourself
 
 Automatic routing deliberately does not accept "give me a big one" or "give me a
-cheap one". Those are preferences only you can weigh, and `/v1/models` gives you
-what you need to act on them — each entry carries `parameter_count_b`,
-`parameter_size`, `quant`, `context_length`, `provider`, `replicas`, and
-`active_requests`.
+cheap one". Those are preferences only you can weigh, and the Mesh catalog gives
+you what you need to act on them. Ask it for the chat models that can answer now:
 
-So a client that wants the largest model sorts the listing and sends that
-model's name. That keeps preference-picking in your hands, where the intent is,
+```sh
+curl -s 'http://localhost:9337/mesh/v1/models?kind=llm&available=true'
+```
+
+The `metadata` of an entry can have `parameter_count_b`, `parameter_size`, and
+`quant`, and each of its `providers` a `runtime.context_length`. A missing field,
+or a limit of `0`, means that the value is not known. Mesh chooses the provider, so
+for the context, take the smallest limit among the providers whose `available` is
+`true`.
+`/v1/models` keeps to the OpenAI fields.
+
+So a client that wants the largest model sorts the entries that have a size and
+sends that model's name. That keeps preference-picking in your hands, where the intent is,
 and keeps `mesh` focused on serving whatever you send as well as it can.
 
 ## `auto` is deprecated

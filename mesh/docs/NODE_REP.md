@@ -55,13 +55,30 @@ there is at least one routable alternative. Remaining candidates are ordered by
 local penalty, so a peer that has recovered from cooldown can still sit behind
 clean peers until it proves itself again.
 
+A request without session affinity draws among the clean peers only. So that a
+penalized peer can prove itself, it takes part in that draw like a clean one for
+one trial request: first after 30 seconds, then after a wait that doubles with
+each new failure, up to 5 minutes. No trial starts while the peer still has a
+request in flight from this node, so a peer that hangs holds one trial at most.
+A peer whose last outcome was a timeout gets no trial, because it would cost
+another caller the whole timeout. These limits hold while a clean peer is
+available: when every candidate is penalized, the draw is among all of them.
+Any penalty ends 20 minutes after the peer's last success or failure. Ranking
+the peer behind others does not extend it.
+
+Requests that are under way when a peer goes down fail together. Failures
+within the 30 second cooldown of a first one therefore add no penalty and
+lengthen neither the cooldown nor the wait for the trial.
+
 If every candidate is cooling, explicit model routing preserves availability by
 returning the original candidates instead of making the model unreachable. Auto
 routing can use the stricter eligible set so it may pick another model/target
 instead of immediately retrying a known cooling target.
 
 Successful attempts rebuild reputation gradually. One success clears the active
-cooldown; repeated successes remove the residual penalty.
+cooldown; two successes remove the penalty of one failure. A peer that failed
+many trials in a row therefore comes back slowly: at the highest penalty, 16, it
+needs 32 successes, one trial at a time.
 
 ## Status Surface
 

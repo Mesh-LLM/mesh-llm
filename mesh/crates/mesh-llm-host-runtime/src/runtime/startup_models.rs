@@ -14,7 +14,7 @@ use crate::plugin;
 use crate::system::{backend, hardware};
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
-use skippy_protocol::FlashAttentionType;
+use skippy_protocol::{FlashAttentionType, StageDevice};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -73,7 +73,7 @@ impl StartupPinnedGpuTarget {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct StartupModelPlan {
     /// Original source, independent of the content-addressed split routing ID.
     pub(super) model_source: String,
@@ -203,6 +203,10 @@ pub(super) fn owner_runtime_config(
             .or(config.owner_control.advertise_addr),
         node_label: options.node_label.clone(),
         trust_store,
+        trust_store_source: Some(mesh::TrustStoreSource {
+            path: trust_store_path,
+            extra_owners: options.trust_owner.clone(),
+        }),
         trust_policy,
         activity: config.runtime.activity.clone(),
         drain_timeout_secs: config.runtime.drain_timeout_secs,
@@ -422,6 +426,13 @@ pub(super) fn runtime_startup_requirements(state: &StartupMeshCreationState) -> 
 }
 
 pub(super) fn validate_runtime_cli_model_options(options: &RuntimeOptions) -> Result<()> {
+    if let Some(download_source) = options.download_source.as_deref() {
+        anyhow::ensure!(
+            !options.client,
+            "--download-source cannot be used with --client"
+        );
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+    }
     if options.client && (!options.model.is_empty() || !options.gguf.is_empty()) {
         anyhow::bail!("--client and --model are mutually exclusive");
     }
@@ -1056,7 +1067,10 @@ pub(super) async fn resolve_local_model_only_startup_models(
 ) -> Result<Vec<StartupModelPlan>> {
     let mut plans = Vec::with_capacity(specs.len());
     for spec in specs {
-        let resolved_path = if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
+        let synthetic = super::local_synthetic::is_synthetic_path(&spec.model_ref);
+        let resolved_path = if synthetic {
+            spec.model_ref.clone()
+        } else if super::local_onnx::bundle(&spec.model_ref)?.is_some() {
             validate_local_required_source(&spec.model_ref, "ONNX")?;
             spec.model_ref.canonicalize()?
         } else {
@@ -1070,6 +1084,7 @@ pub(super) async fn resolve_local_model_only_startup_models(
         let declared_ref = spec
             .declared_ref
             .clone()
+            .or_else(|| super::local_synthetic::display_name(&resolved_path))
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
         let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
@@ -1150,30 +1165,42 @@ async fn resolve_startup_models_with_package_discovery(
             .clone()
             .or_else(|| spec.declared_ref.clone())
             .unwrap_or_else(|| spec.model_ref.to_string_lossy().into_owned());
+        let selected_sources =
+            models::download_policy::effective_sources_for_target(Some(&requested_ref), None);
 
-        // Check the remote catalog for a pre-split layer package before
-        // downloading a remote monolithic GGUF. Auto-split can decide to split
-        // later, so layer-package discovery must not depend on `--split`.
-        let requested_ref_for_catalog = requested_ref.clone();
-        let model_ref_for_catalog = spec.model_ref.clone();
+        // Carry this model's selected download sources across both the primary
+        // model resolution and its projector (`mmproj`) so per-model overrides
+        // (such as `org/repo:Q4_K_M` on a mirror vs `org/repo:Q8_0` on HF)
+        // never lose their source policy on `mmproj`.
+        let synthetic_ref = super::local_synthetic::is_synthetic_path(&spec.model_ref);
         let onnx_ref = models::is_onnx_ref(&spec.model_ref.to_string_lossy());
-        let resolved_path = if onnx_ref {
-            resolve_model(&spec.model_ref).await?
-        } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
-            resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
-        })
-        .await
-        .context("join resolve layer package task")?
-        {
-            PathBuf::from(package_ref)
-        } else {
-            resolve_model(&spec.model_ref).await?
-        };
+        let (resolved_path, mmproj_path) =
+            models::download_policy::with_scoped_download_sources(selected_sources, async {
+                // Check the remote catalog for a pre-split layer package before
+                // downloading a remote monolithic GGUF. Auto-split can decide to split
+                // later, so layer-package discovery must not depend on `--split`.
+                let requested_ref_for_catalog = requested_ref.clone();
+                let model_ref_for_catalog = spec.model_ref.clone();
+                let resolved_path = if synthetic_ref || onnx_ref {
+                    resolve_model(&spec.model_ref).await?
+                } else if let Some(package_ref) = tokio::task::spawn_blocking(move || {
+                    resolve_split_layer_package(&requested_ref_for_catalog, &model_ref_for_catalog)
+                })
+                .await
+                .context("join resolve layer package task")?
+                {
+                    PathBuf::from(package_ref)
+                } else {
+                    resolve_model(&spec.model_ref).await?
+                };
 
-        let mmproj_path = match spec.mmproj_ref.as_ref() {
-            Some(mmproj) => Some(resolve_model(mmproj).await?),
-            None => None,
-        };
+                let mmproj_path = match spec.mmproj_ref.as_ref() {
+                    Some(mmproj) => Some(resolve_model(mmproj).await?),
+                    None => None,
+                };
+                Ok::<_, anyhow::Error>((resolved_path, mmproj_path))
+            })
+            .await?;
         // A remote model ref can resolve to a GGUF in the Hugging Face cache.
         // Its synthetic split package keeps the same content-addressed shape
         // as an explicit local GGUF, but derives the shard digests from the
@@ -1181,7 +1208,7 @@ async fn resolve_startup_models_with_package_discovery(
         // Monolithic Hugging Face snapshot entries may already have been
         // canonicalized to an extensionless blob path by model resolution, so
         // the resolved filename cannot distinguish GGUF from SafeTensors.
-        let resolved_direct_gguf = is_gguf_file(&resolved_path)?;
+        let resolved_direct_gguf = !synthetic_ref && is_gguf_file(&resolved_path)?;
         let preindexed_split_package = if direct_local_gguf || resolved_direct_gguf {
             let model_id = spec
                 .config_model_id
@@ -1209,6 +1236,8 @@ async fn resolve_startup_models_with_package_discovery(
         };
         let declared_ref = if let Some(declared_ref) = &spec.declared_ref {
             declared_ref.clone()
+        } else if let Some(synthetic_name) = super::local_synthetic::display_name(&resolved_path) {
+            synthetic_name
         } else if onnx_ref {
             requested_ref
         } else if spec.config_model_id.is_none()
@@ -1237,7 +1266,7 @@ async fn resolve_startup_models_with_package_discovery(
                         read_layer_package_model_id(&resolved_path)
                             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path))
                     } else {
-                        models::model_ref_for_path(&resolved_path)
+                        models::model_ref_for_request(&requested_ref, &resolved_path)
                     }
                 })
         };
@@ -1295,10 +1324,10 @@ fn is_gguf_file(path: &Path) -> Result<bool> {
 }
 
 fn direct_gguf_model_id(identity: &skippy::SkippyPackageIdentity) -> String {
-    format!("local-gguf/sha256-{}", identity.source_model_sha256)
+    mesh_llm_skippy_adapter::local_gguf::content_ref(&identity.source_model_sha256)
 }
 
-/// Teach `find_model_path` which file a served GGUF ref was loaded from.
+/// Teach `served_model_path` which file a served GGUF ref was loaded from.
 ///
 /// The served ref is often not recoverable from the HF cache: the
 /// content-addressed `local-gguf/sha256-…` id above is derived from the weights
@@ -1348,7 +1377,24 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
 
     // Existing local GGUFs should stay local. Layer-package lookup is only meant
     // to avoid remote monolithic downloads, not replace an explicit local file.
-    if model_path.exists() {
+    // A generated `local-gguf/` name stands for one, and holds a digest of it.
+    if model_path.exists() || mesh_llm_skippy_adapter::local_gguf::is_local_gguf_ref(&path_str) {
+        return None;
+    }
+
+    // Direct plugin URIs and models whose primary configured download source is
+    // not Hugging Face must bypass Hugging Face layer-package substitution so
+    // the configured `model_source.v1` plugin chain is consulted first.
+    if models::download_policy::parse_direct_uri_scheme(model_query).is_some()
+        || models::download_policy::parse_direct_uri_scheme(&path_str).is_some()
+    {
+        return None;
+    }
+    let effective_sources = models::download_policy::effective_sources_for_model(Some(model_query));
+    if effective_sources
+        .first()
+        .is_none_or(|source| !models::download_policy::is_huggingface_source(source))
+    {
         return None;
     }
 
@@ -1374,6 +1420,46 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
         );
     }
     package_ref
+}
+
+#[cfg(test)]
+pub(crate) fn resolve_split_layer_package_for_test(
+    model_query: &str,
+    model_path: &Path,
+) -> Option<String> {
+    resolve_split_layer_package(model_query, model_path)
+}
+
+#[cfg(test)]
+pub(crate) async fn resolve_startup_model_with_mmproj_for_test(
+    config_model_id: &str,
+    model_ref: PathBuf,
+    mmproj_ref: Option<PathBuf>,
+) -> Result<(PathBuf, Option<PathBuf>)> {
+    let spec = StartupModelSpec {
+        model_ref,
+        declared_ref: Some(config_model_id.to_string()),
+        config_model_id: Some(config_model_id.to_string()),
+        mmproj_ref,
+        ctx_size: None,
+        gpu_id: None,
+        cli_device_override: false,
+        resolve_pinned_gpu: false,
+        parallel: None,
+        cache_type_k: None,
+        cache_type_v: None,
+        n_batch: None,
+        n_ubatch: None,
+        flash_attention: FlashAttentionType::Auto,
+        local_source_required: false,
+        profile: "default".to_string(),
+    };
+    let plans = resolve_startup_models(&[spec], false).await?;
+    let plan = plans
+        .into_iter()
+        .next()
+        .context("expected one resolved startup model plan")?;
+    Ok((plan.resolved_path, plan.mmproj_path))
 }
 
 pub(super) fn preflight_pinned_startup_models(
@@ -1540,6 +1626,73 @@ pub(super) fn startup_device_override(requested_device: Option<&str>) -> Option<
     requested_device
         .filter(|device| is_cpu_startup_device(Some(device)))
         .map(|_| "CPU".to_string())
+}
+
+/// What `serve --device` leaves this node to offer to a split another node coordinates.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct NodeDevice {
+    /// Where the stages it is asked to load go. Its status reaches the
+    /// coordinator, so it carries the backend name and nothing else.
+    pub(super) stage: Option<StageDevice>,
+    /// The memory of the chosen GPU, when it is less than the node's.
+    vram_bytes: Option<u64>,
+}
+
+impl NodeDevice {
+    pub(super) fn detect(options: &RuntimeOptions) -> Self {
+        let Some(device) = effective_startup_gpu_id(options, None).filter(|_| !options.client)
+        else {
+            return Self::default();
+        };
+        if let Some(cpu) = startup_device_override(Some(&device)) {
+            return Self {
+                stage: Some(named_stage_device(cpu)),
+                vram_bytes: None,
+            };
+        }
+        let mut survey = hardware::query(pinned_startup_preflight_metrics());
+        apply_backend_devices_for_flavor(&mut survey.gpus, options.llama_flavor);
+        Self::among(&device, &survey.gpus).unwrap_or_else(|error| {
+            // Startup models report it too, but this node may have none.
+            let _ = emit_event(OutputEvent::Warning {
+                message: format!(
+                    "{error:#}. For the splits of other nodes, this node uses its default device."
+                ),
+                context: Some(format!("--device {device}")),
+            });
+            Self::default()
+        })
+    }
+
+    pub(super) fn among(device: &str, gpus: &[hardware::GpuFacts]) -> Result<Self> {
+        let gpu = resolve_requested_startup_device(Some(device), gpus, true)?;
+        let allocatable = |gpu: &hardware::GpuFacts| {
+            mesh_llm_system::vram::allocatable_bytes(gpu.vram_bytes, gpu.reserved_bytes)
+        };
+        let node_bytes: u64 = hardware::memory_bearing_gpus(gpus).map(allocatable).sum();
+        Ok(Self {
+            stage: gpu.backend_device.clone().map(named_stage_device),
+            vram_bytes: Some(allocatable(gpu)).filter(|bytes| *bytes < node_bytes),
+        })
+    }
+
+    /// `--max-vram`, lowered to the memory of the chosen GPU.
+    pub(super) fn max_vram_gb(&self, max_vram_gb: Option<f64>) -> Option<f64> {
+        let device_gb = self.vram_bytes.map(|bytes| bytes as f64 / 1e9);
+        match (max_vram_gb, device_gb) {
+            (Some(max), Some(device)) => Some(max.min(device)),
+            (max, device) => max.or(device),
+        }
+    }
+}
+
+fn named_stage_device(backend_device: String) -> StageDevice {
+    StageDevice {
+        backend_device,
+        stable_id: None,
+        index: None,
+        vram_bytes: None,
+    }
 }
 
 fn resolve_startup_backend_device_by_name<'a>(

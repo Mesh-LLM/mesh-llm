@@ -1,6 +1,8 @@
-// Published binary releases, checked 2026-12-13 against the linked GitHub tags.
+// Published binary releases, checked 2026-12-28 against the linked GitHub tags.
 // Keep the directory and installation guide on the same curated list. Platform
 // labels describe release archives, not live qualification on every machine.
+// `repository` is either a repository name under Mesh-LLM or `owner/repository`
+// for a community-hosted plugin.
 const groups = [
   {
     id: "inference",
@@ -64,6 +66,15 @@ const groups = [
         platforms: "macOS arm64 · Linux x86_64 · Windows x86_64",
         note: "These are adapter platforms. Install the Flash-MoE engine separately and follow its hardware requirements.",
       },
+      {
+        name: "layerstream",
+        title: "Layerstream",
+        repository: "kleinbem/layerstream-plugin",
+        version: "v0.6.5",
+        summary: "Run oversized dense and sparse MoE GGUF models by streaming layers and active experts from SSD, with stock llama.cpp and zero GPU memory while idle.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64",
+        note: "Community plugin (requires Mesh 0.80+). Streams weights from fast SSD with auto-sized partial VRAM residency and optional draft-model speculation; separate CUDA 13 archives are on the release page.",
+      },
     ],
   },
   {
@@ -101,9 +112,9 @@ const groups = [
         name: "capsules",
         title: "Capsules",
         repository: "capsules-plugin",
-        version: "v0.1.26",
+        version: "v0.1.31",
         summary: "Keep signed, hash-chained records of exchanges on the node's disk and inspect them in an Evidence console page.",
-        platforms: "macOS arm64 · Linux x86_64 / arm64",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
         note: "Peer confirmation requires both nodes to enable record sharing. A signed record is evidence of an exchange, not proof that an answer is correct.",
       },
       {
@@ -169,10 +180,35 @@ const groups = [
       },
     ],
   },
+  {
+    id: "compute",
+    title: "Compute and learning",
+    description: "Experimental and community workloads beyond serving: use idle or pooled GPUs on the mesh for post-training distillation and distributed rendering. Not included in the recommended setup set.",
+    plugins: [
+      {
+        name: "mesh-distill",
+        title: "MoA Distillation",
+        repository: "kleinbem/mesh-distill-plugin",
+        version: "v0.8.0",
+        summary: "Distill captured Mixture-of-Agents turns into verified small local GGUF models with LoRA and DPO on idle GPUs, preempting immediately when local inference starts.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        note: "Community plugin. Needs allow_inference_observation = true for automatic preemption and mesh-distill setup-worker to install the isolated CUDA or Apple Silicon MLX training environment.",
+      },
+      {
+        name: "blender-mesh",
+        title: "Blender Mesh",
+        repository: "blender-plugin",
+        version: "v0.1.0",
+        summary: "Split Blender animation renders across GPUs on a private mesh, with a Render jobs console page and automatic MP4 assembly.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        note: "Experimental. Install matching Blender versions on participating worker nodes (opt in with worker = true) and ffmpeg on the node that starts renders.",
+      },
+    ],
+  },
 ];
 
 export default {
-  checkedOn: "2026-12-13",
+  checkedOn: "2026-12-28",
   hostVersion: "0.81.0",
   count: groups.reduce((count, group) => count + group.plugins.length, 0),
   groups,

@@ -84,7 +84,7 @@ Follow-up local validation after integrating the current upstream base:
 | Arbitrary signing rejected | Fixed domain, scope enum, strict request schema | Fixed claim/lifetime tests and authenticated installed scope/lifetime/claim rejection checks passed |
 | Renewal and invalidation | Registry tracks expiry, rotations, grant revocation | Host registry suite and installed artifact/grant revocation checks passed |
 | Identity states distinct | Missing/unverified/verified/expired/revoked/invalid enum | Identity status/revocation tests and installed verified/missing/invalid/revoked evidence checks passed |
-| Multiple plugins aggregate | Concurrent shared deadline, deny wins, bounded failures | Host permutation suite and two-installed-recipient order/fault fixtures passed |
+| Multiple plugins aggregate | Concurrent hooks and response streams use per-plugin deadlines in separate phases, deny wins, bounded failures | Host permutation suite and two-installed-recipient order/fault fixtures passed |
 | Local and tunneled observations | Shared ingress seam; real QUIC connection between two fixture nodes | Installed local/QUIC fixtures passed with fake inference backends |
 | Old generation-3 plugins operate | Additive manifest field and service kind; child mode omitting lifecycle declaration | Old protobuf decode and installed legacy-operation handshake checks passed; separately released old host unqualified |
 | Unsupported host fails clearly | Required lifecycle initialization rejection when host omits capability | Negotiation and installed old-capability handshake checks passed |

@@ -37,6 +37,12 @@ pub const OPENAI_EXCHANGE_PHASES: &[&str] =
     &["request_received", "backend_selected", "exchange_finished"];
 
 impl OpenAiExchangeGrant {
+    /// An operator's explicit "no grant", which also drops the default of an
+    /// installed package.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         validate_members(&self.endpoints, OPENAI_EXCHANGE_ENDPOINTS, "endpoint")?;
         validate_members(&self.phases, OPENAI_EXCHANGE_PHASES, "phase")?;
