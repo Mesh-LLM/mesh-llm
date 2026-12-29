@@ -174,7 +174,11 @@ Switches:
 
 ### Common runtime options
 
-Use `mesh-llm serve --gguf model.gguf --experimental-streaming` to try in-process chat on a single node. Eligible local OpenAI chat completions use the embedded backend. Responses, Messages, continuations, receipts, exchange plugins, local-model-only and shared serving use the existing HTTP path. The flag is incompatible with `--memberships-config`. The direct path waits for the first generation event before sending a success status, so a long prefill delays the headers.
+By default, `mesh-llm serve --gguf model.gguf` sends eligible local OpenAI chat completions directly to the embedded backend in a single mesh. This skips the loopback HTTP request for both streaming and non-streaming chat. The server waits for the first generation event before sending a success status, so a long prefill can delay response headers.
+
+Use `--local-chat-http` to restore loopback HTTP for local chat. Existing scripts can keep `--experimental-streaming` to select the default. Use only one of these flags and omit both with `--memberships-config`.
+
+Responses, Messages, continuations, receipts, exchange plugins, peer requests, shared serving and `--local-model-only` continue to use HTTP.
 
 - `--join <TOKEN>`: join a specific mesh using an invite token (repeatable).
 - `--discover[=NAME]`: discover a mesh and join it. With a name, joins the mesh matching that name. Without a name, behaves like `--auto`. The name must be `=`-attached (`--discover=alice`), so the next token is never mistaken for it (`--discover status` runs `status`).

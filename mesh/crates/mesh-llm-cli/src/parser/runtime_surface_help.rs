@@ -16,6 +16,7 @@ pub fn runtime_surface_help(surface: RuntimeSurface) -> String {
             "      --join <JOIN>            Join a mesh via invite token\n",
             "      --join-file <PATH>       Read the invite token from a file (re-read on rejoin)\n",
             "      --publish                Publish this mesh for discovery\n",
+            "      --local-chat-http        Use loopback HTTP for local chat instead of the default in-process path\n",
             "      --local-model-only       Serve one local model without mesh networking or management APIs\n",
             "      --port <PORT>            OpenAI-compatible API port [default: 9337]\n",
             "      --console <CONSOLE>      Management console/API port [default: 3131]\n",
@@ -64,6 +65,7 @@ mod tests {
         assert!(help.contains("--model"));
         assert!(help.contains("--gguf"));
         assert!(help.contains("--local-model-only"));
+        assert!(help.contains("--local-chat-http"));
         assert!(help.contains("startup models"));
         assert!(!help.contains("Pool GPUs over the internet for LLM inference\n\nUsage: mesh-llm"));
     }

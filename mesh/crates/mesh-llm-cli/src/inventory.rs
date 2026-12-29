@@ -489,6 +489,7 @@ fn client_excluded_arg(id: &str) -> bool {
             | "memberships_config"
             | "mmproj"
             | "local_model_only"
+            | "local_chat_http"
             | "experimental_streaming"
             | "native_serving_plugin"
             | "native_serving_plugin_config"
@@ -781,6 +782,12 @@ mod tests {
         assert_eq!(serve.synthetic, Some(true));
         assert_eq!(client.synthetic, Some(true));
         assert!(find_child(serve, "--model").global == Some(false));
+        assert!(!find_child(serve, "--local-chat-http").hidden);
+        assert!(find_child(serve, "--experimental-streaming").hidden);
+        assert!(client.children.iter().all(|child| !matches!(
+            child.name.as_str(),
+            "--local-chat-http" | "--experimental-streaming"
+        )));
         assert!(serve.children.iter().all(|child| child.name != "--plugin"));
         assert!(client.children.iter().all(|child| child.name != "--model"));
         assert!(client.children.iter().all(|child| child.name != "--client"));

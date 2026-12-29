@@ -1,5 +1,5 @@
 //! Interleaved A/B latency, throughput, and heap-allocation benchmark for
-//! `--experimental-streaming` (`LocalStreamMode::Legacy` vs `ExperimentalStreaming`).
+//! loopback HTTP (`--local-chat-http`) versus the default in-process transport.
 //!
 //! Uses a single shared `mesh::Node` toggling `LocalStreamMode` between
 //! interleaved pairs and a binary-local `#[global_allocator]` (`CountingAllocator`)
