@@ -592,6 +592,31 @@ fn test_parse_nvidia_gpu_identity_ignores_not_available_placeholders() {
 }
 
 #[test]
+fn hydrated_gpus_stop_at_the_most_a_node_can_list() {
+    let mut survey = HardwareSurvey {
+        gpu_vram: vec![1; 300],
+        ..Default::default()
+    };
+
+    hydrate_gpu_facts_with_identities(
+        &mut survey,
+        &[Metric::GpuFacts],
+        &[],
+        expand_gpu_names(Some("300× NVIDIA A100"), 300),
+        300,
+        false,
+    );
+
+    assert_eq!(survey.gpus.len(), MAX_NODE_GPUS);
+    assert!(
+        survey
+            .gpus
+            .iter()
+            .all(|gpu| gpu.display_name == "NVIDIA A100")
+    );
+}
+
+#[test]
 fn test_hydrate_prefers_uuid_over_placeholder_pci() {
     let mut survey = HardwareSurvey {
         is_soc: true,
