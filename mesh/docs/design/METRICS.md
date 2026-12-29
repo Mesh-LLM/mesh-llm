@@ -59,7 +59,9 @@ access and the owner-control bearer token. It lists serving models, activity,
 role and in-flight requests alongside CPU, memory, filesystem and GPU samples.
 Concurrent reads share a hardware sample for up to one second. If the probe
 takes longer, the route returns runtime data with `host` and `gpus` set to
-`null`. A null GPU sample also means no GPU metrics were available.
+`null`. Only Linux builds with `skippy-devices` collect GPU samples through
+NVIDIA's NVML. The `gpus` field is always `null` on Windows and macOS, and on
+Linux when no samples are available.
 Hardware samples stay local and are never included in gossip.
 
 ### `/api/runtime/llama`
