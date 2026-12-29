@@ -291,10 +291,13 @@ missing optional fields stay `nil`. Unknown codes are preserved.
 
 ## Native inference tasks
 
-Use a running embedded node and a model ID from native discovery. The default
-routing prefers a compatible local provider and can select a peer. The example
-requires local execution. Configure each model alias for the corresponding
-workload and supply the audio, PDF, and image as `Data`.
+Use a running embedded node and a model ID from native discovery. This example
+uses the default `.localFirst` policy. If a compatible local provider is
+unavailable, the SDK can send your audio, PDF, or image to a peer. Choose
+`.localOnly` to keep those files on this device.
+
+Configure each model alias for the corresponding workload and supply the
+audio, PDF, and image as `Data`.
 
 ```swift
 import Foundation
@@ -340,8 +343,8 @@ for (model, request) in tasks {
 }
 ```
 
-The packaged SDK can send the example task to a compatible peer. For local-only execution, use `.localOnly` with a native build that enables the `onnx-task-runtime`
-feature and a compatible ONNX Runtime for the target platform. Cancelling
+Local OCR, image similarity, depth, and classification require a native build
+with `onnx-task-runtime` and a compatible ONNX Runtime for the platform. Cancelling
 the awaiting Swift task signals the native request. Catch `TaskErrorNative`
 for the kind, model when available, and supported operations.
 

@@ -156,8 +156,9 @@ explicitly and put writable cache data in the application's data directory.
 
 `node.runTask(model, request, options)` runs a typed task through the embedded
 node. The default routing policy, `local_first`, prefers a compatible local
-provider and can select a peer. Choose `local_only` to require a provider on
-this node. Pass an `AbortSignal` to cancel a queued or active task.
+provider and can send audio, documents, or images to a peer. Choose
+`local_only` to keep inputs on this node. Pass an `AbortSignal` to cancel
+a queued or active task.
 
 ```js
 const { TaskError } = require('@mesh-llm/sdk')

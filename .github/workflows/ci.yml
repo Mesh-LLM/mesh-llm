@@ -156,6 +156,9 @@ jobs:
         shell: powershell
         run: scripts/tests/build-skippy-windows-test.ps1
       - run: just test-rust --locked --no-fail-fast
+      - name: Test SDK task routing without local ONNX
+        if: runner.os == 'Linux'
+        run: just test-sdk-task-routing
 
   ui:
     name: Console

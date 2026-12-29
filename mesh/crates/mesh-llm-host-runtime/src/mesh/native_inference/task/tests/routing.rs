@@ -23,6 +23,17 @@ async fn a_peer_only_model_requires_peer_routing() {
     assert!(error.message.contains("no local provider"));
     assert!(provider_backend.calls().is_empty());
 
+    // A peer can read this document only when the caller permits forwarding.
+    let error = requester
+        .native_run_task(MODEL, TaskRouting::LocalOnly, ocr())
+        .await
+        .unwrap_err();
+    #[cfg(feature = "onnx-task-runtime")]
+    assert_eq!(error.kind, TaskErrorKind::ModelUnavailable);
+    #[cfg(not(feature = "onnx-task-runtime"))]
+    assert_eq!(error.kind, TaskErrorKind::Unsupported);
+    assert!(provider_media.runs().is_empty());
+
     let embedded = requester
         .native_run_task(MODEL, TaskRouting::default(), embedding())
         .await

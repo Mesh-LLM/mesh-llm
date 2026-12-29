@@ -115,7 +115,8 @@ view. Full discovery does not make an OpenAI HTTP request.
 
 Use `node.runTask` with a model ID from native discovery and a
 `TaskRequestNative` case. The default routing prefers a compatible local
-provider. Choose `.localOnly` to require this node.
+provider and can send your audio, documents, or images to a peer. Choose
+`.localOnly` to keep inputs on this device.
 
 ```swift
 let result = try await node.runTask(

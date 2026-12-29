@@ -148,7 +148,8 @@ Turn IDs remain opaque and stable within each session.
 Native task inference supports embeddings, reranking, speech synthesis,
 structured decisions, file transcription, OCR, image similarity, depth, and
 image classification. Use local-only routing when inference must stay on the
-current node. Local-first routing can use a compatible peer. Local ONNX media
+current node. The default local-first policy can send your audio, documents,
+or images to a peer when no compatible local provider is available. Local ONNX media
 execution requires the `onnx-task-runtime` build feature and a target-specific
 ONNX Runtime. The current prebuilt ONNX Runtime set lacks Mac Catalyst and
 the Android `armeabi-v7a` and `x86_64` ABIs. Native local-first tasks on those

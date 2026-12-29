@@ -295,8 +295,9 @@ still use the embedded listener. See [SDK overview](/docs/sdks/).
 ## Native inference tasks
 
 Use a running embedded node and a model ID from native discovery. The default
-routing prefers a compatible local provider and can select a peer. The example
-requires local execution. Configure each model alias for the corresponding
+routing prefers a compatible local provider and can send audio, documents,
+or images to a peer. The example uses `TaskRouting.LOCAL_ONLY` to keep inputs
+on this device. Configure each model alias for the corresponding
 workload and supply the audio, PDF, and image bytes before running the example
 inside an async function.
 

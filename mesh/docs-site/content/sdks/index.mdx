@@ -52,6 +52,10 @@ establish that its target can serve models locally.
 | Mesh memberships | Add, list and remove additional isolated memberships without loading local models again |
 | Live transcription | Send signed 16-bit mono PCM, commit turns, read events, and stop the session |
 
+Native tasks default to local-first routing. If a compatible local provider
+is unavailable, the SDK can send the input, including audio, documents, and
+images, to a peer. Choose local-only routing to keep inputs on this device.
+
 The five SDKs and their native bindings are maintained in the MeshLLM
 repository. Use matching language packages and native artifacts for the target
 platform.
