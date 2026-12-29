@@ -1031,6 +1031,13 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         claimed_log_head: None,
     };
 
+    let mut indirect = existing.clone();
+    indirect.admitted = false;
+    apply_transitive_ann(&mut indirect, &addr, &ann, make_test_endpoint_id(0xee), NOW);
+    assert!(indirect.requested_models.is_empty());
+    assert!(indirect.explicit_model_interests.is_empty());
+
+    assert!(existing.is_admitted());
     apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
 
     assert!(
@@ -1042,13 +1049,11 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         vec!["NewModel-Q4_K_M".to_string()],
         "models must be refreshed from transitive gossip"
     );
-    assert!(
-        existing.requested_models.is_empty(),
-        "remote requested_models must be ignored during transitive gossip merge"
-    );
-    assert!(
-        existing.explicit_model_interests.is_empty(),
-        "remote explicit_model_interests must be ignored during transitive gossip merge"
+    // Relayed values cannot replace or erase what the peer told us directly.
+    assert_eq!(existing.requested_models, ["OldModel-Q4_K_M"]);
+    assert_eq!(
+        existing.explicit_model_interests,
+        ["Org/OldModel-GGUF@main:Q4_K_M"]
     );
     assert!(existing.available_model_metadata.is_empty());
     assert!(existing.available_model_sizes.is_empty());
