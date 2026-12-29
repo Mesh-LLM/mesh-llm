@@ -1683,3 +1683,18 @@ async fn supported_websocket_upgrades_keep_bytes_after_the_head() {
         String::from_utf8_lossy(&other.raw)
     );
 }
+
+#[test]
+fn loopback_accepts_docker_bridge_and_rejects_duplicate_authorities() {
+    let ip = std::net::Ipv4Addr::LOCALHOST.into();
+    assert!(trusted_openai_headers(
+        ip,
+        b"GET /v1/models HTTP/1.1\r\nHost: host.docker.internal:9337\r\n\r\n"
+    ));
+    for extra in ["Host: example.org", "Origin: https://example.org"] {
+        let raw = format!(
+            "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n{extra}\r\n\r\n"
+        );
+        assert!(!trusted_openai_headers(ip, raw.as_bytes()));
+    }
+}

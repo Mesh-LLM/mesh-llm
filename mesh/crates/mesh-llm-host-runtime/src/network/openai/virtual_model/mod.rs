@@ -446,17 +446,29 @@ pub(crate) async fn route_virtual_model_or_passthrough(
             proxy::RouteDispatchOutcome::Dropped("virtual_model_response_write_failed")
         });
     };
-    let mut candidates = node.models_being_served().await;
-    candidates.extend(node.serving_models().await);
+    // Only local concrete models can collide with a local plugin's virtual
+    // model; peer-advertised names must not let a remote peer 409 a local
+    // virtual model (including a plugin overriding `mesh`).
+    let mut candidates = node.serving_models().await;
     if let Ok(inference_models) = plugin_manager.inference_models().await {
         candidates.extend(inference_models);
     }
     candidates.extend(
-        node.all_served_model_descriptors()
+        node.served_model_descriptors()
             .await
             .into_iter()
             .map(|descriptor| descriptor.identity.model_name),
     );
+    // Peer models remain selectable, but a peer cannot manufacture a
+    // collision with the local virtual route being dispatched.
+    let mut remote = node.models_being_served().await;
+    remote.extend(
+        node.all_served_model_descriptors()
+            .await
+            .into_iter()
+            .map(|d| d.identity.model_name),
+    );
+    candidates.extend(remote.into_iter().filter(|name| name != &model_id));
     let required_tokens = proxy::request_context_budget(request);
     Err(try_handle_virtual_model(
         &plugin_manager,

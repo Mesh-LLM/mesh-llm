@@ -222,7 +222,7 @@ impl Ingress {
 /// A JSON `POST` to `path` with `headers` (each `Name: value\r\n`).
 fn post(path: &str, headers: &str, body: &str) -> Vec<u8> {
     format!(
-        "POST {path} HTTP/1.1\r\nHost: t\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:9337\r\n{headers}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .into_bytes()
@@ -430,7 +430,7 @@ async fn the_policy_refuses_the_endpoints_receipts_do_not_cover() {
     assert_eq!(ingress.served_here(), 0);
 
     // listing models is no inference: the policy leaves it alone
-    let models = b"GET /v1/models HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n";
+    let models = b"GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1:9337\r\nConnection: close\r\n\r\n";
     assert_served(&ingress.send(models.to_vec()).await);
 }
 
@@ -456,7 +456,7 @@ async fn a_realtime_session_is_refused_under_the_policy() {
     let ingress = Ingress::serving(true).await;
     let upgrade = |headers: &str| {
         format!(
-            "GET /v1/realtime?model={MODEL} HTTP/1.1\r\nHost: t\r\n{headers}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            "GET /v1/realtime?model={MODEL} HTTP/1.1\r\nHost: 127.0.0.1:9337\r\n{headers}Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
         )
         .into_bytes()
     };
