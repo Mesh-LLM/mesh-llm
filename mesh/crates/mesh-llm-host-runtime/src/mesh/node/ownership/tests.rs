@@ -76,6 +76,7 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
             port: None,
         },
         max_vram_gb: Some(0.0),
+        stage_device: None,
         enumerate_host: false,
         owner_config: Some(OwnerRuntimeConfig {
             keypair: Some(OwnerKeypair::from_bytes(&[0x81; 32], &[0x82; 32]).unwrap()),
@@ -83,6 +84,7 @@ async fn an_ephemeral_key_keeps_its_certificate_off_the_default_path() {
             control_advertise_addr: None,
             node_label: None,
             trust_store: TrustStore::default(),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             activity: Default::default(),
             drain_timeout_secs: 30,
@@ -301,6 +303,7 @@ async fn no_kind_of_second_node_writes_the_default_certificate() {
             control_advertise_addr: None,
             node_label: None,
             trust_store: TrustStore::default(),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             activity: Default::default(),
             drain_timeout_secs: 30,

@@ -237,7 +237,7 @@ fn response_framing(header: &[u8]) -> Option<Framing> {
     })
 }
 
-fn response_status(header: &[u8]) -> Option<u16> {
+pub(super) fn response_status(header: &[u8]) -> Option<u16> {
     let first_line = header.split(|&b| b == b'\n').next()?;
     let first_line = first_line.strip_suffix(b"\r").unwrap_or(first_line);
     std::str::from_utf8(first_line)

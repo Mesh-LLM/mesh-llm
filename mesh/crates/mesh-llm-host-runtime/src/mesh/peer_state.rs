@@ -123,6 +123,8 @@ pub struct OwnerRuntimeConfig {
     pub control_advertise_addr: Option<std::net::SocketAddr>,
     pub node_label: Option<String>,
     pub trust_store: TrustStore,
+    /// The file `trust_store` was loaded from, read again while the node runs.
+    pub trust_store_source: Option<super::TrustStoreSource>,
     pub trust_policy: TrustPolicy,
     pub activity: mesh_llm_config::RuntimeActivityConfig,
     pub drain_timeout_secs: u64,
@@ -831,10 +833,12 @@ impl Node {
                         return Err(error);
                     }
                 };
-                if let Err(error) = self
-                    .initiate_gossip_inner(conn.clone(), peer_id, false)
-                    .await
-                {
+                let admitted = async {
+                    self.initiate_gossip_inner(conn.clone(), peer_id, false)
+                        .await?;
+                    self.store_admitted_connection(peer_id, &conn).await
+                };
+                if let Err(error) = admitted.await {
                     conn.close(0u32.into(), b"on-demand-gossip-failed");
                     self.finish_pending_connection(
                         owner,
@@ -845,13 +849,6 @@ impl Node {
                         "Failed to complete gossip with {} before opening mesh stream: {error}",
                         peer_id.fmt_short()
                     );
-                }
-                {
-                    let mut state = self.state.lock().await;
-                    state.connections.insert(peer_id, conn.clone());
-                    state
-                        .redial_backoff
-                        .connected(peer_id, std::time::Instant::now());
                 }
                 let node_for_dispatch = self.clone();
                 let conn_for_dispatch = conn.clone();
@@ -865,6 +862,25 @@ impl Node {
                 Ok(conn)
             }
         }
+    }
+
+    /// Fails when the peer lost its admission since it gossiped, for example
+    /// because its owner was revoked.
+    pub(super) async fn store_admitted_connection(
+        &self,
+        peer_id: EndpointId,
+        conn: &Connection,
+    ) -> Result<()> {
+        let mut state = self.state.lock().await;
+        anyhow::ensure!(
+            state.peers.get(&peer_id).is_some_and(PeerInfo::is_admitted),
+            "the peer is not admitted"
+        );
+        state.connections.insert(peer_id, conn.clone());
+        state
+            .redial_backoff
+            .connected(peer_id, std::time::Instant::now());
+        Ok(())
     }
 
     pub(crate) async fn split_stage_path_snapshot(
@@ -1089,11 +1105,12 @@ impl Node {
         dead_id: EndpointId,
         report: PeerDownReport,
     ) {
+        let probed = report.conn_opt.as_ref().map(Connection::stable_id);
         let should_remove = self
             .peer_down_probe_should_remove(dead_id, report.conn_opt, report.peer_addr)
             .await;
         if let Some(id) = resolve_peer_down(self.endpoint.id(), dead_id, should_remove) {
-            self.remove_confirmed_peer_down(remote, id).await;
+            self.remove_confirmed_peer_down(remote, id, probed).await;
         } else if dead_id != self.endpoint.id() {
             emit_mesh_info(format!(
                 "ℹ️  Peer {} reported dead by {} but still reachable, ignoring",
@@ -1111,10 +1128,16 @@ impl Node {
         peer_addr: Option<EndpointAddr>,
     ) -> bool {
         if let Some(conn) = conn_opt {
-            return !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(5), conn.open_bi()).await,
-                Ok(Ok(_))
-            );
+            // Opening a stream only asks the local QUIC state, and dropping it
+            // unused sends the peer an empty stream. Gossip instead, as a
+            // heartbeat does: an answer also counts as direct proof of life.
+            // One slow exchange is not a death while the connection is open;
+            // QUIC closes it on its own when the peer is really gone.
+            let health = self
+                .gossip_existing_heartbeat_connection(dead_id, conn.clone())
+                .await;
+            return health == super::heartbeat::GossipHealth::Failed
+                && conn.close_reason().is_some();
         }
         let Some(addr) = peer_addr else {
             return true;
@@ -1147,6 +1170,10 @@ impl Node {
         if state.connections.contains_key(&dead_id) {
             return;
         }
+        // Another report's probe may have just marked the peer dead. It is not,
+        // and a record left behind would block the next redial.
+        state.dead_peers.remove(&dead_id);
+        state.departed_peers.remove(&dead_id);
         state.connections.insert(dead_id, new_conn.clone());
         state
             .redial_backoff
@@ -1158,13 +1185,35 @@ impl Node {
         });
     }
 
-    pub(crate) async fn remove_confirmed_peer_down(&self, remote: EndpointId, id: EndpointId) {
+    /// Removes a peer whose probe failed. `probed` is the connection the probe
+    /// started from: a peer that connected again meanwhile is alive, and what
+    /// the probe found says nothing about its new connection.
+    pub(crate) async fn remove_confirmed_peer_down(
+        &self,
+        remote: EndpointId,
+        id: EndpointId,
+        probed: Option<usize>,
+    ) {
+        let mut state = self.state.lock().await;
+        let connected_again = state
+            .connections
+            .get(&id)
+            .is_some_and(|current| Some(current.stable_id()) != probed);
+        if connected_again {
+            drop(state);
+            emit_mesh_info(format!(
+                "ℹ️  Peer {} reported dead by {} but connected again, keeping",
+                id.fmt_short(),
+                remote.fmt_short()
+            ));
+            self.record_peer_down_rejection(remote, id).await;
+            return;
+        }
         emit_mesh_warning(format!(
             "⚠️  Peer {} reported dead by {}, confirmed, removing",
             id.fmt_short(),
             remote.fmt_short()
         ));
-        let mut state = self.state.lock().await;
         state.dead_peers.insert(id, std::time::Instant::now());
         state.departed_peers.insert(id, std::time::Instant::now());
         state.connections.remove(&id);
@@ -1188,12 +1237,10 @@ impl Node {
         protocol: ControlProtocol,
         mut recv: iroh::endpoint::RecvStream,
     ) -> Result<()> {
-        use prost::Message as _;
-
         let buf = read_len_prefixed(&mut recv).await?;
         let _ = protocol;
-        let frame = crate::proto::node::TunnelMap::decode(buf.as_slice())
-            .map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
+        let frame =
+            decode_tunnel_map(&buf).map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
 
         frame
             .validate_frame()

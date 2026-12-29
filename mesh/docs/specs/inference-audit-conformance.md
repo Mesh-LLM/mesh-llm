@@ -109,8 +109,9 @@ The adjudicator publishes, per model:
 
 ## Records
 
-- Sender side: the fields `openai.exchange.v1` already carries (served-by, model
-  identity hash, weights digest, request and response digests) and the client
+- Sender side: the fields `openai.exchange.v1` already carries (served-by,
+  weights digest, request and response digests, and the model identity hash,
+  which a sender whose request a peer served does not get) and the client
   nonce and its origin marker, which a plugin reads from the request headers it
   is granted on the exchange lifecycle callbacks (`x-capsule-client-nonce`,
   `x-capsule-nonce-origin`), in keyed form while the version is live (above).

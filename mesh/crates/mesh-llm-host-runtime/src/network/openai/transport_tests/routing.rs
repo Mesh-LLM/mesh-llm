@@ -1,8 +1,11 @@
 use super::*;
+use crate::network::openai::routing_rank::request_budget_tokens_from_parts;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[path = "routing/cache_cost.rs"]
 mod cache_cost;
+#[path = "routing/media_context.rs"]
+mod media_context;
 #[path = "routing/responses.rs"]
 mod responses;
 
@@ -42,6 +45,7 @@ fn mesh_request_plan_with_equivalents(
         auto_session_key: None,
         equivalent_hosts,
         target_hosts,
+        media_fallback: Vec::new(),
         placements,
         deprioritized: Default::default(),
         affinity_applied,
@@ -174,6 +178,7 @@ fn text_auto_request() -> BufferedHttpRequest {
         path: "/v1/chat/completions".to_string(),
         client_path: "/v1/chat/completions".to_string(),
         request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: Some(body),
         body_json_attempted: true,
         body_bytes: Some(body_bytes),
@@ -211,6 +216,7 @@ fn json_post_request(model: &str, path: &str, body: serde_json::Value) -> Buffer
         path: path.to_string(),
         client_path: path.to_string(),
         request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_len_bytes: body_bytes.len(),
@@ -237,6 +243,7 @@ fn large_tokenize_request(model: &str) -> BufferedHttpRequest {
         path: "/v1/tokenize".to_string(),
         client_path: "/v1/tokenize".to_string(),
         request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -842,6 +849,7 @@ fn test_capture_path_for_request_uses_client_path() {
         path: "/v1/chat/completions?foo=1".to_string(),
         client_path: "/v1/responses?foo=1".to_string(),
         request_id: mesh_llm_events::logging::identifiers::RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,

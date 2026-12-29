@@ -14,12 +14,14 @@ mod manifest;
 pub mod model_source;
 pub mod models;
 pub mod openai_exchange;
+pub mod operation_approval;
 pub mod operation_binding;
 pub mod peer_evidence;
 pub mod plugin_status;
 pub mod request_transform;
 mod runtime;
 mod simple_plugin;
+pub mod stage_session;
 mod virtual_model;
 
 pub use async_trait::async_trait;
@@ -117,6 +119,9 @@ pub mod host_capabilities {
     pub const OPENAI_EXCHANGE: &str = crate::openai_exchange::OPENAI_EXCHANGE_CAPABILITY;
     /// The host accepts `PeerBlockRequest`.
     pub const PEER_BLOCKS: &str = "peer_blocks.v1";
+    /// The host requires the operator's approvals on bound operations and
+    /// accepts [`crate::operation_approval::METHOD`].
+    pub const OPERATION_APPROVAL: &str = crate::operation_approval::CAPABILITY;
     /// The host accepts `ReceiptEvidenceRequest`.
     pub const RECEIPT_EVIDENCE: &str = "receipt_evidence.v1";
     /// The host accepts `PluginKeyRequest` and announces the key it binds.
@@ -127,6 +132,9 @@ pub mod host_capabilities {
     /// The host accepts `SubscribeInferenceObservationRequest` and sends the
     /// local inference observation feed (see [`crate::inference_observation`]).
     pub const LOCAL_INFERENCE_OBSERVATION: &str = "local_inference_observation.v1";
+    /// The host serves the `GET /.well-known/<name>` binding of a plugin that
+    /// declares this capability at the node's origin too.
+    pub const WELL_KNOWN: &str = "well_known.v1";
     /// The host delivers a plugin's messages on a channel it declares
     /// `local` to the other local plugins declaring that channel, and to no
     /// peer (see [`crate::manifest::local_channel`]).
@@ -134,6 +142,8 @@ pub mod host_capabilities {
     /// The host calls request transforms on inference requests at ingress
     /// (see [`crate::request_transform`]).
     pub const REQUEST_TRANSFORM: &str = crate::request_transform::REQUEST_TRANSFORM_CAPABILITY;
+    /// The host can call operator-selected stage session handlers.
+    pub const STAGE_SESSION: &str = crate::stage_session::CAPABILITY;
     /// The host invokes `model_source.v1` plugins for model acquisition,
     /// search availability annotation, and receipt audits (see [`crate::model_source`]).
     pub const MODEL_SOURCE: &str = crate::model_source::MODEL_SOURCE_CAPABILITY;
@@ -183,6 +193,23 @@ pub mod host_capabilities {
             && !host_supports(REQUEST_TRANSFORM)
         {
             return Some("host does not support required request_transform.v1 transforms");
+        }
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == STAGE_SESSION)
+            && !host_supports(STAGE_SESSION)
+        {
+            return Some("host does not support required stage_session.v1 events");
+        }
+        // An approver on a host that asks nobody must say so rather than run.
+        if manifest
+            .capabilities
+            .iter()
+            .any(|capability| capability == OPERATION_APPROVAL)
+            && !host_supports(OPERATION_APPROVAL)
+        {
+            return Some("host does not support required operation_approval.v1 approvals");
         }
         let requires_model_source = manifest
             .model_source

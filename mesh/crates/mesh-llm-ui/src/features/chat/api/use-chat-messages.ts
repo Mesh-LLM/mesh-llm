@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { UIMessage } from '@tanstack/ai-react'
-import type { ThreadMessage } from '@/features/app-tabs/types'
+import type { ThreadDocument, ThreadMessage } from '@/features/app-tabs/types'
+import { getPartMetadataFileName } from '@/features/chat/api/build-input'
 
 function parseTimestamp(value: string): Date | undefined {
   const parsed = new Date(value)
@@ -21,12 +22,38 @@ function messagePartsToThreadBody(parts: UIMessage['parts']): string {
     .join('')
 }
 
+function messagePartsToDocuments(parts: UIMessage['parts']): ThreadDocument[] | undefined {
+  const documents = parts.flatMap((part) =>
+    part.type === 'document' && part.source.type === 'data'
+      ? [
+          {
+            value: part.source.value,
+            mimeType: part.source.mimeType,
+            fileName: getPartMetadataFileName(part.metadata)
+          }
+        ]
+      : []
+  )
+  return documents.length > 0 ? documents : undefined
+}
+
+function threadMessageToParts({ body, documents = [] }: ThreadMessage): UIMessage['parts'] {
+  return [
+    ...(body || documents.length === 0 ? [{ type: 'text' as const, content: body }] : []),
+    ...documents.map(({ value, mimeType, fileName }) => ({
+      type: 'document' as const,
+      source: { type: 'data' as const, value, mimeType },
+      metadata: { fileName }
+    }))
+  ]
+}
+
 export function threadMessagesToUIMessages(messages: ThreadMessage[]): UIMessage[] {
   return messages.map((message) => ({
     id: message.id,
     role: message.messageRole,
     createdAt: parseTimestamp(message.timestamp),
-    parts: [{ type: 'text', content: message.body }]
+    parts: threadMessageToParts(message)
   }))
 }
 
@@ -38,7 +65,8 @@ export function uiMessagesToThreadMessages(messages: UIMessage[]): ThreadMessage
         id: message.id,
         messageRole: message.role,
         timestamp: formatTimestamp(message.createdAt),
-        body: messagePartsToThreadBody(message.parts)
+        body: messagePartsToThreadBody(message.parts),
+        documents: messagePartsToDocuments(message.parts)
       }
     })
 }

@@ -62,6 +62,64 @@ fn dir_file_bytes(dir: &Path) -> u64 {
         .unwrap_or(0)
 }
 
+/// The current inference target selected by runtime planning.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum InferenceTarget {
+    /// No backend running anywhere.
+    None,
+    /// This node serves the model on the given local HTTP port.
+    Local(u16),
+    /// Another node serves the model; proxy via QUIC to this peer.
+    Remote(iroh::EndpointId),
+}
+
+/// Per-model routing table.
+#[derive(Clone, Debug, Default)]
+pub struct ModelTargets {
+    /// model_name -> list of inference targets.
+    pub targets: HashMap<String, Vec<InferenceTarget>>,
+    /// Shared round-robin counter across clones.
+    counter: Arc<AtomicU64>,
+}
+
+impl ModelTargets {
+    /// Get target for a specific model. Round-robins across multiple hosts.
+    pub fn get(&self, model: &str) -> InferenceTarget {
+        match self.targets.get(model) {
+            Some(targets) if !targets.is_empty() => {
+                let idx = self.counter.fetch_add(1, Ordering::Relaxed) as usize % targets.len();
+                targets[idx].clone()
+            }
+            _ => InferenceTarget::None,
+        }
+    }
+
+    /// All candidate targets for a model, preserving their current order.
+    pub fn candidates(&self, model: &str) -> Vec<InferenceTarget> {
+        self.targets.get(model).cloned().unwrap_or_default()
+    }
+
+    /// Round-robin pick from a caller-supplied candidate slice.
+    pub fn pick_from(&self, candidates: &[InferenceTarget]) -> InferenceTarget {
+        if candidates.is_empty() {
+            InferenceTarget::None
+        } else {
+            let idx = self.counter.fetch_add(1, Ordering::Relaxed) as usize % candidates.len();
+            candidates[idx].clone()
+        }
+    }
+
+    /// Sticky pick from a caller-supplied candidate slice.
+    pub fn pick_sticky_from(candidates: &[InferenceTarget], sticky_key: u64) -> InferenceTarget {
+        if candidates.is_empty() {
+            InferenceTarget::None
+        } else {
+            let idx = sticky_key as usize % candidates.len();
+            candidates[idx].clone()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,63 +189,5 @@ mod tests {
             total_model_bytes(Path::new("/nonexistent/mesh-routing-missing-model")),
             0
         );
-    }
-}
-
-/// The current inference target selected by runtime planning.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum InferenceTarget {
-    /// No backend running anywhere.
-    None,
-    /// This node serves the model on the given local HTTP port.
-    Local(u16),
-    /// Another node serves the model; proxy via QUIC to this peer.
-    Remote(iroh::EndpointId),
-}
-
-/// Per-model routing table.
-#[derive(Clone, Debug, Default)]
-pub struct ModelTargets {
-    /// model_name -> list of inference targets.
-    pub targets: HashMap<String, Vec<InferenceTarget>>,
-    /// Shared round-robin counter across clones.
-    counter: Arc<AtomicU64>,
-}
-
-impl ModelTargets {
-    /// Get target for a specific model. Round-robins across multiple hosts.
-    pub fn get(&self, model: &str) -> InferenceTarget {
-        match self.targets.get(model) {
-            Some(targets) if !targets.is_empty() => {
-                let idx = self.counter.fetch_add(1, Ordering::Relaxed) as usize % targets.len();
-                targets[idx].clone()
-            }
-            _ => InferenceTarget::None,
-        }
-    }
-
-    /// All candidate targets for a model, preserving their current order.
-    pub fn candidates(&self, model: &str) -> Vec<InferenceTarget> {
-        self.targets.get(model).cloned().unwrap_or_default()
-    }
-
-    /// Round-robin pick from a caller-supplied candidate slice.
-    pub fn pick_from(&self, candidates: &[InferenceTarget]) -> InferenceTarget {
-        if candidates.is_empty() {
-            InferenceTarget::None
-        } else {
-            let idx = self.counter.fetch_add(1, Ordering::Relaxed) as usize % candidates.len();
-            candidates[idx].clone()
-        }
-    }
-
-    /// Sticky pick from a caller-supplied candidate slice.
-    pub fn pick_sticky_from(candidates: &[InferenceTarget], sticky_key: u64) -> InferenceTarget {
-        if candidates.is_empty() {
-            InferenceTarget::None
-        } else {
-            let idx = sticky_key as usize % candidates.len();
-            candidates[idx].clone()
-        }
     }
 }

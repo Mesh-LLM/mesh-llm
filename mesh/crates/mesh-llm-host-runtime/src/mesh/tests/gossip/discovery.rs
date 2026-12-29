@@ -45,7 +45,7 @@ async fn join_returns_while_discovered_peer_is_still_handshaking() {
         let (send, mut recv) = conn.accept_bi().await.unwrap();
         let mut stream_type = [0];
         recv.read_exact(&mut stream_type).await.unwrap();
-        assert_eq!(stream_type, [STREAM_GOSSIP]);
+        assert_eq!(stream_type, [crate::protocol::STREAM_GOSSIP]);
         (conn, send, recv)
     };
     let (result, (conn, send, recv)) =

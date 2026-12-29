@@ -1,4 +1,7 @@
-use super::service_host::{parse_service_host_record, render_service_host_record};
+use super::service_host::{
+    parse_service_host_record, parse_service_root_record, render_service_host_record,
+    render_service_root_record,
+};
 use super::service_supervisor::{
     Backoff, ConsoleHost, FIRST_RESTART_DELAY, HostOutcome, MAX_RESTARTS, RestartDecision,
     RunningServe, STABLE_RUN, ServeExit, ServeLauncher, supervise,
@@ -6,10 +9,21 @@ use super::service_supervisor::{
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
 const QUICK: Duration = Duration::from_secs(1);
+
+/// A fixed absolute Unicode home: these tests do no I/O, and the temp dir
+/// may be relative or not Unicode.
+fn fixed_home() -> PathBuf {
+    if cfg!(windows) {
+        PathBuf::from(r"C:\Users\mesh")
+    } else {
+        PathBuf::from("/home/mesh")
+    }
+}
 
 fn backoff() -> Backoff {
     Backoff::new(FIRST_RESTART_DELAY, MAX_RESTARTS, STABLE_RUN)
@@ -33,6 +47,39 @@ fn the_service_host_record_round_trips_and_rejects_anything_else() {
     assert_eq!(parse_service_host_record("4321"), None);
     assert_eq!(parse_service_host_record("4321 now"), None);
     assert_eq!(parse_service_host_record("4321 1790000000 extra"), None);
+}
+
+#[test]
+fn the_root_record_names_the_host_and_an_absolute_root() {
+    let home = fixed_home();
+    let root = home.join("mesh root");
+    let record = render_service_root_record(4321, 1_790_000_000, &root, &home).unwrap();
+    assert_eq!(
+        parse_service_root_record(&record),
+        Some((4321, 1_790_000_000, root))
+    );
+    // Cut short while the host wrote it.
+    assert_eq!(parse_service_root_record(&record[..record.len() - 4]), None);
+    // The host record alone, a missing root, a relative root.
+    assert_eq!(parse_service_root_record("4321 1790000000\n"), None);
+    assert_eq!(parse_service_root_record("4321 1790000000\n\n"), None);
+    assert_eq!(parse_service_root_record("4321 1790000000\nstate\n"), None);
+    assert_eq!(parse_service_root_record("4321\n/x\n"), None);
+}
+
+/// The service host starts `serve` in the home directory, so a relative
+/// MESH_LLM_RUNTIME_ROOT is a directory under home there, whatever directory
+/// `stop` later runs from.
+#[test]
+fn a_relative_root_is_recorded_from_the_nodes_working_directory() {
+    let home = fixed_home().join("service-home");
+
+    let record = render_service_root_record(4321, 1_790_000_000, "state".as_ref(), &home).unwrap();
+
+    assert_eq!(
+        parse_service_root_record(&record).map(|(_, _, root)| root),
+        Some(home.join("state"))
+    );
 }
 
 #[test]

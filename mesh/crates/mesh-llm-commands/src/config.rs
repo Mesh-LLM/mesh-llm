@@ -4,24 +4,11 @@ pub use memberships::run_memberships_validate;
 use mesh_llm_cli::Cli;
 use mesh_llm_config::{
     ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource, ConfigDiagnosticSeverity,
-    ConfigDiagnosticSource, ConfigPath, MeshConfig, PluginConditionOperator, PluginConditionValue,
-    PluginConditionalDisable, PluginConfigSchema, PluginConflictRule, PluginControlAvailability,
-    PluginControlAvailabilitySource, PluginControlBehavior, PluginControlCondition,
-    PluginDisabledWritePolicy, PluginNumericControl, PluginObjectPropertySchema,
-    PluginOptionsSource, PluginSchemaAvailability, PluginSettingConstraint, PluginSettingSchema,
-    PluginTextFormat, PluginValueKind, PluginValueSchema, SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION,
-    apply_env_overrides, config_path, local_model_path_diagnostics, parse_config_toml_structural,
+    ConfigDiagnosticSource, ConfigPath, MeshConfig, apply_env_overrides, config_path,
+    local_model_path_diagnostics, parse_config_toml_structural,
     validate_config_diagnostics_with_plugin_schemas,
 };
-use mesh_llm_plugin_manager::{
-    InstalledPluginConditionOperator, InstalledPluginConditionValue,
-    InstalledPluginConditionalDisable, InstalledPluginConfigSchema, InstalledPluginConflictRule,
-    InstalledPluginConstraint, InstalledPluginControlAvailability,
-    InstalledPluginControlAvailabilitySource, InstalledPluginControlBehavior,
-    InstalledPluginControlCondition, InstalledPluginDisabledWritePolicy, InstalledPluginMetadata,
-    InstalledPluginObjectProperty, InstalledPluginOptionsSource, InstalledPluginTextFormat,
-    InstalledPluginValueKind, InstalledPluginValueSchema, PluginStore, default_store_root,
-};
+use mesh_llm_plugin_manager::{PluginStore, default_store_root, schema_validation};
 use serde::Serialize;
 use std::{
     io::Write,
@@ -64,344 +51,23 @@ fn validate_config_file(override_path: Option<&Path>) -> Result<ConfigFileValida
     let mut config: MeshConfig = parse_config_toml_structural(&raw)
         .with_context(|| format!("Invalid config {}", path.display()))?;
     apply_env_overrides(&mut config)?;
+    let store_root = default_store_root().ok();
     let mut diagnostics =
         validate_config_diagnostics_with_plugin_schemas(&config, Some(&raw), |plugin_name| {
-            plugin_schema(&config, plugin_name)
+            schema_validation::with_command_probe(store_root.as_deref(), &config, plugin_name)
         });
     // `serve` reads these paths on this host before it starts; check them here too.
     diagnostics.extend(local_model_path_diagnostics(&config));
     diagnostics.extend(mesh_llm_config::managed_models::provider_diagnostics(
         &config,
         |name| {
-            default_store_root()
-                .ok()
+            store_root
+                .as_ref()
                 .and_then(|root| PluginStore::new(root).load_optional(name).ok().flatten())
                 .is_some_and(|metadata| metadata.enabled && metadata.executable_path().exists())
         },
     ));
     Ok(ConfigFileValidation { path, diagnostics })
-}
-
-fn plugin_schema(config: &MeshConfig, plugin_name: &str) -> PluginSchemaAvailability {
-    let store_root = default_store_root().ok();
-    plugin_schema_with_store_root(store_root.as_deref(), config, plugin_name)
-}
-
-fn plugin_schema_with_store_root(
-    store_root: Option<&Path>,
-    config: &MeshConfig,
-    plugin_name: &str,
-) -> PluginSchemaAvailability {
-    let entry = config
-        .plugins
-        .iter()
-        .find(|entry| entry.name == plugin_name);
-    let command = entry
-        .and_then(|entry| entry.command.as_deref())
-        .map(str::trim)
-        .filter(|command| !command.is_empty());
-
-    // Mirror host-runtime's installed.rs: ignore PluginStore metadata when `command`
-    // selects a different executable path than the store's installed copy.
-    if let Some(root) = store_root
-        && let Ok(Some(metadata)) = PluginStore::new(root).load_optional(plugin_name)
-        && command.is_none_or(|command| Path::new(command) == metadata.executable_path())
-    {
-        return plugin_schema_from_metadata(&metadata);
-    }
-
-    let (Some(entry), Some(command)) = (entry, command) else {
-        return PluginSchemaAvailability::NotInstalled;
-    };
-    if entry.enabled == Some(false) || entry.settings.is_empty() || !entry.args.is_empty() {
-        return PluginSchemaAvailability::NotInstalled;
-    }
-
-    mesh_llm_plugin_manager::load_package_manifest_from_command(command)
-        .map(|manifest| plugin_schema_from_manifest_for_plugin(&manifest, Some(plugin_name)))
-        .unwrap_or(PluginSchemaAvailability::NotInstalled)
-}
-
-fn plugin_schema_from_metadata(metadata: &InstalledPluginMetadata) -> PluginSchemaAvailability {
-    let Some(manifest) = metadata.manifest.as_ref() else {
-        return PluginSchemaAvailability::MissingSchema;
-    };
-    plugin_schema_from_manifest_for_plugin(manifest, None)
-}
-
-fn plugin_schema_from_manifest_for_plugin(
-    manifest: &mesh_llm_plugin_manager::InstalledPluginManifestMetadata,
-    expected_plugin_name: Option<&str>,
-) -> PluginSchemaAvailability {
-    let Some(schema) = manifest.config_schema.as_ref() else {
-        return PluginSchemaAvailability::MissingSchema;
-    };
-
-    if expected_plugin_name.is_some_and(|expected| schema.plugin_name != expected) {
-        return PluginSchemaAvailability::MissingSchema;
-    }
-
-    if schema.schema_version != SUPPORTED_PLUGIN_CONFIG_SCHEMA_VERSION {
-        return PluginSchemaAvailability::UnsupportedVersion {
-            version: schema.schema_version,
-        };
-    }
-
-    PluginSchemaAvailability::Available(plugin_schema_from_installed(schema))
-}
-
-fn plugin_schema_from_installed(schema: &InstalledPluginConfigSchema) -> PluginConfigSchema {
-    PluginConfigSchema {
-        plugin_name: schema.plugin_name.clone(),
-        schema_version: schema.schema_version,
-        allow_unvalidated_config: schema.allow_unvalidated_config,
-        settings: schema
-            .settings
-            .iter()
-            .map(|setting| PluginSettingSchema {
-                key: setting.key.clone(),
-                value_schema: plugin_value_schema_from_installed(&setting.value_schema),
-                required: setting.required,
-                default_json: setting.default_json.clone(),
-                constraints: setting
-                    .constraints
-                    .iter()
-                    .map(plugin_constraint_from_installed)
-                    .collect(),
-                description: setting.description.clone(),
-                control_behavior: setting
-                    .control_behavior
-                    .as_ref()
-                    .map(plugin_control_behavior_from_installed),
-            })
-            .collect(),
-    }
-}
-
-fn plugin_control_behavior_from_installed(
-    behavior: &InstalledPluginControlBehavior,
-) -> PluginControlBehavior {
-    PluginControlBehavior {
-        numeric: behavior
-            .numeric
-            .as_ref()
-            .map(|numeric| PluginNumericControl {
-                min: numeric.min,
-                max: numeric.max,
-                step: numeric.step,
-                soft_min: numeric.soft_min,
-                soft_max: numeric.soft_max,
-                unit: numeric.unit.clone(),
-            }),
-        text_format: behavior.text_format.map(plugin_text_format_from_installed),
-        options_source: behavior
-            .options_source
-            .map(plugin_options_source_from_installed),
-        availability: behavior
-            .availability
-            .as_ref()
-            .map(plugin_availability_from_installed),
-        enable_when: behavior
-            .enable_when
-            .iter()
-            .map(plugin_condition_from_installed)
-            .collect(),
-        disable_when: behavior
-            .disable_when
-            .iter()
-            .map(plugin_disable_from_installed)
-            .collect(),
-        conflicts: behavior
-            .conflicts
-            .iter()
-            .map(plugin_conflict_from_installed)
-            .collect(),
-        write_policy: behavior
-            .write_policy
-            .map(plugin_write_policy_from_installed),
-    }
-}
-
-fn plugin_text_format_from_installed(format: InstalledPluginTextFormat) -> PluginTextFormat {
-    match format {
-        InstalledPluginTextFormat::Plain => PluginTextFormat::Plain,
-        InstalledPluginTextFormat::Path => PluginTextFormat::Path,
-        InstalledPluginTextFormat::Url => PluginTextFormat::Url,
-        InstalledPluginTextFormat::SocketAddr => PluginTextFormat::SocketAddr,
-        InstalledPluginTextFormat::Semver => PluginTextFormat::Semver,
-        InstalledPluginTextFormat::Ed25519Key => PluginTextFormat::Ed25519Key,
-        InstalledPluginTextFormat::CsvPositiveInts => PluginTextFormat::CsvPositiveInts,
-    }
-}
-
-fn plugin_options_source_from_installed(
-    source: InstalledPluginOptionsSource,
-) -> PluginOptionsSource {
-    match source {
-        InstalledPluginOptionsSource::Static => PluginOptionsSource::Static,
-        InstalledPluginOptionsSource::RuntimeGpus => PluginOptionsSource::RuntimeGpus,
-        InstalledPluginOptionsSource::RuntimeNativeBackends => {
-            PluginOptionsSource::RuntimeNativeBackends
-        }
-        InstalledPluginOptionsSource::RuntimeLocalModels => PluginOptionsSource::RuntimeLocalModels,
-        InstalledPluginOptionsSource::RuntimeInstalledPlugins => {
-            PluginOptionsSource::RuntimeInstalledPlugins
-        }
-        InstalledPluginOptionsSource::RuntimeMeshPeers => PluginOptionsSource::RuntimeMeshPeers,
-    }
-}
-
-fn plugin_availability_from_installed(
-    availability: &InstalledPluginControlAvailability,
-) -> PluginControlAvailability {
-    PluginControlAvailability {
-        enabled: availability.enabled,
-        reason: availability.reason.clone(),
-        note: availability.note.clone(),
-        source: match availability.source {
-            InstalledPluginControlAvailabilitySource::Static => {
-                PluginControlAvailabilitySource::Static
-            }
-            InstalledPluginControlAvailabilitySource::Runtime => {
-                PluginControlAvailabilitySource::Runtime
-            }
-            InstalledPluginControlAvailabilitySource::Dependency => {
-                PluginControlAvailabilitySource::Dependency
-            }
-            InstalledPluginControlAvailabilitySource::Conflict => {
-                PluginControlAvailabilitySource::Conflict
-            }
-        },
-    }
-}
-
-fn plugin_condition_from_installed(
-    condition: &InstalledPluginControlCondition,
-) -> PluginControlCondition {
-    PluginControlCondition {
-        key: condition.key.clone(),
-        operator: match condition.operator {
-            InstalledPluginConditionOperator::Equals => PluginConditionOperator::Equals,
-            InstalledPluginConditionOperator::NotEquals => PluginConditionOperator::NotEquals,
-            InstalledPluginConditionOperator::In => PluginConditionOperator::In,
-            InstalledPluginConditionOperator::NotIn => PluginConditionOperator::NotIn,
-            InstalledPluginConditionOperator::Present => PluginConditionOperator::Present,
-            InstalledPluginConditionOperator::Absent => PluginConditionOperator::Absent,
-            InstalledPluginConditionOperator::Truthy => PluginConditionOperator::Truthy,
-            InstalledPluginConditionOperator::Falsy => PluginConditionOperator::Falsy,
-            InstalledPluginConditionOperator::Range => PluginConditionOperator::Range,
-        },
-        values: condition
-            .values
-            .iter()
-            .map(|value| match value {
-                InstalledPluginConditionValue::Bool(value) => PluginConditionValue::Bool(*value),
-                InstalledPluginConditionValue::Integer(value) => {
-                    PluginConditionValue::Integer(*value)
-                }
-                InstalledPluginConditionValue::Float(value) => PluginConditionValue::Float(*value),
-                InstalledPluginConditionValue::String(value) => {
-                    PluginConditionValue::String(value.clone())
-                }
-            })
-            .collect(),
-    }
-}
-
-fn plugin_disable_from_installed(
-    disable: &InstalledPluginConditionalDisable,
-) -> PluginConditionalDisable {
-    PluginConditionalDisable {
-        condition: plugin_condition_from_installed(&disable.condition),
-        reason: disable.reason.clone(),
-        note: disable.note.clone(),
-        write_policy: plugin_write_policy_from_installed(disable.write_policy),
-    }
-}
-
-fn plugin_conflict_from_installed(conflict: &InstalledPluginConflictRule) -> PluginConflictRule {
-    PluginConflictRule {
-        group: conflict.group.clone(),
-        condition: plugin_condition_from_installed(&conflict.condition),
-        reason: conflict.reason.clone(),
-        preferred_key: conflict.preferred_key.clone(),
-    }
-}
-
-fn plugin_write_policy_from_installed(
-    policy: InstalledPluginDisabledWritePolicy,
-) -> PluginDisabledWritePolicy {
-    match policy {
-        InstalledPluginDisabledWritePolicy::PreserveExisting => {
-            PluginDisabledWritePolicy::PreserveExisting
-        }
-        InstalledPluginDisabledWritePolicy::OmitWhenDisabled => {
-            PluginDisabledWritePolicy::OmitWhenDisabled
-        }
-        InstalledPluginDisabledWritePolicy::RejectWhenDisabled => {
-            PluginDisabledWritePolicy::RejectWhenDisabled
-        }
-    }
-}
-
-fn plugin_value_schema_from_installed(schema: &InstalledPluginValueSchema) -> PluginValueSchema {
-    PluginValueSchema {
-        kind: match schema.kind {
-            InstalledPluginValueKind::Boolean => PluginValueKind::Boolean,
-            InstalledPluginValueKind::Integer => PluginValueKind::Integer,
-            InstalledPluginValueKind::Float => PluginValueKind::Float,
-            InstalledPluginValueKind::String => PluginValueKind::String,
-            InstalledPluginValueKind::Path => PluginValueKind::Path,
-            InstalledPluginValueKind::Url => PluginValueKind::Url,
-            InstalledPluginValueKind::Enum => PluginValueKind::Enum,
-            InstalledPluginValueKind::Array => PluginValueKind::Array,
-            InstalledPluginValueKind::Object => PluginValueKind::Object,
-        },
-        enum_values: schema.enum_values.clone(),
-        items: schema
-            .items
-            .as_deref()
-            .map(plugin_value_schema_from_installed)
-            .map(Box::new),
-        object_properties: schema
-            .object_properties
-            .iter()
-            .map(plugin_object_property_from_installed)
-            .collect(),
-        allow_additional_properties: schema.allow_additional_properties,
-    }
-}
-
-fn plugin_object_property_from_installed(
-    property: &InstalledPluginObjectProperty,
-) -> PluginObjectPropertySchema {
-    PluginObjectPropertySchema {
-        key: property.key.clone(),
-        value_schema: plugin_value_schema_from_installed(&property.value_schema),
-        required: property.required,
-        description: property.description.clone(),
-    }
-}
-
-fn plugin_constraint_from_installed(
-    constraint: &InstalledPluginConstraint,
-) -> PluginSettingConstraint {
-    match constraint {
-        InstalledPluginConstraint::NonEmpty => PluginSettingConstraint::NonEmpty,
-        InstalledPluginConstraint::Positive => PluginSettingConstraint::Positive,
-        InstalledPluginConstraint::Range { min, max } => PluginSettingConstraint::Range {
-            min: min.clone(),
-            max: max.clone(),
-        },
-        InstalledPluginConstraint::AllowedValues { values } => {
-            PluginSettingConstraint::AllowedValues {
-                values: values.clone(),
-            }
-        }
-        InstalledPluginConstraint::Requires { key } => {
-            PluginSettingConstraint::Requires { key: key.clone() }
-        }
-    }
 }
 
 fn handle_validation_result(
@@ -944,6 +610,32 @@ mod tests {
             "expected url InvalidValue diagnostic, got {:?}",
             invalid_report.diagnostics
         );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn config_validate_reports_failed_command_probe() {
+        if !mesh_llm_config::env_override_in_child_for_test(
+            concat!(
+                module_path!(),
+                "::config_validate_reports_failed_command_probe"
+            ),
+            "MESH_LLM_LIFECYCLE_LOG_PARSER",
+            "auto",
+        ) {
+            return;
+        }
+        let (dir, path) = write_fixture_file("");
+        let command = dir.path().join("missing");
+        std::fs::write(&path, format!(
+            "[[plugin]]\nname = 'commands-validate-plugin'\ncommand = {:?}\n[plugin.settings]\nkey = true",
+            command.display()
+        )).unwrap();
+        let validation = validate_config_file(Some(&path)).unwrap();
+        assert!(validation.diagnostics.iter().any(|d| {
+            d.code == ConfigDiagnosticCode::SchemaUnavailable
+                && d.message.contains("--print-package-manifest")
+        }));
     }
 
     fn plugin_settings_path(plugin_name: &str) -> ConfigPath {
