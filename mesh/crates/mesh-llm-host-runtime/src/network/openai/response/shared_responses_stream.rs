@@ -25,7 +25,7 @@ use super::probe::{
 };
 use super::relay::relay_error_response;
 use super::sse_frames::SseFrames;
-use super::stream_translation::{StreamedChatAssembly, write_captured_sse_event};
+use super::stream_translation::{StreamedChatAssembly, relay_keep_alive, write_captured_sse_event};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::network::openai::client_stream::ClientStream;
 
@@ -216,6 +216,7 @@ async fn process_available_frames(
             }
         };
         if data.is_empty() {
+            relay_keep_alive(tcp_stream, carry.take_keep_alive()).await?;
             continue;
         }
         process_frame(

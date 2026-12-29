@@ -489,6 +489,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         if done_seen {
             break;
         }
+        relay_keep_alive(tcp_stream, frames.take_keep_alive()).await?;
 
         let mut chunk = [0u8; 8192];
         let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);

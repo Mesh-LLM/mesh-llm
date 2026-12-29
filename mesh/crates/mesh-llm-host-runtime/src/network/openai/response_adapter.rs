@@ -35,3 +35,8 @@ pub(crate) async fn write_chunked_sse_event(
     let frame = sse_frame(event, data);
     write_chunked_bytes(stream, &frame).await
 }
+
+/// Write an empty SSE comment, which clients ignore.
+pub(crate) async fn write_chunked_sse_keep_alive(stream: &mut ClientStream) -> std::io::Result<()> {
+    write_chunked_bytes(stream, b":\n\n").await
+}

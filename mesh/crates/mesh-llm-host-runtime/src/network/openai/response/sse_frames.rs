@@ -6,6 +6,23 @@ const MAX_FRAME_BYTES: usize = 1024 * 1024;
 pub(super) struct SseFrames {
     bytes: Vec<u8>,
     consumed: usize,
+    keep_alive: bool,
+}
+
+/// The `data:` lines of a frame, or `None` when it has none.
+pub(super) fn frame_data(frame: &str) -> Option<String> {
+    let lines = frame
+        .lines()
+        .filter_map(|line| line.strip_prefix("data:"))
+        .map(str::trim_start)
+        .collect::<Vec<_>>();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// Whether a frame only holds comments, which is how a backend shows it is
+/// still there while it reads a long prompt.
+pub(super) fn is_keep_alive(frame: &str) -> bool {
+    !frame.is_empty() && frame.lines().all(|line| line.starts_with(':'))
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -61,8 +78,14 @@ impl SseFrames {
             .map(str::trim_start)
             .collect::<Vec<_>>()
             .join("\n");
+        self.keep_alive |= is_keep_alive(frame);
         self.consumed += end + 2;
         Ok(Some(data))
+    }
+
+    /// Whether a keep-alive came since the last call.
+    pub(super) fn take_keep_alive(&mut self) -> bool {
+        std::mem::take(&mut self.keep_alive)
     }
 }
 
@@ -88,6 +111,16 @@ fn normalize_crlf(bytes: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_frame_of_comments_is_a_keep_alive() {
+        for frame in [":", ": reading", ":\n: reading"] {
+            assert!(is_keep_alive(frame), "{frame:?}");
+        }
+        for frame in ["", "data: {}", ": note\ndata: {}", "event: ping"] {
+            assert!(!is_keep_alive(frame), "{frame:?}");
+        }
+    }
 
     #[test]
     fn every_split_preserves_crlf_utf8_and_multiline_data() {
