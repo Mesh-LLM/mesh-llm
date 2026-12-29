@@ -57,6 +57,29 @@ token out of band. Recipients use `--join <token>` or `--join-file <path>`.
 Configure admission control separately if membership must be restricted.
 See the [token-based setup](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/MESHES.md#create-an-unpublished-mesh-and-join-by-token).
 
+## Connect two computers on one local network
+
+With mDNS discovery, nothing is published to Nostr and no relay is used. Start the
+first computer and copy the invite token it prints into a file:
+
+```sh
+mesh-llm --mesh-discovery-mode mdns serve --model <model-ref>
+```
+
+On each other computer, join with that file. Use `client` instead of `serve` for a
+computer that only sends requests:
+
+```sh
+mesh-llm --mesh-discovery-mode mdns serve --model <model-ref> --join-file invite.txt
+```
+
+Mesh 0.81.0 on Windows puts no local network address in the invite. With that
+version, also pass `--bind-ip <this computer's address>`, such as
+`--bind-ip 192.168.1.20`, on every computer.
+
+If the model is too large for one computer, see
+[Running large models](/docs/running-models/running-large-models/).
+
 ## Connect through named public discovery
 
 The following commands publish discovery information to Nostr. Anyone who learns
