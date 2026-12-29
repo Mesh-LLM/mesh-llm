@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '../fixtures/base'
 
+test.skip(Boolean(process.env.MESH_LOGS_E2E_BASE_URL), 'Storage tests import the source module through Vite')
+
 const storageModule = '/src/features/chat/api/chat-storage.ts'
 const state = {
   conversations: [{ id: 'a', title: 'Saved chat', updatedAt: '1000' }],
@@ -152,4 +154,51 @@ test('an open failure before upgrade protects unread chats until a successful re
   await saveWithoutBackup(page, edited)
   await page.reload()
   expect(await loadLive(page)).toEqual(edited)
+})
+
+test('a clear wins over a save waiting for the initial read', async ({ page }) => {
+  const backup = await page.evaluate(
+    async ({ path, state }) => {
+      const { loadChatState, saveChatState, clearChatState } = await import(path)
+      const loading = loadChatState('live')
+      const saving = saveChatState('live', state)
+      await Promise.all([loading, saving, clearChatState('live')])
+      return localStorage.getItem('mesh-llm.chat-state.live')
+    },
+    { path: storageModule, state }
+  )
+  expect(backup).toBeNull()
+  await page.reload()
+  expect(await loadLive(page)).toBeUndefined()
+})
+
+test('a blocked database still saves chats and preserves older history on recovery', async ({ page }) => {
+  expect(await readDatabase(page, legacy)).toEqual(v1)
+  const offline = {
+    conversations: [{ ...state.conversations[0], id: 'b', title: 'Offline' }],
+    conversationGroups: [{ title: 'Today', conversationIds: ['b'] }],
+    threads: { b: state.threads.a },
+    activeConversationId: 'b'
+  }
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('blocked')) return
+    IDBFactory.prototype.open = () => {
+      throw new DOMException('Internal error opening backing store', 'UnknownError')
+    }
+  })
+  await page.evaluate(() => localStorage.setItem('blocked', 'true'))
+  await page.reload()
+  expect(await loadLive(page)).toBeUndefined()
+  await page.evaluate(async ({ path, offline }) => (await import(path)).saveChatState('live', offline), {
+    path: storageModule,
+    offline
+  })
+  await page.reload()
+  expect(await loadLive(page)).toEqual(offline)
+  await page.evaluate(() => localStorage.removeItem('blocked'))
+  await page.reload()
+  expect(await loadLive(page)).toMatchObject({
+    conversations: [...offline.conversations, ...state.conversations],
+    threads: { ...offline.threads, ...state.threads }
+  })
 })

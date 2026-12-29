@@ -166,6 +166,7 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
   // Track the scope used for the most recently resolved state so that switching scopes
   // can reset state to the fallback even when no persisted state exists for the new scope.
   // A ref (not state) avoids extra renders when the scope is unchanged across renders.
+  const initialLoad = useRef(true)
   const lastResolvedScopeRef = useRef<ChatStorageScope>(scope)
   const lastFallbackSignatureRef = useRef<string | null>(null)
 
@@ -183,8 +184,25 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
       const fallbackState = createFallbackState(fallback)
       const fallbackSignature = serializeResolvedChatState(fallbackState)
 
+      const mergeNewChats = initialLoad.current && !scopeChanged && scope === 'live' && !fallback.conversations.length
+      initialLoad.current = false
       if (storedState) {
-        setState(normalizeChatState(storedState, fallback))
+        const restored = normalizeChatState(storedState, fallback)
+        setState((current) => {
+          // Live mode starts empty. Chats created before the first read finished belong ahead of history.
+          if (!mergeNewChats || !current.conversations.length) return restored
+          const ids = new Set(current.conversations.map(({ id }) => id))
+          const merged = normalizeChatState(
+            {
+              ...current,
+              conversations: [...current.conversations, ...restored.conversations.filter(({ id }) => !ids.has(id))],
+              threads: { ...restored.threads, ...current.threads }
+            },
+            fallback
+          )
+          void saveChatState(scope, merged)
+          return merged
+        })
         lastResolvedScopeRef.current = scope
         lastFallbackSignatureRef.current = fallbackSignature
         return

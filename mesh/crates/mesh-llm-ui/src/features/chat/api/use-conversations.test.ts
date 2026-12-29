@@ -27,6 +27,23 @@ describe('useConversations', () => {
     vi.useRealTimers()
   })
 
+  it('keeps a chat created while live history is loading', async () => {
+    const fallback = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    let finish!: (value: ChatState) => void
+    vi.mocked(loadChatState).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    const { result } = renderHook(() => useConversations(fallback, 'live'))
+    act(() => result.current.createConversation('new-live'))
+    await act(async () => {
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+    expect(result.current.activeConversationId).toBe('new-live')
+    expect(result.current.conversations.map(({ id }) => id)).toEqual([
+      'new-live',
+      ...CHAT_HARNESS.conversations.map(({ id }) => id)
+    ])
+    expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads: result.current.threads }))
+  })
+
   it('restores the persisted active conversation id on hydration', async () => {
     const persistedState: ChatState = {
       conversations: [...cloneHarness().conversations].reverse(),
