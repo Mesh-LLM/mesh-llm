@@ -1449,21 +1449,24 @@ async fn handle_api_proxy_connection_inner(
     } else {
         super::request_parse::RequestTransforms::Apply
     };
-    let request = match proxy::read_http_request_with_plugin_manager_with_context(
+    let requested_by = caller.as_ref().map(|caller| caller.remote);
+    let mut http_request = None;
+    let request = match super::request_parse::read_ingress_request(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         transforms,
         affinity.response_store(),
+        || http_request = caller.and_then(mesh::pre_admission::HttpCaller::begin_request),
     )
     .await
     {
         Ok(request) => request,
         Err(error) => {
+            drop(http_request);
             let _ = super::parse_failure::send_read_failure(tcp_stream, &error).await;
             return;
         }
     };
-    let requested_by = caller.as_ref().map(|caller| caller.remote);
     let Some((tcp_stream, request, scope)) = super::routing_scope::resolve_at_ingress(
         &node,
         tcp_stream,
@@ -1475,7 +1478,6 @@ async fn handle_api_proxy_connection_inner(
     else {
         return;
     };
-    let _http_request = caller.and_then(mesh::pre_admission::HttpCaller::begin_request);
     let targets = match &scope {
         Some(scope) => node.targets_in_private_scope(scope, &targets).await,
         None => targets,

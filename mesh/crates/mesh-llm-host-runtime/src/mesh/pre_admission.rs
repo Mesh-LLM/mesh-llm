@@ -52,7 +52,7 @@ impl From<iroh::EndpointId> for HttpCaller {
 }
 
 impl HttpCaller {
-    /// Hold only while serving a parsed request. Drop covers errors and cancellation.
+    /// Hold from accepted headers through the response. Drop covers errors and cancellation.
     pub(crate) fn begin_request(self) -> Option<HttpRequestGuard> {
         let activity = self.activity?;
         activity.send_modify(|active| *active += 1);

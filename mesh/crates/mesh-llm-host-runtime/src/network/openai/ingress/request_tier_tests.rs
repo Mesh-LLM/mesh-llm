@@ -153,3 +153,49 @@ async fn a_peer_is_served_no_higher_than_this_node_classifies_it() {
     );
     node.endpoint.close().await;
 }
+
+#[tokio::test]
+async fn passive_http_activity_covers_body_reads_and_ends_on_parse_failure() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .unwrap();
+    for valid in [true, false] {
+        let (activity, mut observed) = tokio::sync::watch::channel(0);
+        let caller = mesh::pre_admission::HttpCaller {
+            remote: iroh::SecretKey::from_bytes(&[91; 32]).public(),
+            activity: Some(activity.clone()),
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let ingress = tokio::spawn(handle_api_proxy_connection(
+            node.clone(),
+            server.into(),
+            election::ModelTargets::default(),
+            affinity::AffinityRouter::new(),
+            crate::runtime::IngressType::RemoteQuicHttp,
+            Some(caller),
+        ));
+        let length = if valid { "10" } else { "invalid" };
+        let head = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Length: {length}\r\n\r\n"
+        );
+        client.write_all(head.as_bytes()).await.unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        if valid {
+            // No body bytes yet. The admission clock must already be suspended.
+            tokio::time::timeout(limit, observed.changed())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(*observed.borrow_and_update(), 1);
+        }
+        client.shutdown().await.unwrap();
+        tokio::time::timeout(limit, ingress).await.unwrap().unwrap();
+        assert_eq!(observed.has_changed().unwrap(), valid);
+        assert_eq!(*observed.borrow(), 0);
+    }
+    node.endpoint.close().await;
+}
