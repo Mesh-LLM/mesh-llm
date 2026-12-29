@@ -1,3 +1,5 @@
+mod cancellation;
+
 use super::*;
 use crate::runtime::{InstanceLifecycleRecord, InstanceLifecycleState};
 use crate::sdk::task::{
@@ -1022,54 +1024,6 @@ async fn a_load_rejected_by_device_policy_tells_the_task_where_it_can_run() {
         "the caller must learn which placement works: {}",
         error.message
     );
-}
-
-#[tokio::test]
-async fn dropping_a_task_future_releases_its_admission_slot() {
-    let enter = Arc::new(tokio::sync::Notify::new());
-    let release = Arc::new(tokio::sync::Notify::new());
-    let node = task_node(
-        &["embedding"],
-        Arc::new(TaskBackend::parked(enter.clone(), release.clone())),
-        None,
-    )
-    .await;
-    let permits = node.native_inference.slots.available_permits();
-
-    let task = {
-        let node = node.clone();
-        tokio::spawn(async move {
-            node.native_run_task(
-                MODEL,
-                TaskRouting::LocalFirst,
-                TaskRequest::Embed {
-                    input: vec!["alpha".into()],
-                },
-            )
-            .await
-        })
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(5), enter.notified())
-        .await
-        .expect("the parked backend must be reached");
-    assert_eq!(
-        node.native_inference.slots.available_permits(),
-        permits - 1,
-        "a running task holds one admission slot"
-    );
-
-    // Dropping the caller's future is the cancellation signal: the provider's
-    // work stops and everything the task held is released.
-    task.abort();
-    let _ = task.await;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while node.native_inference.slots.available_permits() != permits {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "a dropped task must release its admission slot"
-        );
-        tokio::task::yield_now().await;
-    }
 }
 
 #[tokio::test]
