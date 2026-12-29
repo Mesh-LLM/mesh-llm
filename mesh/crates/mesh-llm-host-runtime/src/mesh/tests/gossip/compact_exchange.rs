@@ -44,6 +44,8 @@ impl SimNode {
         let endpoint = Endpoint::builder(presets::Minimal)
             .secret_key(SecretKey::from_bytes(&secret))
             .relay_mode(iroh::endpoint::RelayMode::Disabled)
+            // Only the loopback address: the tables compare how many a peer has.
+            .clear_ip_transports()
             .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
             .unwrap()
             .bind()
