@@ -87,7 +87,10 @@ payload binds the exact provider and serving ID to an OpenAI-shaped chat request
 
 The provider must be the receiving node. An empty `request.model` is filled
 with the selected serving ID; a different nonempty model is rejected. Incoming
-native chat executes a locally loaded backend and never routes to another peer.
+native chat executes a locally loaded backend or posts to a registered plugin's
+OpenAI-compatible HTTP endpoint on the selected provider. The built-in backend
+takes precedence. Plugin calls cannot use the Mesh API listener or follow
+redirects. The provider never routes the request to another peer.
 Mesh admission, activity policy, runtime drain admission, request capacity, and
 the current instance's effort observations apply before execution. Remote native
 chat does not implement paid inference: a provider requiring payment rejects the
@@ -135,7 +138,7 @@ catalog entries even when their serving IDs match.
 
 Older peers ignore the optional metadata addition. An older peer may advertise
 a model without understanding `NATIVE_CHAT`; attempting native inference then
-returns an explicit stream/support error. Native callers never fall back to HTTP
+returns an explicit stream/support error. Native callers never switch to HTTP for peer transport
 or silently select another provider.
 
 ## Private owner-control (`mesh-llm-control/2`)

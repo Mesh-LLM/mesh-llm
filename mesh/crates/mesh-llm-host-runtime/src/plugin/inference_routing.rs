@@ -21,7 +21,7 @@ pub(crate) fn endpoint_workload_class(protocol: Option<&str>) -> ModelWorkloadCl
     }
 }
 
-fn is_chat_protocol(protocol: Option<&str>) -> bool {
+pub(super) fn is_chat_protocol(protocol: Option<&str>) -> bool {
     endpoint_workload_class(protocol) == ModelWorkloadClass::CausalGeneration
 }
 
@@ -97,7 +97,46 @@ pub(crate) fn plugin_inference_descriptor(
     }
 }
 
+pub(crate) struct ChatWorker {
+    pub(crate) generation: u64,
+    pub(super) stopped: tokio::sync::watch::Receiver<()>,
+}
+
+impl ChatWorker {
+    pub(crate) async fn wait_stopped(&mut self) {
+        // Nothing is sent. Closure signals that even a concurrent shutdown
+        // which already took this runtime has finished with it.
+        let _ = self.stopped.changed().await;
+    }
+}
+
 impl PluginManager {
+    pub(crate) async fn chat_worker(&self, route: &InferenceEndpointRoute) -> Option<ChatWorker> {
+        self.inner
+            .plugins
+            .get(&route.plugin_name)?
+            .chat_worker(route)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn endpoint_generation(&self, name: &str) -> Option<u64> {
+        self.inner.plugins.get(name)?.current_generation().await
+    }
+
+    /// An interrupted HTTP response does not tell us whether the plugin
+    /// stopped working. Disconnect only the process that handled this chat.
+    pub(crate) async fn stop_abandoned_chat(&self, name: &str, generation: u64) {
+        if let Some(plugin) = self.inner.plugins.get(name) {
+            plugin
+                .handle_runtime_failure(
+                    Some(generation),
+                    "plugin chat ended without a reply".into(),
+                )
+                .await;
+        }
+    }
+
     pub async fn inference_models(&self) -> Result<Vec<String>> {
         let mut models = Vec::new();
         for endpoint in self.inference_endpoints().await? {
