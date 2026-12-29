@@ -2,7 +2,7 @@ use super::model_lifecycle::runtime_model_audit_context;
 use super::split_start_diagnostics::{
     StandbyStallTracker, clear_split_start_warnings, report_split_start_failed,
 };
-use super::startup_retry::is_retryable_split_start_failure;
+use super::startup_retry::{is_retryable_split_start_failure, next_split_stage_went_away};
 use super::status::current_time_unix_ms;
 use super::status::single_quote_shell_arg;
 use super::{
@@ -717,7 +717,7 @@ async fn split_start_retry_decision(
             SplitStartRetry::WaitForPeers(message)
         };
     }
-    if is_retryable_split_start_failure(&err_msg) {
+    if is_retryable_split_start_failure(&err_msg) || next_split_stage_went_away(&err) {
         SplitStartRetry::Wait(err_msg)
     } else {
         SplitStartRetry::Stop(err)
@@ -1563,6 +1563,28 @@ mod capacity_fallback_tests {
         assert!(matches!(
             split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await,
             SplitStartRetry::Wait(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_split_whose_next_node_left_during_the_load_keeps_waiting() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = too_large_for_this_node(20_240_000_000, 0);
+        let opening_lanes = |kind: std::io::ErrorKind| {
+            anyhow::Error::from(std::io::Error::from(kind))
+                .context("persistent downstream lane did not become ready")
+        };
+        let left = opening_lanes(std::io::ErrorKind::UnexpectedEof);
+        assert!(matches!(
+            split_start_retry_decision(&node, left, &fallback).await,
+            SplitStartRetry::Wait(_)
+        ));
+        let other_version = opening_lanes(std::io::ErrorKind::InvalidData);
+        assert!(matches!(
+            split_start_retry_decision(&node, other_version, &fallback).await,
+            SplitStartRetry::Stop(_)
         ));
     }
 
