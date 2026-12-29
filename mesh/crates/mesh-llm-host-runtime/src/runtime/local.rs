@@ -8,6 +8,7 @@ use super::local_memory_plan::{
     MemoryPlanMeasurementKey, MemoryPlanStartPath, context_planning_budget_bytes,
     emit_measured_memory_reconciliation, emit_memory_plan_resolved, measured_buffers_footprint,
 };
+use super::model_lifecycle::reconciliation::{RecoverySources, SourceVersion};
 use super::split_planning::format_gb;
 use crate::api;
 use crate::inference::{election, skippy};
@@ -21,6 +22,7 @@ use crate::runtime_data::{
 };
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use skippy_inference_api::InferenceHookPolicy;
 use skippy_protocol::{FlashAttentionType, LoadMode};
 use skippy_serving::serving_hooks::SharedModelServingHooksFactory;
@@ -36,7 +38,10 @@ use super::operational_logging::{
 mod lane_fallback;
 mod model_loaded_analytics;
 mod native_runtime_events;
+mod readiness;
+pub(super) use readiness::start_local_openai_model;
 pub(super) mod receipts;
+mod reserve_plan;
 
 pub(super) use model_loaded_analytics::{
     LoadedModel, ModelLoadSource, report_loaded_model_analytics, report_model_loaded_analytics,
@@ -84,11 +89,6 @@ pub(super) enum RuntimeEvent {
         model: String,
         port: u16,
     },
-    ModelTargetReconciliationLoadFinished {
-        model_ref: String,
-        profile: String,
-        result: std::result::Result<api::RuntimeLoadResponse, String>,
-    },
     StartupModelLoadFinished {
         model_ref: String,
         profile: String,
@@ -98,6 +98,7 @@ pub(super) enum RuntimeEvent {
 
 pub(super) enum LocalRuntimeBackendHandle {
     Skippy {
+        projector: Option<Box<SourceVersion>>,
         model: Box<skippy::SkippyModelHandle>,
         http: skippy::SkippyHttpHandle,
         _death_tx: tokio::sync::oneshot::Sender<()>,
@@ -147,6 +148,13 @@ pub(super) struct LocalRuntimeModelHandle {
 }
 
 impl LocalRuntimeModelHandle {
+    pub(super) fn projector_version(&self) -> Option<&SourceVersion> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { projector, .. } => projector.as_deref(),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
     pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
         match &self.inner {
             LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
@@ -325,9 +333,12 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) mesh_config: &'a plugin::MeshConfig,
     pub(super) config_model_id: Option<&'a str>,
     pub(super) runtime_profile: &'a str,
+    pub(super) source_version: Option<&'a SourceVersion>,
+    pub(super) recovery: Option<&'a RecoverySources>,
     pub(super) model_path: &'a Path,
     pub(super) preindexed_split_package: Option<&'a skippy::SkippyPackageIdentity>,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -353,6 +364,7 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     pub(super) config_model_id: Option<&'a str>,
     pub(super) model_path: &'a Path,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -393,9 +405,14 @@ pub(super) fn resolved_model_name(path: &Path) -> String {
     router::strip_split_suffix_owned(&stem)
 }
 
-pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
-    let model_path = models::find_model_path(model_name);
-    models::find_mmproj_path(model_name, &model_path)
+/// The projector to load with `model_path`, the file opened for `model_name`.
+pub(super) fn mmproj_path_for_model(model_name: &str, model_path: &Path) -> Option<PathBuf> {
+    // A config entry can give a content name to another file than the one opened here.
+    if is_content_ref(model_name) {
+        return models::find_mmproj_path(model_name, model_path);
+    }
+    // A cached Hugging Face file is opened as a blob, and its projector is in the snapshot.
+    models::find_mmproj_path(model_name, &models::find_model_path(model_name))
 }
 
 /// Device bytes the multimodal projector will hold, as far as plan time can tell.
@@ -417,7 +434,7 @@ pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
 fn planned_projector_bytes(spec: &LocalOpenAiModelStartSpec<'_>, model_name: &str) -> u64 {
     spec.mmproj_override
         .map(PathBuf::from)
-        .or_else(|| mmproj_path_for_model(model_name).filter(|path| path.exists()))
+        .or_else(|| mmproj_path_for_model(model_name, spec.model_path).filter(|path| path.exists()))
         .and_then(|path| std::fs::metadata(path).ok())
         .map(|metadata| metadata.len())
         .unwrap_or(0)
@@ -503,6 +520,12 @@ pub(super) fn resolve_local_openai_skippy_config(
     } else if resolved.hardware.projector_path.is_none() {
         resolved.hardware.projector_path = fallback_projector_path;
     }
+    anyhow::ensure!(
+        !spec.local_only
+            || resolved.multimodal.projector_url.is_none()
+            || resolved.hardware.projector_path.is_some(),
+        "reconciliation requires a local projector for {model_name}"
+    );
     if let Some(gpu) = spec.pinned_gpu {
         resolved.hardware.device = Some(gpu.backend_device.clone());
     }
@@ -883,6 +906,7 @@ pub(super) async fn start_runtime_local_model(
             config_model_id: spec.config_model_id,
             model_path: spec.model_path,
             model_bytes: spec.model_bytes,
+            local_only: spec.local_only,
             mmproj_override: spec.mmproj_override,
             ctx_size_override: spec.ctx_size_override,
             pinned_gpu: spec.pinned_gpu,
@@ -910,6 +934,8 @@ pub(super) async fn start_runtime_local_model(
     )
     .await;
 
+    let start_result =
+        readiness::verify_sources(start_result, spec.source_version, spec.recovery).await;
     // Commit the weights digest onto the served-model descriptor only after
     // local startup has actually succeeded. `gossip.rs` includes
     // served_model_descriptors in every announcement, so upserting this
@@ -989,24 +1015,6 @@ pub(super) async fn start_runtime_local_model(
     }
 
     start_result
-}
-
-pub(super) async fn start_local_openai_model(
-    spec: LocalOpenAiModelStartSpec<'_>,
-    runtime_model_name: &str,
-    progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
-) -> Result<(
-    String,
-    LocalRuntimeModelHandle,
-    tokio::sync::oneshot::Receiver<()>,
-)> {
-    if super::local_synthetic::is_synthetic_path(spec.model_path) {
-        super::local_synthetic::start(spec, runtime_model_name.to_string()).await
-    } else if let Some(bundle) = super::local_onnx::bundle(spec.model_path)? {
-        super::local_onnx::start(spec, runtime_model_name.to_string(), bundle).await
-    } else {
-        start_local_native_model(spec, runtime_model_name, progress_ingress).await
-    }
 }
 
 async fn start_local_native_model(
@@ -1149,8 +1157,6 @@ async fn start_local_native_model(
         planning_profile: spec.planning_profile,
         measured_buffers: measured_buffers_footprint(&measurement_key),
     };
-    // Choose from the published DFlash pairing index once it is cached.
-    crate::inference::skippy::refresh_dflash_pairing_index();
     // Only a direct GGUF load keeps a DFlash draft (package loads are staged).
     let default_dflash_draft = package
         .is_none()
@@ -1162,7 +1168,7 @@ async fn start_local_native_model(
     let plan = if default_dflash_planned {
         plan
     } else {
-        lane_fallback::fewer_lanes_for_measured_fit(plan_input, plan)
+        reserve_plan::plan_beside_reserve(plan_input, plan, my_vram)
     };
     if default_dflash_draft.is_some() && !default_dflash_planned {
         tracing::warn!(
@@ -1222,7 +1228,8 @@ async fn start_local_skippy_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::Direct,
     );
-    let fallback_projector_path = mmproj_path_for_model(&model_name).filter(|path| path.exists());
+    let fallback_projector_path =
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists());
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,
@@ -1238,6 +1245,7 @@ async fn start_local_skippy_model(
         resolved.speculative.drop_default_dflash();
     }
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     crate::inference::skippy::materialize_default_dflash_draft(&mut resolved).await;
     tracing::info!(
         model = model_name,
@@ -1249,14 +1257,7 @@ async fn start_local_skippy_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let live_defaults_generation =
         spec.live_request_defaults
@@ -1331,6 +1332,7 @@ async fn start_local_skippy_model(
             thinking: skippy_model.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(skippy_model),
                 http,
                 _death_tx: death_tx,
@@ -1465,8 +1467,9 @@ async fn start_local_package_v2_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::PackageV2,
     );
-    let fallback_projector_path = package_projector_path
-        .or_else(|| mmproj_path_for_model(&model_name).filter(|path| path.exists()));
+    let fallback_projector_path = package_projector_path.or_else(|| {
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists())
+    });
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,
@@ -1479,6 +1482,7 @@ async fn start_local_package_v2_model(
     // Package loads are staged and never attach the default DFlash draft.
     resolved.speculative.drop_default_dflash();
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1489,14 +1493,7 @@ async fn start_local_package_v2_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let run_id = format!("mesh-skippy-{}", now_unix_nanos());
     let mut embedded_openai = resolved.to_embedded_openai_args(0, true)?;
@@ -1623,6 +1620,7 @@ async fn start_local_package_v2_model(
             thinking: handle.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(handle),
                 http,
                 _death_tx: death_tx,

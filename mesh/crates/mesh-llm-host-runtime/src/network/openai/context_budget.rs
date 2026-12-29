@@ -4,6 +4,8 @@ use super::request_parse::BufferedHttpRequest;
 use super::routing_rank::request_budget_tokens_from_parts;
 use serde_json::Value;
 
+mod media;
+
 /// Generation context cannot be estimated from every request body's byte size.
 /// Tokenizer requests use no target KV context, and multipart audio bodies
 /// contain encoded media rather than text tokens. The audio backend performs
@@ -14,6 +16,7 @@ use serde_json::Value;
 ///
 /// Embedding and rerank batches are evaluated one item at a time by the model,
 /// so their budget comes from the largest item rather than the whole body.
+/// Media inlined in any other JSON body is not text either: see `media`.
 pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Option<u32> {
     if request.is_tokenize_request()
         || request.is_anthropic_count_tokens_request()
@@ -32,8 +35,24 @@ pub(crate) fn request_context_budget(request: &mut BufferedHttpRequest) -> Optio
         Some(BatchBudget::Bytes(bytes)) => {
             request_budget_tokens_from_parts(bytes, request.completion_tokens)
         }
-        None => request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens),
+        None => request_budget_tokens_from_parts(
+            media::counted_body_bytes(request),
+            request.completion_tokens,
+        ),
     }
+}
+
+/// Budget that also leaves room for the inline media at the high end of what
+/// projectors spend; `None` without inline media. Skippy commits a streamed
+/// reply before it reads the media, so a host that turns out too small breaks
+/// the stream. Use this to prefer a host, never to refuse a request.
+pub(crate) fn preferred_context_budget(
+    body: Option<&Value>,
+    required_tokens: Option<u32>,
+) -> Option<u32> {
+    let allowance = media::allowance_tokens(body?);
+    let allowance = u32::try_from(allowance).unwrap_or(u32::MAX);
+    (allowance > 0).then_some(required_tokens?.saturating_add(allowance))
 }
 
 enum BatchBudget {

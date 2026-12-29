@@ -424,6 +424,27 @@ pub(super) async fn output_manager_reset_replaces_runtime_owned_state() {
 }
 
 #[test]
+fn flush_gives_up_on_a_write_that_blocks_the_only_runtime_worker() {
+    let (flushed_tx, flushed) = std::sync::mpsc::channel();
+    // Stands in for a pipe nobody reads: it blocks until the test ends.
+    let (_pipe, full_pipe) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            tokio::spawn(async move { full_pipe.recv() });
+            let manager = OutputManager::new(LogFormat::Json, ConsoleSessionMode::None);
+            let _ = flushed_tx.send(manager.flush().await);
+        });
+    });
+    let flushed = flushed.recv_timeout(Duration::from_secs(60));
+    assert!(flushed.expect("the flush never ended").is_err());
+}
+
+#[test]
 pub(super) fn json_formatter_writes_machine_output_to_stdout_only() {
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();

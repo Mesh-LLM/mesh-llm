@@ -221,6 +221,14 @@ impl AffinityRouter {
             .strict_eligible_candidates(model, candidates)
     }
 
+    pub(crate) fn any_route_available(
+        &self,
+        model: &str,
+        candidates: &[election::InferenceTarget],
+    ) -> bool {
+        self.target_health.any_available(model, candidates)
+    }
+
     pub(crate) fn record_target_outcome(
         &self,
         model: Option<&str>,
@@ -245,7 +253,10 @@ impl AffinityRouter {
     /// Two-choice host pick and reservation over `candidates` for a request
     /// without affinity; see [`RoutingReservations::reserve_two_choice`].
     /// Hosts with a reputation penalty, and those `deprioritized` marks, are
-    /// spillover: drawn only when no other candidate remains.
+    /// spillover: drawn only when no other candidate remains. A penalized host
+    /// whose trial is due is drawn like the others while it has no request in
+    /// flight, so a host that hangs holds one caller, not one more at each
+    /// trial. The reservation ends with the request, whatever its outcome.
     pub(crate) fn reserve_two_choice_target(
         &self,
         model: &str,
@@ -258,13 +269,19 @@ impl AffinityRouter {
             .unwrap_or_default()
             .as_nanos() as u64;
         let penalized = self.target_health.penalized_targets(model, candidates);
-        self.reservations.reserve_two_choice(
+        let drawn = self.reservations.reserve_two_choice(
             model,
             candidates,
-            |target| penalized.contains(target) || deprioritized(target),
+            |target, in_flight| {
+                deprioritized(target)
+                    || (penalized.contains(target)
+                        && (in_flight > 0 || !self.target_health.trial_is_due(model, target)))
+            },
             weight_of,
             seed,
-        )
+        )?;
+        self.target_health.note_drawn(model, &drawn.0);
+        Some(drawn)
     }
 
     /// Look up a previously-classified model name for an auto-routed session.
@@ -1208,6 +1225,77 @@ mod tests {
         let stats = affinity.stats_snapshot();
         assert_eq!(stats.target_reputation.penalized_targets, 1);
         assert_eq!(stats.target_reputation.routes_penalized, 0);
+    }
+
+    /// Routes a new request to `host` or to a clean host.
+    fn route_new_request(
+        affinity: &AffinityRouter,
+        host: &election::InferenceTarget,
+    ) -> (election::InferenceTarget, RoutingReservation) {
+        affinity
+            .reserve_two_choice_target(
+                "qwen",
+                &[host.clone(), remote(2)],
+                |_| false,
+                |_| crate::network::router::PlacementWeight::unmeasured(),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn a_host_that_failed_gets_its_share_of_new_requests_back() {
+        let failed = remote(1);
+        // One request fails, or eight that were under way together.
+        for failures in [1, 8] {
+            let affinity = AffinityRouter::with_config(true, true);
+            let record = |outcome| affinity.record_target_outcome(Some("qwen"), &failed, outcome);
+            // Out of 100 requests, each ended before the next one starts.
+            let drawn_on_failed_host = || {
+                (0..100)
+                    .filter(|_| route_new_request(&affinity, &failed).0 == failed)
+                    .count()
+            };
+            for _ in 0..failures {
+                record(TargetHealthOutcome::Unavailable);
+            }
+            assert_eq!(drawn_on_failed_host(), 0);
+
+            // The two successes that lift the penalty each need a request.
+            for _ in 0..2 {
+                affinity.target_health.expire_cooldowns();
+                assert_eq!(drawn_on_failed_host(), 1);
+                record(TargetHealthOutcome::Success);
+            }
+            let share = drawn_on_failed_host();
+            assert!((20..=80).contains(&share), "{failures} failures: {share}");
+        }
+    }
+
+    #[test]
+    fn a_host_gets_no_second_trial_while_the_first_is_running() {
+        let failed = remote(1);
+        let affinity = AffinityRouter::with_config(true, true);
+        affinity.record_target_outcome(Some("qwen"), &failed, TargetHealthOutcome::Unavailable);
+        let start_four = || (0..4).map(|_| route_new_request(&affinity, &failed));
+        let on_trial = |running: &[(election::InferenceTarget, RoutingReservation)]| {
+            running.iter().filter(|(host, _)| *host == failed).count()
+        };
+
+        affinity.target_health.expire_cooldowns();
+        let mut running: Vec<_> = start_four().collect();
+        assert_eq!(on_trial(&running), 1);
+
+        // The host hangs, the wait for the next trial ends, and the clean host
+        // is the busier one.
+        affinity.target_health.expire_cooldowns();
+        running.extend(start_four());
+        assert_eq!(on_trial(&running), 1);
+
+        // The caller of the trial leaves without an outcome: the host is not
+        // stuck, the next request tries it.
+        running.retain(|(host, _)| *host != failed);
+        running.extend(start_four());
+        assert_eq!(on_trial(&running), 1);
     }
 
     #[test]

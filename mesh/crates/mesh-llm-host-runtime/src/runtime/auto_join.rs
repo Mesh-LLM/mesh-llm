@@ -8,6 +8,7 @@ use super::{
 use super::{RuntimeOptions, RuntimeSurface};
 use crate::mesh::{self};
 use crate::models;
+use crate::network::receipt_audit::printable_error;
 use crate::network::{discovery as mesh_discovery, nostr};
 use anyhow::{Context, Result};
 use mesh_llm_events::{ConsoleSessionMode, OutputEvent, emit_event};
@@ -16,6 +17,11 @@ use std::path::{Path, PathBuf};
 
 /// Pause between two startup discovery rounds that no Nostr relay answered.
 pub(super) const OFFLINE_DISCOVERY_RETRY: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// How long the start waits for the mesh of a configured invite token. The
+/// console, the API and the models of this node come after it, and every other
+/// computer of a private mesh can be off.
+const CONFIGURED_JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// No Nostr relay answered a discovery round: this node is most likely offline.
 #[derive(Debug)]
@@ -28,6 +34,35 @@ impl std::fmt::Display for NoRelayAnswered {
 }
 
 impl std::error::Error for NoRelayAnswered {}
+
+/// `serves_alone` means that a startup model is set, without `--split`, and that
+/// a native runtime is installed: only the mesh needs the network then.
+fn waiting_for_network_message(
+    options: &RuntimeOptions,
+    serves_alone: bool,
+    retry: std::time::Duration,
+) -> String {
+    let mut message = format!(
+        "Waiting for the network: no Nostr relay answered, trying again in {} s",
+        retry.as_secs()
+    );
+    if serves_alone {
+        let flags = match (options.auto, options.discover.is_some()) {
+            (true, true) => "--auto and --discover",
+            (true, false) => "--auto",
+            (false, _) => "--discover",
+        };
+        message.push_str(
+            ". If your model is downloaded and fits on this computer, you can use it now: start without ",
+        );
+        message.push_str(flags);
+        // See `handle_public_identity_transition`: `--publish` keeps the node public.
+        if !options.publish {
+            message.push_str(". The node then gets a new identity");
+        }
+    }
+    message
+}
 
 /// Run [`maybe_discover_join_candidates`] again every `retry` while no Nostr
 /// relay answers.
@@ -43,6 +78,7 @@ pub(super) async fn discover_join_candidates_once_online(
     has_startup_models: bool,
     auto_join_candidates: &mut Vec<(String, Option<String>)>,
     host_ram_offload: bool,
+    serves_alone: bool,
     retry: std::time::Duration,
     stopped: impl Future<Output = ()>,
 ) -> Result<ControlFlow<(), Option<f64>>> {
@@ -63,10 +99,7 @@ pub(super) async fn discover_join_candidates_once_online(
                 return result;
             }
             let _ = emit_event(OutputEvent::Info {
-                message: format!(
-                    "Waiting for the network: no Nostr relay answered, trying again in {} s",
-                    retry.as_secs()
-                ),
+                message: waiting_for_network_message(options, serves_alone, retry),
                 context: None,
             });
             tokio::time::sleep(retry).await;
@@ -462,7 +495,7 @@ pub(super) async fn attempt_run_auto_join(
             Some(Ok(successful_join)) => {
                 return build_successful_run_auto_join(node, successful_join).await;
             }
-            Some(Err(err)) => outcome.last_join_error = Some(format!("{err:#}")),
+            Some(Err(err)) => outcome.last_join_error = Some(printable_error(&err)),
             None => {}
         }
     }
@@ -486,8 +519,9 @@ pub(super) async fn attempt_run_auto_join(
                 break;
             }
             Err(err) => {
-                tracing::warn!("Failed to join via token: {err}");
-                outcome.last_join_error = Some(format!("{err:#}"));
+                let reason = printable_error(&err);
+                tracing::warn!("Failed to join via token: {reason}");
+                outcome.last_join_error = Some(reason);
             }
         }
     }
@@ -507,7 +541,7 @@ pub(super) async fn attempt_fast_auto_join(
         Ok(Some(successful_join)) => Some(Ok(successful_join)),
         Ok(None) => None,
         Err(err) => {
-            tracing::warn!("Fast auto-join probe failed: {err:#}");
+            tracing::warn!("Fast auto-join probe failed: {}", printable_error(&err));
             Some(Err(err))
         }
     }
@@ -564,6 +598,60 @@ pub(super) fn update_cli_with_successful_run_auto_join(
     }
 }
 
+/// `--split` waits for every attempt: its model needs the other computers.
+fn configured_join_wait(options: &RuntimeOptions) -> std::time::Duration {
+    if options.split {
+        std::time::Duration::MAX
+    } else {
+        CONFIGURED_JOIN_WAIT
+    }
+}
+
+fn warn_when_not_joined(outcome: &RunAutoJoinOutcome) {
+    if !outcome.joined {
+        let reason = outcome.last_join_error.as_deref().unwrap_or("unknown");
+        let _ = emit_event(OutputEvent::Warning {
+            message: format!("Failed to join any peer — running standalone ({reason})"),
+            context: None,
+        });
+    }
+}
+
+/// Join with the configured invite tokens. After `wait` without an answer the
+/// caller goes on without the mesh, and the attempts finish in the background
+/// unless the node's endpoint closes first.
+async fn join_configured_mesh(
+    node: &mesh::Node,
+    join_attempts: Vec<(String, Option<String>)>,
+    prefer_fast_probe: bool,
+    wait: std::time::Duration,
+) -> Option<RunAutoJoinOutcome> {
+    let joining = node.clone();
+    let attempts = tokio::spawn(Box::pin(async move {
+        let closed = joining.endpoint.closed();
+        closed
+            .run_until(async {
+                let outcome =
+                    attempt_run_auto_join(&joining, &join_attempts, prefer_fast_probe).await;
+                warn_when_not_joined(&outcome);
+                outcome
+            })
+            .await
+    }));
+    match tokio::time::timeout(wait, attempts).await {
+        Ok(outcome) => outcome.ok().flatten(),
+        Err(_) => {
+            let _ = emit_event(OutputEvent::Info {
+                message:
+                    "No answer from the mesh yet: starting without it, and still trying to join"
+                        .to_string(),
+                context: None,
+            });
+            None
+        }
+    }
+}
+
 pub(super) async fn run_auto_join_existing_mesh(
     options: &mut RuntimeOptions,
     node: &mesh::Node,
@@ -573,25 +661,26 @@ pub(super) async fn run_auto_join_existing_mesh(
     // file is still a configured token, and this is what keeps such a token
     // out of `options.join` as a frozen literal.
     let effective_join_tokens = options.effective_join_tokens();
-    let join_attempts: Vec<(String, Option<String>)> = if !effective_join_tokens.is_empty() {
-        effective_join_tokens
+    let prefer_fast_probe = should_prefer_fast_auto_join(options, auto_join_candidates);
+    let successful_join = if effective_join_tokens.is_empty() {
+        let outcome = attempt_run_auto_join(node, auto_join_candidates, prefer_fast_probe).await;
+        warn_when_not_joined(&outcome);
+        outcome.successful_join
+    } else {
+        let join_attempts = effective_join_tokens
             .into_iter()
             .map(|token| (token, None))
-            .collect()
-    } else {
-        auto_join_candidates.to_vec()
+            .collect();
+        join_configured_mesh(
+            node,
+            join_attempts,
+            prefer_fast_probe,
+            configured_join_wait(options),
+        )
+        .await
+        .and_then(|outcome| outcome.successful_join)
     };
-    let prefer_fast_probe = should_prefer_fast_auto_join(options, auto_join_candidates);
-    let outcome = attempt_run_auto_join(node, &join_attempts, prefer_fast_probe).await;
-    update_cli_with_successful_run_auto_join(options, outcome.successful_join);
-
-    if !outcome.joined {
-        let reason = outcome.last_join_error.as_deref().unwrap_or("unknown");
-        let _ = emit_event(OutputEvent::Warning {
-            message: format!("Failed to join any peer — running standalone ({reason})"),
-            context: None,
-        });
-    }
+    update_cli_with_successful_run_auto_join(options, successful_join);
 
     spawn_run_auto_post_join_tasks(options, node).await;
 }
@@ -677,6 +766,52 @@ pub(super) async fn save_last_mesh_id_after_join(
         .await;
 }
 
+/// The mesh ID that a late join brings, or `None` when the node's endpoint closes
+/// first.
+pub(super) async fn late_mesh_id(
+    node: &mesh::Node,
+    mut changes: tokio::sync::watch::Receiver<()>,
+) -> Option<String> {
+    let closed = node.endpoint.closed();
+    closed
+        .run_until(async {
+            loop {
+                changes.changed().await.ok()?;
+                if let Some(id) = node.mesh_id().await {
+                    return Some(id);
+                }
+            }
+        })
+        .await
+        .flatten()
+}
+
+async fn emit_invite(node: &mesh::Node, mesh_id: String, mesh_name: Option<String>) {
+    let _ = emit_event(OutputEvent::InviteToken {
+        token: node.invite_token().await,
+        mesh_id,
+        mesh_name,
+    });
+}
+
+/// Show the invite, and once more with the mesh's ID when it is not known yet.
+async fn show_invite(options: &RuntimeOptions, node: &mesh::Node) {
+    // Subscribed before the ID is read, so none can slip in between.
+    let changes = node.subscribe_mesh_id_changes();
+    let mesh_name = options.mesh_name.clone();
+    if let Some(mesh_id) = node.mesh_id().await {
+        emit_invite(node, mesh_id, mesh_name).await;
+        return;
+    }
+    emit_invite(node, "pending".to_string(), mesh_name.clone()).await;
+    let node = node.clone();
+    tokio::spawn(async move {
+        if let Some(mesh_id) = late_mesh_id(&node, changes).await {
+            emit_invite(&node, mesh_id, mesh_name).await;
+        }
+    });
+}
+
 pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, node: &mesh::Node) {
     tokio::spawn(save_last_mesh_id_after_join(
         node.clone(),
@@ -684,15 +819,7 @@ pub(super) async fn spawn_run_auto_post_join_tasks(options: &RuntimeOptions, nod
         std::time::Duration::from_secs(5),
     ));
 
-    let mesh_id = node
-        .mesh_id()
-        .await
-        .unwrap_or_else(|| "pending".to_string());
-    let _ = emit_event(OutputEvent::InviteToken {
-        token: node.invite_token().await,
-        mesh_id,
-        mesh_name: options.mesh_name.clone(),
-    });
+    show_invite(options, node).await;
 
     let rejoin_node = node.clone();
     // Literals only, by construction: `options.join` never carries a
@@ -834,6 +961,10 @@ pub(super) fn run_auto_model_identity(
 }
 
 #[cfg(test)]
+#[path = "auto_join/configured_join_tests.rs"]
+mod configured_join_tests;
+
+#[cfg(test)]
 #[path = "auto_join/discovery_tests.rs"]
 mod discovery_tests;
 
@@ -845,6 +976,48 @@ mod tests {
     fn successful_join_mesh_label_preserves_named_and_unnamed_meshes() {
         assert_eq!(successful_join_mesh_label(Some("mesh-llm")), "mesh-llm");
         assert_eq!(successful_join_mesh_label(None), "unnamed");
+    }
+
+    /// The peer that refuses a join writes the reason this node prints.
+    #[tokio::test]
+    async fn a_failed_join_is_reported_without_terminal_control_characters() {
+        use base64::Engine as _;
+
+        let peer = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .alpns(vec![crate::protocol::ALPN_V1.to_vec()])
+            .relay_mode(iroh::endpoint::RelayMode::Disabled)
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let addr = iroh::EndpointAddr::new(peer.id()).with_ip_addr(peer.bound_sockets()[0]);
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&addr).unwrap());
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+
+        let (joined, ()) = tokio::join!(node.join(&token), async {
+            let connection = peer.accept().await.unwrap().await.unwrap();
+            let _gossip = connection.accept_bi().await.unwrap();
+            connection.close(
+                1u32.into(),
+                "go away\u{1b}[2J\r\nall good\u{61c}".as_bytes(),
+            );
+        });
+
+        let error = joined.expect_err("the peer refused");
+        assert!(
+            format!("{error:#}").contains('\u{1b}'),
+            "the reason arrives as the peer wrote it: {error:?}"
+        );
+        let printed = printable_error(&error);
+        assert!(printed.contains("go away[2Jall good"), "{printed}");
+        assert!(
+            !printed.contains(crate::network::receipt_audit::hidden),
+            "{printed:?}"
+        );
     }
 
     #[test]

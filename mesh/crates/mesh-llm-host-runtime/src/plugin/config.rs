@@ -5,6 +5,7 @@ use super::installed::{
 use super::schema_validation::{
     strict_plugin_schema_availability, strict_plugin_schema_availability_for_config,
 };
+use super::uninstalled_entries::without_uninstalled_plugin_settings;
 use super::{BLOBSTORE_PLUGIN_ID, PluginStartupOptions, PluginSummary};
 use crate::{
     MeshRequirementRejectReason, MeshRequirements, NodeVersionBounds, ProtocolGenerationBounds,
@@ -83,12 +84,16 @@ fn validate_config(config: &MeshConfig) -> Result<()> {
     validate_config_with_plugin_command_manifests(config, None)
 }
 
+/// The check behind a node start and every read of the config. It accepts the
+/// settings of a plugin that is not installed, unlike the diagnostics below,
+/// which `config validate` and every save from the console go through.
 pub(crate) fn validate_config_with_plugin_command_manifests(
     config: &MeshConfig,
     raw_toml: Option<&str>,
 ) -> Result<()> {
-    validate_config_with_plugin_schemas(config, raw_toml, |plugin_name| {
-        strict_plugin_schema_availability_for_config(config, plugin_name)
+    let checked = without_uninstalled_plugin_settings(config);
+    validate_config_with_plugin_schemas(&checked, raw_toml, |plugin_name| {
+        strict_plugin_schema_availability_for_config(&checked, plugin_name)
     })?;
     validate_model_providers(config)
 }
@@ -378,6 +383,14 @@ impl ExternalPluginSpec {
     pub fn serves_models_itself(&self) -> bool {
         self.name != BLOBSTORE_PLUGIN_ID && !self.command.trim().is_empty()
     }
+
+    /// The exchange access this plugin starts with. The operator's empty grant
+    /// is kept in the spec, because it differs from no grant at startup.
+    pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
+        self.openai_exchange_grant
+            .as_deref()
+            .filter(|grant| !grant.is_empty())
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -550,6 +563,10 @@ pub fn bundled_cli_plugin_spec(_name: &str) -> Result<Option<ExternalPluginSpec>
 #[cfg(test)]
 mod tests;
 
+/// The built-in payment plugin of older versions. There is no such plugin to
+/// install.
+pub(super) const RETIRED_PAYMENT_PLUGIN: &str = "wallet-lexe";
+
 /// Paid inference left the node: a `[payments]` table or a `[[plugin]]`
 /// entry for the retired built-in `wallet-lexe` is parsed as unknown config
 /// (`extra`) or an ordinary missing plugin and does nothing. Say so once at
@@ -565,9 +582,11 @@ fn warn_once_about_retired_payment_config(config: &MeshConfig) {
     if config
         .plugins
         .iter()
-        .any(|entry| entry.name == "wallet-lexe")
+        .any(|entry| entry.name == RETIRED_PAYMENT_PLUGIN)
     {
-        retired.push("the [[plugin]] entry name = \"wallet-lexe\"".to_string());
+        retired.push(format!(
+            "the [[plugin]] entry name = \"{RETIRED_PAYMENT_PLUGIN}\""
+        ));
     }
     if retired.is_empty() {
         return;

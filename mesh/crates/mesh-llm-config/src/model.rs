@@ -1,5 +1,6 @@
 mod built_in_schema;
 mod downloads;
+mod exchange_grant;
 mod multimodal;
 mod native_runtime;
 mod network;
@@ -1912,6 +1913,13 @@ pub struct PluginConfigEntry {
     /// Explicit local-service permissions. Installing a plugin grants nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub operation_bindings: Vec<crate::PluginOperationBinding>,
+    /// Bound operations (such as `wallet_pay`) the host sends to this plugin's
+    /// `approve_operation` and does not dispatch unless it allows them. A
+    /// plugin that is disabled, missing or does not answer refuses. Host-owned;
+    /// an owner-control apply adds a name at once, anything else waits for a restart. A name that no
+    /// binding or installed manifest lists is refused with the config.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approve_operations: Vec<String>,
     pub name: String,
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -1940,8 +1948,13 @@ pub struct PluginConfigEntry {
     /// plugin. Host-owned; off unless the operator turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exclusive_gpu: Option<bool>,
-    /// Explicit operator lifecycle permissions. An absent grant gives no access.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Explicit operator lifecycle permissions. An absent grant leaves an
+    /// installed plugin the access it was installed with; an empty one gives none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "exchange_grant"
+    )]
     pub openai_exchange_grant: Option<crate::OpenAiExchangeGrant>,
     #[serde(default)]
     pub command: Option<String>,

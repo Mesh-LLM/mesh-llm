@@ -1,6 +1,16 @@
 //! Authenticate the direct gossip sender before payload or liveness mutations.
 
-use super::{AnnouncedPeerContext, EndpointAddr, EndpointId, Node, PeerAnnouncement, Result};
+use super::{
+    AnnouncedPeerContext, EndpointAddr, EndpointId, Node, PeerAnnouncement, PeerInfo, Result,
+    policy_accepts_peer,
+};
+use crate::crypto::OwnershipSummary;
+use crate::mesh::plugin_keys::Announced;
+use crate::protocol::{
+    ControlProtocol, InboundGossip, NODE_PROTOCOL_GENERATION, decode_gossip_frame_and_plugin_keys,
+};
+use iroh::endpoint::Connection;
+use tokio::sync::OwnedSemaphorePermit;
 
 /// Returns the single announcement the authenticated remote made for itself.
 ///
@@ -32,6 +42,70 @@ fn direct_announcement(
 }
 
 impl Node {
+    /// Decodes a gossip message and checks its sender. For a peer that isn't
+    /// admitted this waits for a turn first, and the caller keeps the permit
+    /// until the message and what it made of it are gone.
+    pub(super) async fn decode_direct_gossip(
+        &self,
+        protocol: ControlProtocol,
+        remote: EndpointId,
+        buf: &[u8],
+        answer: bool,
+    ) -> Result<(Option<OwnedSemaphorePermit>, InboundGossip, Announced)> {
+        let admitted = {
+            let state = self.state.lock().await;
+            state
+                .peers
+                .get(&remote)
+                .is_some_and(|peer| peer.is_admitted())
+        };
+        let turn = if admitted {
+            None
+        } else {
+            Some(self.unadmitted_decodes.claim(buf.len(), answer).await?)
+        };
+        let (inbound, plugin_keys) = decode_gossip_frame_and_plugin_keys(protocol, remote, buf)?;
+        self.validate_direct_announcement_before_payload_apply(
+            &inbound.announcements,
+            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
+        )
+        .await?;
+        Ok((turn, inbound, plugin_keys))
+    }
+
+    /// Whether this mesh decides who joins. A connected peer then gets mesh
+    /// data only once it is admitted.
+    async fn screens_peers(&self) -> bool {
+        !policy_accepts_peer(self.trust_policy, &OwnershipSummary::default())
+            || !self.local_mesh_requirements.is_unrestricted()
+            || self.requirement_mesh_state.lock().await.is_some()
+    }
+
+    pub(in crate::mesh) async fn may_receive_mesh_data(&self, id: EndpointId) -> bool {
+        !self.screens_peers().await
+            || self
+                .state
+                .lock()
+                .await
+                .peers
+                .get(&id)
+                .is_some_and(PeerInfo::is_admitted)
+    }
+
+    /// The connections that mesh data without a named recipient goes to.
+    pub(in crate::mesh) async fn mesh_data_connections(&self) -> Vec<(EndpointId, Connection)> {
+        let screens_peers = self.screens_peers().await;
+        let state = self.state.lock().await;
+        state
+            .connections
+            .iter()
+            .filter(|(id, _)| {
+                !screens_peers || state.peers.get(*id).is_some_and(PeerInfo::is_admitted)
+            })
+            .map(|(id, connection)| (*id, connection.clone()))
+            .collect()
+    }
+
     pub(super) async fn validate_direct_announcement_before_payload_apply(
         &self,
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
@@ -76,7 +150,10 @@ impl Node {
     ) -> Result<()> {
         let direct_announcement = direct_announcement(their_announcements, context.remote)?;
         let owner_summary = self
-            .direct_peer_owner_summary(context.remote, direct_announcement)
+            .peer_owner_summary(
+                context.remote,
+                direct_announcement.owner_attestation.as_ref(),
+            )
             .await;
         if self
             .reject_direct_peer_for_policy(context.remote, &owner_summary)

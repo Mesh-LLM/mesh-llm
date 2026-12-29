@@ -1071,3 +1071,41 @@ async fn peer_load_without_downloads_is_refused_before_execution() -> Result<()>
     assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
     Ok(())
 }
+
+// The coordinator names no device: it doesn't know which one this node was
+// started with. The stage has to land there all the same.
+#[tokio::test]
+async fn a_peer_stage_uses_the_device_this_node_was_told_to_use() -> Result<()> {
+    let mut node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    assert_eq!(peer_load_device(&node).await, None);
+
+    let cpu = skippy_protocol::StageDevice {
+        backend_device: "CPU".to_string(),
+        stable_id: None,
+        index: None,
+        vram_bytes: None,
+    };
+    node.stage_device = Some(cpu.clone());
+    assert_eq!(peer_load_device(&node).await, Some(cpu));
+    Ok(())
+}
+
+/// The device of a peer's load request once this node has adapted it.
+async fn peer_load_device(node: &Node) -> Option<skippy_protocol::StageDevice> {
+    let mut load = test_stage_load_request();
+    load.selected_device = None;
+    let mut request = crate::inference::skippy::StageControlRequest::Load(load);
+    // No stage control loop runs here, so the load stops right after the
+    // request is adapted.
+    node.resolve_stage_control_request(
+        None,
+        &mut request,
+        crate::inference::skippy::StageSourceFetch::LocalOnly,
+    )
+    .await
+    .expect_err("no stage control loop runs in this test");
+    match request {
+        crate::inference::skippy::StageControlRequest::Load(load) => load.selected_device,
+        _ => unreachable!("the request stays a load"),
+    }
+}

@@ -45,6 +45,7 @@ fn config_sync_full_config_roundtrip() {
         }],
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "demo".to_string(),
             enabled: Some(true),
             web_ui_enabled: Some(false),

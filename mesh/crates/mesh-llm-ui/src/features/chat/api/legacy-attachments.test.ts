@@ -18,11 +18,22 @@ describe('buildComposerMessageContent', () => {
   })
 
   it.each([
-    ['invalid UTF-8', [0x50, 0x4b, 0xff, 0xfe]],
-    ['a NUL byte', [0x50, 0x4b, 0x00, 0x04]]
-  ])('refuses a file with %s', async (_reason, bytes) => {
-    const file = new File([new Uint8Array(bytes)], 'archive.zip', { type: 'application/zip' })
+    ['invalid UTF-8', [0x50, 0x4b, 0xff, 0xfe], 'UEv//g=='],
+    ['a NUL byte', [0x50, 0x4b, 0x00, 0x04], 'UEsABA==']
+  ])(
+    'leaves a file with %s to the node, which converts it with a plugin or refuses it',
+    async (_reason, bytes, value) => {
+      const file = new File([new Uint8Array(bytes)], 'report.docx', { type: 'application/zip' })
 
-    await expect(buildComposerMessageContent('Read this', [file])).rejects.toThrow(/Can't send archive\.zip/)
-  })
+      await expect(buildComposerMessageContent('', [file])).resolves.toEqual({
+        content: [
+          {
+            type: 'document',
+            source: { type: 'data', value, mimeType: 'application/zip' },
+            metadata: { fileName: 'report.docx' }
+          }
+        ]
+      })
+    }
+  )
 })

@@ -92,7 +92,8 @@ pub(crate) fn assert_mesh_requirements_outbound_rejects_before_peer_promotion() 
             .await
             .expect("configure remote policy");
 
-        initiator.start_accepting();
+        // Only the remote accepts: it redials once the refused connection
+        // closes, and an accepted redial would be cached before admission.
         remote.start_accepting();
 
         initiator

@@ -174,6 +174,7 @@ pub(super) async fn bind_mesh_endpoint(
             skippy_protocol::STAGE_ALPN_V2.to_vec(),
         ])
         .transport_config(startup_transport_config())
+        .ca_tls_config(mesh_llm_transport::relay_tls_config())
         .relay_mode(relay_mode_for_startup(relay)?);
 
     if let Some(mode) = dns_fallback {
@@ -404,7 +405,7 @@ fn log_detected_vram_with_cap(
 ) {
     if let Some(capped_bytes) = capped_bytes {
         tracing::info!(
-            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram)",
+            "Detected VRAM: {:.1} GB, capped to {:.1} GB (--max-vram or --device)",
             detected_gb,
             max_gb
         );
@@ -472,6 +473,7 @@ pub(super) fn init_owner_runtime(
 
     Ok(OwnerRuntimeInit {
         trust_store,
+        trust_store_source: owner_config.and_then(|config| config.trust_store_source.clone()),
         trust_policy,
         owner_attestation,
     })

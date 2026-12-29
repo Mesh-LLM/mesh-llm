@@ -4,7 +4,7 @@
 //! metadata store and the independently fail-open artifact capture facade,
 //! but it does not start workers or instrument request producers.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,9 +14,9 @@ use std::time::Duration;
 use mesh_llm_events::logging::identifiers::EventId;
 use mesh_llm_log_store::{
     ARTIFACT_CAPTURE_DISABLED_PRIVACY_UNAVAILABLE, ArtifactContent, ArtifactRecord,
-    ArtifactRedactor, AuditEntryDetail, AuditEntryFilters, AuditEntryRow, Clock as StoreClock,
-    EventRecord, FailOpenArtifactCapture, LogStore, LogStoreError, Page, PageQuery, ProxyQuery,
-    ProxyRecord, QueryPage, RealClock, RequestQuery, RequestRecord, RequestRecordWithCaller,
+    ArtifactRedactor, AuditEntryDetail, AuditEntryFilters, Clock as StoreClock, EventRecord,
+    FailOpenArtifactCapture, LogStore, LogStoreError, Page, PageQuery, ProxyQuery, ProxyRecord,
+    QueryPage, RealClock, RequestQuery, RequestRecordWithCaller,
 };
 #[cfg(test)]
 use mesh_llm_log_store::{ArtifactCaptureDisabledReason, ArtifactCaptureOutcome};
@@ -730,6 +730,15 @@ impl LoggingRuntimeState {
                 service: Arc::downgrade(service),
             }),
         )
+    }
+
+    /// Record the exchange id a response names in that request's summary.
+    pub(crate) fn record_sent_exchange_id(&self, request_id: &str, exchange_id: &str) {
+        if let Some(service) = self.service.as_ref() {
+            service
+                .registry_ref()
+                .hold_sent_exchange_id(request_id, exchange_id);
+        }
     }
 
     /// Suppress a duplicate embedded-frontend parent for one trusted remote

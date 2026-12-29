@@ -1,9 +1,15 @@
 let credential: string | null = null
 let pending: Promise<string> | null = null
+let promptCancelled = false
 
 /** Store the credential in memory only for this browser session. */
 export function setOwnerControlCredential(value: string | null): void {
   credential = value?.trim() || null
+  promptCancelled = false
+}
+
+export function wasOwnerControlPromptCancelled(): boolean {
+  return promptCancelled
 }
 
 export function getOwnerControlCredential(): Promise<string> {
@@ -54,6 +60,7 @@ export function getOwnerControlCredential(): Promise<string> {
         setOwnerControlCredential(value)
         resolve(value)
       } else {
+        promptCancelled = true
         reject(new Error('Owner-control credential was not provided.'))
       }
     }

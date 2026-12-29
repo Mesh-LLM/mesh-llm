@@ -32,6 +32,7 @@ fn large_tokenize_request(model: &str) -> proxy::BufferedHttpRequest {
         path: "/v1/tokenize".to_owned(),
         client_path: "/v1/tokenize".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -214,6 +215,7 @@ fn dispatch_kind_request(
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -318,6 +320,7 @@ async fn enforce_mesh_routing_headers_before_dispatch_rejects_malformed_header_w
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -554,8 +557,10 @@ async fn api_proxy_tokenizer_route_ignores_generation_context_budget() {
     };
     let raw_before_decision = request.raw.clone();
 
-    let generation_budget =
-        proxy::request_budget_tokens_from_parts(request.body_len_bytes, request.completion_tokens);
+    let generation_budget = crate::network::openai::routing_rank::request_budget_tokens_from_parts(
+        request.body_len_bytes,
+        request.completion_tokens,
+    );
     assert!(generation_budget.is_some_and(|tokens| tokens > 32_768));
     assert!(
         crate::network::openai::routing_rank::order_targets_by_context(
@@ -1247,6 +1252,7 @@ async fn route_missing_local_model_enters_remote_mesh_branch_when_peer_serves_mo
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -1657,6 +1663,7 @@ pub(super) fn plugin_only_request(model: &str) -> proxy::BufferedHttpRequest {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -2084,6 +2091,7 @@ async fn route_missing_local_model_remote_mesh_terminal_carries_the_real_request
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,

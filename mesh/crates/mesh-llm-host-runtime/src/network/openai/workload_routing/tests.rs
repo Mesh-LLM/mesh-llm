@@ -35,13 +35,13 @@ const ROUTER_INFERENCES_PATHS: [&str; 24] = [
 #[test]
 fn document_ocr_uses_the_mesh_and_skippy_namespaces() {
     for path in ["/mesh/v1/documents/ocr?trace=1", "/skippy/v1/documents/ocr"] {
-        assert!(is_document_ocr_path(path));
+        assert!(is_binary_task_path(path));
         assert_eq!(
             request_workload_class(path),
             Some(ModelWorkloadClass::DocumentOcr)
         );
     }
-    assert!(!is_document_ocr_path("/v1/documents/ocr"));
+    assert!(!is_binary_task_path("/v1/documents/ocr"));
     assert_eq!(request_workload_class("/v1/documents/ocr"), None);
 }
 
@@ -73,6 +73,41 @@ fn router_inference_paths_are_all_classified() {
         assert!(
             classified || exempt,
             "inference path {path} is unclassified and unexempt: it would be admitted without workload filtering"
+        );
+    }
+}
+
+#[test]
+/// Every classified route must also carry a request-log label that the
+/// presentation vocabulary keeps: without one it is admitted and served, but
+/// reads in the logs as an unknown path.
+fn classified_router_paths_all_have_a_log_label() {
+    for path in ROUTER_INFERENCES_PATHS {
+        if required_request_workload(path).is_none() {
+            continue;
+        }
+        let metadata = crate::logging::RequestSummaryMetadata::from_openai_ingress_path(path);
+        let label = metadata
+            .route()
+            .unwrap_or_else(|| panic!("classified path {path} has no request-log label"));
+        let presented =
+            mesh_llm_events::logging::envelope::CanonicalPresentationContext::from_parts(
+                Some(label),
+                None,
+                None,
+                None,
+                None,
+                None,
+            );
+        assert_eq!(
+            presented.route(),
+            Some(label),
+            "{path}: the presentation vocabulary drops '{label}'"
+        );
+        assert_ne!(
+            presented.request_kind(),
+            "unknown",
+            "{path}: no request kind claims '{label}'"
         );
     }
 }

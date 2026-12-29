@@ -65,8 +65,8 @@ mod state;
 pub(crate) mod status;
 
 #[cfg(test)]
-use self::server::record_latest_version;
-pub(crate) use self::server::{accept_any, start_with_listener};
+use self::server::watch_latest_version;
+pub(crate) use self::server::{accept_any, start_with_listener, with_ipv6_loopback};
 #[cfg(test)]
 pub(crate) use self::server::{handle_request, is_ui_only_route};
 pub use self::state::{
@@ -209,32 +209,6 @@ impl MeshApi {
             true
         });
         let mcp_http = plugin::mcp::PluginMcpHttpEndpoint::new(plugin_manager.clone());
-        let initial_runtime_data_views = runtime_data::collect_views(&runtime_data_collector);
-        let _ = (
-            initial_runtime_data_views
-                .runtime_status
-                .primary_model
-                .as_ref(),
-            initial_runtime_data_views
-                .runtime_status
-                .primary_backend
-                .as_ref(),
-            initial_runtime_data_views.runtime_status.is_host,
-            initial_runtime_data_views.runtime_status.is_client,
-            initial_runtime_data_views.runtime_status.llama_ready,
-            initial_runtime_data_views.runtime_status.llama_port,
-            initial_runtime_data_views
-                .runtime_status
-                .local_processes
-                .len(),
-            initial_runtime_data_views.local_instances.instances.len(),
-            initial_runtime_data_views.plugin_data.entries.len(),
-            initial_runtime_data_views.plugin_endpoints.entries.len(),
-            runtime_data_producer.scope(),
-            runtime_data_producer.has_plugin_data_key(),
-            runtime_data_producer.has_plugin_endpoint_key(),
-            runtime_data_producer.initial_process_count(),
-        );
         MeshApi {
             capture_node: node.clone(),
             inner: Arc::new(Mutex::new(ApiInner {
@@ -745,16 +719,8 @@ impl MeshApi {
     }
 
     async fn runtime_llama(&self) -> RuntimeLlamaPayload {
-        let (runtime_llama, runtime_llama_by_instance) = {
-            let inner = self.inner.lock().await;
-            (
-                inner.runtime_data_collector.runtime_llama_snapshot(),
-                inner
-                    .runtime_data_collector
-                    .runtime_llama_snapshots_by_instance(),
-            )
-        };
-        status::build_runtime_llama_payload(runtime_llama, runtime_llama_by_instance)
+        let collector = self.inner.lock().await.runtime_data_collector.clone();
+        collector.runtime_llama_payload()
     }
 
     async fn runtime_endpoints(&self) -> anyhow::Result<Vec<plugin::PluginEndpointSummary>> {

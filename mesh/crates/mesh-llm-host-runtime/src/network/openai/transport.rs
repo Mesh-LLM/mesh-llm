@@ -32,8 +32,6 @@ pub(crate) use super::response::{
     send_error_observed, send_json_with_status_and_headers_observed, send_model_not_ready_observed,
     send_plugin_denial_observed, send_route_not_found_observed,
 };
-#[cfg(test)]
-pub(crate) use super::routing_rank::request_budget_tokens_from_parts;
 
 use super::response::{
     CacheCostObservation, ResponseRetryPolicy, RouteAttemptLoggingContext, RouteAttemptResult,
@@ -285,6 +283,8 @@ struct MeshRequestPlan {
     effective_model: Option<String>,
     auto_session_key: Option<u64>,
     target_hosts: Vec<iroh::EndpointId>,
+    /// Hosts that might be too small for the inline media, tried last.
+    media_fallback: Vec<iroh::EndpointId>,
     /// Leading run of `target_hosts` whose throughput rank ties with the best
     /// one; reservation spreading is confined to this run.
     equivalent_hosts: usize,
@@ -609,7 +609,7 @@ async fn serve_mesh_request(
                     &node,
                     tcp_stream,
                     plan.effective_model.as_deref(),
-                    plan.target_hosts.len(),
+                    plan.target_hosts.len() + plan.media_fallback.len(),
                     &affinity,
                     route_observer,
                 )
@@ -717,6 +717,14 @@ async fn build_mesh_request_plan(
         &resolved_hosts,
         affinity,
     );
+    let media_fallback = auto_route::split_off_media_fallback(
+        node,
+        effective_model.as_deref().unwrap_or_default(),
+        request.body_json.as_ref(),
+        required_tokens,
+        &mut prepared.ordered,
+    )
+    .await;
     let request_cost = crate::network::affinity::request_cost_input(
         super::workload_routing::affinity_body(request),
         affinity,
@@ -735,6 +743,7 @@ async fn build_mesh_request_plan(
         effective_model,
         auto_session_key,
         target_hosts,
+        media_fallback: remote_hosts(&media_fallback),
         equivalent_hosts,
         placements,
         deprioritized: node.deprioritized_peer_ids().await,
@@ -780,6 +789,16 @@ fn prepare_mesh_targets(
         })
 }
 
+fn remote_hosts(targets: &[election::InferenceTarget]) -> Vec<iroh::EndpointId> {
+    targets
+        .iter()
+        .filter_map(|target| match target {
+            election::InferenceTarget::Remote(host_id) => Some(*host_id),
+            _ => None,
+        })
+        .collect()
+}
+
 async fn order_mesh_target_hosts(
     node: &mesh::Node,
     effective_model: Option<&str>,
@@ -792,14 +811,7 @@ async fn order_mesh_target_hosts(
     usize,
     std::collections::HashMap<iroh::EndpointId, PlacementWeight>,
 ) {
-    let target_hosts: Vec<iroh::EndpointId> = prepared
-        .ordered
-        .iter()
-        .filter_map(|target| match target {
-            election::InferenceTarget::Remote(host_id) => Some(*host_id),
-            _ => None,
-        })
-        .collect();
+    let target_hosts = remote_hosts(&prepared.ordered);
     let Some(name) = effective_model else {
         let hosts_len = target_hosts.len();
         return (target_hosts, hosts_len, Default::default());
@@ -1036,6 +1048,7 @@ fn reserve_mesh_request_target(
         }
         Some(reservation)
     });
+    target_hosts.extend(&plan.media_fallback);
     (target_hosts, reservation)
 }
 

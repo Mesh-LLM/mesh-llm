@@ -430,13 +430,13 @@ fn parse_bool(key: &str, value: &str) -> Result<bool> {
 }
 
 #[cfg(test)]
-pub(super) struct SimRuntimeEnvGuard {
+pub(in crate::runtime) struct SimRuntimeEnvGuard {
     prev: Option<std::ffi::OsString>,
 }
 
 #[cfg(test)]
 impl SimRuntimeEnvGuard {
-    pub(super) fn set(value: Option<&str>) -> Self {
+    pub(in crate::runtime) fn set(value: Option<&str>) -> Self {
         let prev = std::env::var_os(SIM_RUNTIME_ENV);
         match value {
             // SAFETY: every test constructing SimRuntimeEnvGuard is marked #[serial(sim_runtime_env)].

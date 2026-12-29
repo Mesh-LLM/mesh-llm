@@ -90,6 +90,15 @@ fn network_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSetting
     setting
 }
 
+fn relay_list_setting(path: &str) -> ConfigSettingSchema {
+    network_setting(
+        path,
+        ConfigValueSchema::Array {
+            items: Box::new(ConfigValueSchema::Url),
+        },
+    )
+}
+
 fn logging_audit_setting(path: &str, value_schema: ConfigValueSchema) -> ConfigSettingSchema {
     let mut setting = basic_setting(path, value_schema);
     setting.control_surfaces = vec![ConfigControlSurface::ConfigFile, ConfigControlSurface::Api];

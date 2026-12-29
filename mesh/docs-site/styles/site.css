@@ -4992,7 +4992,12 @@ html:has(> body.docs-body)::-webkit-scrollbar-corner,
     grid-template-columns: auto 1fr auto;
     gap: 12px;
   }
-  .cta-terminal-tabs button:not(.active),
+  .cta-terminal-tabs {
+    gap: 4px;
+  }
+  .cta-terminal-tabs button {
+    padding: 7px 8px;
+  }
   .cta-terminal-meta {
     display: none;
   }

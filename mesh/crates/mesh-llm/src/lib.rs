@@ -2,7 +2,6 @@
 
 use std::io::Write;
 use std::sync::Arc;
-use std::time::Duration;
 use std::{ffi::OsString, path::PathBuf};
 
 use clap::{CommandFactory, Parser};
@@ -108,11 +107,17 @@ pub async fn run_main() -> i32 {
             if let Some(exit) = err.downcast_ref::<mesh_llm_events::ReportedExit>() {
                 return exit.0;
             }
-            let _ = mesh_llm_tui::emit_fatal_error(&err);
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            report_fatal_error(&err).await;
             1
         }
     }
+}
+
+/// Shows the error that ends the process. The output surface writes it in the
+/// background, so wait until it has.
+async fn report_fatal_error(err: &anyhow::Error) {
+    let _ = mesh_llm_tui::emit_fatal_error(err);
+    let _ = mesh_llm_events::flush_output().await;
 }
 
 async fn run_cli_entrypoint() -> anyhow::Result<()> {
@@ -812,6 +817,44 @@ mod cli_entrypoint_tests {
         let cli = parse(&["--draft", "drafts/small.gguf"]);
         let config = super::speculative_overrides_from_cli(&cli).expect("override");
         assert_eq!(config.draft_max_tokens, None);
+    }
+}
+
+#[cfg(test)]
+mod fatal_error_tests {
+    use mesh_llm_events::{OutputEvent, OutputSink, OutputSinkFuture};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    /// An output surface on a busy machine: writing takes it a while.
+    #[derive(Default)]
+    struct SlowSurface {
+        written: AtomicBool,
+    }
+
+    impl OutputSink for SlowSurface {
+        fn emit_event(&self, _event: OutputEvent) -> std::io::Result<()> {
+            Ok(())
+        }
+
+        fn flush(&self) -> OutputSinkFuture<'_, ()> {
+            Box::pin(async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                self.written.store(true, Ordering::Release);
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn a_fatal_error_is_written_before_the_process_ends() {
+        let surface = Arc::new(SlowSurface::default());
+        mesh_llm_events::set_output_sink(surface.clone());
+        super::report_fatal_error(&anyhow::anyhow!("does not load")).await;
+        mesh_llm_events::clear_output_sink();
+        assert!(surface.written.load(Ordering::Acquire));
     }
 }
 
