@@ -13,7 +13,10 @@ cat >"$work/bin/rustup" <<'STUB'
 #!/bin/sh
 case "$*" in
     'which rustc') echo "$HOME/pinned/rustc" ;;
-    'target add '*) echo "$3" >"$HOME/target-added" ;;
+    'target add '*)
+        [ "${FAIL_TARGET_ADD:-0}" != 1 ] || exit 37
+        echo "$3" >"$HOME/target-added"
+        ;;
     *) exit 1 ;;
 esac
 STUB
@@ -25,6 +28,7 @@ set -eu
 case "$1" in
     metadata) echo '{"name":"mesh-llm-ffi"}' ;;
     build)
+        touch "$HOME/build-started"
         test "$RUSTC" = "$HOME/pinned/rustc"
         target=$(cat "$HOME/target-added")
         case " $* " in
@@ -40,6 +44,18 @@ case "$1" in
 esac
 STUB
 chmod +x "$work/bin/"* "$work/pinned/cargo"
+
+expect_target_failure() {
+    local status=0
+    FAIL_TARGET_ADD=1 "$@" || status=$?
+    if [[ "$status" != 37 || -e "$work/build-started" ]]; then
+        echo "Expected $1 to propagate rustup failure before cargo build (exit $status)" >&2
+        exit 1
+    fi
+}
+expect_target_failure "$root/mesh/sdk/swift/scripts/build-xcframework.sh" --target aarch64-apple-ios
+expect_target_failure "$root/mesh/sdk/swift/scripts/build-host-macos-xcframework.sh"
+
 "$root/mesh/sdk/swift/scripts/build-xcframework.sh" --target aarch64-apple-ios
 test -s "$SWIFT_TARGET_OUTPUT_DIR/aarch64-apple-ios/libmeshllm_ffi.a"
 status=0
