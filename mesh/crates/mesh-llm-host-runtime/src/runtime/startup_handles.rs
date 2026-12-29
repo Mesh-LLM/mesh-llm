@@ -1162,6 +1162,16 @@ enum StartupSlot {
     Unloaded,
 }
 
+impl StartupSlot {
+    fn withdrawn(relaunching: bool) -> Self {
+        if relaunching {
+            Self::Pending
+        } else {
+            Self::Unloaded
+        }
+    }
+}
+
 fn pending_slots(count: usize) -> BTreeMap<usize, StartupSlot> {
     (0..count)
         .map(|index| (index, StartupSlot::Pending))
@@ -1286,53 +1296,58 @@ impl StartupReadyReporter {
         *self.slots.lock().expect("startup readiness mutex poisoned") = pending_slots(count);
     }
 
+    #[cfg(test)]
     pub(super) fn mark_ready_and_build_event(
         &self,
         readiness_index: usize,
         loaded_model: &str,
     ) -> Option<OutputEvent> {
-        self.settle_and_build_event(
+        self.settle_and_publish(
             readiness_index,
             StartupSlot::Ready(loaded_model.to_string()),
+            std::convert::identity,
         )
     }
 
-    /// A model that will not load no longer holds the others back. Under
-    /// fail-fast its slot stays pending: the runtime is about to stop.
+    #[cfg(test)]
     pub(super) fn mark_failed_and_build_event(
         &self,
         readiness_index: usize,
     ) -> Option<OutputEvent> {
-        if self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast {
-            return None;
-        }
-        self.settle_and_build_event(readiness_index, StartupSlot::Failed)
+        self.settle_and_publish(readiness_index, StartupSlot::Failed, std::convert::identity)
     }
 
-    /// A model that stops serving no longer counts as loaded. A split about to
-    /// relaunch is waited for again.
+    #[cfg(test)]
     pub(super) fn mark_withdrawn_and_build_event(
         &self,
         readiness_index: usize,
         relaunching: bool,
     ) -> Option<OutputEvent> {
-        let outcome = if relaunching {
-            StartupSlot::Pending
-        } else {
-            StartupSlot::Unloaded
-        };
-        self.settle_and_build_event(readiness_index, outcome)
+        self.settle_and_publish(
+            readiness_index,
+            StartupSlot::withdrawn(relaunching),
+            std::convert::identity,
+        )
     }
 
     /// The runtime is ready once every slot is settled and a model is loaded.
     /// A model that nobody waited for counts too: it can be the first to load.
-    fn settle_and_build_event(
+    fn settle_and_publish<R>(
         &self,
         readiness_index: usize,
         outcome: StartupSlot,
-    ) -> Option<OutputEvent> {
+        publish: impl FnOnce(OutputEvent) -> R,
+    ) -> Option<R> {
+        // A fail-fast slot stays pending while the runtime stops.
+        if matches!(outcome, StartupSlot::Failed)
+            && self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast
+        {
+            return None;
+        }
+        // Keep withdrawals ordered with the one-shot publication. A relaunch
+        // cannot return a slot to pending between the count and RuntimeReady.
+        let mut slots = self.slots.lock().expect("startup readiness mutex poisoned");
         let (models_count, primary_model) = {
-            let mut slots = self.slots.lock().expect("startup readiness mutex poisoned");
             let slot = slots.entry(readiness_index).or_insert(StartupSlot::Pending);
             if !matches!(slot, StartupSlot::Unloaded) {
                 *slot = outcome;
@@ -1370,7 +1385,7 @@ impl StartupReadyReporter {
             "GOOSE_PROVIDER=openai OPENAI_HOST={} OPENAI_API_KEY=mesh GOOSE_MODEL={} goose session",
             self.api_url, primary_model
         ));
-        Some(OutputEvent::RuntimeReady {
+        let published = publish(OutputEvent::RuntimeReady {
             api_url: self.api_url.clone(),
             console_url: self.console_url.clone(),
             api_port: self.api_port,
@@ -1378,26 +1393,33 @@ impl StartupReadyReporter {
             models_count: Some(models_count),
             pi_command,
             goose_command,
-        })
+        });
+        drop(slots);
+        Some(published)
     }
 
     fn mark_ready_and_maybe_emit(&self, readiness_index: usize, loaded_model: &str) {
-        Self::maybe_emit_ready(self.mark_ready_and_build_event(readiness_index, loaded_model));
+        self.settle_and_emit(
+            readiness_index,
+            StartupSlot::Ready(loaded_model.to_string()),
+        );
     }
 
     fn mark_failed_and_maybe_emit(&self, readiness_index: usize) {
-        Self::maybe_emit_ready(self.mark_failed_and_build_event(readiness_index));
+        self.settle_and_emit(readiness_index, StartupSlot::Failed);
     }
 
     pub(super) fn mark_withdrawn_and_maybe_emit(&self, readiness_index: usize, relaunching: bool) {
-        Self::maybe_emit_ready(self.mark_withdrawn_and_build_event(readiness_index, relaunching));
+        self.settle_and_emit(readiness_index, StartupSlot::withdrawn(relaunching));
     }
 
-    fn maybe_emit_ready(event: Option<OutputEvent>) {
-        let Some(event) = event else {
+    fn settle_and_emit(&self, readiness_index: usize, outcome: StartupSlot) {
+        if self
+            .settle_and_publish(readiness_index, outcome, emit_event)
+            .is_none()
+        {
             return;
-        };
-        let _ = emit_event(event);
+        }
         record_runtime_operational_event(RuntimeOperationalEvent::Ready);
         super::node_lifecycle_events::emit_node_accepting_requests();
         let _ = schedule_ready_prompt();
@@ -1513,6 +1535,23 @@ mod startup_failure_policy_tests {
             "its load ended after the unload"
         );
         assert_ready_with_only(reporter.mark_ready_and_build_event(1, "model-b"), "model-b");
+    }
+
+    #[test]
+    fn readiness_is_published_before_a_concurrent_withdrawal_can_change_the_count() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(reporter.mark_ready_and_build_event(0, "model-a").is_none());
+        let other = reporter.clone();
+        let ready = reporter.settle_and_publish(1, super::StartupSlot::Failed, |event| {
+            assert!(matches!(
+                other.slots.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
+            event
+        });
+        assert_ready_with_only(ready, "model-a");
+        assert!(other.mark_withdrawn_and_build_event(0, true).is_none());
+        assert!(other.mark_ready_and_build_event(0, "replacement").is_none());
     }
 
     #[test]
