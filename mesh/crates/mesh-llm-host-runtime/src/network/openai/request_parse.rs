@@ -941,6 +941,21 @@ where
     Ok(Vec::new())
 }
 
+// Waiting for response credit must not suspend the upload deadline. Charge
+// the interim response to the same grace period as the first body bytes.
+async fn write_continue<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    deadline: &BodyReadDeadline,
+) -> Result<()> {
+    tokio::time::timeout_at(
+        deadline.at(0),
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n"),
+    )
+    .await
+    .context("timed out writing HTTP 100 Continue")??;
+    Ok(())
+}
+
 async fn read_chunked_request_body<S>(
     stream: &mut S,
     raw: &mut Vec<u8>,
@@ -960,7 +975,7 @@ where
             return Ok(decoder.into_body());
         }
         if !sent_continue && parsed.expects_continue {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;
@@ -992,7 +1007,7 @@ where
     let mut sent_continue = false;
     while raw.len() < body_end {
         if !sent_continue && parsed.expects_continue && content_length > 0 {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;
