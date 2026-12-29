@@ -111,10 +111,15 @@ readiness result.
 
 ## Runtime lifecycle
 
+Local model loads and unloads require the owner token from
+`owner-control-token-v2` beside the owner keystore. Send it as a bearer
+credential over the loopback management connection.
+
 ### Load a local model
 
 ```http
 POST /api/runtime/models
+Authorization: Bearer <token>
 Content-Type: application/json
 
 {"model":"Qwen3-8B-Q4_K_M"}
@@ -136,6 +141,7 @@ Representative response:
 
 ```http
 DELETE /api/runtime/models/Qwen3-8B-Q4_K_M
+Authorization: Bearer <token>
 ```
 
 Model references in paths must be percent-encoded when they
@@ -189,16 +195,17 @@ has finished loading, draining, or stopping. Observe `/api/runtime/intents`,
 
 ## Local configuration and lifecycle intents
 
-Mesh exposes `GET /api/runtime/config` and `PUT /api/runtime/config` to
-credentialed loopback callers. The read contains a redacted configuration
-and revision. A write includes `config` and `expected_revision`. A stale
-revision returns HTTP 409.
+The [Operator plugin](https://github.com/Mesh-LLM/operator-plugin) sends
+`runtime_control.v1` requests over its local plugin connection. Mesh no longer
+exposes configuration, model intents or inventory scans as local HTTP endpoints.
 
-`POST /api/runtime/model-intents` submits a session-only intent by
-`action`. Use `load` and `ensure` with a model, or `unload` and `drain`
-with exactly one model or instance ID. The
-[Operator plugin](https://github.com/Mesh-LLM/operator-plugin) uses these local
-resources for remote administration.
+- `read_config` returns a redacted configuration and its revision.
+- `apply_config` takes the full `config_json`, the exact `expected_revision`
+  and any required `plugin_command_approvals_json`. Revision zero matches only
+  the initial revision. A stale revision returns status 409.
+- `model_intent` takes a session-only action in `intent_json`. Use `load` or
+  `ensure` with a model. For `unload` or `drain`, specify exactly one of
+  `model` and `instance_id`.
 
 ## Activity policy
 
@@ -282,9 +289,9 @@ field; clients must tolerate absence.
 
 ## Local inventory scan
 
-`POST /api/runtime/inventory/scan` requires a loopback management
-credential. The response includes sorted `entries` and a `disposition` of
-`executed` or `coalesced`. Use Operator to run the scan remotely.
+Use Operator to request `scan_inventory` through `runtime_control.v1`.
+The response includes sorted `entries`, a `disposition` of `executed` or
+`coalesced` and the redacted configuration `snapshot` taken after the scan.
 
 ## Privacy boundary
 

@@ -2056,6 +2056,28 @@ mod tests {
     }
 
     #[test]
+    fn only_owner_http_bindings_require_owner_aware_hosts() {
+        use crate::host_capabilities::{OWNER_HTTP_BINDINGS, unsupported_requirement};
+        let owner = crate::plugin_manifest()
+            .item(resource("demo://admin", "Admin"))
+            .item(operation::<()>("read_admin", "Read administration status"))
+            .item(http_get("/admin", "read_admin").owner_access())
+            .build();
+        assert!(
+            unsupported_requirement(Some(&owner), |_| false)
+                .unwrap()
+                .contains(OWNER_HTTP_BINDINGS)
+        );
+        assert!(
+            unsupported_requirement(Some(&owner), |name| name == OWNER_HTTP_BINDINGS).is_none()
+        );
+        let local = crate::plugin_manifest()
+            .item(http_get("/info", "read"))
+            .build();
+        assert!(unsupported_requirement(Some(&local), |_| false).is_none());
+    }
+
+    #[test]
     fn runtime_control_needs_the_host_capability() {
         let control = crate::plugin_manifest()
             .item(capability(crate::host_capabilities::RUNTIME_CONTROL))

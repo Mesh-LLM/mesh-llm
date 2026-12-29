@@ -38,7 +38,13 @@ pub fn route_access(method: &str, path: &str) -> RouteAccess {
 /// Routes that change how the host serves traffic to peers, so read access to
 /// the machine is not enough: the caller also proves owner identity.
 fn requires_owner_control_credential(method: &str, path: &str) -> bool {
-    matches!((method, path), ("POST", "/api/runtime/mesh-guardrails"))
+    matches!(
+        (method, path),
+        (
+            "POST",
+            "/api/runtime/mesh-guardrails" | "/api/runtime/models" | "/api/runtime/kv-cache/prune"
+        ) | ("DELETE", "/api/runtime/kv-cache")
+    ) || (method == "DELETE" && path.starts_with("/api/runtime/models/"))
 }
 
 /// Whether a route only serves trusted local callers.
@@ -86,17 +92,12 @@ fn is_trusted_local_path(method: &str, path: &str) -> bool {
             | ("GET", "/api/runtime/intents")
             | ("GET", "/api/runtime/activity")
             | ("GET", "/api/runtime/kv-cache")
-            | ("POST", "/api/runtime/kv-cache/prune")
             | ("POST", "/api/runtime/config/validate")
             | ("POST", "/api/runtime/pick-directory")
-            | ("POST", "/api/runtime/models")
             | ("POST", "/api/model-interests")
             | ("PUT", "/api/runtime/activity/override")
     ) || (method == "DELETE"
-        && (path == "/api/runtime/activity/override"
-            || path == "/api/runtime/kv-cache"
-            || path.starts_with("/api/runtime/models/")
-            || path.starts_with("/api/model-interests/")))
+        && (path == "/api/runtime/activity/override" || path.starts_with("/api/model-interests/")))
 }
 
 /// Cache mutations whose body must arrive as exactly the JSON media type.
@@ -351,9 +352,22 @@ mod tests {
 
     #[test]
     fn owner_control_routes_need_the_bearer_credential() {
+        for (method, path) in [
+            ("POST", "/api/runtime/mesh-guardrails"),
+            ("POST", "/api/runtime/models"),
+            ("DELETE", "/api/runtime/models/org%2Fmodel"),
+            ("POST", "/api/runtime/kv-cache/prune"),
+            ("DELETE", "/api/runtime/kv-cache"),
+        ] {
+            assert_eq!(
+                route_access(method, path),
+                RouteAccess::LocalOwner,
+                "{method} {path}"
+            );
+        }
         assert_eq!(
-            route_access("POST", "/api/runtime/mesh-guardrails"),
-            RouteAccess::LocalOwner
+            route_access("GET", "/api/runtime/kv-cache"),
+            RouteAccess::Local
         );
         assert_eq!(
             route_access("GET", "/api/runtime/events"),

@@ -48,16 +48,19 @@ impl PluginContext<'_> {
         let mut pending_guard =
             PendingHostResponseGuard::new(request_id, self.pending_host_responses.clone());
 
-        self.send_payload(
-            proto::envelope::Payload::RuntimeControlRequest(request),
-            request_id,
-        )
-        .await?;
-
-        let Ok(response) = tokio::time::timeout(timeout, rx).await else {
+        let Ok(response) = tokio::time::timeout(timeout, async {
+            self.send_payload(
+                proto::envelope::Payload::RuntimeControlRequest(request),
+                request_id,
+            )
+            .await?;
+            rx.await?
+        })
+        .await
+        else {
             bail!("runtime control request: the host did not answer within {timeout:?}");
         };
-        let response = response??;
+        let response = response?;
         pending_guard.disarm();
         match response.payload {
             Some(proto::envelope::Payload::RuntimeControlResponse(response)) => Ok(response),
@@ -84,6 +87,33 @@ mod tests {
         );
         assert!(outbound_rx.try_recv().is_err(), "nothing was sent");
         assert!(pending.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn runtime_control_deadline_includes_the_outbound_queue() {
+        let (mut context, mut outbound, pending) =
+            context(&[crate::host_capabilities::RUNTIME_CONTROL]);
+        while context.outbound_tx.capacity() > 0 {
+            context
+                .outbound_tx
+                .try_send(proto::Envelope::default())
+                .unwrap();
+        }
+        let error = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            context.request_runtime_control_within(
+                proto::RuntimeControlRequest::default(),
+                std::time::Duration::from_millis(20),
+            ),
+        )
+        .await
+        .expect("queueing must be bounded")
+        .unwrap_err();
+        assert!(error.to_string().contains("did not answer"), "{error}");
+        assert!(pending.lock().unwrap().is_empty());
+        while let Ok(frame) = outbound.try_recv() {
+            assert!(frame.payload.is_none());
+        }
     }
 
     #[tokio::test]

@@ -4,8 +4,8 @@ This source-owned exemplar is the maintained, runnable reference for a v1
 plugin web UI package. It builds as a standalone Rust plugin, generates its
 package manifest from the same runtime declaration, installs from a local
 archive, adds an auxiliary console navigation item, mounts an interactive page
-and a page-actions section, renders its setting through the host's standard
-schema controls, and keeps an MCP status tool available when the UI projection
+and a page-actions section, reads its settings through the
+host's plugin configuration API, and keeps an MCP status tool available when the UI projection
 is disabled. Tests read these files directly so the contract cannot silently
 drift.
 
@@ -100,12 +100,10 @@ curl --fail -X POST http://127.0.0.1:13131/api/plugins/web-ui-exemplar/tools/sta
 Open `http://127.0.0.1:13131/` in live data mode. Confirm `Exemplar Notes`
 appears as a direct auxiliary navigation item, click it, and add a sample note.
 The page must show the configured retention window and name
-`exemplar.notes.v1`. Open Configuration → Plugins. If prompted, unlock owner
-controls with the local token in `"$STATE/owner-control-token-v2"`. Confirm the
-Plugin settings banner is the first item, select the Web UI Exemplar category,
-and change Retention days with the host-rendered numeric control. Save the configuration,
-return through the `Exemplar Notes` navigation item, and confirm the retention
-window and new sample-note message use the saved value.
+`exemplar.notes.v1`. Click **Open plugin settings**. In **Plugins**, find the installed
+plugin and check that its custom section shows the current retention window
+and a button to open the page. Follow the [settings check](#persisted-setting-reproduction)
+to verify a change.
 
 Disable only the UI projection, then prove the asset is hidden while the MCP
 tool is still callable:
@@ -142,10 +140,8 @@ unsubscribes from host state updates.
 The page and config section read
 `host.config.visible.settings.retention_days`. The page turns that setting into
 a visible retention meter and uses it in the interactive sample-note status.
-The config section provides a styled shortcut to the page and points authors to
-the host-rendered schema control below it. The bundle does not duplicate the
-numeric setting, write config files directly, or bypass owner-control save and
-validation.
+The config section displays the current retention window and a shortcut to
+the page. The host validates updates sent through the plugin settings API.
 
 The non-UI capability `exemplar.notes.v1` and MCP tool `status` remain present
 when web UI projection is disabled or invalid. Disabling web UI is projection
@@ -174,16 +170,16 @@ unless the non-UI behavior is also broken.
 
 ## Persisted Setting Reproduction
 
-1. Open the Configuration `Plugins` tab and confirm the Plugin settings banner
-   precedes installed-plugin metadata.
-2. Select the Web UI Exemplar schema category and confirm Retention days uses
-   the same host numeric control as other bounded integer settings.
-3. Change the value and click `Save config`.
-4. Confirm the owner-control save persists the schema-backed
-   `plugin.web-ui-exemplar.settings.retention_days` value.
-5. Confirm the saved config changes `[[plugin]].settings.retention_days` while
-   leaving `enabled` and `web_ui_enabled` unchanged.
-6. Click the `Exemplar Notes` navigation item and confirm both the retention
-   meter and a newly added sample note use the saved number of days.
-7. Refresh plugin metadata and confirm non-UI capability `exemplar.notes.v1`
-   remains represented.
+With web UI projection enabled, send the new setting to the local host and
+read it back.
+
+```bash
+curl --fail -X PATCH http://127.0.0.1:13131/api/plugins/web-ui-exemplar/web-ui/config \
+  -H 'Content-Type: application/json' -d '{"settings":{"retention_days":365}}'
+curl --fail http://127.0.0.1:13131/api/plugins/web-ui-exemplar/web-ui/config
+```
+
+Confirm that `settings.retention_days` is 365 and the plugin's `enabled` and
+`web_ui_enabled` flags are unchanged. Reopen **Exemplar Notes** and confirm
+that the meter and a new sample note both use 365 days. Repeat the request
+with 30 to restore the original value.

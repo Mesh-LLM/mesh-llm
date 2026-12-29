@@ -460,6 +460,7 @@ impl Node {
             }
             crate::plugin::PluginMeshEvent::RuntimeControl {
                 plugin_id,
+                generation,
                 request,
                 response_tx,
             } => {
@@ -468,9 +469,10 @@ impl Node {
                 // Node rather than on the API surface the plugin is leaving.
                 let node = self.clone();
                 tokio::spawn(async move {
-                    let response =
-                        crate::plugin::runtime_control::handle_request(&node, &plugin_id, request)
-                            .await;
+                    let response = crate::plugin::runtime_control::handle_request(
+                        &node, &plugin_id, generation, request,
+                    )
+                    .await;
                     let _ = response_tx.send(response);
                 });
                 Ok(())

@@ -178,7 +178,7 @@ function mountPageActionsSection({ element, host }) {
   });
   const guidance = document.createElement("p");
   guidance.textContent =
-    "Edit Retention days below with the host-generated schema control.";
+    "Change retention_days in the plugin settings in config.toml.";
   Object.assign(guidance.style, {
     color: tokens.foreground,
     margin: "4px 0 0",

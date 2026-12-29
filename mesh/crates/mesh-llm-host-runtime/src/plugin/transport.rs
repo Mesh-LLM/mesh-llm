@@ -198,6 +198,7 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                     // the host as another.
                                     forward_plugin_runtime_control_request(
                                         plugin_name.clone(),
+                                        generation,
                                         request_id,
                                         request,
                                         mesh_tx.clone(),
@@ -889,8 +890,7 @@ fn forward_plugin_mesh_stream_request(
 /// back on the plugin's connection.
 ///
 /// Every host-private lane has the same shape: hand the request to the loop
-/// under the connection's own name, wait at most
-/// `PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT`, and answer with either the response
+/// under the connection's own name, wait up to its deadline, and answer with either the response
 /// or an error envelope. The lane names its subject (`"Peer block"`) so its
 /// failure messages read the same as they did when each lane had its own copy
 /// of this loop.
@@ -899,7 +899,7 @@ fn forward_plugin_request_pair<Response>(
     request_id: u64,
     mesh_tx: mpsc::Sender<PluginMeshEvent>,
     outbound_tx: mpsc::Sender<super::proto::Envelope>,
-    subject: &'static str,
+    (subject, timeout): (&'static str, Duration),
     event: impl FnOnce(
         String,
         oneshot::Sender<Result<Response, super::proto::ErrorResponse>>,
@@ -912,7 +912,7 @@ fn forward_plugin_request_pair<Response>(
 {
     tokio::spawn(async move {
         let (response_tx, response_rx) = oneshot::channel();
-        let deadline = tokio::time::Instant::now() + PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT;
+        let deadline = tokio::time::Instant::now() + timeout;
         let response = match tokio::time::timeout_at(
             deadline,
             mesh_tx.send(event(plugin_name.clone(), response_tx)),
@@ -962,7 +962,7 @@ fn forward_plugin_peer_block_request(
         request_id,
         mesh_tx,
         outbound_tx,
-        "Peer block",
+        ("Peer block", PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT),
         move |plugin_id, response_tx| PluginMeshEvent::PeerBlock {
             plugin_id,
             request,
@@ -1087,7 +1087,7 @@ fn forward_plugin_key_request(
         request_id,
         mesh_tx,
         outbound_tx,
-        "Plugin key",
+        ("Plugin key", PLUGIN_MESH_STREAM_RESPONSE_TIMEOUT),
         move |plugin_id, response_tx| PluginMeshEvent::PluginKey {
             plugin_id,
             request,
@@ -1099,6 +1099,7 @@ fn forward_plugin_key_request(
 
 fn forward_plugin_runtime_control_request(
     plugin_name: String,
+    generation: u64,
     request_id: u64,
     request: super::proto::RuntimeControlRequest,
     mesh_tx: mpsc::Sender<PluginMeshEvent>,
@@ -1109,9 +1110,11 @@ fn forward_plugin_runtime_control_request(
         request_id,
         mesh_tx,
         outbound_tx,
-        "Runtime control",
+        // Allow a full 30-second scan plus dispatch and reply time inside the SDK's 60s budget.
+        ("Runtime control", Duration::from_secs(45)),
         move |plugin_id, response_tx| PluginMeshEvent::RuntimeControl {
             plugin_id,
+            generation,
             request,
             response_tx,
         },

@@ -67,11 +67,11 @@ async fn node_status_is_local_and_requires_the_declared_capability() -> anyhow::
         )),
     };
     assert!(
-        handle_request(&node, "other", request.clone())
+        handle_request(&node, "other", 0, request.clone())
             .await
             .is_err()
     );
-    let answer = handle_request(&node, "operator", request).await.unwrap();
+    let answer = handle_request(&node, "operator", 0, request).await.unwrap();
     assert_eq!(answer.status, 200);
     let sample: serde_json::Value = serde_json::from_str(&answer.body_json)?;
     assert_eq!(sample["node_id"], hex::encode(node.id().as_bytes()));
@@ -113,7 +113,7 @@ async fn next_runtime_control_audit(
 async fn every_handled_operation_records_a_runtime_control_audit() -> anyhow::Result<()> {
     let (mut audits, _capture) = crate::mesh::capture_mesh_operational_audits();
     let node = node_with(Some(declaring_plugin_manager().await)).await?;
-    let response = handle_request(&node, "operator", read_config_request())
+    let response = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect("a declaring plugin is allowed through the gate");
     assert_eq!(response.status, 200);
@@ -139,7 +139,7 @@ async fn a_refused_operation_records_its_reason() -> anyhow::Result<()> {
     let (mut audits, _capture) = crate::mesh::capture_mesh_operational_audits();
     // No plugin manager at all: nothing can have declared the capability.
     let node = node_with(None).await?;
-    let error = handle_request(&node, "operator", read_config_request())
+    let error = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect_err("runtime control must be refused");
     assert_invalid_params(error, "runtime_control.v1");
@@ -209,7 +209,7 @@ async fn applying_an_embedded_configuration_updates_live_private_nodes() -> anyh
             },
         )),
     };
-    let response = handle_request(&node, "operator", request)
+    let response = handle_request(&node, "operator", 0, request)
         .await
         .map_err(|error| anyhow::anyhow!(error.message))?;
     assert_eq!(response.status, 200, "{}", response.body_json);
@@ -224,21 +224,26 @@ async fn applying_an_embedded_configuration_updates_live_private_nodes() -> anyh
 async fn runtime_control_is_refused_without_a_declaring_plugin() -> anyhow::Result<()> {
     // No plugin manager at all: nothing can have declared the capability.
     let node = node_with(None).await?;
-    let error = handle_request(&node, "operator", read_config_request())
+    let error = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect_err("runtime control must be refused");
     assert_invalid_params(error, "runtime_control.v1");
 
     // A running manager with no such plugin is refused the same way.
     let node = node_with(Some(PluginManager::for_test_summaries(Vec::new()))).await?;
-    let error = handle_request(&node, "operator", read_config_request())
+    let error = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect_err("runtime control must be refused");
     assert_invalid_params(error, "runtime_control.v1");
 
-    // A plugin that declares the capability is allowed through the gate.
+    // The test bridge's initialized generation is zero. A queued request from
+    // another generation cannot use its capability, even under the same name.
     let node = node_with(Some(declaring_plugin_manager().await)).await?;
-    let response = handle_request(&node, "operator", read_config_request())
+    let stale = handle_request(&node, "operator", 1, read_config_request())
+        .await
+        .unwrap_err();
+    assert_invalid_params(stale, "no longer current");
+    let response = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect("a declaring plugin is allowed through the gate");
     assert_eq!(response.status, 200);
@@ -260,7 +265,7 @@ async fn read_config_redacts_telemetry_headers() -> anyhow::Result<()> {
         crate::runtime::config_state::ConfigState::load(&config_path)?,
     ));
 
-    let response = handle_request(&node, "operator", read_config_request())
+    let response = handle_request(&node, "operator", 0, read_config_request())
         .await
         .expect("the declaring plugin may read the config");
 
@@ -302,6 +307,7 @@ async fn apply_config_with_a_stale_revision_reports_the_current_revision() -> an
     let response = handle_request(
         &node,
         "operator",
+        0,
         proto::RuntimeControlRequest {
             operation: Some(proto::runtime_control_request::Operation::ApplyConfig(
                 proto::ApplyRuntimeConfigRequest {

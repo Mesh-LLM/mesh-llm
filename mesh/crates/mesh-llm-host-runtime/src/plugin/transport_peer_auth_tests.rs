@@ -48,3 +48,44 @@ async fn unverified_identity_requests_are_rejected_without_forwarding_to_mesh() 
         ));
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn runtime_control_preserves_the_generation_and_the_scan_timeout_response() {
+    let (mesh_tx, mut events) = mpsc::channel(1);
+    let (outbound, mut replies) = mpsc::channel(1);
+    forward_plugin_runtime_control_request(
+        "operator".into(),
+        42,
+        123,
+        proto::RuntimeControlRequest {
+            operation: Some(proto::runtime_control_request::Operation::ScanInventory(
+                proto::ScanModelInventoryRequest {},
+            )),
+        },
+        mesh_tx,
+        outbound,
+    );
+    let Some(PluginMeshEvent::RuntimeControl {
+        generation,
+        response_tx,
+        ..
+    }) = events.recv().await
+    else {
+        panic!("expected runtime control");
+    };
+    assert_eq!(generation, 42);
+    tokio::time::advance(Duration::from_secs(31)).await;
+    tokio::task::yield_now().await;
+    response_tx
+        .send(Ok(proto::RuntimeControlResponse {
+            status: 503,
+            ..Default::default()
+        }))
+        .expect("a slow scan must still be able to report its own deadline");
+    let reply = replies.recv().await.unwrap();
+    assert_eq!(reply.request_id, 123);
+    assert!(matches!(
+        reply.payload,
+        Some(proto::envelope::Payload::RuntimeControlResponse(response)) if response.status == 503
+    ));
+}

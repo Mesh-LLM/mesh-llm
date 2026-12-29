@@ -160,6 +160,9 @@ pub mod host_capabilities {
     /// serves, so this never grows a per-operation capability.
     pub const RUNTIME_CONTROL: &str = "runtime_control.v1";
 
+    /// The host checks the owner credential before invoking OWNER HTTP bindings.
+    pub const OWNER_HTTP_BINDINGS: &str = "owner_http_bindings.v1";
+
     /// A host capability one manifest asks for, and how to see that it does.
     ///
     /// The manifest expresses requirements in several shapes (a required hook,
@@ -224,6 +227,16 @@ pub mod host_capabilities {
             capability: OPERATION_APPROVAL,
             message: "host does not support required operation_approval.v1 approvals",
             required: |manifest| declares_capability(manifest, OPERATION_APPROVAL),
+        },
+        Requirement {
+            capability: OWNER_HTTP_BINDINGS,
+            message: "host does not support required owner_http_bindings.v1 authorization",
+            required: |manifest| {
+                manifest
+                    .http_bindings
+                    .iter()
+                    .any(|binding| binding.access == crate::proto::HttpBindingAccess::Owner as i32)
+            },
         },
         Requirement {
             capability: RUNTIME_CONTROL,

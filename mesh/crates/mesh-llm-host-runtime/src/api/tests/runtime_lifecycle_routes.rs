@@ -14,6 +14,25 @@ fn lifecycle_post(path: &str, body: &str) -> String {
 }
 
 #[tokio::test]
+async fn retained_runtime_mutations_require_owner_credentials() {
+    for (method, path) in [
+        ("POST", "/api/runtime/models"),
+        ("DELETE", "/api/runtime/models/example"),
+        ("POST", "/api/runtime/kv-cache/prune"),
+        ("DELETE", "/api/runtime/kv-cache"),
+    ] {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}"
+        );
+        let response = send_runtime_lifecycle_request(build_test_mesh_api().await, request).await;
+        assert!(
+            response.starts_with("HTTP/1.1 401"),
+            "{method} {path}: {response}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn runtime_status_and_activity_routes_are_dispatched() {
     let state = build_test_mesh_api().await;
 

@@ -7,6 +7,10 @@ provides the remote listener, CLI and console pages.
 
 ## Upgrading from owner control
 
+[Operator v0.1.0](https://github.com/Mesh-LLM/operator-plugin/releases/tag/v0.1.0)
+uses local HTTP bindings for its console controls. Install it only where all
+local accounts are trusted. The remote CLI authenticates the owner separately.
+
 1. Back up the current configuration and keep local access to the node during
    the upgrade. Download the matching [Operator archive](https://github.com/Mesh-LLM/operator-plugin/releases)
    before switching hosts. The new host must advertise `runtime_control.v1`.
@@ -189,9 +193,9 @@ or exceeds 30 seconds answers `503`.
 ```
 
 `action` is `load`, `ensure`, `unload` or `drain`. `unload` and `drain` take a
-`model` or an `instance_id`; `drain` also takes `drain_timeout_secs`, which must
-be inside the configured `runtime.drain_timeout_secs` to
-`runtime.drain_timeout_max_secs` range.
+`model` or an `instance_id`. For `drain`, specify a positive `drain_timeout_secs`
+up to and including `runtime.drain_timeout_max_secs`. Omitting the field uses
+`runtime.drain_timeout_secs` as the default.
 
 ```json
 { "intent_id": "local-1f0c…", "accepted_state": "present" }
@@ -253,9 +257,10 @@ budget (a zero budget means "no cap", so that prune would clear everything).
 
 ## Plugin pages: `http_bindings` access
 
-A plugin page is served under `/api/plugins/*`, which the listener already
-restricts to the local user. A binding declares whether it needs more than that
-with `HttpBindingManifest.access`:
+The listener checks the loopback address and the Host and Origin headers.
+These checks do not identify the caller's OS account. Other local accounts
+can call `LOCAL` bindings. Use `OWNER` for sensitive reads and privileged
+actions, including those used only by the local console.
 
 | Value | Meaning |
 | --- | --- |
@@ -264,24 +269,27 @@ with `HttpBindingManifest.access`:
 | `HTTP_BINDING_ACCESS_OWNER` (2) | Additionally requires the owner-control credential |
 
 ```rust
-http_binding("admin")
-    .path("/api/plugins/operator/admin/")
-    .item(resource("index.html").text(include_str!("admin.html")))
-    .owner_access()
+use mesh_llm_plugin::{http_get, operation, plugin_manifest, resource};
+
+let manifest = plugin_manifest()
+    .item(resource("demo://admin", "Admin"))
+    .item(operation::<()>("read_admin", "Read administration status"))
+    .item(http_get("/admin", "read_admin").owner_access())
+    .build();
 ```
 
-An `OWNER` binding answers `401` without a valid credential, even on loopback,
-so another local account cannot open an administration page. The credential is
-the 32-byte token file `owner-control-token-v2` beside the owner keystore,
-created with mode `0600`; `MESH_LLM_OWNER_CONTROL_TOKEN_FILE` overrides the
-location. The host never hands the path to a plugin process, and a plugin that
-serves a page only to the local console does not need it: bind `LOCAL`, because
-`/api/plugins/*` is already restricted to the local user. Reserve `OWNER` for a
-page or route that a wider audience can reach.
+The SDK requires the host to advertise `owner_http_bindings.v1` at startup
+when a manifest declares an `OWNER` binding. Older hosts cannot enforce that
+requirement, so the SDK refuses to start the plugin there. A manifest with
+only `LOCAL` or unspecified bindings needs no such capability. There is no
+`PUBLIC` access mode.
 
-There is no `PUBLIC` value. Every `/api/plugins/*` path is already gated on the
-local user at the listener, so a binding cannot be widened past that from its
-manifest.
+For `OWNER`, send `Authorization: Bearer <token>`. An invalid or missing
+credential returns `401` even on loopback. The host creates
+`owner-control-token-v2` beside its owner keystore with mode `0600` on Unix.
+The file contains 32 random bytes encoded as hex. Setting
+`MESH_LLM_OWNER_CONTROL_TOKEN_FILE` changes where the CLI looks for the token.
+The host continues to use the path beside its keystore.
 
 ## Compatibility
 

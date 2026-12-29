@@ -30,11 +30,13 @@ use std::time::Duration;
 pub(crate) async fn handle_request(
     node: &Node,
     plugin_id: &str,
+    generation: u64,
     request: proto::RuntimeControlRequest,
 ) -> Result<proto::RuntimeControlResponse, proto::ErrorResponse> {
     let started = std::time::Instant::now();
     let operation = operation_name(&request);
-    let (answer, outcome) = match ensure_declares_runtime_control(node, plugin_id).await {
+    let (answer, outcome) = match ensure_declares_runtime_control(node, plugin_id, generation).await
+    {
         Err(error) => (
             Err(error),
             RuntimeControlOperation::Refused(RuntimeControlRefusalReason::CapabilityNotDeclared),
@@ -115,23 +117,29 @@ fn classify_status(operation: &str, status: u32) -> RuntimeControlOperation {
 async fn ensure_declares_runtime_control(
     node: &Node,
     plugin_id: &str,
+    generation: u64,
 ) -> Result<(), proto::ErrorResponse> {
+    // A queued request must never inherit a replacement process's manifest.
+    // Check both sides of the asynchronous snapshot before dispatching.
     let declared = match node.plugin_manager().await {
-        Some(manager) => manager
-            .manifest_snapshot(plugin_id)
-            .await
-            .is_some_and(|manifest| {
-                manifest.capabilities.iter().any(|capability| {
-                    capability == mesh_llm_plugin::host_capabilities::RUNTIME_CONTROL
+        Some(manager) if manager.running_generation(plugin_id).await == Some(generation) => {
+            manager
+                .manifest_snapshot(plugin_id)
+                .await
+                .is_some_and(|manifest| {
+                    manifest.capabilities.iter().any(|capability| {
+                        capability == mesh_llm_plugin::host_capabilities::RUNTIME_CONTROL
+                    })
                 })
-            }),
-        None => false,
+                && manager.running_generation(plugin_id).await == Some(generation)
+        }
+        _ => false,
     };
     if declared {
         return Ok(());
     }
     Err(invalid_request(format!(
-        "plugin `{plugin_id}` may not use runtime control: its manifest does not declare {}",
+        "plugin `{plugin_id}` may not use runtime control: its connection is no longer current or its manifest does not declare {}",
         mesh_llm_plugin::host_capabilities::RUNTIME_CONTROL
     )))
 }

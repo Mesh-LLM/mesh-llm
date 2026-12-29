@@ -69,6 +69,7 @@ pub enum PluginMeshEvent {
     /// plugin connection, never an id the plugin claimed in its envelope.
     RuntimeControl {
         plugin_id: String,
+        generation: u64,
         request: proto::RuntimeControlRequest,
         response_tx: oneshot::Sender<Result<proto::RuntimeControlResponse, proto::ErrorResponse>>,
     },

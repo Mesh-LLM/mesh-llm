@@ -280,10 +280,13 @@ The host passes ids only, mounts nothing plugin-specific, and leaves the slot
 empty when the projection is not ready or the bundle fails to load. What the
 element shows (a note, a link to the plugin's own page) is the plugin's.
 
-Plugin-owned settings declared in `config_schema` continue to render through
-the console's standard schema controls. A custom config-section bundle should
-add plugin-specific actions or context; it should not recreate a schema field
-with unstyled DOM controls or bypass the host-owned configuration save flow.
+The console's Plugins panel shows installation status, the web UI toggle and
+custom config sections. Declaring `config_schema` alone does not create form
+controls. For an enabled web UI, a custom section can read plugin settings with
+`GET /api/plugins/{name}/web-ui/config` and submit changes with `PATCH` to the
+same path, for example `{"settings":{"retention_days":30}}`. The host validates
+plugin settings against the schema and rejects changes to host-owned fields.
+For plugins without a settings UI, edit the plugin settings in `config.toml`.
 
 ### Bundle Contract
 
@@ -385,8 +388,7 @@ This contract does not include:
 - marketplace or discovery flow for plugin UIs
 - RBAC specific to plugin web UIs
 - a generic plugin event bus
-- a second schema-driven settings editor inside plugin bundle code (installed
-  plugin schemas continue to use the console's existing standard editor)
+- automatic form controls for each field in a plugin's configuration schema
 - dynamic TanStack route mutation
 - disabling the plugin process when web UI projection is turned off
 

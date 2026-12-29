@@ -172,13 +172,7 @@ test.describe('installed plugin web UI exemplar @plugin', () => {
       await expect(page).toHaveURL(/\/configuration\/plugins$/)
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
       await expect(page.getByRole('heading', { name: 'Plugins', level: 1 })).toBeVisible()
-      const settingsBanner = page.getByRole('heading', { name: 'Plugin settings' })
-      const installedPluginsHeading = page.getByRole('heading', { name: 'Installed plugins' })
-      await expect(settingsBanner).toBeVisible()
-      await expect(installedPluginsHeading).toBeVisible()
-      const settingsBannerBox = await settingsBanner.boundingBox()
-      const installedPluginsBox = await installedPluginsHeading.boundingBox()
-      expect(settingsBannerBox?.y).toBeLessThan(installedPluginsBox?.y ?? Number.POSITIVE_INFINITY)
+      await expect(page.getByRole('heading', { name: 'Installed plugins', level: 2 })).toBeVisible()
       const pluginCard = page.getByRole('article', { name: pluginName })
       await expect(pluginCard.getByText('running', { exact: true })).toBeVisible()
       await expect(pluginCard.getByText('Web UI ready', { exact: true })).toBeVisible()
@@ -189,31 +183,18 @@ test.describe('installed plugin web UI exemplar @plugin', () => {
       await expect(configHost).toContainText('Current retention: 30 days')
       await expect(configHost.getByRole('button', { name: 'Open exemplar page' })).toBeVisible()
 
-      await page.getByRole('button', { name: /Web Ui Exemplar/ }).click()
-      const retentionControl = page.getByRole('slider', { name: 'Retention days' })
-      await expect(retentionControl).toHaveValue('30')
-      await retentionControl.press('End')
-      await expect(retentionControl).toHaveValue('365')
-      const saveConfigButton = page.getByRole('button', { name: 'Save config' })
-      await saveConfigButton.click()
-      await expect
-        .poll(async () => {
-          const response = await request.get(`${pluginApi}/web-ui/config`)
-          const body = (await response.json()) as { settings: { retention_days: number } }
-          return body.settings.retention_days
-        })
-        .toBe(365)
-      await expect(saveConfigButton).toHaveAccessibleName('Save config')
       await page.screenshot({
-        path: `${evidenceDirectory}/02-plugin-settings-persisted.png`,
+        path: `${evidenceDirectory}/02-installed-plugin-section.png`,
         fullPage: true,
         animations: 'disabled'
       })
-      await retentionControl.scrollIntoViewIfNeeded()
-      await page.screenshot({
-        path: `${evidenceDirectory}/03-plugin-schema-setting.png`,
-        animations: 'disabled'
-      })
+
+      // The Plugins panel mounts custom sections. Exercise schema validation
+      // and persistence through the same settings API that sections can use.
+      expect((await setRetentionDays(request, 365)).status()).toBe(200)
+      const saved = await request.get(`${pluginApi}/web-ui/config`)
+      expect(saved.status()).toBe(200)
+      expect(await saved.json()).toMatchObject({ settings: { retention_days: 365 } })
 
       await page.goto(`/plugins/${pluginName}/overview`)
       await expect(page).toHaveURL(new RegExp(`/plugins/${pluginName}/overview$`))
@@ -233,7 +214,7 @@ test.describe('installed plugin web UI exemplar @plugin', () => {
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
       await expect(page.getByRole('heading', { name: 'Plugin web UI is disabled', level: 1 })).toBeVisible()
       await page.screenshot({
-        path: `${evidenceDirectory}/04-plugin-ui-disabled-capability-alive.png`,
+        path: `${evidenceDirectory}/03-plugin-ui-disabled-capability-alive.png`,
         fullPage: true,
         animations: 'disabled'
       })
