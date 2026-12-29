@@ -18,7 +18,7 @@ Status values used below:
 
 - **wired** — the field changes runtime behavior today.
 - **partial** — part of the field's path, or only some of its values, take effect. A node still refuses the `hardware.*` fields marked partial, even at their default.
-- **unwired** — no consumer applies the value yet, so `mesh-llm config validate` and startup refuse it. Leave the field out.
+- **unwired** — the setting has no effect. Leave it out. `mesh-llm config validate` and startup reject explicit values unless the field’s status lists an exception.
 - **rejected** — `mesh-llm config validate` fails the field; see [Unsupported and reserved settings](#unsupported-and-reserved-settings).
 
 Precedence for every field below: request value (where applicable), then
@@ -234,7 +234,7 @@ normal warnings in every mode.
 | `model_fit.prefix_cache.shutdown_flush_timeout_ms` | integer | `5000` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
 | `model_fit.prefix_cache.model_disk_budget_bytes` | integer | unset leaves the model uncapped by the node-wide disk budget alone | both | model reload | wired | none |
 | `model_fit.prefix_cache.model_disk_low_water_percent` | integer | `75`; requires `model_disk_budget_bytes` | both | model reload | wired | none |
-| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired | none |
+| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired (omit this field, even for `0`) | none |
 | `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired (`auto` and `false` are accepted) | none |
 | `model_fit.swa_full` | boolean | unset | both | model reload | wired | none |
 | `model_fit.checkpoint_interval`<br />`model_fit.checkpoint_count` | integer | unset (disabled) | both | model reload | unwired | none |
@@ -327,10 +327,13 @@ per-tensor device overrides. None of these has a schema key yet.
 | `skippy.prefill_chunk_schedule` | string | unset | both | model reload | wired (staged mode only; monotonic comma-separated positive integers) | none |
 | `skippy.activation_codec` | enum | `f16` (default), `lossless`, `bf16`, `s8-row`, `fp8-e4m3-row`, `fp8-e4m3-block32`, `fp8-e5m2-row`, `f32` | both | model reload | wired (split serving only; the split's coordinator chooses and every stage follows its stage load; `f16` halves activation bytes and rounds each activation to half precision (100% top-1 agreement with single-node decode on Qwen3.5-4B; a value outside the finite f16 range fails the frame), `lossless` sends exact values, `bf16` also halves them, `s8-row` and the `fp8-*` codecs quarter them with measurable drift) | none |
 
-Lifecycle intervals only take effect when the model runs in staged mode. Prefill
-controls and manual stage layer ranges need staged mode: a model that one node
-serves whole does not load with them. The hidden
-`--split-topology-lock` remains a maintainer compatibility flag. New operator
+Lifecycle intervals only take effect in staged mode. When one node serves the
+whole model, omit `prefill_chunking` or set it to `"auto"` in both the defaults
+and the model entry. The model fails to load if either selects another chunking
+mode, sets a positive `prefill_chunk_size`, supplies a `prefill_chunk_schedule`,
+or specifies a manual stage layer range.
+
+The hidden `--split-topology-lock` remains a maintainer compatibility flag. New operator
 configuration should use typed per-model `topology`; explicit `--model` and
 `--gguf` continue to bypass configured `[[models]]` entries and their topology.
 
