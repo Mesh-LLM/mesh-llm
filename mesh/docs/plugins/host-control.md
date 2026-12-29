@@ -9,7 +9,11 @@ provides the remote listener, CLI and console pages.
 
 [Operator v0.1.0](https://github.com/Mesh-LLM/operator-plugin/releases/tag/v0.1.0)
 uses local HTTP bindings for its console controls. Install it only where all
-local accounts are trusted. The remote CLI authenticates the owner separately.
+local accounts are trusted. Operator 0.1.1 requires `owner_http_bindings.v1`
+in addition to `runtime_control.v1`. To unlock **Node configuration** in that
+version, choose the generated `owner-control-token-v2` file beside the node's
+owner keystore in the trusted local console. Keep the keystore private. The
+remote CLI authenticates the owner separately.
 
 1. Back up the current configuration and keep local access to the node during
    the upgrade. Download the matching [Operator archive](https://github.com/Mesh-LLM/operator-plugin/releases)
@@ -112,7 +116,7 @@ No fields. Answers `200` with:
   "revision": 3,
   "config_hash": "9c1e…",
   "hostname": "studio",
-  "config": { "version": 1, "plugins": { }, "downloads": { } }
+  "config": { "version": 1, "plugin": [], "downloads": { } }
 }
 ```
 
@@ -269,14 +273,17 @@ actions, including those used only by the local console.
 | `HTTP_BINDING_ACCESS_OWNER` (2) | Additionally requires the owner-control credential |
 
 ```rust
-use mesh_llm_plugin::{http_get, operation, plugin_manifest, resource};
+use mesh_llm_plugin::{http_get, plugin_manifest, resource};
 
 let manifest = plugin_manifest()
     .item(resource("demo://admin", "Admin"))
-    .item(operation::<()>("read_admin", "Read administration status"))
     .item(http_get("/admin", "read_admin").owner_access())
     .build();
 ```
+
+Register the `read_admin` handler in the plugin's operation router. Keep it
+out of the manifest's public operations list. Publishing it as a general tool
+would expose a second entry point without the binding's owner check.
 
 The SDK requires the host to advertise `owner_http_bindings.v1` at startup
 when a manifest declares an `OWNER` binding. Older hosts cannot enforce that

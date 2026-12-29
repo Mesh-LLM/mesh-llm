@@ -64,6 +64,20 @@ pub(crate) async fn handle_request(
     answer
 }
 
+/// Only the transport can account for a request the node never received.
+pub(super) fn record_enqueue_refusal(
+    plugin_id: &str,
+    request: &proto::RuntimeControlRequest,
+    elapsed: Duration,
+) {
+    record_runtime_control_operation(
+        plugin_id,
+        operation_name(request),
+        RuntimeControlOperation::Refused(RuntimeControlRefusalReason::Unavailable),
+        u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX),
+    );
+}
+
 /// The audit's operation name: the proto operation, spelled the way
 /// `mesh/docs/plugins/host-control.md` names it.
 fn operation_name(request: &proto::RuntimeControlRequest) -> &'static str {

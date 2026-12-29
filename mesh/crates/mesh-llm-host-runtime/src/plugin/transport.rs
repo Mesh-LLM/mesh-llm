@@ -912,14 +912,11 @@ fn forward_plugin_request_pair<Response>(
 {
     tokio::spawn(async move {
         let (response_tx, response_rx) = oneshot::channel();
-        let deadline = tokio::time::Instant::now() + timeout;
-        let response = match tokio::time::timeout_at(
-            deadline,
-            mesh_tx.send(event(plugin_name.clone(), response_tx)),
-        )
-        .await
-        {
-            Ok(Ok(())) => match tokio::time::timeout_at(deadline, response_rx).await {
+        let started = tokio::time::Instant::now();
+        let deadline = started + timeout;
+        let event = event(plugin_name.clone(), response_tx);
+        let response = match mesh_tx.send_timeout(event, timeout).await {
+            Ok(()) => match tokio::time::timeout_at(deadline, response_rx).await {
                 Ok(Ok(response)) => response,
                 Ok(Err(_)) => Err(plugin_mesh_stream_error(format!(
                     "{subject} handler dropped the response"
@@ -928,12 +925,23 @@ fn forward_plugin_request_pair<Response>(
                     "{subject} request timed out"
                 ))),
             },
-            Ok(Err(_)) => Err(plugin_mesh_stream_error(format!(
-                "{subject} handler is unavailable"
-            ))),
-            Err(_) => Err(plugin_mesh_stream_error(format!(
-                "{subject} request timed out"
-            ))),
+            Err(error) => {
+                use mpsc::error::SendTimeoutError;
+                let (event, reason) = match error {
+                    SendTimeoutError::Closed(event) => (event, "handler is unavailable"),
+                    SendTimeoutError::Timeout(event) => (event, "request timed out"),
+                };
+                // Once delivered, only the handler audits the operation, even
+                // when the transport stops waiting for its reply.
+                if let PluginMeshEvent::RuntimeControl { request, .. } = event {
+                    super::runtime_control::record_enqueue_refusal(
+                        &plugin_name,
+                        &request,
+                        started.elapsed(),
+                    );
+                }
+                Err(plugin_mesh_stream_error(format!("{subject} {reason}")))
+            }
         };
         let payload = match response {
             Ok(response) => payload(response),
