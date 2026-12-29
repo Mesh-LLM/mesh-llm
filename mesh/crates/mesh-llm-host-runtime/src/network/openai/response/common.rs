@@ -194,6 +194,8 @@ pub(in crate::network::openai) struct ResponseRetryPolicy {
     pub(in crate::network::openai) response_quality: bool,
     /// Retry an uncommitted busy or unavailable response while a fallback exists.
     pub(in crate::network::openai) availability: bool,
+    /// Another host serving this model is left: a silent peer isn't waited for.
+    pub(in crate::network::openai) next_host: bool,
     /// Try the next host on a 402 instead of relaying it.
     pub(in crate::network::openai) gate_unsatisfied: bool,
     /// The output cap the request set itself. A `length` stop that reached it
@@ -207,8 +209,29 @@ impl ResponseRetryPolicy {
             context_overflow: available,
             response_quality: available,
             availability: available,
+            next_host: available,
             gate_unsatisfied: available,
             caller_completion_cap: None,
+        }
+    }
+
+    /// The policy for the attempt on host `idx` of `hosts`. `automatic` means
+    /// another model can take over once every host of this one is exhausted.
+    pub(in crate::network::openai) fn for_host(idx: usize, hosts: usize, automatic: bool) -> Self {
+        let next_host = idx + 1 < hosts;
+        Self {
+            // An answer the last host produced is terminal even for an automatic
+            // directive: the model spill covers uncommitted exhaustion (busy,
+            // unavailable, 402, context overflow), not a delivered response the
+            // quality probe dislikes. A `finish_reason: length` reply is the
+            // client's own `max_tokens` at work and recurs on every model, so
+            // rejecting it here turned a served answer into "all eligible
+            // automatic models exhausted" (CI smoke, max_tokens 4, 2026-11-08).
+            response_quality: next_host,
+            // Nor is a last host that goes quiet given up for another model,
+            // which may not exist: it can still answer.
+            next_host,
+            ..Self::next_target_available(next_host || automatic)
         }
     }
 
@@ -628,6 +651,21 @@ pub(in crate::network::openai) fn request_service_for_target(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_automatic_request_still_waits_for_its_last_host() {
+        let last = ResponseRetryPolicy::for_host(1, 2, true);
+        assert!(last.availability, "another model can still take over");
+        assert!(!last.next_host && !last.response_quality);
+        assert_eq!(
+            ResponseRetryPolicy::for_host(0, 2, false),
+            ResponseRetryPolicy::next_target_available(true)
+        );
+        assert_eq!(
+            ResponseRetryPolicy::for_host(1, 2, false),
+            ResponseRetryPolicy::next_target_available(false)
+        );
+    }
 
     fn probe(status_code: u16) -> super::super::probe::ResponseProbe {
         super::super::probe::ResponseProbe {

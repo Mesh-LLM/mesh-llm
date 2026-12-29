@@ -334,7 +334,7 @@ pub(in crate::network::openai) async fn route_remote_attempt(
 
     watch.observe(tcp_stream, response_adapter);
     // Another host has the model: do not wait 40 s for one that is gone.
-    let mut peer = retry_policy.availability.then(|| AnsweringPeer::new(conn));
+    let mut peer = retry_policy.next_host.then(|| AnsweringPeer::new(conn));
     let mut answer = PeerAnswer::new(&mut quic_recv, peer.as_mut());
     let mut quic_recv = watch.upstream(&mut answer, response_adapter);
     let result = route_remote_attempt_after_forward_with_responses(
