@@ -199,10 +199,7 @@ async fn run_session(
             let opening = upgrade_request(raw, model, false);
             relay_local(&mut client, &opening, port).await
         }
-        InferenceTarget::Remote(peer) => {
-            let opening = upgrade_request(raw, model, true);
-            relay_remote(node, &mut client, &opening, peer).await
-        }
+        InferenceTarget::Remote(peer) => relay_remote(node, &mut client, raw, peer, model).await,
         InferenceTarget::None => Err(anyhow::anyhow!("no target")),
     };
     log_session_end(model, started.elapsed().as_secs(), result);
@@ -361,12 +358,15 @@ async fn relay_local(
 async fn relay_remote(
     node: &mesh::Node,
     client: &mut ClientStream,
-    opening: &[u8],
+    raw: &[u8],
     peer: iroh::EndpointId,
+    model: &str,
 ) -> anyhow::Result<SessionEnd> {
     let (mut send, recv) = node.open_inference_http_tunnel(peer).await?;
     // The peer serves the session no higher than this node's client.
-    let mut opening = opening.to_vec();
+    let runtime =
+        super::super::model_names::peer_wire_model(node, peer, model, REALTIME_PATH).await;
+    let mut opening = upgrade_request(raw, runtime.as_deref().unwrap_or(model), true);
     crate::network::openai::forwarded_request::stamp_peer_headers(&mut opening);
     send.write_all(&opening).await?;
     let upstream = ClientStream::from_quic_with_prefix(recv, send, Vec::new());

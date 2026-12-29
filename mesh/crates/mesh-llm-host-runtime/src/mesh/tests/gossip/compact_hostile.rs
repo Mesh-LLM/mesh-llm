@@ -447,7 +447,52 @@ async fn an_entry_with_the_largest_sequence_is_not_believed() {
     }
 }
 
-/// Whoever repeats an old frame, over any number of connections, keeps a peer
+/// Replay the same index and signed records. The relay is still live, so renew
+/// only its own admission proof after advancing the simulated clock.
+pub(super) async fn replay(sender: &SimNode, receiver: &SimNode, frame: &mut OutboundGossip) {
+    sender.use_clock();
+    let own = frame
+        .announcements
+        .iter_mut()
+        .find(|ann| ann.addr.id == sender.id())
+        .unwrap();
+    if let Some(proof) = &mut own.direct_admission_proof {
+        *proof = sender
+            .node
+            .build_self_direct_admission_proof(
+                &proof.mesh_id,
+                &proof.policy_hash,
+                own.release_attestation.as_ref(),
+            )
+            .unwrap();
+    }
+    let bytes = encode(&sender.node, frame, receiver.id());
+    receiver.answer(sender.id(), &bytes).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn replaying_the_entire_frame_rejects_the_stale_direct_proof() {
+    let pair = strict_pair_with_news(false).await;
+    let [a, b] = &pair;
+    b.use_clock();
+    let first = b.first_frame(a.id()).await;
+    let bytes = encode(&b.node, &first, a.id());
+    advance(&pair, Duration::from_secs(60)).await;
+
+    a.use_clock();
+    let error = a
+        .node
+        .receive_first_gossip(b.id(), V1, &bytes)
+        .await
+        .err()
+        .expect("a stale direct proof must be rejected");
+    assert!(
+        error.to_string().contains("direct_proof_stale"),
+        "{error:#}"
+    );
+}
+
+/// Whoever repeats old records, over any number of connections, keeps a peer
 /// that crashed no longer with the index than with the copies.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_index_keeps_a_crashed_peer_no_longer_than_replayed_copies() {
@@ -476,18 +521,17 @@ async fn a_replayed_index_keeps_a_crashed_peer_no_longer_than_replayed_copies() 
             relay_to(sim, 0x30, vec![relayed]).await;
         }
         a.use_clock();
-        let frame = if indexed {
+        let mut frame = if indexed {
             a.first_frame(b.id()).await
         } else {
             a.node.collect_full_gossip().await
         };
-        let frame = encode(&a.node, &frame, b.id());
         let mut minutes = 0;
         // A signed record expires after an hour.
         while b.knows(test_endpoint_id(0x20)).await && minutes < 90 {
             minutes += 1;
             advance(&pair, Duration::from_secs(60)).await;
-            b.answer(a.id(), &frame).await;
+            replay(a, b, &mut frame).await;
             b.node.prune_stale_heartbeat_peers().await;
             b.node.gc_heartbeat_state().await;
         }

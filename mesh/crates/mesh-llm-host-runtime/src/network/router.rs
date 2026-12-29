@@ -5,13 +5,7 @@ pub use mesh_llm_types::router::{
     Classification, MediaRequirements, classify, media_requirements, strip_split_suffix_owned,
 };
 
-pub(crate) fn model_satisfies_media_requirements(
-    caps: &crate::models::ModelCapabilities,
-    media: &MediaRequirements,
-) -> bool {
-    (!media.needs_vision || caps.supports_vision_runtime())
-        && (!media.needs_audio || caps.supports_audio_runtime())
-}
+pub(crate) use mesh_llm_types::router::model_satisfies_media_requirements;
 
 pub(crate) fn filter_media_compatible_candidates<'a>(
     candidates: &[RoutingCandidate<'a>],

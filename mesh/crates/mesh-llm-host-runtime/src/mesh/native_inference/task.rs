@@ -11,6 +11,7 @@ use crate::sdk::task::{
     RankedDocument, TaskError, TaskErrorKind, TaskOperation, TaskRequest, TaskResponse,
     TaskRouting, TranscriptSegment, decide::Decision,
 };
+use mesh_llm_types::models::discovery::catalog::descriptor_operations;
 use serde::{Deserialize, Serialize};
 use skippy_inference_api::{
     AudioFormat, AudioSpeechRequest, AudioTranscriptionRequest, EmbeddingInput, EmbeddingOutput,
@@ -199,8 +200,7 @@ impl Node {
             if entry.target.serving_id != base {
                 continue;
             }
-            let operations =
-                crate::models::discovery::descriptor_operations(Some(&entry.descriptor));
+            let operations = descriptor_operations(Some(&entry.descriptor));
             merge_operations(&mut advertised, &operations);
             if !operations
                 .iter()
