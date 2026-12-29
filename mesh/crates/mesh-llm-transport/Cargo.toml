@@ -16,3 +16,6 @@ tracing = "0.1"
 [target.'cfg(windows)'.dependencies]
 iroh = { version = "1.6.0", default-features = false, features = ["platform-verifier"] }
 webpki-root-certs = "1"
+
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
+[lints]
