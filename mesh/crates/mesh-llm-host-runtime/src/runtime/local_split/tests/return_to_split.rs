@@ -304,7 +304,7 @@ async fn auto_balance_starts_a_new_window_after_a_stage_peer_was_paused() {
         (None, "window not yet full"),
         (
             Some(crate::proto::node::InferenceAdmissionState::RemotePaused),
-            "first sample",
+            "first sample after a pause",
         ),
     ] {
         peer.inference_admission_state = state;
