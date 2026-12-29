@@ -224,6 +224,33 @@ const both = {
 
 const empty = { conversations: [], conversationGroups: [], threads: {}, activeConversationId: '' }
 
+test('a newer save in another tab supersedes an offline deletion during recovery', async ({ page }) => {
+  await saveLive(page, state)
+  await blockDatabase(page)
+  expect(await loadLive(page)).toEqual(state)
+  await saveLive(page, empty)
+  await page.evaluate(() => localStorage.removeItem('blocked'))
+  await page.reload()
+
+  const newer = { ...state, threads: { a: [{ ...state.threads.a[0], body: 'Newer message' }] } }
+  const recovered = await page.evaluate(
+    async ({ path, newer }) => {
+      // Independent module instances share the browser stores but have separate pending reads.
+      const reader = await import(path)
+      const writer = await import(path + '?other-tab')
+      await writer.loadChatState('live')
+      const loading = reader.loadChatState('live')
+      await writer.saveChatState('live', newer)
+      return loading
+    },
+    { path: storageModule, newer }
+  )
+  expect(recovered).toEqual(newer)
+  await saveWithoutBackup(page, recovered)
+  await page.reload()
+  expect(await loadLive(page)).toEqual(newer)
+})
+
 test('deleting the only visible backup keeps chats that were only in IndexedDB', async ({ page }) => {
   await saveLive(page, both)
   await page.evaluate((backup) => localStorage.setItem('mesh-llm.chat-state.live', JSON.stringify(backup)), {

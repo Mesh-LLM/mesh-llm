@@ -523,12 +523,13 @@ export function loadChatState(scope: ChatStorageScope): Promise<ChatState | unde
 
 async function readChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
   const generation = clearGeneration[scope]
-  const localState = loadLocalChatState(scope)
   try {
     const db = await openChatDB()
     const tx = db.transaction(STORE_NAME, 'readonly')
     const [record] = await Promise.all([tx.store.get(STATE_KEYS[scope]), tx.done])
     if (generation !== clearGeneration[scope]) return undefined
+    // Another tab may have replaced an offline deletion while IndexedDB was opening.
+    const localState = loadLocalChatState(scope)
     const indexedState = resolveStoredChatState(record)
     offlineChatIds.delete(scope)
     const selectedState = newestStoredChatState(indexedState, localState)
@@ -547,6 +548,7 @@ async function readChatState(scope: ChatStorageScope): Promise<ChatState | undef
     return generation === clearGeneration[scope] ? restored : undefined
   } catch {
     if (generation !== clearGeneration[scope]) return undefined
+    const localState = loadLocalChatState(scope)
     const known = new Set(localState?.deletedIds)
     for (const { id } of localState?.state.conversations ?? []) known.add(id)
     offlineChatIds.set(scope, known)

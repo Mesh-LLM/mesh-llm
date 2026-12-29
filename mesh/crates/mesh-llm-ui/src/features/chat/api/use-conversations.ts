@@ -161,9 +161,27 @@ function reorderConversations(conversations: Conversation[], updatedConversation
   return [updatedConversation, ...conversations.filter((conversation) => conversation.id !== updatedConversation.id)]
 }
 
+type PendingHistory = { edits?: ResolvedChatState }
+
+function mergePendingChats(restored: ResolvedChatState, edits: ResolvedChatState, fallback: ChatHarnessData) {
+  // Only newly created chats belong ahead of saved history. Never copy harness fixtures into it.
+  const fixtures = new Set(fallback.conversations.map(({ id }) => id))
+  const added = edits.conversations.filter(({ id }) => !fixtures.has(id))
+  if (!added.length) return restored
+  const ids = new Set(added.map(({ id }) => id))
+  return normalizeChatState(
+    {
+      ...edits,
+      conversations: [...added, ...restored.conversations.filter(({ id }) => !ids.has(id))],
+      threads: { ...restored.threads, ...retainThreadsForConversations(edits.threads, added) }
+    },
+    fallback
+  )
+}
+
 export function useConversations(fallback: ChatHarnessData, scope: ChatStorageScope) {
   const [state, setState] = useState<ResolvedChatState>(() => createFallbackState(fallback))
-  const initialLoad = useRef(true)
+  const pending = useRef<Partial<Record<ChatStorageScope, PendingHistory>>>({})
   const currentScope = useRef(scope)
   const lastFallbackSignatureRef = useRef<string | null>(null)
 
@@ -175,46 +193,29 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
     let cancelled = false
     const fallbackState = createFallbackState(fallback)
     const fallbackSignature = serializeResolvedChatState(fallbackState)
-    // Reset on each switch, even if the previous scope never finished loading.
+    const read: PendingHistory = { edits: pending.current[scope]?.edits }
+    pending.current[scope] = read
     if (currentScope.current !== scope) {
       currentScope.current = scope
-      initialLoad.current = true
       lastFallbackSignatureRef.current = fallbackSignature
-      setState(fallbackState)
+      setState(read.edits ?? fallbackState)
     }
 
     loadChatState(scope).then((storedState) => {
-      if (cancelled) return
+      if (pending.current[scope] !== read) return
+      delete pending.current[scope]
 
-      const mergeNewChats = initialLoad.current && scope === 'live' && !fallback.conversations.length
-      initialLoad.current = false
+      // A save waiting on a nonempty read defers to this merge. Finish it even
+      // if the user has switched away, without changing the other scope's UI.
       if (storedState) {
         const restored = normalizeChatState(storedState, fallback)
-        setState((current) => {
-          // Live mode starts empty. Chats created before the first read finished belong ahead of history.
-          if (!mergeNewChats || !current.conversations.length) return restored
-          const ids = new Set(current.conversations.map(({ id }) => id))
-          const merged = normalizeChatState(
-            {
-              ...current,
-              conversations: [...current.conversations, ...restored.conversations.filter(({ id }) => !ids.has(id))],
-              threads: { ...restored.threads, ...current.threads }
-            },
-            fallback
-          )
-          void saveChatState(scope, merged)
-          return merged
-        })
-        lastFallbackSignatureRef.current = fallbackSignature
-        return
-      }
-
-      // Keep chats created during the read unless the fallback itself changed.
-      if (lastFallbackSignatureRef.current !== fallbackSignature) {
+        const resolved = read.edits ? mergePendingChats(restored, read.edits, fallback) : restored
+        if (resolved !== restored) void saveChatState(scope, resolved)
+        if (!cancelled) setState(resolved)
+      } else if (!cancelled && !read.edits && lastFallbackSignatureRef.current !== fallbackSignature) {
         setState(fallbackState)
       }
-
-      lastFallbackSignatureRef.current = fallbackSignature
+      if (!cancelled) lastFallbackSignatureRef.current = fallbackSignature
     })
 
     return () => {
@@ -224,6 +225,8 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
 
   const persistState = useCallback(
     async (nextState: ResolvedChatState) => {
+      const read = pending.current[scope]
+      if (read) read.edits = nextState
       await saveChatState(scope, nextState)
     },
     [scope]

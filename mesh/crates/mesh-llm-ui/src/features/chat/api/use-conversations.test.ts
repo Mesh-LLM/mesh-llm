@@ -65,6 +65,41 @@ describe('useConversations', () => {
     expect(saveChatState).not.toHaveBeenCalledWith('live', expect.anything())
   })
 
+  it.each(['before', 'after'])(
+    'saves new live messages when history resolves %s returning from the harness',
+    async (timing) => {
+      const returnFirst = timing === 'after'
+      const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+      const harness = cloneHarness()
+      let finish!: (value: ChatState) => void
+      const history = new Promise<ChatState>((resolve) => (finish = resolve))
+      vi.mocked(loadChatState).mockImplementation((scope) => (scope === 'live' ? history : new Promise(() => {})))
+      const { result, rerender } = renderHook(
+        (scope: 'live' | 'harness') => useConversations(scope === 'live' ? live : harness, scope),
+        { initialProps: 'live' as 'live' | 'harness' }
+      )
+      act(() => result.current.createConversation('live-only'))
+      const messages = [{ id: 'm', messageRole: 'user' as const, body: 'Keep this live edit', timestamp: 'Now' }]
+      act(() => result.current.updateThread('live-only', messages))
+      rerender('harness')
+      act(() => result.current.createConversation('harness-only'))
+      if (returnFirst) rerender('live')
+      vi.mocked(saveChatState).mockClear()
+      await act(async () => {
+        finish({ ...cloneHarness(), activeConversationId: 'c2' })
+      })
+      expect(result.current.activeConversationId).toBe(returnFirst ? 'live-only' : 'harness-only')
+      expect(result.current.threads).not.toHaveProperty(returnFirst ? 'harness-only' : 'live-only')
+      expect(saveChatState).toHaveBeenCalledWith(
+        'live',
+        expect.objectContaining({
+          activeConversationId: 'live-only',
+          threads: { ...CHAT_HARNESS.threads, 'live-only': messages }
+        })
+      )
+    }
+  )
+
   it('restores the persisted active conversation id on hydration', async () => {
     const persistedState: ChatState = {
       conversations: [...cloneHarness().conversations].reverse(),
