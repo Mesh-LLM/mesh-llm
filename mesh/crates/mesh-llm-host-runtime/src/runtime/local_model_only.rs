@@ -18,7 +18,6 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-const OPENAI_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const OPENAI_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Result<()> {
@@ -289,6 +288,7 @@ async fn run_local_model_only_inner(
         config_model_id: model.config_model_id.as_deref(),
         model_path: &model.resolved_path,
         model_bytes,
+        local_only: false,
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
@@ -405,10 +405,6 @@ async fn run_loaded_local_model(
     // fixes deferral D2) -- degrade rather than fabricate an uncorrelated
     // root.
     let (_, model, _death_rx) = start_local_openai_model(launch, model_name, None).await?;
-    if let Err(error) = wait_for_openai_ready(&model, bind_addr).await {
-        model.shutdown().await;
-        return Err(error);
-    }
 
     let ready_url = format!("http://{}:{}/v1", connect_ip(bind_addr), bind_addr.port());
     let _ = emit_event(OutputEvent::ApiReady {
@@ -441,30 +437,6 @@ async fn run_loaded_local_model(
         crate::runtime_events::driver::finalize_engine_driver(driver).await;
     }
     outcome.map(|_| ())
-}
-
-async fn wait_for_openai_ready(
-    model: &super::LocalRuntimeModelHandle,
-    bind_addr: SocketAddr,
-) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + OPENAI_STARTUP_TIMEOUT;
-    loop {
-        let status = model.openai_server_status();
-        if status.state == EmbeddedState::Failed {
-            anyhow::bail!(
-                "local OpenAI API failed during startup: {}",
-                status.last_error.as_deref().unwrap_or("unknown error")
-            );
-        }
-        if status.state == EmbeddedState::Ready && status.bind_addr == bind_addr {
-            return Ok(());
-        }
-        anyhow::ensure!(
-            tokio::time::Instant::now() < deadline,
-            "local OpenAI API did not bind {bind_addr}"
-        );
-        tokio::time::sleep(OPENAI_STATUS_POLL_INTERVAL).await;
-    }
 }
 
 async fn wait_for_openai_exit_or_shutdown(

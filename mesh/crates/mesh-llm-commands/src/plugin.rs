@@ -38,7 +38,7 @@ pub struct CapabilityProviderRow {
 /// Fetch the running node's capability providers; `None` when it is not
 /// running or does not answer.
 pub async fn fetch_capability_providers(port: u16) -> Option<Vec<CapabilityProviderRow>> {
-    let client = Client::builder()
+    let client = mesh_llm_system::local_http::local_http_client_builder()
         .timeout(std::time::Duration::from_secs(2))
         .build()
         .ok()?;
@@ -128,7 +128,7 @@ async fn call(plugin: &str, operation: &str, input: &str, port: u16) -> Result<(
     };
     let input: serde_json::Value = serde_json::from_str(&input)
         .map_err(|error| anyhow::anyhow!("--input is not JSON: {error}"))?;
-    let client = Client::builder().no_proxy().build()?;
+    let client = mesh_llm_system::local_http::local_http_client_builder().build()?;
     let url = format!("http://127.0.0.1:{port}/api/plugins/{plugin}/tools/{operation}");
     let response = match client.post(&url).json(&input).send().await {
         Ok(response) => response,

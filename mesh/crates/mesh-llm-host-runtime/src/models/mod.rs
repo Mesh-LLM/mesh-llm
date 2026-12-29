@@ -7,6 +7,7 @@ pub use delete::DeleteResult;
 pub mod download_acquire;
 mod download_parts;
 pub mod download_policy;
+mod download_room;
 mod download_transfer;
 mod external_inference;
 pub mod gguf;

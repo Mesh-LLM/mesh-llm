@@ -60,6 +60,7 @@ pub(super) async fn prepare_hardware(
     model: &plugin::ModelConfigEntry,
     source: &Path,
     name: &str,
+    local_only: bool,
 ) -> Result<ConfiguredLoadPlan> {
     // The spec checks the source it is given, and the config may name one this load doesn't open.
     // Such a path must be a regular file, while a source can also be a link or a package.
@@ -83,6 +84,13 @@ pub(super) async fn prepare_hardware(
             let projector_id = format!("{name} multimodal projector");
             startup_models::validate_local_required_source(projector, &projector_id)?;
             Some(projector.canonicalize()?)
+        }
+        Some(projector) if local_only => {
+            anyhow::ensure!(
+                projector.is_file(),
+                "reconciliation requires a local projector for {name}"
+            );
+            Some(projector.to_owned())
         }
         Some(projector) => Some(
             super::configured_row::with_download_sources_of(Some(model), resolve_model(projector))
@@ -132,7 +140,7 @@ fn local_onnx_policy_id(
     Some(configured_model_id(model, defaults, &path))
 }
 
-fn configured_model_id(
+pub(super) fn configured_model_id(
     model: &plugin::ModelConfigEntry,
     defaults: Option<&plugin::ModelConfigDefaults>,
     resolved_path: &Path,

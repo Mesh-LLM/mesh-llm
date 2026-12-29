@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Child, Command};
 
 use anyhow::{Context, Result};
+use skippy_native_runtime::{NativeRuntimeCache, NativeRuntimePruneMode};
 
 use super::{
     PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name,
@@ -17,6 +19,47 @@ const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 fn write_script(path: &Path, body: &str) -> Result<()> {
     std::fs::write(path, [UTF8_BOM.as_slice(), body.as_bytes()].concat())
         .with_context(|| format!("Failed to write {}", path.display()))
+}
+
+/// Remove the cached native runtimes of every version but `release` and the
+/// one the config pins, which a node loads whatever its own version.
+///
+/// Windows does not delete a library that a running node has loaded, and a
+/// removal would stop there with the other files already gone. Such a version
+/// stays whole until the next update.
+pub(super) fn remove_other_runtimes(
+    cache: &NativeRuntimeCache,
+    release: &str,
+    pinned: Option<&str>,
+) -> Result<()> {
+    let plan = cache.prune_plan(release, NativeRuntimePruneMode::ActiveOnly)?;
+    for dir in plan.remove_dirs {
+        // The cache holds one directory per version, named after it.
+        if dir.file_name() == pinned.map(OsStr::new) || holds_file_in_use(&dir) {
+            continue;
+        }
+        std::fs::remove_dir_all(&dir)
+            .with_context(|| format!("Failed to remove {}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Whether something under `dir` cannot be opened for writing, which is so for
+/// a loaded library. What cannot be read counts as in use.
+fn holds_file_in_use(dir: &Path) -> bool {
+    let Ok(mut entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.any(|entry| {
+        entry.map_or(true, |entry| {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                holds_file_in_use(&path)
+            } else {
+                std::fs::OpenOptions::new().write(true).open(path).is_err()
+            }
+        })
+    })
 }
 
 pub(super) struct WindowsUpdate<'a> {
