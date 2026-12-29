@@ -104,7 +104,7 @@ async fn tunnel_from_peer(host: &Node, targets: ModelTargets, opening: &[u8]) ->
         let mut marker = [0];
         recv.read_exact(&mut marker).await.unwrap();
         assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
+        http_tx.send((remote.into(), send, recv)).await.unwrap();
         connection
     });
     let connection = tokio::time::timeout(

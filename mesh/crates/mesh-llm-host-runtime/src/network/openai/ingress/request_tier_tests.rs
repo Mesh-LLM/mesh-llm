@@ -57,7 +57,7 @@ async fn head_at_local_server(
                 targets,
                 affinity::AffinityRouter::new(),
                 ingress_type,
-                requested_by,
+                requested_by.map(Into::into),
             )
             .await;
         })

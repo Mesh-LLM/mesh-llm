@@ -49,7 +49,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
         .open_http_tunnel(receiver.id())
         .await
         .expect("open authenticated HTTP tunnel");
-    let (remote, _send, _recv) = tokio::time::timeout(
+    let (caller, _send, _recv) = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         receiver_channels.http.recv(),
     )
@@ -57,7 +57,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
     .expect("HTTP tunnel should reach receiver")
     .expect("HTTP tunnel channel should remain open");
 
-    assert_eq!(remote, sender.id());
+    assert_eq!(caller.remote, sender.id());
 }
 
 #[tokio::test]

@@ -1396,7 +1396,7 @@ fn handle_api_proxy_connection(
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    requested_by: Option<mesh::pre_admission::HttpCaller>,
 ) -> impl std::future::Future<Output = ()> + Send {
     Box::pin(handle_api_proxy_connection_inner(
         node,
@@ -1434,7 +1434,7 @@ async fn handle_api_proxy_connection_inner(
     target_rx: Option<tokio::sync::watch::Receiver<election::ModelTargets>>,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    caller: Option<mesh::pre_admission::HttpCaller>,
 ) {
     let source_addr = tcp_stream.peer_addr().ok();
     // The election snapshot predates any block the operator set since; drop
@@ -1463,6 +1463,7 @@ async fn handle_api_proxy_connection_inner(
             return;
         }
     };
+    let requested_by = caller.as_ref().map(|caller| caller.remote);
     let Some((tcp_stream, request, scope)) = super::routing_scope::resolve_at_ingress(
         &node,
         tcp_stream,
@@ -1474,6 +1475,7 @@ async fn handle_api_proxy_connection_inner(
     else {
         return;
     };
+    let _http_request = caller.and_then(mesh::pre_admission::HttpCaller::begin_request);
     let targets = match &scope {
         Some(scope) => node.targets_in_private_scope(scope, &targets).await,
         None => targets,
@@ -1575,7 +1577,7 @@ pub(crate) async fn handle_remote_http_stream(
     stream: ClientStream,
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
-    remote: iroh::EndpointId,
+    remote: impl Into<mesh::pre_admission::HttpCaller>,
 ) {
     handle_api_proxy_connection(
         node,
@@ -1583,7 +1585,7 @@ pub(crate) async fn handle_remote_http_stream(
         targets,
         affinity,
         crate::runtime::IngressType::RemoteQuicHttp,
-        Some(remote),
+        Some(remote.into()),
     )
     .await;
 }

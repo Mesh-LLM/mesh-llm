@@ -194,7 +194,7 @@ impl Ingress {
                 targets,
                 affinity::AffinityRouter::new(),
                 ingress_type,
-                requested_by,
+                requested_by.map(Into::into),
             )
             .await;
         });

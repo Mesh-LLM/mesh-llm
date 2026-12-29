@@ -34,6 +34,46 @@ use crate::protocol::{
     STREAM_PLUGIN_MESH_STREAM, STREAM_ROUTE_REQUEST, read_frame,
 };
 
+/// The authenticated endpoint and its connection-specific admission clock.
+/// Receiving a stream type or queueing the stream does not count as work.
+#[derive(Debug)]
+pub(crate) struct HttpCaller {
+    pub(crate) remote: iroh::EndpointId,
+    pub(crate) activity: Option<tokio::sync::watch::Sender<usize>>,
+}
+
+impl From<iroh::EndpointId> for HttpCaller {
+    fn from(remote: iroh::EndpointId) -> Self {
+        Self {
+            remote,
+            activity: None,
+        }
+    }
+}
+
+impl HttpCaller {
+    /// Hold only while serving a parsed request. Drop covers errors and cancellation.
+    pub(crate) fn begin_request(self) -> Option<HttpRequestGuard> {
+        let activity = self.activity?;
+        activity.send_modify(|active| *active += 1);
+        Some(HttpRequestGuard(activity))
+    }
+}
+
+pub(crate) struct HttpRequestGuard(tokio::sync::watch::Sender<usize>);
+
+impl Drop for HttpRequestGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|active| *active -= 1);
+    }
+}
+
+pub(crate) type HttpTunnel = (
+    HttpCaller,
+    iroh::endpoint::SendStream,
+    iroh::endpoint::RecvStream,
+);
+
 /// Gossip and route-request handlers one connection may run at once.
 pub(crate) const MAX_PRE_ADMISSION_STREAMS_PER_CONNECTION: usize = 8;
 /// Plugin channel, bulk and mesh-stream handlers one connection may run at once.

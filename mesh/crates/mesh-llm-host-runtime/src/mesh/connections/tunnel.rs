@@ -22,9 +22,6 @@ impl Node {
         if stream_type == STREAM_TUNNEL {
             return self.forward_tunnel_stream(send, recv).await;
         }
-        if stream_type == STREAM_TUNNEL_HTTP {
-            return self.forward_tunnel_http_stream(remote, send, recv).await;
-        }
 
         self.spawn_non_tunnel_mesh_stream(remote, protocol, stream_type, send, recv, slot);
         true
@@ -42,15 +39,15 @@ impl Node {
         true
     }
 
-    pub(crate) async fn forward_tunnel_http_stream(
+    async fn forward_tunnel_http_stream(
         &self,
-        remote: EndpointId,
+        caller: crate::mesh::pre_admission::HttpCaller,
         send: iroh::endpoint::SendStream,
         recv: iroh::endpoint::RecvStream,
     ) -> bool {
         if self
             .tunnel_http_tx
-            .send((remote, send, recv))
+            .send((caller, send, recv))
             .await
             .is_err()
         {
@@ -64,7 +61,7 @@ impl Node {
         &self,
         conn: Connection,
         remote: EndpointId,
-        passive_http: Option<std::sync::Arc<tokio::sync::Notify>>,
+        passive_http: Option<tokio::sync::watch::Sender<usize>>,
     ) {
         let protocol = connection_protocol(&conn);
         let dispatcher_stable_id = conn.stable_id();
@@ -95,11 +92,15 @@ impl Node {
             if accepted.stream_type != STREAM_GOSSIP {
                 admitted_stream.notify_one();
             }
-            // Only a permitted HTTP stream establishes a passive SDK session.
-            if accepted.stream_type == STREAM_TUNNEL_HTTP
-                && let Some(signal) = &passive_http
-            {
-                signal.notify_one();
+            if accepted.stream_type == STREAM_TUNNEL_HTTP {
+                let caller = crate::mesh::pre_admission::HttpCaller {
+                    remote: accepted.remote,
+                    activity: passive_http.clone(),
+                };
+                if !self.forward_tunnel_http_stream(caller, send, recv).await {
+                    break;
+                }
+                continue;
             }
             if accepted.stream_type == STREAM_PEER_LEAVING {
                 self.spawn_peer_leaving_stream(accepted.remote, recv, dispatcher_stable_id);

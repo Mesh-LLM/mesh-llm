@@ -4,11 +4,7 @@ use super::*;
 use crate::crypto::{OwnerKeypair, load_trust_store, save_trust_store};
 use crate::mesh::TrustStoreSource;
 
-type Tunnels = tokio::sync::mpsc::Receiver<(
-    EndpointId,
-    iroh::endpoint::SendStream,
-    iroh::endpoint::RecvStream,
-)>;
+type Tunnels = tokio::sync::mpsc::Receiver<crate::mesh::pre_admission::HttpTunnel>;
 
 /// A node started with the allowlist in the file at `path`, plus `extra_owners`,
 /// and the HTTP tunnels its peers open.
@@ -224,11 +220,7 @@ struct TunnellingPeer {
     mesh: Connection,
     tunnel: (iroh::endpoint::SendStream, iroh::endpoint::RecvStream),
     tunnels: Tunnels,
-    _served: (
-        EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    ),
+    _served: crate::mesh::pre_admission::HttpTunnel,
 }
 
 impl TunnellingPeer {

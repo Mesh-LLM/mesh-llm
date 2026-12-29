@@ -43,8 +43,8 @@ impl Node {
             closed.closed().await;
             drop(permit);
         });
-        let passive_http = std::sync::Arc::new(tokio::sync::Notify::new());
-        self.spawn_admission_deadline(&conn, remote, passive_http.clone());
+        let (passive_http, activity) = tokio::sync::watch::channel(0);
+        self.spawn_admission_deadline(&conn, remote, activity);
         if self.handle_stage_alpn(&alpn, conn.clone(), remote).await {
             return Ok(());
         }
@@ -101,7 +101,7 @@ impl Node {
         &self,
         conn: &Connection,
         remote: EndpointId,
-        passive_http: std::sync::Arc<tokio::sync::Notify>,
+        mut activity: tokio::sync::watch::Receiver<usize>,
     ) {
         let node = self.clone();
         let weak = conn.weak_handle();
@@ -109,24 +109,33 @@ impl Node {
         #[cfg(test)]
         let deadline = self.test_admission_deadline.unwrap_or(deadline);
         tokio::spawn(async move {
-            tokio::select! {
-                biased;
-                _ = weak.closed() => {}
-                _ = passive_http.notified() => {}
-                _ = tokio::time::sleep(deadline) => {
-                    let admitted = {
-                        let state = node.state.lock().await;
-                        state.peers.get(&remote).is_some_and(PeerInfo::is_admitted)
-                    };
-                    if !admitted && let Some(conn) = weak.upgrade() {
-                        tracing::warn!(
-                            "Closing inbound connection from {}: not admitted within {:?}",
-                            remote.fmt_short(),
-                            deadline
-                        );
-                        conn.close(0u32.into(), b"admission-timeout");
-                    }
+            loop {
+                let idle = *activity.borrow_and_update() == 0;
+                tokio::select! {
+                    _ = weak.closed() => return,
+                    Ok(()) = activity.changed() => continue,
+                    _ = tokio::time::sleep(deadline), if idle => {}
                 }
+                let state = node.state.lock().await;
+                if state.peers.get(&remote).is_some_and(PeerInfo::is_admitted) {
+                    return;
+                }
+                // A request may have begun (and even finished) while waiting for
+                // the mesh lock. Keep the watch read guard through close so a new
+                // request and expiration cannot both win.
+                let latest = activity.borrow();
+                if latest.has_changed() || *latest != 0 {
+                    continue;
+                }
+                if let Some(conn) = weak.upgrade() {
+                    tracing::warn!(
+                        "Closing idle connection from {} after {:?} without admission",
+                        remote.fmt_short(),
+                        deadline
+                    );
+                    conn.close(0u32.into(), b"admission-timeout");
+                }
+                return;
             }
         });
     }
