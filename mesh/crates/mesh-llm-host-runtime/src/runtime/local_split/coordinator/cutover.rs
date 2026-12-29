@@ -1,10 +1,7 @@
 //! Drained swaps can fail after a downstream worker has replaced its old
 //! stage. Only fresh replies for the exact old generation permit resuming it.
-use super::{
-    AUTO_BALANCE_DRAIN_TIMEOUT, DrainAckLifecycle, SplitCoordinatorEvent, SplitTopologyCoordinator,
-    SplitTopologyGeneration, skippy,
-};
-use crate::runtime::instance_lifecycle::{DrainCoordinator, DrainResult};
+use super::super::drain::{DrainAckLifecycle, drain_for_cutover};
+use super::{SplitTopologyCoordinator, SplitTopologyGeneration, skippy};
 use crate::runtime::split_planning::SplitCapacityModel;
 use anyhow::Context;
 use std::time::{Duration, Instant};
@@ -46,7 +43,9 @@ impl SplitTopologyCoordinator {
                 "keeping serving split because both stage zero loads must fit during cutover");
             return false;
         }
-        let Some((lifecycle, deadline)) = self.drain_serving_generation(reason).await else {
+        let Some((lifecycle, deadline)) =
+            drain_for_cutover(&self.event_tx, &self.model_ref, reason).await
+        else {
             return false;
         };
         let Err(error) = self
@@ -96,80 +95,6 @@ impl SplitTopologyCoordinator {
                 .await;
         }
     }
-
-    /// Queueing and acknowledgement share the same deadline as the drain.
-    async fn request_cutover_drain(
-        &self,
-        reason: &'static str,
-        deadline: Instant,
-    ) -> Option<DrainAckLifecycle> {
-        let (ack, ack_rx) = tokio::sync::oneshot::channel();
-        let event = SplitCoordinatorEvent::Drain(super::super::SplitCoordinatorDrainEvent {
-            reason,
-            deadline,
-            ack,
-        });
-        let request = async {
-            self.event_tx.send(event).await.ok()?;
-            ack_rx.await.ok().flatten()
-        };
-        match tokio::time::timeout_at(deadline.into(), request).await {
-            Ok(Some(lifecycle)) => Some(lifecycle),
-            _ => {
-                tracing::warn!(
-                    model_ref = self.model_ref,
-                    reason,
-                    "runtime loop did not acknowledge the drain within the cutover deadline"
-                );
-                None
-            }
-        }
-    }
-
-    /// Stop new admissions and wait (bounded) for in-flight requests.
-    async fn drain_serving_generation(
-        &self,
-        reason: &'static str,
-    ) -> Option<(DrainAckLifecycle, Instant)> {
-        let deadline = Instant::now() + AUTO_BALANCE_DRAIN_TIMEOUT;
-        let lifecycle = self.request_cutover_drain(reason, deadline).await?;
-        if !lifecycle.lock().await.begin_cutover_drain(deadline) {
-            tracing::warn!(
-                reason,
-                "split drain request expired or instance no longer serving"
-            );
-            return None;
-        }
-        let started = Instant::now();
-        let graceful = wait_for_cutover(&lifecycle, deadline).await;
-        tracing::info!(
-            model_ref = self.model_ref,
-            reason,
-            drain_ms = started.elapsed().as_millis() as u64,
-            graceful,
-            "finished waiting for planned split cutover"
-        );
-        graceful.then_some((lifecycle, deadline))
-    }
-}
-
-/// A voluntary cutover never cancels active work. An explicit unload may
-/// take over the drain while we wait, even with the same or a later deadline.
-async fn wait_for_cutover(lifecycle: &DrainAckLifecycle, deadline: Instant) -> bool {
-    let result = tokio::time::timeout_at(
-        deadline.into(),
-        DrainCoordinator::default().wait_for_unload_ready(lifecycle),
-    )
-    .await;
-    let mut record = lifecycle.lock().await;
-    if matches!(result, Ok(DrainResult::Graceful))
-        && Instant::now() < deadline
-        && record.owns_cutover_drain(deadline)
-    {
-        return true;
-    }
-    record.cancel_cutover_drain(deadline);
-    false
 }
 
 async fn unconfirmed_stages<F>(
@@ -214,6 +139,7 @@ mod tests {
     use crate::runtime::local_split::test_support::{
         stage, stage_load_request, test_stage_status_from_load,
     };
+    use crate::runtime::local_split::{SplitCoordinatorEvent, drain::wait_for_cutover};
 
     fn serving() -> DrainAckLifecycle {
         std::sync::Arc::new(tokio::sync::Mutex::new(InstanceLifecycleRecord::new(
@@ -405,6 +331,9 @@ mod tests {
             health_interval: Duration::from_secs(1),
             input_lookup_bytes: 0,
             auto_balance: None,
+            fallen_back: false,
+            return_retry: Default::default(),
+            split_started_at: tokio::time::Instant::now(),
         };
         (coordinator, generation(2, make_id(3), 9), events)
     }

@@ -1,7 +1,7 @@
 //! Native model discovery and provider-specific inference.
 
 use super::EmbeddedServeHandle;
-use super::task::{TaskError, TaskErrorKind, TaskRequest, TaskResponse, TaskRouting};
+use super::task::{TaskError, TaskRequest, TaskResponse, TaskRouting};
 pub mod transcription;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,25 @@ impl Drop for ChatCompletionStream {
 }
 
 impl EmbeddedServeHandle {
+    #[cfg(test)]
+    pub(crate) fn for_native_task_test(
+        node: crate::mesh::Node,
+    ) -> (Self, tokio::sync::watch::Sender<bool>) {
+        let (shutdown, _) = tokio::sync::watch::channel(false);
+        (
+            Self {
+                api_base_url: String::new(),
+                console_url: String::new(),
+                invite_token: None,
+                control_tx: None,
+                task: None,
+                shutdown: shutdown.clone(),
+                native_node: Some(node),
+            },
+            shutdown,
+        )
+    }
+
     pub(super) fn native_node(&self) -> Result<&crate::mesh::Node> {
         anyhow::ensure!(
             !*self.shutdown.borrow(),
@@ -185,8 +204,8 @@ impl EmbeddedServeHandle {
     /// Run one typed task against the provider that serves it, in process.
     ///
     /// The model is resolved locally first, then against discovered peers.
-    /// Dropping the future cancels the work and releases its slot, its in-flight
-    /// count and any on-demand residency lease.
+    /// Dropping the future signals cancellation. An admitted decision retains
+    /// its slot, in-flight count and residency lease until the backend returns.
     pub async fn run_task(
         &self,
         model: &str,
@@ -209,8 +228,8 @@ impl EmbeddedServeHandle {
 
     /// Run one typed task until `cancelled` resolves.
     ///
-    /// Cancellation is also structural: dropping this future stops the work, so
-    /// a caller that races it against its own deadline needs no token.
+    /// Dropping this future also signals cancellation, including when the
+    /// caller races it against a deadline.
     pub async fn run_task_cancellable(
         &self,
         model: &str,
@@ -229,25 +248,15 @@ impl EmbeddedServeHandle {
         routing: TaskRouting,
         cancelled: impl std::future::Future<Output = ()> + Send,
     ) -> std::result::Result<TaskResponse, TaskError> {
-        let node = self.native_node().map_err(TaskError::from_anyhow)?;
-        let mut shutdown = self.shutdown.subscribe();
-        let task: std::pin::Pin<
-            Box<
-                dyn std::future::Future<Output = std::result::Result<TaskResponse, TaskError>>
-                    + Send
-                    + '_,
-            >,
-        > = Box::pin(node.native_run_task(model, routing, request));
-        tokio::pin!(cancelled);
-        tokio::select! {
-            biased;
-            _ = shutdown.changed() => Err(TaskError::new(
-                TaskErrorKind::Cancelled,
-                "embedded runtime is shutting down",
-            )),
-            _ = &mut cancelled => Err(TaskError::cancelled()),
-            result = task => result,
-        }
+        super::task_binding::run_task_until_cancelled(
+            self.native_node().map_err(TaskError::from_anyhow)?,
+            model,
+            request,
+            routing,
+            self.shutdown.subscribe(),
+            cancelled,
+        )
+        .await
     }
 }
 

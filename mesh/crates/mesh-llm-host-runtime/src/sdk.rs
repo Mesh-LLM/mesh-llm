@@ -35,6 +35,7 @@ mod embedded_startup_config;
 pub mod native;
 pub mod runtime_metrics;
 pub mod task;
+mod task_binding;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 pub use embedded_config::*;

@@ -982,6 +982,49 @@ fn legacy_bandwidth_cannot_borrow_a_structured_measurement_time() {
 }
 
 #[test]
+fn each_gpu_of_a_peer_has_a_short_name() {
+    let long = "R".repeat(300);
+    let label = "R".repeat(240);
+    let decoded = |names: &[&str], summary: Option<String>| {
+        let gpus = names
+            .iter()
+            .map(|name| crate::proto::node::GpuInfo {
+                name: Some(name.to_string()),
+                vram_bytes: Some("1".to_string()),
+                ..Default::default()
+            })
+            .collect();
+        let peer = crate::proto::node::PeerAnnouncement {
+            endpoint_id: vec![1; 32],
+            role: NodeRole::Worker as i32,
+            gpu_name: summary,
+            hardware: Some(crate::proto::node::HardwareInfo {
+                gpus,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (_, peer) = proto_ann_to_local(&peer).expect("announcement should decode");
+        peer.gpu_name.expect("a GPU name")
+    };
+
+    let two = decoded(&[&long, "RTX 4070"], None);
+    assert_eq!(two, format!("{label}, RTX 4070"));
+    assert_eq!(decoded(&[&long, &long], None), format!("2× {label}"));
+    // An older node sends one text for all its GPUs.
+    assert_eq!(decoded(&[], Some(format!("{long},RTX 4070"))), two);
+
+    let same = decoded(&[], Some(format!("2× {long}")));
+
+    // The status repeats the whole text when it does not name every GPU.
+    for (text, vram, gpus) in [(&two, "1,1", 2), (&same, "1,1", 2), (&two, "1,1,1", 3)] {
+        let shown = crate::api::status::build_gpus(Some(text), Some(vram), None, None, None, None);
+        assert_eq!(shown.len(), gpus);
+        assert!(shown.iter().all(|gpu| gpu.name.chars().count() <= 240));
+    }
+}
+
+#[test]
 fn advertised_memory_roundtrips_through_proto_announcement() {
     let memory = crate::mesh::AdvertisedMemory {
         total_bytes: 12_000_000_000,

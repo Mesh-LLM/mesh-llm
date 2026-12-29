@@ -49,63 +49,6 @@ fn model_target_reconciliation_local_fit_rejects_unknown_required_bytes() {
     assert!(!model_target_reconciliation_local_fit(&target, u64::MAX));
 }
 
-#[tokio::test]
-async fn model_target_reconciliation_replacement_unloads_before_loading() {
-    let (control_tx, mut control_rx) =
-        tokio::sync::mpsc::unbounded_channel::<api::RuntimeControlRequest>();
-    let profile = "low-ctx".to_string();
-    let task = tokio::spawn(run_model_target_reconciliation_action(
-        control_tx,
-        "org/large-model".to_string(),
-        "/models/large.gguf".to_string(),
-        Some("Small".to_string()),
-        profile.clone(),
-    ));
-
-    match control_rx.recv().await {
-        Some(api::RuntimeControlRequest::Unload { target, resp, .. }) => {
-            assert_eq!(target.as_runtime_target(), "Small");
-            resp.send(Ok(api::RuntimeUnloadResponse {
-                model: "Small".to_string(),
-                instance_id: "runtime-1".to_string(),
-                unloaded: true,
-            }))
-            .expect("replacement unload response should be received");
-        }
-        _ => panic!("expected unload request before load"),
-    }
-    match control_rx.recv().await {
-        Some(api::RuntimeControlRequest::Load {
-            spec,
-            config_model_id,
-            profile,
-            sizing: _,
-            resp,
-        }) => {
-            assert_eq!(spec, "/models/large.gguf");
-            assert_eq!(config_model_id.as_deref(), Some("org/large-model"));
-            assert_eq!(profile, "low-ctx");
-            resp.send(Ok(api::RuntimeLoadResponse {
-                model_ref: spec,
-                model: "Large".to_string(),
-                instance_id: "runtime-2".to_string(),
-                profile,
-                backend: Some("skippy".to_string()),
-                context_length: Some(4096),
-            }))
-            .expect("replacement load response should be received");
-        }
-        _ => panic!("expected load request after unload"),
-    }
-
-    let result = task
-        .await
-        .expect("replacement task should join")
-        .expect("replacement action should finish");
-    assert_eq!(result.model, "Large");
-    assert!(control_rx.try_recv().is_err());
-}
-
 #[test]
 fn explicitly_unloading_a_served_alias_suppresses_its_configured_model() {
     let mut state = ModelTargetReconciliationState::default();

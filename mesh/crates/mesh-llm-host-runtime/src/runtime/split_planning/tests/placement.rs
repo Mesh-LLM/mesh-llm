@@ -378,27 +378,74 @@ fn default_split_moves_weights_off_the_slow_coordinator_without_a_live_controlle
 }
 
 #[test]
-fn unknown_bystander_keeps_the_capacity_plan_even_if_the_selected_pair_has_estimates() {
-    let mut peers = [
-        participant(1, 4 * GB),
-        participant(2, 3_800_000_000),
-        participant(3, GB),
-    ];
-    let policy = SplitPlacementPolicy::default();
-    let fallback = launch(&peers, policy);
-    peers[0].decode_bytes_per_second = Some(71 * GB);
-    peers[1].decode_bytes_per_second = Some(451 * GB);
-    for missing in [None, Some(0)] {
-        peers[2].decode_bytes_per_second = missing;
-        let input =
-            runtime_slice_plan_input(&package(36, 3_600_000_000), &peers, resources(policy));
-        assert!(!input.auto_balance);
-        assert_eq!(launch(&peers, policy), fallback);
+fn an_unrated_bystander_preserves_the_measured_cut_at_each_concurrency() {
+    let mut pkg = package(36, 36 * (128 << 20));
+    pkg.layer_weight_bytes = vec![128 << 20; 36];
+    let slow = participant(1, 9 * GB).with_decode_speed(Some(100 * GB));
+    let fast = participant(2, 9 * GB).with_decode_speed(Some(400 * GB));
+    for (lanes, cut) in [(1, 1), (8, 7)] {
+        let mut input = resources(SplitPlacementPolicy::AUTO_BALANCE);
+        input.parallel_override = Some(lanes);
+        let plan = |peers: &[SplitParticipant]| {
+            plan_runtime_slice_topology_with_resources(
+                "top",
+                "model",
+                &pkg,
+                peers,
+                &[],
+                input.clone(),
+                slow.node_id,
+            )
+            .unwrap()
+        };
+        let expected = plan(&[slow.clone(), fast.clone()]);
+        assert!(expected.speed_aware);
+        assert_eq!(expected.stages[0].layer_end, cut);
+        for memory in [0, 12 * GB] {
+            for rate in [None, Some(0)] {
+                let bystander = participant(3, memory).with_decode_speed(rate);
+                assert_eq!(plan(&[slow.clone(), fast.clone(), bystander]), expected);
+            }
+        }
     }
-    peers[2].decode_bytes_per_second = Some(10 * GB);
-    let input = runtime_slice_plan_input(&package(36, 3_600_000_000), &peers, resources(policy));
-    assert!(input.auto_balance);
-    assert_ne!(launch(&peers, policy).stages, fallback.stages);
+}
+
+#[test]
+fn a_required_unrated_stage_uses_capacity_without_inventing_a_speed() {
+    let policy = SplitPlacementPolicy::default();
+    let peers = [participant(1, 4 * GB), participant(2, 3_800_000_000)];
+    let expected = launch(&peers, policy);
+    assert!(!expected.speed_aware);
+    for index in 0..2 {
+        let mut partial = peers.clone();
+        partial[index].decode_bytes_per_second = Some(100 * GB);
+        assert_eq!(launch(&partial, policy), expected);
+    }
+}
+
+#[test]
+fn two_measured_workers_cannot_replace_an_unrated_coordinator() {
+    let peers = [
+        participant(1, 9 * GB),
+        participant(2, 9 * GB).with_decode_speed(Some(100 * GB)),
+        participant(3, 9 * GB).with_decode_speed(Some(400 * GB)),
+    ];
+    let plan = launch(&peers, SplitPlacementPolicy::default());
+    assert_eq!(plan.stages[0].node_id, peers[0].node_id);
+    assert!(!plan.speed_aware);
+}
+
+#[test]
+fn an_unrated_worker_can_be_needed_for_the_full_workload() {
+    let peers = [
+        participant(1, 2_600_000_000).with_decode_speed(Some(100 * GB)),
+        participant(2, 2_600_000_000).with_decode_speed(Some(400 * GB)),
+        participant(3, 2_600_000_000),
+    ];
+    let plan = launch(&peers, SplitPlacementPolicy::AUTO_BALANCE);
+    assert_eq!(plan.stages.len(), 3);
+    assert_eq!((plan.context_length, plan.slots), (2048, 2));
+    assert!(!plan.speed_aware);
 }
 
 #[test]

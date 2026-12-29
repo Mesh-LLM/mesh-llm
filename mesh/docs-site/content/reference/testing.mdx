@@ -155,8 +155,10 @@ mesh-llm serve --model Qwen2.5-32B --join <TOKEN>
 
 - `--split` forces tensor split even when model fits on host
 - Both nodes participate in the distributed serving path.
-- The default minimises single-request decode time within memory limits
-  when all candidates have valid rates. Otherwise check the capacity fallback.
+- The default minimises single-request decode time within memory limits.
+  A third worker without a measured speed should not change a feasible
+  two-node cut at the same workload and network target. If the coordinator
+  lacks a measurement, check the capacity fallback.
 - Draft model auto-detected and used
 
 ### 4. Two GPU nodes, model too big for one

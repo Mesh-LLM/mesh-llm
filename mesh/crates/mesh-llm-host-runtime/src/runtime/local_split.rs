@@ -3,11 +3,13 @@ mod activation_edge;
 mod attestation;
 mod auto_balance;
 mod coordinator;
+mod drain;
 mod loading;
 mod receipts;
 mod recovery;
+mod return_retry;
 #[cfg(test)]
-mod test_support;
+pub(super) mod test_support;
 #[cfg(test)]
 mod tests;
 mod topology_events;
@@ -54,7 +56,9 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation,
 };
+pub(super) use drain::answer_drain;
 use recovery::split_stages_meet_minimum;
+pub(super) use return_retry::ReturnRetryGate;
 
 /// Device selection can narrow the advertised budget (including
 /// `--max-vram`), never enlarge it. A zero device capacity is a hard limit.
@@ -113,16 +117,15 @@ pub(super) enum SplitCoordinatorEvent {
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
     Withdraw(SplitCoordinatorWithdrawEvent),
+    /// Enough peers are back after a local fallback: tear the local runtime
+    /// down and relaunch the split.
+    ReturnToSplit(SplitCoordinatorReturnEvent),
 }
 
 pub(super) struct SplitCoordinatorDrainEvent {
     pub(super) reason: &'static str,
     pub(super) deadline: std::time::Instant,
-    pub(super) ack: tokio::sync::oneshot::Sender<
-        Option<
-            std::sync::Arc<tokio::sync::Mutex<super::instance_lifecycle::InstanceLifecycleRecord>>,
-        >,
-    >,
+    pub(super) ack: tokio::sync::oneshot::Sender<drain::DrainAckLifecycle>,
 }
 
 pub(super) struct SplitCoordinatorReplaceEvent {
@@ -151,8 +154,20 @@ pub(super) struct SplitCoordinatorWithdrawEvent {
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }
 
+pub(super) struct SplitCoordinatorReturnEvent {
+    pub(super) reason: &'static str,
+    pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
+}
+
 pub(super) enum SplitCoordinatorAck {
     Accepted,
+    /// The runtime loop could not carry the request out and has ended: the
+    /// coordinator has nothing left to coordinate.
+    Failed,
+    /// The runtime loop tried a split relaunch, it did not start, and the
+    /// model is served locally again: the coordinator keeps watching for a
+    /// later chance to return to the split.
+    Declined,
 }
 
 /// Own the worker stages from the first load through publication. Aborting
@@ -383,6 +398,9 @@ pub(super) async fn start_runtime_split_model(
         slots,
         skippy_telemetry: spec.skippy_telemetry.clone(),
         survey_telemetry: spec.survey_telemetry.clone(),
+        fallen_back: false,
+        return_retry: spec.return_retry.clone(),
+        split_started_at: tokio::time::Instant::now(),
         input_lookup_bytes,
         auto_balance: live_balance.then(|| {
             auto_balance::AutoBalanceController::new(
@@ -650,6 +668,12 @@ async fn prepare_split_runtime_start(
             canonical_coordinator,
         )?
     };
+    // The mesh may have changed since the return to this split was decided.
+    anyhow::ensure!(
+        spec.return_retry
+            .relaunch_keeps_layers(&planned_topology.stages, spec.node.id()),
+        "the split would come back with layers its peers have not run"
+    );
     let stage_admissions = realize_split_stage_admissions(
         spec.model_path,
         model_ref,
@@ -835,6 +859,7 @@ fn canonical_split_coordinator(membership: &[SplitParticipant]) -> Option<iroh::
         .map(|participant| participant.node_id)
 }
 
+pub(super) use loading::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
 use loading::{SplitGenerationLoadSpec, load_split_runtime_generation};
 pub(super) fn now_unix_nanos() -> i64 {
     SystemTime::now()

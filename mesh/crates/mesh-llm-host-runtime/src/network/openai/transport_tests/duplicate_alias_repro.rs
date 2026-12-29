@@ -349,6 +349,7 @@ async fn peer_ingress_executes_registered_plugin_without_mesh_forwarding() {
     task.abort();
     let captured = captured.expect("plugin execution timed out").unwrap();
     assert!(String::from_utf8_lossy(&captured).contains(PUBLIC));
+    assert!(host.get_demand().contains_key(PUBLIC));
 }
 
 #[tokio::test]

@@ -1293,4 +1293,27 @@ mod tests {
         drop(target_request);
         drop(sibling_request);
     }
+
+    #[test]
+    fn reopening_a_drain_keeps_the_in_flight_tracker() {
+        let mut record = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 20);
+        record.admit_request();
+        let tracker = record.in_flight_tracker();
+        let deadline = Instant::now() + std::time::Duration::from_secs(1);
+        assert!(record.begin_cutover_drain(deadline));
+        record.cancel_cutover_drain(deadline);
+        assert!(record.is_accepting_work());
+        assert!(std::sync::Arc::ptr_eq(
+            &tracker,
+            &record.in_flight_tracker()
+        ));
+        assert_eq!(record.in_flight_count(), 1);
+        // A new drain may start again.
+        record
+            .mark_draining(Instant::now() + std::time::Duration::from_secs(1))
+            .unwrap();
+        // A stale cancellation must not undo the new unload.
+        record.cancel_cutover_drain(deadline);
+        assert_eq!(record.state(), InstanceLifecycleState::Draining);
+    }
 }

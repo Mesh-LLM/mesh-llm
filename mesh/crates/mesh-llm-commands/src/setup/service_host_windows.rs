@@ -17,7 +17,8 @@ use mesh_llm_system::autoupdate::{
     SERVICE_HOST_ENV, UPDATE_HANDOFF_EXIT_CODE, update_script_left_by,
 };
 use mesh_llm_system::process_lifetime::{
-    ChildJob, LeftProcess, ParentProcess, end_children_with_current_process,
+    ChildJob, LeftProcess, ParentProcess, end_after_children_at_session_end,
+    end_children_with_current_process,
 };
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -25,13 +26,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const PREVIOUS_LOG_FILE: &str = "service.previous.log";
 /// A log file is set aside once it would grow past this, and only the one
 /// before it is kept, so a node that runs for weeks keeps its logs under
 /// twice this size.
 const LOG_ROTATE_BYTES: u64 = 10 * 1024 * 1024;
+/// How long a node that is asked to stop may take. `mesh-llm stop` ends this
+/// host after 5 seconds.
+const STOP_PATIENCE: Duration = Duration::from_secs(4);
 
 pub(super) fn run(runtime_root: fn(&[(String, String)]) -> Result<PathBuf>) -> Result<()> {
     let binary = std::env::current_exe().context("could not determine the mesh-llm binary")?;
@@ -107,6 +111,12 @@ fn host(binary: PathBuf, home: PathBuf, env: ServiceEnv, log: &mut ServiceLog) -
     // Children inherit the job, so `mesh-llm serve` and anything it starts end
     // when this process does, however it ends.
     end_children_with_current_process().context("put the service host in a job")?;
+    if let Err(error) = end_after_children_at_session_end() {
+        note(
+            log,
+            &format!("warning: the node may not leave its mesh when Windows shuts down: {error}"),
+        );
+    }
     // Without the console host to watch, ending the task could not stop the node.
     let Some(console_host) = ParentProcess::open().context("watch the console host")? else {
         note(log, "the scheduled task had already ended; not starting");
@@ -374,8 +384,15 @@ impl RunningServe for ServeOrUpdate {
         Ok(None)
     }
 
-    // The update script and its node end with the job, when this is dropped.
+    // A node that is asked to stop tells its mesh that it leaves. Whatever is
+    // left ends with the job, when this is dropped.
     fn stop(&mut self) {
+        if self.job.ask_to_stop() {
+            let asked = Instant::now();
+            while asked.elapsed() < STOP_PATIENCE && matches!(self.try_exit(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
         self.serve.stop();
     }
 }
@@ -402,7 +419,6 @@ impl RunningServe for Child {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     fn wait_for_exit(serve: &mut impl RunningServe) -> ServeExit {
         let deadline = Instant::now() + Duration::from_secs(10);

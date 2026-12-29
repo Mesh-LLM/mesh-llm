@@ -62,6 +62,8 @@ flowchart LR
   Ready -.-> Middle
 ```
 
+When a node of the split is lost and the model fits on the coordinator, the coordinator serves the whole model alone. Once the same nodes are back, it refuses new requests, lets the running ones finish for up to three minutes, and then loads the split again. The model is offline until the split is ready. If the split is lost again within the hour, its nodes must stay connected longer before each new return, from five minutes up to an hour.
+
 The [architecture hub](/docs/architecture/) explains how Mesh routes requests into Skippy. See the [model package specification](/docs/architecture/model-package-spec/) for the manifest schema, artifact checksums, and stage-selection rules. For package publishing and validation, see [Layer package repositories](https://github.com/Mesh-LLM/skippy/blob/main/docs/LAYER_PACKAGE_REPOS.md).
 
 Named discovery publishes mesh discovery information to Nostr. It is public even
@@ -83,6 +85,6 @@ mesh-llm serve --discover=my-mesh --model <model-ref> --strategy interactive
 
 In an earlier comparison on a laptop and desktop, switching from memory-based placement to `interactive` took a single request from 10 to 21.5 tokens per second, with the memory limited by hand and speculation off ([measurements](https://github.com/Mesh-LLM/mesh-llm/issues/1001#issuecomment-8083125950)).
 
-Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. If any candidate lacks a valid speed measurement, Mesh chooses the split using capacity and network information. The first launch can split the model before measurement ends. Restart after the benchmark finishes to use the measured speeds for a new initial placement.
+Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. A worker without a measurement can still help fit the model. Mesh first tries the nodes with usable measurements, then falls back to capacity and network information if the coordinator lacks a measurement or the measured nodes cannot meet the workload or network target. The first launch can split the model before measurement ends. Restart after the benchmark finishes to use the measured speeds for a new initial placement.
 
 Live rebalancing needs enough free memory on the coordinator to load its new stage while the current one is still resident. If both stages would exceed the budget, Mesh keeps the running split.

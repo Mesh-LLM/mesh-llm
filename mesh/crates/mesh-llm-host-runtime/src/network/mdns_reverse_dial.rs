@@ -58,8 +58,8 @@ async fn reverse_dial_tick(
     }
 }
 
-/// Browse the LAN for mesh advertisements, pinned to the node's bound LAN
-/// interface. Returns an empty list on error.
+/// Browse the LAN for mesh advertisements, on the interface chosen with
+/// `--bind-ip` or on all of them. Returns an empty list on error.
 async fn browse_lan(
     node: &mesh::Node,
     mesh_name: Option<&str>,
@@ -70,11 +70,7 @@ async fn browse_lan(
         region: region.map(str::to_string),
         ..Default::default()
     };
-    let lan_ip = node
-        .advertised_endpoint_addr()
-        .ip_addrs()
-        .map(|addr| addr.ip())
-        .find(|ip| ip.is_ipv4());
+    let lan_ip = mesh_discovery::mdns_interface_ip(node.quic_bind);
 
     match mesh_discovery::discover_lan_on_interface(&filter, None, BROWSE_TIMEOUT, lan_ip).await {
         Ok(meshes) => {

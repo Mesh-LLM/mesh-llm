@@ -85,6 +85,10 @@ pub(super) fn planned_default_dflash_draft(
     model_name: &str,
     compact_meta: Option<&models::gguf::GgufCompactMeta>,
 ) -> Option<PlannedDFlashDraft> {
+    // Choose from the published DFlash pairing index once it is cached.
+    if !spec.local_only {
+        crate::inference::skippy::refresh_dflash_pairing_index();
+    }
     let resolved = resolve_local_openai_skippy_config(
         spec,
         model_name,
@@ -99,16 +103,18 @@ pub(super) fn planned_default_dflash_draft(
     let recurrent_rollback_tokens = dflash.recurrent_rollback_tokens();
     let (path, weight_bytes, default) = match resolved.speculative.default_dflash.as_ref() {
         Some(chosen) => {
-            // A draft that is not cached yet downloads in the background; this
-            // load plans no room for it and serves without it.
-            if !skippy::default_dflash_draft_cached(chosen) {
+            let path =
+                mesh_llm_skippy_adapter::config::dflash_draft_cache_path(&chosen.pairing.draft);
+            // The regular cache check starts a background download on a miss.
+            let cached = if spec.local_only {
+                path.is_file()
+            } else {
+                skippy::default_dflash_draft_cached(chosen)
+            };
+            if !cached {
                 return None;
             }
-            (
-                mesh_llm_skippy_adapter::config::dflash_draft_cache_path(&chosen.pairing.draft),
-                chosen.pairing.draft.bytes,
-                true,
-            )
+            (path, chosen.pairing.draft.bytes, true)
         }
         None => {
             let path = dflash.draft_model_path.clone();

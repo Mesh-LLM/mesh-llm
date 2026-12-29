@@ -174,6 +174,7 @@ pub(super) async fn bind_mesh_endpoint(
             skippy_protocol::STAGE_ALPN_V2.to_vec(),
         ])
         .transport_config(startup_transport_config())
+        .ca_tls_config(mesh_llm_transport::relay_tls_config())
         .relay_mode(relay_mode_for_startup(relay)?);
 
     if let Some(mode) = dns_fallback {

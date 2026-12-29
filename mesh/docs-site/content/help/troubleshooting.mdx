@@ -84,6 +84,23 @@ curl -s http://127.0.0.1:8000/v1/models | jq .
 A healthy plugin process does not guarantee its configured inference endpoint
 is reachable or healthy.
 
+## Is a split stuck on standby?
+
+`/api/status` only counts active warnings. Read their text on the waiting node
+and on the coordinator it names:
+
+```sh
+curl -sN --max-time 2 http://localhost:3131/api/runtime/events/v1 |
+  sed -n 's/^data: //p' | head -n 1 |
+  jq '.state.node.diagnostics.active_warnings'
+```
+
+- `split_start_failed`: the split start stopped on this node. The summary
+  carries the error. Fix it, then restart `mesh-llm` there.
+- `split_standby_stalled`: the split made no progress on this node for 40
+  minutes and the coordinator named in the summary is not serving the model.
+- `null` or `[]`: this node has no active warning.
+
 ## Is the console reachable?
 
 Open:

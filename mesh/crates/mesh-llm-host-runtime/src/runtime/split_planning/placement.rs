@@ -28,8 +28,7 @@ impl SplitPlacementPolicy {
         closed_loop: false,
     };
 
-    /// Estimates for the selected stages alone do not prove that the
-    /// planner had comparable measurements for every candidate.
+    /// Report the selected stages, independently of unused candidates.
     pub(super) fn log_plan(
         self,
         topology_id: &str,
@@ -64,11 +63,12 @@ impl SplitPlacementPolicy {
     }
 }
 
-/// Use one comparison basis for the entire eligible set. A missing rate
-/// cannot be interpreted as a zero-duration stage, even on a bystander.
+/// A healthy capacity plan need not be reconsidered when all new candidates
+/// have timings: only the live controller can initiate a measured cutover.
 pub(in crate::runtime) fn has_complete_rates(participants: &[SplitParticipant]) -> bool {
-    !participants.is_empty()
-        && participants
-            .iter()
-            .all(|peer| matches!(peer.decode_bytes_per_second, Some(1..)))
+    !participants.is_empty() && participants.iter().all(has_rate)
+}
+
+pub(super) fn has_rate(peer: &SplitParticipant) -> bool {
+    matches!(peer.decode_bytes_per_second, Some(1..))
 }

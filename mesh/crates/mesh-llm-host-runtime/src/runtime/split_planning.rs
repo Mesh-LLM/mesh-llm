@@ -334,7 +334,6 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
     let closed_loop_placement = resources.placement.closed_loop;
     let capacity_resources = resources.clone();
     let plan_input = runtime_slice_plan_input(package, participants, resources.clone());
-    let speed_aware = plan_input.auto_balance;
     let plan = plan_runtime_slice_topology_result(
         SplitPlanAttempt {
             topology_id,
@@ -364,6 +363,9 @@ pub(super) fn plan_runtime_slice_topology_with_resources(
         excluded,
         &capacity,
     )?;
+    // A rated pool may be too small for the requested workload or miss the
+    // network target. Protect a timed cut only when every selected stage has a rate.
+    let speed_aware = plan.throughput.is_some();
     placement.log_plan(topology_id, model_ref, &plan, &stages, speed_aware);
     Ok(PlannedRuntimeSliceTopology {
         stages,
@@ -590,7 +592,13 @@ fn runtime_slice_plan_input(
                 decode_bytes_per_second: participant.decode_bytes_per_second,
             })
             .collect(),
-        auto_balance: placement::has_complete_rates(participants),
+        // Leave the coordinator, device and workload checks to Skippy. It can
+        // fall back to the full pool without treating an unknown rate as zero.
+        auto_balance: participants
+            .iter()
+            .filter(|p| placement::has_rate(p))
+            .count()
+            >= super::local::SPLIT_DEFAULT_MIN_PARTICIPANTS,
         placement_objective: resources.placement.objective,
         pairwise_rtt: resources.pairwise_rtt,
     }

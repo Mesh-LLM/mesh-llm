@@ -92,7 +92,13 @@ fn a_missing_rate_cannot_replace_a_healthy_fast_worker_for_layer_symmetry() {
     let [local, fast, large] = [1, 2, 3].map(make_id);
     let nodes = [(local, 6), (fast, 11), (large, 12)];
     let active = replan_with_rates(9, &nodes, &[], &[100, 451, 60]);
-    let fallback = replan_with_rates(9, &nodes, &[], &[100, 451]);
+    let partial = replan_with_rates(9, &nodes, &[], &[100, 451]);
+    assert_eq!(partial.stages, active.stages);
+    assert_eq!(
+        split_replan_decision(&active, &partial),
+        SplitReplanDecision::Keep
+    );
+    let fallback = replan_with_rates(9, &nodes, &[], &[100]);
     assert_eq!(active.stages[1].node_id, fast);
     assert_eq!(fallback.stages[1].node_id, large);
     assert!(

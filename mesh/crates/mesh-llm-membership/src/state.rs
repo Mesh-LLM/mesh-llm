@@ -28,6 +28,10 @@ pub struct MembershipState {
     /// clears this wherever [`MembershipState::dead_peers`] is cleared; otherwise
     /// entries expire after [`crate::peer_state::DEPARTED_PEER_TRANSITIVE_BLOCK_TTL`].
     pub departed_peers: HashMap<EndpointId, std::time::Instant>,
+    /// Set once this node has told its peers that it leaves. It announces
+    /// nothing after that: a peer lists whoever gossips with it, so it would
+    /// list this node again.
+    pub left: bool,
     /// The certificate each peer had when it left [`MembershipState::peers`], and
     /// when that was. A connection can outlive the entry, and has to close when
     /// this certificate is revoked.
@@ -72,6 +76,7 @@ impl Default for MembershipState {
             remote_tunnel_maps: HashMap::new(),
             dead_peers: HashMap::new(),
             departed_peers: HashMap::new(),
+            left: false,
             departed_certificates: HashMap::new(),
             peer_down_rejections: HashMap::new(),
             direct_path_request_last_at: HashMap::new(),

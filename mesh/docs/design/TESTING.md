@@ -1369,8 +1369,10 @@ MESH_LLM_EPHEMERAL_KEY=1 mesh-llm serve --model Qwen2.5-3B --join <TOKEN> --port
    per-stage busy time divided by steps over the same window. Report prefill
    separately when the counters allow it. Repeat with concurrent streams
    under `--strategy throughput` and measure aggregate output per wall second.
-4. Repeat with one missing measurement, a restrictive `--max-vram`, and
-   an explicit cut. Check the fallback and override log fields. Report
+4. Remove the measurement from an unused worker, then from the coordinator.
+   Check that the first run keeps the measured cut at the same workload and
+   network target, and the second reports a capacity fallback. Repeat with a
+   restrictive `--max-vram` and an explicit cut. Check the override log. Report
    variance, failures and actual selected cuts. Multiple processes sharing
    one GPU only test integration and cannot validate heterogeneous scaling.
 

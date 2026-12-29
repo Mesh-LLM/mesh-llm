@@ -1099,3 +1099,24 @@ async fn closing_a_held_stream_leaves_an_incomplete_transcript() {
         "a held stream closed without [DONE] read as a complete response"
     );
 }
+
+#[tokio::test]
+async fn held_stream_close_reports_incomplete_only_to_the_final_client() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    {
+        let (mut writer, mut reader) = ClientStream::capture_pair(4096);
+        writer.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\nf\r\ndata: partial\n\n\r\n").await.unwrap();
+        close_held_stream(&mut writer).await;
+        let mut wire = Vec::new();
+        reader.read_to_end(&mut wire).await.unwrap();
+        let wire = String::from_utf8(wire).unwrap();
+        assert_eq!(
+            wire.matches("upstream_stream_incomplete").count(),
+            1,
+            "{wire}"
+        );
+        assert_eq!(wire.matches("partial").count(), 1, "{wire}");
+        assert!(!wire.contains("[DONE]"), "{wire}");
+        assert!(wire.ends_with("0\r\n\r\n"), "{wire}");
+    }
+}

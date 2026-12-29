@@ -426,19 +426,27 @@ impl AffinityRouter {
 /// Compute the session-level key used to cache an auto-routed model choice.
 ///
 /// Prefers the OpenAI-style `prompt_cache_key`, then falls back to an explicit
-/// `user` or `session_id` hint. The cache key remains valid for model-choice
-/// memory without also becoming a sticky target-routing key.
+/// `user` or `session_id` hint, and finally to the conversation's opening
+/// `(scaffold, first user turn)` signature when `messages`/`prompt` are
+/// present. The derived conversation key remains valid for model-choice memory
+/// without becoming a sticky target-routing key across unrelated sessions that
+/// share only a system/tool scaffold.
 pub fn auto_model_session_key(parsed_body: Option<&Value>) -> Option<u64> {
-    let routing = routing_keys(parsed_body);
-    if parsed_body.is_some_and(|body| {
-        body.get("prompt_cache_key")
-            .and_then(Value::as_str)
-            .is_some()
-    }) {
-        routing.prefix_hash
-    } else {
-        routing.sticky_hash
+    let body = parsed_body?;
+    let routing = routing_keys(Some(body));
+    if body
+        .get("prompt_cache_key")
+        .and_then(Value::as_str)
+        .is_some()
+    {
+        return routing.prefix_hash;
     }
+    if let Some(sticky) = routing.sticky_hash {
+        return Some(sticky);
+    }
+    let first_user = shared_affinity::first_user_hash_from_body(body)?;
+    let scaffold = shared_affinity::scaffold_prefix_hash_from_body(body, false).unwrap_or(0);
+    Some(scaffold.wrapping_mul(31).wrapping_add(first_user))
 }
 
 impl Default for AffinityRouter {
@@ -1418,6 +1426,26 @@ mod tests {
         assert_eq!(auto_model_session_key(Some(&body)), routing.prefix_hash);
         assert!(routing.prefix_hash.is_some());
         assert_eq!(routing.sticky_hash, None);
+    }
+
+    #[test]
+    fn conversation_auto_model_session_key_tracks_turns_without_colliding_across_users() {
+        let turn_1 = parse_body(
+            r#"{"messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"explain rust ownership"}]}"#,
+        );
+        let turn_2 = parse_body(
+            r#"{"messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"explain rust ownership"},{"role":"assistant","content":"each value has an owner"},{"role":"user","content":"what about borrowing?"}]}"#,
+        );
+        let other_conv = parse_body(
+            r#"{"messages":[{"role":"system","content":"be helpful"},{"role":"user","content":"write a sql query"}]}"#,
+        );
+
+        let key_1 = auto_model_session_key(Some(&turn_1)).expect("turn 1 key");
+        let key_2 = auto_model_session_key(Some(&turn_2)).expect("turn 2 key");
+        let other_key = auto_model_session_key(Some(&other_conv)).expect("other conv key");
+        assert_eq!(key_1, key_2);
+        assert_ne!(key_1, other_key);
+        assert_eq!(routing_keys(Some(&turn_1)).sticky_hash, None);
     }
 
     #[test]
