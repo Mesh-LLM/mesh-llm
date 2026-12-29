@@ -74,6 +74,28 @@ test('buffered requests preserve rich agent payloads and responses', async () =>
   assert.equal(result.usage.total_tokens, 12)
 })
 
+test('cancel discards buffered and late events for only that request', async () => {
+  const callbacks = []
+  const inference = new Inference({
+    async openaiStream(_path, _body, cb) {
+      const requestId = String(callbacks.push(cb))
+      cb(null, JSON.stringify({ type: 'started', requestId }))
+      cb(null, JSON.stringify({ type: 'sse', data: 'buffered' }))
+      return requestId
+    },
+    async cancel() {}
+  })
+  const first = inference.streamChatCompletions({})
+  const other = inference.streamChatCompletions({})
+  const { value } = await first.next()
+  await other.next()
+  await inference.cancel(value.requestId)
+  callbacks[0](null, JSON.stringify({ type: 'sse', data: 'late' }))
+  await assert.rejects(first.next(), /cancel/i)
+  assert.equal((await other.next()).value.data, 'buffered')
+  await other.return()
+})
+
 test('responses is the canonical rich Responses API', async () => {
   let request
   const handle = {

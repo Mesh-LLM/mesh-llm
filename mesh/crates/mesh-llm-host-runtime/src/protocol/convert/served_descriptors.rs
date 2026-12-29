@@ -1,11 +1,10 @@
 //! Restore authoritative model descriptors without reviving rejected legacy routes.
 
-use super::{
-    can_name_a_model, proto_capability_level_to_local, proto_identity_to_local,
-    proto_model_metadata_to_local,
-};
-use crate::mesh::{PeerAnnouncement, ServedModelDescriptor, ServedModelIdentity};
+use crate::mesh::PeerAnnouncement;
 use crate::proto::node;
+use mesh_llm_membership::model_descriptors::{
+    legacy_descriptor_from_identity, proto_descriptor_to_local,
+};
 
 mod legacy_model_gates;
 pub(super) use legacy_model_gates::relay as relay_legacy_model_gates;
@@ -19,8 +18,7 @@ pub(super) fn restore_served_descriptors(
         ann.served_model_descriptors = source
             .served_model_identities
             .iter()
-            .filter(|identity| names_a_model(identity))
-            .map(legacy_descriptor_from_identity)
+            .filter_map(legacy_descriptor_from_identity)
             .collect();
         crate::mesh::backfill_legacy_descriptors(ann);
     } else {
@@ -30,126 +28,13 @@ pub(super) fn restore_served_descriptors(
             .filter_map(proto_descriptor_to_local)
             .collect();
     }
-    legacy_model_gates::restore(&source.legacy_lightning_offers, ann)?;
-    // After the gates, which may name the public id as the peer wrote it.
-    for descriptor in &mut ann.served_model_descriptors {
-        leave_out_hidden_public_id(&mut descriptor.identity);
-    }
-    Some(())
-}
-
-/// Leaves out all the texts that make up a model's public id when one of them
-/// holds a hidden character: the others alone would be the id of another model,
-/// such as the default revision of the same one. The descriptor stays, or a
-/// gated model would look like a free one.
-fn leave_out_hidden_public_id(identity: &mut ServedModelIdentity) {
-    let mut texts = [
-        &mut identity.canonical_ref,
-        &mut identity.repository,
-        &mut identity.revision,
-        &mut identity.artifact,
-        &mut identity.local_file_name,
-    ];
-    if texts
-        .iter()
-        .any(|text| text.as_deref().is_some_and(|text| !can_name_a_model(text)))
-    {
-        for text in &mut texts {
-            **text = None;
-        }
-    }
-    // No part of the public id: it ties the descriptor to its runtime.
-    identity
-        .identity_hash
-        .take_if(|hash| !can_name_a_model(hash));
-}
-
-/// Whether an identity names a model this node can list.
-fn names_a_model(identity: &node::ServedModelIdentity) -> bool {
-    !identity.model_name.is_empty() && can_name_a_model(&identity.model_name)
-}
-
-/// Convert a legacy identity without inventing capability or workload metadata.
-fn legacy_descriptor_from_identity(
-    identity: &crate::proto::node::ServedModelIdentity,
-) -> crate::mesh::ServedModelDescriptor {
-    crate::mesh::ServedModelDescriptor {
-        identity: proto_identity_to_local(identity),
-        requires: Vec::new(),
-        capabilities_known: false,
-        capabilities: crate::models::ModelCapabilities::default(),
-        topology: None,
-        metadata: None,
-        receipts: false,
-    }
-}
-
-/// Retain complete metadata for valid descriptors and discard missing/empty identities.
-fn proto_descriptor_to_local(
-    descriptor: &node::ServedModelDescriptor,
-) -> Option<ServedModelDescriptor> {
-    let identity = descriptor
-        .identity
-        .as_ref()
-        .filter(|identity| names_a_model(identity))?;
-    let capabilities = descriptor
-        .capabilities
-        .as_ref()
-        .map(|caps| crate::models::ModelCapabilities {
-            multimodal: caps.multimodal,
-            vision: proto_capability_level_to_local(caps.vision),
-            audio: proto_capability_level_to_local(caps.audio),
-            reasoning: proto_capability_level_to_local(caps.reasoning),
-            tool_use: proto_capability_level_to_local(caps.tool_use),
-            moe: caps.moe,
-            system_one: proto_capability_level_to_local(caps.system_one),
-        })
-        .unwrap_or_default();
-    Some(ServedModelDescriptor {
-        requires: descriptor
-            .requires
-            .iter()
-            .map(|r| mesh_llm_types::mesh::ChannelRequirement {
-                channel: r.channel.clone(),
-                terms: r.terms.clone(),
-            })
-            .collect(),
-        identity: proto_identity_to_local(identity),
-        capabilities_known: descriptor
-            .capabilities_known
-            .unwrap_or(capabilities != crate::models::ModelCapabilities::default()),
-        capabilities,
-        topology: descriptor
-            .topology
-            .as_ref()
-            .map(|topology| crate::models::ModelTopology {
-                moe: topology
-                    .moe
-                    .as_ref()
-                    .map(|moe| crate::models::ModelMoeInfo {
-                        expert_count: moe.expert_count,
-                        used_expert_count: moe.used_expert_count,
-                        min_experts_per_node: moe.min_experts_per_node,
-                        source: moe.source.clone(),
-                        ranking_source: moe.ranking_source.clone(),
-                        ranking_origin: moe.ranking_origin.clone(),
-                        ranking: moe.ranking.clone(),
-                        ranking_prompt_count: moe.ranking_prompt_count,
-                        ranking_tokens: moe.ranking_tokens,
-                        ranking_layer_scope: moe.ranking_layer_scope.clone(),
-                    }),
-            }),
-        metadata: descriptor
-            .metadata
-            .as_ref()
-            .map(proto_model_metadata_to_local),
-        receipts: descriptor.receipts.unwrap_or(false),
-    })
+    legacy_model_gates::restore(&source.legacy_lightning_offers, ann)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::ServedModelDescriptor;
     use crate::protocol::convert::proto_ann_to_local;
 
     /// The legacy wire schema is deliberately independent of the current reader.
@@ -341,8 +226,10 @@ mod tests {
         let public_id = |descriptor: &ServedModelDescriptor| {
             crate::mesh::public_model_id_from_identity(&descriptor.identity)
         };
+        let exact = public_id(&decoded(clean.clone())).unwrap();
+        assert_eq!(exact, "org/gated@dev:gated-Q4_K_M.gguf");
         assert_eq!(
-            public_id(&decoded(clean.clone())).as_deref(),
+            mesh_llm_types::mesh::model_names::quant_alias(&exact).as_deref(),
             Some("org/gated@dev:Q4_K_M")
         );
 

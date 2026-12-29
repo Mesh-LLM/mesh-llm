@@ -5,7 +5,30 @@ description: "Node.js and Electron SDK"
 
 # Node.js and Electron SDK
 
-## Install
+## Call remote models with a client-only package
+
+Use `@mesh-llm/sdk-client` on Node.js 24 or later if you have a mesh invitation
+and only need remote inference. Its native addon omits the embedded host and
+serving runtime. Download the tarball and its `.sha256` file for your platform
+from the same [release](https://github.com/Mesh-LLM/mesh-llm/releases).
+Choose `darwin-arm64`, `linux-x64`, `linux-arm64` or `win32-x64`.
+
+On Linux x64, replace VERSION with the release number and save the invitation
+in a private file named `invite.txt`. The bundled example lists chat models
+and streams one reply using automatic routing.
+
+```sh
+sha256sum -c mesh-llm-sdk-client-VERSION-linux-x64.tgz.sha256
+npm install ./mesh-llm-sdk-client-VERSION-linux-x64.tgz
+node node_modules/@mesh-llm/sdk-client/example/client.cjs ./invite.txt
+```
+
+Pass a model ID after `./invite.txt` to choose a specific model. In your own
+code, import `Node` from `@mesh-llm/sdk-client` and use
+`Node.create({ joinTokens: [token] })`. For automatic discovery, owner
+credentials or serving local models, use the embedded package below.
+
+## Install the embedded SDK
 
 Install `@mesh-llm/sdk` with `npm install @mesh-llm/sdk`. The SDK uses a native
 N-API addon and one embedded `Node` with `client`, `serve`, and `combined`

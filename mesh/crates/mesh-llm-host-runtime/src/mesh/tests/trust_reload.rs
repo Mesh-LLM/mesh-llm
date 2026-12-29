@@ -4,11 +4,7 @@ use super::*;
 use crate::crypto::{OwnerKeypair, load_trust_store, save_trust_store};
 use crate::mesh::TrustStoreSource;
 
-type Tunnels = tokio::sync::mpsc::Receiver<(
-    EndpointId,
-    iroh::endpoint::SendStream,
-    iroh::endpoint::RecvStream,
-)>;
+type Tunnels = tokio::sync::mpsc::Receiver<crate::mesh::pre_admission::HttpTunnel>;
 
 /// A node started with the allowlist in the file at `path`, plus `extra_owners`,
 /// and the HTTP tunnels its peers open.
@@ -224,11 +220,7 @@ struct TunnellingPeer {
     mesh: Connection,
     tunnel: (iroh::endpoint::SendStream, iroh::endpoint::RecvStream),
     tunnels: Tunnels,
-    _served: (
-        EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    ),
+    _served: crate::mesh::pre_admission::HttpTunnel,
 }
 
 impl TunnellingPeer {
@@ -271,11 +263,17 @@ impl TunnellingPeer {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_revocation_ends_the_tunnel_of_a_peer_that_announced_its_leave() -> Result<()> {
-    let tunnelling = TunnellingPeer::join().await?;
+async fn a_peer_that_announced_its_leave_loses_its_open_tunnel() -> Result<()> {
+    let mut tunnelling = TunnellingPeer::join().await?;
     tunnelling.peer.broadcast_leaving().await;
-    wait_until_tracked(&tunnelling.node, tunnelling.peer.id(), false).await;
-    tunnelling.assert_revocation_ends_the_tunnel().await
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(30), tunnelling.mesh.closed())
+        .await
+        .expect("a leaving peer's open connection is closed");
+    if !matches!(closed, iroh::endpoint::ConnectionError::Reset) {
+        assert!(closed.to_string().contains("peer-leaving"), "{closed}");
+    }
+    assert!(tunnelling.tunnel.1.read(&mut [0]).await.is_err());
+    Ok(())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -1411,3 +1411,18 @@ async fn a_peer_reached_by_a_second_probe_is_no_longer_marked_dead() -> Result<(
     assert!(!state.departed_peers.contains_key(&remote.id()));
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_that_announced_its_leave_stays_gone() -> Result<()> {
+    let [leaving, other] = [accepting_node().await?, accepting_node().await?];
+    leaving.join(&join_token(&other)).await?;
+    wait_until_connected(&leaving, &other).await;
+    wait_until_connected(&other, &leaving).await;
+    leaving.broadcast_leaving().await;
+    wait_for_state(&other, "departure acknowledged", |state| {
+        !state.peers.contains_key(&leaving.id()) && state.departed_peers.contains_key(&leaving.id())
+    }).await;
+    wait_for_state(&leaving, "departing connection closed", |state| !state.connections.contains_key(&other.id())).await;
+    assert!(other.state.lock().await.departed_peers.contains_key(&leaving.id()));
+    Ok(())
+}

@@ -12,6 +12,24 @@ use iroh::EndpointId;
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
 
+/// Rendezvous order within each admission class. One origin stays sticky for
+/// KV reuse, while other origins spread over the healthy replicas. Changing
+/// one peer's health leaves the relative order of every other peer intact.
+pub fn replica_order_key(
+    origin: EndpointId,
+    peer: EndpointId,
+    deprioritized: bool,
+) -> (bool, std::cmp::Reverse<u64>, EndpointId) {
+    let score = origin
+        .as_bytes()
+        .iter()
+        .chain(peer.as_bytes())
+        .fold(0xcbf29ce484222325u64, |hash, &byte| {
+            hash.wrapping_mul(0x100000001b3) ^ u64::from(byte)
+        });
+    (deprioritized, std::cmp::Reverse(score), peer)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AffinityStats {
     pub entries: usize,
@@ -569,6 +587,22 @@ mod tests {
         let mut bytes = [0u8; 32];
         bytes[0] = seed;
         SecretKey::from_bytes(&bytes).public()
+    }
+
+    #[test]
+    fn replica_affinity_spreads_origins_and_preserves_fallback_order() {
+        let peers = [make_id(1), make_id(2), make_id(3)];
+        let mut winners = std::collections::HashSet::new();
+        for origin in (4..36).map(make_id) {
+            let mut ordered = peers;
+            ordered.sort_by_key(|&peer| replica_order_key(origin, peer, false));
+            let [first, second, third] = ordered;
+            winners.insert(first);
+            ordered.reverse();
+            ordered.sort_by_key(|&peer| replica_order_key(origin, peer, peer == first));
+            assert_eq!(ordered, [second, third, first]);
+        }
+        assert_eq!(winners.len(), peers.len());
     }
 
     fn remote(seed: u8) -> InferenceTarget {
