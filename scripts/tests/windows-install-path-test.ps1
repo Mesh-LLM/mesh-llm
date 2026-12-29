@@ -81,8 +81,18 @@ try {
     Assert-That (Add-InstallDirToPath) "a plain Path is extended"
     Assert-StoredPath "$InstallDir;C:\Tools" "String" "plain Path"
 
+    # Windows does not expand a plain value, so this entry finds nothing.
+    Set-StoredPath "%USERPROFILE%\mesh-llm-path-test\bin" "String"
+    Assert-That (Add-InstallDirToPath) "a variable in a plain Path is not the install directory"
+    Assert-StoredPath "$InstallDir;%USERPROFILE%\mesh-llm-path-test\bin" "String" "variable in a plain Path"
+
+    $env:MESH_LLM_PATH_TEST = "C:\Tools;$InstallDir"
+    Set-StoredPath "%MESH_LLM_PATH_TEST%;C:\Other" "ExpandString"
+    Assert-That (-not (Add-InstallDirToPath)) "a variable that holds several directories is read whole"
+
     Write-Host "windows-install-path-test: all checks passed"
 } finally {
     $env:Path = $savedPath
+    $env:MESH_LLM_PATH_TEST = $null
     [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree($testKey, $false)
 }

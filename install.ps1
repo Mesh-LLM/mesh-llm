@@ -795,18 +795,22 @@ function Add-InstallDirToPath {
     $key = Open-UserEnvironmentKey
     try {
         $userPath = $key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-        foreach ($part in ($userPath -split ";")) {
-            $directory = [Environment]::ExpandEnvironmentVariables($part)
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        if ($key.GetValueNames() -contains "Path") {
+            $kind = $key.GetValueKind("Path")
+        }
+        # Compare with what Windows reads: it expands variables in this type only.
+        $directories = $userPath
+        if ($kind -eq [Microsoft.Win32.RegistryValueKind]::ExpandString) {
+            $directories = [Environment]::ExpandEnvironmentVariables($userPath)
+        }
+        foreach ($directory in ($directories -split ";")) {
             if ($directory.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
                 return $false
             }
         }
 
         $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
-        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-        if ($key.GetValueNames() -contains "Path") {
-            $kind = $key.GetValueKind("Path")
-        }
         $key.SetValue("Path", $newPath, $kind)
     } finally {
         $key.Dispose()
