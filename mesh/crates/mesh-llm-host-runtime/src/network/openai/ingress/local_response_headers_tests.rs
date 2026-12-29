@@ -358,11 +358,18 @@ async fn local_openai_ingress_rejects_foreign_host_and_cross_origin_requests() {
             "expected 403 for host={host} origin={origin:?}, got: {head}"
         );
         let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        let error = body["error"].as_object().expect("error object");
+        assert!(
+            error["message"]
+                .as_str()
+                .is_some_and(|msg| !msg.trim().is_empty())
+        );
+        assert!(error["type"].is_string());
         if path == "/v1/messages" {
             assert_eq!(body["type"], "error");
             assert_eq!(body["error"]["type"], "permission_error");
         } else {
-            assert!(body["type"].is_null());
+            assert!(body.get("type").is_none(), "{body}");
         }
         ingress.await.unwrap();
     }
