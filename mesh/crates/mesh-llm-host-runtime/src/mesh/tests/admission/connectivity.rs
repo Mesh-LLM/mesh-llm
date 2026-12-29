@@ -621,6 +621,7 @@ async fn a_peer_removed_after_a_failed_redial_is_recorded_as_dead() -> Result<()
     for reason in [
         super::super::MeshPeerRemovalReason::ReconnectFailed,
         super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
     ] {
         let peer_id = EndpointId::from(SecretKey::generate().public());
         node.state
@@ -905,6 +906,7 @@ async fn failed_redial_keeps_a_peer_that_reconnected_meanwhile() -> Result<()> {
     for reason in [
         super::super::MeshPeerRemovalReason::ReconnectFailed,
         super::super::MeshPeerRemovalReason::RecoveredGossipFailed,
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
     ] {
         requester.remove_peer(remote.id(), reason).await;
         assert!(
