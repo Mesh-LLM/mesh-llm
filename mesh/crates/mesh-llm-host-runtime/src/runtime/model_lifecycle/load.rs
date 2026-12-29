@@ -1,5 +1,6 @@
 use super::*;
 use crate::inference::skippy;
+use crate::runtime::startup_models::chosen_cache_types;
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 
@@ -865,6 +866,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     load_op.capacity_changed(&runtime_model_name);
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
+    let (cache_k, cache_v) = chosen_cache_types(model_overrides, config.defaults.as_ref());
     let launch = start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
@@ -886,8 +888,8 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             pinned_gpu: hardware.pinned_gpu,
             device_override: admission.device_override,
             capacity_budget_bytes: Some(capacity_budget_bytes),
-            cache_type_k_override: model_overrides.and_then(|m| m.cache_type_k.as_deref()),
-            cache_type_v_override: model_overrides.and_then(|m| m.cache_type_v.as_deref()),
+            cache_type_k_override: cache_k,
+            cache_type_v_override: cache_v,
             n_batch_override: model_overrides.and_then(|m| m.batch),
             n_ubatch_override: model_overrides.and_then(|m| m.ubatch),
             flash_attention_override: model_overrides
