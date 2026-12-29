@@ -193,7 +193,7 @@ fn host_expert_bytes_for_blocks(metadata: &TuneGgufMetadata, blocks: u32) -> Opt
 
 /// Placement settings the written configuration keeps, which the fit must
 /// respect instead of recommending around them.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PlacementConstraints {
     /// A preserved `cpu_moe = false` keeps every routed expert on the
     /// accelerator, so host-expert moves are not available to the plan.
@@ -210,7 +210,7 @@ pub(crate) struct PlacementConstraints {
 /// Resolve the placement the written config will carry, mirroring
 /// `push_cpu_moe_status` (a `cpu_moe` source is preserved in every mode)
 /// and `push_n_cpu_moe_status` (`n_cpu_moe` is preserved unless replaced).
-fn placement_constraints(
+pub(crate) fn placement_constraints(
     apply_mode: TuneApplyMode,
     model_entry: Option<&ModelConfigEntry>,
     defaults: Option<&mesh_llm_config::ModelConfigDefaults>,

@@ -175,3 +175,80 @@ fn an_apply_on_one_node_state_does_not_reach_another_nodes_models() {
         "a model another node loaded under the same id keeps its defaults"
     );
 }
+
+#[test]
+fn a_cli_edit_before_prepare_conflicts_before_live_apply_until_reloaded() {
+    let dir = test_dir();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[gpu]\nparallel = 1\n").unwrap();
+    let state = ConfigState::load(&path).unwrap();
+    let hash = *state.config_hash();
+    let model = registered_model(&state, "config-state-stale-save");
+    let mut stale = state.config().clone();
+    stale.gpu.assignment = GpuAssignment::Pinned;
+    stale.defaults = config_with_temperature("0.0").defaults;
+    let store = ConfigStore::open(&path);
+    store
+        .edit_preserving(|document| {
+            document["gpu"]["parallel"] = 2_i64.into();
+            Ok(())
+        })
+        .unwrap();
+    let edited = std::fs::read(&path).unwrap();
+
+    let raw = config_to_toml(&stale).unwrap();
+    let preparation = state.prepare_apply_with_raw_toml(stale, Some(&raw), 0);
+    let result = apply_prepared_config_with_live_logging(
+        preparation,
+        |_| panic!("a stale apply must stop before persistence"),
+        |_, _| panic!("a stale apply must stop before commit"),
+    );
+    assert!(matches!(
+        result,
+        ApplyResult::RevisionConflict {
+            current_revision: 0
+        }
+    ));
+    assert_eq!(std::fs::read(&path).unwrap(), edited);
+    assert!(!revision_sidecar_path(&path).exists());
+    assert_eq!(state.revision(), 0);
+    assert_eq!(*state.config_hash(), hash);
+    assert_eq!(state.config().gpu.parallel, Some(1));
+    assert_eq!(state.config().gpu.assignment, GpuAssignment::Auto);
+    assert_eq!(model.snapshot().temperature, Some(0.8));
+
+    let mut reloaded = ConfigState::load(&path).unwrap();
+    let mut fresh = reloaded.config().clone();
+    fresh.gpu.assignment = GpuAssignment::Pinned;
+    assert!(matches!(
+        reloaded.apply_with_live_logging(fresh, 0),
+        ApplyResult::Applied { revision: 1, .. }
+    ));
+    let saved = store.load().unwrap();
+    assert_eq!(saved.gpu.parallel, Some(2));
+    assert_eq!(saved.gpu.assignment, GpuAssignment::Pinned);
+}
+
+#[test]
+fn a_hand_edit_during_apply_rolls_back_live_request_defaults() {
+    let dir = test_dir();
+    let path = dir.path().join("config.toml");
+    let mut state = ConfigState::load(&path).unwrap();
+    let model = registered_model(&state, "config-state-hand-edit");
+    let preparation = state.prepare_apply(config_with_temperature("0.0"), 0);
+    let edit = "[gpu]\nparallel = 2\n";
+    let result = apply_prepared_config_with_live_logging(
+        preparation,
+        |pending| {
+            assert_eq!(model.snapshot().temperature, Some(0.0));
+            std::fs::write(&path, edit).unwrap();
+            pending.persist()
+        },
+        |pending, persistence| state.finish_apply(pending, persistence),
+    );
+    assert!(matches!(result, ApplyResult::PersistError(_)));
+    assert_eq!(model.snapshot().temperature, Some(0.8));
+    assert_eq!(state.revision(), 0);
+    assert!(!revision_sidecar_path(&path).exists());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), edit);
+}

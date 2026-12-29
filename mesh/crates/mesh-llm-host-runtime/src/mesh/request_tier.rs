@@ -128,6 +128,11 @@ const SETTING: SettingSpec<BTreeMap<String, InferenceRequestTier>> = SettingSpec
 };
 
 impl RequestTierOwners {
+    #[cfg(test)]
+    pub(super) fn manual(config: &mesh_llm_config::MeshConfig, path: &Path) -> Self {
+        Self(ReloadedSetting::manual(SETTING, config, path))
+    }
+
     pub(crate) fn of(owners: BTreeMap<String, InferenceRequestTier>) -> Self {
         Self(ReloadedSetting::fixed(SETTING, owners))
     }

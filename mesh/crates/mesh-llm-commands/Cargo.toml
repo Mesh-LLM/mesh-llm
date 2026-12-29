@@ -63,6 +63,9 @@ zeroize = { version = "1", features = ["derive"] }
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
+
 [dev-dependencies]
 skippy-coordinator = { workspace = true }
 # rerun_without_bundle_env! for the runtime discovery tests.

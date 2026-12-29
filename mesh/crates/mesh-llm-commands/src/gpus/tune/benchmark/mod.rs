@@ -20,7 +20,7 @@ use trial::{
     build_trial_child_command, trial_chat_request_model, trial_startup_failure_from_log,
     trial_startup_failure_from_log_line,
 };
-pub(crate) use trial_config::trial_config;
+pub(crate) use trial_config::{base_config_parallel, trial_config};
 
 // Re-export types from sibling modules that benchmark consumers need.
 // output_types.rs and benchmark_selection.rs are flat-included in the tune
