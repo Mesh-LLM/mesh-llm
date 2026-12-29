@@ -32,6 +32,21 @@ impl Node {
         Ok(())
     }
 
+    /// Even a refused draft can reveal a newer access policy on disk.
+    fn read_applied_access_settings(&self, applied: bool) {
+        let state = self.config_state.blocking_lock();
+        if state.is_in_memory() {
+            if applied {
+                self.private_nodes.apply_in_memory(state.config());
+                self.request_tier_owners.apply_in_memory(state.config());
+            }
+        } else {
+            drop(state);
+            self.private_nodes.reload_now();
+            self.request_tier_owners.reload_now();
+        }
+    }
+
     pub(crate) async fn apply_runtime_config(
         &self,
         mesh_config: crate::plugin::MeshConfig,
@@ -48,7 +63,12 @@ impl Node {
             .map(|manager| manager.enforced_approvals())
             .unwrap_or_default();
         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins, &enforced)?;
+            if let Err(error) =
+                preflight_pushed_config_for_current_node(&mesh_config, &current_plugins, &enforced)
+            {
+                node.read_applied_access_settings(false);
+                return Err(error);
+            }
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
@@ -58,15 +78,7 @@ impl Node {
                 || runtime.block_on(node.plugin_manager()),
                 runtime.clone(),
             );
-            let state = config_state.blocking_lock();
-            if state.is_in_memory() {
-                node.private_nodes.apply_in_memory(state.config());
-                node.request_tier_owners.apply_in_memory(state.config());
-            } else {
-                drop(state);
-                node.private_nodes.reload_now();
-                node.request_tier_owners.reload_now();
-            }
+            node.read_applied_access_settings(applied.0.is_applied());
             if let Some(revision) = committed_revision(&applied.0) {
                 node.config_revision_tx.send_if_modified(|published| {
                     if revision > *published {

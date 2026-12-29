@@ -114,7 +114,9 @@ pub use self::config::{
     TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
-pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};
+pub(crate) use self::config::{
+    ModelConfigDefaults, SkippyConfig, load_config_with_source, read_config_file,
+};
 pub(crate) use self::config::{
     mesh_requirements_config_to_runtime, mesh_requirements_validation_error,
     validate_config_diagnostics_with_installed_plugin_schemas,

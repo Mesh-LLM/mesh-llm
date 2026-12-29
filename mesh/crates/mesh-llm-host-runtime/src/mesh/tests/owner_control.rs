@@ -339,3 +339,71 @@ async fn scan_timeout_releases_caller_while_reconciliation_finishes() -> Result<
     );
     Ok(())
 }
+
+#[tokio::test]
+#[serial]
+async fn runtime_control_refusals_refresh_access_without_replacing_disk_edits() -> Result<()> {
+    use crate::mesh::request_tier::InferenceRequestTier;
+    use crate::runtime::config_state::{ApplyResult, ConfigState};
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    let private_peer = make_test_endpoint_id(41);
+    let tier_peer = make_test_endpoint_id(42);
+    let owner = "11".repeat(32);
+    std::fs::write(
+        &path,
+        format!(
+            "[private]\nnodes = [\"{private_peer}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+        ),
+    )?;
+    let mut node = Node::new_for_tests(super::NodeRole::Worker).await?;
+    let state = ConfigState::load_fixture(&path)?;
+    node.private_nodes = crate::mesh::private_nodes::PrivateNodes::manual(state.config(), &path);
+    node.request_tier_owners =
+        crate::mesh::request_tier::RequestTierOwners::manual(state.config(), &path);
+    let hash = *state.config_hash();
+    *node.config_state.lock().await = state;
+    let mut peer = make_test_peer(tier_peer, None, 0);
+    peer.owner_summary = verified_owner_summary(&owner);
+    node.insert_test_peer_without_liveness(peer).await;
+    assert!(node.is_private_node(private_peer));
+    assert_eq!(
+        node.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Trusted
+    );
+
+    let edit = "[gpu]\nparallel = 2\n";
+    std::fs::write(&path, edit)?;
+    let mut invalid = plugin::MeshConfig::default();
+    invalid.gpu.assignment = plugin::GpuAssignment::Pinned;
+    invalid.models.push(plugin::ModelConfigEntry {
+        model: "stale-test-model.gguf".into(),
+        gpu_id: Some("pci:ffff:ff:1f.7".into()),
+        ..Default::default()
+    });
+    let err = node
+        .apply_runtime_config(invalid, None, 0)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("pinned GPU preflight"));
+    assert!(!node.is_private_node(private_peer));
+    assert_eq!(
+        node.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Mesh
+    );
+    assert_eq!(std::fs::read_to_string(&path)?, edit);
+
+    let (result, revision, current_hash) = node
+        .apply_runtime_config(plugin::MeshConfig::default(), None, 0)
+        .await?;
+    assert!(matches!(
+        result,
+        ApplyResult::RevisionConflict {
+            current_revision: 0
+        }
+    ));
+    assert_eq!((revision, current_hash), (0, hash));
+    assert_eq!(std::fs::read_to_string(&path)?, edit);
+    Ok(())
+}

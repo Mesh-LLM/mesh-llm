@@ -69,6 +69,7 @@ async fn scoped_node(directory: &Path, name: &str, seed: u8) -> Node {
             key: iroh::SecretKey::generate(),
             state_dir: directory.to_owned(),
         }),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     })
     .await
     .unwrap();

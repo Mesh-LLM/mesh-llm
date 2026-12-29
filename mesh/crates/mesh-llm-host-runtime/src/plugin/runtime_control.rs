@@ -224,7 +224,7 @@ async fn apply_config(
         if current.revision() != request.expected_revision {
             let revision = current.revision();
             drop(current);
-            return revision_conflict(revision);
+            return revision_conflict(request.expected_revision, revision);
         }
         crate::protocol::config_redaction::restore_redacted_telemetry_headers(
             &mut config,
@@ -245,7 +245,9 @@ async fn apply_config(
         .apply_runtime_config(config, raw_toml, request.expected_revision)
         .await
     {
-        Ok((result, revision, hash)) => apply_result_body(result, revision, hash),
+        Ok((result, revision, hash)) => {
+            apply_result_body(result, request.expected_revision, revision, hash)
+        }
         Err(error) => error_body(400, &error.to_string()),
     }
 }
@@ -265,11 +267,14 @@ struct RuntimeConfigApply {
 
 fn apply_result_body(
     result: ApplyResult,
+    expected_revision: u64,
     current_revision: u64,
     current_hash: [u8; 32],
 ) -> proto::RuntimeControlResponse {
     match result {
-        ApplyResult::RevisionConflict { current_revision } => revision_conflict(current_revision),
+        ApplyResult::RevisionConflict { current_revision } => {
+            revision_conflict(expected_revision, current_revision)
+        }
         ApplyResult::Applied {
             revision,
             hash,
@@ -346,11 +351,16 @@ fn apply_body(
     )
 }
 
-fn revision_conflict(revision: u64) -> proto::RuntimeControlResponse {
+fn revision_conflict(expected: u64, revision: u64) -> proto::RuntimeControlResponse {
+    let message = if expected == revision {
+        "Config changed on disk. Check the file, restore it if missing, and validate its access rules before restarting the node. Fetch a fresh snapshot before applying again."
+    } else {
+        "runtime configuration revision changed"
+    };
     json_body(
         409,
         &serde_json::json!({
-            "error": "runtime configuration revision changed",
+            "error": message,
             "current_revision": revision,
         }),
     )

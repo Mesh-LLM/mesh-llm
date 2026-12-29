@@ -146,10 +146,13 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 ## Local action
 
-`.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
+`.github/actions/setup` installs Rust 1.100.1 with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
 (including `mold`, `lld`, `jq`), and `lld` on macOS. Windows uses the pinned
 Just package for its architecture. Windows ARM64 also verifies the Rust host target.
+
+Keep the Rust version in this action, the Skippy override step in `ci.yml`
+and the Pages build in `website-pages.yml` aligned with `rust-toolchain.toml`.
 
 ## Secrets and variables
 

@@ -45,6 +45,7 @@ lint *ARGS:
         powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1 && \
         powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/build-skippy-windows-test.ps1; \
     fi
+    scripts/tests/swift-toolchain-test.sh
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
     scripts/tests/plugin-sdk-dependencies-test.sh

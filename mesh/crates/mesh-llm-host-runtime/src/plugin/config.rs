@@ -33,23 +33,35 @@ pub struct ConfigFileValidation {
 }
 
 pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
-    let path = config_path(override_path)?;
-    let mut config = if path.exists() {
-        let raw = std::fs::read_to_string(&path)
-            .with_context(|| format!("Failed to read config {}", path.display()))?;
-        parse_config_toml(&raw).with_context(|| format!("Invalid config {}", path.display()))?
+    load_config_with_source(&config_path(override_path)?).map(|(config, _)| config)
+}
+
+pub(crate) fn read_config_file(path: &Path) -> Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => Ok(Some(raw)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => {
+            Err(error).with_context(|| format!("Failed to read config {}", path.display()))
+        }
+    }
+}
+
+pub(crate) fn load_config_with_source(path: &Path) -> Result<(MeshConfig, Option<String>)> {
+    let source = read_config_file(path)?;
+    let mut config = if let Some(raw) = source.as_deref() {
+        parse_config_toml(raw).with_context(|| format!("Invalid config {}", path.display()))?
     } else {
         MeshConfig::default()
     };
     apply_env_overrides(&mut config)?;
     config.source_directory = Some(
-        std::path::absolute(&path)?
+        std::path::absolute(path)?
             .parent()
             .unwrap_or(Path::new("."))
             .to_path_buf(),
     );
 
-    Ok(config)
+    Ok((config, source))
 }
 
 pub fn parse_config_toml(raw: &str) -> Result<MeshConfig> {

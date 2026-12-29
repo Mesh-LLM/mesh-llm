@@ -418,3 +418,32 @@ fn model_intents_accept_the_documented_shapes() {
         model_intent(request, "intent-1".to_string(), DRAIN).expect(intent_json);
     }
 }
+
+#[tokio::test]
+#[serial]
+async fn missing_config_at_the_same_revision_reports_a_disk_conflict() -> anyhow::Result<()> {
+    let node = node_with(Some(declaring_plugin_manager().await)).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "[gpu]\nparallel = 2\n")?;
+    node.replace_config_state_for_test(&path).await?;
+    std::fs::remove_file(&path)?;
+
+    let response = apply_config(
+        &node,
+        proto::ApplyRuntimeConfigRequest {
+            config_json: serde_json::to_string(&MeshConfig::default())?,
+            expected_revision: 0,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert_eq!(response.status, 409, "{}", response.body_json);
+    let body: serde_json::Value = serde_json::from_str(&response.body_json)?;
+    assert_eq!(body["current_revision"], 0);
+    let message = body["error"].as_str().unwrap();
+    assert!(message.contains("changed on disk"));
+    assert!(message.contains("restore it if missing"));
+    assert!(!path.try_exists()?);
+    Ok(())
+}

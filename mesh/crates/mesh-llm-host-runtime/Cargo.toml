@@ -34,6 +34,8 @@ dynamic-native-runtime = [
 claude-code-integration = []
 # Extends the real-client smoke through a credentialed Anthropic Claude model.
 claude-live-model-integration = ["claude-code-integration"]
+# Exposes the local-stream A/B benchmark harness to integration perf tests.
+bench-support = []
 # Compile-gated synthetic inference backend and virtual hardware personas for
 # fast local multi-node, UI, routing, and fault-injection verification without
 # a native Skippy runtime or model weights. Never enabled in release builds.
@@ -181,6 +183,9 @@ iroh-relay = { version = "1.6.0", features = ["server", "test-utils"] }
 # The toy model and its honest turn, for the receipt audit's policy tests.
 skippy-receipts = { workspace = true, features = ["test-support"] }
 
+[[test]]
+name = "local_stream_perf_ab"
+required-features = ["bench-support"]
 [target.'cfg(windows)'.dev-dependencies]
 # Closing a real console window in the termination-signal tests.
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

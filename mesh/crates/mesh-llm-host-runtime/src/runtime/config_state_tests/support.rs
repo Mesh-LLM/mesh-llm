@@ -344,3 +344,17 @@ pub(super) fn assert_representative_nested_fields(config: &MeshConfig) {
         "model-alias"
     );
 }
+
+impl ConfigState {
+    /// Parse the fixture without applying the builder's runtime overrides.
+    pub(crate) fn load_fixture(path: &Path) -> Result<Self> {
+        let raw = read_config_file(path)?;
+        let mut config = raw
+            .as_deref()
+            .map(crate::plugin::parse_config_toml)
+            .transpose()?
+            .unwrap_or_default();
+        config.source_directory = std::path::absolute(path)?.parent().map(Path::to_path_buf);
+        Ok(Self::from_file(path, config, raw))
+    }
+}
