@@ -50,7 +50,7 @@ async fn unverified_identity_requests_are_rejected_without_forwarding_to_mesh() 
 }
 
 #[tokio::test(start_paused = true)]
-async fn runtime_control_releases_a_reply_when_the_plugin_stops_reading() {
+async fn runtime_control_drops_its_sender_when_the_outbound_queue_stays_full() {
     let (mesh_tx, mut events) = mpsc::channel(1);
     let (outbound, mut replies) = mpsc::channel(1);
     outbound.send(proto::Envelope::default()).await.unwrap();
