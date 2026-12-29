@@ -2,8 +2,8 @@
 //!
 //! The launcher runs `mesh-llm client --auto` as a child process. The child
 //! joins the mesh the user asked for: the top-level joining flags
-//! (`--mesh-discovery-mode`, `--join`, `--join-file`) and `--config` are passed
-//! on to it.
+//! (`--mesh-discovery-mode`, `--discover`, `--join`, `--join-file`) and
+//! `--config` are passed on to it.
 use std::ffi::OsString;
 use std::io::Write;
 use std::net::Ipv4Addr;
@@ -35,6 +35,7 @@ impl BackgroundNodeOptions<'_> {
                 "--mesh-discovery-mode",
                 self.joining.mesh_discovery_mode != MeshDiscoveryMode::Nostr,
             ),
+            ("--discover", self.joining.discover.is_some()),
         ]
         .into_iter()
         .filter_map(|(flag, given)| given.then_some(flag))
@@ -158,7 +159,8 @@ async fn another_node_starts(console_port: Option<u16>) -> bool {
 ///
 /// The discovery mode is always passed, so the child never falls back to its
 /// own default. `--auto` stays next to a join token: with a token configured,
-/// the runtime skips discovery and joins with the token.
+/// the runtime skips discovery and joins with the token. It stays next to
+/// `--discover=<name>` too: the name then picks the mesh the child joins.
 pub(super) fn client_args(
     port: u16,
     console_port: Option<u16>,
@@ -181,6 +183,12 @@ pub(super) fn client_args(
     let joining = options.joining;
     args.push("--mesh-discovery-mode".into());
     args.push(joining.mesh_discovery_mode.as_str().into());
+    // `--discover` takes its mesh name only after `=`.
+    match joining.discover.as_deref() {
+        Some("") => args.push("--discover".into()),
+        Some(name) => args.push(format!("--discover={name}").into()),
+        None => {}
+    }
     for token in &joining.join {
         args.push("--join".into());
         args.push(token.into());
