@@ -171,6 +171,20 @@ case "$(uname -s)" in
             # Skippy checks for conflicts between -Target and the environment.
             export CARGO_BUILD_TARGET="$target"
         fi
+        # Skippy passes every patch path to one git am. A nested checkout
+        # can exceed the Windows command line limit. Preserve the relative
+        # paths and bytes used by Skippy's patch digest under a shorter root.
+        if [[ -z "${LLAMA_PATCH_DIR:-}" && -d "$checkout/llama_cpp/patches" ]]; then
+            temp_root="$(cygpath -u "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
+            patch_temp="$(mktemp -d "$temp_root/p.XXXXXXXX")"
+            trap 'rm -rf "$patch_temp"' EXIT
+            short_root="$(cygpath -m "$patch_temp")"
+            original_root="$(cygpath -m "$checkout/llama_cpp/patches")"
+            if (( ${#short_root} < ${#original_root} )); then
+                cp -R "$checkout/llama_cpp/patches/." "$patch_temp/"
+                export LLAMA_PATCH_DIR="$short_root"
+            fi
+        fi
         # Runs Skippy's build-windows.ps1, again if Git Bash itself crashed.
         wrapper="$(cygpath -w "$REPO_ROOT/scripts/build-skippy-windows.ps1")"
         (cd "$checkout" && powershell -NoProfile -ExecutionPolicy Bypass -File "$wrapper" \

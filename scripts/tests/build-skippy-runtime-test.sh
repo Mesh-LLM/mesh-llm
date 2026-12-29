@@ -43,3 +43,45 @@ jq -e '.runtime.backend.kind == "cpu"' "$arm_runtime/skippy-test/manifest.json" 
 [[ "$(wc -l <"$FETCH_LOG" | tr -d ' ')" == 2 ]]
 [[ "$(tail -n 1 "$FETCH_LOG")" == aarch64-pc-windows-msvc ]]
 echo 'skippy runtime cache: ok'
+
+# Exercise the Windows source path without requiring MSVC. The fake build
+# checks that the short directory still contains the complete patch tree.
+mkdir -p "$work/mesh/.cargo" "$work/temp dir"
+checkout="$work/mesh/.deps/skippy"
+mkdir -p "$checkout/llama_cpp/patches/generated"
+printf 'patch\n' >"$checkout/llama_cpp/patches/0001-one.patch"
+printf 'series\n' >"$checkout/llama_cpp/patches/generated/series"
+printf '# checkout: %s\n' "$checkout" >"$work/mesh/.cargo/skippy-local.toml"
+printf '#!/bin/sh\necho "local checkout"\n' >"$work/mesh/scripts/skippy-source.sh"
+printf '#!/bin/sh\necho MINGW64_NT\n' >"$work/bin/uname"
+cat >"$work/bin/cygpath" <<'EOF'
+#!/bin/sh
+echo "$2"
+EOF
+cat >"$work/bin/git" <<'EOF'
+#!/bin/sh
+[ "$3" = rev-parse ] || exit 1
+echo deadbeef
+EOF
+cat >"$work/bin/powershell" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$LLAMA_PATCH_DIR" >"$RUNNER_TEMP/selected"
+diff -r llama_cpp/patches "$LLAMA_PATCH_DIR"
+mkdir -p dist/native-runtimes
+exit "${FAKE_EXIT:-0}"
+EOF
+chmod +x "$work/bin/"*
+export RUNNER_TEMP="$work/temp dir"
+unset LLAMA_PATCH_DIR
+build="$work/mesh/scripts/build-skippy-runtime.sh"
+"$build" --backend cpu >/dev/null
+selected="$(cat "$RUNNER_TEMP/selected")"
+[[ "$selected" == "$RUNNER_TEMP"/p.* && ! -e "$selected" ]]
+rm "$RUNNER_TEMP/selected"
+if FAKE_EXIT=1 "$build" --backend cpu >/dev/null; then exit 1; fi
+selected="$(cat "$RUNNER_TEMP/selected")"
+[[ "$selected" == "$RUNNER_TEMP"/p.* && ! -e "$selected" ]]
+LLAMA_PATCH_DIR="$checkout/llama_cpp/patches" "$build" --backend cpu >/dev/null
+[[ "$(cat "$RUNNER_TEMP/selected")" == "$checkout/llama_cpp/patches" ]]
+echo 'skippy Windows patch staging: ok'
