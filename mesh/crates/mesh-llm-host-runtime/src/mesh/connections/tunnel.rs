@@ -7,7 +7,7 @@ impl Node {
         conn: Connection,
         remote: EndpointId,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
-        Box::pin(self._dispatch_streams(conn, remote))
+        Box::pin(self._dispatch_streams(conn, remote, None))
     }
 
     pub(crate) async fn dispatch_mesh_stream(
@@ -60,7 +60,12 @@ impl Node {
         true
     }
 
-    pub(crate) async fn _dispatch_streams(&self, conn: Connection, remote: EndpointId) {
+    pub(crate) async fn _dispatch_streams(
+        &self,
+        conn: Connection,
+        remote: EndpointId,
+        passive_http: Option<std::sync::Arc<tokio::sync::Notify>>,
+    ) {
         let protocol = connection_protocol(&conn);
         let dispatcher_stable_id = conn.stable_id();
         let pre_admission_slots = super::super::pre_admission::PreAdmissionSlots::new();
@@ -89,6 +94,16 @@ impl Node {
             // An enforced owner policy lets only gossip in before admission.
             if accepted.stream_type != STREAM_GOSSIP {
                 admitted_stream.notify_one();
+            }
+            // Only a permitted HTTP stream establishes a passive SDK session.
+            if accepted.stream_type == STREAM_TUNNEL_HTTP
+                && let Some(signal) = &passive_http
+            {
+                signal.notify_one();
+            }
+            if accepted.stream_type == STREAM_PEER_LEAVING {
+                self.spawn_peer_leaving_stream(accepted.remote, recv, dispatcher_stable_id);
+                continue;
             }
             let slot = match pre_admission_slots.claim(accepted.stream_type) {
                 super::super::pre_admission::SlotClaim::Unlimited => None,

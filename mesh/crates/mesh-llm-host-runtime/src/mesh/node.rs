@@ -101,6 +101,8 @@ pub struct Node {
     pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
     /// Node-wide permit pool bounding concurrent inbound mesh connections.
     pub(crate) inbound_connection_slots: Arc<tokio::sync::Semaphore>,
+    #[cfg(test)]
+    pub(crate) test_admission_deadline: Option<std::time::Duration>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -908,6 +910,8 @@ impl Node {
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
             test_apply_config_deadline: Arc::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),

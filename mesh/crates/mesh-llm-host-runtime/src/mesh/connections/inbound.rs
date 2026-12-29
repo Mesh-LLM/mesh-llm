@@ -5,7 +5,11 @@ mod control;
 mod stage;
 
 impl Node {
-    pub(crate) async fn handle_incoming(&self, incoming: iroh::endpoint::Incoming) -> Result<()> {
+    pub(crate) async fn handle_incoming(
+        &self,
+        incoming: iroh::endpoint::Incoming,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<()> {
         let started = std::time::Instant::now();
         let mut accepting = incoming.accept().inspect_err(|_| {
             record_mesh_operational_event_with_context(
@@ -32,6 +36,15 @@ impl Node {
             );
         })?;
         let remote = conn.remote_id();
+        // The connection owns the permit, even when dispatch returns early
+        // or recovery continues after the transport has closed.
+        let closed = conn.weak_handle();
+        tokio::spawn(async move {
+            closed.closed().await;
+            drop(permit);
+        });
+        let passive_http = std::sync::Arc::new(tokio::sync::Notify::new());
+        self.spawn_admission_deadline(&conn, remote, passive_http.clone());
         if self.handle_stage_alpn(&alpn, conn.clone(), remote).await {
             return Ok(());
         }
@@ -79,21 +92,27 @@ impl Node {
             self.spawn_reconnect_gossip(conn.clone(), remote);
         }
 
-        if !admitted {
-            self.spawn_admission_deadline(&conn, remote);
-        }
-
-        self.dispatch_streams(conn, remote).await;
+        self._dispatch_streams(conn, remote, Some(passive_http))
+            .await;
         Ok(())
     }
 
-    pub(crate) fn spawn_admission_deadline(&self, conn: &Connection, remote: EndpointId) {
+    pub(crate) fn spawn_admission_deadline(
+        &self,
+        conn: &Connection,
+        remote: EndpointId,
+        passive_http: std::sync::Arc<tokio::sync::Notify>,
+    ) {
         let node = self.clone();
         let weak = conn.weak_handle();
         let deadline = super::super::pre_admission::INBOUND_ADMISSION_DEADLINE;
+        #[cfg(test)]
+        let deadline = self.test_admission_deadline.unwrap_or(deadline);
         tokio::spawn(async move {
             tokio::select! {
+                biased;
                 _ = weak.closed() => {}
+                _ = passive_http.notified() => {}
                 _ = tokio::time::sleep(deadline) => {
                     let admitted = {
                         let state = node.state.lock().await;
@@ -155,44 +174,49 @@ impl Node {
         Ok(())
     }
 
+    /// The next stream that says what it carries. Fails only once the
+    /// connection is closed: a stream dropped before its type byte says
+    /// nothing about the connection, which may be carrying other streams.
     pub(crate) async fn accept_mesh_stream(
         &self,
         conn: &Connection,
         protocol: ControlProtocol,
     ) -> Result<AcceptedMeshStream, ()> {
         let remote = conn.remote_id();
-        let (send, mut recv) = conn.accept_bi().await.map_err(|error| {
-            tracing::info!("Connection to {} closed: {error}", remote.fmt_short());
-            self.capture_connection_event(ConnectionCaptureEvent {
-                event: "peer_connection_closed",
+        loop {
+            let (send, mut recv) = conn.accept_bi().await.map_err(|error| {
+                tracing::info!("Connection to {} closed: {error}", remote.fmt_short());
+                self.capture_connection_event(ConnectionCaptureEvent {
+                    event: "peer_connection_closed",
+                    remote,
+                    direction: "unknown",
+                    phase: "accept_bi",
+                    protocol: Some(protocol),
+                    path_type: None,
+                    rtt_ms: None,
+                    admitted_peer: None,
+                    reason: Some("accept_bi_error"),
+                });
+            })?;
+            let mut type_buf = [0u8; 1];
+            if !matches!(
+                tokio::time::timeout(
+                    MESH_STREAM_TYPE_READ_TIMEOUT,
+                    recv.read_exact(&mut type_buf),
+                )
+                .await,
+                Ok(Ok(_))
+            ) {
+                let _ = recv.stop(0u32.into());
+                continue;
+            }
+            return Ok(AcceptedMeshStream {
                 remote,
-                direction: "unknown",
-                phase: "accept_bi",
-                protocol: Some(protocol),
-                path_type: None,
-                rtt_ms: None,
-                admitted_peer: None,
-                reason: Some("accept_bi_error"),
+                send,
+                recv,
+                stream_type: type_buf[0],
             });
-        })?;
-        let mut type_buf = [0u8; 1];
-        if !matches!(
-            tokio::time::timeout(
-                MESH_STREAM_TYPE_READ_TIMEOUT,
-                recv.read_exact(&mut type_buf),
-            )
-            .await,
-            Ok(Ok(_))
-        ) {
-            let _ = recv.stop(0u32.into());
-            return Err(());
         }
-        Ok(AcceptedMeshStream {
-            remote,
-            send,
-            recv,
-            stream_type: type_buf[0],
-        })
     }
 
     /// Enforce stream permissions and peer admission before dispatching mesh traffic.

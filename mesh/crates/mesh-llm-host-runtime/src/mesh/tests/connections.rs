@@ -490,7 +490,7 @@ async fn make_configured_test_node(
         route_target_health: Arc::new(std::sync::OnceLock::new()),
         plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
         model_requirements: Default::default(),
-            unmatched_model_requirements: Default::default(),
+        unmatched_model_requirements: Default::default(),
         config_revision_tx: {
             let (tx, _rx) = tokio::sync::watch::channel(0u64);
             Arc::new(tx)
@@ -507,6 +507,8 @@ async fn make_configured_test_node(
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
         test_apply_config_deadline: Arc::default(),
+        #[cfg(test)]
+        test_admission_deadline: None,
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),

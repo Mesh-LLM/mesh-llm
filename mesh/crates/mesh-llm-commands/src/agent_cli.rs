@@ -572,6 +572,14 @@ async fn check_mesh_for(
             node_options,
             lifetime,
         )?);
+    } else {
+        let unused = node_options.flags_for_a_new_node().join(", ");
+        if !unused.is_empty() {
+            writeln!(
+                err,
+                "ℹ️ mesh-llm already runs on port {port} and keeps its own settings; ignored: {unused}"
+            )?;
+        }
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");

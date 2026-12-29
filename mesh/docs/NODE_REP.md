@@ -62,7 +62,8 @@ each new failure, up to 5 minutes. No trial starts while the peer still has a
 request in flight from this node, so a peer that hangs holds one trial at most.
 A peer whose last outcome was a timeout gets no trial, because it would cost
 another caller the whole timeout. These limits hold while a clean peer is
-available: when every candidate is penalized, the draw is among all of them.
+available: when every candidate is penalized, the draw is among the idle ones
+whose trial is due, or among all of them if there is none.
 Any penalty ends 20 minutes after the peer's last success or failure. Ranking
 the peer behind others does not extend it.
 

@@ -962,7 +962,8 @@ impl Node {
     pub async fn broadcast_leaving(&self) {
         let my_id_bytes = self.endpoint.id().as_bytes().to_vec();
         let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.left = true;
             state
                 .connections
                 .iter()

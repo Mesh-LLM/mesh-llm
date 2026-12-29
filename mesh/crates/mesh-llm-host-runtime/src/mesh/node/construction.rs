@@ -257,6 +257,8 @@ impl Node {
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
             #[cfg(test)]
             test_apply_config_deadline: Arc::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
