@@ -1006,6 +1006,15 @@ threads = 0
 }
 
 #[test]
+fn the_runtime_loads_every_cache_type_a_setting_can_name() {
+    for name in mesh_llm_config::KV_CACHE_TYPES {
+        if name != "auto" {
+            skippy_runtime::parse_cache_type(name).expect("a cache type the runtime loads");
+        }
+    }
+}
+
+#[test]
 fn auto_draft_cache_types_fall_back_to_the_default() {
     let config = parse_config(
         r#"

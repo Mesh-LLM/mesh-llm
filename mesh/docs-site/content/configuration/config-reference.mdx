@@ -17,8 +17,8 @@ wiring status, and whether a CLI flag exists for it.
 Status values used below:
 
 - **wired** — the field changes runtime behavior today.
-- **partial** — part of the field's path, or only some of its values, take effect.
-- **unwired** — the schema accepts and validates the value, but no consumer reads it yet.
+- **partial** — part of the field's path, or only some of its values, take effect. A node still refuses the `hardware.*` fields marked partial, even at their default.
+- **unwired** — the setting has no effect. Leave it out. `mesh-llm config validate` and startup reject explicit values unless the field’s status lists an exception.
 - **rejected** — `mesh-llm config validate` fails the field; see [Unsupported and reserved settings](#unsupported-and-reserved-settings).
 
 Precedence for every field below: request value (where applicable), then
@@ -214,11 +214,11 @@ normal warnings in every mode.
 | `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
 | `specialties` | array of object | inferred from curated model identity/GGUF metadata when unset; `[]` marks a model generalist; entries `{ domain, scope?, description? }` advertise domain expertise for specialist decision routing | `[[models]]` only | model reload | wired | none |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
-| `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
+| `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | not read (accepted and ignored; name the file in `model` or `hardware.model_path`) | none |
 | `model_fit.ctx_size` | integer | unset (auto) | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
 | `model_fit.batch` | integer | unset (auto, `n_batch`) | both | model reload | wired | none |
 | `model_fit.ubatch` | integer | unset (auto, `n_ubatch`); must not exceed `batch` | both | model reload | wired | none |
-| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit schema values are `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, and `q5_1`, gated by runtime support | both | model reload | wired | none |
+| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit values are `f16`, `q8_0`, and `q4_0` | both | model reload | wired | none |
 | `model_fit.kv_offload` | bool-or-`auto` | `auto` | both | model reload | wired | none |
 | `model_fit.kv_unified` | bool-or-`auto` | `auto` derives from lane count; `false` requests per-sequence KV (multi-lane activation exports require unified KV) | both | model reload | wired (hidden compatibility setting) | none |
 | `model_fit.cache_ram_mib` | integer | `0`/unset = host-RAM L2 disabled | both | model reload | wired; requires prefix caching and active L3 | none |
@@ -237,8 +237,8 @@ normal warnings in every mode.
 | `model_fit.prefix_cache.shutdown_flush_timeout_ms` | integer | `5000` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
 | `model_fit.prefix_cache.model_disk_budget_bytes` | integer | unset leaves the model uncapped by the node-wide disk budget alone | both | model reload | wired | none |
 | `model_fit.prefix_cache.model_disk_low_water_percent` | integer | `75`; requires `model_disk_budget_bytes` | both | model reload | wired | none |
-| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired | none |
-| `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired | none |
+| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired (omit this field, even for `0`) | none |
+| `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired (`auto` and `false` are accepted) | none |
 | `model_fit.swa_full` | boolean | unset | both | model reload | wired | none |
 | `model_fit.checkpoint_interval`<br />`model_fit.checkpoint_count` | integer | unset (disabled) | both | model reload | unwired | none |
 | `model_fit.lookup_cache_static`<br />`model_fit.lookup_cache_dynamic` | string | unset | both | model reload | unwired | none |
@@ -261,12 +261,12 @@ Lifecycle settings apply to native and provider model entries. Native policy cha
 | `hardware.device` | string | unset (auto) | both | model reload | wired | `--device` |
 | `hardware.gpu_layers` | integer-or-`auto` | `auto`; `-1` means all where the backend supports it | both | model reload | wired | `--gpu-layers` |
 | `hardware.stage_layer_start`<br />`hardware.stage_layer_end` | integer | planner-generated unless pinned; `start >= 0`, `end > start` | both | model reload | wired (staged mode only) | none |
-| `hardware.placement` | enum | `auto` (default), `pooled`, `separated` | both | model reload | unwired (passes validation, then fails at model load) | none |
-| `hardware.tensor_split` | comma ratios or string | unset | both | model reload | unwired (passes validation, then fails at model load; the separate `--tensor-split` CLI flag has its own plumbing) | `--tensor-split` (separate code path, does not read this field) |
+| `hardware.placement` | enum | `auto` (default), `pooled`, `separated` | both | model reload | unwired | none |
+| `hardware.tensor_split` | comma ratios or string | unset | both | model reload | unwired (the separate `--tensor-split` CLI flag has its own plumbing) | `--tensor-split` (separate code path, does not read this field) |
 | `hardware.split_mode` | enum | `auto` (default), `none`, `layer`, `row`, `tensor` | both | model reload | partial (single-node resolution only; multi-node stages use auto) | none |
 | `hardware.main_gpu` | integer | unset (auto); overrides the derived GPU index when `split_mode` resolves to `none` | both | model reload | partial (single-node resolution only; multi-node stages use auto) | none |
 | `hardware.cpu_moe`<br />`hardware.n_cpu_moe` | bool-or-`auto` / integer | routed experts stay on the accelerator (`auto`) | both | model reload | wired (routed experts of the selected blocks load into host memory; `n_cpu_moe` counts blocks from block 0 like llama.cpp `--n-cpu-moe`; `cpu_moe = false` wins over `n_cpu_moe`) | none |
-| `hardware.fit_target_mib` | integer | optional | both | model reload | wired (GPU tuner authors it and Skippy fit planning consumes it) | derived from allocatable memory when unset |
+| `hardware.fit_target_mib` | integer | optional | both | model reload | read by `mesh-llm benchmark tune` only; serving does not use it | derived from allocatable memory when unset |
 | `hardware.safety_margin_gb` | float | not a saved key; documented mapping only | both | model reload | wired (feeds `fit_target_mib` derivation; on an integrated GPU outside macOS, the planner also keeps an automatic context out of the `[defaults]` margin, and only the minimum context, or a plan that already loaded once, may use part of it) | none |
 | `hardware.fit_context` | bool-or-`auto` | unsupported | both | not applicable | rejected | none |
 | `hardware.lora_adapters` | array of string | unsupported | both | not applicable | rejected | none |
@@ -308,7 +308,7 @@ per-tensor device overrides. None of these has a schema key yet.
 | `throughput.cpu_affinity` | string or list | unsupported | both | not applicable | rejected (no inference-thread affinity consumer) | none |
 | `throughput.numa` | string | unsupported | both | not applicable | rejected (the embedded runtime exposes no NUMA policy) | none |
 | `throughput.slot_prompt_similarity` | float | unsupported | both | not applicable | rejected (Skippy prefix reuse has no similarity threshold) | none |
-| `throughput.tuning_profile` | enum | `throughput`, `balanced` (default), `saver` | both | model reload | wired (expands batch, ubatch, parallel, and continuous batching) | none |
+| `throughput.tuning_profile` | enum | `throughput`, `balanced` (default), `saver` | both | model reload | wired (sets batch, ubatch, and continuous batching; it does not change the number of lanes) | none |
 
 ## Group 6: Skippy staged serving, transport, topology, and lifecycle
 
@@ -330,10 +330,13 @@ per-tensor device overrides. None of these has a schema key yet.
 | `skippy.prefill_chunk_schedule` | string | unset | both | model reload | wired (staged mode only; monotonic comma-separated positive integers) | none |
 | `skippy.activation_codec` | enum | `f16` (default), `lossless`, `bf16`, `s8-row`, `fp8-e4m3-row`, `fp8-e4m3-block32`, `fp8-e5m2-row`, `f32` | both | model reload | wired (split serving only; the split's coordinator chooses and every stage follows its stage load; `f16` halves activation bytes and rounds each activation to half precision (100% top-1 agreement with single-node decode on Qwen3.5-4B; a value outside the finite f16 range fails the frame), `lossless` sends exact values, `bf16` also halves them, `s8-row` and the `fp8-*` codecs quarter them with measurable drift) | none |
 
-Staged-only controls stay staged-only: lifecycle intervals, prefill controls,
-and manual stage layer ranges only take effect
-when the model actually runs in staged mode. The hidden
-`--split-topology-lock` remains a maintainer compatibility flag. New operator
+Lifecycle intervals only take effect in staged mode. When one node serves the
+whole model, omit `prefill_chunking` or set it to `"auto"` in both the defaults
+and the model entry. The model fails to load if either selects another chunking
+mode, sets a positive `prefill_chunk_size`, supplies a `prefill_chunk_schedule`,
+or specifies a manual stage layer range.
+
+The hidden `--split-topology-lock` remains a maintainer compatibility flag. New operator
 configuration should use typed per-model `topology`; explicit `--model` and
 `--gguf` continue to bypass configured `[[models]]` entries and their topology.
 
@@ -353,7 +356,7 @@ configuration should use typed per-model `topology`; explicit `--model` and
 | `speculative.draft_split_probability` | float | `0.0`–`1.0` | both | model reload | wired (deterministic per-window probability for splitting draft verification spans) | none |
 | `speculative.draft_gpu_layers` | integer | planner or runtime default | both | model reload | wired (may propagate on the staged draft path) | none |
 | `speculative.draft_device`<br />`speculative.draft_threads` | string / integer | target device / runtime default | both | model reload | wired (overrides the draft model's native loader device and thread counts) | none |
-| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f32`, `f16` (default), `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, `q5_1` | both | model reload | wired (draft-model KV cache dtypes) | none |
+| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f16` (default), `q8_0`, `q4_0` | both | model reload | wired (draft-model KV cache dtypes) | none |
 | `speculative.ngram_min`<br />`speculative.ngram_max` | integer | `5` and `32` for `ngram-suffix` when neither is set, the package gives none, and `ngram_proposer` isn't `cache`; required for any other direct N-gram plan; `0 < min <= max` | both | model reload | wired | none |
 | `speculative.ngram_proposer` | enum | `cache` (default), `suffix` | both | model reload | wired | none |
 | `speculative.ngram_max_proposal_tokens` | integer | N-gram maximum; `48` when `ngram-suffix` uses its default bounds | both | model reload | wired | none |
@@ -402,13 +405,13 @@ opt-in on a node whose callers are all trusted.
 | `request_defaults.dynatemp_range`<br />`request_defaults.dynatemp_exponent` | float | `>= 0.0` | both | request-time | wired | none |
 | `request_defaults.repeat_penalty` | float | `>= 0.0` | both | request-time | wired | none |
 | `request_defaults.repeat_last_n` | integer | `>= 0`, default `64`; legacy `-1` uses the default | both | request-time | wired | none |
-| `request_defaults.presence_penalty`<br />`request_defaults.frequency_penalty` | float | backend range | both | request-time | wired | none |
+| `request_defaults.presence_penalty`<br />`request_defaults.frequency_penalty` | float | `0.0` or more | both | request-time | wired | none |
 | `request_defaults.dry` | object | typed multiplier, base, length, window, and sequence breakers | both | request-time | wired | none |
 | `request_defaults.xtc` | object | probability and threshold | both | request-time | wired | none |
 | `request_defaults.mirostat_mode` | integer-or-enum | `disabled`, `1`, `2` | both | request-time | wired | none |
 | `request_defaults.mirostat_entropy`<br />`request_defaults.mirostat_learning_rate` | float | `> 0.0` | both | request-time | wired | none |
 | `request_defaults.samplers`<br />`request_defaults.sampler_sequence` | array of string / string | supported native sampler names | both | request-time | wired | none |
-| `request_defaults.seed` | integer | unset | both | request-time | wired | none |
+| `request_defaults.seed` | integer | unset (random); `0` or more. `-1` passes validation, but the model does not load | both | request-time | wired | none |
 | `request_defaults.logit_bias` | object | unset | both | request-time | wired | none |
 | `request_defaults.ignore_eos` | boolean | `false` | both | request-time | wired | none |
 | `request_defaults.reasoning_format` | enum | `auto` (default), `none`, `deepseek`, `deepseek-legacy`, `hidden` | both | request-time | wired | none |

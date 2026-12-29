@@ -60,7 +60,7 @@ const flashAttentionOptions: ChoiceOption<NonNullable<ConfigAssignModelConfig['f
   { value: 'disabled', label: 'Off' }
 ]
 
-const defaultKvCacheTypeOptions = ['f32', 'f16', 'bf16', 'q8_0', 'q4_0', 'q4_1', 'iq4_nl', 'q5_0', 'q5_1']
+const defaultKvCacheTypeOptions = ['f16', 'q8_0', 'q4_0']
 
 function kvCacheTypeOptions(values: string[] | undefined): ChoiceOption<string>[] {
   const concreteValues = (values?.length ? values : defaultKvCacheTypeOptions).filter((value) => value !== 'auto')
