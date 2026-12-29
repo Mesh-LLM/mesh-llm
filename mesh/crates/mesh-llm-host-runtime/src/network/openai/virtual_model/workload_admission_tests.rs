@@ -271,3 +271,79 @@ async fn plugin_candidates_carry_the_size_their_endpoint_states() {
     );
     node.endpoint.close().await;
 }
+
+#[tokio::test]
+async fn candidate_snapshot_preserves_per_placement_specialties_and_system_one() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let remote = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+
+    let mut local_desc =
+        workload_descriptor("shared-model", mesh::ModelWorkloadClass::CausalGeneration);
+    local_desc.capabilities_known = true;
+    local_desc.capabilities.system_one = crate::models::CapabilityLevel::Supported;
+    if let Some(meta) = local_desc.metadata.as_mut() {
+        meta.specialties = vec![mesh::ModelSpecialty {
+            domain: "medical".into(),
+            scope: Some("clinical".into()),
+            description: Some("Clinical notes".into()),
+        }];
+    }
+    node.set_hosted_models(vec!["shared-model".into()]).await;
+    node.set_served_model_descriptors(vec![local_desc]).await;
+
+    // Remote replica serves the same model ID with specialties explicitly cleared (`[]`).
+    let remote_desc =
+        workload_descriptor("shared-model", mesh::ModelWorkloadClass::CausalGeneration);
+    remote
+        .set_served_model_descriptors(vec![remote_desc.clone()])
+        .await;
+    let mut announcement =
+        remote.build_local_announcement(remote.snapshot_local_announcement_data().await);
+    announcement.role = mesh::NodeRole::Host { http_port: 9337 };
+    announcement.serving_models = vec!["shared-model".into()];
+    announcement.hosted_models = Some(vec!["shared-model".into()]);
+    announcement.served_model_descriptors = vec![remote_desc];
+    let mut peer = mesh::PeerInfo::from_announcement(
+        remote.id(),
+        remote.endpoint.addr(),
+        &announcement,
+        crate::crypto::OwnershipSummary::default(),
+    );
+    peer.admitted = true;
+    node.insert_test_peer(peer).await;
+
+    let candidates = virtual_model_candidates(
+        &node,
+        vec!["shared-model".into()],
+        &Default::default(),
+        None,
+    )
+    .await;
+    assert_eq!(candidates.len(), 2);
+    let local_hex = hex::encode(node.id().as_bytes());
+    let remote_hex = hex::encode(remote.id().as_bytes());
+    let local_cand = candidates
+        .iter()
+        .find(|c| c.target_node_id.as_deref() == Some(local_hex.as_str()))
+        .expect("local candidate");
+    assert!(local_cand.supports_system_one);
+    assert_eq!(local_cand.specialties.len(), 1);
+    assert_eq!(local_cand.specialties[0].domain, "medical");
+
+    let remote_cand = candidates
+        .iter()
+        .find(|c| c.target_node_id.as_deref() == Some(remote_hex.as_str()))
+        .expect("remote candidate");
+    assert!(!remote_cand.supports_system_one);
+    assert!(
+        remote_cand.specialties.is_empty(),
+        "remote generalist replica must not inherit local specialist metadata"
+    );
+
+    remote.endpoint.close().await;
+    node.endpoint.close().await;
+}

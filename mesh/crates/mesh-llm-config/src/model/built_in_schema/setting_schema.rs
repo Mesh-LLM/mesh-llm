@@ -394,9 +394,7 @@ fn string_enum_from_slice(values: &[&str]) -> ConfigValueSchema {
 }
 
 fn kv_cache_type_schema() -> ConfigValueSchema {
-    string_enum([
-        "auto", "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1",
-    ])
+    string_enum(crate::KV_CACHE_TYPES)
 }
 
 fn one_of<const N: usize>(variants: [ConfigValueSchema; N]) -> ConfigValueSchema {

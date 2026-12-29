@@ -77,7 +77,13 @@ const EXPERTS: &[Field] = &[numbers::<u32>(3)];
 const MOE: &[Field] = &[numbers::<u32>(6)];
 const TOPOLOGY: &[Field] = &[message(1, MOE)];
 const THINKING: &[Field] = &[texts(1)];
-const SERVED_METADATA: &[Field] = &[message(14, THINKING), texts(16), texts(17), texts(18)];
+const SERVED_METADATA: &[Field] = &[
+    message(14, THINKING),
+    texts(16),
+    texts(17),
+    texts(18),
+    messages::<wire::ModelSpecialty>(19, &[]),
+];
 const SERVED_MODEL: &[Field] = &[
     message(1, &[]),
     message(2, &[]),

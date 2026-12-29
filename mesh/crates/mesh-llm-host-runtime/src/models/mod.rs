@@ -23,6 +23,7 @@ pub(crate) use resolve::is_onnx_ref;
 #[cfg(test)]
 mod delete_tests;
 pub mod search;
+pub(crate) mod specialties;
 pub mod topology;
 mod usage;
 

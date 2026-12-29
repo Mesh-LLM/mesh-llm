@@ -53,10 +53,11 @@ pub(super) use super::local_package::{
     SplitParticipantExclusion, runtime_model_sizing,
 };
 pub(super) use super::local_split::{
-    SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
-    SplitCoordinatorLocalFallbackEvent, SplitCoordinatorReplaceEvent, SplitGenerationCleanup,
-    SplitRuntimeReason, SplitRuntimeStart, StartupRuntimePlan, now_unix_nanos,
-    start_runtime_split_model, startup_runtime_plan, stop_split_generation_cleanup,
+    DrainAnswer, ReturnRetryGate, SplitCoordinatorAck, SplitCoordinatorDrainEvent,
+    SplitCoordinatorEvent, SplitCoordinatorLocalFallbackEvent, SplitCoordinatorReplaceEvent,
+    SplitGenerationCleanup, SplitRuntimeReason, SplitRuntimeStart, StartupRuntimePlan,
+    answer_drain, now_unix_nanos, start_runtime_split_model, startup_runtime_plan,
+    stop_split_generation_cleanup,
 };
 pub(super) fn skippy_native_model_open_events(
     model_name: String,
@@ -353,6 +354,8 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) parallel_override: Option<usize>,
     pub(super) local_source_required: bool,
     pub(super) split_topology_lock: Option<&'a Path>,
+    /// Returns to the split already tried; only a split start uses it.
+    pub(super) return_retry: ReturnRetryGate,
     pub(super) placement: super::split_planning::SplitPlacementPolicy,
     pub(super) planning_profile: RuntimeResourcePlanningProfile,
     pub(super) openai_guardrail_policy: OpenAiGuardrailPolicyHandle,
@@ -1015,6 +1018,14 @@ pub(super) async fn start_runtime_local_model(
         });
     }
 
+    if start_result.is_ok() {
+        // The model runs here now, so an earlier split start of it that
+        // stopped is no longer the state to report.
+        super::split_start_diagnostics::clear_ended_split_start_failures(runtime_model_name);
+        if policy_model_id != runtime_model_name {
+            super::split_start_diagnostics::clear_ended_split_start_failures(policy_model_id);
+        }
+    }
     start_result
 }
 
@@ -1177,13 +1188,13 @@ async fn start_local_native_model(
             "the default DFlash draft does not fit beside the minimum context; serving without speculation"
         );
     }
-    anyhow::ensure!(
-        !plan
-            .breakdown
-            .as_ref()
-            .is_some_and(super::context_planning::measured_rejection),
-        "measured native buffers leave no capacity for the minimum context under the current model configuration"
-    );
+    if let Some(breakdown) = plan
+        .breakdown
+        .as_ref()
+        .filter(|breakdown| super::context_planning::measured_rejection(breakdown))
+    {
+        anyhow::bail!("{}", lane_fallback::measured_rejection_message(breakdown));
+    }
 
     if let Some(package) = package {
         start_local_package_v2_model(

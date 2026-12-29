@@ -1,11 +1,13 @@
 'use strict'
 
 const path = require('node:path')
+const fs = require('node:fs')
 const nativeRuntime = require('./native-runtime')
 const { Inference, OpenAIRequestError } = require('./inference')
 const { LiveTranscription, startLiveTranscription } = require('./live-transcription')
 const { Models } = require('./models')
 const { Memberships } = require('./memberships')
+const { TaskError, runTask } = require('./tasks')
 const nativeModuleCache = new Map()
 
 function loadNativeAddon() {
@@ -15,10 +17,19 @@ function loadNativeAddon() {
   const platformArch = `${process.platform}-${process.arch}`
   const candidates = [
     path.join(__dirname, 'native', platformArch, 'mesh_llm_nodejs.node'),
-    path.join(__dirname, 'native', 'mesh_llm_nodejs.node'),
-    path.join(__dirname, '..', '..', 'target', 'release', nativeAddonName()),
-    path.join(__dirname, '..', '..', 'target', 'debug', nativeAddonName())
+    path.join(__dirname, 'native', 'mesh_llm_nodejs.node')
   ]
+
+  const repoRoot = path.resolve(__dirname, '..', '..', '..')
+  const sourceDirectory = path.join(repoRoot, 'mesh', 'sdk', 'node')
+  if (path.relative(sourceDirectory, __dirname) === '' &&
+      fs.existsSync(path.join(repoRoot, 'mesh', 'crates', 'mesh-llm-nodejs', 'Cargo.toml'))) {
+    const targetRoot = path.resolve(repoRoot, process.env.CARGO_TARGET_DIR || 'target')
+    candidates.push(
+      path.join(targetRoot, 'release', nativeAddonName()),
+      path.join(targetRoot, 'debug', nativeAddonName())
+    )
+  }
 
   const errors = []
   for (const candidate of candidates) {
@@ -113,6 +124,10 @@ class Node {
     return startLiveTranscription(this._handle, options)
   }
 
+  runTask(model, request, options) {
+    return runTask(this._handle, () => native.TaskCancellation.create(), model, request, options)
+  }
+
   addMembership(config) { return this._memberships.add(config) }
 
   removeMembership(name) { return this._memberships.remove(name) }
@@ -130,6 +145,7 @@ module.exports = {
   Models,
   Node,
   OpenAIRequestError,
+  TaskError,
   currentMeshVersion: nativeRuntime.currentMeshVersion,
   currentSkippyAbiVersion: nativeRuntime.currentSkippyAbiVersion,
   installNativeRuntime: nativeRuntime.installNativeRuntime,

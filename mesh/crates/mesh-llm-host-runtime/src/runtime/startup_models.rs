@@ -678,6 +678,38 @@ fn is_plain_model_alias(candidate: &str) -> bool {
         && !candidate.contains('@')
 }
 
+/// The KV cache types the settings choose for keys and values: the model's own,
+/// else `[defaults.model_fit]`. `auto` chooses none: the package's own default,
+/// or F16, then applies. Every load plans with these and starts with them.
+///
+/// A model's own types are read from its `model_fit`: settings built in memory,
+/// as the SDK does, have no flat copy of them.
+pub(super) fn chosen_cache_types<'a>(
+    model: Option<&'a plugin::ModelConfigEntry>,
+    defaults: Option<&'a plugin::ModelConfigDefaults>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    let model_fit = model.and_then(|value| value.model_fit.as_ref());
+    let default_fit = defaults.and_then(|value| value.model_fit.as_ref());
+    let chosen = |nested: Option<&'a str>, flat: Option<&'a str>, default: Option<&'a str>| {
+        [nested.or(flat), default]
+            .into_iter()
+            .flatten()
+            .find(|value| !value.eq_ignore_ascii_case("auto"))
+    };
+    (
+        chosen(
+            model_fit.and_then(|value| value.cache_type_k.as_deref()),
+            model.and_then(|value| value.cache_type_k.as_deref()),
+            default_fit.and_then(|value| value.cache_type_k.as_deref()),
+        ),
+        chosen(
+            model_fit.and_then(|value| value.cache_type_v.as_deref()),
+            model.and_then(|value| value.cache_type_v.as_deref()),
+            default_fit.and_then(|value| value.cache_type_v.as_deref()),
+        ),
+    )
+}
+
 fn effective_startup_model_config(
     model_ref: &str,
     model: Option<&plugin::ModelConfigEntry>,
@@ -694,6 +726,7 @@ fn effective_startup_model_config(
     let default_hardware = defaults.and_then(|value| value.hardware.as_ref());
     let default_throughput = defaults.and_then(|value| value.throughput.as_ref());
     let default_multimodal = defaults.and_then(|value| value.multimodal.as_ref());
+    let (cache_type_k, cache_type_v) = chosen_cache_types(model, defaults);
     plugin::ModelConfigEntry {
         model: model_ref.to_string(),
         mmproj: model
@@ -709,12 +742,8 @@ fn effective_startup_model_config(
         parallel: model
             .and_then(|value| value.parallel)
             .or_else(|| default_throughput.and_then(|value| value.parallel)),
-        cache_type_k: model
-            .and_then(|value| value.cache_type_k.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_k.clone())),
-        cache_type_v: model
-            .and_then(|value| value.cache_type_v.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_v.clone())),
+        cache_type_k: cache_type_k.map(str::to_string),
+        cache_type_v: cache_type_v.map(str::to_string),
         batch: model
             .and_then(|value| value.batch)
             .or_else(|| default_fit.and_then(|value| value.batch)),
@@ -1088,6 +1117,11 @@ pub(super) async fn resolve_local_model_only_startup_models(
             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path));
         let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
+        models::specialties::remember_configured_specialties_for_runtime(
+            spec.config_model_id.as_deref(),
+            &declared_ref,
+            &resolved_path,
+        );
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
             declared_ref,
@@ -1272,6 +1306,11 @@ async fn resolve_startup_models_with_package_discovery(
         };
         let declared_ref = super::model_presentation::onnx_model_id(&declared_ref, &resolved_path);
         remember_served_gguf_path(&declared_ref, &resolved_path);
+        models::specialties::remember_configured_specialties_for_runtime(
+            spec.config_model_id.as_deref(),
+            &declared_ref,
+            &resolved_path,
+        );
         plans.push(StartupModelPlan {
             model_source: crate::runtime::model_presentation::launch_source(&spec.model_ref),
             declared_ref,

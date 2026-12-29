@@ -82,6 +82,7 @@ pub use validate::{
     validate_config_diagnostics, validate_config_diagnostics_with_plugin_schemas,
     validate_config_with_plugin_schemas,
 };
+pub use validation_support::KV_CACHE_TYPES;
 pub use wiring_status::{
     WIRING_MANIFEST, WiringBehavior, WiringEntry, WiringStatus, wiring_entry_for_path,
 };

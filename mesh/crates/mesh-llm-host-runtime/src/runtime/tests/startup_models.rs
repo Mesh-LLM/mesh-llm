@@ -1213,6 +1213,34 @@ parallel = 3
     assert!(!specs[0].resolve_pinned_gpu);
 }
 
+/// `auto` is the documented default of both cache types, so it must not reach
+/// the runtime as the name of a cache type: a model started with it fails to
+/// load.
+#[test]
+fn auto_cache_types_choose_none() {
+    let options = runtime_options_for_test(&["mesh-llm"]);
+    let config: plugin::MeshConfig = toml::from_str(
+        r#"
+[defaults.model_fit]
+cache_type_k = "auto"
+cache_type_v = "q8_0"
+
+[[models]]
+model = "Qwen3-8B-Q4_K_M"
+
+[models.model_fit]
+cache_type_k = "auto"
+cache_type_v = "AUTO"
+"#,
+    )
+    .expect("auto cache config parses");
+
+    let specs = build_startup_model_specs(&options, &config).expect("startup specs");
+
+    assert_eq!(specs[0].cache_type_k, None);
+    assert_eq!(specs[0].cache_type_v.as_deref(), Some("q8_0"));
+}
+
 #[test]
 fn startup_profile_uses_full_model_over_defaults_merge() {
     let options = runtime_options_for_test(&["mesh-llm"]);

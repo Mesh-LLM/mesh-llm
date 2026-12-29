@@ -127,3 +127,39 @@ serving or a published wheel.
 The SDK's source distribution includes the native bridge prepared by
 `scripts/build-native.sh`, so the default `python -m build` sdist-to-wheel flow
 can build the platform wheel without compiling or downloading a bridge.
+
+## Native inference tasks
+
+Run typed inference with a running node and a model ID from native discovery.
+The default routing prefers the local provider and can use a peer. Select
+local-only routing to keep the request on the current node.
+
+The request variants cover embeddings, reranking, speech synthesis,
+structured decisions, file transcription, document OCR, image similarity,
+depth estimation, and image classification. Local ONNX media tasks require
+a native build with the `onnx-task-runtime` feature and compatible ONNX
+Runtime libraries for its target platform.
+
+```python
+from meshllm import TaskRequest, TaskRouting, TaskUpload
+
+# node is a running combined node with these workload models configured.
+vectors = await node.run_task("embedder", TaskRequest.embed(["mesh inference"]),
+                              routing=TaskRouting.LOCAL_ONLY)
+print(vectors.embeddings[0])
+
+pages = await node.run_task("ocr", TaskRequest.ocr(
+    TaskUpload(pdf_bytes, "scan.pdf", "application/pdf"), pages="1-2"),
+    routing=TaskRouting.LOCAL_ONLY)
+print(pages.text)
+```
+
+Cancel the awaiting asyncio task to stop the native request. `TaskError`
+exposes `kind`, `model`, and the provider's advertised `operations`.
+
+## Live transcription
+
+Use `node.start_live_transcription(LiveTranscriptionOptions(...))` with a
+locally loaded speech model. Its in-process session accepts PCM audio, emits
+transcript events, and supports explicit commits, stop, and close.
+See the [live transcription example](../../docs/sdk/python.md#live-transcription).

@@ -24,6 +24,7 @@ use mesh_llm_membership::peer_health::{
 use prost::Message;
 
 mod gossip_health;
+mod stage_peers;
 pub(crate) use gossip_health::GossipHealth;
 
 const DIRECT_RESCUE_CONNECT_TIMEOUT_SECS: u64 = 10;
@@ -114,6 +115,9 @@ impl Node {
         &self,
         peer_id: EndpointId,
     ) -> Option<(EndpointAddr, Connection)> {
+        if !self.relays_peer(peer_id).await {
+            return None;
+        }
         let state = self.state.lock().await;
         let peer = state.peers.get(&peer_id).cloned()?;
         let conn = state.connections.get(&peer_id).cloned()?;
@@ -572,6 +576,11 @@ impl Node {
     }
 
     pub(crate) async fn reconnect_heartbeat_peer(&self, peer_id: EndpointId) -> GossipHealth {
+        // Under a verifier, do not dial a peer's advertised address unless
+        // this node would relay it: a client redials on its own.
+        if !self.relays_peer(peer_id).await {
+            return GossipHealth::Failed;
+        }
         let Some(addr) = self.heartbeat_peer_addr(peer_id).await else {
             return GossipHealth::Failed;
         };
@@ -922,8 +931,13 @@ impl Node {
             None,
         )
         .await;
+        // Check relay eligibility before `remove_peer` drops the peer's state:
+        // peers this node never relayed are unknown to the rest of the mesh.
+        let broadcast = self.relays_peer(dead_id).await;
         self.remove_peer(dead_id, reason).await;
-        self.broadcast_peer_down(dead_id).await;
+        if broadcast {
+            self.broadcast_peer_down(dead_id).await;
+        }
     }
 
     /// Broadcast that a peer is down to all connected peers.

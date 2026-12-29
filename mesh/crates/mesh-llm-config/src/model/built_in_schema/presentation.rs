@@ -448,7 +448,7 @@ fn runtime_policy_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "runtime.reconcile_model_targets" => Some(sp(
             "Reconcile model targets",
-            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
+            "Allow the runtime loop to reconcile configured model targets against the demand this node sees.",
             RUNTIME_POLICY_CATEGORY,
             10,
         )
@@ -930,6 +930,12 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             "Per-model override for the ordered list of model download sources.",
             RUNTIME_CATEGORY,
             15,
+        )),
+        "models.<model-ref>.specialties" => Some(sp(
+            "Domain specialties",
+            "Domain specialties ({ domain, scope, description }) advertised for specialist decision routing.",
+            RUNTIME_CATEGORY,
+            16,
         )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(

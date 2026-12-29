@@ -184,7 +184,9 @@ defaults from the file.
 Use `source_policy = "local-required"` when every split-serving node already
 has the same GGUF bytes and the runtime must never fetch or copy the model. Use
 the same logical `model` value on every node; `hardware.model_path` is
-node-local and may be a different absolute path on each host.
+node-local and may be a different absolute path on each host. On Windows, write
+it in single quotes, as in `model_path = 'C:\models\orca-70b-q4-k-m.gguf'`: TOML
+reads a backslash in double quotes as an escape.
 
 Node A can use `/etc/mesh-llm/node-a.toml`:
 
@@ -351,7 +353,7 @@ advertisement = "coarse_state"        # "none" | "availability_only" | "coarse_s
 - **`on_demand`**: the daemon starts worker-capable but idle. Configured models
   are preference/candidate metadata, not eager intents. Models load only when
   explicitly requested through local commands, owner-control lifecycle
-  commands, advisory mesh demand, or explicit CLI `--model`/`--gguf`
+  commands, advisory local demand, or explicit CLI `--model`/`--gguf`
   arguments. Explicit CLI models remain eager startup intents.
 
 ### Startup failure policy
@@ -501,7 +503,9 @@ behavior). New lifecycle commands may return typed `CONTROL_UNSUPPORTED` on
 older hosts.
 
 The example below shows every configuration section with annotations. All
-sections and fields are optional unless noted.
+sections and fields are optional unless noted. A setting you leave out keeps its
+automatic value, so copy only what you want to change. The commented lines need
+a value of your own, another setting, or a runtime path that is not wired yet.
 
 ```toml
 # ~/.mesh-llm/config.toml
@@ -556,7 +560,7 @@ endpoint = "http://localhost:4318"       # OTLP/HTTP collector (metrics endpoint
 ctx_size         = 8192          # context window size (tokens)
 batch            = 512           # n_batch — prompt-processing chunk
 ubatch           = 128           # n_ubatch — micro-batch within a batch
-cache_type_k     = "auto"        # KV key dtype: auto f16 f32 bf16 q8_0 q4_0 …
+cache_type_k     = "auto"        # KV key dtype: auto f16 q8_0 q4_0
 cache_type_v     = "auto"        # KV value dtype (same enum)
 flash_attention  = "auto"        # auto enabled disabled
 kv_offload       = "auto"        # bool or "auto" — KV residency / offload policy
@@ -595,27 +599,19 @@ shared_record_limit  = 4         # max retained shared-prefix records
 
 # --- Hardware and model loading ------------------------------------------
 [defaults.hardware]
-model_runtime    = "auto"        # backend: auto cpu cuda rocm metal vulkan
-device           = "auto"        # device id/index, e.g. "cuda:0" or "0"
+# device = "pci:0000:65:00.0"    # stable ID from `mesh-llm gpus`; needs [gpu] assignment = "pinned"
 gpu_layers       = "auto"        # integer >= -1, or "auto" (all layers)
-placement        = "auto"        # planner placement strategy enum
-split_mode       = "auto"        # multi-GPU split: auto none layer row
-main_gpu         = 0             # primary device index for split_mode tuning
 safety_margin_gb = 2.0           # reserved headroom; maps to fit_target_mib
-fit_target_mib   = 0             # explicit allocatable-memory target (MiB)
+# fit_target_mib = 22528         # explicit allocatable-memory target (MiB)
                                  # do NOT write derived values back into TOML
-fit_context      = "auto"        # bool or "auto" — estimator context-fit mode
 mmap             = "auto"        # bool or "auto" — memory-mapped model load
 mlock            = false         # pin model pages in RAM
-direct_io        = false         # bypass page cache for model reads
-repack           = false         # backend-specific repack flag
-op_offload       = false         # backend-specific op-offload flag
-no_host_buffer   = false         # backend-specific host-buffer flag
-warmup           = "auto"        # bool or "auto" — post-load warmup pass
-check_tensors    = false         # tensor-validation at load time (debug)
 
-# multi-GPU tensor split (per-GPU ratio list or backend-native string)
-# tensor_split = [0.6, 0.4]
+# Rejected by `mesh-llm config validate` and at startup today:
+#   model_runtime (the installed runtime decides: `mesh-llm runtime install`),
+#   placement, split_mode, main_gpu, tensor_split, fit_context, direct_io,
+#   repack, op_offload, no_host_buffer, warmup, check_tensors, lora_adapters,
+#   control_vectors
 
 # staged (skippy) layer ownership — set by planner; override only when manual
 # stage_layer_start = 0
@@ -626,10 +622,6 @@ check_tensors    = false         # tensor-validation at load time (debug)
 # hf_repo     = "org/model-GGUF"
 # hf_file     = "model-q4_k_m.gguf"
 # mmproj      = "mmproj-f16.gguf"
-
-# LoRA adapters and control vectors
-# lora_adapters   = ["/adapters/adapter-1.gguf"]
-# control_vectors = ["/vectors/cv-1.gguf"]
 
 # MoE (Mixture-of-Experts) expert placement
 # cpu_moe   = "auto"   # true: every block's routed experts in host memory;
@@ -647,24 +639,17 @@ tuning_profile       = "balanced"  # macro preset: throughput balanced saver
                                    #   balanced   → preserve runtime defaults
                                    #   saver      → smaller batch/ubatch, lower parallel
                                    # explicit low-level fields always win over preset
-slot_prompt_similarity = 0.5       # slot-reuse heuristic threshold
-priority               = "normal"  # scheduler priority hint (integer or string)
-
-# CPU affinity and NUMA (advanced — usually leave unset)
-# cpu_affinity = "0-7"
-# numa         = "distribute"
-# poll         = "auto"   # bool or "auto" — polling strategy
 
 # Rejected in model config — stays operational/host-level:
+# slot_prompt_similarity, priority, cpu_affinity, numa, poll
 # threads_http       — HTTP worker pool
 # sleep_idle_seconds — power-management idle
 
 # --- Skippy staged serving -----------------------------------------------
 [defaults.skippy]
 source_policy                   = "fallback" # default; use local-required only for pre-copied GGUFs
-binary_stage_transport          = "auto"    # auto on off
-prefill_chunking                = "fixed"   # fixed schedule none
-prefill_chunk_size              = 512       # tokens per prefill chunk
+prefill_chunking                = "auto"    # auto fixed schedule adaptive-ramp; all but "auto" need a split
+# prefill_chunk_size            = 512       # tokens per prefill chunk; split serving only
 lifecycle_startup_timeout_ms    = 30000     # stage startup grace period (ms)
 lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
 # generation_admission_timeout_secs = 300   # max wait for a generation lane (s); also added to the
@@ -677,10 +662,8 @@ lifecycle_health_interval_ms    = 5000      # health-check interval (ms)
 #                                           # (the local proxy follows it).
 
 # Staged-only / manual topology (set by planner; override carefully)
-# stage_model_path       = "/packages/stage-0.pkg"
-# stage_role             = "prefill"
-# stage_topology         = "2-stage-split"
 # prefill_chunk_schedule = "128,256,512"   # custom progressive schedule
+# Rejected: binary_stage_transport, stage_model_path, stage_role, stage_topology
 
 # --- Speculative decoding ------------------------------------------------
 [defaults.speculative]
@@ -704,7 +687,7 @@ spec_default               = "auto"          # bool or "auto"
 
 # Draft hardware (leave unset to share host model's device)
 # draft_gpu_layers   = -1
-# draft_device       = "cuda:1"
+# draft_device       = "CUDA1"
 # draft_threads      = 4
 # draft_cache_type_k = "q8_0"
 # draft_cache_type_v = "q8_0"
@@ -731,7 +714,7 @@ spec_default               = "auto"          # bool or "auto"
 # Sampling — explicit request values always win
 temperature       = 0.8
 top_p             = 0.95
-top_k             = -1           # -1 = disabled
+top_k             = 0            # 0 = disabled
 min_p             = 0.05
 typical_p         = 1.0
 top_nsigma        = 0.0
@@ -741,10 +724,10 @@ repeat_penalty    = 1.1
 repeat_last_n     = 64
 presence_penalty  = 0.0
 frequency_penalty = 0.0
-seed              = -1           # -1 = random
+# seed            = 42           # fixed seed; unset = random
 
 # Mirostat sampling (alternative to top_p/top_k)
-mirostat_mode          = 0       # 0 off, 1 v1, 2 v2
+mirostat_mode          = "disabled"  # "disabled", 1 or 2
 mirostat_entropy       = 5.0
 mirostat_learning_rate = 0.1
 
@@ -799,7 +782,7 @@ reasoning_budget  = "auto"   # integer, low/medium/high, auto, or unrestricted
 
 # --- Multimodal ----------------------------------------------------------
 [defaults.multimodal]
-mmproj           = "default-mmproj-f16.gguf"  # vision projector path or HF ref
+# mmproj         = "org/repo/mmproj-F16.gguf" # vision projector path or HF ref; usually per-model
 # mmproj_url     = "https://huggingface.co/org/repo/resolve/main/mmproj.gguf"
 mmproj_offload   = "auto"                     # bool or "auto"
 image_min_tokens = 1
@@ -821,24 +804,16 @@ alias = "my-cluster"   # friendly name shown in /api/status
 # ===========================================================================
 # Per-model entries — each [[models]] block overrides specific defaults
 #
-# The optional `profile` field distinguishes multiple entries for the same
-# model artifact. When omitted, the entry uses the default (unnamed) profile.
-# Two entries with the same `model` but different `profile` load as
-# independent serving instances — each with its own settings and its own
-# copy of the model weights.
-#
-# At the routing layer, named profiles appear as `{model_ref}#{profile}`.
-# For example, `Qwen/Qwen3-8B:Q4_K_M#chat`.
-# The default profile (no `#` suffix) keeps the bare model ref for backward
-# compatibility.
+# List each model once: two entries with the same `model` are rejected
+# ("duplicate public served identity"), even with different settings.
 # ===========================================================================
 
 # ---------------------------------------------------------------------------
-# Example 1: GPU-heavy model with staged serving and speculative decoding
+# Example 1: GPU-heavy model with speculative decoding
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
+model = "unsloth/Qwen3-8B-GGUF:Q4_K_M"
 
 [models.model_fit]
 ctx_size        = 16384
@@ -855,17 +830,10 @@ max_entries = 128
 min_tokens  = 128
 
 [models.hardware]
-device            = "cuda:0"
+# device = "pci:0000:65:00.0"   # stable ID from `mesh-llm gpus`; needs [gpu] assignment = "pinned"
 gpu_layers        = 99          # all layers on GPU
 fit_target_mib    = 22528       # 22 GiB target
-stage_layer_start = 0           # staged split: this node owns layers 0–15
-stage_layer_end   = 15
-split_mode        = "layer"
-tensor_split      = [0.6, 0.4]  # two-GPU split ratios
-main_gpu          = 0
 mmap              = true
-warmup            = true
-lora_adapters     = ["/adapters/qwen-chat-v2.gguf"]
 
 [models.throughput]
 parallel            = 4
@@ -876,18 +844,19 @@ threads_batch       = 8
 
 [models.skippy]
 source_policy          = "fallback" # or "local-required" for identical pre-copied GGUFs
-prefill_chunking       = "schedule"
-prefill_chunk_size     = 256
-prefill_chunk_schedule = "128,256,512,1024"
+# Split serving only; a model that runs on one node does not start with these:
+# prefill_chunking       = "schedule"
+# prefill_chunk_size     = 256
+# prefill_chunk_schedule = "128,256,512,1024"
 
 [models.speculative]
 mode                   = "draft"
-draft_model            = "org/qwen3-0.6b-draft:Q8_0"
+draft_model            = "unsloth/Qwen3-0.6B-GGUF:Q8_0"
 draft_selection_policy = "manual"
 pairing_fault          = "warn_disable"
 draft_max_tokens       = 8
 draft_gpu_layers       = 28
-draft_device           = "cuda:1"
+draft_device           = "CUDA1"
 draft_cache_type_k     = "q8_0"
 draft_cache_type_v     = "q8_0"
 
@@ -901,11 +870,6 @@ reasoning_budget = 512
 system_prompt    = "You are a helpful coding assistant."
 stop             = ["<|im_end|>"]
 
-[models.multimodal]
-mmproj           = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-f16.gguf"
-mmproj_offload   = true
-image_max_tokens = 8192
-
 [models.advanced.server]
 alias = "qwen3-8b"
 
@@ -914,10 +878,9 @@ alias = "qwen3-8b"
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "bartowski/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf"
+model = "bartowski/google_gemma-3-1b-it-GGUF/google_gemma-3-1b-it-Q4_K_M.gguf"
 
 [models.hardware]
-model_runtime = "cpu"
 gpu_layers    = 0
 mmap          = true
 
@@ -943,14 +906,11 @@ alias = "gemma-tiny"
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "bartowski/Mixtral-8x7B-Instruct-v0.1-GGUF/Mixtral-8x7B-Instruct-v0.1-Q4_K_M.gguf"
+model = "unsloth/Qwen3-30B-A3B-GGUF/Qwen3-30B-A3B-Q4_K_M.gguf"
 
 [models.hardware]
-device         = "cuda:0"
 gpu_layers     = 32
 n_cpu_moe      = 4             # routed experts of blocks 0-3 in host memory
-split_mode     = "row"
-placement      = "auto"
 fit_target_mib = 20480
 
 [models.model_fit]
@@ -964,23 +924,22 @@ parallel = 2
 threads  = 8
 
 [models.advanced.server]
-alias = "mixtral-8x7b"
+alias = "qwen3-30b-a3b"
 
 # ---------------------------------------------------------------------------
 # Example 4: Vision model from Hugging Face
 # ---------------------------------------------------------------------------
 
 [[models]]
-model = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF/qwen2.5-vl-7b-instruct-q4_k_m.gguf"
+model = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"
 
 [models.hardware]
-hf_repo    = "Qwen/Qwen2.5-VL-7B-Instruct-GGUF"
-hf_file    = "qwen2.5-vl-7b-instruct-q4_k_m.gguf"
-device     = "cuda:0"
+hf_repo    = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF"
+hf_file    = "Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf"
 gpu_layers = 99
 
 [models.multimodal]
-mmproj           = "bartowski/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-f16.gguf"
+mmproj           = "unsloth/Qwen2.5-VL-7B-Instruct-GGUF/mmproj-F16.gguf"
 mmproj_offload   = true
 image_min_tokens = 16
 image_max_tokens = 16384
@@ -990,48 +949,6 @@ ctx_size = 8192
 
 [models.advanced.server]
 alias = "qwen-vl"
-
-# ---------------------------------------------------------------------------
-# Example 5: Multi-profile — same model, different serving configurations
-# ---------------------------------------------------------------------------
-
-[[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
-profile = "deep-context"
-
-[models.model_fit]
-ctx_size = 32768
-prompt_cache = true
-
-[models.throughput]
-parallel = 1
-tuning_profile = "balanced"
-
-[[models]]
-model = "Qwen/Qwen3-8B:Q4_K_M"
-profile = "interactive"
-
-[models.model_fit]
-ctx_size = 8192
-
-[models.throughput]
-parallel = 4
-tuning_profile = "throughput"
-
-[models.hardware]
-device = "cuda:0"
-
-# The first profile ("deep-context") dedicates a large context window with
-# conservative parallelism for document analysis. The second ("interactive")
-# prioritizes throughput for chat-style usage. Each loads independently and
-# appears as a separate model in /v1/models:
-#
-#   Qwen/Qwen3-8B:Q4_K_M             ← default profile (if defined separately)
-#   Qwen/Qwen3-8B:Q4_K_M#deep-context ← named profile
-#   Qwen/Qwen3-8B:Q4_K_M#interactive   ← named profile
-#
-# Weight sharing between profiles is not yet supported — each loads its own
-# copy of the model weights.
 
 # ---------------------------------------------------------------------------
 # Plugin declarations
@@ -1131,7 +1048,7 @@ shipped as a dozen separate flags, and reaching a measured operating point meant
 knowing which ones to set together.
 
 ```bash
-mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy throughput
+mesh-llm serve --model meshllm/gemma-4-E4B-it-Q4_K_M-layers --split --strategy throughput
 ```
 
 | Strategy | For | Composes |
@@ -1291,7 +1208,8 @@ strategy, `"auto"` included, counts as explicit and re-enables the automatic
 defaults.
 
 To use a draft that is not in the catalog, set `strategy = "dflash"` and point
-`draft_model` at a GGUF whose architecture is `dflash`:
+`draft_model_path` at a local GGUF whose architecture is `dflash` (`draft_model`
+takes a Hugging Face ref instead of a path):
 
 ```toml
 [[models]]
@@ -1299,7 +1217,7 @@ model = "Qwen/Qwen3-4B-GGUF:Q4_K_M"
 
 [models.speculative]
 strategy = "dflash"
-draft_model = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
+draft_model_path = "/models/Qwen3-4B-DFlash.Q8_0.gguf"
 ```
 
 `draft_max_tokens` caps the block. Without it the cap is 6 on Metal and 15

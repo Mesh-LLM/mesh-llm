@@ -23,7 +23,8 @@ use crate::protocol::{
 use iroh::{EndpointAddr, EndpointId};
 use mesh_llm_membership::peer_index::PeerEntry;
 use mesh_llm_membership::signed_record::{
-    HeldRecords, RecordAdmission, RecordError, RecordSkip, VerifiedRecord,
+    CACHE_AFFINITY_RECORD, HeldRecords, NODE_RECORD, RecordAdmission, RecordError, RecordHeader,
+    RecordSkip, VerifiedRecord,
 };
 use mesh_llm_protocol::COMPACT_GOSSIP_SUBPROTOCOL;
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
@@ -65,8 +66,8 @@ impl Node {
     ) -> OutboundGossip {
         let mut outbound = self.collect_signed_records(announcements, detail).await;
         if self.requires_signed_gossip().await {
-            // The direct entry retains merged demand, admission proof and
-            // plugin keys. Third-party descriptions travel only as signed bytes.
+            // The direct entry retains admission proof and plugin keys.
+            // Third-party descriptions travel only as signed bytes.
             outbound
                 .announcements
                 .retain(|ann| ann.addr.id == self.id());
@@ -85,9 +86,9 @@ impl Node {
 
     /// This node's own records plus the held records `detail` asks for, of the
     /// peers we are rebroadcasting. Each relayed node record carries our latency
-    /// view of that peer as unsigned hop data. While a verifier is loaded, a
-    /// provider is rebroadcast only once its evidence is accepted, so an
-    /// unverified provider reaches only its direct peers.
+    /// view of that peer as unsigned hop data. While a verifier is loaded, only
+    /// providers whose evidence it accepts are rebroadcast: an unverified
+    /// provider, and any client, reach only their direct peers.
     async fn collect_signed_records(
         &self,
         mut announcements: Vec<PeerAnnouncement>,
@@ -130,7 +131,7 @@ impl Node {
             announcements.retain(|ann| {
                 ann.addr.id == local_id
                     || state.peers.get(&ann.addr.id).is_some_and(|peer| {
-                        gate.admits(peer, state.node_records.fresh(&ann.addr.id, now))
+                        gate.relays(peer, state.node_records.fresh(&ann.addr.id, now))
                     })
             });
         }
@@ -209,6 +210,11 @@ impl Node {
         remote: EndpointId,
         mut inbound: InboundGossip,
     ) -> (Vec<Announcement>, NamedRecords) {
+        // Only a peer this node would relay describes other nodes, so a
+        // client cannot plant peers here for this node to dial and report on.
+        if !self.relays_peer(remote).await {
+            keep_only_records_of(remote, &mut inbound);
+        }
         let strict_mesh = self.requires_signed_gossip().await;
         let strict = self.accepts_only_signed_gossip().await;
         let describes_sender = inbound
@@ -291,6 +297,21 @@ impl Node {
         );
         (announcements, named)
     }
+}
+
+/// Drops the records `sender` relays about other nodes before any signature
+/// work, keeping only its records about itself.
+fn keep_only_records_of(sender: EndpointId, inbound: &mut InboundGossip) {
+    let from_sender = |kind, signed: &[u8]| {
+        RecordHeader::parse(kind, signed).is_ok_and(|header| header.endpoint_id == sender)
+    };
+    inbound
+        .signed_records
+        .retain(|wire| from_sender(&NODE_RECORD, &wire.signed));
+    inbound
+        .signed_cache_affinity
+        .retain(|wire| from_sender(&CACHE_AFFINITY_RECORD, &wire.signed));
+    inbound.peer_index = None;
 }
 
 fn listed_cache_seq(cache: Option<HeldCache>) -> u64 {
