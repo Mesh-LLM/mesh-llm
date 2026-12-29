@@ -236,7 +236,8 @@ fn pi_and_opencode_write_run_without_a_ca_bundle() {
             mesh_llm_command([agent, "--write", "--host", &format!("127.0.0.1:{port}")]);
         command
             .env("HOME", home.path())
-            .env("XDG_CONFIG_HOME", home.path().join(".config"));
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env_remove("OPENCODE_CONFIG_DIR");
         let output = output_without_ca_bundle(&mut command);
         assert!(
             output.status.success(),
