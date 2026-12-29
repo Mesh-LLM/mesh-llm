@@ -1169,11 +1169,15 @@ data: [DONE]\n\n",
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        // Split the first SSE field between a chunk in the probe and a
+        // second chunk read from the socket. Both must be decoded.
+        let (first, rest) = upstream.split_at(2);
+        let buffered = [header.as_slice(), b"2\r\n", first, b"\r\n"].concat();
         let server_task = tokio::spawn(async move {
             let (client_socket, _) = listener.accept().await.unwrap();
             let mut client_socket: ClientStream = client_socket.into();
             let probe = ResponseProbe {
-                buffered: header.to_vec(),
+                buffered,
                 header_end: header.len(),
                 status_code: 200,
                 retryable_context_overflow: false,
@@ -1189,7 +1193,12 @@ data: [DONE]\n\n",
             )
             .await
         });
-        upstream_writer.write_all(upstream).await.unwrap();
+        upstream_writer
+            .write_all(format!("{:x}\r\n", rest.len()).as_bytes())
+            .await
+            .unwrap();
+        upstream_writer.write_all(rest).await.unwrap();
+        upstream_writer.write_all(b"\r\n0\r\n\r\n").await.unwrap();
         upstream_writer.shutdown().await.unwrap();
         let mut client = ClientStream::connect(addr).await.unwrap();
         let mut output = Vec::new();
