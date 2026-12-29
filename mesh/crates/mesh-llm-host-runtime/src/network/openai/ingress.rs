@@ -1519,7 +1519,7 @@ fn handle_api_proxy_connection(
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    requested_by: Option<mesh::pre_admission::HttpCaller>,
 ) -> impl std::future::Future<Output = ()> + Send {
     Box::pin(handle_api_proxy_connection_inner(
         node,
@@ -1557,7 +1557,7 @@ async fn handle_api_proxy_connection_inner(
     target_rx: Option<tokio::sync::watch::Receiver<election::ModelTargets>>,
     affinity: affinity::AffinityRouter,
     ingress_type: crate::runtime::IngressType,
-    requested_by: Option<iroh::EndpointId>,
+    caller: Option<mesh::pre_admission::HttpCaller>,
 ) {
     let source_addr = tcp_stream.peer_addr().ok();
     // The election snapshot predates any block the operator set since; drop
@@ -1572,16 +1572,20 @@ async fn handle_api_proxy_connection_inner(
     } else {
         super::request_parse::RequestTransforms::Apply
     };
-    let request = match proxy::read_http_request_with_plugin_manager_with_context(
+    let requested_by = caller.as_ref().map(|caller| caller.remote);
+    let mut http_request = None;
+    let request = match super::request_parse::read_ingress_request(
         &mut tcp_stream,
         plugin_manager.as_ref(),
         transforms,
         affinity.response_store(),
+        || http_request = caller.and_then(mesh::pre_admission::HttpCaller::begin_request),
     )
     .await
     {
         Ok(request) => request,
         Err(error) => {
+            drop(http_request);
             let _ = super::parse_failure::send_read_failure(tcp_stream, &error).await;
             return;
         }
@@ -1698,7 +1702,7 @@ pub(crate) async fn handle_remote_http_stream(
     stream: ClientStream,
     targets: election::ModelTargets,
     affinity: affinity::AffinityRouter,
-    remote: iroh::EndpointId,
+    remote: impl Into<mesh::pre_admission::HttpCaller>,
 ) {
     handle_api_proxy_connection(
         node,
@@ -1706,7 +1710,7 @@ pub(crate) async fn handle_remote_http_stream(
         targets,
         affinity,
         crate::runtime::IngressType::RemoteQuicHttp,
-        Some(remote),
+        Some(remote.into()),
     )
     .await;
 }
