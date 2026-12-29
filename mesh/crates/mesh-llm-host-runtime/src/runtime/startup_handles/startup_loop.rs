@@ -12,6 +12,7 @@ pub(in crate::runtime) struct StartupLoopContext<'a> {
     pub(super) config_model_id: Option<&'a str>,
     pub(super) runtime_profile: &'a str,
     pub(super) readiness_index: usize,
+    pub(super) startup_ready_reporter: &'a StartupReadyReporter,
     pub(super) instance_id: &'a str,
     pub(super) primary_model_name: &'a str,
     pub(super) mmproj_path: Option<&'a PathBuf>,
@@ -227,6 +228,9 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
         return StartupLoopControl::Break;
     };
 
+    // Nothing serves this model until its local replacement is registered.
+    ctx.startup_ready_reporter
+        .mark_withdrawn_and_maybe_emit(ctx.readiness_index, true);
     let old_port = old_handle.port;
     remove_runtime_local_target(ctx.target_tx, &old_loaded_name, old_port);
     remove_dashboard_context_usage(ctx.dashboard_context_usage, &old_loaded_name, &old_handle)
@@ -368,6 +372,8 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
     let new_context_length = next_handle.context_length;
     state.handle = Some(next_handle);
     state.death_rx = next_death_rx;
+    ctx.startup_ready_reporter
+        .mark_ready_and_maybe_emit(ctx.readiness_index, &state.loaded_name);
     // Keep listening: the coordinator asks for a split relaunch once the
     // lost peers are back.
     let _ = event.ack.send(SplitCoordinatorAck::Accepted);
@@ -918,6 +924,7 @@ fn startup_loop_context<'a>(
         config_model_id: params.config_model_id.as_deref(),
         runtime_profile: &params.profile,
         readiness_index: params.readiness_index,
+        startup_ready_reporter: &params.startup_ready_reporter,
         instance_id: &params.instance_id,
         primary_model_name: &params.primary_model_name,
         mmproj_path: params.mmproj_path.as_ref(),
@@ -957,14 +964,7 @@ async fn publish_startup_local_model(
     handle: &LocalRuntimeModelHandle,
     load_duration: Duration,
 ) {
-    startup_publish_loaded_runtime(
-        ctx,
-        loaded_name,
-        handle,
-        &params.startup_ready_reporter,
-        load_duration,
-    )
-    .await;
+    startup_publish_loaded_runtime(ctx, loaded_name, handle, load_duration).await;
     let response = api::RuntimeLoadResponse {
         model_ref: params.model_ref.clone(),
         model: loaded_name.to_string(),
@@ -1127,7 +1127,6 @@ pub(in crate::runtime) async fn startup_publish_loaded_runtime(
     ctx: &StartupLoopContext<'_>,
     loaded_name: &str,
     handle: &LocalRuntimeModelHandle,
-    startup_ready_reporter: &StartupReadyReporter,
     load_duration: Duration,
 ) {
     let payload = startup_register_loaded_runtime(ctx, loaded_name, handle).await;
@@ -1146,7 +1145,8 @@ pub(in crate::runtime) async fn startup_publish_loaded_runtime(
         cs.update(true, true).await;
     }
     update_pi_models_json(loaded_name, ctx.api_port);
-    startup_ready_reporter.mark_ready_and_maybe_emit(ctx.readiness_index, loaded_name);
+    ctx.startup_ready_reporter
+        .mark_ready_and_maybe_emit(ctx.readiness_index, loaded_name);
     let _ = emit_event(OutputEvent::ModelReady {
         model: loaded_name.to_string(),
         internal_port: Some(handle.port),
