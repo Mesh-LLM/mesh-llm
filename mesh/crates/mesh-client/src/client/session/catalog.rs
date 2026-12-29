@@ -95,7 +95,12 @@ fn insert_peer(
         .chain(descriptors.iter().map(|desc| &desc.identity.model_name))
         .collect();
     for name in names {
-        if name.is_empty() || name.ends_with("@private") || name.ends_with("@incognito") {
+        // As on the host, peers cannot claim automatic or private selectors.
+        if name.is_empty()
+            || matches!(name.as_str(), "mesh" | "auto")
+            || name.ends_with("@private")
+            || name.ends_with("@incognito")
+        {
             continue;
         }
         let available = hosting && routable.contains(name) && !requires_channel(name, descriptors);
@@ -217,6 +222,28 @@ mod tests {
     use super::*;
     use mesh_llm_protocol::proto::node::{LegacyModelGate, ModelSourceKind, ServedModelIdentity};
     use prost::Message;
+
+    #[test]
+    fn peers_cannot_supply_the_automatic_directive_or_its_alias() {
+        let ann = PeerAnnouncement {
+            role: NodeRole::Host.into(),
+            serving_models: vec!["mesh".into(), "auto".into(), "tiny".into()],
+            ..Default::default()
+        };
+        let descriptors = advertised_descriptors(&ann).unwrap();
+        let mut models = BTreeMap::new();
+        insert_peer(&mut models, &ann, &descriptors, "peer");
+        assert!(models.contains_key("tiny"));
+        assert!(!models.contains_key("auto"));
+        assert!(!models.contains_key("mesh"));
+
+        mesh_llm_types::models::discovery::catalog::insert_automatic_directive(
+            &mut models,
+            "client",
+        );
+        assert_eq!(models["mesh"].providers[0].provider_id, "client");
+        assert!(models["mesh"].providers[0].local);
+    }
 
     #[test]
     fn an_artifact_routes_through_its_available_runtime() {
