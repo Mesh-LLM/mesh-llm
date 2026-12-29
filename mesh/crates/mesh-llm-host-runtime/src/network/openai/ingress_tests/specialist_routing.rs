@@ -994,3 +994,97 @@ async fn pinned_model_without_tool_use_yields_when_a_turn_brings_tools() {
     assert_eq!(second["model"], GENERAL_MODEL_B);
     node.endpoint.close().await;
 }
+
+/// Regression: when a pinned host sets `specialties = []` (generalist) and an
+/// excluded peer advertises the same model as a specialist, `x-mesh-exclude` /
+/// `x-mesh-target` must derive generalist vs specialist roles from eligible
+/// placements so the pinned generalist is not misclassified as a specialist and
+/// discarded from the session cache.
+#[tokio::test]
+async fn mixed_replica_generalist_pin_survives_excluded_specialist_peer() {
+    let client = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("client");
+
+    let (local_port, _local_hits) = spawn_chat_backend(GENERAL_MODEL, "generalist", 10, 5).await;
+
+    client
+        .set_hosted_models(vec![GENERAL_MODEL.to_owned()])
+        .await;
+    client
+        .set_served_model_descriptors(vec![chat_descriptor(GENERAL_MODEL, Vec::new(), false)])
+        .await;
+    let mut specialist_peer = super::tests::test_remote_peer(0x88, GENERAL_MODEL);
+    let specialist_peer_id = specialist_peer.id;
+    specialist_peer.served_model_descriptors = vec![chat_descriptor(
+        GENERAL_MODEL,
+        vec![mesh::ModelSpecialty {
+            domain: "medical".into(),
+            scope: Some("clinical".into()),
+            description: None,
+        }],
+        false,
+    )];
+    client.insert_test_peer(specialist_peer).await;
+
+    let mut targets = election::ModelTargets::default();
+    targets.targets.insert(
+        GENERAL_MODEL.to_owned(),
+        vec![
+            election::InferenceTarget::Local(local_port),
+            election::InferenceTarget::Remote(specialist_peer_id),
+        ],
+    );
+
+    let affinity = affinity::AffinityRouter::with_config(true, true);
+    let chat = json!({
+        "model": "auto",
+        "user": "mixed-replica-user",
+        "messages": [{"role": "user", "content": "Hello."}],
+    });
+    let session = affinity::auto_model_session_key(Some(&chat)).expect("session key");
+    affinity.remember_auto_model(session, GENERAL_MODEL);
+
+    let pin_headers = format!("x-mesh-target: {}\r\n", hex::encode(client.id().as_bytes()));
+    let resp = parse_http_json_body(
+        &send_ingress_http_with_affinity(
+            &client,
+            &targets,
+            &affinity,
+            "/v1/chat/completions",
+            &pin_headers,
+            &chat,
+        )
+        .await,
+    );
+    assert_eq!(resp["model"], GENERAL_MODEL);
+    assert_eq!(
+        affinity.lookup_auto_model(session).as_deref(),
+        Some(GENERAL_MODEL),
+        "generalist pin must survive when specialist peer is excluded by x-mesh-target"
+    );
+
+    let exclude_headers = format!(
+        "x-mesh-exclude: {}\r\n",
+        hex::encode(specialist_peer_id.as_bytes())
+    );
+    let resp2 = parse_http_json_body(
+        &send_ingress_http_with_affinity(
+            &client,
+            &targets,
+            &affinity,
+            "/v1/chat/completions",
+            &exclude_headers,
+            &chat,
+        )
+        .await,
+    );
+    assert_eq!(resp2["model"], GENERAL_MODEL);
+    assert_eq!(
+        affinity.lookup_auto_model(session).as_deref(),
+        Some(GENERAL_MODEL),
+        "generalist pin must survive when specialist peer is excluded by x-mesh-exclude"
+    );
+
+    client.endpoint.close().await;
+}

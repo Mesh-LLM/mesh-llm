@@ -37,6 +37,11 @@ const DECISIONS_PATH: &str = "/v1/decisions";
 const MAX_PROMPT_CHARS_FOR_DECISION: usize = 6_000;
 const DECISION_TIMEOUT: Duration = Duration::from_secs(5);
 const DECISION_FAILURE_COOLDOWN: Duration = Duration::from_secs(30);
+/// Skippy's causal `/v1/decisions` handler accepts at most 26 choices (`A..Z`).
+/// Reserve one slot for `"general"` so specialist routing stays within the
+/// contract even on large meshes with many advertised specialties.
+const MAX_DECISION_CHOICES: usize = 26;
+const MAX_SPECIALIST_DECISION_CHOICES: usize = MAX_DECISION_CHOICES - 1;
 
 /// What pre-routing decided for an automatic request.
 #[derive(Clone, Debug, PartialEq)]
@@ -890,7 +895,27 @@ pub(crate) async fn filter_candidates_for_routing_headers<'a>(
         )
         .await
         {
-            filtered.push(cand.clone());
+            let mut narrowed = cand.clone();
+            if !narrowed.specialties.is_empty() {
+                let mut eligible_specs = Vec::with_capacity(narrowed.specialties.len());
+                for spec in &narrowed.specialties {
+                    if model_servable_under_routing_headers(
+                        node,
+                        targets,
+                        cand.name,
+                        &request.client_path,
+                        request.trust,
+                        filter,
+                        Some(spec),
+                    )
+                    .await
+                    {
+                        eligible_specs.push(spec.clone());
+                    }
+                }
+                narrowed.specialties = eligible_specs;
+            }
+            filtered.push(narrowed);
         }
     }
     if filtered.is_empty() {
@@ -1027,8 +1052,15 @@ fn build_routing_choices(
     ));
 
     let mut idx = 0usize;
-    for spec_model in specialists {
+    'outer: for spec_model in specialists {
         for specialty in &spec_model.specialties {
+            if idx >= MAX_SPECIALIST_DECISION_CHOICES {
+                tracing::debug!(
+                    limit = MAX_SPECIALIST_DECISION_CHOICES,
+                    "specialist routing: capping decision choices to fit /v1/decisions 26-choice limit"
+                );
+                break 'outer;
+            }
             let value = format!("spec_{idx}");
             idx += 1;
             let description = describe_specialist_candidate(
@@ -1256,5 +1288,45 @@ mod unit_tests {
         record_decision_target_failure(node.id(), &target);
         assert!(is_decision_target_cooling(node.id(), &target));
         node.endpoint.close().await;
+    }
+
+    #[test]
+    fn build_routing_choices_caps_at_skippy_26_choice_limit() {
+        let available = vec![RoutingCandidate {
+            name: "general-32b",
+            caps: crate::models::ModelCapabilities::default(),
+            replicas: 1,
+            capacity: 1.0,
+            parameter_count_b: Some(32.0),
+            specialties: Vec::new(),
+        }];
+
+        let make_specialists = |count: usize| -> Vec<ServableSpecialistOption<'static>> {
+            vec![ServableSpecialistOption {
+                name: "multi-spec",
+                parameter_count_b: Some(7.0),
+                specialties: (0..count)
+                    .map(|idx| ModelSpecialty {
+                        domain: format!("domain_{idx}"),
+                        scope: Some("test".into()),
+                        description: None,
+                    })
+                    .collect(),
+            }]
+        };
+
+        // 25 specialties + 1 general = 26 choices (exact Skippy limit).
+        let specs_25 = make_specialists(25);
+        let choices_25 = build_routing_choices(&available, "general-32b", &specs_25);
+        assert_eq!(choices_25.len(), MAX_DECISION_CHOICES);
+        assert_eq!(choices_25[0].0.value, "general");
+        assert_eq!(choices_25[25].0.value, "spec_24");
+
+        // 26 specialties would exceed 26 with general; capped at 25 specialists + general = 26.
+        let specs_26 = make_specialists(26);
+        let choices_26 = build_routing_choices(&available, "general-32b", &specs_26);
+        assert_eq!(choices_26.len(), MAX_DECISION_CHOICES);
+        assert_eq!(choices_26[0].0.value, "general");
+        assert_eq!(choices_26[25].0.value, "spec_24");
     }
 }

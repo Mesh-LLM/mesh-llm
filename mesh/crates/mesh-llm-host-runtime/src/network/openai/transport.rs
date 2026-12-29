@@ -752,6 +752,10 @@ async fn build_mesh_request_plan(
     let resolved_hosts = super::trust_policy::permitted_hosts(node, request, model, resolved_hosts)
         .await
         .map_err(MeshRequestFailure::TrustPolicy)?;
+    let resolved_hosts = filter_mesh_hosts_for_routing_headers(request, resolved_hosts);
+    if resolved_hosts.is_empty() {
+        return Err(MeshRequestFailure::NoHostsAvailable);
+    }
 
     let mut prepared = prepare_mesh_targets(
         request,
@@ -791,6 +795,21 @@ async fn build_mesh_request_plan(
         deprioritized: node.deprioritized_peer_ids().await,
         affinity_applied: prepared.affinity_applied,
     })
+}
+
+fn filter_mesh_hosts_for_routing_headers(
+    request: &BufferedHttpRequest,
+    hosts: Vec<iroh::EndpointId>,
+) -> Vec<iroh::EndpointId> {
+    let Ok((forced_target, excluded)) = super::ingress::parse_mesh_routing_headers(request) else {
+        return hosts;
+    };
+    hosts
+        .into_iter()
+        .filter(|host| {
+            forced_target.is_none_or(|target| target == *host) && !excluded.contains(host)
+        })
+        .collect()
 }
 
 fn rewrite_effective_model(request: &mut BufferedHttpRequest, effective_model: Option<&str>) {
