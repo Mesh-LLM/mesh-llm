@@ -34,25 +34,6 @@ impl RuntimeDataProducer {
         Self { collector, source }
     }
 
-    pub(crate) fn scope(&self) -> &'static str {
-        self.source.scope
-    }
-
-    pub(crate) fn has_plugin_data_key(&self) -> bool {
-        self.source.plugin_data_key.is_some()
-    }
-
-    pub(crate) fn has_plugin_endpoint_key(&self) -> bool {
-        self.source.plugin_endpoint_key.is_some()
-    }
-
-    pub(crate) fn initial_process_count(&self) -> usize {
-        self.collector
-            .runtime_status_snapshot()
-            .local_processes
-            .len()
-    }
-
     pub(crate) fn mark_status_dirty(&self) -> RuntimeDataSubscriptionState {
         self.collector.mark_dirty(RuntimeDataDirty::STATUS)
     }
@@ -129,6 +110,15 @@ impl RuntimeDataProducer {
 
     pub(crate) fn publish_llama_slots_snapshot(&self, snapshot: RuntimeLlamaSlotsSnapshot) -> bool {
         self.collector.replace_active_llama_slots_snapshot(snapshot)
+    }
+
+    pub(crate) fn publish_runtime_observation(
+        &self,
+        slots: RuntimeLlamaSlotsSnapshot,
+        metrics: Option<crate::sdk::runtime_metrics::RuntimeMetrics>,
+    ) -> bool {
+        self.collector
+            .replace_active_runtime_observation(slots, metrics)
     }
 
     pub(crate) fn publish_plugin_summary(&self, summary: PluginSummary) -> bool {

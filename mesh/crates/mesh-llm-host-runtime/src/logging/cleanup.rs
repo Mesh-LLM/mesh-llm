@@ -152,7 +152,7 @@ pub(crate) enum CleanupWorkerState {
 pub(crate) struct CleanupWorker {
     shutdown_tx: watch::Sender<bool>,
     task: Mutex<Option<JoinHandle<()>>>,
-    startup_outcome: watch::Sender<Option<CleanupOutcome>>,
+    startup_outcome: watch::Receiver<Option<CleanupOutcome>>,
     status: Arc<Mutex<CleanupWorkerStatus>>,
     cancellation: Arc<CleanupCancellation>,
     shutdown_timeout: Duration,
@@ -246,9 +246,9 @@ impl CleanupWorker {
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
         // A watch value lets every startup caller observe the same completed
         // catch-up instead of making readiness depend on which caller happens
-        // to consume a one-shot receiver first.
-        let (startup_outcome, _) = watch::channel(None);
-        let task_startup_outcome = startup_outcome.clone();
+        // to consume a one-shot receiver first. The worker keeps a receiver,
+        // because `send` drops the outcome when there is none.
+        let (task_startup_outcome, startup_outcome) = watch::channel(None);
         let task_status = Arc::clone(&status);
         // SQLite interrupts are connection-scoped. A worker-owned connection
         // makes cancellation precise even while request persistence is active.
@@ -367,7 +367,7 @@ impl CleanupWorker {
     }
 
     pub(crate) fn startup_waiter(&self) -> watch::Receiver<Option<CleanupOutcome>> {
-        self.startup_outcome.subscribe()
+        self.startup_outcome.clone()
     }
 
     pub(crate) async fn wait_for_startup_with(
@@ -377,7 +377,7 @@ impl CleanupWorker {
             if let Some(outcome) = *receiver.borrow() {
                 return outcome;
             }
-            // The sender lives for the worker. If it is gone unexpectedly,
+            // Only the task holds the sender. If it is gone without an outcome,
             // the task could not complete startup; classify that fail-open.
             if receiver.changed().await.is_err() {
                 return CleanupOutcome::Failed;

@@ -946,6 +946,55 @@ fn active_stage_refresh_timeout_retains_cached_stage_status() {
     assert_eq!(status.error, None);
 }
 
+#[tokio::test]
+async fn refreshing_stage_statuses_reports_failed_remote_stages_and_keeps_cached_status()
+-> Result<()> {
+    // A restarted peer refuses a status query for a topology it no longer
+    // knows. The refresh retains the cached Ready status, and reports the
+    // failed stage so the coordinator can count that node unavailable.
+    let node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x44; 32]).public());
+    node.stage_topologies
+        .lock()
+        .await
+        .record_status(test_stage_status(
+            peer_id,
+            "stage-1",
+            1,
+            "127.0.0.1:51234",
+            crate::inference::skippy::StageRuntimeState::Ready,
+        ));
+    node.stage_topologies
+        .lock()
+        .await
+        .record_status(test_stage_status(
+            node.id(),
+            "stage-0",
+            0,
+            "127.0.0.1:51233",
+            crate::inference::skippy::StageRuntimeState::Ready,
+        ));
+
+    let failed = node
+        .refresh_stage_runtime_statuses(std::time::Duration::from_millis(500))
+        .await;
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].node_id, Some(peer_id));
+    assert_eq!(failed[0].stage_id, "stage-1");
+
+    let remote_status = node
+        .stage_runtime_statuses()
+        .await
+        .into_iter()
+        .find(|status| status.node_id == Some(peer_id))
+        .unwrap();
+    assert_eq!(
+        remote_status.state,
+        crate::inference::skippy::StageRuntimeState::Ready
+    );
+    Ok(())
+}
+
 #[test]
 fn passive_streams_are_gated_when_trust_policy_enforces_ownership() {
     // With an enforcing trust policy, only gossip bypasses the quarantine
@@ -1021,4 +1070,42 @@ async fn peer_load_without_downloads_is_refused_before_execution() -> Result<()>
     assert!(message.contains("refuses peer model downloads"), "{message}");
     assert!(!executed.load(std::sync::atomic::Ordering::SeqCst));
     Ok(())
+}
+
+// The coordinator names no device: it doesn't know which one this node was
+// started with. The stage has to land there all the same.
+#[tokio::test]
+async fn a_peer_stage_uses_the_device_this_node_was_told_to_use() -> Result<()> {
+    let mut node = Node::new_for_tests(crate::mesh::NodeRole::Worker).await?;
+    assert_eq!(peer_load_device(&node).await, None);
+
+    let cpu = skippy_protocol::StageDevice {
+        backend_device: "CPU".to_string(),
+        stable_id: None,
+        index: None,
+        vram_bytes: None,
+    };
+    node.stage_device = Some(cpu.clone());
+    assert_eq!(peer_load_device(&node).await, Some(cpu));
+    Ok(())
+}
+
+/// The device of a peer's load request once this node has adapted it.
+async fn peer_load_device(node: &Node) -> Option<skippy_protocol::StageDevice> {
+    let mut load = test_stage_load_request();
+    load.selected_device = None;
+    let mut request = crate::inference::skippy::StageControlRequest::Load(load);
+    // No stage control loop runs here, so the load stops right after the
+    // request is adapted.
+    node.resolve_stage_control_request(
+        None,
+        &mut request,
+        crate::inference::skippy::StageSourceFetch::LocalOnly,
+    )
+    .await
+    .expect_err("no stage control loop runs in this test");
+    match request {
+        crate::inference::skippy::StageControlRequest::Load(load) => load.selected_device,
+        _ => unreachable!("the request stays a load"),
+    }
 }

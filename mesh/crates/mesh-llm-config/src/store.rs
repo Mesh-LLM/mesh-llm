@@ -14,9 +14,39 @@ pub fn config_path(override_path: Option<&Path>) -> Result<PathBuf> {
     Ok(home.join(".mesh-llm").join("config.toml"))
 }
 
+/// Refuse a config file named with `--config` or `MESH_LLM_CONFIG` that does
+/// not exist. [`load_config`] reads a missing file as the defaults, which is
+/// right for `~/.mesh-llm/config.toml` but turns a typo in a named path into
+/// the defaults too, public relays included. A path whose existence cannot
+/// be checked is an error as well, never taken for a missing file.
+pub fn ensure_explicit_config_exists(override_path: Option<&Path>) -> Result<()> {
+    check_explicit_config_exists(override_path, crate::env_overrides::config_path_override())
+}
+
+fn check_explicit_config_exists(
+    override_path: Option<&Path>,
+    environment_path: Option<PathBuf>,
+) -> Result<()> {
+    let (path, source) = match (override_path, environment_path) {
+        (Some(path), _) => (path.to_path_buf(), ""),
+        (None, Some(path)) => (path, " (from MESH_LLM_CONFIG)"),
+        (None, None) => return Ok(()),
+    };
+    if !config_file_exists(&path, source)? {
+        bail!("config file {}{source} does not exist", path.display());
+    }
+    Ok(())
+}
+
+/// Whether the config file is there. One that can't be checked is an error, never a missing one.
+fn config_file_exists(path: &Path, source: &str) -> Result<bool> {
+    path.try_exists()
+        .with_context(|| format!("cannot check config file {}{source}", path.display()))
+}
+
 pub fn load_config(override_path: Option<&Path>) -> Result<MeshConfig> {
     let path = config_path(override_path)?;
-    let mut config = if path.exists() {
+    let mut config = if config_file_exists(&path, "")? {
         let raw = std::fs::read_to_string(&path)
             .with_context(|| format!("Failed to read config {}", path.display()))?;
         parse_config_toml(&raw).with_context(|| format!("Invalid config {}", path.display()))?
@@ -252,6 +282,56 @@ fn normalize_model_ref(model_ref: &str) -> Result<&str> {
         bail!("model ref cannot be empty");
     }
     Ok(model_ref)
+}
+
+#[cfg(test)]
+mod explicit_config_tests {
+    use super::*;
+
+    #[test]
+    fn a_named_config_that_does_not_exist_is_refused() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let missing = directory.path().join("privte.toml");
+
+        let error = check_explicit_config_exists(Some(&missing), None).unwrap_err();
+        assert!(
+            error.to_string().contains("privte.toml does not exist"),
+            "{error}"
+        );
+
+        let error = check_explicit_config_exists(None, Some(missing.clone())).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("privte.toml (from MESH_LLM_CONFIG) does not exist"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_named_config_that_exists_and_the_default_path_are_accepted() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let present = directory.path().join("config.toml");
+        std::fs::write(&present, "").unwrap();
+        let missing = directory.path().join("missing.toml");
+
+        check_explicit_config_exists(Some(&present), None).unwrap();
+        check_explicit_config_exists(None, Some(present.clone())).unwrap();
+        // `--config` wins over MESH_LLM_CONFIG, as in `config_path`.
+        check_explicit_config_exists(Some(&present), Some(missing)).unwrap();
+        // Neither names a file: the default path may be absent.
+        check_explicit_config_exists(None, None).unwrap();
+    }
+
+    #[test]
+    fn a_config_that_cannot_be_checked_is_not_read_as_the_defaults() {
+        let temp = tempfile::TempDir::new().unwrap();
+        assert!(!config_file_exists(&temp.path().join("absent.toml"), "").unwrap());
+
+        // No system can look up a path with a NUL in it. That comes before any override is read.
+        let error = load_config(Some(Path::new("config\0.toml"))).unwrap_err();
+        assert!(error.to_string().starts_with("cannot check config file"));
+    }
 }
 
 #[cfg(all(test, unix))]

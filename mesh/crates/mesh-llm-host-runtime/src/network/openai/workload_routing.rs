@@ -21,14 +21,6 @@ pub(crate) fn is_audio_upload_path(path: &str) -> bool {
     )
 }
 
-/// Recognize document OCR uploads independently of query parameters.
-pub(super) fn is_document_ocr_path(path: &str) -> bool {
-    matches!(
-        path.split('?').next(),
-        Some("/mesh/v1/documents/ocr" | "/skippy/v1/documents/ocr")
-    )
-}
-
 /// Recognize the typed System One endpoints independently of query parameters.
 /// `/v1/systemone` is the canonical Jev interface path; `/systemone` is the
 /// legacy Skippy mount kept for compatibility.
@@ -105,6 +97,10 @@ pub(crate) fn task_workload_class(path: &str) -> Option<ModelWorkloadClass> {
 /// so admission needs the media requirements and only the contract that
 /// declares the task may serve them. A JSON task can still be served by chat
 /// compatibility, as embeddings and speech already are.
+///
+/// Adding a class here also switches its paths from the default 8 MiB JSON
+/// body limit to the 64 MiB upload limit and parses `model` from multipart
+/// form data instead of JSON.
 pub(crate) fn is_binary_task_class(class: ModelWorkloadClass) -> bool {
     matches!(
         class,
@@ -352,6 +348,22 @@ pub(crate) fn descriptor_supports_audio_upload(
     }
 }
 
+/// Realtime use is explicit for file-transcription models. Legacy speech
+/// recognition descriptors implied the capability through their workload.
+pub(crate) fn descriptor_supports_live_transcription(descriptor: &ServedModelDescriptor) -> bool {
+    descriptor
+        .metadata
+        .as_ref()
+        .is_some_and(|metadata| match metadata.workload_class {
+            Some(ModelWorkloadClass::SpeechRecognition) => true,
+            Some(ModelWorkloadClass::Transcription) => metadata
+                .operations
+                .iter()
+                .any(|operation| operation == "live_transcription"),
+            _ => false,
+        })
+}
+
 /// System One is a runtime-verified endpoint capability, independent of the
 /// model's primary workload class.
 pub(crate) fn descriptor_supports_system_one(descriptor: &ServedModelDescriptor) -> bool {
@@ -379,6 +391,11 @@ pub(super) fn model_satisfies_request_workload(
         descriptors.iter().any(|descriptor| {
             descriptor_matches_routable_name(descriptor, model)
                 && descriptor_supports_audio_upload(descriptor, path)
+        })
+    } else if path.split('?').next() == Some("/v1/realtime") {
+        descriptors.iter().any(|descriptor| {
+            descriptor_matches_routable_name(descriptor, model)
+                && descriptor_supports_live_transcription(descriptor)
         })
     } else {
         model_satisfies_workload_class(model, workload, descriptors)
@@ -498,17 +515,115 @@ pub(super) async fn routing_candidates<'a>(
         );
         let placement = placements.get(model.as_str()).cloned().unwrap_or_default();
         let capacity = model_capacity(node, model, &placement).await;
+        let specialties = collect_model_specialties(model, path, descriptors, placement.local);
         candidates.push(crate::network::router::RoutingCandidate {
             name: model,
             caps,
             parameter_count_b: descriptor
                 .and_then(|descriptor| descriptor.metadata.as_ref())
                 .and_then(|metadata| metadata.parameter_count_b),
+            specialties,
             replicas: placement.count(),
             capacity,
         });
     }
     candidates
+}
+
+/// Union advertised specialties across compatible descriptors for `model`.
+/// Remote placements with empty or absent `metadata.specialties` stay
+/// generalist (`specialties = []` on a peer is preserved); curated fallback
+/// inference applies only when a local placement has no descriptor metadata.
+/// Maximum number of specialties accepted per model record during merge to
+/// bound work from untrusted or oversized peer metadata.
+const MAX_MERGED_SPECIALTIES: usize = 64;
+
+fn collect_model_specialties(
+    model: &str,
+    path: &str,
+    descriptors: &[ServedModelDescriptor],
+    has_local_placement: bool,
+) -> Vec<mesh::ModelSpecialty> {
+    let mut saw_any_metadata = false;
+    let mut merged = Vec::new();
+    let mut seen: std::collections::HashSet<(&str, Option<&str>)> =
+        std::collections::HashSet::new();
+    for descriptor in descriptors.iter().filter(|descriptor| {
+        descriptor_matches_routable_name(descriptor, model)
+            && model_satisfies_request(model, path, std::slice::from_ref(*descriptor))
+    }) {
+        if let Some(metadata) = descriptor.metadata.as_ref() {
+            saw_any_metadata = true;
+            for spec in &metadata.specialties {
+                if merged.len() >= MAX_MERGED_SPECIALTIES {
+                    break;
+                }
+                if seen.insert((spec.domain.as_str(), spec.scope.as_deref())) {
+                    merged.push(spec.clone());
+                }
+            }
+        }
+    }
+    if merged.is_empty() && !saw_any_metadata && has_local_placement {
+        let local_path = crate::models::served_model_path(model);
+        return crate::models::specialties::resolve_model_specialties(model, Some(&local_path));
+    }
+    merged
+}
+
+/// Keep the targets whose own descriptor advertises `required` when automatic
+/// specialist pre-routing selected `model` for that specialty. When same-named
+/// placements differ (for example, one host advertises a clinical specialty and
+/// another explicitly sets `specialties = []`), only placements backing that
+/// claim are dispatched.
+pub(super) async fn specialty_capable_targets(
+    node: &mesh::Node,
+    model: &str,
+    path: &str,
+    required: Option<&mesh::ModelSpecialty>,
+    candidates: Vec<InferenceTarget>,
+) -> Vec<InferenceTarget> {
+    let Some(required) = required else {
+        return candidates;
+    };
+    let local = node.served_model_descriptors().await;
+    let state = node.state.lock().await;
+    let matching = candidates
+        .iter()
+        .filter(|target| {
+            let descriptors = match target {
+                InferenceTarget::Local(_) => local.as_slice(),
+                InferenceTarget::Remote(peer_id) => state
+                    .peers
+                    .get(peer_id)
+                    .map_or(&[][..], |peer| peer.served_model_descriptors.as_slice()),
+                InferenceTarget::None => return false,
+            };
+            descriptor_matches_specialty(
+                model,
+                path,
+                descriptors,
+                matches!(target, InferenceTarget::Local(_)),
+                required,
+            )
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    drop(state);
+    matching
+}
+
+pub(crate) fn descriptor_matches_specialty(
+    model: &str,
+    path: &str,
+    descriptors: &[ServedModelDescriptor],
+    is_local: bool,
+    required: &mesh::ModelSpecialty,
+) -> bool {
+    let advertised = collect_model_specialties(model, path, descriptors, is_local);
+    advertised
+        .iter()
+        .any(|spec| spec.domain == required.domain && spec.scope == required.scope)
 }
 
 /// Sum of per-placement draw weights for `model`. The local placement weighs

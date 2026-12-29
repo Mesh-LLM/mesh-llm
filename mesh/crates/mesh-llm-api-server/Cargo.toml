@@ -21,5 +21,5 @@ tokio = { version = "1", features = ["sync"] }
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

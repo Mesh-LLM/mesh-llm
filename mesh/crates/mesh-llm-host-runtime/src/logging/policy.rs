@@ -8,7 +8,7 @@ use mesh_llm_events::logging::events::LifecycleEvent;
 mod artifact_redaction;
 mod path_redaction;
 pub use artifact_redaction::redact_artifact_bytes;
-pub use path_redaction::{sanitize_path, sanitize_paths_in_json_text, sanitize_paths_in_text};
+pub use path_redaction::{sanitize_paths_in_json_text, sanitize_paths_in_text};
 
 /// Redaction mode applied to a string value. The most restrictive applicable rule wins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1010,6 +1010,7 @@ mod redaction_corpus_tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn policy_sanitize_value_full_pipeline() {
         use mesh_llm_config::LoggingConfig;
         let config = LoggingConfig::default();
@@ -1027,6 +1028,7 @@ mod redaction_corpus_tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn lifecycle_strings_are_secret_path_and_length_safe() {
         let home = dirs::home_dir().expect("home");
         let long_tail = "x".repeat(MAX_LOG_STRING_LEN + 100);

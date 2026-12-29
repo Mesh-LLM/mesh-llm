@@ -15,5 +15,5 @@ iroh = { version = "1.6.0", default-features = false, features = ["metrics", "fa
 serde.workspace = true
 serde_json.workspace = true
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

@@ -5,6 +5,9 @@ mod native_residency;
 use native_residency::route_request;
 mod buffered_exchange;
 #[cfg(test)]
+#[path = "ingress/client_nonce_tests.rs"]
+mod client_nonce_tests;
+#[cfg(test)]
 #[path = "ingress/deny_message_tests.rs"]
 mod deny_message_tests;
 mod exchange_events;
@@ -27,6 +30,9 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[cfg(test)]
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
+#[cfg(test)]
+#[path = "ingress/local_response_headers_tests.rs"]
+mod local_response_headers_tests;
 mod missing_model;
 pub(super) mod plugin_gpu_handoff;
 #[cfg(test)]
@@ -41,8 +47,11 @@ pub(in crate::network::openai) mod responses_websocket;
 mod routing_headers;
 mod trust_routing;
 mod unnamed_model;
+mod virtual_model_intercept;
 use buffered_exchange::handle_buffered_api_request;
-pub(super) use exchange_events::{RawProxyTerminalFacts, publish_raw_proxy_terminal};
+pub(super) use exchange_events::{
+    RawProxyTerminalFacts, plugin_endpoint_terminal_facts, publish_raw_proxy_terminal,
+};
 use exchange_events::{
     RemoteDeliveredFacts, derive_and_publish_effective_raw_proxy, local_route_delivered_by_peer,
     publish_local_route_terminal, remote_delivered_terminal,
@@ -60,11 +69,13 @@ pub(crate) use routing_headers::mesh_routing_headers_requested;
 pub(super) use routing_headers::parse_mesh_routing_headers;
 use routing_headers::{mesh_headers_force_remote, parse_endpoint_id_hex, twin_bracket_id};
 use trust_routing::try_route_plugin_model;
+use virtual_model_intercept::{VirtualModelInterceptResult, try_handle_virtual_model_intercept};
 
 use crate::inference::election;
 use crate::logging::{CallerPathType, OpenAiLifecycleAttachment, OpenAiRouteObserver};
 use crate::mesh;
 use crate::network::affinity;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept;
 use crate::network::openai::auto_route;
 use crate::network::openai::automatic;
@@ -72,8 +83,8 @@ use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::transport as proxy;
 use crate::network::openai::trust_policy;
 use crate::network::openai::workload_routing::{
-    self, is_audio_upload_path, is_document_ocr_path, model_satisfies_request,
-    request_workload_class, required_request_workload, unsupported_workload_message,
+    self, model_satisfies_request, request_workload_class, required_request_workload,
+    unsupported_workload_message,
 };
 use crate::network::router;
 #[cfg(test)]
@@ -111,7 +122,8 @@ struct IngressRouteContext<'a> {
     /// from the tunnel's QUIC-authenticated remote `EndpointId`. `None` for a
     /// request on this node's local API. Carried onto the host-served
     /// terminal as `ServingProvenance.requested_by_node_id`, and onto the
-    /// envelope of a raw-proxy exchange that failed (host-served or plugin-served).
+    /// envelope of a raw-proxy exchange that failed or that a plugin endpoint
+    /// served.
     requested_by_node_id: Option<String>,
     /// Host-only handoff for an automatic route exhausted before commitment.
     automatic_retry: Option<&'a super::automatic_retry::AutomaticRetryHandoff>,
@@ -350,34 +362,10 @@ async fn resolve_auto_routed_model(
 
     automatic::warn_if_deprecated_alias(request.model_name.as_deref());
 
-    let mode = body_json.map_or(
-        automatic::ServingMode::SingleModel(automatic::SingleModelReason::NonChatRequest),
-        |body| {
-            automatic::serving_mode(automatic::AutomaticRequest {
-                model: request.model_name.as_deref(),
-                // The forwarded path: `/v1/responses` has already been normalised onto
-                // chat completions by this point, so it stays plugin override-eligible.
-                path: &request.path,
-                body,
-            })
-        },
-    );
-    match mode {
-        // Preserve the directive only for an explicitly installed virtual-model plugin.
-        automatic::ServingMode::PluginOverride if plugin_override_available => {
-            return AutoRouteResolution::Continue {
-                effective_model: Some(automatic::DIRECTIVE.to_string()),
-            };
-        }
-        automatic::ServingMode::PluginOverride => tracing::debug!(
-            "automatic routing: plugin override is unavailable; serving from a single model"
-        ),
-        // Single-model mode falls through to the capability-, readiness- and
-        // affinity-aware selection below.
-        automatic::ServingMode::SingleModel(reason) => tracing::debug!(
-            reason = reason.as_str(),
-            "automatic routing: serving from a single model"
-        ),
+    if should_route_via_plugin_override(request, body_json, plugin_override_available) {
+        return AutoRouteResolution::Continue {
+            effective_model: Some(automatic::DIRECTIVE.to_string()),
+        };
     }
 
     let media = workload_routing::request_media(&request.client_path, body_json);
@@ -399,21 +387,138 @@ async fn resolve_auto_routed_model(
         Err(resolution) => return resolution,
     };
 
-    let classification = body_json.map_or_else(
-        || router::Classification {
+    let effective_model = select_ingress_auto_model(
+        node,
+        targets,
+        request,
+        descriptors,
+        &available,
+        body_json,
+        &media,
+        affinity,
+    )
+    .await;
+
+    AutoRouteResolution::Continue { effective_model }
+}
+
+fn should_route_via_plugin_override(
+    request: &proxy::BufferedHttpRequest,
+    body_json: Option<&serde_json::Value>,
+    plugin_override_available: bool,
+) -> bool {
+    let mode = body_json.map_or(
+        automatic::ServingMode::SingleModel(automatic::SingleModelReason::NonChatRequest),
+        |body| {
+            automatic::serving_mode(automatic::AutomaticRequest {
+                model: request.model_name.as_deref(),
+                // The forwarded path: `/v1/responses` has already been normalised onto
+                // chat completions by this point, so it stays plugin override-eligible.
+                path: &request.path,
+                body,
+            })
+        },
+    );
+    match mode {
+        automatic::ServingMode::PluginOverride if plugin_override_available => true,
+        automatic::ServingMode::PluginOverride => {
+            tracing::debug!(
+                "automatic routing: plugin override is unavailable; serving from a single model"
+            );
+            false
+        }
+        automatic::ServingMode::SingleModel(reason) => {
+            tracing::debug!(
+                reason = reason.as_str(),
+                "automatic routing: serving from a single model"
+            );
+            false
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn select_ingress_auto_model(
+    node: &mesh::Node,
+    targets: &election::ModelTargets,
+    request: &proxy::BufferedHttpRequest,
+    descriptors: &[crate::mesh::ServedModelDescriptor],
+    available: &[router::RoutingCandidate<'_>],
+    body_json: Option<&serde_json::Value>,
+    media: &router::MediaRequirements,
+    affinity: &affinity::AffinityRouter,
+) -> Option<String> {
+    let classification = body_json.map_or(
+        router::Classification {
             needs_tools: false,
-            has_media_inputs: is_audio_upload_path(&request.client_path)
-                || is_document_ocr_path(&request.client_path),
+            has_media_inputs: media.has_media,
         },
         router::classify,
     );
-
-    let effective_model = router::pick_model_classified(&classification, &available).map(|name| {
-        tracing::info!("router: tools={} → {name}", classification.needs_tools);
-        name.to_string()
+    let eligible = super::specialist_routing::filter_candidates_for_routing_headers(
+        node,
+        Some(targets),
+        request,
+        available,
+    )
+    .await;
+    let session_key = workload_routing::supports_generation_affinity(&request.client_path)
+        .then(|| affinity::auto_model_session_key(body_json))
+        .flatten();
+    let cached_general = session_key.and_then(|key| {
+        let cached = affinity.lookup_auto_model(key)?;
+        if router::pinned_model_fits(&classification, &eligible, &cached)
+            && eligible
+                .iter()
+                .any(|cand| cand.name == cached && !cand.is_specialist())
+        {
+            Some(cached)
+        } else {
+            affinity.forget_auto_model(key);
+            None
+        }
     });
 
-    AutoRouteResolution::Continue { effective_model }
+    if !eligible.iter().any(router::RoutingCandidate::is_specialist)
+        && let Some(model) = cached_general
+    {
+        return Some(model);
+    }
+
+    let baseline_model = cached_general.or_else(|| {
+        router::pick_model_classified(&classification, &eligible).map(|name| {
+            tracing::info!("router: tools={} → {name}", classification.needs_tools);
+            name.to_string()
+        })
+    })?;
+
+    let pre_route = Box::pin(super::specialist_routing::select_specialist_or_general(
+        node,
+        Some(targets),
+        request,
+        descriptors,
+        &eligible,
+        &baseline_model,
+        classification.needs_tools,
+        media.has_media,
+    ))
+    .await;
+
+    super::specialist_routing::record_selected_specialty(
+        request.exchange_seq,
+        &pre_route.selected_model,
+        pre_route.selected_specialty,
+    );
+
+    if let Some(key) = session_key
+        && available
+            .iter()
+            .any(|cand| cand.name == pre_route.general_model && !cand.is_specialist())
+    {
+        affinity.remember_auto_model(key, &pre_route.general_model);
+    }
+
+    Some(pre_route.selected_model)
 }
 
 /// Check workload-aware ingress readiness, including remote and local-startup fallbacks.
@@ -610,6 +715,7 @@ enum RemoteMeshRoute {
 /// in the candidate set -- the caller must fail closed, never substitute.
 /// Under the trust policy `trust` of a request on `path`, only the hosts
 /// that qualify right now are candidates.
+#[cfg(test)]
 async fn resolve_remote_mesh_route(
     ctx: &IngressRouteContext<'_>,
     model_name: &str,
@@ -618,6 +724,19 @@ async fn resolve_remote_mesh_route(
     trust: crate::network::request_trust::RequestTrust,
     path: &str,
 ) -> RemoteMeshRoute {
+    resolve_remote_mesh_route_with_specialty(ctx, model_name, target, excluded, trust, path, None)
+        .await
+}
+
+async fn resolve_remote_mesh_route_with_specialty(
+    ctx: &IngressRouteContext<'_>,
+    model_name: &str,
+    target: Option<iroh::EndpointId>,
+    excluded: &[iroh::EndpointId],
+    trust: crate::network::request_trust::RequestTrust,
+    path: &str,
+    required_specialty: Option<&mesh::ModelSpecialty>,
+) -> RemoteMeshRoute {
     let mut remote_hosts: Vec<iroh::EndpointId> = ctx
         .node
         .hosts_for_model(model_name)
@@ -625,6 +744,21 @@ async fn resolve_remote_mesh_route(
         .into_iter()
         .filter(|id| !excluded.contains(id))
         .collect();
+    if let Some(specialty) = required_specialty {
+        let capable = workload_routing::specialty_capable_targets(
+            ctx.node,
+            model_name,
+            path,
+            Some(specialty),
+            remote_hosts
+                .iter()
+                .copied()
+                .map(election::InferenceTarget::Remote)
+                .collect(),
+        )
+        .await;
+        remote_hosts.retain(|id| capable.contains(&election::InferenceTarget::Remote(*id)));
+    }
     // A private request: these hosts were found after the ingress snapshot,
     // so they get its split check too.
     if mesh::current_private_scope().is_some() {
@@ -788,8 +922,8 @@ async fn route_plugin_model(
             // Bind the real request body digest when the parsed body is already
             // available (this path holds `request` by shared ref, so it does not
             // force parsing); `None` otherwise, never fabricated. The
-            // plugin-served completion itself is a stub (zero usage), but the
-            // request digest is still the real request that was asked.
+            // plugin backend's usage rides along only when it reported one; the
+            // request digest is the real request that was asked.
             let request_digest = request
                 .body_json
                 .as_ref()
@@ -800,11 +934,12 @@ async fn route_plugin_model(
                 &exchange_id,
                 model_name,
                 &final_outcome,
-                RawProxyTerminalFacts {
-                    served_locally: false, // plugin-served: never this node's own hardware/weights
-                    request_digest: request_digest.as_deref(),
-                    requested_by_node_id: ctx.requested_by_node_id.as_deref(), // named on a failed exchange only; no provenance block on this path
-                },
+                plugin_endpoint_terminal_facts(
+                    &endpoint,
+                    ctx.requested_by_node_id.as_deref(),
+                    request_digest.as_deref(),
+                    request.parent_exchange_id.as_deref(),
+                ),
             )
             .await;
             final_outcome
@@ -1010,11 +1145,14 @@ async fn route_prepared_request(
         });
         if let Some((channel, exchange_id)) = announce.as_ref() {
             channel
-                .publish(&OpenAiExchangeEnvelope::effective(
-                    exchange_id.clone(),
-                    OpenAiExchangeDispatchPath::RawProxy,
-                    model_name,
-                ))
+                .publish(
+                    &OpenAiExchangeEnvelope::effective(
+                        exchange_id.clone(),
+                        OpenAiExchangeDispatchPath::RawProxy,
+                        model_name,
+                    )
+                    .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+                )
                 .await;
         }
         // This node was neither excluded nor targeted at a different peer —
@@ -1055,6 +1193,7 @@ async fn route_prepared_request(
                     peer_hex,
                     peer_served_model_sink.take_served_model(),
                     request_digest.clone(),
+                    request.parent_exchange_id.clone(),
                 )
             });
             publish_local_route_terminal(
@@ -1068,6 +1207,8 @@ async fn route_prepared_request(
                     served_locally: true, // host-served: this node's own weights and hardware survey
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(),
+                    served_by_plugin: None,
+                    parent_exchange_id: request.parent_exchange_id.as_deref(),
                 },
             )
             .await;
@@ -1370,102 +1511,6 @@ async fn admit_buffered_api_request(
     .await
 }
 
-enum VirtualModelInterceptResult {
-    Handled(proxy::RouteDispatchOutcome),
-    NotVirtual(ClientStream),
-}
-
-/// Dispatch any manifest-declared virtual model through its owning plugin.
-async fn try_handle_virtual_model_intercept(
-    tcp_stream: ClientStream,
-    request: &mut proxy::BufferedHttpRequest,
-    ctx: &ProxyConnectionContext<'_>,
-    decision: &AutoRouteDecision,
-    route_observer: OpenAiRouteObserver<'_>,
-) -> VirtualModelInterceptResult {
-    let Some(model_id) = decision.effective_model.as_deref() else {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    };
-    let Some(plugin_manager) = ctx.route.plugin_manager else {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    };
-    let is_virtual = plugin_manager
-        .virtual_model_for_model(model_id)
-        .await
-        .ok()
-        .flatten()
-        .is_some();
-    if !is_virtual {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    }
-    if let Some(rejection) = trust_policy::unprovable(request, "a virtual model") {
-        return VirtualModelInterceptResult::Handled(
-            trust_policy::answer(tcp_stream, rejection, route_observer).await,
-        );
-    }
-    if mesh_routing_headers_requested(request) {
-        let outcome = response_outcome(
-            409,
-            proxy::send_error_observed(
-                tcp_stream,
-                409,
-                "x-mesh-target/x-mesh-exclude are not supported for virtual models",
-                route_observer,
-            )
-            .await,
-        );
-        return VirtualModelInterceptResult::Handled(outcome);
-    }
-    request.ensure_body_json();
-    let Some(body) = request.body_json.clone() else {
-        let outcome = response_outcome(
-            400,
-            proxy::send_400_observed(
-                tcp_stream,
-                "virtual models require a JSON body",
-                route_observer,
-            )
-            .await,
-        );
-        return VirtualModelInterceptResult::Handled(outcome);
-    };
-    let mut candidate_models = callable_models(ctx.route.targets);
-    candidate_models.extend(ctx.route.node.models_being_served().await);
-    candidate_models.extend(ctx.route.node.serving_models().await);
-    if let Ok(inference_models) = plugin_manager.inference_models().await {
-        candidate_models.extend(inference_models);
-    }
-    match crate::network::openai::virtual_model::try_handle_virtual_model(
-        plugin_manager,
-        ctx.route.node,
-        tcp_stream,
-        &request.path,
-        &request.client_path,
-        model_id,
-        body,
-        candidate_models,
-        decision.required_tokens,
-        request.response_adapter,
-        request.responses_turn.clone(),
-        route_observer,
-        request.exchange_observation_id.as_deref(),
-        request.exchange_id(),
-        request.request_id.as_uuid().to_string(),
-        crate::network::openai::routing_scope::is_peer_caller(&request.raw),
-    )
-    .await
-    {
-        crate::network::openai::virtual_model::VirtualModelDispatchResult::NotVirtual(stream) => {
-            VirtualModelInterceptResult::NotVirtual(stream)
-        }
-        crate::network::openai::virtual_model::VirtualModelDispatchResult::Responded(outcome) => {
-            proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids)
-                .await;
-            VirtualModelInterceptResult::Handled(outcome)
-        }
-    }
-}
-
 // Keep the large per-connection state out of each caller's async frame. Boxing
 // inside an async fn is too late: that fn's callers already reserve its state.
 fn handle_api_proxy_connection(
@@ -1647,7 +1692,7 @@ async fn handle_api_proxy_connection_inner(
 /// A request that arrived over the mesh HTTP tunnel. `remote` is the tunnel's
 /// QUIC-authenticated peer, the node that asked; it is carried onto the
 /// host-served terminal as `requested_by_node_id`, and onto the terminal of a
-/// raw-proxy exchange that failed.
+/// raw-proxy exchange that failed or that a plugin endpoint served.
 pub(crate) async fn handle_remote_http_stream(
     node: mesh::Node,
     stream: ClientStream,
@@ -1725,12 +1770,7 @@ pub(crate) async fn bootstrap_proxy(
     listen_all: bool,
     affinity: affinity::AffinityRouter,
 ) {
-    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-    let listener = match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-        "{addr}:{port}"
-    ))
-    .await
-    {
+    let listener = match LocalListener::bind(port, listen_all).await {
         Ok(l) => l,
         Err(e) => {
             tracing::error!("Bootstrap proxy: failed to bind to port {port}: {e}");
@@ -1852,3 +1892,7 @@ mod unknown_path;
 #[cfg(test)]
 #[path = "ingress_tests/exclusive_gpu.rs"]
 mod exclusive_gpu;
+
+#[cfg(test)]
+#[path = "ingress_tests/specialist_routing.rs"]
+mod specialist_routing_tests;

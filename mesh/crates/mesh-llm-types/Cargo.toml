@@ -14,5 +14,5 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

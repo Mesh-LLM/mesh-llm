@@ -235,6 +235,28 @@ plugin requiring this feature must use a host version that implements it.
 Rust plugin source using a `HostInferenceRequest` literal must initialize the
 new field when updating the SDK.
 
+### Candidate Specialties And Host Decisions
+
+Hosts that advertise `host_capabilities::VIRTUAL_MODEL_DECISIONS`
+(`"virtual_model_decisions.v1"`) in `InitializeRequest.host_capabilities`
+include per-placement specialist and System One metadata on each
+`VirtualModelCandidate`:
+
+- `supports_system_one: bool` — `true` when that specific placement advertises
+  System One `/v1/decisions` support;
+- `specialties: Vec<VirtualModelSpecialty>` — `{ domain, scope, description }`
+  entries advertised by that placement (empty for generalists, including peers
+  configured with `specialties = []`).
+
+Plugins on capable hosts can also call `PluginContext::decide` with a
+`HostDecisionRequest` (`model_id`, `target_node_id`, `request`, `timeout_ms`)
+over the `"inference/decisions"` control RPC to evaluate `POST /v1/decisions`
+questions (for example, pre-routing to a domain specialist or running
+position-swapped answer arbitration inside an opt-in `virtual_model("mesh")`
+plugin such as `Mesh-LLM/moa-plugin`) while preserving the active request's
+private scope, trust policy, and target headers. Older candidate snapshots
+deserialize `supports_system_one` as `false` and `specialties` as empty.
+
 ## Routing And Affinity Hooks
 
 Virtual-model orchestration chooses *which model* should handle a nested call.

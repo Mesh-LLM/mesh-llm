@@ -5,6 +5,9 @@ defines permissioned observation, read-only admission, exact byte commitments,
 and scoped software identity for installed plugins. Its
 [acceptance matrix](openai-exchange-acceptance.md) records validation status.
 
+[Inference evidence](inference-evidence.md) states what the host facts and
+receipt audits do and do not show.
+
 Use this architecture reference to build and review `mesh-llm` plugins.
 
 It describes the target architecture, not just the code as it exists today.
@@ -18,8 +21,10 @@ Plugin-specific documentation:
 - [Flash-MoE](flash-moe.md) - external OpenAI-compatible backend adapter for single-node SSD expert streaming
 - [Telemetry](telemetry.md) - OTLP metrics-only runtime telemetry and external metrics plugin notes
 - [Request transforms](request-transform.md) - draft `request_transform.v1`: rewrite an inference request at its ingress node, after normalization and before routing
+- [Stage sessions](stage-sessions.md) - authorize split inference per stage and report completed work to an operator-selected plugin
 - [Virtual models](virtual-models.md) - request-orchestrating models backed by a plugin and host-routed inference
 - [Managed provider models](managed-models.md) - model configuration, host-owned asset acquisition and provider residency policies
+- [Model sources](model-source.md) - draft `model_source.v1`: acquire model files from alternate transports (private registries, S3/NAS, CDN, BitTorrent, IPFS) under host-owned source ordering, verification, and cache policy
 - [Document OCR](document-ocr.md) - provider contract and mesh routing for `/mesh/v1/documents/ocr`, plus the sibling transcription, image/text similarity and depth task contracts
 - [Web UI exemplar](exemplars/web-ui/README.md) - source-owned maintainer sample for v1 plugin web UI projection, read directly by tests to catch drift
 - [Example plugin](https://github.com/Mesh-LLM/example-plugin) - minimal external plugin template (Rust binary, `plugin.toml`, CI and cross-platform release workflows for Linux/macOS/Windows on x86-64 and ARM64); start here when authoring a new plugin
@@ -75,6 +80,19 @@ details through environment variables:
 | `MESH_LLM_PLUGIN_ENDPOINT`  | Local IPC endpoint the plugin connects to   |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe`    |
 | `MESH_LLM_PLUGIN_NAME`      | Configured plugin name                      |
+| `MESH_LLM_CONSOLE_URL`      | This node's console base URL, when known    |
+
+`MESH_LLM_CONSOLE_URL` is `http://127.0.0.1:<console port>` (the `--console`
+port, also with `--listen-all`) for a plugin the running node launches, not
+for a plugin run as a standalone command, so a plugin that reads the node's own
+`/api/*`, such as `GET /api/plugin-keys` (`plugin_keys.v1`), reads this node and
+not another one on the machine. It is set whenever the node is started with a
+non-zero console port, headless included. With console port `0` the address is
+not known when plugins start and the variable is not set. The node holds that port
+from before plugins start, but serves it only after they have: until then a
+connection is closed at once, so a plugin retries until it answers. Startup waits for every plugin's `initialize` before the console serves, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the
+node inherited from its own environment never reaches the plugin: it is
+replaced, or removed when the node sets none.
 
 A plugin can declare an upstream URL under `[plugin.settings]`. The host
 validates declared settings and passes them to the plugin in the initialization
@@ -1049,6 +1067,8 @@ Event delivery is allowlist-based:
 - no `events` declaration means no mesh events
 - plugins only receive the event kinds they explicitly declare
 
+The host doesn't wait for a plugin that is slow to take its events. It queues them, and drops them when too many wait. Once the plugin takes events again, it gets `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set, and then `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if it declares that and not `PEER_UP`. So a plugin can get `PEER_UP` for a peer it already knows, and may never hear of one that came and went in between.
+
 The runtime and `stapler` handle:
 
 - schema exposure
@@ -1292,6 +1312,32 @@ Example:
 
 This keeps product APIs stable while allowing the backing plugin to change.
 
+### Documents under `/.well-known/`
+
+Some protocols fix a path at a node's origin, so a reader that knows only the
+origin can fetch a document. A plugin declares the `well_known.v1` capability and
+a buffered `GET` binding whose path is `/.well-known/<name>`, a single segment.
+The host serves it at that path as well as under the plugin's namespace, passes
+no arguments, and returns the plugin's JSON unchanged as `application/json`. It
+is served while the plugin is running: a lookup never starts a stopped one. The
+process connected to the host must be the one the host launched, so a plugin
+behind a script that starts a child process answers 502 here (its namespaced
+route still works). If
+two plugins claim one path, neither is served and the node logs a warning. A
+plugin that fails, or gives no answer in 30 seconds, answers 502 without its
+error text, which goes to the node's log. A plugin cannot be told to stop, so
+at most eight of these calls run at once per plugin: one that has not answered
+keeps its place until it answers or the plugin disconnects, and a reader who finds none
+free also gets 502.
+
+The host advertises `well_known.v1` among its capabilities; on an older host only
+the namespaced route exists.
+
+The path is served by the management API, which listens on loopback unless
+`--listen-all` is set. To publish a document on a public origin, have a reverse
+proxy forward only `/.well-known/` to it. Anyone who can reach the path gets the
+document, so it must hold nothing private.
+
 External endpoints do not automatically become HTTP routes. They are service registrations that the host may use for routing or aggregation according to their endpoint kind.
 
 ### Buffered vs Streamed HTTP
@@ -1517,7 +1563,7 @@ allow_receipt_evidence = true
 - Retention does not change: the node still keeps 64 files and 1 GiB, oldest
   removed first, so fetch right after the event.
 - An `exchange_finished` without `receipt_evidence_digest` has nothing to
-  fetch: a node with no state directory, a failed write or a strike returns no
+  fetch: a node with no usable state directory, a failed write or a strike returns no
   digest. A plugin must handle an absent digest. A failed write removes its
   partial file, but if that removal also fails the partial file stays on disk
   (the evidence directory is owner-only), so the operator should treat the
@@ -1888,3 +1934,72 @@ new grants require a process restart. A consumer plugin bound to a capability
 provider is the composition this describes; it is not a production-readiness
 claim. Exclusive provider ownership is the v1 binding behaviour; shared or
 read-only providers are not part of this contract.
+
+### Approving bound operations
+
+An operator can require a plugin's approval before a bound operation is
+dispatched, for example before a wallet pays an invoice:
+
+```toml
+[[plugin]]
+name = "spending-rules"
+approve_operations = ["wallet_pay", "wallet_pay_onchain"]
+```
+
+Before it dispatches a listed operation, whichever plugin asked for it, the
+host calls the operation `approve_operation` on every plugin that lists it:
+
+```json
+{ "caller": "pay-lightning", "operation": "wallet_pay",
+  "input_json": "<the input, as the provider would receive it>",
+  "request_id": null, "exchange_id": null }
+```
+
+Each must reply `{"allow": true}`. Anything else refuses the call:
+`{"allow": false, "reason": "…"}`, an error, an unreadable reply, no reply
+within 10 seconds, or an approver that is crashed, failed to start, disabled or
+not installed. The caller gets `not_dispatched` with a reason that starts
+`approval refused: `, and the provider receives nothing. An approver is asked
+once: a crash while it decides is a refusal. With no
+`approve_operations` entry nothing changes. A name added by an owner-control
+config apply applies at once, and disabling an approver that way refuses at
+once; removing a name, or enabling the approver again, applies when the node
+restarts. Editing `config.toml` by hand changes nothing on a running node, so
+payments stay unchecked until it restarts.
+
+List every operation that can pay: naming only `wallet_pay` leaves on-chain
+payments unchecked. A name must be one that a configured `operation_bindings`
+entry or an installed plugin's manifest lists, so set up the paying plugin's
+binding before the rule. Otherwise the node does not start, or refuses the
+config change, with an error that shows the name and the allowed ones: correct
+the name or remove the entry, for example after uninstalling the paying plugin.
+If the installed plugins can't be read, a name that no configured binding lists
+is refused too, since it cannot be looked up. A config change that keeps a rule the node
+already holds is not refused for that rule. The next start still needs the lookup, so
+repair the install before restarting.
+
+A listed name that no enabled binding sends checks nothing right now; the node
+says so in its log, at start and after a config change, and in the approver's
+plugin status.
+
+`wallet_pay` carries the most the payment may cost. `wallet_pay_onchain` carries
+only the amount sent, and the network fee is added on top, so an approver cannot
+cap an on-chain payment's full cost.
+
+The host checks bound operations only. It does not check the operator's own
+calls to a plugin's tools, or a plugin that pays with a wallet of its own.
+
+A caller names the request an operation belongs to with
+`plugin/bound_operation_v2`, available when the host lists
+`operation_approval.v1`:
+
+```json
+{ "request": { "binding": "wallet", "handle": "…", "operation": "wallet_pay",
+               "input_json": "…" },
+  "request_id": "…", "exchange_id": "…" }
+```
+
+Both ids are optional and are what the caller says; the host passes them to the
+approvers and not to the provider. An approving plugin also declares the
+manifest capability `operation_approval.v1`, so that a host which would not ask
+it disables it instead of running it unasked.

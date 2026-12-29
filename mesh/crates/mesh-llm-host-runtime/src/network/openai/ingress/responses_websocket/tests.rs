@@ -1,4 +1,9 @@
-use std::{collections::HashMap, net::SocketAddr, time::Duration};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -18,6 +23,7 @@ use crate::{
     network::{affinity::AffinityRouter, openai::ingress::api_proxy},
 };
 
+type Asked = Arc<Mutex<Vec<String>>>;
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 const MODEL: &str = "echo";
 
@@ -25,6 +31,8 @@ struct Harness {
     address: SocketAddr,
     targets: watch::Sender<ModelTargets>,
     backend_ports: Vec<u16>,
+    /// The requests the backends received.
+    asked: Asked,
     _proxy: tokio::task::JoinHandle<()>,
     _backends: Vec<tokio::task::JoinHandle<()>>,
 }
@@ -33,8 +41,9 @@ impl Harness {
     async fn start(labels: &[&str]) -> Self {
         let mut ports = Vec::new();
         let mut backends = Vec::new();
+        let asked = Asked::default();
         for label in labels {
-            let (port, task) = fake_backend(label).await;
+            let (port, task) = fake_backend(label, asked.clone()).await;
             ports.push(port);
             backends.push(task);
         }
@@ -74,6 +83,7 @@ impl Harness {
             address,
             targets,
             backend_ports: ports,
+            asked,
             _proxy: proxy,
             _backends: backends,
         }
@@ -96,15 +106,20 @@ fn targets_for(port: u16) -> ModelTargets {
     targets
 }
 
-async fn fake_backend(label: &str) -> (u16, tokio::task::JoinHandle<()>) {
+async fn fake_backend(label: &str, asked: Asked) -> (u16, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let label = label.to_string();
     let task = tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let label = label.clone();
+            let asked = asked.clone();
             tokio::spawn(async move {
                 let request = read_request(&mut stream).await;
+                asked
+                    .lock()
+                    .unwrap()
+                    .push(String::from_utf8_lossy(&request).into_owned());
                 let value: Value = serde_json::from_slice(request_body(&request)).unwrap();
                 let model = value["model"].as_str().unwrap_or(MODEL);
                 if model == "reject" {
@@ -318,6 +333,38 @@ async fn official_basic_sequential_and_same_socket_store_false_cases_use_mesh_pr
             .unwrap()
             .contains("continue")
     );
+}
+
+/// Every turn of one socket sends the nonce its handshake was answered with,
+/// and still says that this node minted it.
+#[tokio::test]
+async fn every_turn_sends_the_handshakes_nonce_and_origin() {
+    let harness = Harness::start(&["A"]).await;
+    let (mut socket, handshake) = connect_async(format!("ws://{}/v1/responses", harness.address))
+        .await
+        .unwrap();
+    for input in ["one", "two"] {
+        send(
+            &mut socket,
+            json!({"type":"response.create","model":MODEL,"input":input}),
+        )
+        .await;
+        completed(&terminal(&mut socket).await);
+    }
+    let asked = harness.asked.lock().unwrap();
+    assert_eq!(asked.len(), 2);
+    for name in ["x-capsule-client-nonce", "x-capsule-nonce-origin"] {
+        let answered = handshake.headers()[name].to_str().unwrap();
+        for turn in asked.iter() {
+            let sent: Vec<&str> = turn
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(header, _)| header.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.trim())
+                .collect();
+            assert_eq!(sent, [answered], "{name}: {turn}");
+        }
+    }
 }
 
 #[tokio::test]

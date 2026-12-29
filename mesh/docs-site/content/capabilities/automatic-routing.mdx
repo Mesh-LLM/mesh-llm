@@ -42,6 +42,67 @@ fails with `422` rather than quietly answering the text part of your question.
 Once a streamed response has started, it cannot be retried elsewhere — if that
 machine disappears mid-answer, the response is cut short.
 
+## Domain-specialist routing
+
+When a mesh hosts both generalist models and domain-specialized models (for
+example, clinical `MedGemma` or legal `Saul-Instruct`), `model: "mesh"` keeps
+the generalist as the default baseline and consults a [Decisions API](/docs/capabilities/decisions-api/)
+model (`POST /v1/decisions`, advertised with `system_one`) before routing a
+plain-text chat turn.
+
+The decision model sees the generalist's description alongside each eligible
+specialist's parameter size, `domain`, `scope`, and `description`, and chooses a
+specialist **only** when the prompt clearly asks for closed-book expertise
+inside that specialist's scope. Off-domain turns, tool turns, media turns, and
+mixed prompts (for example, debugging a medical billing API in Rust) stay on the
+generalist. Multi-turn conversations keep their chosen generalist pinned across
+turns so prompt caches stay warm; a domain-specific turn detours to the
+specialist for that turn and the next general turn returns to the same
+generalist.
+
+Every `mesh` request still runs **one** generation on the chosen model. If no
+eligible `system_one` model is online, or if a decision peer is unreachable (it
+is skipped on a short 5-second timeout and cooled down for 30 seconds), `mesh`
+routes directly to the generalist without failing the request. Under
+`x-mesh-trust: receipts` or private scopes (`@private` / `x-mesh-scope: private`),
+only decision models that satisfy the same trust and scope rules are consulted.
+
+### Configuring `specialties`
+
+Known specialist families (`MedGemma`, `BioMistral`, `OpenBioLLM`, `Meditron`,
+`Saul-Instruct`, `LegalKit`, `Lawma`) are detected automatically from local
+model identity and GGUF metadata, while larger general-capable models such as
+`SaulLM-54B` remain generalists unless configured otherwise.
+
+You can declare or override specialties per model in `~/.mesh-llm/config.toml`:
+
+```toml
+[[models]]
+model = "google/gemma-4-26B-A4B-it-GGUF"
+
+[[models]]
+model = "google/medgemma-27b-it-GGUF"
+specialties = [
+  { domain = "medical", scope = "clinical medicine and calculations", description = "Biomedical and clinical case reasoning" }
+]
+
+[[models]]
+model = "ggml-org/Clef-Flash-GGUF"
+```
+
+To treat a curated specialist model as an ordinary generalist in automatic
+routing, set an explicit empty array:
+
+```toml
+[[models]]
+model = "google/medgemma-27b-it-GGUF"
+specialties = []
+```
+
+Peers advertise their resolved specialties (including `specialties = []`) over
+mesh gossip, and specialist selection dispatches only to placements that
+advertise the chosen specialty.
+
 ## Mixture-of-Agents plugin
 
 The Mixture-of-Agents (MoA) plugin is external: several placements
@@ -60,7 +121,9 @@ only one placement is eligible, or every eligible one is small (under 10B) or
 of unknown size, the
 plugin answers from one model and sends no `x-moa-*` headers. Streaming,
 image/audio/file requests and named models still use a single model. See
-`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps.
+`mesh/evals/moa-openrouter/RESULTS.md` for when a committee helps. A model served
+through a plugin has a known size only when its endpoint's `/v1/models` entry
+states `parameter_count_b` ([Developing plugins](/docs/plugins/developing-plugins/)).
 
 ### Capturing committee turns
 
@@ -97,13 +160,22 @@ will be routed to that model.
 ## Choosing a model yourself
 
 Automatic routing deliberately does not accept "give me a big one" or "give me a
-cheap one". Those are preferences only you can weigh, and `/v1/models` gives you
-what you need to act on them — each entry carries `parameter_count_b`,
-`parameter_size`, `quant`, `context_length`, `provider`, `replicas`, and
-`active_requests`.
+cheap one". Those are preferences only you can weigh, and the Mesh catalog gives
+you what you need to act on them. Ask it for the chat models that can answer now:
 
-So a client that wants the largest model sorts the listing and sends that
-model's name. That keeps preference-picking in your hands, where the intent is,
+```sh
+curl -s 'http://localhost:9337/mesh/v1/models?kind=llm&available=true'
+```
+
+The `metadata` of an entry can have `parameter_count_b`, `parameter_size`, and
+`quant`, and each of its `providers` a `runtime.context_length`. A missing field,
+or a limit of `0`, means that the value is not known. Mesh chooses the provider, so
+for the context, take the smallest limit among the providers whose `available` is
+`true`.
+`/v1/models` keeps to the OpenAI fields.
+
+So a client that wants the largest model sorts the entries that have a size and
+sends that model's name. That keeps preference-picking in your hands, where the intent is,
 and keeps `mesh` focused on serving whatever you send as well as it can.
 
 ## `auto` is deprecated

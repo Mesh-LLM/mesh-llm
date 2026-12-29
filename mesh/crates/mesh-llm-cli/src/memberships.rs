@@ -107,6 +107,7 @@ mod tests {
             vec!["--console", "3131"],
             vec!["--publish"],
             vec!["--no-update-check"],
+            vec!["--relay", "https://relay.example/"],
         ] {
             let mut args = vec![
                 "mesh-llm",

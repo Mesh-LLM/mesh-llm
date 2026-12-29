@@ -18,6 +18,9 @@ pub const PLUGIN_ORIGIN_SIGNATURE_FEATURE: &str = "plugin-origin-signature";
 /// Advertised by nodes that keep a request marked private inside its
 /// private scope (`x-mesh-scope`); private requests go to no other peer.
 pub const PRIVATE_ROUTING_SUBPROTOCOL: &str = "private-routing";
+/// In a node's own signed record: it understands `GossipFrame.peer_index`, so
+/// a gossip exchange with it may start with the index instead of full copies.
+pub const COMPACT_GOSSIP_SUBPROTOCOL: &str = "compact-gossip";
 
 pub const STREAM_GOSSIP: u8 = 0x01;
 pub const STREAM_TUNNEL: u8 = 0x02;
@@ -769,6 +772,9 @@ pub fn validate_peer_announcement(
     validate_role_and_subprotocols(pa.role, pa.http_port, &pa.subprotocols)
 }
 
+/// Maximum encoded size of one evidence value in a received node record.
+pub const MAX_RECEIVED_EVIDENCE_BYTES: usize = 2048;
+
 /// The same shape rules as [`validate_peer_announcement`], for the body of a
 /// signed node record. The signer's id lives in the record header.
 pub fn validate_node_record(
@@ -776,7 +782,9 @@ pub fn validate_node_record(
 ) -> Result<(), ControlFrameError> {
     if record.peer_evidence.len() > 8
         || record.peer_evidence.iter().any(|(namespace, bytes)| {
-            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 1024
+            namespace.is_empty()
+                || namespace.len() > 64
+                || bytes.len() > MAX_RECEIVED_EVIDENCE_BYTES
         })
     {
         return Err(ControlFrameError::InvalidPeerEvidence);
@@ -1547,6 +1555,7 @@ mod tests {
         };
 
         let frame_with_state = GossipFrame {
+            peer_index: None,
             signed_records: Vec::new(),
             signed_cache_affinity: Vec::new(),
             r#gen: NODE_PROTOCOL_GENERATION,

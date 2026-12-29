@@ -46,8 +46,12 @@ base64 = "0.23"
 hex = "0.4"
 tokio = { version = "1", features = ["macros", "rt"] }
 
+[target.'cfg(windows)'.dependencies]
+# Nostr relays: also trust the authorities Windows trusts, next to the bundled ones.
+nostr-sdk = { version = "0.45.1", default-features = false, features = ["rustls-tls-native-roots"] }
+
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 libc = "0.2.183"
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

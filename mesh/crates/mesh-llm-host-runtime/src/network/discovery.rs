@@ -9,6 +9,7 @@ use subtle::ConstantTimeEq;
 
 pub(crate) use crate::discovery::{DiscoveryScope, MeshDiscoveryMode};
 use crate::network::nostr;
+use crate::network::receipt_audit::{hidden, printable_label, printable_text};
 
 pub const LAN_SERVICE_TYPE: &str = "_mesh-llm._tcp.local.";
 pub(crate) const LAN_DETAILS_PATH: &str = "/api/discovery/lan-details";
@@ -325,16 +326,7 @@ impl LanDetailsResponse {
 }
 
 pub(crate) async fn publish_lan_loop(node: crate::mesh::Node, config: LanPublishConfig) {
-    // Restrict the mDNS daemon to the bound LAN interface when known. On
-    // multi-homed hosts (e.g. many utun/VPN interfaces) advertising on every
-    // interface can prevent the advertisement from reaching the LAN peers
-    // listen on. Pinning to the LAN address keeps mDNS on the same interface
-    // QUIC is bound to.
-    let lan_ip = node
-        .advertised_endpoint_addr()
-        .ip_addrs()
-        .map(|addr| addr.ip())
-        .find(|ip| ip.is_ipv4());
+    let lan_ip = mdns_interface_ip(node.quic_bind);
     let Some(daemon) = create_lan_publish_daemon(&config.status_tx, lan_ip) else {
         return;
     };
@@ -476,24 +468,26 @@ fn register_lan_service(
     }
 }
 
-/// Restrict an mDNS daemon to only the interface owning `lan_ip`.
+/// The interface mDNS is pinned to: the one the operator chose with `--bind-ip`,
+/// or `None` for all of them.
+///
+/// Nothing tells which of several addresses is the LAN. The lowest one is often
+/// a VPN or a virtual switch (Tailscale 100.x, WSL and Docker 172.x), where no
+/// LAN peer can see the advert.
+pub(crate) fn mdns_interface_ip(bind: crate::mesh::QuicBindSelection) -> Option<std::net::IpAddr> {
+    bind.ip.filter(|ip| ip.is_ipv4() && !ip.is_unspecified())
+}
+
+/// Restrict an mDNS daemon to only the interface owning `lan_ip`, or leave it
+/// on all of them when `lan_ip` is `None`.
 ///
 /// `enable_interface` is additive on top of the default (all interfaces
 /// enabled), so to actually pin to one interface we must first disable all,
-/// then enable the LAN one. On multi-homed hosts (many utun/VPN interfaces)
-/// this keeps mDNS traffic on the same interface QUIC is bound to, so
-/// advertisements and queries reach LAN peers instead of being flooded onto
-/// interfaces the peers cannot see.
+/// then enable the chosen one. This keeps mDNS traffic on the same interface
+/// QUIC is bound to with `--bind-ip`.
 fn restrict_daemon_to_interface(daemon: &ServiceDaemon, lan_ip: Option<std::net::IpAddr>) {
-    // On multi-homed hosts (many utun/VPN interfaces) mdns-sd's default of
-    // advertising on every interface can mean the advertisement is multicast on
-    // an interface LAN peers cannot see, while the real LAN interface is starved
-    // or never picked. A raw `IP_MULTICAST_IF`-pinned socket on the LAN address
-    // reaches LAN peers reliably, so we pin the mDNS daemon to the LAN interface
-    // the same way: disable all interfaces, then re-enable just the LAN address.
-    //
     // Selections apply in order with last-match-wins (see mdns-sd's
-    // `apply_intf_selections`), so the LAN `enable` after `disable(All)` keeps
+    // `apply_intf_selections`), so the `enable` after `disable(All)` keeps
     // exactly that interface active.
     let Some(ip) = lan_ip else {
         return;
@@ -734,7 +728,7 @@ pub(crate) async fn build_local_mesh_listing(
         .map(String::as_str)
         .collect::<std::collections::HashSet<_>>();
     let wanted = lan_wanted_models(node, &served_set).await;
-    let available = lan_available_models(node, &peers, &served_set).await;
+    let available = nostr::collect_available_models(node, &peers, &served_set).await;
     let total_vram_bytes = lan_total_vram_bytes(node, &peers);
     let node_count = lan_serving_node_count(&peers);
 
@@ -811,14 +805,16 @@ fn lan_discovered_mesh(
     supplied_invite_token: Option<&str>,
     joinable: bool,
 ) -> LanDiscoveredMesh {
-    let endpoint_addr = advert.endpoint_addr();
+    let endpoint_addr = advert
+        .endpoint_addr()
+        .map(|addr| with_resolved_ipv4(addr, service.get_addresses_v4()));
     LanDiscoveredMesh {
         mode: MeshDiscoveryMode::Mdns.as_str(),
         scope: MeshDiscoveryMode::Mdns.scope(),
         source: MeshDiscoveryMode::Mdns.source(),
         service_type: LAN_SERVICE_TYPE,
-        instance_name: service.get_fullname().to_string(),
-        host: service.get_hostname().to_string(),
+        instance_name: printable_text(service.get_fullname()),
+        host: printable_label(service.get_hostname()),
         port: service.get_port(),
         addresses: service
             .get_addresses()
@@ -876,27 +872,6 @@ async fn lan_wanted_models(
         }
     }
     wanted
-}
-
-async fn lan_available_models(
-    node: &crate::mesh::Node,
-    peers: &[crate::mesh::PeerInfo],
-    served_set: &std::collections::HashSet<&str>,
-) -> Vec<String> {
-    let mut available = Vec::new();
-    for model in node.available_models().await {
-        if !served_set.contains(model.as_str()) {
-            push_unique(&mut available, model);
-        }
-    }
-    for peer in peers {
-        for model in &peer.available_models {
-            if !served_set.contains(model.as_str()) {
-                push_unique(&mut available, model.clone());
-            }
-        }
-    }
-    available
 }
 
 fn lan_total_vram_bytes(node: &crate::mesh::Node, peers: &[crate::mesh::PeerInfo]) -> u64 {
@@ -964,8 +939,8 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
 
     Ok(LanMeshAdvertisement {
         mesh_id: optional_txt(props, "mesh_id"),
-        mesh_name: optional_txt(props, "name"),
-        region: optional_txt(props, "region"),
+        mesh_name: txt_label(props, "name"),
+        region: txt_label(props, "region"),
         serving_summary: unpack_txt_list(props.get("serving").copied().unwrap_or_default()),
         wanted_summary: unpack_txt_list(props.get("wanted").copied().unwrap_or_default()),
         on_disk_summary: unpack_txt_list(props.get("on_disk").copied().unwrap_or_default()),
@@ -976,20 +951,60 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
         token_fingerprint: optional_txt(props, "tok_fp"),
         details_path: optional_txt(props, "details"),
         proof_challenge: optional_txt(props, "proof_challenge"),
-        app_version: optional_txt(props, "version"),
+        app_version: txt_label(props, "version"),
         join_material: LanJoinMaterial::RequiresSuppliedToken,
         endpoint_addr_b64: optional_txt(props, "ep_addr"),
     })
 }
 
 /// Encode an [`iroh::EndpointAddr`] as base64url JSON for an mDNS TXT value.
-/// Returns `None` if it would exceed the DNS-SD TXT value limit.
+///
+/// One value holds about two addresses, and a PC with IPv6 or a virtual switch
+/// has more. Then only the LAN IPv4 addresses that fit are kept, and the reader
+/// adds the one the advert came from (see [`with_resolved_ipv4`]). Returns
+/// `None` when none is left.
 fn encode_endpoint_addr_b64(addr: &iroh::EndpointAddr) -> Option<String> {
+    if let Some(encoded) = encode_whole_endpoint_addr_b64(addr) {
+        return Some(encoded);
+    }
+    let mut kept = iroh::EndpointAddr::new(addr.id);
+    let mut encoded = None;
+    for lan in mesh_llm_membership::lan_ipv4_candidates(addr) {
+        kept = kept.with_ip_addr(lan.into());
+        let Some(next) = encode_whole_endpoint_addr_b64(&kept) else {
+            break;
+        };
+        encoded = Some(next);
+    }
+    encoded
+}
+
+/// Returns `None` if the value would exceed the DNS-SD TXT value limit.
+fn encode_whole_endpoint_addr_b64(addr: &iroh::EndpointAddr) -> Option<String> {
     use base64::Engine;
     let json = serde_json::to_vec(addr).ok()?;
     let encoded = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json);
     // Key "ep_addr" (7) + value must stay under the DNS-SD 255 limit; keep margin.
     (encoded.len() < TXT_VALUE_LIMIT).then_some(encoded)
+}
+
+/// Add the addresses mDNS resolved the advert with. They belong to the interface
+/// it was heard on, so they are the ones that work from here. The mesh port is
+/// the same on every LAN address, but a forwarded public address can have
+/// another one; the port in the advert is the API's.
+fn with_resolved_ipv4(
+    addr: iroh::EndpointAddr,
+    resolved: impl IntoIterator<Item = std::net::Ipv4Addr>,
+) -> iroh::EndpointAddr {
+    let Some(port) = mesh_llm_membership::lan_ipv4_candidates(&addr)
+        .first()
+        .map(|socket| socket.port())
+    else {
+        return addr;
+    };
+    resolved
+        .into_iter()
+        .fold(addr, |addr, ip| addr.with_ip_addr((ip, port).into()))
 }
 
 /// Decode a base64url-JSON [`iroh::EndpointAddr`] from an mDNS TXT value.
@@ -1014,12 +1029,24 @@ where
         .map_err(|err| anyhow::anyhow!("invalid mDNS TXT property '{key}': {err}"))
 }
 
+/// A value the node uses. One with a hidden character is left out: without the
+/// character, it would be another value.
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
+        // Before the trim, which would take a line break off either end.
+        .filter(|value| !value.contains(hidden))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
         .map(str::to_string)
+}
+
+/// A value people read, short and without its hidden characters.
+fn txt_label(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
+    props
+        .get(key)
+        .map(|value| printable_label(value).trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn push_optional_txt(txt: &mut Vec<(String, String)>, key: &str, value: Option<&str>) {
@@ -1055,6 +1082,7 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
+        .filter(|value| !value.contains(hidden))
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
@@ -1202,6 +1230,42 @@ mod tests {
     }
 
     #[test]
+    fn a_decoded_lan_advertisement_holds_no_terminal_control_characters() {
+        let mut listing = sample_listing("tok");
+        listing.name = Some("lab\u{1b}]0;title\u{7}".to_string());
+        listing.mesh_id = Some("a\nb".to_string());
+        listing.serving = vec!["one\u{1b}[31m".to_string(), "two".to_string()];
+        let mut txt =
+            LanMeshAdvertisement::from_listing(&listing, Some("tok"), Some("1\r2"), false)
+                .to_txt_properties()
+                .expect("txt should encode");
+
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+
+        assert_eq!(decoded.mesh_name.as_deref(), Some("lab]0;title"));
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
+        assert_eq!(decoded.app_version.as_deref(), Some("12"));
+
+        // A line break at either end is not a space to trim.
+        for (key, value) in [("mesh_id", "ab\n"), ("serving", "\nthree|two")] {
+            let sent = txt.iter_mut().find(|(sent, _)| sent == key);
+            match sent {
+                Some(sent) => sent.1 = value.to_string(),
+                None => txt.push((key.to_string(), value.to_string())),
+            }
+        }
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
+
+        let version = txt.iter_mut().find(|(key, _)| key == "version");
+        version.expect("a version").1 = "9".repeat(241);
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.app_version, Some("9".repeat(240)));
+    }
+
+    #[test]
     fn lan_advertisement_endpoint_addr_txt_round_trips() {
         use iroh::{EndpointAddr, SecretKey};
         let secret = SecretKey::from_bytes(&[7u8; 32]);
@@ -1223,6 +1287,68 @@ mod tests {
             decoded_addr
                 .ip_addrs()
                 .any(|a| a.to_string() == "192.168.1.50:9555")
+        );
+    }
+
+    #[test]
+    fn lan_advertisement_keeps_lan_addresses_when_all_of_them_do_not_fit() {
+        let id = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
+        let addr = [
+            "100.64.0.7:55555",
+            "172.26.16.1:55555",
+            "192.168.1.50:55555",
+            "[2001:db8:1:2:3:4:5:6]:55556",
+            "[2001:db8:1:2:aaaa:bbbb:cccc:dddd]:55556",
+        ]
+        .into_iter()
+        .fold(iroh::EndpointAddr::new(id), |addr, socket| {
+            addr.with_ip_addr(socket.parse().unwrap())
+        });
+        assert!(encode_whole_endpoint_addr_b64(&addr).is_none());
+
+        let advert =
+            LanMeshAdvertisement::from_listing(&sample_listing("tok"), Some("tok"), None, false)
+                .with_endpoint_addr(&addr);
+        let txt = advert.to_txt_properties().expect("txt should encode");
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt)
+            .expect("txt should decode")
+            .endpoint_addr()
+            .expect("ep_addr should stay in the advert");
+
+        assert_eq!(decoded.id, id);
+        let sockets: Vec<String> = decoded.ip_addrs().map(ToString::to_string).collect();
+        assert_eq!(sockets, ["172.26.16.1:55555", "192.168.1.50:55555"]);
+    }
+
+    #[test]
+    fn resolved_address_is_added_with_the_mesh_port() {
+        let id = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
+        // The router forwards the public address from another port.
+        let advertised = iroh::EndpointAddr::new(id)
+            .with_ip_addr("9.1.2.3:60000".parse().unwrap())
+            .with_ip_addr("172.26.16.1:55555".parse().unwrap());
+
+        let addr = with_resolved_ipv4(advertised, ["192.168.1.50".parse().unwrap()]);
+
+        let sockets: Vec<String> = addr.ip_addrs().map(ToString::to_string).collect();
+        assert_eq!(
+            sockets,
+            ["9.1.2.3:60000", "172.26.16.1:55555", "192.168.1.50:55555"]
+        );
+    }
+
+    #[test]
+    fn mdns_is_pinned_only_to_an_address_the_operator_chose() {
+        let bind = |ip: Option<&str>| crate::mesh::QuicBindSelection {
+            ip: ip.map(|ip| ip.parse().unwrap()),
+            port: None,
+        };
+        assert_eq!(mdns_interface_ip(bind(None)), None);
+        assert_eq!(mdns_interface_ip(bind(Some("0.0.0.0"))), None);
+        let chosen = "192.168.1.50";
+        assert_eq!(
+            mdns_interface_ip(bind(Some(chosen))),
+            Some(chosen.parse().unwrap())
         );
     }
 

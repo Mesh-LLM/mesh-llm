@@ -25,6 +25,8 @@ mod node_config;
 mod request_types;
 mod runtime_blocking;
 mod runtime_capacity;
+mod runtime_metrics;
+mod tasks;
 
 pub use errors::FfiError;
 pub use events::OpenAiStreamEventNative;
@@ -44,3 +46,9 @@ pub use node::create_node;
 pub use node_config::create_node_config_json;
 pub use request_types::{ModelNative, NodeStatusNative, OpenAiResponseNative};
 pub use runtime_capacity::RuntimeCapacityNative;
+
+pub use tasks::{
+    DepthPreviewNative, LabelScoreNative, OcrPageNative, RankedDocumentNative,
+    TaskCancellationNative, TaskErrorKindNative, TaskErrorNative, TaskRequestNative,
+    TaskResponseNative, TaskRoutingNative, TaskUploadNative, TranscriptSegmentNative,
+};

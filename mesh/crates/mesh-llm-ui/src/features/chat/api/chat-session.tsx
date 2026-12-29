@@ -3,6 +3,7 @@ import { CHAT_HARNESS } from '@/features/app-tabs/data'
 import type { ChatHarnessData, ThreadMessage } from '@/features/app-tabs/types'
 import { useDataMode } from '@/lib/data-mode'
 import { useMeshChat } from '@/features/chat/api/use-chat'
+import { trimThreadMessages } from '@/features/chat/api/chat-storage'
 import { usePersistentChatSystemPrompt } from '@/features/chat/api/system-prompt'
 import { useChatMessages } from '@/features/chat/api/use-chat-messages'
 import { useConversations } from '@/features/chat/api/use-conversations'
@@ -216,7 +217,11 @@ function useChatLane({
       return
     }
 
-    if (liveMessagesWithModels.length === 0 || threadMessagesMatch(initialThread, liveMessagesWithModels)) {
+    // Stored threads are trimmed, so an untrimmed comparison would save a long chat forever.
+    if (
+      liveMessagesWithModels.length === 0 ||
+      threadMessagesMatch(initialThread, trimThreadMessages(liveMessagesWithModels))
+    ) {
       return
     }
 

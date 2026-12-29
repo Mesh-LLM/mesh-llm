@@ -68,7 +68,7 @@ jobs:
         run: |
           scripts/ci-pin-skippy.sh "$SKIPPY_SHA"
           cargo metadata --format-version 1 > /dev/null
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: inputs
         if: steps.skippy.outputs.override == 'true'
         with:
@@ -82,7 +82,13 @@ jobs:
   lint:
     needs: skippy
     name: Lint
-    runs-on: ubuntu-24.04
+    # Run pinned main builds on Depot. PRs and manual Skippy overrides use GitHub.
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -105,12 +111,20 @@ jobs:
   test:
     needs: skippy
     name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.depot_runner || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2022]
+        include:
+          - { os: ubuntu-24.04, depot_runner: depot-ubuntu-24.04-8 }
+          - { os: macos-15, depot_runner: depot-macos-15 }
+          - { os: windows-2022, depot_runner: depot-windows-2022-8 }
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -131,11 +145,31 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: scripts/tests/windows-release-zip-test.ps1
+      - name: Check the installer's notification-area icon steps
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-tray-test.ps1
+      - name: Check that a failed install keeps the previous version
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/windows-install-rollback-test.ps1
+      - name: Check the retry after a Git Bash crash
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: scripts/tests/build-skippy-windows-test.ps1
       - run: just test-rust --locked --no-fail-fast
+      - name: Test SDK task routing without local ONNX
+        if: runner.os == 'Linux'
+        run: just test-sdk-task-routing
 
   ui:
     name: Console
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-4' || 'ubuntu-24.04' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -175,7 +209,12 @@ jobs:
   website:
     needs: skippy
     name: Public website
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -202,7 +241,12 @@ jobs:
   smoke:
     needs: skippy
     name: Inference smoke (CPU)
-    runs-on: ubuntu-24.04
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        'depot-ubuntu-24.04-8' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -291,12 +335,13 @@ jobs:
         run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
       # The same split, with the other stage owner killed in the middle of a
-      # streamed answer: the stream must end without looking complete and
-      # the coordinator must serve the model again.
+      # streamed answer: the stream must end without looking complete, the
+      # coordinator must serve the model again, and hand it back to the split
+      # once that node is back.
       - name: Lose a split stage in the middle of a streamed answer
         env:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
-        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
+        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf --recover-within 50
 
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked
@@ -324,7 +369,13 @@ jobs:
     # checks remain mandatory in fresh pinned CI.
     if: needs.skippy.outputs.override == 'false'
     name: CPU host smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ vars.DEPOT_RUNNERS_ENABLED == 'true' &&
+        vars.DEPOT_PRODUCTION_RUNNERS_ENABLED == 'true' &&
+        github.repository == 'Mesh-LLM/mesh-llm' && github.ref == 'refs/heads/main' && github.ref_protected &&
+        (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.skippy_ref)) &&
+        matrix.os == 'macos-15' &&
+        'depot-macos-15' || matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false

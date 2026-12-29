@@ -31,6 +31,7 @@ pub(crate) struct NodeHardwareSnapshot {
 
 pub(crate) struct OwnerRuntimeInit {
     pub(crate) trust_store: TrustStore,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     pub(crate) owner_attestation: Option<SignedNodeOwnership>,
 }
@@ -121,6 +122,8 @@ impl RelayPolicy {
     }
 }
 
+/// The address to bind mesh QUIC to, or `None` to keep iroh's default wildcard
+/// sockets, so peers can reach the node directly on every platform.
 pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
     if let Some(ip) = bind.ip {
         return Some(SocketAddr::new(
@@ -129,22 +132,7 @@ pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
         ));
     }
 
-    if let Some(port) = bind.port {
-        return Some(SocketAddr::from(([0, 0, 0, 0], port)));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        Some(std::net::SocketAddr::from((
-            [127, 0, 0, 1],
-            EPHEMERAL_QUIC_PORT,
-        )))
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        None
-    }
+    bind.port.map(|port| SocketAddr::from(([0, 0, 0, 0], port)))
 }
 
 pub(crate) fn default_control_bind_addr() -> std::net::SocketAddr {
@@ -732,6 +720,7 @@ impl Node {
                 remote.fmt_short()
             ));
         }
+        state.forget_dead_peers_if_offline();
         let replaced = state.connections.insert(remote, conn.clone());
         state
             .redial_backoff

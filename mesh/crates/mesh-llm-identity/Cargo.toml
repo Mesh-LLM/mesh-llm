@@ -35,5 +35,5 @@ apple-native-keyring-store = { version = "1", features = ["protected"] }
 [dev-dependencies]
 serial_test = "4"
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

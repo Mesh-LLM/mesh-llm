@@ -57,6 +57,12 @@ impl crate::ModelConfigEntry {
         {
             state.serialize_field("lifecycle", &self.lifecycle)?;
         }
+        if let Some(value) = &self.download_sources {
+            state.serialize_field("download_sources", value)?;
+        }
+        if let Some(value) = &self.specialties {
+            state.serialize_field("specialties", value)?;
+        }
         Ok(())
     }
 

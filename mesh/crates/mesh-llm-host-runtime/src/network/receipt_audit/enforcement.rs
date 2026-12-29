@@ -286,7 +286,7 @@ impl Enforcement<'_> {
             out.say(
                 Level::Warn,
                 format!(
-                    "{}: evidence not kept: this node has no state directory of its own",
+                    "{}: evidence not kept: this node has no usable state directory",
                     subject.turn()
                 ),
             );
@@ -357,11 +357,11 @@ pub(super) fn format_demotion_duration(duration: Duration) -> String {
     }
 }
 
-/// Where `node` keeps evidence: under its own identity state directory.
-/// Ephemeral nodes with `identity_state_dir == None` do not fall back to a
-/// process-global home directory.
+/// Where `node` keeps evidence: under the directory it resolved at
+/// construction (`Node::receipt_evidence_dir`), the same one the plugin
+/// fetch reads. An isolated node has none and keeps nothing.
 fn evidence_store(node: &mesh::Node) -> Option<EvidenceStore> {
-    EvidenceStore::under(node.identity_state_dir.as_deref())
+    EvidenceStore::under(node.receipt_evidence_dir.as_deref())
 }
 
 /// Acts on `verdict` about a peer of `node`, logs it, and tells plugins of

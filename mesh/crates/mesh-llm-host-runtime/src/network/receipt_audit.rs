@@ -54,9 +54,13 @@ pub(crate) use outcome_detail::{NoAuditReason, PeerAction};
 mod answer_limits;
 mod auditability;
 mod chat_request;
+#[cfg(test)]
+pub(crate) mod claimed_models;
+#[cfg(not(test))]
 mod claimed_models;
 mod collector;
 mod commit_budget;
+mod plugin_audit;
 #[cfg(test)]
 pub(crate) use collector::probe::CollectorProbe;
 mod drawn_turn;
@@ -67,6 +71,8 @@ pub(crate) use evidence_serving::serve_receipt_evidence;
 mod http_answer;
 mod intake;
 mod opener;
+#[cfg(test)]
+mod ordinary_node_evidence_tests;
 mod outcome_detail;
 mod peer_text;
 #[cfg(test)]
@@ -81,6 +87,8 @@ pub(crate) mod two_node_seam;
 mod verdict;
 mod worker;
 mod worker_pool;
+
+pub(crate) use peer_text::{hidden, printable_error, printable_label, printable_text};
 
 /// How long the verdict of a watched turn may take from its response: a
 /// drawn turn may wait in the audit queue for the whole challenge window,

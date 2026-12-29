@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use super::RuntimeOptions;
+use super::console_reservation::ConsoleReservation;
 #[cfg(not(target_os = "macos"))]
 use super::serving_surface::bind_runtime_tcp_listener;
 
@@ -20,11 +21,14 @@ const STATUS_REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 /// A mesh-llm status is a few kilobytes; whatever answers with more is not one.
 const STATUS_BODY_LIMIT: usize = 256 * 1024;
 
-/// Check each serving port once. A port in use ends startup with
-/// [`port_in_use_message`]; any other bind error is left to the real bind
-/// later, which reports it as before. Port 0 asks the OS for a free port and
-/// is skipped.
-pub(super) async fn ensure_serving_ports_free(options: &RuntimeOptions) -> Result<()> {
+/// Check each serving port once and keep the console port. A port in use ends
+/// startup with [`port_in_use_message`]. Any other bind error on the API port
+/// is left to the real bind later, which reports it as before; on the console
+/// port it ends startup here, since plugins are told that address before the
+/// console serves. Port 0 asks the OS for a free port and is skipped.
+pub(super) async fn ensure_serving_ports_free(
+    options: &RuntimeOptions,
+) -> Result<Option<ConsoleReservation>> {
     check_serving_ports(options, runs_mesh_llm).await
 }
 
@@ -39,8 +43,8 @@ fn runs_mesh_llm(pid: u32) -> bool {
 async fn check_serving_ports(
     options: &RuntimeOptions,
     runs_mesh_llm: fn(u32) -> bool,
-) -> Result<()> {
-    // Each probe releases its port, so two listeners on one port would pass
+) -> Result<Option<ConsoleReservation>> {
+    // The API probe releases its port, so two listeners on one port would pass
     // here and only collide once the node has started.
     if options.port != 0 && options.port == options.console {
         anyhow::bail!(
@@ -49,34 +53,72 @@ async fn check_serving_ports(
             options.port
         );
     }
-    for (port, label, flag) in [
-        (options.port, "OpenAI-compatible API", "--port"),
-        (options.console, "web console", "--console"),
-    ] {
-        if port == 0 {
-            continue;
-        }
-        if port_is_taken(port, options.listen_all, label).await {
-            let holder =
-                find_mesh_node_holding(port, flag == "--console", options.console, runs_mesh_llm)
-                    .await;
-            // Typed as the bind error it stands in for, so failure
-            // reporting reads it as a port in use; it displays the message.
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::AddrInUse,
-                port_in_use_message(port, label, flag, holder.as_ref()),
-            )
-            .into());
-        }
+    if options.port != 0
+        && port_is_taken(options.port, options.listen_all, "OpenAI-compatible API").await
+    {
+        return Err(taken(
+            options,
+            options.port,
+            "OpenAI-compatible API",
+            "--port",
+            runs_mesh_llm,
+        )
+        .await);
     }
-    Ok(())
+    if options.console == 0 {
+        return Ok(None);
+    }
+    match reserve_console(options.console, options.listen_all).await? {
+        Some(reservation) => Ok(Some(reservation)),
+        None => Err(taken(
+            options,
+            options.console,
+            "web console",
+            "--console",
+            runs_mesh_llm,
+        )
+        .await),
+    }
 }
 
-/// Bind the port once and release it. On Windows a port held exclusively on
-/// every address (a node started with `--listen-all`) fails a loopback bind
-/// with access denied rather than address in use; access denied alone can
-/// also mean a reserved port, so only a listener that answers counts as
-/// taken then.
+/// Bind the console port once and keep it, or return `None` when it is taken.
+///
+/// It is not probed first. On Unix a program that another thread starts keeps a
+/// copy of every open socket until it execs, and the hardware survey starts some
+/// at this point, so a port can still be in use just after its probe closed.
+async fn reserve_console(port: u16, listen_all: bool) -> Result<Option<ConsoleReservation>> {
+    // A loopback bind there succeeds beside a node listening on `0.0.0.0`.
+    if cfg!(target_os = "macos") && accepts_local_connections(port) {
+        return Ok(None);
+    }
+    match ConsoleReservation::reserve(port, listen_all).await {
+        Ok(reservation) => Ok(Some(reservation)),
+        Err(error) if bind_found_port_taken(&error, port) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// The error that ends startup when `port` is held, naming the holder when it
+/// is a mesh-llm node.
+async fn taken(
+    options: &RuntimeOptions,
+    port: u16,
+    label: &str,
+    flag: &str,
+    runs_mesh_llm: fn(u32) -> bool,
+) -> anyhow::Error {
+    let holder =
+        find_mesh_node_holding(port, flag == "--console", options.console, runs_mesh_llm).await;
+    // Typed as the bind error it stands in for, so failure reporting reads it
+    // as a port in use; it displays the message.
+    std::io::Error::new(
+        std::io::ErrorKind::AddrInUse,
+        port_in_use_message(port, label, flag, holder.as_ref()),
+    )
+    .into()
+}
+
+/// Bind the port once and release it.
 #[cfg(not(target_os = "macos"))]
 async fn port_is_taken(port: u16, listen_all: bool, label: &str) -> bool {
     match bind_runtime_tcp_listener(port, listen_all, label).await {
@@ -84,7 +126,7 @@ async fn port_is_taken(port: u16, listen_all: bool, label: &str) -> bool {
             drop(listener);
             false
         }
-        Err(error) => is_addr_in_use(&error) || accepts_local_connections(port),
+        Err(error) => bind_found_port_taken(&error, port),
     }
 }
 
@@ -98,6 +140,15 @@ async fn port_is_taken(port: u16, _listen_all: bool, _label: &str) -> bool {
     accepts_local_connections(port)
 }
 
+/// Whether a failed bind means that something else holds the port. On Windows a
+/// port held exclusively on every address (a node started with `--listen-all`)
+/// fails a loopback bind with access denied rather than address in use; access
+/// denied alone can also mean a reserved port, so only a listener that answers
+/// counts as taken then.
+fn bind_found_port_taken(error: &anyhow::Error, port: u16) -> bool {
+    is_addr_in_use(error) || accepts_local_connections(port)
+}
+
 /// Whether something already accepts connections on the loopback port.
 fn accepts_local_connections(port: u16) -> bool {
     std::net::TcpStream::connect_timeout(
@@ -107,7 +158,6 @@ fn accepts_local_connections(port: u16) -> bool {
     .is_ok()
 }
 
-#[cfg(not(target_os = "macos"))]
 fn is_addr_in_use(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         cause
@@ -253,8 +303,8 @@ fn port_in_use_message(port: u16, label: &str, flag: &str, holder: Option<&PortH
 }
 
 // On Windows the service's supervisor restarts a node ended on its own, so
-// the service itself has to be ended. A console process has no window to
-// close, so taskkill only ends it with -F. Dashes, not slashes: schtasks and
+// the service itself has to be ended. A process without a window, such as an
+// older node, ends with taskkill -F only. Dashes, not slashes: schtasks and
 // taskkill take both, and the console's path redaction would turn `/End`
 // and `/TN` into `[REDACTED_PATH]`.
 #[cfg(windows)]
@@ -562,6 +612,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial_test::serial(port_rebind)]
     async fn free_ports_pass_and_stay_free_for_the_real_bind() {
         let (holder, port) = held_port().await;
         drop(holder);
@@ -576,5 +627,85 @@ mod tests {
         bind_runtime_tcp_listener(port, false, "real bind")
             .await
             .expect("the check released the port");
+    }
+
+    /// Each program that another thread starts holds a copy of every open socket
+    /// for a moment. Binding the port twice then fails now and again. The programs
+    /// start from a process of their own, or they would hold the ports that other
+    /// tests close and open again.
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    #[serial_test::serial(port_rebind)]
+    async fn the_console_port_is_kept_while_other_programs_start() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        const CHILD: &str = "MESH_LLM_TEST_CONSOLE_PORT_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let test = concat!(
+                module_path!(),
+                "::the_console_port_is_kept_while_other_programs_start"
+            );
+            let test = test.split_once("::").map_or(test, |(_, path)| path);
+            let output = std::process::Command::new(std::env::current_exe().expect("this test"))
+                .args([test, "--exact", "--nocapture", "--test-threads", "1"])
+                .env(CHILD, "1")
+                .output()
+                .expect("start the child process");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("test result: ok. 1 passed"),
+                "`{test}` failed in its child process:\n{stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let (started, programs) = std::sync::mpsc::channel();
+        let starter = std::thread::spawn(move || {
+            while !stopped.load(Ordering::Relaxed) {
+                std::process::Command::new("true")
+                    .status()
+                    .expect("start a program");
+                let _ = started.send(());
+            }
+        });
+        programs.recv().expect("programs are starting");
+        let mut refused = Vec::new();
+        let mut checked = 0;
+        // Below the numbers Linux gives out, so no other test gets one of these.
+        // Two runs of this test at once usually use different ones.
+        let first = 10_000 + (std::process::id() % 10) as u16 * 2_000;
+        for console in first..first + 2_000 {
+            // Bound but not listening: it sets the number aside without being
+            // in the way of the console.
+            let number = tokio::net::TcpSocket::new_v4().expect("a socket");
+            number.set_reuseaddr(true).expect("reuse the address");
+            if number.bind(([127, 0, 0, 1], console).into()).is_err() {
+                continue;
+            }
+            checked += 1;
+            let options = RuntimeOptions {
+                port: 0,
+                console,
+                ..RuntimeOptions::default()
+            };
+            match ensure_serving_ports_free(&options).await {
+                // A dropped reservation closes its socket in a task that this
+                // loop never lets run, so take the socket back and close it.
+                Ok(held) => {
+                    let held = held.expect("a reservation");
+                    drop(held.hand_over().await.expect("the held socket"));
+                }
+                Err(error) => refused.push(error.to_string()),
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        starter.join().expect("the thread that starts programs");
+
+        assert_ne!(programs.try_iter().count(), 0, "no program started");
+        assert_ne!(checked, 0, "no port was free to check");
+        assert_eq!(refused, Vec::<String>::new());
     }
 }

@@ -52,7 +52,11 @@ pub(super) async fn route_missing_local_model(
     // it, and `route_request` answers a forced remote with 409 and a missing
     // candidate with `local_model_unavailable` before it calls this function,
     // so peer ingress never reaches this fallback.
-    if target.is_none() && !excluded.contains(&ctx.node.id()) {
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.exchange_seq,
+        model_name,
+    );
+    if target.is_none() && !excluded.contains(&ctx.node.id()) && required_spec.is_none() {
         match try_plugin_when_no_mesh_candidate_serves(
             false,
             tcp_stream,
@@ -71,7 +75,17 @@ pub(super) async fn route_missing_local_model(
 
     // Try remote mesh first.
     let (trust, path) = (request.trust, request.client_path.as_str());
-    match resolve_remote_mesh_route(ctx, model_name, target, excluded, trust, path).await {
+    match resolve_remote_mesh_route_with_specialty(
+        ctx,
+        model_name,
+        target,
+        excluded,
+        trust,
+        path,
+        required_spec.as_ref(),
+    )
+    .await
+    {
         RemoteMeshRoute::TargetUnavailable {
             target_hex,
             blocked,
@@ -107,10 +121,10 @@ pub(super) async fn route_missing_local_model(
             let exchange_id = request.exchange_id();
             let channel = ctx.exchange_events_channel();
             if let Some(ch) = channel {
-                ch.publish(&OpenAiExchangeEnvelope::effective_remote_mesh(
-                    exchange_id.clone(),
-                    model_name,
-                ))
+                ch.publish(
+                    &OpenAiExchangeEnvelope::effective_remote_mesh(exchange_id.clone(), model_name)
+                        .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+                )
                 .await;
             }
             // Only echoed when the client asked for a specific peer via
@@ -162,6 +176,7 @@ pub(super) async fn route_missing_local_model(
                         observed_served_by_hex: served_by_node_id_sink.take(),
                         peer_served_model: peer_served_model_sink.take_served_model(),
                         request_digest,
+                        parent_exchange_id: request.parent_exchange_id.clone(),
                     },
                     &outcome,
                 );
@@ -243,7 +258,12 @@ async fn route_without_a_mesh_host(
     // Try plugin dispatch (admission-checked inside). An automatic request
     // goes there only when a plugin serves the chosen model; otherwise it hands
     // the stream back so another compatible model can be chosen.
-    if ctx.plugin_manager.is_some()
+    let required_spec = super::super::specialist_routing::selected_specialty_for_request(
+        request.exchange_seq,
+        model_name,
+    );
+    if required_spec.is_none()
+        && ctx.plugin_manager.is_some()
         && (ctx.automatic_retry.is_none() || plugin_serves_model(ctx, model_name).await)
     {
         return try_route_plugin_model(ctx, tcp_stream, request, model_name, route_observer).await;

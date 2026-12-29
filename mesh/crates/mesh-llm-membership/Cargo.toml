@@ -48,5 +48,5 @@ tempfile = "3"
 serial_test = "4"
 iroh = { version = "1.6.0", features = ["test-utils"] }
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

@@ -45,12 +45,28 @@ async fn installer_allow_download(config: mesh_llm_config::NativeRuntimeConfig) 
 }
 
 #[tokio::test]
-async fn startup_may_download_by_default() {
-    mesh_llm_system::rerun_without_bundle_env!(startup_may_download_by_default);
-    let (allow_download, error) =
-        installer_allow_download(mesh_llm_config::NativeRuntimeConfig::default()).await;
+async fn startup_downloads_when_the_setting_is_on() {
+    mesh_llm_system::rerun_without_bundle_env!(startup_downloads_when_the_setting_is_on);
+    let (allow_download, error) = installer_allow_download(mesh_llm_config::NativeRuntimeConfig {
+        download: Some(true),
+        ..Default::default()
+    })
+    .await;
     assert!(allow_download);
     assert!(!error.contains("runtime.native_runtime.download"));
+}
+
+#[tokio::test]
+async fn an_unset_setting_follows_the_build_default() {
+    mesh_llm_system::rerun_without_bundle_env!(an_unset_setting_follows_the_build_default);
+    let by_default = mesh_llm_config::NativeRuntimeConfig::download_by_default();
+    let (allow_download, error) =
+        installer_allow_download(mesh_llm_config::NativeRuntimeConfig::default()).await;
+    assert_eq!(allow_download, by_default);
+    assert_eq!(
+        error.contains("runtime.native_runtime.download"),
+        !by_default
+    );
 }
 
 #[tokio::test]

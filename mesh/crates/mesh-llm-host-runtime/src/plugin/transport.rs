@@ -232,7 +232,9 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                                     );
                                 }
                                 Some(super::proto::envelope::Payload::RpcRequest(request)) => {
-                                    if request.method == mesh_llm_plugin::operation_binding::METHOD {
+                                    if request.method == mesh_llm_plugin::operation_binding::METHOD
+                                        || request.method == mesh_llm_plugin::operation_approval::METHOD
+                                    {
                                         operation_binding::forward(
                                             plugin_name.clone(), request_id, request,
                                             PluginRequestPeer { authenticated: authenticated_peer, runtime: runtime.clone(), generation },
@@ -308,7 +310,7 @@ pub(crate) const CONNECTION_LOOP: ConnectionLoopFn =
                 if let Err(err) = result {
                     tracing::warn!(
                         plugin = %plugin_name,
-                        error = %err,
+                        error = %super::support::describe_error(&err),
                         "Plugin connection closed"
                     );
                 }
@@ -644,7 +646,28 @@ fn unix_socket_path_within(
 
 #[cfg(unix)]
 pub(crate) fn unix_socket_path(instance_id: &str, name: &str) -> Result<PathBuf> {
-    unix_socket_path_within(&runtime_dir()?, &std::env::temp_dir(), instance_id, name)
+    let fallback_dir = socket_temp_dir(std::env::var_os("TMPDIR"));
+    unix_socket_path_within(&runtime_dir()?, &fallback_dir, instance_id, name)
+}
+
+/// std's default when `$TMPDIR` is unset.
+#[cfg(unix)]
+const DEFAULT_TEMP_DIR: &str = if cfg!(target_os = "android") {
+    "/data/local/tmp"
+} else {
+    "/tmp"
+};
+
+/// `$TMPDIR` (`tmpdir`) as a directory. An empty `$TMPDIR` counts as unset:
+/// `temp_dir()` would return "", a socket path relative to the current directory.
+#[cfg(unix)]
+fn socket_temp_dir(tmpdir: Option<std::ffi::OsString>) -> PathBuf {
+    match tmpdir {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        // `temp_dir()` knows the platform default only while `$TMPDIR` is unset.
+        Some(_) => PathBuf::from(DEFAULT_TEMP_DIR),
+        None => std::env::temp_dir(),
+    }
 }
 
 #[cfg(windows)]
@@ -1366,6 +1389,18 @@ mod unix_socket_path_tests {
         assert!(
             error.to_string().contains("exceeds"),
             "unexpected message: {error}"
+        );
+    }
+
+    #[test]
+    fn an_empty_tmpdir_counts_as_unset() {
+        assert_eq!(
+            socket_temp_dir(Some(std::ffi::OsString::new())),
+            Path::new(DEFAULT_TEMP_DIR)
+        );
+        assert_eq!(
+            socket_temp_dir(Some("/var/tmp/x".into())),
+            Path::new("/var/tmp/x")
         );
     }
 

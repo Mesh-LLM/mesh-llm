@@ -40,7 +40,7 @@ jobs:
           MESH_REF: ${{ inputs.mesh_ref }}
           EXPECTED_MESH_SHA: ${{ inputs.expected_mesh_sha }}
         run: scripts/prepare-packaging-inventory-fixture.sh "$MESH_REF" "$EXPECTED_MESH_SHA" "$RUNNER_TEMP/packaging-inventory"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: mesh-packaging-inventory

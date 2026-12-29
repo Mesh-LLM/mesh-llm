@@ -169,9 +169,11 @@ pub(super) fn emit_memory_plan_resolved(
                 memory_plan.planned_kv_bytes = breakdown.planned_kv_bytes,
                 memory_plan.kv_bytes_per_token = breakdown.kv_bytes_per_token,
                 memory_plan.compute_charge_bytes = breakdown.compute_charge_bytes,
-                memory_plan.planning_source = breakdown.planning_source.as_str(),
-                memory_plan.measured_fit = breakdown.measured_fit.unwrap_or(true),
-                memory_plan.measured_fit_available = breakdown.measured_fit.is_some(),
+                memory_plan.planning_source = breakdown.cost_authority.as_str(),
+                memory_plan.measured_fit =
+                    !super::context_planning::measured_rejection(breakdown),
+                memory_plan.measured_fit_available =
+                    breakdown.cost_authority == super::context_planning::CostAuthority::Measured,
                 memory_plan.context_length = breakdown.context_length,
                 memory_plan.slots = breakdown.slots,
                 memory_plan.slots_source = slots_source,
@@ -286,9 +288,7 @@ mod tests {
         completed_measurement_snapshot, measured_buffers_footprint,
         reconcile_memory_plan_with_measurements,
     };
-    use crate::runtime::context_planning::{
-        MeasuredBufferFootprint, RuntimeResourcePlanBreakdown, RuntimeResourcePlanSource,
-    };
+    use crate::runtime::context_planning::{MeasuredBufferFootprint, RuntimeResourcePlanBreakdown};
 
     #[test]
     fn measured_footprint_reads_one_coherent_plan_snapshot() {
@@ -357,8 +357,16 @@ mod tests {
             planned_kv_bytes: 4_000,
             kv_bytes_per_token: 4,
             compute_charge_bytes: 2_000,
-            planning_source: RuntimeResourcePlanSource::StaticEstimate,
-            measured_fit: None,
+            usable_post_weight_budget_bytes: 10_000 - 2_000,
+            recurrent_bytes: 0,
+            cost_authority: crate::runtime::context_planning::CostAuthority::StaticEstimate,
+            fit: crate::runtime::context_planning::direct_load_fit(
+                10_000,
+                2_000,
+                2_000 + 2_000,
+                4,
+                1_000,
+            ),
             slots: 4,
             context_length: 1_000,
             slots_auto: true,
@@ -410,8 +418,16 @@ mod tests {
             planned_kv_bytes: 0,
             kv_bytes_per_token: 0,
             compute_charge_bytes: 2 * 1024 * 1024 * 1024,
-            planning_source: RuntimeResourcePlanSource::StaticEstimate,
-            measured_fit: None,
+            usable_post_weight_budget_bytes: (16 - 3) * 1024 * 1024 * 1024,
+            recurrent_bytes: 0,
+            cost_authority: crate::runtime::context_planning::CostAuthority::StaticEstimate,
+            fit: crate::runtime::context_planning::direct_load_fit(
+                16 * 1024 * 1024 * 1024,
+                3 * 1024 * 1024 * 1024,
+                (3 + 2) * 1024 * 1024 * 1024,
+                4,
+                16_384,
+            ),
             slots: 4,
             context_length: 16_384,
             slots_auto: true,
