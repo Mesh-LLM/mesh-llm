@@ -700,6 +700,10 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         )
         .await;
 
+        let relaunching = matches!(outcome, StartupLoopOutcome::RelaunchSplit);
+        params
+            .startup_ready_reporter
+            .mark_withdrawn_and_maybe_emit(params.readiness_index, relaunching);
         if !startup_resolve_loop_outcome(
             outcome,
             &ctx,
@@ -710,6 +714,9 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         )
         .await
         {
+            params
+                .startup_ready_reporter
+                .mark_withdrawn_and_maybe_emit(params.readiness_index, false);
             return;
         }
     }

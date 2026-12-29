@@ -1051,6 +1051,8 @@ enum StartupSlot {
     Pending,
     Ready(String),
     Failed,
+    /// Final: a load that was still running can report ready after it.
+    Unloaded,
 }
 
 fn pending_slots(count: usize) -> BTreeMap<usize, StartupSlot> {
@@ -1200,6 +1202,21 @@ impl StartupReadyReporter {
         self.settle_and_build_event(readiness_index, StartupSlot::Failed)
     }
 
+    /// A model that stops serving no longer counts as loaded. A split about to
+    /// relaunch is waited for again.
+    pub(super) fn mark_withdrawn_and_build_event(
+        &self,
+        readiness_index: usize,
+        relaunching: bool,
+    ) -> Option<OutputEvent> {
+        let outcome = if relaunching {
+            StartupSlot::Pending
+        } else {
+            StartupSlot::Unloaded
+        };
+        self.settle_and_build_event(readiness_index, outcome)
+    }
+
     /// The runtime is ready once every slot is settled and a model is loaded.
     /// A model that nobody waited for counts too: it can be the first to load.
     fn settle_and_build_event(
@@ -1209,7 +1226,10 @@ impl StartupReadyReporter {
     ) -> Option<OutputEvent> {
         let (models_count, primary_model) = {
             let mut slots = self.slots.lock().expect("startup readiness mutex poisoned");
-            slots.insert(readiness_index, outcome);
+            let slot = slots.entry(readiness_index).or_insert(StartupSlot::Pending);
+            if !matches!(slot, StartupSlot::Unloaded) {
+                *slot = outcome;
+            }
             if slots
                 .values()
                 .any(|slot| matches!(slot, StartupSlot::Pending))
@@ -1220,7 +1240,7 @@ impl StartupReadyReporter {
                 .values()
                 .filter_map(|slot| match slot {
                     StartupSlot::Ready(model) => Some(model),
-                    StartupSlot::Pending | StartupSlot::Failed => None,
+                    StartupSlot::Pending | StartupSlot::Failed | StartupSlot::Unloaded => None,
                 })
                 .collect::<Vec<_>>();
             (loaded.len(), (*loaded.first()?).clone())
@@ -1260,6 +1280,10 @@ impl StartupReadyReporter {
 
     fn mark_failed_and_maybe_emit(&self, readiness_index: usize) {
         Self::maybe_emit_ready(self.mark_failed_and_build_event(readiness_index));
+    }
+
+    pub(super) fn mark_withdrawn_and_maybe_emit(&self, readiness_index: usize, relaunching: bool) {
+        Self::maybe_emit_ready(self.mark_withdrawn_and_build_event(readiness_index, relaunching));
     }
 
     fn maybe_emit_ready(event: Option<OutputEvent>) {
@@ -1361,6 +1385,36 @@ mod startup_failure_policy_tests {
         let alone = reporter(StartupFailurePolicy::BestEffort);
         alone.expect_models(0);
         assert_ready_with_only(alone.mark_ready_and_build_event(0, "model-b"), "model-b");
+    }
+
+    #[test]
+    fn a_model_unloaded_before_the_others_settle_is_not_reported() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(reporter.mark_ready_and_build_event(0, "model-a").is_none());
+        assert!(reporter.mark_withdrawn_and_build_event(0, false).is_none());
+        assert!(reporter.mark_failed_and_build_event(1).is_none());
+        assert_ready_with_only(reporter.mark_ready_and_build_event(2, "model-c"), "model-c");
+        assert!(reporter.mark_ready_and_build_event(3, "model-d").is_none());
+    }
+
+    #[test]
+    fn a_model_unloaded_during_its_load_neither_holds_back_nor_counts() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(reporter.mark_withdrawn_and_build_event(0, false).is_none());
+        assert!(
+            reporter.mark_ready_and_build_event(0, "model-a").is_none(),
+            "its load ended after the unload"
+        );
+        assert_ready_with_only(reporter.mark_ready_and_build_event(1, "model-b"), "model-b");
+    }
+
+    #[test]
+    fn a_split_that_relaunches_is_waited_for_again() {
+        let reporter = two_model_reporter(StartupFailurePolicy::BestEffort);
+        assert!(reporter.mark_ready_and_build_event(0, "model-a").is_none());
+        assert!(reporter.mark_withdrawn_and_build_event(0, true).is_none());
+        assert!(reporter.mark_failed_and_build_event(1).is_none());
+        assert_ready_with_only(reporter.mark_ready_and_build_event(0, "model-a"), "model-a");
     }
 
     #[test]

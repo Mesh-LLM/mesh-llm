@@ -97,12 +97,14 @@ pub(crate) async fn run_auto_unload_runtime_model(
             let ManagedModelController {
                 model_name: model,
                 profile,
+                readiness_index,
                 stop_tx,
                 task,
                 lifecycle,
                 port,
-                ..
             } = controller;
+            ctx.startup_ready_reporter
+                .mark_withdrawn_and_maybe_emit(readiness_index, false);
             let active_port = port.load(std::sync::atomic::Ordering::Acquire);
             if active_port != 0 {
                 let draining = {

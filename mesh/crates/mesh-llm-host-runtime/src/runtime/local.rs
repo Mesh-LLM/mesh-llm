@@ -322,6 +322,7 @@ pub(crate) fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
 pub(super) struct ManagedModelController {
     pub(super) model_name: String,
     pub(super) profile: String,
+    pub(super) readiness_index: usize,
     pub(super) stop_tx: tokio::sync::watch::Sender<bool>,
     pub(super) task: tokio::task::JoinHandle<()>,
     pub(super) lifecycle: std::sync::Arc<tokio::sync::Mutex<super::InstanceLifecycleRecord>>,
