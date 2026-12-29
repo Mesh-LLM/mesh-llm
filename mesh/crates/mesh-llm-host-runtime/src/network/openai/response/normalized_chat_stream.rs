@@ -507,9 +507,8 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
                 upstream_error_seen = true;
                 flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
             }
-            if let Some(usage) = parse_token_usage_from_json_body(data.as_bytes()) {
-                observed_usage = Some(usage);
-            }
+            // Keep the latest usage report and the first advertised cache cost.
+            observed_usage = parse_token_usage_from_json_body(data.as_bytes()).or(observed_usage);
             observed_cache_cost =
                 observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
