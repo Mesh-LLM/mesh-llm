@@ -143,6 +143,7 @@ async fn load_with_ledger(
         ),
         model_target_reconciliation_policy: ModelTargetReconciliationPolicy::default(),
         model_target_reconciliation_state: ModelTargetReconciliationState::default(),
+        waiting_startup_models: Default::default(),
     };
 
     load::load_runtime_model(
@@ -151,8 +152,7 @@ async fn load_with_ledger(
         hub.write_target().to_string_lossy().into_owned(),
         Some(MODEL.to_string()),
         String::new(),
-        false,
-        api::RuntimeLoadSizing::default(),
+        load::RuntimeLoadOptions::default(),
     )
     .await
 }

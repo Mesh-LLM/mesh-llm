@@ -17,7 +17,9 @@ use super::dflash::{
     dflash_max_draft_tokens, draft_context_available,
 };
 use super::draft_source::{choose_draft_model_path, take_split_companion};
-use super::support::{pick_owned, pick_string, pick_string_owned, resolve_bool_or_auto};
+use super::support::{
+    non_auto_string, pick_owned, pick_string, pick_string_owned, resolve_bool_or_auto,
+};
 use super::types::ResolvedSpeculativeConfig;
 use mesh_llm_config::{BoolOrAuto, SpeculativeConfig};
 use skippy_model_artifact::gguf::{GgufCompactMeta, is_mtp_companion};
@@ -477,19 +479,19 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
     config.draft_cache_type_k = pick_string_owned(
         input
             .model_config
-            .and_then(|config| config.draft_cache_type_k.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_k.as_deref())),
         input
             .global_config
-            .and_then(|config| config.draft_cache_type_k.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_k.as_deref())),
         Some("f16"),
     );
     config.draft_cache_type_v = pick_string_owned(
         input
             .model_config
-            .and_then(|config| config.draft_cache_type_v.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_v.as_deref())),
         input
             .global_config
-            .and_then(|config| config.draft_cache_type_v.as_deref()),
+            .and_then(|config| non_auto_string(config.draft_cache_type_v.as_deref())),
         Some("f16"),
     );
     // DFlash resolves its base as "disabled", and the gate still governs it.
@@ -518,13 +520,11 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
     let ngram_min = pick_optional_u32(
         input.model_config.and_then(|config| config.ngram_min),
         input.global_config.and_then(|config| config.ngram_min),
-    )
-    .unwrap_or_default();
+    );
     let ngram_max = pick_optional_u32(
         input.model_config.and_then(|config| config.ngram_max),
         input.global_config.and_then(|config| config.ngram_max),
-    )
-    .unwrap_or_default();
+    );
     let ngram_max_proposal_tokens = pick_optional_u32(
         input
             .model_config
@@ -541,6 +541,11 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
                 .global_config
                 .and_then(|config| config.ngram_proposer.clone())
         });
+    if config.ngram.is_none() && ngram_min.is_none() && ngram_max.is_none() {
+        config.ngram = default_suffix_proposal(input.requested_strategy, ngram_proposer.as_deref());
+    }
+    let ngram_min = ngram_min.unwrap_or_default();
+    let ngram_max = ngram_max.unwrap_or_default();
     // An explicitly requested standalone N-gram strategy must build a proposer
     // even when both bounds are omitted, so resolution fails loudly instead of
     // succeeding with no proposer.
@@ -935,6 +940,19 @@ fn ngram_proposer_config(
         min_ngram: min_ngram as usize,
         max_ngram: max_ngram as usize,
         max_proposal_tokens: max_proposal_tokens as usize,
+    })
+}
+
+/// The proposer of `ngram-suffix` when neither the settings nor the package
+/// give its bounds, as with `--strategy interactive` alone. These are the values
+/// the documentation uses. The cache proposer has no default: its match window
+/// is too short for these.
+fn default_suffix_proposal(strategy: &str, proposer: Option<&str>) -> Option<NgramProposalConfig> {
+    (strategy == "ngram-suffix" && proposer != Some("cache")).then_some(NgramProposalConfig {
+        kind: NgramProposerKind::Suffix,
+        min_ngram: 5,
+        max_ngram: 32,
+        max_proposal_tokens: 48,
     })
 }
 

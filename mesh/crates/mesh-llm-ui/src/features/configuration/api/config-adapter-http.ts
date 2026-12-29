@@ -158,6 +158,7 @@ export async function applyRuntimeControlConfig(
     snapshot: {
       ...snapshot,
       revision: payload.current_revision,
+      ...(payload.config_hash !== undefined ? { config_hash: payload.config_hash } : {}),
       config
     }
   }

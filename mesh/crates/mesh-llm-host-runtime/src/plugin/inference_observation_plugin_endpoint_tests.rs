@@ -804,27 +804,24 @@ async fn in_flight_health_probe_does_not_restore_models_after_runtime_failure() 
         }
     });
 
-    let (mesh_tx, _mesh_rx) = mpsc::channel(32);
-    let in_process =
-        InProcessPlugins::default().with("obs-race", inference_plugin("obs-race", address));
-    let mut spec = config::in_process_builtin_spec("obs-race");
-    spec.startup.optional = false;
-    let manager = PluginManager::start_with_in_process(
-        &config::ResolvedPlugins {
-            externals: vec![spec],
-            inactive: Vec::new(),
-        },
-        config::PluginHostMode {
-            mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
-        },
-        mesh_tx,
-        in_process,
-    )
-    .await
-    .unwrap();
+    // The supervisor probes immediately and can restart a failed plugin. Drive
+    // both probes here so only the old generation can answer after the crash.
+    let mut manager = PluginManager::for_test_summaries(Vec::new());
+    let inner = Arc::get_mut(&mut manager.inner).unwrap();
+    let plugin =
+        runtime::tests::in_process_plugin("obs-race", inference_plugin("obs-race", address));
+    plugin.attach_observed_models(inner.observed_models.clone());
+    plugin.ensure_running().await.unwrap();
+    inner.plugins.insert("obs-race".into(), plugin);
+    manager.refresh_plugin_endpoints("obs-race").await.unwrap();
 
     let hub = super::inference_observation::hub();
     let (sub, _notify, initial_ready) = hub.subscribe();
+    let _cleanup = TestCleanupGuard {
+        hub: hub.clone(),
+        subscriber: sub,
+        server_task,
+    };
     assert!(
         initial_ready.ready_models.contains(&model),
         "model should be ready after startup"
@@ -852,6 +849,8 @@ async fn in_flight_health_probe_does_not_restore_models_after_runtime_failure() 
 
     release_probe.notify_one();
     refresh_task.await.unwrap();
+    assert_eq!(probe_count.load(Ordering::SeqCst), 2);
+    assert!(plugin.current_generation().await.is_none());
 
     let drained = hub.drain(sub, usize::MAX).unwrap();
     let mut ready = true;
@@ -867,6 +866,5 @@ async fn in_flight_health_probe_does_not_restore_models_after_runtime_failure() 
         "stale in-flight health probe must not re-publish ModelReady after crash"
     );
 
-    server_task.abort();
     manager.shutdown().await;
 }

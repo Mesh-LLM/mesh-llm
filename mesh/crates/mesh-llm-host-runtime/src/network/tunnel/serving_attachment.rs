@@ -37,7 +37,7 @@ pub(crate) fn start_serving_attachment(
             tokio::select! {
                 _ = requests.join_next(), if !requests.is_empty() => {},
                 next = incoming.recv() => {
-                    let Some((remote, send, recv)) = next else { break };
+                    let Some((caller, send, recv)) = next else { break };
                     let permits = member_slots.clone().try_acquire_owned()
                         .and_then(|member| global_slots.clone().try_acquire_owned().map(|global| (member, global)));
                     let Ok(permits) = permits else {
@@ -51,7 +51,7 @@ pub(crate) fn start_serving_attachment(
                     requests.spawn(async move {
                         let _permits = permits;
                         if let Err(error) = super::inbound_http::handle_inbound_http_stream(
-                            node, remote, send, recv, Some(ingress),
+                            node, caller, send, recv, Some(ingress),
                         ).await {
                             tracing::debug!(%error, "serving attachment request ended");
                         }

@@ -26,3 +26,49 @@ fn single_model_directive_round_trips_without_losing_placement() {
     assert!(request.single_model_only);
     assert_eq!(serde_json::to_value(request).unwrap(), value);
 }
+
+#[test]
+fn legacy_candidate_snapshot_defaults_specialties_and_system_one() {
+    let candidate: VirtualModelCandidate = serde_json::from_value(json!({
+        "model_id": "worker"
+    }))
+    .unwrap();
+    assert!(!candidate.supports_system_one);
+    assert!(candidate.specialties.is_empty());
+}
+
+#[test]
+fn candidate_specialties_and_host_decision_request_round_trip() {
+    let candidate_json = json!({
+        "model_id": "medgemma",
+        "target_node_id": "node-1",
+        "parameter_count_b": 26.0,
+        "deprioritized": false,
+        "supports_tools": true,
+        "supports_vision": false,
+        "supports_audio": false,
+        "supports_system_one": true,
+        "specialties": [{
+            "domain": "medical",
+            "scope": "clinical",
+            "description": "Clinical reasoning"
+        }]
+    });
+    let candidate: VirtualModelCandidate = serde_json::from_value(candidate_json.clone()).unwrap();
+    assert!(candidate.supports_system_one);
+    assert_eq!(candidate.specialties.len(), 1);
+    assert_eq!(candidate.specialties[0].domain, "medical");
+    assert_eq!(serde_json::to_value(candidate).unwrap(), candidate_json);
+
+    let decision_json = json!({
+        "model_id": "mesh",
+        "request": {
+            "input": "prompt",
+            "questions": []
+        },
+        "timeout_ms": 5000
+    });
+    let decision: HostDecisionRequest = serde_json::from_value(decision_json.clone()).unwrap();
+    assert_eq!(decision.model_id.as_deref(), Some("mesh"));
+    assert_eq!(serde_json::to_value(decision).unwrap(), decision_json);
+}

@@ -5,13 +5,16 @@ license.workspace = true
 version.workspace = true
 description = "Plugin package management primitives for Mesh LLM"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [lints]
 workspace = true
 
+[features]
+config-validation = ["dep:mesh-llm-config"]
+
 [dependencies]
+mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0", optional = true }
 hex = "0.4"
 anyhow.workspace = true
 dirs = "6"

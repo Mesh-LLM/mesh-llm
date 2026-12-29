@@ -14,7 +14,8 @@ use super::{
 };
 use crate::runtime_native::{
     NativeRuntimeConfigSelection, SetupNativeRuntimeOptions, SetupNativeRuntimeOutcome,
-    SetupNativeRuntimePruneResult, install_and_prune_native_runtime_for_setup,
+    SetupNativeRuntimePruneResult, cli_download_progress,
+    install_and_prune_native_runtime_for_setup,
 };
 use anyhow::{Result, anyhow};
 use std::future::Future;
@@ -164,17 +165,22 @@ impl<'a> CliSetupActions<'a> {
         actions
     }
 
-    async fn install_runtime(&mut self) -> Result<()> {
-        let outcome = install_and_prune_native_runtime_for_setup(SetupNativeRuntimeOptions {
+    /// A GPU runtime can be several hundred megabytes, so its download shows
+    /// its progress.
+    pub(crate) fn runtime_options(&self) -> SetupNativeRuntimeOptions<'a> {
+        SetupNativeRuntimeOptions {
             skip_runtime: false,
             requested_runtime: None,
             manifest_path: None,
             bundle_dirs: &[],
             cache_dir: None,
             configured: self.configured,
-            progress: None,
-        })
-        .await?;
+            progress: cli_download_progress(false),
+        }
+    }
+
+    async fn install_runtime(&mut self) -> Result<()> {
+        let outcome = install_and_prune_native_runtime_for_setup(self.runtime_options()).await?;
         if self.verbose {
             print_runtime_install_result(&outcome);
         }

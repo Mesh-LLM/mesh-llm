@@ -30,9 +30,8 @@ mod persistence_delivery;
 use event_delivery::{EventDelivery, ServiceLifecycleRecorder, enqueue_event_with_delivery};
 pub use operational_audit::{
     OperationalAuditContext, OperationalAuditPathType, OperationalAuditRecord,
-    OperationalAuditRecordBuilder, OperationalAuditSeverity, OperationalAuditSubjectKind,
+    OperationalAuditSeverity, OperationalAuditSubjectKind,
 };
-pub(crate) use persistence_delivery::PersistenceWorkerState;
 pub use persistence_delivery::WorkerHandle;
 use persistence_delivery::{
     DeliveryMode, PersistenceEntry, offer_persistence_to, offer_summary_persistence,
@@ -57,8 +56,7 @@ use super::request_metadata::RequestSummaryMetadata;
 pub use super::sequences::SequenceGenerators;
 pub use super::writer::FailOpenWriter;
 
-/// Trait for persistence sinks. The real LogStore implements this in a later todo (Todo 7+).
-/// For now, tests provide a Vec-backed implementation.
+/// Storage operations used by the logging service.
 #[async_trait::async_trait]
 pub trait PersistSink: Send + Sync {
     /// Persist a request summary record.
@@ -73,13 +71,6 @@ pub trait PersistSink: Send + Sync {
         sequence: u64,
         occurred_at: String,
         payload_json: String,
-    ) -> Result<(), String>;
-
-    /// Persist an artifact pointer (metadata only; content handled by ArtifactFileStore).
-    async fn persist_artifact_pointer(
-        &self,
-        request_id: String,
-        artifact_data: serde_json::Value,
     ) -> Result<(), String>;
 
     /// Persist one logging-owned OpenAI artifact command. Production sinks do
@@ -97,17 +88,6 @@ pub trait PersistSink: Send + Sync {
 
     /// Persist one typed static operational audit record.
     async fn persist_audit_entry(&self, record: OperationalAuditRecord) -> Result<(), String>;
-
-    /// Persist a webhook delivery record.
-    async fn persist_webhook_delivery(
-        &self,
-        request_id: Option<String>,
-        status_code: u16,
-        error: Option<String>,
-    ) -> Result<(), String>;
-
-    /// Persist a cleanup run summary.
-    async fn persist_cleanup_run(&self, deleted_count: u64) -> Result<(), String>;
 }
 
 /// Clock provider for deterministic timestamps (injected by the service constructor).

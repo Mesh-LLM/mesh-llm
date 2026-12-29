@@ -558,6 +558,19 @@ async fn download_hf_assets_async(
 ) -> Result<HfAssetsDownload> {
     let mut console = mesh_llm_events::console_err();
     let download_plan = download_plan_for_assets(api, assets).await?;
+    let required = download_plan.iter().filter(|(required, _)| *required);
+    super::download_room::ensure_room(
+        api,
+        label,
+        required.map(|(_, asset)| {
+            (
+                asset.repo.as_str(),
+                asset.revision.as_str(),
+                asset.file.as_str(),
+            )
+        }),
+    )
+    .await?;
     if progress {
         emit_or_print_model_progress(
             label,
@@ -1177,6 +1190,26 @@ mod tests {
         );
         assert_eq!(requests.load(Ordering::Relaxed), 1);
         assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_download_larger_than_the_disk_is_refused_before_any_file_request() {
+        let hub = super::super::download_room::tests::Hub::start(1 << 60).await;
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "model.gguf".into(),
+        };
+
+        let error = download_hf_assets_async(&hub.client, "owner/model", vec![asset], false)
+            .await
+            .unwrap_err();
+
+        assert!(
+            error.to_string().contains("not enough disk space"),
+            "{error:#}"
+        );
+        assert_eq!(hub.file_requests(), 0);
     }
 
     #[test]

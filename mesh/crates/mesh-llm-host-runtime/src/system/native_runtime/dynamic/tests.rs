@@ -52,6 +52,7 @@ fn write_runtime_for_platform(
             release_version: version.map(ToString::to_string),
             skippy_abi: "0.1.25".to_string(),
             platform: NativeRuntimePlatform {
+                cpu_variants: Vec::new(),
                 os: os.to_string(),
                 arch: arch.to_string(),
                 target: None,
@@ -222,6 +223,7 @@ fn test_install_options() -> NativeRuntimeInstallOptions {
 
 fn linux_host_profile(glibc_version: Option<&str>) -> HostRuntimeProfile {
     HostRuntimeProfile {
+        cpu_features: None,
         os: "linux".to_string(),
         arch: "x86_64".to_string(),
         target_triple: None,
@@ -470,6 +472,7 @@ fn disappeared_cache_entry_is_treated_as_cache_miss() {
         release_version: Some(release_version.to_string()),
         skippy_abi: "0.1.25".to_string(),
         platform: NativeRuntimePlatform {
+            cpu_variants: Vec::new(),
             os: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
             target: None,
@@ -803,6 +806,7 @@ pub(super) fn write_runtime_with_backend(
             // requests so the fixture is loadable in this build.
             skippy_abi: crate::system::native_runtime_install::current_skippy_abi_version(),
             platform: NativeRuntimePlatform {
+                cpu_variants: Vec::new(),
                 os: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,

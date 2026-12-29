@@ -219,10 +219,10 @@ pub fn terminate_process_blocking(
         }
         SignalOutcome::AlreadyDead => return TerminationOutcome::NotRunning,
         SignalOutcome::Skipped => return TerminationOutcome::NotOurs,
-        // `taskkill` without `/F` asks a process to close its windows, and a
-        // console process such as a node owns none, so Windows refuses it
-        // ("can only be terminated forcefully"). Force it straight away there
-        // rather than give up on a process that is still running.
+        // `taskkill` without `/F` asks a process to close its windows. A node
+        // has one for that, but a console process usually has none, and Windows
+        // refuses it ("can only be terminated forcefully"). Force it straight
+        // away there rather than give up on a process that is still running.
         SignalOutcome::Failed if cfg!(windows) => {}
         SignalOutcome::Failed => return TerminationOutcome::Failed,
     }
@@ -295,9 +295,11 @@ fn send_signal_if_matches(
     {
         let pid_str = pid.to_string();
         let mut command = std::process::Command::new("taskkill");
-        command.args(["/PID", &pid_str, "/T"]);
+        command.args(["/PID", &pid_str]);
         if signal == ProcessSignal::Kill {
-            command.arg("/F");
+            // Only here: a process asked to stop ends its children itself, and
+            // `/T` would refuse it for one child without a window.
+            command.args(["/T", "/F"]);
         }
         match command
             .stdout(std::process::Stdio::null())

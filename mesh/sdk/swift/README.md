@@ -123,3 +123,37 @@ apply to omitted fields and unknown keys are rejected. Full-config `mode`
 values are `client`, `serve_only` and `serve` (combined); its default is
 combined, matching Rust. The existing `Node(...)` convenience constructor keeps
 its client default and Swift argument names.
+
+## Native inference tasks
+
+Run typed inference with a running node and a model ID from native discovery.
+The default routing prefers the local provider and can use a peer. Select
+local-only routing to keep the request on the current node.
+
+The request variants cover embeddings, reranking, speech synthesis,
+structured decisions, file transcription, document OCR, image similarity,
+depth estimation, and image classification. Local ONNX media tasks require
+a native build with the `onnx-task-runtime` feature and compatible ONNX
+Runtime libraries for its target platform.
+
+```swift
+// node is a running combined node with these workload models configured.
+let vectors = try await node.runTask(
+    model: "embedder", request: .embed(input: ["mesh inference"]), routing: .localOnly
+)
+if case .embed(let embeddings, _) = vectors {
+    print(embeddings.first ?? [])
+}
+
+let pages = try await node.runTask(
+    model: "ocr",
+    request: .ocr(document: TaskUploadNative(bytes: pdfData, filename: "scan.pdf",
+                                           contentType: "application/pdf"),
+                  pages: "1-2", maxPages: nil),
+    routing: .localOnly
+)
+if case .ocr(let text, _, _) = pages { print(text) }
+```
+
+Cancellation of the awaiting Swift task signals the native request. Catch
+`TaskErrorNative` for the kind, model, and supported operations.

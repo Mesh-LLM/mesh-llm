@@ -15,6 +15,7 @@ pub mod model_package;
 pub mod operational_logging;
 pub mod owner_control;
 pub mod plugin;
+mod plugin_delete;
 pub mod plugin_operations;
 pub mod plugin_sets;
 pub mod plugin_status;

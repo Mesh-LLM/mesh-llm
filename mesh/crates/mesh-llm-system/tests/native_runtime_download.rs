@@ -129,6 +129,7 @@ fn compatible_artifact() -> NativeRuntimeArtifact {
         release_version: Some(current_runtime_release().to_string()),
         skippy_abi: current_skippy_abi_version(),
         platform: NativeRuntimePlatform {
+            cpu_variants: Vec::new(),
             os: profile.os,
             arch: profile.arch,
             target: profile.target_triple,
@@ -559,6 +560,7 @@ fn linux_machine(nvidia: bool) -> HostRuntimeProfile {
         flavors.insert(NativeRuntimeBackendKind::Cuda);
     }
     HostRuntimeProfile {
+        cpu_features: None,
         os: "linux".to_string(),
         arch: "x86_64".to_string(),
         target_triple: Some("x86_64-unknown-linux-gnu".to_string()),
@@ -580,6 +582,7 @@ fn linux_runtime(id: &str, backend: NativeRuntimeBackend) -> NativeRuntimeArtifa
     artifact.id = id.to_string();
     artifact.backend = backend;
     artifact.platform = NativeRuntimePlatform {
+        cpu_variants: Vec::new(),
         os: "linux".to_string(),
         arch: "x86_64".to_string(),
         target: Some("x86_64-unknown-linux-gnu".to_string()),

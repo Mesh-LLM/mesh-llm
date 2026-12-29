@@ -904,31 +904,69 @@ ngram_max_proposal_tokens = 48
 }
 
 #[test]
-fn explicit_standalone_strategy_without_bounds_fails() {
-    let mesh_config = parse_config(
-        r#"
-[defaults.speculative]
-strategy = "ngram-suffix"
-"#,
-    );
+fn explicit_standalone_strategy_without_usable_bounds_fails() {
+    for settings in [
+        "strategy = \"ngram-cache\"",
+        "strategy = \"ngram-suffix\"\nngram_proposer = \"cache\"",
+        "strategy = \"ngram-suffix\"\nngram_min = 5",
+        "strategy = \"ngram-suffix\"\nngram_max = 32",
+        // The command line lets zeros through. They are not "unset".
+        "strategy = \"ngram-suffix\"\nngram_min = 0\nngram_max = 0",
+    ] {
+        let mesh_config = parse_config(&format!("[defaults.speculative]\n{settings}\n"));
+        let model_file = temp_model_file();
+
+        let error = resolve_skippy_config(SkippyConfigResolveRequest {
+            mesh_config: &mesh_config,
+            model_id: "meshllm/coding-model",
+            model_path: model_file.path(),
+            model_bytes: 4 * 1024 * 1024 * 1024,
+            allocatable_memory_bytes: None,
+            request_defaults: None,
+            package_generation: None,
+            compact_meta: None,
+        })
+        .expect_err(settings);
+
+        assert!(
+            error.to_string().contains("both ngram_min and ngram_max"),
+            "{settings}: {error}"
+        );
+    }
+}
+
+/// `--strategy interactive` names the strategy and nothing else.
+#[test]
+fn a_suffix_strategy_without_bounds_uses_the_documented_ones() {
     let model_file = temp_model_file();
+    let ngram = |settings: &str, generation: Option<&PackageGenerationInfo>| {
+        let mesh_config = parse_config(settings);
+        let resolved = resolve_skippy_config(SkippyConfigResolveRequest {
+            mesh_config: &mesh_config,
+            model_id: "meshllm/coding-model",
+            model_path: model_file.path(),
+            model_bytes: 4 * 1024 * 1024 * 1024,
+            allocatable_memory_bytes: None,
+            request_defaults: None,
+            package_generation: generation,
+            compact_meta: None,
+        })
+        .expect(settings);
+        let ngram = resolved.speculative.decode.ngram.as_ref().expect(settings);
+        assert_eq!(ngram.kind, skippy_serving::NgramProposerKind::Suffix);
+        (ngram.min_ngram, ngram.max_ngram, ngram.max_proposal_tokens)
+    };
 
-    let error = resolve_skippy_config(SkippyConfigResolveRequest {
-        mesh_config: &mesh_config,
-        model_id: "meshllm/coding-model",
-        model_path: model_file.path(),
-        model_bytes: 4 * 1024 * 1024 * 1024,
-        allocatable_memory_bytes: None,
-        request_defaults: None,
-        package_generation: None,
-        compact_meta: None,
-    })
-    .expect_err("an explicit N-gram strategy without bounds must fail");
+    let interactive = "[defaults.speculative]\nstrategy = \"ngram-suffix\"\n";
+    assert_eq!(ngram(interactive, None), (5, 32, 48));
+    let capped = format!("{interactive}ngram_max_proposal_tokens = 16\n");
+    assert_eq!(ngram(&capped, None), (5, 32, 16));
 
-    assert!(
-        error.to_string().contains("both ngram_min and ngram_max"),
-        "{error}"
-    );
+    // A package that declares the proposer keeps its own bounds.
+    let mut generation = ngram_suffix_generation();
+    let proposers = &mut generation.speculative_decoding.as_mut().unwrap().proposers;
+    proposers.get_mut("suffix").unwrap().ngram_max = Some(24);
+    assert_eq!(ngram(interactive, Some(&generation)).1, 24);
 }
 
 #[test]

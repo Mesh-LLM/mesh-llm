@@ -278,10 +278,14 @@ fn refuse_packaged_update(hint: Option<&str>) -> Result<()> {
 ///
 /// `failed_start` is why this start is about to give up. Such a start checks
 /// at most once an hour, and shows that reason before it updates.
+///
+/// `pinned_runtime` reads the native runtime version the config names, if any:
+/// see [`apply_prepared_update`].
 pub async fn maybe_auto_update(
     options: AutoUpdateOptions,
     failed_start: Option<&anyhow::Error>,
     plugin_gate: impl AsyncFnOnce(&str) -> Result<()>,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<bool> {
     if !auto_update_wanted(options, update_hint()) {
         return Ok(false);
@@ -313,6 +317,7 @@ pub async fn maybe_auto_update(
                 asset_name,
                 target.bundle_flavor,
                 action,
+                pinned_runtime,
             )
             .await
         },
@@ -403,9 +408,13 @@ pub async fn prepare_update_command(
 
 /// Download and install a prepared update. Only failures that could not be
 /// preflighted (the download, staging verification) can fail here.
+///
+/// On Windows the update also removes old native runtimes from the cache. It
+/// keeps the version `pinned_runtime` returns, and all of them on an error.
 pub async fn apply_prepared_update(
     prepared: &PreparedUpdate,
     current_version: &'static str,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<()> {
     let mut console = mesh_llm_events::console_err();
     let target = &prepared.target;
@@ -432,6 +441,7 @@ pub async fn apply_prepared_update(
         asset_name,
         target.bundle_flavor,
         PostInstallAction::ExitAfterInstall,
+        pinned_runtime,
     )
     .await
     {

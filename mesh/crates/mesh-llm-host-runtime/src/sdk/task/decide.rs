@@ -10,12 +10,13 @@ use super::{TaskError, TaskResponse, schema_violation};
 use anyhow::Result;
 use serde_json::{Map, Number, Value};
 use skippy_inference_api::{
-    InferenceBackend, SystemOneAnswer, SystemOneJson, SystemOneQuestion, SystemOneRequest,
+    InferenceBackend, InferenceErrorKind, InferenceRequestContext, SystemOneAnswer, SystemOneJson,
+    SystemOneQuestion, SystemOneRequest,
 };
 use std::collections::BTreeMap;
 
 /// One decision request, before it is asked.
-pub(super) struct Decision<'a> {
+pub(crate) struct Decision<'a> {
     pub model: &'a str,
     pub input: &'a str,
     pub schema: &'a Value,
@@ -25,7 +26,11 @@ pub(super) struct Decision<'a> {
 }
 
 impl Decision<'_> {
-    pub(super) async fn run(self, backend: &dyn InferenceBackend) -> Result<TaskResponse> {
+    pub(crate) async fn run(
+        self,
+        backend: &dyn InferenceBackend,
+        context: InferenceRequestContext,
+    ) -> Result<TaskResponse> {
         let compiled = schema::compile(self.schema).map_err(|error| {
             TaskError::invalid_request(format!("decide schema: {error}")).for_model(self.model)
         })?;
@@ -40,10 +45,22 @@ impl Decision<'_> {
             think: self.think,
             sequential: None,
         };
+        if context.is_cancelled() {
+            return Err(TaskError::cancelled().for_model(self.model).into());
+        }
         let response = backend
-            .system_one(request)
-            .await
-            .map_err(|error| TaskError::backend(error.to_string()).for_model(self.model))?;
+            .system_one_with_context(request, context.clone())
+            .await;
+        if context.is_cancelled() {
+            return Err(TaskError::cancelled().for_model(self.model).into());
+        }
+        let response = response.map_err(|error| {
+            let failure = match error.kind() {
+                InferenceErrorKind::Cancelled => TaskError::cancelled(),
+                _ => TaskError::backend(error.to_string()),
+            };
+            failure.for_model(self.model)
+        })?;
         let answer = Answers::collect(&compiled.leaves, &levels, &response)
             .map_err(|error| TaskError::from_anyhow(error).for_model(self.model))?;
         schema::validate(self.schema, &answer.value).map_err(|error| {

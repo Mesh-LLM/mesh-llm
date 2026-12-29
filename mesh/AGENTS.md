@@ -50,10 +50,6 @@ A release binary left in `target/release/mesh-llm` may predate the latest debug 
 
 The host dependency policy is enforced by `scripts/check-host-imports.sh`: the host must not link CUDA, ROCm, Vulkan, Metal, ggml or llama, and on Linux must stay within `scripts/linux-glibc-floor.txt`. The release packaging scripts and `release.yml` run it; do not bypass it or copy backend libraries beside the host. It has run for real only on macOS so far (see `RELEASE.md`). For isolated runtime discovery, set `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR="$PWD/dist/native-runtimes"` and a fresh `MESH_LLM_NATIVE_RUNTIME_CACHE_DIR`. Discovery never searches the working directory. Do not reintroduce an external `llama-server` or `rpc-server` lane.
 
-### npm "Exit handler never called" error
-
-If `just build` fails on the UI step with `npm error Exit handler never called!`, run `just ui-clean` and then `just build`. This can follow branch switches that leave `node_modules` inconsistent with the lockfile.
-
 ## Workspace Crates
 
 Product crates live under `mesh/crates/`. The most important crates:
@@ -360,7 +356,7 @@ you want quiet output, use `--log-format json` and parse what you need.
 ## UI validation
 
 - Use the repo's supported workflow and run `just build`.
-- If `just build` fails on the UI step with `npm error Exit handler never called!`, run `just ui-clean` and then rerun `just build`.
+- Run `just test-ui` for the frozen pnpm install, lint, typecheck, tests, and production build.
 
 ## Deployment and cleanup
 

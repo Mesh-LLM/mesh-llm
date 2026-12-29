@@ -58,6 +58,8 @@ async fn launch_until_stop(
         parallel_override: None,
         local_source_required: false,
         split_topology_lock: None,
+        return_retry: &Default::default(),
+        restore_local_on_split_failure: false,
         placement: Default::default(),
         resource_planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
         openai_guardrail_policy: local::openai_guardrail_policy_handle(
@@ -203,6 +205,26 @@ async fn register_split(ctx: &startup_loop::StartupLoopContext<'_>) {
     assert_eq!(ctx.dashboard_processes.lock().await.len(), 1);
 }
 
+fn assert_fallback_outcome(
+    outcome: startup_loop::StartupLoopControl,
+    ack: SplitCoordinatorAck,
+    stop_during_download: bool,
+) {
+    use startup_loop::StartupLoopControl::{Break, RelaunchSplit};
+    if stop_during_download {
+        assert!(matches!(
+            (outcome, ack),
+            (Break, SplitCoordinatorAck::Accepted)
+        ));
+    } else {
+        // A completed download reaches admission and the zero-capacity node refuses the load.
+        assert!(matches!(
+            (outcome, ack),
+            (RelaunchSplit, SplitCoordinatorAck::Failed)
+        ));
+    }
+}
+
 async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
@@ -291,15 +313,10 @@ async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
         tokio::time::timeout(Duration::from_secs(90), fallback),
         stop,
     );
-    assert!(matches!(
-        outcome.expect("unsplit fallback ignored shutdown"),
-        startup_loop::StartupLoopControl::Return
-    ));
-    assert!(matches!(
-        acknowledged.await,
-        Ok(SplitCoordinatorAck::Accepted)
-    ));
+    let outcome = outcome.expect("unsplit fallback ignored shutdown");
+    assert_fallback_outcome(outcome, acknowledged.await.unwrap(), stop_during_download);
     assert!(state.handle.is_none(), "loaded without capacity");
+    startup_loop::startup_shutdown_local_model_loop(&ctx, &mut state, &mut None).await;
     assert_eq!(node.role().await, mesh::NodeRole::Worker);
     assert!(ctx.runtime_instance_registry.lock().await.is_empty());
     assert!(ctx.dashboard_processes.lock().await.is_empty());

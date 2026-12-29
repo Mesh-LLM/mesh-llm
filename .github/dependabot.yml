@@ -20,6 +20,11 @@ updates:
         patterns:
           - react
           - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: npm
     directory: /mesh/docs-site
@@ -32,6 +37,11 @@ updates:
         patterns:
           - react
           - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: github-actions
     directory: /

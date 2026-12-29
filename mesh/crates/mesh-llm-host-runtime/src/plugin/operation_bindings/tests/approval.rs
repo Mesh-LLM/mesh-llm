@@ -428,6 +428,63 @@ async fn a_disabled_approver_from_the_owner_config_refuses() {
     host.manager.shutdown().await;
 }
 
+/// A node starts without a plugin its config still names, but never lets
+/// through what that plugin had to approve.
+#[tokio::test]
+async fn an_uninstalled_approver_lets_the_node_start_and_refuses() {
+    let store = tempfile::tempdir().unwrap();
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::an_uninstalled_approver_lets_the_node_start_and_refuses"
+        ),
+        "MESH_LLM_PLUGIN_DIR",
+        store.path().to_str().unwrap(),
+    ) {
+        return;
+    }
+    for settings in ["", "[plugin.settings]\ncap_msat = 1000\n"] {
+        let config = crate::plugin::parse_config_toml(&format!(
+            r#"
+[[plugin]]
+name = "rules"
+approve_operations = ["pay"]
+{settings}
+[[plugin]]
+name = "payer"
+command = "/opt/payer"
+[[plugin.operation_bindings]]
+name = "wallet"
+provider = "wallet"
+profile = "one"
+setup_operation = "open"
+setup_input_json = "{{}}"
+operations = ["pay", "balance"]
+"#
+        ))
+        .unwrap();
+        crate::plugin::check_approval_names(&config, &[], &[]).unwrap();
+        let specs = resolve_plugins(
+            &config,
+            PluginHostMode {
+                mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
+            },
+        )
+        .unwrap();
+        assert!(specs.externals.iter().all(|spec| spec.name != "rules"));
+        let host = Host::start(&[]).await;
+        // What the node start does with the config it just read.
+        host.manager.apply_exchange_grants(&config).await;
+        assert_eq!(
+            host.manager
+                .approve_bound_operation("payer", "pay", "{}", &BoundCallContext::starting_now())
+                .await,
+            Err("rules is unavailable".into())
+        );
+        host.manager.shutdown().await;
+    }
+}
+
 #[tokio::test]
 async fn a_crash_is_not_replayed_to_the_replacement_process() {
     static ASKED: AtomicUsize = AtomicUsize::new(0);

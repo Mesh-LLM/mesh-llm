@@ -18,6 +18,7 @@ async fn invalid_self_signature_is_not_mistaken_for_a_legacy_downgrade() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![record.clone()],
             signed_cache_affinity: vec![cache.clone()],
@@ -30,6 +31,7 @@ async fn invalid_self_signature_is_not_mistaken_for_a_legacy_downgrade() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![record],
             signed_cache_affinity: vec![cache],
@@ -68,7 +70,7 @@ async fn new_old_new_path_preserves_default_mesh_discovery_and_cache_affinity() 
     assert!(forwarded.signed_records.is_empty());
     assert!(forwarded.signed_cache_affinity.is_empty());
     let receiver = Node::new_for_tests(NodeRole::Worker).await.unwrap();
-    let resolved = receiver
+    let (resolved, _) = receiver
         .resolve_inbound_gossip(test_endpoint_id(0x62), forwarded)
         .await;
     let (_, announced_origin) = resolved

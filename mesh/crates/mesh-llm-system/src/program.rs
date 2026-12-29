@@ -27,6 +27,25 @@ pub fn launchable_program(name: &str) -> OsString {
     name.into()
 }
 
+/// Whether [`launchable_program`] gives something `Command` can start for the
+/// bare `name`, without starting it.
+#[cfg(windows)]
+pub fn is_launchable(name: &str) -> bool {
+    windows::is_launchable(
+        name,
+        &windows::search_folders(),
+        std::env::var_os("PATHEXT").as_deref(),
+    )
+}
+
+/// The program Windows opens the links of `scheme` with, such as `goose` for
+/// `goose://`. An application that registers its scheme is found this way in
+/// whatever folder it was installed or unpacked.
+#[cfg(windows)]
+pub fn url_scheme_program(scheme: &str) -> Option<std::path::PathBuf> {
+    windows::url_scheme_program(scheme)
+}
+
 #[cfg(windows)]
 mod windows {
     use std::ffi::{OsStr, OsString};
@@ -35,6 +54,50 @@ mod windows {
     use windows_sys::Win32::System::SystemInformation::{
         GetSystemDirectoryW, GetWindowsDirectoryW,
     };
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    };
+
+    pub(super) fn url_scheme_program(scheme: &str) -> Option<PathBuf> {
+        let scheme: Vec<u16> = scheme.encode_utf16().chain([0]).collect();
+        let mut program = vec![0_u16; 32_768];
+        let mut length = u32::try_from(program.len()).ok()?;
+        // SAFETY: `scheme` ends with a NUL, no verb is given, and `program` is
+        // writable and holds `length` UTF-16 code units.
+        let result = unsafe {
+            AssocQueryStringW(
+                ASSOCF_INIT_IGNOREUNKNOWN,
+                ASSOCSTR_EXECUTABLE,
+                scheme.as_ptr(),
+                std::ptr::null(),
+                program.as_mut_ptr(),
+                &mut length,
+            )
+        };
+        if result != 0 {
+            return None;
+        }
+        let end = program.iter().position(|unit| *unit == 0)?;
+        (end > 0).then(|| OsString::from_wide(&program[..end]).into())
+    }
+
+    pub(super) fn is_launchable(name: &str, folders: &[PathBuf], pathext: Option<&OsStr>) -> bool {
+        found_by_command(name, folders) || find_script(name, folders, pathext).is_some()
+    }
+
+    /// Whether `Command` finds the bare `name` by itself. It adds `.exe` only
+    /// to a name without a dot. An app execution alias is a link that cannot be
+    /// followed, so do not follow it.
+    fn found_by_command(name: &str, folders: &[PathBuf]) -> bool {
+        let program = if name.contains('.') {
+            name.to_string()
+        } else {
+            format!("{name}.exe")
+        };
+        folders
+            .iter()
+            .any(|folder| folder.join(&program).symlink_metadata().is_ok())
+    }
 
     /// The folders `Command` searches, in its order: this program's folder, the
     /// two Windows folders, then `PATH`.
@@ -74,17 +137,7 @@ mod windows {
         if Path::new(name).file_name() != Some(OsStr::new(name)) {
             return None;
         }
-        // `Command` adds `.exe` only to a name without a dot. An app execution
-        // alias is a link that cannot be followed, so do not follow it.
-        let found_by_command = if name.contains('.') {
-            name.to_string()
-        } else {
-            format!("{name}.exe")
-        };
-        if folders
-            .iter()
-            .any(|folder| folder.join(&found_by_command).symlink_metadata().is_ok())
-        {
+        if found_by_command(name, folders) {
             return None;
         }
         let extensions = script_extensions(pathext);
@@ -114,8 +167,8 @@ mod windows {
 #[cfg(all(test, windows))]
 mod tests {
     use super::{
-        launchable_program,
-        windows::{find_script, search_folders},
+        launchable_program, url_scheme_program,
+        windows::{find_script, is_launchable, search_folders},
     };
     use std::ffi::OsStr;
     use std::path::PathBuf;
@@ -167,6 +220,65 @@ mod tests {
             .status()
             .expect_err("a line break cannot be passed to a batch file");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn a_program_and_a_batch_file_are_launchable_and_the_rest_is_not() {
+        let (_root, folders) = folders([
+            &[("program.exe", ""), ("batch.cmd", ""), ("shell-only", "")],
+            &[],
+        ]);
+        assert!(is_launchable("program", &folders, None));
+        assert!(is_launchable("batch", &folders, None));
+        assert!(!is_launchable("shell-only", &folders, None));
+        assert!(!is_launchable("absent", &folders, None));
+    }
+
+    /// A URL scheme registered for this user, as Electron registers one.
+    struct RegisteredScheme(String);
+
+    impl RegisteredScheme {
+        fn new(program: &std::path::Path) -> Self {
+            let scheme = Self(format!("mesh-llm-test-{}", std::process::id()));
+            scheme.reg("add", &["/v", "URL Protocol", "/d", "", "/f"], "");
+            let command = format!(r#""{}" "%1""#, program.display());
+            scheme.reg(
+                "add",
+                &["/ve", "/d", &command, "/f"],
+                r"\shell\open\command",
+            );
+            scheme
+        }
+
+        fn reg(&self, action: &str, options: &[&str], subkey: &str) {
+            let status = Command::new("reg")
+                .arg(action)
+                .arg(format!(r"HKCU\Software\Classes\{}{subkey}", self.0))
+                .args(options)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "reg {action}");
+        }
+    }
+
+    impl Drop for RegisteredScheme {
+        fn drop(&mut self) {
+            self.reg("delete", &["/f"], "");
+        }
+    }
+
+    #[test]
+    fn the_program_of_a_url_scheme_is_found_in_a_folder_with_accents() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Éric Ōno");
+        std::fs::create_dir(&folder).unwrap();
+        let program = folder.join("Agent.exe");
+        std::fs::write(&program, "").unwrap();
+
+        let scheme = RegisteredScheme::new(&program);
+        assert_eq!(url_scheme_program(&scheme.0), Some(program));
+        assert_eq!(url_scheme_program("mesh-llm-test-not-registered"), None);
     }
 
     #[test]

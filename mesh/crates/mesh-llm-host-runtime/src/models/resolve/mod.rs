@@ -325,6 +325,15 @@ pub async fn download_direct_uri_with_file_details(
     })
 }
 
+/// A name that is neither local nor cached, when no catalog could be read to look
+/// it up. It may be right: the same name can work once Hugging Face answers.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "The model catalog could not be read from Hugging Face, so the name {0} can't be checked.\n\
+     Try again with a working connection, or use a path or a model already in the Hugging Face cache."
+)]
+pub(crate) struct UnreadCatalog(String);
+
 async fn resolve_model_spec_inner(
     input: &Path,
     progress: bool,
@@ -397,6 +406,11 @@ async fn resolve_model_spec_inner(
             };
             record_resolved_model_usage(&path, Some(&model_ref));
             canonicalize_cached_hf_path(&path)
+        }
+        StartupModelSource::MissingBareName
+            if !raw.contains('\\') && remote_catalog::catalog_entries().is_none() =>
+        {
+            Err(UnreadCatalog(raw.into_owned()).into())
         }
         StartupModelSource::Download {
             reference,

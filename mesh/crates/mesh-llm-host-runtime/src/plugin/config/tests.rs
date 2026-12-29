@@ -1,9 +1,9 @@
 use super::*;
-use crate::plugin::schema_validation::plugin_schema_availability_from_store_root;
 use mesh_llm_config::{
     ConfigDiagnosticCode, ConfigDiagnosticSeverity, FlashAttentionType,
     env_override_in_child_for_test, validate_config_diagnostics_with_plugin_schemas,
 };
+use mesh_llm_plugin_manager::schema_validation::from_store;
 use mesh_llm_plugin_manager::{
     InstalledPluginApplyMode, InstalledPluginConfigSchema, InstalledPluginConstraint,
     InstalledPluginManifestMetadata, InstalledPluginMetadata, InstalledPluginRestartScope,
@@ -351,6 +351,7 @@ fn test_model(name: &str) -> ModelConfigEntry {
         request_defaults: None,
         multimodal: None,
         advanced: None,
+        specialties: None,
         gpu_id_from_legacy_shim: false,
     }
 }
@@ -455,14 +456,14 @@ where
 fn parse_config_toml_with_plugin_store(raw: &str, store_root: &Path) -> Result<MeshConfig> {
     let config = base_parse_config_toml(raw)?;
     validate_config_with_plugin_schemas(&config, Some(raw), |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })?;
     Ok(config)
 }
 
 fn validate_config_with_plugin_store(config: &MeshConfig, store_root: &Path) -> Result<()> {
     validate_config_with_plugin_schemas(config, None, |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })
 }
 
@@ -472,7 +473,7 @@ fn plugin_config_diagnostics_with_plugin_store(
     store_root: &Path,
 ) -> Vec<ConfigDiagnostic> {
     validate_config_diagnostics_with_plugin_schemas(config, raw_toml, |plugin_name| {
-        plugin_schema_availability_from_store_root(store_root, plugin_name)
+        from_store(store_root, plugin_name)
     })
 }
 

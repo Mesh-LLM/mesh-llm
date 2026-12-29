@@ -3,15 +3,15 @@
 //! A provider runs the task it was handed. A request that arrives over the mesh
 //! is executed here; it is never forwarded to another node.
 //!
-//! Cancellation is structural: the admission slot, the in-flight count, the
-//! residency lease and the backend's cancellation token are all owned by the
-//! future, so dropping the caller's future releases them.
+//! Dropping the caller's future signals cancellation. An admitted decision
+//! keeps its slot, in-flight count and model lease until the backend finishes.
 
 use super::*;
 use crate::sdk::task::{
     RankedDocument, TaskError, TaskErrorKind, TaskOperation, TaskRequest, TaskResponse,
-    TaskRouting, TranscriptSegment,
+    TaskRouting, TranscriptSegment, decide::Decision,
 };
+use mesh_llm_types::models::discovery::catalog::descriptor_operations;
 use serde::{Deserialize, Serialize};
 use skippy_inference_api::{
     AudioFormat, AudioSpeechRequest, AudioTranscriptionRequest, EmbeddingInput, EmbeddingOutput,
@@ -70,7 +70,41 @@ struct PreparedNativeTask {
     _slot: tokio::sync::OwnedSemaphorePermit,
     _instance: crate::runtime::InstanceRequestGuard,
     _inflight: InflightRequestGuard,
-    _cancel: CancelNativeOnDrop,
+}
+
+impl PreparedNativeTask {
+    async fn execute(&self, request: &TaskRequest) -> Result<TaskResponse, TaskError> {
+        if self.context.is_cancelled() {
+            return Err(TaskError::cancelled().for_model(&self.model));
+        }
+        execute_task(
+            &self.backend,
+            self.executor.clone(),
+            &self.model,
+            request,
+            &self.context,
+        )
+        .await
+    }
+
+    /// Join the backend even after cancellation so capacity tracks execution.
+    async fn run_decision(
+        self,
+        request: TaskRequest,
+        shutdown: iroh::endpoint::EndpointClosed,
+    ) -> Result<TaskResponse, TaskError> {
+        let execution = self.execute(&request);
+        tokio::pin!(execution);
+        tokio::select! {
+            biased;
+            _ = shutdown => {
+                self.context.cancel();
+                let _ = execution.await;
+                Err(TaskError::cancelled().for_model(&self.model))
+            }
+            result = &mut execution => result,
+        }
+    }
 }
 
 impl Node {
@@ -83,16 +117,18 @@ impl Node {
     ) -> Result<TaskResponse, TaskError> {
         request.validate()?;
         let operation = request.operation();
-        // A build without the ONNX task runtime cannot serve uploaded media at
-        // all, whatever the model advertises, so say that before looking for a
-        // provider. Otherwise the caller would be told the model cannot run it.
-        #[cfg(not(feature = "onnx-task-runtime"))]
-        if !trait_supports(operation) {
+        let local_execution_supported =
+            cfg!(feature = "onnx-task-runtime") || trait_supports(operation);
+        if !local_execution_supported && routing == TaskRouting::LocalOnly {
             return Err(unsupported_task(model, operation));
         }
-        // A configured cold model has no descriptor until it loads, and its
-        // descriptor is what advertises operations, so residency comes first.
-        let lease = match self.native_model_lifecycle.get() {
+        // Residency is only needed when this node can execute the task. A client
+        // without the media runtime can still send a typed task to a peer.
+        let lifecycle = self
+            .native_model_lifecycle
+            .get()
+            .filter(|_| local_execution_supported);
+        let lease = match lifecycle {
             Some(service) if service.manages(model) => Some(
                 service
                     .acquire(model)
@@ -101,14 +137,24 @@ impl Node {
             ),
             _ => None,
         };
-        let execution_model = self
-            .native_model_lifecycle
-            .get()
+        let execution_model = lifecycle
             .map(|service| service.execution_model(model))
             .unwrap_or_else(|| model.to_owned());
         let resolved = self
-            .resolve_task(&execution_model, operation, routing)
-            .await?;
+            .resolve_task(
+                &execution_model,
+                operation,
+                routing,
+                local_execution_supported,
+            )
+            .await
+            .map_err(|error| {
+                if !local_execution_supported && error.kind == TaskErrorKind::ModelUnavailable {
+                    unsupported_task(model, operation)
+                } else {
+                    error
+                }
+            })?;
         if resolved.target.provider_node_id == self.endpoint.id().to_string() {
             let serving_id = resolved.target.serving_id;
             return crate::runtime::native_model_lifecycle::with_request_lease(
@@ -128,12 +174,17 @@ impl Node {
         model: &str,
         operation: TaskOperation,
         routing: TaskRouting,
+        local_execution_supported: bool,
     ) -> Result<ResolvedTask, TaskError> {
         let local = self.endpoint.id().to_string();
         let mut models = self.native_models().await.map_err(TaskError::from_anyhow)?;
-        if routing == TaskRouting::LocalOnly {
-            models.retain(|entry| entry.target.provider_node_id == local);
-        }
+        models.retain(|entry| {
+            if entry.target.provider_node_id == local {
+                local_execution_supported
+            } else {
+                routing != TaskRouting::LocalOnly
+            }
+        });
         let serving = advertised_serving_ids(&models);
         let descriptors = self.served_model_descriptors().await;
         let requested = crate::network::openai::request_parse::internal_model_for_public_id(
@@ -149,8 +200,7 @@ impl Node {
             if entry.target.serving_id != base {
                 continue;
             }
-            let operations =
-                crate::models::discovery::descriptor_operations(Some(&entry.descriptor));
+            let operations = descriptor_operations(Some(&entry.descriptor));
             merge_operations(&mut advertised, &operations);
             if !operations
                 .iter()
@@ -196,14 +246,25 @@ impl Node {
     ) -> Result<TaskResponse, TaskError> {
         let operation = request.operation();
         let prepared = self.prepare_native_task(model, operation, ingress).await?;
-        execute_task(
-            &prepared.backend,
-            prepared.executor.clone(),
-            &prepared.model,
-            &request,
-            &prepared.context,
-        )
-        .await
+        let _cancel = CancelNativeOnDrop(prepared.context.cancellation_token());
+        if operation != TaskOperation::Decide {
+            return prepared.execute(&request).await;
+        }
+
+        // The host runtime drives a decision until the backend exits, even
+        // when a cancelled SDK caller stops polling its own runtime. The worker
+        // keeps the admission lease and the original request attributes.
+        let scope = super::current_private_scope();
+        let tier = super::request_tier::current_request_tier();
+        let execution = prepared.run_decision(request, self.endpoint.closed());
+        self.native_inference
+            .runtime
+            .spawn(super::with_private_scope(
+                scope,
+                super::request_tier::with_request_tier(tier, execution),
+            ))
+            .await
+            .map_err(|error| TaskError::backend(format!("decision worker failed: {error}")))?
     }
 
     /// Admit one local task and hold the instance that will run it.
@@ -240,13 +301,11 @@ impl Node {
             else {
                 continue;
             };
-            let context = InferenceRequestContext::new();
             return Ok(PreparedNativeTask {
                 model,
                 backend: active.0,
                 executor: active.1,
-                _cancel: CancelNativeOnDrop(context.cancellation_token()),
-                context,
+                context: InferenceRequestContext::new(),
                 _slot: slot,
                 _instance: instance,
                 _inflight: self.begin_inflight_request(),
@@ -323,10 +382,10 @@ impl Node {
         let provider: EndpointId = target.provider_node_id.parse().map_err(|error| {
             TaskError::model_unavailable(format!("invalid native task provider ID: {error}"))
         })?;
-        let call = NativeTaskCall { target, request };
+        let frame = checked_task_request_frame(NativeTaskCall { target, request })?;
         tokio::time::timeout(NATIVE_CHAT_TIMEOUT, async {
             let (mut send, mut recv) = self
-                .open_native_task(provider, &call)
+                .open_native_task(provider, frame)
                 .await
                 .map_err(TaskError::from_anyhow)?;
             let frame = read_native_task_frame(&mut recv)
@@ -349,7 +408,7 @@ impl Node {
     async fn open_native_task(
         &self,
         provider: EndpointId,
-        call: &NativeTaskCall,
+        frame: crate::proto::node::NativeTaskFrame,
     ) -> anyhow::Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
         anyhow::ensure!(
             self.routable_peers()
@@ -362,11 +421,6 @@ impl Node {
         let (mut send, recv) = conn.open_bi().await?;
         self.ensure_provider_evidence_for_dispatch(provider).await?;
         send.write_all(&[STREAM_NATIVE_TASK]).await?;
-        let frame = crate::proto::node::NativeTaskFrame {
-            generation: 1,
-            payload_json: serde_json::to_vec(call)?,
-            error: None,
-        };
         write_native_task_frame(&mut send, frame).await?;
         send.finish()?;
         Ok((send, recv))
@@ -432,8 +486,8 @@ impl Node {
         let tier = self.peer_request_tier(remote).await;
         let outcome = super::request_tier::with_request_tier(tier, async {
             tokio::select! {
-                // The requester closed the stream: stop the work by dropping
-                // the execution future, which releases its admission and lease.
+                // Closing the stream drops the future and signals cancellation.
+                // An admitted decision holds its resources until the backend exits.
                 _ = send.stopped() => Err(TaskError::cancelled()),
                 outcome = self.execute_local_native_task(
                     call.target.serving_id,
@@ -535,18 +589,17 @@ async fn execute_task(
             steps,
             samples,
             think,
-        } => {
-            crate::sdk::task::run_decision(
-                backend.as_ref(),
-                model,
-                input,
-                schema,
-                *steps,
-                *samples,
-                *think,
-            )
-            .await
+        } => Decision {
+            model,
+            input,
+            schema,
+            steps: *steps,
+            samples: *samples,
+            think: *think,
         }
+        .run(backend.as_ref(), context.clone())
+        .await
+        .map_err(TaskError::from_anyhow),
         TaskRequest::Transcribe { audio, language } => {
             transcribe(backend, model, audio, language.as_deref(), context).await
         }
@@ -794,6 +847,28 @@ fn task_error(error: skippy_inference_api::InferenceError) -> TaskError {
 /// A backend failure names the model the caller asked for.
 fn task_error_for(model: &str, error: skippy_inference_api::InferenceError) -> TaskError {
     task_error(error).for_model(model)
+}
+
+fn checked_task_request_frame(
+    call: NativeTaskCall,
+) -> Result<crate::proto::node::NativeTaskFrame, TaskError> {
+    use mesh_llm_protocol::protocol::MAX_CONTROL_FRAME_BYTES;
+
+    let frame = crate::proto::node::NativeTaskFrame {
+        generation: 1,
+        payload_json: serde_json::to_vec(&call).map_err(|error| {
+            TaskError::invalid_request(format!("encode native task request: {error}"))
+        })?,
+        error: None,
+    };
+    let size = frame.encoded_len();
+    if size > MAX_CONTROL_FRAME_BYTES {
+        return Err(TaskError::invalid_request(format!(
+            "remote native task needs {size} encoded bytes, exceeding the {MAX_CONTROL_FRAME_BYTES}-byte mesh limit"
+        ))
+        .for_model(&call.target.serving_id));
+    }
+    Ok(frame)
 }
 
 fn decode_task_frame(bytes: &[u8]) -> Result<crate::proto::node::NativeTaskFrame> {

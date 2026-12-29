@@ -17,9 +17,7 @@ pub async fn run(args: &AgentConfigArgs, hermes: bool) -> Result<()> {
     {
         bail!("Use an HTTP(S) endpoint without embedded credentials");
     }
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()?;
+    let client = target.http_client()?;
     let body: Value = client
         .get(&target.api_models_url)
         .send()

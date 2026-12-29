@@ -1,6 +1,7 @@
 use super::super::{request_budget_tokens_from_parts, request_context_budget};
 use super::*;
 use crate::network::openai::request_parse::read_http_request;
+use serde_json::Value;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 
@@ -90,7 +91,7 @@ async fn each_inline_image_adds_one_allowance() {
     for url in [url, malformed] {
         for images in [1, 3] {
             let body = chat(vec![image_part(&url); images].into());
-            let counted = body.len() - images * (url.len() - MAX_COUNTED_IMAGE_BYTES);
+            let counted = body.len() - images * (url.len() - 256 * 4);
             assert_eq!(budget(CHAT, &body).await, text_budget(counted));
         }
     }
@@ -204,6 +205,9 @@ fn only_inline_images_and_audio_get_an_allowance() {
         (json!(payload), 0),
     ] {
         let body = json!({"messages": [{"role": "user", "content": content}]});
-        assert_eq!(allowance_tokens(&body), allowance);
+        assert_eq!(
+            media::preferred_context_budget(Some(1), message_content_parts(&body)),
+            (allowance > 0).then_some(1 + allowance),
+        );
     }
 }

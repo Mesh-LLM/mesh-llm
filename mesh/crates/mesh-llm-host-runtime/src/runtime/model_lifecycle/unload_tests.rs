@@ -102,6 +102,7 @@ async fn check_stacked_loads(target: UnloadTarget, options: UnloadOptions, coope
         openai_guardrail_policy: &state.openai_guardrail_policy,
         model_target_reconciliation_policy: ModelTargetReconciliationPolicy::default(),
         model_target_reconciliation_state: ModelTargetReconciliationState::default(),
+        waiting_startup_models: Default::default(),
     };
     for profile in [PROFILE, ""] {
         ctx.model_target_reconciliation_state

@@ -11,7 +11,7 @@ use super::policy::{RedactMode, apply_redaction};
 
 mod caller_identity;
 
-pub(crate) use caller_identity::{CallerPathType, authenticated_endpoint_id};
+pub(crate) use caller_identity::CallerPathType;
 
 const MAX_REQUEST_METADATA_CHARS: usize = 64;
 

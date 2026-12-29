@@ -325,7 +325,9 @@ impl DownloadProgress {
     }
 }
 
-fn cli_download_progress(json_output: bool) -> Option<NativeRuntimeDownloadProgressCallback> {
+pub(crate) fn cli_download_progress(
+    json_output: bool,
+) -> Option<NativeRuntimeDownloadProgressCallback> {
     if json_output {
         return None;
     }
@@ -573,6 +575,7 @@ mod tests {
             release_version: mesh_version.map(ToString::to_string),
             skippy_abi: skippy_abi.to_string(),
             platform: NativeRuntimePlatform {
+                cpu_variants: Vec::new(),
                 os: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,
@@ -592,6 +595,7 @@ mod tests {
     #[test]
     fn doctor_names_the_rejected_cuda_runtime_beside_the_cpu_fallback() {
         let profile = skippy_native_runtime::HostRuntimeProfile {
+            cpu_features: None,
             os: "linux".to_string(),
             arch: "aarch64".to_string(),
             target_triple: None,
@@ -668,6 +672,7 @@ mod tests {
                 release_version: Some(current_runtime_release().to_string()),
                 skippy_abi: "0.1.25".to_string(),
                 platform: NativeRuntimePlatform {
+                    cpu_variants: Vec::new(),
                     os: std::env::consts::OS.to_string(),
                     arch: std::env::consts::ARCH.to_string(),
                     target: None,
@@ -697,6 +702,7 @@ mod tests {
             release_version: Some(mesh_version.to_string()),
             skippy_abi: skippy_abi.to_string(),
             platform: NativeRuntimePlatform {
+                cpu_variants: Vec::new(),
                 os: std::env::consts::OS.to_string(),
                 arch: std::env::consts::ARCH.to_string(),
                 target: None,

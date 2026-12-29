@@ -195,8 +195,8 @@ These metrics existed before the formal metrics system but fit the taxonomy. The
 
 | Metric | Layer | Scope |
 | --- | --- | --- |
-| `request_count`, `last_active_secs_ago` | Information | mesh-derived |
-| `active_demand` | Runtime | mesh-derived |
+| `request_count`, `last_active_secs_ago` | Information | local-only |
+| `active_demand` | Runtime | local-only |
 | `node_count`, `active_nodes` | Information | mesh-derived |
 | `mesh_vram_gb` | Information | mesh-derived |
 | Capability flags: `vision`, `audio`, `reasoning`, `tool_use` | Runtime | peer-advertised |
@@ -206,7 +206,6 @@ These metrics existed before the formal metrics system but fit the taxonomy. The
 | Metric | Layer | Scope |
 | --- | --- | --- |
 | `served_model_runtime` presence | Runtime | peer-advertised |
-| Model demand signal | Runtime | peer-advertised |
 
 ## Proposed Metrics
 

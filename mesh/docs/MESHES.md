@@ -164,8 +164,8 @@ signed gossip disabled is rejected; it does not rewrite that mesh's policy or
 migrate its peers.
 
 Strict gossip authenticates who published a record. It does not prove that a
-node is honest, certify its binary, or sign relay-measured latency and merged
-model demand. Release certification remains a separate requirement. In paid
+node is honest, certify its binary, or sign relay-measured latency. Release
+certification remains a separate requirement. In paid
 meshes this prevents unsigned offer substitution in routing; payment terms are
 still independently checked by the payer before payment.
 

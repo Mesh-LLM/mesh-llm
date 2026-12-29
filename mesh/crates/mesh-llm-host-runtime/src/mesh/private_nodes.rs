@@ -31,6 +31,11 @@ const SETTING: SettingSpec<HashSet<EndpointId>> = SettingSpec {
 };
 
 impl PrivateNodes {
+    #[cfg(test)]
+    pub(super) fn manual(config: &mesh_llm_config::MeshConfig, path: &Path) -> Self {
+        Self(ReloadedSetting::manual(SETTING, config, path))
+    }
+
     pub(crate) fn of(ids: impl IntoIterator<Item = EndpointId>) -> Self {
         Self(ReloadedSetting::fixed(SETTING, ids.into_iter().collect()))
     }
