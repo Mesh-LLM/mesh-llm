@@ -237,10 +237,21 @@ export type SharedKvPool = {
   capturedAtUnixMs: bigint
 }
 
+export type CacheTier = {
+  usedBytes?: bigint
+  budgetBytes: bigint
+  hits: bigint
+  misses: bigint
+  bytesRead?: bigint
+  bytesWritten?: bigint
+}
+
 export type RuntimeMetrics = {
   instanceId: string
   capturedAtUnixMs: bigint
   sharedKvPool?: SharedKvPool
+  l2?: CacheTier
+  l3?: CacheTier
   activeRequests?: bigint
   waitingRequests?: bigint
   decodeTokensPerSecond?: number

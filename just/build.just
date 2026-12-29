@@ -64,6 +64,24 @@ build backend="" cuda_arch="" rocm_arch="": (runtime "debug" backend cuda_arch r
 build-dev backend="" cuda_arch="" rocm_arch="": (runtime "dev" backend cuda_arch rocm_arch)
     @scripts/build-host.sh --profile dev
 
+# Fast dev/verification build with the synthetic inference runtime and virtual
+# hardware personas enabled. Skips building a native Skippy runtime; pass
+# `ui="1"` to also rebuild the embedded React console. Never used for releases.
+[unix]
+build-sim ui="0":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "{{ ui }}" == "1" ]]; then
+        scripts/build-ui.sh mesh/crates/mesh-llm-ui
+    fi
+    just with-lld cargo build -p mesh-llm --features synthetic-runtime
+
+# Launch a hermetic synthetic multi-node cluster for local agent verification.
+[unix]
+[positional-arguments]
+sim-cluster *ARGS:
+    @python3 scripts/sim-cluster.py "$@"
+
 [windows]
 build backend="" cuda_arch="" rocm_arch="":
     @powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1 -BuildRuntime -Backend "{{ backend }}" -CudaArch "{{ cuda_arch }}" -RocmArch "{{ rocm_arch }}"
@@ -133,7 +151,7 @@ perf-test package test_name *args:
     if [[ -f "mesh/crates/$package/tests/$test_name.rs" || -f "mesh/crates/$package/tests/$test_name/main.rs" ]]; then
         exec just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --test "$test_name" -- --ignored --nocapture "$@"
     fi
-    list_out="$(just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --lib "$test_name" -- --ignored --list)"
+    list_out="$(just with-lld cargo test --profile release-fast -p "$package" "${extra_cargo_args[@]}" --lib "$test_name" -- --ignored --list "$@")"
     matched="$(printf '%s\n' "$list_out" | grep -c ': test$' || true)"
     if [[ "$matched" -eq 0 ]]; then
         echo "Error: no ignored test matched '$test_name' in package '$package'" >&2

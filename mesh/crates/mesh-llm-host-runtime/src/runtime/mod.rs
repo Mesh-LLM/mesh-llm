@@ -2,6 +2,7 @@ pub(crate) mod activity_policy;
 mod auto_join;
 mod capacity;
 pub(crate) mod config_state;
+mod console_reservation;
 mod context_planning;
 mod control_loop;
 mod daemon_startup;
@@ -29,11 +30,13 @@ pub(crate) mod local_onnx;
 mod local_package;
 mod local_speech;
 mod local_split;
+pub(crate) mod local_synthetic;
 mod memberships;
 mod model_lifecycle;
 mod model_presentation;
 pub(crate) mod model_reconciliation;
 pub(crate) mod native_model_lifecycle;
+mod network_config;
 mod node_lifecycle_events;
 mod operational_logging;
 mod options;
@@ -52,7 +55,7 @@ pub use serving_strategy::ServingStrategy;
 /// The split placement policy implied by these launch options.
 ///
 /// Derived at each point of use rather than stored on [`RuntimeOptions`]: it is
-/// a pure function of `auto_balance`, `split` and `strategy`, and a cached copy
+/// a pure function of `auto_balance` and `strategy`, and a cached copy
 /// on a public options struct is a field callers can set and a value that can
 /// go stale.
 pub(crate) fn placement_policy_for(
@@ -61,7 +64,6 @@ pub(crate) fn placement_policy_for(
     serving_strategy::strategy_placement_policy(
         options.strategy,
         serving_strategy::StrategyContext {
-            split: options.split,
             auto_balance_requested: options.auto_balance,
         },
     )
@@ -79,12 +81,15 @@ mod startup_handles;
 mod startup_identity;
 mod startup_models;
 mod startup_retry;
-mod startup_update_check;
+pub(crate) mod startup_update_check;
 mod status;
+#[cfg(windows)]
+mod stop_window;
 pub(crate) mod survey;
 #[cfg(test)]
 mod tests;
 mod tracing_writer;
+mod waiting_startup_models;
 pub(crate) mod wakeable;
 
 pub(crate) use self::capacity::runtime_model_required_bytes;
@@ -133,7 +138,7 @@ pub use self::auto_join::console_session_mode_for_runtime_surface;
 use self::auto_join::*;
 use self::control_loop::*;
 use self::dashboard::*;
-pub use self::discovery::nostr_relays;
+pub use self::discovery::{discover_relays, nostr_relays};
 pub(crate) use self::embedded_readiness::EmbeddedRuntimeReadiness;
 pub(crate) use self::embedded_startup::{
     EmbeddedRuntimeDiscoveryMode, EmbeddedRuntimeMode, EmbeddedRuntimeOptions, run_embedded_runtime,
@@ -145,8 +150,8 @@ pub(crate) use self::operational_logging::{
 };
 use self::pi_models::update_pi_models_json;
 use self::publication::*;
-pub use self::run_auto::load_resolved_plugins;
 use self::run_auto::*;
+pub use self::run_auto::{load_resolved_plugins, load_resolved_plugins_for_names};
 pub(crate) use self::run_auto::{run, run_cli};
 use self::runtime_registry::*;
 use self::serving_surface::*;
@@ -154,5 +159,9 @@ use self::shutdown_signal::*;
 use self::startup_handles::*;
 pub(crate) use self::startup_models::StartupPinnedGpuTarget;
 use self::startup_models::*;
+#[cfg(test)]
+pub(crate) use self::startup_models::{
+    resolve_split_layer_package_for_test, resolve_startup_model_with_mmproj_for_test,
+};
 pub use self::tracing_writer::initialize_audit_logging_for_cli;
 use self::tracing_writer::*;

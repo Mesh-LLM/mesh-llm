@@ -238,6 +238,7 @@ impl LocalStreamBenchHarness {
                 key: iroh::SecretKey::generate(),
                 state_dir: state_dir.path().to_path_buf(),
             }),
+            stage_device: None,
             local_stream_mode: LocalStreamMode::Legacy,
         })
         .await

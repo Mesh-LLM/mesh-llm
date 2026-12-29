@@ -48,11 +48,16 @@ freshness policy. The total pool is not a per-request context limit.
 ```kotlin
 for (sample in node.runtimeMetrics("exact-serving-id")) {
     println(listOf(sample.sharedKvPool, sample.activeRequests,
-        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs))
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs,
+        sample.l2, sample.l3))
 }
 ```
 
 Each entry is a local instance. A missing gauge is `null`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 ## Document OCR
 

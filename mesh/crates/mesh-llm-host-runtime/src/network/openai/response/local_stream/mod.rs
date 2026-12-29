@@ -2,12 +2,12 @@ mod core;
 mod http1_sink;
 #[cfg(test)]
 mod ingress_tests;
+mod lifecycle;
 mod request_parse;
 #[cfg(test)]
 mod stress_tests;
 #[cfg(test)]
 mod tests;
-mod tool_call_ids;
 
 use super::common::{RouteAttemptLoggingContext, RouteAttemptResult};
 use super::routing::served_model_headers_for_mesh_peer;
@@ -63,7 +63,9 @@ pub(super) fn is_eligible_surface(
             | ResponseAdapter::OpenAiChatCompletionsStream
     ) && logging.responses_turn.is_none()
         && logging.receipt_audit.is_none()
-        && logging.peer_served_model_sink.is_none()
+        && super::stream_resume::continuation().is_none()
+        // Peer requests rely on the HTTP prefill progress headers.
+        && !tcp_stream.is_mesh_peer()
         && !tcp_stream.is_anthropic()
         && !tcp_stream.has_exchange_wrappers()
 }

@@ -49,7 +49,7 @@ impl StageSourceFetch {
         if !self.allows_fetch() {
             return local_model_source(candidate);
         }
-        crate::models::resolve_model_spec(Path::new(candidate))
+        crate::models::resolve_model_spec_for_peer(Path::new(candidate))
             .await
             .ok()
             .filter(|path| path.exists())

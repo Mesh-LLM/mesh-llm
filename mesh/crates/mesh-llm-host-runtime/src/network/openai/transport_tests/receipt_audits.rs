@@ -85,6 +85,7 @@ async fn start_node(
             port: Some(0),
         },
         max_vram_gb: Some(0.0),
+        stage_device: None,
         enumerate_host: false,
         owner_config: None,
         config_path: None,
@@ -106,7 +107,7 @@ async fn start_node(
 }
 
 /// Reads one request, its head and the body its length gives.
-async fn read_request(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
+pub(super) async fn read_request(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
     let mut request = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {

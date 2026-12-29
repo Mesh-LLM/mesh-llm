@@ -125,6 +125,18 @@ class SharedKvPool:
 
 
 @dataclass(frozen=True, slots=True)
+class CacheTier:
+    """Usage and cumulative activity for one cache tier."""
+
+    used_bytes: int | None
+    budget_bytes: int
+    hits: int
+    misses: int
+    bytes_read: int | None
+    bytes_written: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeMetrics:
     """Latest gauges from one local serving instance."""
 
@@ -135,6 +147,8 @@ class RuntimeMetrics:
     waiting_requests: int | None
     decode_tokens_per_second: float | None
     decode_captured_at_unix_ms: int | None = None
+    l2: CacheTier | None = None
+    l3: CacheTier | None = None
 
 
 @dataclass(frozen=True, slots=True)

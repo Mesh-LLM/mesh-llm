@@ -1,6 +1,7 @@
 #[cfg(test)]
 use crate::mesh::RouteEntry;
 use crate::mesh::{ModelDemand, NodeRole, PeerAnnouncement, RoutingTable};
+use crate::network::receipt_audit::{hidden, printable_label};
 use crate::protocol::NODE_PROTOCOL_GENERATION;
 pub(crate) use crate::protocol::config_diagnostic::{
     config_diagnostic_to_proto, proto_config_diagnostic_to_local,
@@ -14,6 +15,9 @@ mod served_descriptors;
 const STAGE_GENERATION_V17: &str = "stage-generation-17";
 
 /// Build the stage advertisement from this node's supported capabilities.
+/// Bound on gossiped peer RTT entries, so a hostile peer cannot grow the map.
+const MAX_PEER_RTT_ENTRIES: usize = 256;
+
 fn skippy_stage_subprotocol(ann: &PeerAnnouncement) -> crate::proto::node::MeshSubprotocol {
     let mut features = vec![
         skippy_protocol::STAGE_SUBPROTOCOL_FEATURE_STAGE_CONTROL.to_string(),
@@ -316,6 +320,8 @@ fn descriptor_identity_to_proto(
     }
 }
 
+/// Decodes an identity whose model name the caller has checked. Its other texts
+/// stay as the peer wrote them until the gates that name them are matched.
 fn proto_identity_to_local(
     identity: &crate::proto::node::ServedModelIdentity,
 ) -> crate::mesh::ServedModelIdentity {
@@ -582,8 +588,21 @@ struct LegacyGpuFields {
     gpu_compute_tflops_fp16: Option<String>,
 }
 
+/// The GPUs of a machine in one text, as older nodes send them. Each name is
+/// made a label of its own: cutting the whole would lose the last ones.
+fn printable_gpu_names(summary: &str) -> String {
+    summary
+        .split(',')
+        .map(|name| printable_label(name.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn proto_gpu_info_to_legacy_fields(gpus: &[crate::proto::node::GpuInfo]) -> LegacyGpuFields {
-    let names: Vec<String> = gpus.iter().filter_map(|gpu| gpu.name.clone()).collect();
+    let names: Vec<String> = gpus
+        .iter()
+        .filter_map(|gpu| gpu.name.as_deref().map(printable_label))
+        .collect();
     let gpu_name = crate::system::hardware::summarize_gpu_name(&names);
     let gpu_vram = join_optional_csv(
         &gpus
@@ -1030,6 +1049,12 @@ pub(crate) fn local_ann_to_proto_ann(
         inference_admission_state: ann.inference_admission_state.map(|state| state as i32),
         // Sent only when set, so the bytes of a default node do not change.
         refuses_peer_model_downloads: ann.refuses_peer_model_downloads.then_some(true),
+        peer_rtt_ms: ann
+            .peer_rtt_ms
+            .iter()
+            .take(MAX_PEER_RTT_ENTRIES)
+            .map(|(id, rtt)| (id.clone(), *rtt))
+            .collect(),
         cache_affinity: ann
             .cache_affinity
             .as_ref()
@@ -1092,6 +1117,7 @@ pub(crate) fn build_gossip_frame(
     let peers: Vec<crate::proto::node::PeerAnnouncement> =
         anns.iter().map(local_ann_to_proto_ann).collect();
     crate::proto::node::GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -1155,21 +1181,34 @@ const MAX_CLAIMED_LOG_SIGNATURE_BYTES: usize = 128;
 /// `"ed25519"`, `"ml-dsa-65"`) while still capping the field.
 const MAX_CLAIMED_LOG_SIGNATURE_ALGORITHM_BYTES: usize = 32;
 
+/// Whether a peer's text can name a model here. With a hidden character it
+/// cannot: printed, it would act on the terminal, and without the character
+/// it would be the name of another model.
+fn can_name_a_model(text: &str) -> bool {
+    !text.contains(hidden)
+}
+
+/// Whether a name in a peer's list of models is kept.
+fn keeps_model_name(name: &str) -> bool {
+    name.len() <= MAX_REMOTE_MODEL_NAME_BYTES && can_name_a_model(name)
+}
+
 /// Sanitize a remotely-supplied list of model names: drop entries that exceed
-/// the per-name byte cap and keep at most `MAX_REMOTE_MODEL_LIST_LEN` of them.
+/// the per-name byte cap or hold a hidden character, and keep at most
+/// `MAX_REMOTE_MODEL_LIST_LEN` of them.
 fn cap_remote_model_names(names: &[String]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| name.len() <= MAX_REMOTE_MODEL_NAME_BYTES)
+        .filter(|name| keeps_model_name(name))
         .take(MAX_REMOTE_MODEL_LIST_LEN)
         .cloned()
         .collect()
 }
 
 /// Decodes a wire `PeerAnnouncement` into its local representation, applying
-/// every remote-bytes sanitization boundary (model names, cache affinity,
-/// claimed log head) along the way. Returns `None` if the endpoint id itself
-/// is malformed.
+/// every remote-bytes sanitization boundary (model names, node names, cache
+/// affinity, claimed log head) along the way. Returns `None` if the endpoint
+/// id itself is malformed.
 pub(crate) fn proto_ann_to_local(
     pa: &crate::proto::node::PeerAnnouncement,
 ) -> Option<(EndpointAddr, PeerAnnouncement)> {
@@ -1196,6 +1235,7 @@ pub(crate) fn proto_ann_to_local(
     let model_demand: HashMap<String, ModelDemand> = pa
         .demand
         .iter()
+        .filter(|e| can_name_a_model(&e.model_name))
         .map(|e| {
             (
                 e.model_name.clone(),
@@ -1222,20 +1262,31 @@ pub(crate) fn proto_ann_to_local(
         first_joined_mesh_ts: pa.first_joined_mesh_ts,
         models: cap_remote_model_names(&pa.catalog_models),
         vram_bytes: pa.vram_bytes,
-        model_source: pa.model_source.clone(),
+        // The source of the first model served. When that one is dropped, the
+        // next in the list must not take its place under this source.
+        model_source: pa.model_source.clone().filter(|source| {
+            can_name_a_model(source)
+                && pa
+                    .serving_models
+                    .first()
+                    .is_none_or(|name| keeps_model_name(name))
+        }),
         serving_models: cap_remote_model_names(&pa.serving_models),
         hosted_models,
         available_models: Vec::new(),
         requested_models: cap_remote_model_names(&pa.requested_models),
         explicit_model_interests: cap_remote_model_names(&pa.explicit_model_interests),
-        version: pa.version.clone(),
+        version: pa.version.as_deref().map(printable_label),
         model_demand,
         mesh_id: pa.mesh_id.clone(),
         mesh_policy_hash: pa.mesh_policy_hash.clone(),
-        gpu_name: legacy_gpu_fields.gpu_name.or_else(|| pa.gpu_name.clone()),
+        gpu_name: legacy_gpu_fields
+            .gpu_name
+            .or_else(|| pa.gpu_name.as_deref().map(printable_gpu_names)),
         hostname: hardware
-            .and_then(|hardware| hardware.hostname.clone())
-            .or_else(|| pa.hostname.clone()),
+            .and_then(|hardware| hardware.hostname.as_deref())
+            .or(pa.hostname.as_deref())
+            .map(printable_label),
         is_soc: hardware.and_then(|hardware| hardware.is_soc).or(pa.is_soc),
         gpu_vram: legacy_gpu_fields.gpu_vram.or_else(|| pa.gpu_vram.clone()),
         gpu_reserved_bytes: legacy_gpu_fields
@@ -1263,6 +1314,7 @@ pub(crate) fn proto_ann_to_local(
         served_model_runtime: pa
             .served_model_runtime
             .iter()
+            .filter(|runtime| can_name_a_model(&runtime.model_name))
             .map(proto_runtime_descriptor_to_local)
             .collect(),
         served_model_descriptors: Vec::new(),
@@ -1312,6 +1364,12 @@ pub(crate) fn proto_ann_to_local(
         ),
         // Absent on older peers, which accept peer model downloads.
         refuses_peer_model_downloads: pa.refuses_peer_model_downloads.unwrap_or(false),
+        peer_rtt_ms: pa
+            .peer_rtt_ms
+            .iter()
+            .take(MAX_PEER_RTT_ENTRIES)
+            .map(|(id, rtt)| (id.clone(), *rtt))
+            .collect(),
         advertised_model_throughput: pa
             .advertised_model_throughput
             .iter()
@@ -1499,6 +1557,7 @@ fn legacy_proto_config_to_mesh(
         .iter()
         .map(|p| PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: p.name.clone(),
             enabled: p.enabled,
             web_ui_enabled: None,
@@ -1543,6 +1602,7 @@ fn legacy_proto_config_to_mesh(
         plugins,
         logging: Default::default(),
         receipts: Default::default(),
+        downloads: Default::default(),
         extra: Default::default(),
     };
     if let Some(mode) = snapshot
@@ -1849,5 +1909,176 @@ mod tests {
         let (_addr, ann) = proto_ann_to_local(&proto).expect("announcement should decode");
 
         assert_eq!(ann.serving_models, vec!["ok-model".to_string()]);
+    }
+
+    /// A name that would act on the terminal is refused everywhere a peer can
+    /// put one, and does not travel on to nodes that would print it.
+    #[test]
+    fn proto_ann_to_local_drops_model_names_with_hidden_characters() {
+        use crate::proto::node;
+        use prost::Message;
+
+        let refused = "ok\u{1b}[31m-model".to_string();
+        let names = vec!["ok-model".to_string(), refused.clone()];
+        let proto = node::PeerAnnouncement {
+            endpoint_id: vec![1; 32],
+            role: node::NodeRole::Worker as i32,
+            catalog_models: names.clone(),
+            serving_models: names.clone(),
+            requested_models: names.clone(),
+            explicit_model_interests: names.clone(),
+            hosted_models: names.clone(),
+            hosted_models_known: Some(true),
+            model_source: Some(refused),
+            demand: names
+                .iter()
+                .map(|name| node::ModelDemandEntry {
+                    model_name: name.clone(),
+                    ..Default::default()
+                })
+                .collect(),
+            served_model_runtime: names
+                .iter()
+                .map(|name| node::ModelRuntimeDescriptor {
+                    model_name: name.clone(),
+                    ..Default::default()
+                })
+                .collect(),
+            served_model_descriptors: names
+                .iter()
+                .map(|name| node::ServedModelDescriptor {
+                    identity: Some(node::ServedModelIdentity {
+                        model_name: name.clone(),
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                })
+                .collect(),
+            advertised_model_throughput: names
+                .iter()
+                .map(|name| node::AdvertisedModelThroughput {
+                    model_name: name.clone(),
+                    avg_tokens_per_second_milli: 42_000,
+                    throughput_samples: 7,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+
+        let (_addr, ann) = proto_ann_to_local(&proto).expect("announcement should decode");
+
+        let kept = vec!["ok-model".to_string()];
+        assert_eq!(ann.models, kept);
+        assert_eq!(ann.serving_models, kept);
+        assert_eq!(ann.requested_models, kept);
+        assert_eq!(ann.explicit_model_interests, kept);
+        assert_eq!(ann.hosted_models.as_ref(), Some(&kept));
+        assert_eq!(ann.model_source, None);
+        assert_eq!(ann.model_demand.into_keys().collect::<Vec<_>>(), kept);
+        assert_eq!(ann.served_model_runtime.len(), 1);
+        assert_eq!(ann.served_model_descriptors.len(), 1);
+        assert_eq!(ann.advertised_model_throughput.len(), 1);
+
+        let (_addr, ann) = proto_ann_to_local(&proto).expect("announcement should decode");
+        let relayed = local_ann_to_proto_ann(&ann).encode_to_vec();
+        assert!(!relayed.windows(5).any(|bytes| bytes == b"\x1b[31m"));
+    }
+
+    /// The source an older peer announces is that of the first model it serves.
+    #[test]
+    fn proto_ann_to_local_keeps_a_model_source_with_its_own_model() {
+        use crate::proto::node;
+
+        let decoded = |first: &str| {
+            let (_addr, ann) = proto_ann_to_local(&node::PeerAnnouncement {
+                endpoint_id: vec![1; 32],
+                role: node::NodeRole::Worker as i32,
+                serving_models: vec![first.to_string(), "secondary".to_string()],
+                model_source: Some("acme/primary-GGUF:Q4_K_M".to_string()),
+                ..Default::default()
+            })
+            .expect("announcement should decode");
+            let sources: Vec<_> = ann
+                .served_model_descriptors
+                .into_iter()
+                .map(|served| (served.identity.model_name, served.identity.repository))
+                .collect();
+            (ann.model_source, sources)
+        };
+
+        let (source, served) = decoded("primary");
+        assert_eq!(source.as_deref(), Some("acme/primary-GGUF:Q4_K_M"));
+        assert_eq!(
+            served,
+            [
+                ("primary".to_string(), Some("acme/primary-GGUF".to_string())),
+                ("secondary".to_string(), None),
+            ]
+        );
+        let too_long = "p".repeat(MAX_REMOTE_MODEL_NAME_BYTES + 1);
+        for dropped in ["primary\u{1b}", too_long.as_str()] {
+            let (source, served) = decoded(dropped);
+            assert_eq!(source, None);
+            assert_eq!(served, [("secondary".to_string(), None)]);
+        }
+    }
+
+    /// Names shown to a person lose their hidden characters. The certificate
+    /// that holds the owner's label is signed, so it is kept as it came and
+    /// only the shown label changes.
+    #[test]
+    fn proto_ann_to_local_keeps_node_names_printable_and_certificates_intact() {
+        use crate::crypto::{
+            OwnerKeypair, TrustPolicy, TrustStore, sign_node_ownership, verify_node_ownership,
+        };
+        use crate::proto::node;
+
+        let name = "lab\u{1b}[2J\u{202e}".to_string();
+        let certificate = sign_node_ownership(
+            &OwnerKeypair::generate(),
+            &[1; 32],
+            2_000,
+            Some(name.clone()),
+            Some(name.clone()),
+        )
+        .expect("sign");
+        let proto = node::PeerAnnouncement {
+            endpoint_id: vec![1; 32],
+            role: node::NodeRole::Worker as i32,
+            version: Some("0.81.0\u{7}".to_string()),
+            hostname: Some("not used".to_string()),
+            hardware: Some(node::HardwareInfo {
+                hostname: Some(format!("{name}{}", "x".repeat(10_000))),
+                gpus: vec![node::GpuInfo {
+                    name: Some("RTX\u{9b}31m 4070".to_string()),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            owner_attestation: local_owner_attestation_to_proto(&certificate),
+            ..Default::default()
+        };
+
+        let (_addr, ann) = proto_ann_to_local(&proto).expect("announcement should decode");
+
+        let hostname = ann.hostname.as_deref().expect("a hostname");
+        assert!(hostname.starts_with("lab[2Jxxx"), "{hostname:?}");
+        assert_eq!(hostname.chars().count(), 240);
+        assert_eq!(ann.version.as_deref(), Some("0.81.0"));
+        assert_eq!(ann.gpu_name.as_deref(), Some("RTX31m 4070"));
+
+        assert_eq!(ann.owner_attestation.as_ref(), Some(&certificate));
+        let owner = verify_node_ownership(
+            ann.owner_attestation.as_ref(),
+            &[1; 32],
+            &TrustStore::default(),
+            TrustPolicy::Off,
+            1_000,
+        );
+        assert!(owner.verified, "{owner:?}");
+        let shown = crate::api::status::build_ownership_payload(&owner);
+        assert_eq!(shown.node_label.as_deref(), Some("lab[2J"));
+        assert_eq!(shown.hostname_hint.as_deref(), Some("lab[2J"));
     }
 }

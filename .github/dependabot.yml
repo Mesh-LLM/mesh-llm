@@ -14,12 +14,34 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    groups:
+      # react-dom only installs next to the same react version.
+      react:
+        patterns:
+          - react
+          - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: npm
     directory: /mesh/docs-site
     schedule:
       interval: weekly
     open-pull-requests-limit: 1
+    groups:
+      # react-dom only installs next to the same react version.
+      react:
+        patterns:
+          - react
+          - react-dom
+      # Tailwind's build tools carry their own tailwindcss of the same version.
+      tailwindcss:
+        patterns:
+          - tailwindcss
+          - "@tailwindcss/*"
 
   - package-ecosystem: github-actions
     directory: /

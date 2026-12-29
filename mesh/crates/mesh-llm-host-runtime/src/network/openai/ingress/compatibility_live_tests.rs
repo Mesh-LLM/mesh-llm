@@ -11,6 +11,9 @@ struct OldHost {
 }
 impl OldHost {
     async fn start(legacy: bool) -> Self {
+        Self::start_with(legacy, &[]).await
+    }
+    async fn start_with(legacy: bool, args: &[&str]) -> Self {
         let root = tempfile::tempdir_in("/tmp").unwrap();
         let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../dist/openai-exchange-observer.tar.gz");
@@ -46,6 +49,7 @@ impl OldHost {
         if legacy {
             command.arg("--legacy-conformance");
         }
+        command.args(args);
         let child = command.spawn().unwrap();
         let (stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
             .await
@@ -142,6 +146,22 @@ async fn installed_required_lifecycle_child_rejects_generation3_host_missing_cap
         error
             .message
             .contains("host does not support required openai_exchange.v1 contract")
+    );
+    host.stop().await;
+}
+
+#[tokio::test]
+#[ignore = "requires just package-openai-exchange-exemplar"]
+async fn installed_approving_child_rejects_host_without_operation_approval() {
+    let mut host = OldHost::start_with(true, &["--require-approval"]).await;
+    let initialized = host.initialize().await;
+    let Some(proto::envelope::Payload::ErrorResponse(error)) = initialized.payload else {
+        panic!("an approver must not run unasked: {initialized:?}");
+    };
+    assert!(
+        error
+            .message
+            .contains("host does not support required operation_approval.v1 approvals")
     );
     host.stop().await;
 }

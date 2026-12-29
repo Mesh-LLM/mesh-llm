@@ -8,7 +8,6 @@ use crate::network::openai::response::served_model_headers::{
 use bytes::Bytes;
 use mesh_llm_events::logging::identifiers::RequestId;
 use rand::RngExt;
-use serde::Serialize;
 use skippy_inference_api::lifecycle::{CLIENT_NONCE_HEADER, CLIENT_NONCE_ORIGIN_HEADER};
 use skippy_inference_api::wire_bytes::WireBytesIncomplete;
 use skippy_inference_api::{ChatCompletionChunk, InferenceError, StreamCancelReason};
@@ -215,45 +214,6 @@ fn format_u64(mut value: u64, buf: &mut [u8]) -> &str {
     std::str::from_utf8(&buf[cursor..]).unwrap_or("0")
 }
 
-struct ChatCompletionChunkRef<'a> {
-    id: &'a str,
-    chunk: &'a ChatCompletionChunk,
-}
-
-impl Serialize for ChatCompletionChunkRef<'_> {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        use serde::ser::SerializeStruct;
-
-        let mut len = 7 + usize::from(self.chunk.emit_usage);
-        if self.chunk.timings.is_some() {
-            len += 1;
-        }
-        if self.chunk.receipt.is_some() {
-            len += 1;
-        }
-        let mut state = serializer.serialize_struct("ChatCompletionChunk", len)?;
-        state.serialize_field("id", self.id)?;
-        state.serialize_field("object", &self.chunk.object)?;
-        state.serialize_field("created", &self.chunk.created)?;
-        state.serialize_field("model", &self.chunk.model)?;
-        state.serialize_field("service_tier", &self.chunk.service_tier)?;
-        state.serialize_field("choices", &self.chunk.choices)?;
-        if self.chunk.emit_usage {
-            state.serialize_field("usage", &self.chunk.usage)?;
-        }
-        if let Some(timings) = &self.chunk.timings {
-            state.serialize_field("timings", timings)?;
-        }
-        if let Some(receipt) = &self.chunk.receipt {
-            state.serialize_field("receipt", receipt)?;
-        }
-        state.end()
-    }
-}
-
 pub(super) struct BufferedCsprng {
     buf: [u8; 1024],
     pos: usize,
@@ -290,14 +250,15 @@ pub(super) fn append_sse_chunk_to_buf(
     let frame_start = buf.len();
     buf.extend_from_slice(b"data: ");
     let json_start = buf.len();
-    serde_json::to_writer(
-        &mut *buf,
-        &ChatCompletionChunkRef {
-            id: stream_id,
-            chunk,
-        },
-    )
-    .map_err(io::Error::other)?;
+    let mut identified;
+    let chunk = if chunk.id == stream_id {
+        chunk
+    } else {
+        identified = chunk.clone();
+        stream_id.clone_into(&mut identified.id);
+        &identified
+    };
+    serde_json::to_writer(&mut *buf, chunk).map_err(io::Error::other)?;
     if obfuscate {
         let json_len = buf.len() - json_start;
         let placeholder_bytes = json_len + OBFUSCATION_PLACEHOLDER_OVERHEAD;

@@ -325,7 +325,9 @@ impl DownloadProgress {
     }
 }
 
-fn cli_download_progress(json_output: bool) -> Option<NativeRuntimeDownloadProgressCallback> {
+pub(crate) fn cli_download_progress(
+    json_output: bool,
+) -> Option<NativeRuntimeDownloadProgressCallback> {
     if json_output {
         return None;
     }

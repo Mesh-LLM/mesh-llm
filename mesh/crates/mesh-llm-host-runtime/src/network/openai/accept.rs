@@ -13,6 +13,7 @@ use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::network::local_listener::LocalListener;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// How long to wait before accepting again after an error that is not a
@@ -74,20 +75,13 @@ pub(super) async fn bind_api_proxy_listener(
 ) -> Option<IngressListener> {
     match existing_listener {
         Some(listener) => Some(listener),
-        None => {
-            let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-            match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-                "{addr}:{port}"
-            ))
-            .await
-            {
-                Ok(listener) => Some(listener.into()),
-                Err(error) => {
-                    tracing::error!("Failed to bind API proxy to port {port}: {error}");
-                    None
-                }
+        None => match LocalListener::bind(port, listen_all).await {
+            Ok(listener) => Some(listener.into()),
+            Err(error) => {
+                tracing::error!("Failed to bind API proxy to port {port}: {error}");
+                None
             }
-        }
+        },
     }
 }
 
@@ -118,19 +112,27 @@ pub(crate) struct ConnectionSlots(Arc<Semaphore>);
 /// When the bootstrap proxy hands its listener to the API proxy, the
 /// connections it is still serving hold slots. The slots travel with the
 /// listener, so those connections keep counting against the limit instead of
-/// the API proxy starting over with a full set.
+/// the API proxy starting over with a full set. A clone shares both.
+#[derive(Clone)]
 pub(crate) struct IngressListener {
-    pub(crate) listener: tokio::net::TcpListener,
+    pub(crate) listener: LocalListener,
     pub(crate) slots: ConnectionSlots,
 }
 
-impl From<tokio::net::TcpListener> for IngressListener {
+impl From<LocalListener> for IngressListener {
     /// A freshly bound listener, with every slot free.
-    fn from(listener: tokio::net::TcpListener) -> Self {
+    fn from(listener: LocalListener) -> Self {
         Self {
             listener,
             slots: ConnectionSlots::new(MAX_INGRESS_CONNECTIONS),
         }
+    }
+}
+
+#[cfg(test)]
+impl From<tokio::net::TcpListener> for IngressListener {
+    fn from(listener: tokio::net::TcpListener) -> Self {
+        LocalListener::from(listener).into()
     }
 }
 
@@ -153,7 +155,7 @@ mod tests {
 
     #[tokio::test]
     async fn handed_off_listener_keeps_the_slots_its_connections_hold() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = LocalListener::bind(0, false).await.unwrap();
         let bootstrap = IngressListener {
             listener,
             slots: ConnectionSlots::new(1),

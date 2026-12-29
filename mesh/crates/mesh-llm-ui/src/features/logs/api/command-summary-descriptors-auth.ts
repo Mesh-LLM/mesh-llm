@@ -47,5 +47,9 @@ export const AUTH_DESCRIPTORS: readonly SummaryDescriptor[] = [
   descriptor(['mesh-llm', 'auth', 'rotate-owner'], ['--no-passphrase', '--force'], ['--owner-key']),
   descriptor(['mesh-llm', 'auth', 'trust', 'add'], NONE, ['owner_id', '--label', '--trust-store']),
   descriptor(['mesh-llm', 'auth', 'trust', 'remove'], NONE, ['owner_id', '--trust-store']),
-  descriptor(['mesh-llm', 'auth', 'trust', 'list'], NONE, ['--trust-store'])
+  descriptor(['mesh-llm', 'auth', 'trust', 'list'], NONE, ['--trust-store']),
+  descriptor(['mesh-llm', 'auth', 'trust', 'policy', 'off'], NONE, ['--trust-store']),
+  descriptor(['mesh-llm', 'auth', 'trust', 'policy', 'prefer-owned'], NONE, ['--trust-store']),
+  descriptor(['mesh-llm', 'auth', 'trust', 'policy', 'require-owned'], NONE, ['--trust-store']),
+  descriptor(['mesh-llm', 'auth', 'trust', 'policy', 'allowlist'], NONE, ['--trust-store'])
 ]

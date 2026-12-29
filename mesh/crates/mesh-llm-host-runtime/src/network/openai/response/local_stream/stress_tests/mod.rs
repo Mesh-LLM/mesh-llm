@@ -5,7 +5,7 @@ use super::{
     core::{LocalTurnMeta, execute_local_chat_turn},
     http1_sink::{Http1SseSink, TEST_STREAM_WRITE_TIMEOUT},
     ingress_tests::{closed_loopback_port, header_value, read_via_real_ingress},
-    request_parse::parse_http1_chat_request,
+    request_parse::parse_http1_chat_request_with_agent_session_header,
     tests::{http_chat_request, sample_timings, start_test_node},
     try_route_local_streaming,
 };
@@ -579,7 +579,9 @@ async fn chaos_mid_prefill_and_mid_stream_disconnect_storm() {
             let task = spawn_local_route(node, stream, port, &b, policy, None);
             if turn < 8 {
                 notify.unwrap().notified().await;
-                if let ClientPeer::Tcp(ref mut tcp) = peer {
+                if cfg!(unix)
+                    && let ClientPeer::Tcp(ref mut tcp) = peer
+                {
                     tcp.shutdown().await.unwrap();
                 }
                 tokio::time::sleep(Duration::from_millis(5)).await;
@@ -713,7 +715,12 @@ async fn run_burst_turn(
     let backend: Arc<dyn InferenceBackend> =
         StressBackend::new(StressMode::Burst(Mutex::new(Some(events))));
     let opts = json!({"include_usage": true, "include_obfuscation": true});
-    let input = parse_http1_chat_request(&chat_req("burst", true, Some(opts)), None).unwrap();
+    let input = parse_http1_chat_request_with_agent_session_header(
+        &chat_req("burst", true, Some(opts)),
+        None,
+        None,
+    )
+    .unwrap();
     let rec = Arc::new(ArtifactRecorder::default());
     let rec_dyn: Arc<dyn OpenAiArtifactCapture> = rec.clone();
     let (mut writer, mut reader) = ClientStream::capture_pair(128 * 1024);

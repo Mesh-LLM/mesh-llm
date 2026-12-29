@@ -1,0 +1,278 @@
+---
+title: "Model Sources"
+description: "Acquire model files from private registries, S3, NAS, CDNs or peer-to-peer transports through a model_source.v1 plugin"
+---
+
+# Model Sources
+
+A `model_source.v1` plugin teaches mesh-llm to fetch model files from a transport
+other than Hugging Face — a private corporate registry (Artifactory,
+Harbor/OCI), an S3/GCS/R2 bucket, a local NAS mirror, an enterprise CDN, a
+BitTorrent swarm, or IPFS — without adding third-party protocols or credentials
+to the core runtime.
+
+> **Draft contract.** `model_source.v1` is unreleased and may change before it
+> ships. Build against it only to test the shape of the API.
+
+## Why a plugin and not core support
+
+Every transport has its own credentials, index format, and failure modes. A
+plugin owns those; mesh-llm keeps the parts that must be uniform: which sources
+are allowed, staging containment and host-owned hashing before cache commits,
+and that peer-supplied model references cannot trigger plugin downloads. A
+private registry stays private because the transport and its credentials live
+entirely inside your plugin process.
+
+## Minimal runnable example
+
+Declare the capability in the manifest and register a handler that implements
+every operation advertised by that manifest. The example below serves local
+`nas://<relative-path>` direct URIs from `/mnt/models` without panicking on
+unadvertised optional operations:
+
+```rust
+use std::path::{Component, Path, PathBuf};
+use std::time::Instant;
+
+use mesh_llm_plugin::model_source::{
+    model_source, ModelSourceAck, ModelSourceAvailability, ModelSourceFetchResult,
+    ModelSourceFetchedFile, ModelSourceRequest, ModelSourceResponse,
+};
+use mesh_llm_plugin::{
+    plugin_manifest, plugin_server_info, PluginError, PluginMetadata, PluginRuntime, SimplePlugin,
+};
+
+fn build_plugin(mirror_root: PathBuf) -> SimplePlugin {
+    let metadata = PluginMetadata::new(
+        "corp-nas",
+        "0.1.0",
+        plugin_server_info(
+            "corp-nas",
+            "0.1.0",
+            "Corp NAS Model Source",
+            "Serves models from a local NAS mirror over nas:// URIs",
+            None::<&str>,
+        ),
+    );
+
+    SimplePlugin::new(metadata)
+        .with_manifest(plugin_manifest![model_source().uri_schemes(["nas"])])
+        .with_model_source(move |request, _context| {
+            let mirror_root = mirror_root.clone();
+            Box::pin(async move {
+                match request {
+                    ModelSourceRequest::Availability { repo, .. } => {
+                        let safe_repo = !repo.is_empty()
+                            && repo.split('/').all(|seg| {
+                                !seg.is_empty()
+                                    && seg != "."
+                                    && seg != ".."
+                                    && !seg.contains('\\')
+                            });
+                        let listed = safe_repo && mirror_root.join(&repo).is_dir();
+                        Ok(ModelSourceResponse::Availability(ModelSourceAvailability {
+                            listed,
+                            summary: listed.then(|| format!("mirrored {repo} on corp NAS")),
+                            ..Default::default()
+                        }))
+                    }
+                    ModelSourceRequest::Fetch(fetch) => {
+                        let started = Instant::now();
+                        let uri = fetch.direct_uri.as_deref().ok_or_else(|| {
+                            PluginError::invalid_params("this example handles nas:// direct URIs")
+                        })?;
+                        let rel = uri.strip_prefix("nas://").ok_or_else(|| {
+                            PluginError::invalid_params("unsupported direct URI scheme")
+                        })?;
+                        let rel_path = Path::new(rel);
+                        if rel.is_empty()
+                            || rel_path.is_absolute()
+                            || rel_path
+                                .components()
+                                .any(|c| !matches!(c, Component::Normal(_)))
+                        {
+                            return Err(PluginError::invalid_params(
+                                "invalid nas:// relative path",
+                            ));
+                        }
+                        let src = mirror_root.join(rel_path);
+                        let dst = Path::new(&fetch.dest_dir).join(rel_path);
+                        if let Some(parent) = dst.parent() {
+                            std::fs::create_dir_all(parent)
+                                .map_err(|e| PluginError::internal(e.to_string()))?;
+                        }
+                        let bytes = std::fs::copy(&src, &dst)
+                            .map_err(|e| PluginError::internal(e.to_string()))?;
+                        Ok(ModelSourceResponse::Fetch(ModelSourceFetchResult {
+                            files: vec![ModelSourceFetchedFile {
+                                relative_path: rel.to_string(),
+                                staged_path: rel.to_string(),
+                                size_bytes: Some(bytes),
+                                sha256: None,
+                            }],
+                            primary_relative_path: Some(rel.to_string()),
+                            total_bytes: bytes,
+                            elapsed_ms: started.elapsed().as_millis() as u64,
+                            ..Default::default()
+                        }))
+                    }
+                    ModelSourceRequest::Cancel { .. } => {
+                        Ok(ModelSourceResponse::Cancel(ModelSourceAck { accepted: true }))
+                    }
+                    _ => Err(PluginError::method_not_found(
+                        "optional model_source.v1 operation not enabled by this plugin",
+                    )),
+                }
+            })
+        })
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    let plugin = build_plugin(PathBuf::from("/mnt/models"));
+    PluginRuntime::run(plugin).await?;
+    Ok(())
+}
+```
+
+To also serve repository-addressed downloads (`org/repo:Q4_K_M`) or optional
+capabilities, enable the matching manifest flags (`supports_describe`,
+`supports_resolve`, `supports_search`, `supports_range_read`,
+`supports_notify_cached`) and handle those `ModelSourceRequest` variants (for
+repo-addressed `Fetch`, stage every requested `fetch.expected_files` entry and
+return its 40-hex `revision` and SHA-256 digests).
+
+On the operator side the plugin is never invoked until it is opted into the
+source list:
+
+```toml
+[downloads]
+sources = ["corp-nas", "huggingface"]   # try corp-nas first, fall back to Hugging Face
+```
+
+A per-model `[[models]].download_sources` entry or the CLI
+`--download-source <source>` overrides the node-level list.
+
+## What mesh-llm does internally
+
+The **host** owns every trust and storage boundary; the plugin only moves
+bytes:
+
+- **Opt-in ordering** — `[downloads].sources` defaults to `["huggingface"]`.
+  Sources are consulted in listed order, and listing a plugin *before*
+  `"huggingface"` consults the plugin first. HTTP `401`/`403` responses from
+  Hugging Face (auth or license gates) never fall back to a plugin. Because
+  Hugging Face answers `401` (not `404`) to anonymous callers when a repository
+  does not exist on Hugging Face, repositories that live *only* in a private
+  plugin must list the plugin before `"huggingface"` (for example
+  `sources = ["corp-nas", "huggingface"]`) or set per-model
+  `[[models]].download_sources = ["corp-nas"]`.
+- **Verification and cache commits** — each attempt gets a unique host-owned
+  staging directory, and the host always verifies every staged file
+  canonicalizes inside `dest_dir` and copies files to host-owned temporary
+  inodes while hashing SHA-256 (closing TOCTOU against open plugin descriptors
+  or hardlinks) before committing atomically:
+  - **Repo-addressed fetches (`org/repo`):** the host enforces the exact
+    requested `expected_files` set (rejecting missing or unrequested files),
+    verifies the returned 40-hex commit matches the requested or
+    `describe`-pinned commit, requires a SHA-256 match for every file, and
+    commits into the canonical Hugging Face cache layout.
+  - **Direct-URI fetches (`s3://`, `oci://`, `nas://`, `bt://`, `magnet:?`, …):**
+    the host sends `revision = None`, `expected_sha256 = None`, and an empty
+    `expected_files` list, so there is no pinned commit, predetermined file
+    set, or independently trusted host digest. The host hashes its own copy and
+    compares the digest only when the plugin supplies a `sha256` on the fetched
+    file, validates any explicit `--file` selector and supported primary model
+    format, and commits into the provider-scoped cache keyed by
+    `(provider, full URI, selector)`.
+- **Digest trust** — ordinary repo downloads and receipt audits use different
+  strictness:
+  - **Ordinary repo downloads (`require_host_digests = false`):** when
+    `"huggingface"` is in the effective sources and reachable online, the host
+    prefers Hugging Face LFS SHA-256 digests over plugin-supplied digests. If
+    Hugging Face is omitted (plugin-only mode) **or** its LFS metadata lookup
+    fails, times out, or omits a file's digest, the host falls back to the
+    plugin's declared SHA-256 (trusting the plugin's digest in that fallback).
+  - **Receipt audits (`require_host_digests = true`):** while `"huggingface"` is
+    configured, audits stay fail-closed — branch membership is verified against
+    Hugging Face and plugin-fetched or locally cached bytes must match
+    host-sourced Hugging Face LFS digests (never falling back to plugin
+    digests). Only when `"huggingface"` is explicitly omitted (plugin-only mode,
+    such as air-gapped or NAS-only meshes) does the branch-attesting plugin
+    become the audit trust root: the host pins that provider, verifies
+    `describe.revision` matches the claimed commit, checks every shard against
+    its described SHA-256 on cache hits and fresh downloads, and still fails
+    closed unless `branch_contains_commit == true`. Ordinary cold plugin audits
+    stay on sparse `read_range` reads (`SparseCopy`); full multi-shard audit
+    downloads require `[downloads].allow_full_audit_downloads = true`.
+  - **Direct URIs:** have no independent Hugging Face digest; any SHA-256 check
+    compares only against a digest reported by the plugin itself.
+- **Offline mode** — with `HF_HUB_OFFLINE=1` the host never calls model-source
+  plugins; already-cached direct URIs stay resolvable through their recorded
+  cache alias.
+- **Peer isolation** — split-stage loads (including peer-supplied DFlash drafts)
+  run under a peer-originated scope that unconditionally excludes model-source
+  plugins. Plugin-only meshes should pre-stage models on participating nodes.
+  By contrast, a model the operator already configured locally with
+  `lifecycle.load = "on_demand"` still resolves through its configured
+  `download_sources` when first woken by an incoming request — the peer only
+  triggers load timing for an operator-declared model, never the model
+  reference or source.
+- **Admission decoupling** — model admission never waits on a plugin.
+
+## Common problems
+
+- **The plugin is never called.** It was not opted in: add the plugin's
+  configured name to `[downloads].sources`, the model's
+  `download_sources`, or pass `--download-source`. Declaring the capability in
+  the manifest alone does nothing.
+- **The plugin fails to initialize on an older host.** The declaration defaults
+  to `required(true)` and refuses to start on a host that does not list
+  `model_source.v1`. Set `required(false)` in the builder to degrade to a
+  no-op instead.
+- **Downloads from an auth-gated Hugging Face repo hit a plugin anyway.** They
+  cannot: 401/403 never falls back. If you need the gate enforced, keep
+  `"huggingface"` ahead of the plugin in the source list.
+- **A model arrives from a peer and triggers a download.** Peer stage-fetch
+  scopes exclude model sources by design; pre-stage the model instead.
+- **`notify_cached` fires for models from other plugins.** It does not: a
+  plugin fetch notifies only the supplying plugin, and Hugging Face fetches
+  notify opted-in plugins only when no Hugging Face auth token is configured.
+- **Mirror-only repo models fail startup on Windows without Developer Mode.**
+  The host prefers a relative symlink from `snapshots/<commit>/<file>` to
+  `blobs/<sha256>` so the runtime reads the verified digest locally. On Windows
+  accounts without symlink privileges (Developer Mode off, non-administrator),
+  committing falls back to a hard link or copy, and the Hugging Face package
+  indexer then queries Hugging Face for the SHA-256. Enable Windows Developer
+  Mode or use a direct plugin URI (such as `nas://...` or `s3://...`) for
+  air-gapped Windows nodes.
+
+## Exact operations and defaults
+
+| `op` | Purpose | Notes |
+| --- | --- | --- |
+| `availability` | Lightweight listed/revision/size check used to annotate search hits | Best-effort with a short timeout; never fails search |
+| `resolve` | Map a direct URI to a stable `content_id` (ETag, OCI digest, infohash, CID) | Same immutable artifact must resolve to the same ID from `resolve` and `fetch` |
+| `search` | Surface private or local-only models in `/api/search` | Requires `supports_search(true)`; default limit 20 hits |
+| `describe` | Immutable 40-hex revision, file inventory with SHA-256s, optional branch-membership proof | Used for HF-less quant resolution and plugin-only receipt audits |
+| `fetch` | Write requested files into host-owned `dest_dir` | Host enforces staging containment and host-owned copy+hash on all fetches. Repo fetches additionally require the exact requested file set, pinned 40-hex commit, and SHA-256 match (preferring HF LFS digests when reachable; required for audits). Direct-URI fetches send no pinned commit, `expected_files`, or host digest, and compare SHA-256 only when reported by the plugin. |
+| `cancel` | Best-effort cancellation of an in-flight `fetch_id` | Sent on request-local timeout or caller cancellation |
+| `read_range` | Sparse byte-range read for random-access transports | Requires `supports_range_read(true)`; capped at 16 MiB per read (chunked at 8 MiB on the wire, 120 s per-chunk timeout) |
+| `notify_cached` | Post-commit notification for opt-in seeding or swarm gossip | Requires `supports_notify_cached(true)` |
+
+Manifest builder options: `uri_schemes(["s3", "oci", "nas", "bt", "magnet",
+"ipfs", ...])` declares direct-URI schemes resolved on local opt-in only;
+`supports_resolve`, `supports_search`, `supports_describe`,
+`supports_range_read`, and `supports_notify_cached` advertise the optional
+operations; `required(false)` removes the fail-closed initialization check
+(default `true`).
+
+The wire form is `InvokeServiceRequest` with `SERVICE_KIND_MODEL_SOURCE` and
+`service_name = "model_source"`. It is host-private and never projected as an
+MCP tool or an HTTP route.
+
+Plugins that seed peer-to-peer swarms combine `notify_cached` with
+[mesh channels](/docs/plugins/plugin-architecture/) and `plugin_status.v1` for
+transfer snapshots; see the internal contract note
+[`mesh/docs/plugins/model-source.md`](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/plugins/model-source.md)
+for the full division of responsibilities.

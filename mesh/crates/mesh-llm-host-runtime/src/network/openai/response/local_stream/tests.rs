@@ -324,6 +324,7 @@ pub(super) async fn start_test_node(
             key: iroh::SecretKey::generate(),
             state_dir: state_dir.path().to_path_buf(),
         }),
+        stage_device: None,
         local_stream_mode: LocalStreamMode::ExperimentalStreaming,
     })
     .await
@@ -1227,4 +1228,43 @@ async fn retry_parity_host_timeout_and_error_write_failure_preserve_semantics() 
             cause: CommittedStreamFailureCause::Truncated,
         }
     );
+}
+
+#[tokio::test]
+async fn first_event_failure_or_empty_generation_does_not_commit_success() {
+    let request = http_chat_request(
+        &[],
+        &json!({
+            "model":"test-model","stream":true,"messages":[{"role":"user","content":"test"}]
+        }),
+    );
+    let failed = vec![Err(InferenceError::from_kind(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        InferenceErrorKind::ServiceUnavailable,
+        "busy",
+    ))];
+    for (events, expected) in [(failed, 503), (vec![], 500)] {
+        let (outcome, _) = run_stub_turn(
+            StubBehavior::StreamEvents {
+                events,
+                exchange_id: None,
+                wait_cancel: false,
+            },
+            &request,
+            true,
+            16384,
+        )
+        .await;
+        if expected == 503 {
+            assert_eq!(outcome, RouteAttemptResult::RetryableUpstreamUnavailable);
+        } else {
+            assert!(matches!(
+                outcome,
+                RouteAttemptResult::Delivered {
+                    status_code: 500,
+                    ..
+                }
+            ));
+        }
+    }
 }

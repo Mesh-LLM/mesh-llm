@@ -121,6 +121,8 @@ pub struct RoutingMetricsStatusSnapshot {
     pub success_rate: f64,
     pub retry_count: u64,
     pub failover_count: u64,
+    /// Requests whose committed stream was finished by another target.
+    pub resumed_requests: u64,
     pub attempt_timeout_count: u64,
     pub attempt_unavailable_count: u64,
     pub attempt_context_overflow_count: u64,
@@ -145,6 +147,7 @@ impl Default for RoutingMetricsStatusSnapshot {
             success_rate: 0.0,
             retry_count: 0,
             failover_count: 0,
+            resumed_requests: 0,
             attempt_timeout_count: 0,
             attempt_unavailable_count: 0,
             attempt_context_overflow_count: 0,
@@ -202,6 +205,8 @@ pub struct ModelRoutingMetricsSnapshot {
     pub success_rate: f64,
     pub retry_count: u64,
     pub failover_count: u64,
+    /// Requests whose committed stream was finished by another target.
+    pub resumed_requests: u64,
     pub attempt_timeout_count: u64,
     pub attempt_unavailable_count: u64,
     pub attempt_context_overflow_count: u64,
@@ -290,6 +295,10 @@ pub(crate) enum RequestService {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RequestOutcome {
     Success(RequestService),
+    /// A committed stream broke and another target finished the answer
+    /// (#2998). The caller got a complete answer, so it counts as successful,
+    /// and is also counted on its own in `resumed_requests`.
+    Resumed(RequestService),
     Rejected(RequestService),
     Unavailable,
 }
@@ -677,6 +686,7 @@ struct GlobalMetrics {
     successful_requests: AtomicU64,
     retry_count: AtomicU64,
     failover_count: AtomicU64,
+    resumed_requests: AtomicU64,
     attempt_count: AtomicU64,
     attempt_timeout_count: AtomicU64,
     attempt_unavailable_count: AtomicU64,
@@ -768,6 +778,11 @@ impl GlobalMetrics {
                 self.successful_requests.fetch_add(1, Ordering::Relaxed);
                 self.record_service_request(service);
             }
+            RequestOutcome::Resumed(service) => {
+                self.successful_requests.fetch_add(1, Ordering::Relaxed);
+                self.resumed_requests.fetch_add(1, Ordering::Relaxed);
+                self.record_service_request(service);
+            }
             RequestOutcome::Rejected(service) => {
                 if attempts > 0 {
                     self.record_service_request(service);
@@ -854,6 +869,7 @@ impl GlobalMetrics {
             success_rate: ratio(successful_requests, request_count),
             retry_count: load_u64(&self.retry_count),
             failover_count: load_u64(&self.failover_count),
+            resumed_requests: load_u64(&self.resumed_requests),
             attempt_timeout_count: load_u64(&self.attempt_timeout_count),
             attempt_unavailable_count: load_u64(&self.attempt_unavailable_count),
             attempt_context_overflow_count: load_u64(&self.attempt_context_overflow_count),
@@ -935,6 +951,7 @@ struct ModelMetrics {
     successful_requests: u64,
     retry_count: u64,
     failover_count: u64,
+    resumed_requests: u64,
     attempt_count: u64,
     attempt_timeout_count: u64,
     attempt_unavailable_count: u64,
@@ -958,6 +975,7 @@ impl Default for ModelMetrics {
             successful_requests: 0,
             retry_count: 0,
             failover_count: 0,
+            resumed_requests: 0,
             attempt_count: 0,
             attempt_timeout_count: 0,
             attempt_unavailable_count: 0,
@@ -1024,8 +1042,14 @@ impl ModelMetrics {
         if attempts > 1 {
             self.failover_count += 1;
         }
-        if matches!(outcome, RequestOutcome::Success(_)) {
+        if matches!(
+            outcome,
+            RequestOutcome::Success(_) | RequestOutcome::Resumed(_)
+        ) {
             self.successful_requests += 1;
+        }
+        if matches!(outcome, RequestOutcome::Resumed(_)) {
+            self.resumed_requests += 1;
         }
     }
 
@@ -1093,6 +1117,7 @@ impl ModelMetrics {
             success_rate: ratio(self.successful_requests, self.request_count),
             retry_count: self.retry_count,
             failover_count: self.failover_count,
+            resumed_requests: self.resumed_requests,
             attempt_timeout_count: self.attempt_timeout_count,
             attempt_unavailable_count: self.attempt_unavailable_count,
             attempt_context_overflow_count: self.attempt_context_overflow_count,

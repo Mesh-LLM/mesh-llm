@@ -76,12 +76,16 @@ Configuration and owner-control revisions stay in memory. Use
 for sample in await node.runtime_metrics("exact-serving-id"):
     print(sample.shared_kv_pool, sample.active_requests,
           sample.waiting_requests, sample.decode_tokens_per_second,
-          sample.decode_captured_at_unix_ms)
+          sample.decode_captured_at_unix_ms, sample.l2, sample.l3)
 ```
 
 Poll for one observation per local instance with available metrics. The result
 can be empty. The KV pool and decode rate each carry their own capture timestamp.
 Unavailable gauges are `None`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 ## Discover every advertised workload
 

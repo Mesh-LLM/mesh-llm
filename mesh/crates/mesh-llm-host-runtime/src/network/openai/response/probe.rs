@@ -17,36 +17,16 @@ pub(in crate::network::openai::response) struct ParsedResponseHeaders {
     pub(in crate::network::openai::response) content_length: Option<usize>,
     pub(in crate::network::openai::response) content_type: Option<String>,
     pub(super) chunked: bool,
-    /// The capsule client nonce and, if the inner frontend minted it itself,
-    /// the origin marker — both echoed on the inner frontend's response, but
-    /// otherwise lost because the public-proxy response adapters below
-    /// rebuild fresh HTTP responses instead of forwarding upstream headers.
-    pub(in crate::network::openai::response) client_nonce: Option<String>,
-    pub(in crate::network::openai::response) nonce_origin: Option<String>,
-    /// The serving node's served-model headers, kept for the same reason: a
-    /// rebuilt response must still carry them back to the routing node.
+    /// The serving node's served-model headers: a rebuilt response must still
+    /// carry them back to the routing node.
     pub(in crate::network::openai::response) served_model: ServedModelHeaders,
 }
 
-/// Append the capsule client nonce and origin-marker headers (when present)
-/// to a hand-built response header string, so response adapters that
-/// otherwise discard the upstream headers still echo them to the client.
-pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
-    header: &mut String,
-    client_nonce: Option<&str>,
-    nonce_origin: Option<&str>,
-) {
-    if let Some(nonce) = client_nonce {
-        header.push_str(&format!(
-            "{}: {nonce}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str()
-        ));
-    }
-    if let Some(origin) = nonce_origin {
-        header.push_str(&format!(
-            "{}: {origin}\r\n",
-            skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str()
-        ));
+impl ParsedResponseHeaders {
+    /// Whether only the closing connection ends the body, so that a cut one
+    /// looks like a whole one.
+    pub(super) fn body_ends_with_connection(&self) -> bool {
+        !self.chunked && self.content_length.is_none()
     }
 }
 
@@ -56,8 +36,8 @@ pub(in crate::network::openai::response) fn append_capsule_nonce_headers(
 pub(in crate::network::openai::response) const MESH_SERVED_BY_HEADER: &str = "x-mesh-served-by";
 
 /// Append the `x-mesh-served-by` header (when present) to a hand-built
-/// response header string. Sibling of `append_capsule_nonce_headers` for
-/// response adapters that rebuild headers instead of relaying them raw.
+/// response header string, for response adapters that rebuild headers instead
+/// of relaying them raw.
 pub(in crate::network::openai::response) fn append_mesh_served_by_header(
     header: &mut String,
     served_by: Option<&str>,
@@ -157,6 +137,11 @@ pub(in crate::network::openai::response) fn insert_header_before_body(
     inserted as isize - removed as isize
 }
 
+/// How long an upstream may stay silent in the middle of a body that is read
+/// whole before anything goes to the client.
+pub(in crate::network::openai::response) const RESPONSE_BODY_IDLE_TIMEOUT: Duration =
+    Duration::from_secs(30);
+
 #[derive(Clone, Copy)]
 pub(in crate::network::openai::response) struct ResponseBodyReadLimits {
     pub(in crate::network::openai::response) max_body_bytes: usize,
@@ -231,12 +216,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
             let mut content_length = None;
             let mut content_type = None;
             let mut chunked = false;
-            let mut client_nonce = None;
-            let mut nonce_origin = None;
             let mut served_model = ServedModelHeaders::default();
-            let nonce_header = skippy_inference_api::lifecycle::CLIENT_NONCE_HEADER.as_str();
-            let nonce_origin_header =
-                skippy_inference_api::lifecycle::CLIENT_NONCE_ORIGIN_HEADER.as_str();
             let mut transfer_encoding_seen = false;
             for header in response.headers.iter() {
                 if header.name.eq_ignore_ascii_case("content-length") {
@@ -268,14 +248,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                             .trim()
                             .to_string(),
                     );
-                } else if header.name.eq_ignore_ascii_case(nonce_header) {
-                    client_nonce = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
-                } else if header.name.eq_ignore_ascii_case(nonce_origin_header) {
-                    nonce_origin = std::str::from_utf8(header.value)
-                        .ok()
-                        .map(|value| value.trim().to_string());
                 } else if header
                     .name
                     .eq_ignore_ascii_case(SERVED_WEIGHTS_DIGEST_HEADER)
@@ -301,8 +273,6 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
                 content_length,
                 content_type,
                 chunked,
-                client_nonce,
-                nonce_origin,
                 served_model,
             }))
         }
@@ -312,8 +282,7 @@ pub(in crate::network::openai::response) fn try_parse_response_headers(
 }
 
 /// Read the next chunk of HTTP response data without any timeout.
-/// Used by relay paths whose own body limits provide the lifetime bound.
-pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRead + Unpin>(
+async fn read_response_chunk<R: AsyncRead + Unpin>(
     reader: &mut R,
     buf: &mut Vec<u8>,
 ) -> Result<usize> {
@@ -329,7 +298,9 @@ pub(in crate::network::openai::response) async fn read_response_chunk<R: AsyncRe
     Ok(read_result)
 }
 
-async fn read_response_chunk_with_timeout<R: AsyncRead + Unpin>(
+pub(in crate::network::openai::response) async fn read_response_chunk_with_timeout<
+    R: AsyncRead + Unpin,
+>(
     reader: &mut R,
     buf: &mut Vec<u8>,
     timeout: Duration,
@@ -441,8 +412,6 @@ tokio::task_local! {
 pub(in crate::network::openai::response) const LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV: &str =
     "MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS";
 
-const LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV: &str = "MESH_LLM_LOCAL_FIRST_BYTE_TIMEOUT_SECS";
-
 /// Resolve the optional backend timeout for the direct in-process streaming
 /// path. Returns `None` when the operator disabled the deadline (`0`).
 pub(super) fn local_direct_backend_timeout() -> Option<Duration> {
@@ -455,10 +424,6 @@ pub(super) fn local_direct_backend_timeout() -> Option<Duration> {
     *RESOLVED.get_or_init(|| {
         resolve_local_direct_backend_timeout(
             parse_first_byte_timeout(
-                LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV,
-                std::env::var_os(LOCAL_DIRECT_FIRST_BYTE_TIMEOUT_SECS_ENV).as_deref(),
-            ),
-            parse_first_byte_timeout(
                 LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV,
                 std::env::var_os(LOCAL_FIRST_BYTE_TIMEOUT_SECS_ENV).as_deref(),
             ),
@@ -468,13 +433,10 @@ pub(super) fn local_direct_backend_timeout() -> Option<Duration> {
 }
 
 fn resolve_local_direct_backend_timeout(
-    direct_explicit: Option<Option<Duration>>,
     proxy_explicit: Option<Option<Duration>>,
     skippy_backend: Option<Option<Duration>>,
 ) -> Option<Duration> {
-    let raw = if let Some(explicit) = direct_explicit {
-        explicit
-    } else if let Some(explicit) = proxy_explicit {
+    let raw = if let Some(explicit) = proxy_explicit {
         explicit
     } else {
         skippy_backend.unwrap_or(Some(
@@ -598,6 +560,14 @@ pub(in crate::network::openai::response) async fn probe_http_response_with_timeo
     let mut buffered = Vec::with_capacity(8192);
     let parsed = loop {
         if let Some(parsed) = try_parse_response_headers(&buffered)? {
+            // Interim 1xx heads (100 Continue, 103 Early Hints, ...) precede
+            // the final response and carry no body: drop them and keep
+            // reading under the same budget. 101 Switching Protocols is the
+            // final response of an upgrade, so it is not skipped.
+            if (100..200).contains(&parsed.status_code) && parsed.status_code != 101 {
+                buffered.drain(..parsed.header_end);
+                continue;
+            }
             break parsed;
         }
         let first_read = buffered.is_empty();
@@ -908,6 +878,56 @@ mod tests {
         );
     }
 
+    async fn probe_bytes(bytes: &'static [u8]) -> ResponseProbe {
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        writer.write_all(bytes).await.unwrap();
+        probe_http_response_with_timeout(&mut reader, Duration::from_secs(1))
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn probe_skips_103_early_hints_and_reports_final_status() {
+        let probe = probe_bytes(
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>; rel=preload\r\n\r\nHTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(probe.status_code, 500);
+        assert!(probe.buffered.starts_with(b"HTTP/1.1 500"));
+    }
+
+    #[tokio::test]
+    async fn probe_skips_100_continue_and_reports_final_status() {
+        let probe = probe_bytes(
+            b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n",
+        )
+        .await;
+        assert_eq!(probe.status_code, 200);
+    }
+
+    #[tokio::test]
+    async fn probe_treats_101_switching_protocols_as_final() {
+        let probe =
+            probe_bytes(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n").await;
+        assert_eq!(probe.status_code, 101);
+    }
+
+    #[tokio::test]
+    async fn probe_interim_response_shares_one_timeout_budget() {
+        let (mut writer, mut reader) = tokio::io::duplex(4096);
+        writer
+            .write_all(b"HTTP/1.1 103 Early Hints\r\n\r\n")
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            probe_http_response_with_timeout(&mut reader, Duration::from_millis(100)),
+        )
+        .await
+        .expect("must time out before the outer guard");
+        assert!(is_timeout_error(&result.err().expect("must fail")));
+    }
+
     #[tokio::test(start_paused = true)]
     async fn test_probe_http_response_local_tolerates_slow_first_byte() {
         use tokio::io::AsyncWriteExt;
@@ -1090,19 +1110,12 @@ mod tests {
         // Inherited Skippy timeout is also clamped so Instant::now() + timeout
         // cannot overflow, while 0 stays disabled (`None`).
         assert_eq!(
-            resolve_local_direct_backend_timeout(
-                None,
-                None,
-                Some(Some(Duration::from_secs(u64::MAX)))
-            ),
+            resolve_local_direct_backend_timeout(None, Some(Some(Duration::from_secs(u64::MAX)))),
             Some(MAX_LOCAL_FIRST_BYTE_TIMEOUT)
         );
+        assert_eq!(resolve_local_direct_backend_timeout(None, Some(None)), None);
         assert_eq!(
-            resolve_local_direct_backend_timeout(None, None, Some(None)),
-            None
-        );
-        assert_eq!(
-            resolve_local_direct_backend_timeout(None, None, Some(Some(Duration::from_secs(120)))),
+            resolve_local_direct_backend_timeout(None, Some(Some(Duration::from_secs(120)))),
             Some(Duration::from_secs(120))
         );
     }

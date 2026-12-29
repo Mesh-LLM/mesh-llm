@@ -108,16 +108,10 @@ fn scan_refresh_json_output_preserves_the_api_object() {
     );
 }
 
-// SSL_CERT_FILE and SSL_CERT_DIR point the system root loading at an empty
-// file and directory on Linux, as on a host without a CA bundle. The command
-// only talks plain HTTP to the console, so it must not need one.
+// The command only talks plain HTTP to the console, so it must not need a CA
+// bundle.
 #[test]
 fn scan_refresh_runs_without_a_ca_bundle() {
-    let temp = tempfile::tempdir().unwrap();
-    let empty_file = temp.path().join("empty.pem");
-    std::fs::write(&empty_file, "").unwrap();
-    let empty_dir = temp.path().join("certs");
-    std::fs::create_dir(&empty_dir).unwrap();
     let (port, server) = serve_once(SCAN_RESPONSE);
     let (_directory, mut command) = mesh_llm_command([
         "runtime",
@@ -128,11 +122,7 @@ fn scan_refresh_runs_without_a_ca_bundle() {
         &port.to_string(),
         "--json",
     ]);
-    let output = command
-        .env("SSL_CERT_FILE", &empty_file)
-        .env("SSL_CERT_DIR", &empty_dir)
-        .output()
-        .expect("mesh-llm command should run");
+    let output = output_without_ca_bundle(&mut command);
     assert!(
         output.status.success(),
         "command failed: {}",
@@ -146,20 +136,11 @@ fn scan_refresh_runs_without_a_ca_bundle() {
 // runtime commands', so it gets its own no-CA case.
 #[test]
 fn doctor_network_runs_without_a_ca_bundle() {
-    let temp = tempfile::tempdir().unwrap();
-    let empty_file = temp.path().join("empty.pem");
-    std::fs::write(&empty_file, "").unwrap();
-    let empty_dir = temp.path().join("certs");
-    std::fs::create_dir(&empty_dir).unwrap();
     let (port, server) =
         serve_once(r#"{"node_id": "abcd", "advertisement": {"verdict": "verified"}}"#);
     let (_directory, mut command) =
         mesh_llm_command(["doctor", "network", "--port", &port.to_string(), "--json"]);
-    let output = command
-        .env("SSL_CERT_FILE", &empty_file)
-        .env("SSL_CERT_DIR", &empty_dir)
-        .output()
-        .expect("mesh-llm command should run");
+    let output = output_without_ca_bundle(&mut command);
     assert!(
         output.status.success(),
         "command failed: {}",
@@ -170,6 +151,65 @@ fn doctor_network_runs_without_a_ca_bundle() {
         request.starts_with("GET /api/diagnostics/network "),
         "unexpected request: {request}"
     );
+}
+
+// kv-cache and `plugin call` build their own loopback clients in
+// mesh-llm-commands, so each gets a no-CA case too.
+#[test]
+fn kv_cache_status_runs_without_a_ca_bundle() {
+    let (port, server) = serve_once(r#"{"activity": {}}"#);
+    let (_directory, mut command) =
+        mesh_llm_command(["kv-cache", "status", "--port", &port.to_string(), "--json"]);
+    let output = output_without_ca_bundle(&mut command);
+    assert!(
+        output.status.success(),
+        "command failed: {}",
+        stderr(&output)
+    );
+    let request = server.join().expect("test server should not panic");
+    assert!(
+        request.starts_with("GET /api/runtime/kv-cache"),
+        "unexpected request: {request}"
+    );
+}
+
+#[test]
+fn plugin_call_runs_without_a_ca_bundle() {
+    let (port, server) = serve_once(r#"{"ok": true}"#);
+    let (_directory, mut command) = mesh_llm_command([
+        "plugin",
+        "call",
+        "demo",
+        "echo",
+        "--port",
+        &port.to_string(),
+    ]);
+    let output = output_without_ca_bundle(&mut command);
+    assert!(
+        output.status.success(),
+        "command failed: {}",
+        stderr(&output)
+    );
+    let request = server.join().expect("test server should not panic");
+    assert!(
+        request.starts_with("POST /api/plugins/demo/tools/echo "),
+        "unexpected request: {request}"
+    );
+}
+
+/// Runs `command` with `SSL_CERT_FILE` and `SSL_CERT_DIR` pointing the system root
+/// loading at an empty file and directory, as on a Linux host without a CA bundle.
+fn output_without_ca_bundle(command: &mut Command) -> Output {
+    let temp = tempfile::tempdir().unwrap();
+    let empty_file = temp.path().join("empty.pem");
+    std::fs::write(&empty_file, "").unwrap();
+    let empty_dir = temp.path().join("certs");
+    std::fs::create_dir(&empty_dir).unwrap();
+    command
+        .env("SSL_CERT_FILE", &empty_file)
+        .env("SSL_CERT_DIR", &empty_dir)
+        .output()
+        .expect("mesh-llm command should run")
 }
 
 fn mesh_llm_command<const N: usize>(args: [&str; N]) -> (tempfile::TempDir, Command) {

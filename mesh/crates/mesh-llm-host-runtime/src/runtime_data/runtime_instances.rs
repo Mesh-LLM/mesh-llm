@@ -156,6 +156,8 @@ mod tests {
             instance_id: "instance".into(),
             captured_at_unix_ms: 15,
             shared_kv_pool: None,
+            l2: None,
+            l3: None,
             active_requests: Some(0),
             waiting_requests: Some(0),
             decode_tokens_per_second: None,

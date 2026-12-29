@@ -2,7 +2,6 @@ use super::http1_sink::{
     ChatResponseHead, ChatStreamTrailers, CommittedChatStreamSink, ResponseExchangeSink,
     TransportWriteError, is_header_value_safe,
 };
-use super::tool_call_ids::{TypedStreamToolCallNormalizer, normalize_unary_tool_call_ids};
 use super::{LocalChatInput, is_local_direct_stream_fallback_error, scope_local_direct_stream};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
 use crate::mesh;
@@ -20,6 +19,9 @@ use bytes::Bytes;
 use futures_util::{FutureExt, StreamExt};
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_events::logging::identifiers::RequestId;
+use skippy_inference_api::chat::identifiers::{
+    ChatStreamNormalizationState, normalize_chat_completion_json_body,
+};
 use skippy_inference_api::generation::{GenerationEvent, GenerationEventStream, GenerationRequest};
 use skippy_inference_api::{
     CancellationToken, ChatCompletionChunk, ChatCompletionResponse, InferenceBackend,
@@ -167,7 +169,10 @@ pub(super) async fn execute_local_chat_turn<S: ResponseExchangeSink>(
         set_chat_skippy_hooks_enabled(&mut generation_request, false);
     }
 
-    if is_streaming {
+    let observer =
+        super::lifecycle::LocalExecution::start(meta.request_id, &request_model, is_streaming);
+    let observed_context = context.clone();
+    let result = if is_streaming {
         execute_streaming(
             backend,
             sink,
@@ -198,7 +203,9 @@ pub(super) async fn execute_local_chat_turn<S: ResponseExchangeSink>(
             },
         )
         .await
-    }
+    };
+    observer.finish(result.as_ref(), observed_context.exchange_id());
+    result
 }
 
 struct StreamingTurnContext<'a> {
@@ -419,11 +426,39 @@ async fn execute_streaming<S: ResponseExchangeSink>(
     };
 
     let exchange_id = context.exchange_id().filter(|id| is_header_value_safe(id));
+    let initial_item = match initial_item {
+        Some(Ok(item)) => Some(Ok(item)),
+        failed => {
+            let err = failed
+                .and_then(Result::err)
+                .unwrap_or_else(|| InferenceError::internal("backend returned an empty stream"));
+            let head = error_head(
+                &err,
+                turn.meta.request_id,
+                turn.meta.served_by,
+                turn.client_nonce,
+                turn.nonce_origin,
+                exchange_id.as_deref(),
+                err.retry_after_secs(),
+            );
+            return Some(
+                handle_pre_commit_error(
+                    sink,
+                    &err,
+                    head,
+                    turn.meta.retry_policy,
+                    turn.meta.route_observer,
+                )
+                .await,
+            );
+        }
+    };
     let stream_id = completion_id("chatcmpl");
     let created = now_unix_secs();
 
     let mut role_chunk = ChatCompletionChunk::role(turn.request_model);
     role_chunk.created = created;
+    role_chunk.id.clone_from(&stream_id);
     role_chunk.emit_usage = turn.include_usage;
 
     let mut response_capture = turn.meta.route_observer.begin_stream_response_capture();
@@ -481,7 +516,7 @@ struct PumpState<'a> {
     include_usage: bool,
     obfuscate: bool,
     sent_first_token: bool,
-    normalizer: TypedStreamToolCallNormalizer,
+    normalizer: ChatStreamNormalizationState,
     assembly: StreamedChatAssembly,
     pending_usage: Option<ChatCompletionChunk>,
     observed_usage: Option<TokenUsage>,
@@ -497,7 +532,7 @@ impl<'a> PumpState<'a> {
             include_usage,
             obfuscate,
             sent_first_token: false,
-            normalizer: TypedStreamToolCallNormalizer::new(stream_id),
+            normalizer: ChatStreamNormalizationState::default(),
             assembly: StreamedChatAssembly::default(),
             pending_usage: None,
             observed_usage: None,
@@ -518,7 +553,21 @@ impl<'a> PumpState<'a> {
                 .observed_cache_cost
                 .or_else(|| Some(parse_cache_cost_from_timings(timings)));
         }
-        self.normalizer.normalize_chunk(&mut chunk);
+        self.stream_id.clone_into(&mut chunk.id);
+        if chunk
+            .choices
+            .iter()
+            .any(|choice| choice.delta.tool_calls.is_some())
+        {
+            let mut value = serde_json::json!(&chunk);
+            self.normalizer.normalize_chunk(&mut value);
+            for (index, choice) in chunk.choices.iter_mut().enumerate() {
+                if choice.delta.tool_calls.is_some() {
+                    choice.delta.tool_calls =
+                        Some(value["choices"][index]["delta"]["tool_calls"].take());
+                }
+            }
+        }
         self.assembly.ingest_typed_chunk(&chunk);
 
         if is_usage_only_chunk(&chunk) {
@@ -728,10 +777,7 @@ async fn execute_non_streaming<S: ResponseExchangeSink>(
         OpenOutcome::Done(result) => return result,
     };
 
-    let mut chat_response = ChatCompletionResponse::from(response);
-    if turn.meta.response_adapter == ResponseAdapter::OpenAiChatCompletionsJson {
-        normalize_unary_tool_call_ids(&mut chat_response);
-    }
+    let chat_response = ChatCompletionResponse::from(response);
     let usage = Some(token_usage_from_skippy(&chat_response.usage));
     let cache_cost = chat_response
         .timings
@@ -776,7 +822,16 @@ async fn execute_non_streaming<S: ResponseExchangeSink>(
             );
         }
     };
-    let body = Bytes::from(body_vec);
+    let body = if turn.meta.response_adapter == ResponseAdapter::OpenAiChatCompletionsJson
+        && chat_response
+            .choices
+            .iter()
+            .any(|choice| choice.message.tool_calls.is_some())
+    {
+        Bytes::from(normalize_chat_completion_json_body(&body_vec).unwrap_or(body_vec))
+    } else {
+        Bytes::from(body_vec)
+    };
 
     if let Some(retry_result) = retryable_quality_result(&body, turn.meta.retry_policy) {
         cancel.disarm();

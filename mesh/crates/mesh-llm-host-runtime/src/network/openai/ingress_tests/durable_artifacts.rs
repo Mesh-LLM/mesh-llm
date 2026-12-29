@@ -279,6 +279,7 @@ async fn publish_raw_proxy_terminal_states_the_failure_class() {
                 request_digest: None,
                 requested_by_node_id: Some("abcd"),
                 served_by_plugin: None,
+                parent_exchange_id: None,
             },
         )
         .await;
@@ -400,6 +401,7 @@ async fn publish_raw_proxy_terminal_names_the_tunnel_requester_on_a_host_served_
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: None,
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -478,6 +480,7 @@ async fn plugin_endpoint_success_names_the_plugin_and_the_asker_and_keeps_usage(
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -510,6 +513,7 @@ async fn plugin_endpoint_success_without_usage_attaches_no_usage() {
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -566,6 +570,7 @@ async fn plugin_endpoint_failure_still_names_the_asker_and_the_failure_class() {
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -629,6 +634,7 @@ async fn plugin_endpoint_error_body_under_http_200_is_an_upstream_error() {
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: Some("ollama"),
+            parent_exchange_id: None,
         },
     )
     .await;
@@ -653,11 +659,13 @@ fn plugin_endpoint_terminal_facts_name_the_endpoints_plugin_and_the_asker() {
         models: vec!["m".into()],
         observe_local_inference: false,
     };
-    let facts = plugin_endpoint_terminal_facts(&endpoint, Some("abcd"), Some("digest"));
+    let facts =
+        plugin_endpoint_terminal_facts(&endpoint, Some("abcd"), Some("digest"), Some("outer"));
     assert!(!facts.served_locally);
     assert_eq!(facts.served_by_plugin, Some("ollama"));
     assert_eq!(facts.requested_by_node_id, Some("abcd"));
     assert_eq!(facts.request_digest, Some("digest"));
+    assert_eq!(facts.parent_exchange_id, Some("outer"));
 }
 
 /// A host-served success states the asker only inside its provenance block:
@@ -679,6 +687,7 @@ async fn host_served_success_has_no_top_level_requester_and_no_serving_plugin() 
             request_digest: None,
             requested_by_node_id: Some(&requester),
             served_by_plugin: None,
+            parent_exchange_id: None,
         },
     )
     .await;

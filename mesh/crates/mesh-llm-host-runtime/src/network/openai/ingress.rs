@@ -5,6 +5,9 @@ mod native_residency;
 use native_residency::route_request;
 mod buffered_exchange;
 #[cfg(test)]
+#[path = "ingress/client_nonce_tests.rs"]
+mod client_nonce_tests;
+#[cfg(test)]
 #[path = "ingress/deny_message_tests.rs"]
 mod deny_message_tests;
 mod exchange_events;
@@ -27,6 +30,9 @@ mod lifecycle_prepared_dispatch_live_tests;
 #[cfg(test)]
 #[path = "ingress/typed_frontend_live_tests.rs"]
 mod lifecycle_typed_frontend_live_tests;
+#[cfg(test)]
+#[path = "ingress/local_response_headers_tests.rs"]
+mod local_response_headers_tests;
 mod missing_model;
 pub(super) mod plugin_gpu_handoff;
 #[cfg(test)]
@@ -41,6 +47,7 @@ pub(in crate::network::openai) mod responses_websocket;
 mod routing_headers;
 mod trust_routing;
 mod unnamed_model;
+mod virtual_model_intercept;
 use buffered_exchange::handle_buffered_api_request;
 pub(super) use exchange_events::{
     RawProxyTerminalFacts, plugin_endpoint_terminal_facts, publish_raw_proxy_terminal,
@@ -62,11 +69,13 @@ pub(crate) use routing_headers::mesh_routing_headers_requested;
 pub(super) use routing_headers::parse_mesh_routing_headers;
 use routing_headers::{mesh_headers_force_remote, parse_endpoint_id_hex, twin_bracket_id};
 use trust_routing::try_route_plugin_model;
+use virtual_model_intercept::{VirtualModelInterceptResult, try_handle_virtual_model_intercept};
 
 use crate::inference::election;
 use crate::logging::{CallerPathType, OpenAiLifecycleAttachment, OpenAiRouteObserver};
 use crate::mesh;
 use crate::network::affinity;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept;
 use crate::network::openai::auto_route;
 use crate::network::openai::automatic;
@@ -74,8 +83,8 @@ use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::transport as proxy;
 use crate::network::openai::trust_policy;
 use crate::network::openai::workload_routing::{
-    self, is_audio_upload_path, is_document_ocr_path, model_satisfies_request,
-    request_workload_class, required_request_workload, unsupported_workload_message,
+    self, model_satisfies_request, request_workload_class, required_request_workload,
+    unsupported_workload_message,
 };
 use crate::network::router;
 #[cfg(test)]
@@ -402,11 +411,10 @@ async fn resolve_auto_routed_model(
         Err(resolution) => return resolution,
     };
 
-    let classification = body_json.map_or_else(
-        || router::Classification {
+    let classification = body_json.map_or(
+        router::Classification {
             needs_tools: false,
-            has_media_inputs: is_audio_upload_path(&request.client_path)
-                || is_document_ocr_path(&request.client_path),
+            has_media_inputs: media.has_media,
         },
         router::classify,
     );
@@ -807,6 +815,7 @@ async fn route_plugin_model(
                     &endpoint,
                     ctx.requested_by_node_id.as_deref(),
                     request_digest.as_deref(),
+                    request.parent_exchange_id.as_deref(),
                 ),
             )
             .await;
@@ -1013,11 +1022,14 @@ async fn route_prepared_request(
         });
         if let Some((channel, exchange_id)) = announce.as_ref() {
             channel
-                .publish(&OpenAiExchangeEnvelope::effective(
-                    exchange_id.clone(),
-                    OpenAiExchangeDispatchPath::RawProxy,
-                    model_name,
-                ))
+                .publish(
+                    &OpenAiExchangeEnvelope::effective(
+                        exchange_id.clone(),
+                        OpenAiExchangeDispatchPath::RawProxy,
+                        model_name,
+                    )
+                    .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+                )
                 .await;
         }
         // This node was neither excluded nor targeted at a different peer —
@@ -1058,6 +1070,7 @@ async fn route_prepared_request(
                     peer_hex,
                     peer_served_model_sink.take_served_model(),
                     request_digest.clone(),
+                    request.parent_exchange_id.clone(),
                 )
             });
             publish_local_route_terminal(
@@ -1072,6 +1085,7 @@ async fn route_prepared_request(
                     request_digest: request_digest.as_deref(),
                     requested_by_node_id: ctx.requested_by_node_id.as_deref(),
                     served_by_plugin: None,
+                    parent_exchange_id: request.parent_exchange_id.as_deref(),
                 },
             )
             .await;
@@ -1374,102 +1388,6 @@ async fn admit_buffered_api_request(
     .await
 }
 
-enum VirtualModelInterceptResult {
-    Handled(proxy::RouteDispatchOutcome),
-    NotVirtual(ClientStream),
-}
-
-/// Dispatch any manifest-declared virtual model through its owning plugin.
-async fn try_handle_virtual_model_intercept(
-    tcp_stream: ClientStream,
-    request: &mut proxy::BufferedHttpRequest,
-    ctx: &ProxyConnectionContext<'_>,
-    decision: &AutoRouteDecision,
-    route_observer: OpenAiRouteObserver<'_>,
-) -> VirtualModelInterceptResult {
-    let Some(model_id) = decision.effective_model.as_deref() else {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    };
-    let Some(plugin_manager) = ctx.route.plugin_manager else {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    };
-    let is_virtual = plugin_manager
-        .virtual_model_for_model(model_id)
-        .await
-        .ok()
-        .flatten()
-        .is_some();
-    if !is_virtual {
-        return VirtualModelInterceptResult::NotVirtual(tcp_stream);
-    }
-    if let Some(rejection) = trust_policy::unprovable(request, "a virtual model") {
-        return VirtualModelInterceptResult::Handled(
-            trust_policy::answer(tcp_stream, rejection, route_observer).await,
-        );
-    }
-    if mesh_routing_headers_requested(request) {
-        let outcome = response_outcome(
-            409,
-            proxy::send_error_observed(
-                tcp_stream,
-                409,
-                "x-mesh-target/x-mesh-exclude are not supported for virtual models",
-                route_observer,
-            )
-            .await,
-        );
-        return VirtualModelInterceptResult::Handled(outcome);
-    }
-    request.ensure_body_json();
-    let Some(body) = request.body_json.clone() else {
-        let outcome = response_outcome(
-            400,
-            proxy::send_400_observed(
-                tcp_stream,
-                "virtual models require a JSON body",
-                route_observer,
-            )
-            .await,
-        );
-        return VirtualModelInterceptResult::Handled(outcome);
-    };
-    let mut candidate_models = callable_models(ctx.route.targets);
-    candidate_models.extend(ctx.route.node.models_being_served().await);
-    candidate_models.extend(ctx.route.node.serving_models().await);
-    if let Ok(inference_models) = plugin_manager.inference_models().await {
-        candidate_models.extend(inference_models);
-    }
-    match crate::network::openai::virtual_model::try_handle_virtual_model(
-        plugin_manager,
-        ctx.route.node,
-        tcp_stream,
-        &request.path,
-        &request.client_path,
-        model_id,
-        body,
-        candidate_models,
-        decision.required_tokens,
-        request.response_adapter,
-        request.responses_turn.clone(),
-        route_observer,
-        request.exchange_observation_id.as_deref(),
-        request.exchange_id(),
-        request.request_id.as_uuid().to_string(),
-        crate::network::openai::routing_scope::is_peer_caller(&request.raw),
-    )
-    .await
-    {
-        crate::network::openai::virtual_model::VirtualModelDispatchResult::NotVirtual(stream) => {
-            VirtualModelInterceptResult::NotVirtual(stream)
-        }
-        crate::network::openai::virtual_model::VirtualModelDispatchResult::Responded(outcome) => {
-            proxy::release_request_objects(ctx.route.node, &request.request_object_request_ids)
-                .await;
-            VirtualModelInterceptResult::Handled(outcome)
-        }
-    }
-}
-
 // Keep the large per-connection state out of each caller's async frame. Boxing
 // inside an async fn is too late: that fn's callers already reserve its state.
 fn handle_api_proxy_connection(
@@ -1729,12 +1647,7 @@ pub(crate) async fn bootstrap_proxy(
     listen_all: bool,
     affinity: affinity::AffinityRouter,
 ) {
-    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-    let listener = match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-        "{addr}:{port}"
-    ))
-    .await
-    {
+    let listener = match LocalListener::bind(port, listen_all).await {
         Ok(l) => l,
         Err(e) => {
             tracing::error!("Bootstrap proxy: failed to bind to port {port}: {e}");

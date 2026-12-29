@@ -8,11 +8,36 @@ pub struct SharedKvPoolNative {
     pub captured_at_unix_ms: u64,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct CacheTierNative {
+    pub used_bytes: Option<u64>,
+    pub budget_bytes: u64,
+    pub hits: u64,
+    pub misses: u64,
+    pub bytes_read: Option<u64>,
+    pub bytes_written: Option<u64>,
+}
+
+impl From<runtime_metrics::CacheTier> for CacheTierNative {
+    fn from(value: runtime_metrics::CacheTier) -> Self {
+        Self {
+            used_bytes: value.used_bytes,
+            budget_bytes: value.budget_bytes,
+            hits: value.hits,
+            misses: value.misses,
+            bytes_read: value.bytes_read,
+            bytes_written: value.bytes_written,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct RuntimeMetricsNative {
     pub instance_id: String,
     pub captured_at_unix_ms: u64,
     pub shared_kv_pool: Option<SharedKvPoolNative>,
+    pub l2: Option<CacheTierNative>,
+    pub l3: Option<CacheTierNative>,
     pub active_requests: Option<u64>,
     pub waiting_requests: Option<u64>,
     pub decode_tokens_per_second: Option<f64>,
@@ -29,6 +54,8 @@ impl From<runtime_metrics::RuntimeMetrics> for RuntimeMetricsNative {
                 total_cells: pool.total_cells,
                 captured_at_unix_ms: pool.captured_at_unix_ms,
             }),
+            l2: value.l2.map(CacheTierNative::from),
+            l3: value.l3.map(CacheTierNative::from),
             active_requests: value.active_requests,
             waiting_requests: value.waiting_requests,
             decode_tokens_per_second: value.decode_tokens_per_second,

@@ -132,13 +132,10 @@ async fn load_that_outlasts_the_client_timeout_reports_uncertain_status() {
 
 #[tokio::test]
 async fn load_against_a_closed_port_reports_cannot_connect() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let port = listener.local_addr().expect("local addr").port();
-    drop(listener);
-
+    // A freed port can be taken again before the request; nothing listens on 1.
     let error = send_load_request(
         "org/model",
-        port,
+        1,
         LoadSizing::default(),
         TEST_TOKEN,
         TEST_TIMEOUT,

@@ -110,7 +110,9 @@ async fn real_ingress_streaming_routes_in_process_without_loopback_tcp() {
                     responses_turn: None,
                     route_observer: attachment.route_observer(),
                     served_by: None,
-                    peer_served_model_sink: None,
+                    peer_served_model_sink: Some(
+                        &crate::network::openai::response::common::PeerServedModelSink::new(),
+                    ),
                     trust: RequestTrust::UNRESTRICTED,
                     receipt_audit: None,
                 },
@@ -336,4 +338,63 @@ async fn real_ingress_unary_routes_in_process_without_loopback_tcp() {
     );
 
     node.close_endpoint().await;
+}
+
+#[tokio::test]
+async fn route_with_peer_header_sink_reaches_the_local_backend_without_tcp() {
+    use crate::inference::election::{InferenceTarget, ModelTargets};
+    use crate::network::affinity::AffinityRouter;
+    use crate::network::openai::response::common::PeerServedModelSink;
+    use crate::network::openai::transport::{RouteModelRequestContext, route_model_request};
+    let port = closed_loopback_port().await;
+    let model = "test-model";
+    let backend = StubBackend::new(StubBehavior::StreamEvents {
+        events: vec![
+            Ok(GenerationEvent::delta(model, "direct")),
+            Ok(GenerationEvent::done_with_reason(model, FinishReason::Stop)),
+        ],
+        exchange_id: Some("route-direct".into()),
+        wait_cancel: false,
+    });
+    let (node, _dir) = start_test_node(backend.clone(), port).await;
+    let mut targets = ModelTargets::default();
+    targets
+        .targets
+        .insert(model.into(), vec![InferenceTarget::Local(port)]);
+    let mut request = read_via_real_ingress(&http_chat_request(
+        &[],
+        &json!({"model":model,"stream":true,"messages":[{"role":"user","content":"hi"}]}),
+    ))
+    .await;
+    request.trust = crate::network::request_trust::RequestTrust::UNRESTRICTED;
+    let (writer, mut reader) = ClientStream::capture_pair(65536);
+    let attachment = OpenAiLifecycleAttachment::unowned();
+    let sink = PeerServedModelSink::new();
+    let affinity = AffinityRouter::new();
+    let outcome = super::request_parse::TEST_AGENT_SESSION_HEADER
+        .scope(
+            None,
+            Box::pin(route_model_request(
+                node,
+                writer,
+                &targets,
+                model,
+                &request,
+                RouteModelRequestContext {
+                    local_execution_only: false,
+                    automatic_retry: None,
+                    required_tokens: None,
+                    affinity: &affinity,
+                    route_observer: attachment.route_observer(),
+                    served_by_header: None,
+                    peer_served_model_sink: Some(&sink),
+                    served_by_node_id: None,
+                },
+            )),
+        )
+        .await;
+    let mut wire = String::new();
+    reader.read_to_string(&mut wire).await.unwrap();
+    assert!(backend.last_context().is_some(), "{outcome:?} {wire}");
+    assert!(wire.contains("direct") && wire.contains("[DONE]"), "{wire}");
 }

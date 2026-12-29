@@ -101,7 +101,7 @@ pub struct ServingOptions {
     #[arg(long, hide = true)]
     pub mmproj: Option<PathBuf>,
 
-    /// API port (default: 9337).
+    /// API port.
     #[arg(long, default_value = "9337")]
     pub port: u16,
 
@@ -109,7 +109,7 @@ pub struct ServingOptions {
     #[arg(long)]
     pub local_model_only: bool,
 
-    /// Route local OpenAI inference over an in-process Tokio stream instead of loopback HTTP/SSE.
+    /// Try in-process local OpenAI chat for single-mesh serving. Other routes keep using HTTP.
     #[arg(long)]
     pub experimental_streaming: bool,
 
@@ -151,7 +151,7 @@ pub struct NodeModeOptions {
     #[arg(long)]
     pub client: bool,
 
-    /// Web console port (default: 3131).
+    /// Web console port.
     #[arg(long, default_value = "3131")]
     pub console: u16,
 
@@ -319,7 +319,8 @@ pub struct PlacementOptions {
     pub ctx_size: Option<u32>,
 
     /// Parallel lanes (concurrent sequences) for served models. Overrides `[gpu].parallel`
-    /// from the config file. Default: planned, currently 4.
+    /// from the config file and pins the count. Default: planned, currently 4, or fewer on an
+    /// integrated GPU outside macOS to keep context.
     #[arg(long, hide = true)]
     pub parallel: Option<std::num::NonZeroUsize>,
 

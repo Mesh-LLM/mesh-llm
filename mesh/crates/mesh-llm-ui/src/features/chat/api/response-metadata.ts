@@ -7,6 +7,7 @@ export type ChatResponseMetadata = {
   usage?: ChatUsage
   timings?: ChatTimings
   servedBy?: string
+  incompleteReason?: string
   /** `x-capsule-client-nonce`, echoed by the serving frontend: the key a
    *  consumer of this turn's exchange events can join on. */
   clientNonce?: string
@@ -14,18 +15,25 @@ export type ChatResponseMetadata = {
 
 export type ThreadMessageMetadata = Pick<
   ThreadMessage,
-  'model' | 'route' | 'routeNode' | 'tokens' | 'tokPerSec' | 'ttft' | 'clientNonce'
+  'model' | 'route' | 'routeNode' | 'tokens' | 'tokPerSec' | 'ttft' | 'incompleteReason' | 'clientNonce'
 >
 
-const metadataKeys = ['model', 'route', 'routeNode', 'tokens', 'tokPerSec', 'ttft', 'clientNonce'] satisfies Array<
-  keyof ThreadMessageMetadata
->
+const metadataKeys = [
+  'model',
+  'route',
+  'routeNode',
+  'tokens',
+  'tokPerSec',
+  'ttft',
+  'incompleteReason',
+  'clientNonce'
+] satisfies Array<keyof ThreadMessageMetadata>
 
-/** The client nonce the serving frontend echoes on
- *  its responses, streaming or not (`openai-frontend` router.rs
- *  `frontend_lifecycle_middleware`; the host's `/api/responses` proxy passes
- *  headers through). A response the host writes itself carries none, and
- *  absent stays absent. */
+/** The client nonce on a response, streaming or not. The serving frontend
+ *  echoes it (`openai-frontend` router.rs `frontend_lifecycle_middleware`; the
+ *  host's `/api/responses` proxy passes headers through), and the host repeats
+ *  it on an answer to the request that it writes itself. A relayed response
+ *  whose backend didn't echo it carries none, and absent stays absent. */
 export function clientNonceFromHeaders(headers: Headers): Pick<ChatResponseMetadata, 'clientNonce'> {
   const nonce = headers.get('x-capsule-client-nonce')?.trim()
   return nonce ? { clientNonce: nonce } : {}
@@ -76,6 +84,7 @@ export function responseMetadataToThreadMessage(metadata: ChatResponseMetadata):
     tokens: formatTokenCount(outputTokens),
     tokPerSec: formatTokPerSec(outputTokens, metadata.timings?.decode_time_ms, metadata.timings?.total_time_ms),
     ttft: formatMilliseconds(metadata.timings?.ttft_ms),
+    incompleteReason: metadata.incompleteReason,
     clientNonce: metadata.clientNonce
   }
 }

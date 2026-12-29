@@ -2,8 +2,10 @@
 
 Rust facade for the real embedded Mesh LLM node. `MeshNode::builder()` supports
 client (`client()`), serve-only (`serve_only()`), and combined (`serve()`) roles.
-The legacy thin client re-export is removed. The default feature is `serving`,
-which includes the embedded runtime and native runtime management APIs.
+The default `serving` feature includes the [embedded runtime](../mesh-llm-embedded-runtime/README.md)
+and its host dependency for all three roles. Setting `default-features = false`
+without enabling `serving` leaves out the host and the `MeshNode` API, including
+`client()`. Independent features such as `identity` remain available.
 
 See [Rust SDK usage](../../docs/sdk/rust.md) and
 [native runtime guidance](../../docs/SDK.md#native-runtime-artifacts).
@@ -129,6 +131,10 @@ contains one entry per local instance with available metrics and can be empty.
 Each entry includes optional shared KV pool occupancy, active and waiting
 requests, and measured decode tokens/s. The KV pool and decode rate each carry
 their own capture timestamp. Poll again for fresh observations.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 Integer gauges and timestamps use `bigint` in Node.js, `UInt64` in Swift,
 `ULong` in Kotlin, and `int` in Python. Decode throughput is floating-point.
