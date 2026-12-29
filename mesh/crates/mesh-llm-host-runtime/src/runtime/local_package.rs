@@ -369,7 +369,7 @@ impl SplitParticipantExclusionReason {
             }
             Self::Client => "Run this peer in serve mode if it should contribute compute.",
             Self::MissingVram => {
-                "Check GPU visibility or lower --max-vram only after confirming backend/device detection."
+                "This peer offers no memory. Without a GPU, start it with --max-vram <GB>. With one, check that its backend is detected."
             }
             Self::MissingModelInterest => {
                 "Start the peer with the same --model value or explicit split model interest."
