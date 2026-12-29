@@ -31,6 +31,10 @@ workflow.
 | CPU host smoke | `macos-15` / Depot, `windows-2022`, `windows-11-arm` | Pinned runs only: `just build backend=cpu` builds the host with its adjacent source-built CPU runtime, then `scripts/ci-cpu-host-smoke.py --adjacent-runtime` uses it with an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
 
+The Linux Test job also runs `just test-sdk-task-routing` separately from the
+workspace suite. This tests the packaged SDK's peer routing and local-only
+behavior without enabling the host's default `onnx-task-runtime` feature.
+
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
 `mesh/scripts/*.sh`, and the script tests in `scripts/tests/`.

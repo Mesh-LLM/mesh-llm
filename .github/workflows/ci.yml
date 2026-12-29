@@ -156,6 +156,9 @@ jobs:
         shell: powershell
         run: scripts/tests/build-skippy-windows-test.ps1
       - run: just test-rust --locked --no-fail-fast
+      - name: Test SDK task routing without local ONNX
+        if: runner.os == 'Linux'
+        run: just test-sdk-task-routing
 
   ui:
     name: Console
@@ -330,12 +333,13 @@ jobs:
         run: python3 scripts/ci-two-node-split-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
 
       # The same split, with the other stage owner killed in the middle of a
-      # streamed answer: the stream must end without looking complete and
-      # the coordinator must serve the model again.
+      # streamed answer: the stream must end without looking complete, the
+      # coordinator must serve the model again, and hand it back to the split
+      # once that node is back.
       - name: Lose a split stage in the middle of a streamed answer
         env:
           MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR: ${{ github.workspace }}/skippy-runtime
-        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf
+        run: python3 scripts/ci-split-stage-loss-smoke.py target/debug/mesh-llm "$SPLIT_MODEL" --device CPU --hf-home split-hf --recover-within 50
 
       - name: Run the tests that need a runtime
         run: just test-with-runtime skippy-runtime --locked

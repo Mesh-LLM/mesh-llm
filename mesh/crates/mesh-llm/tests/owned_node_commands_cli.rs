@@ -197,6 +197,119 @@ fn plugin_call_runs_without_a_ca_bundle() {
     );
 }
 
+// The agent launchers and config writers default to the local node's API, so
+// on that target they must not need a CA bundle either.
+#[test]
+fn hermes_and_openclaw_config_run_without_a_ca_bundle() {
+    for agent in ["hermes", "openclaw"] {
+        let (port, requests) = serve_models();
+        let home = tempfile::tempdir().unwrap();
+        let config = home.path().join("config");
+        let (_directory, mut command) = mesh_llm_command([
+            agent,
+            "--write",
+            "--host",
+            &format!("127.0.0.1:{port}"),
+            "--config-path",
+            config.to_str().unwrap(),
+        ]);
+        let output = output_without_ca_bundle(&mut command);
+        assert!(
+            output.status.success(),
+            "{agent} failed: {}",
+            stderr(&output)
+        );
+        assert!(config.exists(), "{agent} wrote no config");
+        assert_requested_models(&requests);
+    }
+}
+
+// HOME redirects the config these write; on Windows the home directory
+// doesn't follow it.
+#[cfg(unix)]
+#[test]
+fn pi_and_opencode_write_run_without_a_ca_bundle() {
+    for agent in ["pi", "opencode"] {
+        let (port, requests) = serve_models();
+        let home = tempfile::tempdir().unwrap();
+        let (_directory, mut command) =
+            mesh_llm_command([agent, "--write", "--host", &format!("127.0.0.1:{port}")]);
+        command
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .env_remove("OPENCODE_CONFIG_DIR");
+        let output = output_without_ca_bundle(&mut command);
+        assert!(
+            output.status.success(),
+            "{agent} failed: {}",
+            stderr(&output)
+        );
+        assert_requested_models(&requests);
+        let config = match agent {
+            "pi" => home.path().join(".pi/agent/models.json"),
+            _ => home.path().join(".config/opencode/opencode.json"),
+        };
+        assert!(config.exists(), "{agent} wrote no config in HOME");
+    }
+}
+
+/// Serves a one-model list on `/v1/models` and 404 elsewhere, for as many
+/// requests as the command makes, and records each request line.
+fn serve_models() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    const MODELS: &str = r#"{"object": "list", "data": [{"id": "test-model"}]}"#;
+    let listener = TcpListener::bind("127.0.0.1:0").expect("test server should bind");
+    let port = listener.local_addr().unwrap().port();
+    let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = requests.clone();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            // A bad connection must not stop the server: without answers, pi
+            // and opencode would start a real node.
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let Some(line) = read_request_line(&mut stream) else {
+                continue;
+            };
+            let (status, body) = if line.starts_with("GET /v1/models ") {
+                ("200 OK", MODELS)
+            } else {
+                ("404 Not Found", "{}")
+            };
+            seen.lock().unwrap().push(line);
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes());
+        }
+    });
+    (port, requests)
+}
+
+/// Reads a bodiless request's head without panicking and returns its first line.
+fn read_request_line(stream: &mut impl Read) -> Option<String> {
+    let mut request = Vec::new();
+    while !request.windows(4).any(|part| part == b"\r\n\r\n") {
+        let mut chunk = [0_u8; 4096];
+        match stream.read(&mut chunk) {
+            Ok(0) | Err(_) => return None,
+            Ok(read) => request.extend_from_slice(&chunk[..read]),
+        }
+    }
+    let request = String::from_utf8_lossy(&request);
+    Some(request.lines().next().unwrap_or_default().to_owned())
+}
+
+fn assert_requested_models(requests: &std::sync::Mutex<Vec<String>>) {
+    let requests = requests.lock().unwrap();
+    assert!(
+        requests
+            .iter()
+            .any(|line| line.starts_with("GET /v1/models ")),
+        "the node's model list was never requested: {requests:?}"
+    );
+}
+
 /// Runs `command` with `SSL_CERT_FILE` and `SSL_CERT_DIR` pointing the system root
 /// loading at an empty file and directory, as on a Linux host without a CA bundle.
 fn output_without_ca_bundle(command: &mut Command) -> Output {

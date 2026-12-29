@@ -139,7 +139,9 @@ pub(crate) use stage::{
 };
 pub(crate) use stage::{admitted_activation_frontier, admitted_resident_tensor_names};
 #[cfg(test)]
-pub(crate) use stage::{spawn_stage_control_loop, test_stage_admission};
+pub(crate) use stage::{
+    spawn_stage_control_loop, test_stage_admission, test_stage_status_snapshot,
+};
 #[cfg(test)]
 pub(crate) use topology::{StageTopologyParticipant, plan_package_identity_topology};
 

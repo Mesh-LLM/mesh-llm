@@ -184,12 +184,28 @@ impl Node {
             mesh_config.receipts = state.config().receipts.clone();
             mesh_config.downloads = state.config().downloads.clone();
             for model in &mut mesh_config.models {
-                if let Some(existing) =
-                    state.config().models.iter().find(|entry| {
-                        entry.model == model.model && entry.provider == model.provider
+                if let Some(existing) = state
+                    .config()
+                    .models
+                    .iter()
+                    .find(|entry| entry.model == model.model && entry.provider == model.provider)
+                    .or_else(|| {
+                        model.provider.is_none().then(|| {
+                            let mut matches = state
+                                .config()
+                                .models
+                                .iter()
+                                .filter(|entry| entry.model == model.model);
+                            let first = matches.next()?;
+                            matches.next().is_none().then_some(first)
+                        })?
                     })
                 {
+                    if model.provider.is_none() {
+                        model.provider = existing.provider.clone();
+                    }
                     model.download_sources = existing.download_sources.clone();
+                    model.specialties = existing.specialties.clone();
                 }
             }
             for plugin in &mut mesh_config.plugins {
