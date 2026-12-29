@@ -135,6 +135,7 @@ let package = Package(
                 .linkedFramework("Foundation"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),
+                .linkedFramework("OpenDirectory", .when(platforms: [.macOS])),
                 .linkedFramework("SystemConfiguration"),
                 .linkedLibrary("c++"),
             ]
@@ -149,6 +150,7 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),
+                .linkedFramework("OpenDirectory", .when(platforms: [.macOS])),
                 .linkedFramework("SystemConfiguration"),
                 .linkedLibrary("c++"),
             ]

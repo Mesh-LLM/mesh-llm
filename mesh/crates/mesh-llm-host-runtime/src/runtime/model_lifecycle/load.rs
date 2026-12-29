@@ -1,5 +1,6 @@
 use super::*;
 use crate::inference::skippy;
+use crate::runtime::startup_models::chosen_cache_types;
 use anyhow::Context;
 use std::path::{Path, PathBuf};
 
@@ -289,6 +290,11 @@ async fn resolve_runtime_model_source(
     };
     let runtime_model_name =
         super::super::model_presentation::onnx_model_id(&runtime_model_name, &model_path);
+    models::specialties::remember_configured_specialties_for_runtime(
+        model_overrides.map(|m| m.model.as_str()),
+        &runtime_model_name,
+        &model_path,
+    );
     // Once strict identity is known, register it before the first await. The
     // serving assignment is gossiped and stage-control requests can arrive
     // while a large GGUF is still being hashed and indexed.
@@ -865,6 +871,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
     load_op.capacity_changed(&runtime_model_name);
     let launch_started = Instant::now();
     let capacity_budget_bytes = capacity_reservation.capacity_budget_bytes();
+    let (cache_k, cache_v) = chosen_cache_types(model_overrides, config.defaults.as_ref());
     let launch = start_runtime_local_model(
         LocalRuntimeModelStartSpec {
             node: ctx.node,
@@ -886,8 +893,8 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             pinned_gpu: hardware.pinned_gpu,
             device_override: admission.device_override,
             capacity_budget_bytes: Some(capacity_budget_bytes),
-            cache_type_k_override: model_overrides.and_then(|m| m.cache_type_k.as_deref()),
-            cache_type_v_override: model_overrides.and_then(|m| m.cache_type_v.as_deref()),
+            cache_type_k_override: cache_k,
+            cache_type_v_override: cache_v,
             n_batch_override: model_overrides.and_then(|m| m.batch),
             n_ubatch_override: model_overrides.and_then(|m| m.ubatch),
             flash_attention_override: model_overrides
@@ -896,6 +903,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             parallel_override,
             local_source_required,
             split_topology_lock: None,
+            return_retry: Default::default(),
             placement: Default::default(),
             planning_profile: runtime_resource_planning_profile(ctx.options),
             openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),

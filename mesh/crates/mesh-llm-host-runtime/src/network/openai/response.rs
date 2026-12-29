@@ -23,6 +23,7 @@ mod sse_frames;
 pub(super) mod stream_resume;
 mod stream_translation;
 
+pub(in crate::network::openai) use body_reader::BodyReader;
 pub(super) use cache_cost::CacheCostObservation;
 pub(crate) use captured_responses::{CapturedResponsesOutcome, capture_responses_events};
 pub(super) use common::{
@@ -34,8 +35,13 @@ pub(super) use common::{
 };
 pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use external_endpoint::route_http_endpoint_attempt;
+pub(in crate::network::openai) use local_upstream::acquire_local_attempt_upstream;
 pub(crate) use models::{
     error_response as model_error_response, models_response, skippy_models_response,
+};
+pub(in crate::network::openai) use probe::{
+    ResponseBodyReadLimits, ResponseProbe, probe_http_response, probe_http_response_local,
+    try_parse_response_headers,
 };
 pub(super) use routing::{route_local_attempt, route_remote_attempt};
 pub(crate) use send::{

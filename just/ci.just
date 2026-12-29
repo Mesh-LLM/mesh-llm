@@ -4,8 +4,8 @@
 # Format, lint, and shell checks.
 lint *ARGS:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
-    cargo clippy -p mesh-llm-nodejs --no-default-features --features client-only --all-targets {{ ARGS }} -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy -p mesh-llm-nodejs --no-default-features --features client-only --all-targets {{ ARGS }} -- -D warnings
     node mesh/sdk/node/scripts/check-client-deps.mjs
     node scripts/tests/node-client-deps-test.mjs
     scripts/tests/node-sdk-packages-test.sh
@@ -62,6 +62,10 @@ deny:
 # Rust tests for the whole workspace.
 test-rust *ARGS:
     cargo test --workspace {{ ARGS }}
+
+# A separate invocation keeps the host's default ONNX feature out of SDK tests.
+test-sdk-task-routing:
+    cargo test --locked -p mesh-llm-host-runtime --lib --no-default-features --features dynamic-native-runtime native_inference::task::tests
 
 # Console lint, type check, unit tests, and build.
 test-ui:

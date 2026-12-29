@@ -320,6 +320,15 @@ fn local_model_metadata_to_proto(
         operations: metadata.operations.clone(),
         input_modalities: metadata.input_modalities.clone(),
         output_modalities: metadata.output_modalities.clone(),
+        specialties: metadata
+            .specialties
+            .iter()
+            .map(|specialty| crate::proto::node::ModelSpecialty {
+                domain: specialty.domain.clone(),
+                scope: specialty.scope.clone(),
+                description: specialty.description.clone(),
+            })
+            .collect(),
         architecture: metadata.architecture.clone(),
         parameter_size: metadata.parameter_size.clone(),
         parameter_count_b: metadata.parameter_count_b,

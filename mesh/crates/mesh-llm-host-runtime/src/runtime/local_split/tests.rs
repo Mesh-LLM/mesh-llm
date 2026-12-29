@@ -23,11 +23,13 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 mod activation_codec;
+mod cache_types;
 mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;
 mod peer_model_downloads;
 mod replan;
+mod return_to_split;
 
 fn lifecycle_config() -> plugin::MeshConfig {
     toml::from_str(

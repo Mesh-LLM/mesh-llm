@@ -487,3 +487,25 @@ fn onnx_whisper_is_eligible_for_file_transcription_only() {
         );
     }
 }
+
+#[test]
+fn onnx_whisper_with_live_support_routes_realtime_and_file_transcription() {
+    let mut descriptor =
+        descriptor_with_workload("whisper-onnx", ModelWorkloadClass::Transcription);
+    descriptor.capabilities_known = true;
+    descriptor.capabilities.audio = crate::models::CapabilityLevel::Supported;
+    descriptor.metadata.as_mut().unwrap().operations =
+        vec!["transcription".to_owned(), "live_transcription".to_owned()];
+    let descriptors = [descriptor];
+    for path in [
+        "/v1/audio/transcriptions",
+        "/v1/realtime?intent=transcription",
+    ] {
+        assert!(model_satisfies_request("whisper-onnx", path, &descriptors));
+    }
+    assert!(!model_satisfies_request(
+        "whisper-onnx",
+        "/v1/audio/translations",
+        &descriptors,
+    ));
+}
