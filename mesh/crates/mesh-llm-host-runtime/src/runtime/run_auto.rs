@@ -1214,7 +1214,6 @@ pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
     pub(super) runtime_models: &'a mut HashMap<String, RuntimeModelHandleEntry>,
     pub(super) runtime_survey_models: &'a mut HashMap<String, survey::SurveyLoadedModel>,
     pub(super) managed_models: &'a mut HashMap<String, ManagedModelController>,

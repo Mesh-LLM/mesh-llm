@@ -53,6 +53,7 @@ pub(crate) async fn auto_update_with_plugin_gate(
     options: &RuntimeOptions,
     failed_start: Option<&anyhow::Error>,
 ) -> anyhow::Result<bool> {
+    let config_path = options.config.as_deref();
     let options = autoupdate::AutoUpdateOptions {
         auto_update: options.auto_update,
         plugin_requested: options.plugin.is_some(),
@@ -60,7 +61,11 @@ pub(crate) async fn auto_update_with_plugin_gate(
         llama_flavor: options.llama_flavor,
         current_version: crate::BUILD_VERSION,
     };
-    autoupdate::maybe_auto_update(options, failed_start, auto_update_plugin_gate).await
+    autoupdate::maybe_auto_update(options, failed_start, auto_update_plugin_gate, || {
+        let config = mesh_llm_config::load_config(config_path)?;
+        Ok(config.runtime.native_runtime.mesh_version)
+    })
+    .await
 }
 
 /// The plugin compatibility check and repairs `mesh-llm update` runs before

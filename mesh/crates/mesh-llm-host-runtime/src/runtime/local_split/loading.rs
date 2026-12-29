@@ -490,6 +490,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             thinking: handle.thinking().cloned(),
             receipts: super::receipts::advertised(spec, &handle, &ready_by_stage),
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector: None,
                 model: Box::new(handle),
                 http,
                 _death_tx: death_tx,
