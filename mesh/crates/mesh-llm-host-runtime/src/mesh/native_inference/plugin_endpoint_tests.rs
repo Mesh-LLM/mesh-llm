@@ -13,11 +13,12 @@ const MODEL: &str = "plugin-model";
 /// A minimal OpenAI server: a listing with context, and a chat that answers in
 /// one response or two streamed chunks. Records each chat body.
 async fn spawn_upstream() -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
-    spawn_gated_upstream(None).await
+    spawn_gated_upstream(None, false).await
 }
 
 async fn spawn_gated_upstream(
     chat_gate: Option<Arc<tokio::sync::Notify>>,
+    truncate: bool,
 ) -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -94,7 +95,9 @@ async fn spawn_gated_upstream(
                     let split = response.find("data: [DONE]").unwrap_or(0);
                     let _ = stream.write_all(&response.as_bytes()[..split]).await;
                     gate.notified().await;
-                    let _ = stream.write_all(&response.as_bytes()[split..]).await;
+                    if !truncate {
+                        let _ = stream.write_all(&response.as_bytes()[split..]).await;
+                    }
                 } else {
                     let _ = stream.write_all(response.as_bytes()).await;
                 }
@@ -394,7 +397,7 @@ async fn cancelled_chat_drains_to_done_or_disconnects_the_stalled_worker() {
 
     for (streaming, stalled) in [(true, false), (true, true), (false, false)] {
         let gate = Arc::new(tokio::sync::Notify::new());
-        let (address, bodies) = spawn_gated_upstream(Some(gate.clone())).await;
+        let (address, bodies) = spawn_gated_upstream(Some(gate.clone()), false).await;
         let provider = plugin_node(address).await;
         let manager = provider.plugin_manager().await.unwrap();
         let generation = manager.endpoint_generation("engine").await.unwrap();
@@ -467,4 +470,110 @@ async fn cancelled_chat_drains_to_done_or_disconnects_the_stalled_worker() {
         gate.notify_one();
         provider.endpoint.close().await;
     }
+}
+
+async fn exclusive_gpu_node(address: String) -> Node {
+    let node = plugin_node(address).await;
+    let config = toml::from_str(
+        r#"
+        [[models]]
+        model = "native"
+        [models.lifecycle]
+        load = "on_demand"
+        idle_timeout_secs = 300
+        prefetch = false
+
+        [[plugin]]
+        name = "engine"
+        exclusive_gpu = true
+    "#,
+    )
+    .unwrap();
+    let (lifecycle, _, _) =
+        crate::runtime::native_model_lifecycle::NativeModelLifecycle::test_service(&config);
+    node.set_applied_config_for_test(config).await;
+    assert!(node.native_model_lifecycle.set(lifecycle).is_ok());
+    node
+}
+
+#[tokio::test]
+async fn local_gpu_chat_keeps_handoff_while_draining_after_cancel() {
+    use futures_util::FutureExt;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (address, _) = spawn_gated_upstream(Some(gate.clone()), false).await;
+    let node = exclusive_gpu_node(address).await;
+    let manager = node.plugin_manager().await.unwrap();
+    let generation = manager.endpoint_generation("engine").await.unwrap();
+    let lifecycle = node.native_model_lifecycle.get().unwrap();
+    let mut chat = node
+        .prepare_plugin_chat(&mut call(&node, true), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(chat.next().await.unwrap().is_ok());
+    assert!(manager.has_active_exclusive_gpu_handoff("engine"));
+    drop(chat);
+    tokio::task::yield_now().await;
+    assert!(
+        lifecycle
+            .acquire_exclusive_gpu_handoff()
+            .now_or_never()
+            .is_none()
+    );
+    assert!(manager.has_active_exclusive_gpu_handoff("engine"));
+    gate.notify_one();
+    let _next = tokio::time::timeout(
+        Duration::from_secs(5),
+        lifecycle.acquire_exclusive_gpu_handoff(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(!manager.has_active_exclusive_gpu_handoff("engine"));
+    assert_eq!(
+        manager.endpoint_generation("engine").await,
+        Some(generation)
+    );
+}
+
+#[tokio::test]
+async fn truncated_gpu_chat_holds_admission_until_disconnect() {
+    use futures_util::FutureExt;
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let (address, _) = spawn_gated_upstream(Some(gate.clone()), true).await;
+    let node = exclusive_gpu_node(address).await;
+    let lifecycle = node.native_model_lifecycle.get().unwrap();
+    let manager = node.plugin_manager().await.unwrap();
+    let generation = manager.endpoint_generation("engine").await.unwrap();
+    let slots = &node.native_inference.slots;
+    let available = slots.available_permits();
+    let mut chat = restricted_chat(&node, true).await;
+    assert!(chat.next().await.unwrap().is_ok());
+    assert!(chat.next().await.unwrap().is_ok());
+    gate.notify_one();
+    assert!(chat.next().await.unwrap().is_err());
+    // On this single-thread runtime the spawned disconnect cannot run until we yield.
+    assert!(
+        lifecycle
+            .acquire_exclusive_gpu_handoff()
+            .now_or_never()
+            .is_none()
+    );
+    assert!(manager.has_active_exclusive_gpu_handoff("engine"));
+    assert_eq!(slots.available_permits(), available - 1);
+    assert_eq!(node.inflight_requests(), 1);
+    let _next = tokio::time::timeout(
+        Duration::from_secs(5),
+        lifecycle.acquire_exclusive_gpu_handoff(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_ne!(
+        manager.endpoint_generation("engine").await,
+        Some(generation)
+    );
+    assert!(!manager.has_active_exclusive_gpu_handoff("engine"));
+    assert_eq!(slots.available_permits(), available);
+    assert_eq!(node.inflight_requests(), 0);
 }

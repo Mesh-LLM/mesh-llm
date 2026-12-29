@@ -109,7 +109,7 @@ impl PluginManager {
             plugin
                 .handle_runtime_failure(
                     Some(generation),
-                    "restricted plugin chat ended without a reply".into(),
+                    "plugin chat ended without a reply".into(),
                 )
                 .await;
         }

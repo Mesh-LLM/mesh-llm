@@ -16,14 +16,18 @@ pub(super) struct PluginChat {
     started: bool,
 }
 
+// Keep the admission guards together so asynchronous cleanup can take
+// ownership of the entire request, including the exclusive GPU lease.
+struct PendingChat(Option<PluginGuards>);
+
 struct PluginGuards {
-    binding: Option<RestrictedChat>,
+    binding: Option<WorkerBinding>,
     _gpu: Option<plugin_gpu_handoff::PluginGpuHandoffLease>,
     _slot: tokio::sync::OwnedSemaphorePermit,
     _inflight: InflightRequestGuard,
 }
 
-struct RestrictedChat {
+struct WorkerBinding {
     manager: crate::plugin::PluginManager,
     name: String,
     generation: u64,
@@ -31,7 +35,7 @@ struct RestrictedChat {
     private: Option<PrivateInvocationGuard>,
 }
 
-impl RestrictedChat {
+impl WorkerBinding {
     fn finish(self) {
         if let Some(guard) = self.tier {
             guard.finish();
@@ -42,25 +46,30 @@ impl RestrictedChat {
     }
 }
 
-impl PluginGuards {
+impl PendingChat {
     fn finish(mut self) {
-        if let Some(binding) = self.binding.take() {
+        if let Some(guards) = self.0.take()
+            && let Some(binding) = guards.binding
+        {
             binding.finish();
         }
     }
 }
 
-impl Drop for PluginGuards {
+impl Drop for PendingChat {
     fn drop(&mut self) {
         // No terminal reply, even after draining. A broken HTTP connection
         // does not stop nested calls over the plugin's separate control link.
-        if let Some(binding) = self.binding.take() {
+        if let Some(mut guards) = self.0.take()
+            && let Some(binding) = guards.binding.take()
+        {
             tokio::spawn(async move {
                 binding
                     .manager
                     .stop_abandoned_chat(&binding.name, binding.generation)
                     .await;
                 binding.finish();
+                drop(guards);
             });
         }
     }
@@ -178,22 +187,24 @@ impl Node {
             .await
             .map_err(anyhow::Error::msg)?;
         let tier = super::request_tier::current_request_tier();
-        let generation =
-            if scope.is_some() || tier != super::request_tier::InferenceRequestTier::Local {
-                Some(
-                    manager
-                        .endpoint_generation(name)
-                        .await
-                        .context("plugin is not running")?,
-                )
-            } else {
-                None
-            };
+        let generation = if gpu.is_some()
+            || scope.is_some()
+            || tier != super::request_tier::InferenceRequestTier::Local
+        {
+            Some(
+                manager
+                    .endpoint_generation(name)
+                    .await
+                    .context("plugin is not running")?,
+            )
+        } else {
+            None
+        };
         let name = name.clone();
         let streaming = call.request.stream;
         let replies = futures_util::stream::once(async move {
             // Bind at dispatch, so cancelling an unpolled request never stops a worker.
-            let binding = generation.map(|generation| RestrictedChat {
+            let binding = generation.map(|generation| WorkerBinding {
                 generation,
                 tier: manager.begin_tiered_invocation(&name, tier),
                 private: scope.map(|nodes| manager.begin_private_invocation(&name, Some(nodes))),
@@ -206,7 +217,7 @@ impl Node {
                 _slot: slot,
                 _inflight: inflight,
             };
-            dispatch(request, streaming, guards).await
+            dispatch(request, streaming, PendingChat(Some(guards))).await
         })
         .try_flatten()
         .boxed();
@@ -221,7 +232,7 @@ impl Node {
 async fn dispatch(
     request: reqwest::RequestBuilder,
     streaming: bool,
-    guards: PluginGuards,
+    guards: PendingChat,
 ) -> Result<BoxStream<'static, Result<Value>>> {
     let response = match request.send().await {
         Ok(response) => response,
@@ -238,7 +249,7 @@ async fn dispatch(
         anyhow::bail!("plugin inference endpoint returned {status}");
     }
     if streaming {
-        return Ok(sse_chunks(response.bytes_stream(), Some(guards)).boxed());
+        return Ok(sse_chunks(response.bytes_stream(), guards).boxed());
     }
     let bytes = response
         .bytes()
@@ -296,7 +307,7 @@ fn check_response(value: Value) -> Result<Value> {
 
 fn sse_chunks<B: AsRef<[u8]>>(
     bytes: impl Stream<Item = reqwest::Result<B>> + Unpin,
-    guards: Option<PluginGuards>,
+    guards: PendingChat,
 ) -> impl Stream<Item = Result<Value>> {
     futures_util::stream::try_unfold(
         (bytes, SseDecoder::default(), guards),
@@ -305,9 +316,7 @@ fn sse_chunks<B: AsRef<[u8]>>(
                 if let Some(event) = decoder.pop() {
                     let error = event.event_type.as_deref() == Some("error");
                     if error || event.data.trim() == "[DONE]" {
-                        if let Some(guards) = guards {
-                            guards.finish();
-                        }
+                        guards.finish();
                         anyhow::ensure!(!error, "plugin inference failed");
                         return Ok(None);
                     }
@@ -319,9 +328,7 @@ fn sse_chunks<B: AsRef<[u8]>>(
                     match check_response(value) {
                         Ok(chunk) => return Ok(Some((chunk, (bytes, decoder, guards)))),
                         Err(error) => {
-                            if let Some(guards) = guards {
-                                guards.finish();
-                            }
+                            guards.finish();
                             return Err(error);
                         }
                     }
@@ -345,7 +352,7 @@ mod tests {
 
     async fn decode(parts: &[&[u8]]) -> Vec<Result<Value>> {
         let stream = futures_util::stream::iter(parts.iter().map(|p| Ok::<_, reqwest::Error>(*p)));
-        sse_chunks(stream, None).collect().await
+        sse_chunks(stream, PendingChat(None)).collect().await
     }
 
     #[tokio::test]
