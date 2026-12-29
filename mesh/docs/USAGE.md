@@ -1549,8 +1549,10 @@ redacts and restores telemetry credentials, diffs plugin command approvals,
 and executes inventory scans, model intents, and disk cache operations. The
 lane is documented in [plugins/host-control.md](plugins/host-control.md).
 
-Mesh discards legacy `[owner_control]` settings when it reads an existing node
-configuration and warns that the section is ignored.
+Mesh ignores the legacy `[owner_control]` section when loading a node
+configuration. Run `mesh-llm config validate` to see the compatibility warning.
+To check a specific file, run `mesh-llm config validate --config-path ./config.toml`.
+Remove the section and configure the listener in Operator.
 
 Mesh's own console and CLI use local-only loopback routes for their own
 actions: model load and drop, KV cache, and mesh guardrails. Those routes
