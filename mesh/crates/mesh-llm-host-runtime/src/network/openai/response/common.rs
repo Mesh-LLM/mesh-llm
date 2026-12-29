@@ -138,7 +138,8 @@ pub(in crate::network::openai) enum RouteAttemptResult {
     /// The peer answered 502–504 itself, or with a whole 200 that can't become
     /// the client's protocol. Treated like `RetryableUnavailable`, except that
     /// the same host is not retried on a fresh tunnel: the host is up and its
-    /// backend is no use, so the request moves on.
+    /// backend is no use, so the request moves on. So it does from a peer that
+    /// went silent when another host has the model: redialing it takes 10 s.
     RetryableUpstreamUnavailable,
     RetryableShedding {
         retry_after: std::time::Duration,

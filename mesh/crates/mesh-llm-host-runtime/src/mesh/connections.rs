@@ -613,8 +613,22 @@ impl Node {
         &self,
         peer_id: EndpointId,
     ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+        let (_, send, recv) = self.open_watched_inference_http_tunnel(peer_id).await?;
+        Ok((send, recv))
+    }
+
+    /// The same tunnel, with the connection it goes over, for a caller that
+    /// watches whether the peer is still there.
+    pub(crate) async fn open_watched_inference_http_tunnel(
+        &self,
+        peer_id: EndpointId,
+    ) -> Result<(
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    )> {
         self.ensure_provider_evidence_for_dispatch(peer_id).await?;
-        let tunnel = self.open_http_tunnel(peer_id).await?;
+        let tunnel = self.open_http_tunnel_on_connection(peer_id).await?;
         self.ensure_provider_evidence_for_dispatch(peer_id).await?;
         Ok(tunnel)
     }
@@ -626,6 +640,18 @@ impl Node {
         &self,
         peer_id: EndpointId,
     ) -> Result<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)> {
+        let (_, send, recv) = self.open_http_tunnel_on_connection(peer_id).await?;
+        Ok((send, recv))
+    }
+
+    async fn open_http_tunnel_on_connection(
+        &self,
+        peer_id: EndpointId,
+    ) -> Result<(
+        Connection,
+        iroh::endpoint::SendStream,
+        iroh::endpoint::RecvStream,
+    )> {
         // A private request may only leave this node for a node in its
         // private scope, whichever routing path chose the peer. Checked again
         // after the connection wait: a certificate can expire meanwhile.
@@ -650,7 +676,7 @@ impl Node {
                 .await;
         }
 
-        result
+        result.map(|(send, recv)| (conn, send, recv))
     }
 
     // --- Connection handling ---

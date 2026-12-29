@@ -19,7 +19,7 @@ const SILENT_CHECKS_PER_HEARTBEAT: u32 = 10;
 /// For how many checks in a row a connection has received nothing. Checks and
 /// not elapsed time, so a host that slept does not wake up to lost peers.
 #[derive(Default)]
-struct Silence {
+pub(super) struct Silence {
     /// The connection and its received datagrams when it was last heard.
     heard: Option<(usize, u64)>,
     checks: u32,
@@ -29,7 +29,7 @@ struct Silence {
 impl Silence {
     /// Record one check. True once the silence has lasted as long as the
     /// failed heartbeats that remove a peer.
-    fn is_lost(&mut self, heard: (usize, u64), relay_only: bool) -> bool {
+    pub(super) fn is_lost(&mut self, heard: (usize, u64), relay_only: bool) -> bool {
         if self.heard == Some(heard) {
             self.checks += 1;
             return self.checks >= self.allowed;

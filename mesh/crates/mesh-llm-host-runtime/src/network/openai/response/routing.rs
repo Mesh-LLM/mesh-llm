@@ -9,7 +9,10 @@ use super::probe::{ResponseProbe, probe_http_response, probe_http_response_local
 use super::receipt_watch::{ReceiptWatch, refuse_unwatched};
 use super::served_model_headers::{ServedModelHeaders, set_served_model_headers};
 use crate::logging::OpenAiRouteObserver;
-use crate::mesh;
+use crate::mesh::{
+    self,
+    heartbeat::{AnsweringPeer, PeerAnswer},
+};
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::forwarded_request::prepare_peer_forwarded_request;
 use crate::network::openai::request_normalize::ResponseAdapter;
@@ -310,7 +313,8 @@ pub(in crate::network::openai) async fn route_remote_attempt(
         Err(why) => return refuse_unwatched(tcp_stream, host_id, &why, route_observer).await,
     };
     let prefetched = watch.request(prefetched);
-    let (mut quic_send, mut quic_recv) = match node.open_inference_http_tunnel(host_id).await {
+    let tunnel = node.open_watched_inference_http_tunnel(host_id).await;
+    let (conn, mut quic_send, mut quic_recv) = match tunnel {
         Ok(tunnel) => tunnel,
         Err(err) => {
             tracing::warn!(
@@ -329,7 +333,10 @@ pub(in crate::network::openai) async fn route_remote_attempt(
     }
 
     watch.observe(tcp_stream, response_adapter);
-    let mut quic_recv = watch.upstream(&mut quic_recv, response_adapter);
+    // Another host has the model: do not wait 40 s for one that is gone.
+    let mut peer = retry_policy.availability.then(|| AnsweringPeer::new(conn));
+    let mut answer = PeerAnswer::new(&mut quic_recv, peer.as_mut());
+    let mut quic_recv = watch.upstream(&mut answer, response_adapter);
     let result = route_remote_attempt_after_forward_with_responses(
         tcp_stream,
         &mut quic_recv,
@@ -346,6 +353,12 @@ pub(in crate::network::openai) async fn route_remote_attempt(
     .await;
     quic_recv.finish();
     watch.stop_observing(tcp_stream);
+    if let Some(peer) = peer {
+        peer.remove_if_lost(node).await;
+        if result == RouteAttemptResult::RetryableUnavailable && peer.went_silent() {
+            return RouteAttemptResult::RetryableUpstreamUnavailable;
+        }
+    }
     if matches!(
         result,
         RouteAttemptResult::Delivered {

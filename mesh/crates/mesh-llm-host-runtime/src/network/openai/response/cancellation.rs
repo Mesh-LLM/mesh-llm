@@ -69,6 +69,12 @@ impl CancelUpstream for iroh::endpoint::RecvStream {
     }
 }
 
+impl<R: CancelUpstream> CancelUpstream for crate::mesh::heartbeat::PeerAnswer<'_, R> {
+    async fn cancel(&mut self) {
+        self.recv().cancel().await;
+    }
+}
+
 /// Pass `result` through, cancelling `upstream` first if the client left.
 ///
 /// Only `ClientDisconnected` cancels. Every other outcome either finished
