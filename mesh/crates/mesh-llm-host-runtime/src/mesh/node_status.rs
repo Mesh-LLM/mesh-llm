@@ -84,7 +84,7 @@ async fn sample_hardware(
     deadline: Duration,
     probe: impl FnOnce() -> (HostMetrics, Vec<GpuMetrics>) + Send + 'static,
 ) -> anyhow::Result<(Option<HostMetrics>, Vec<GpuMetrics>)> {
-    // The deadline includes contention. The blocking task owns the guard even
+    // The deadline includes contention. The probe owns the guard even
     // if every reader times out, so only one probe per node can be in flight.
     let sample = async {
         let mut cache = node.status_hardware_sample.clone().lock_owned().await;
@@ -93,16 +93,21 @@ async fn sample_hardware(
         {
             return Ok((Some(s.host.clone()), s.gpus.clone()));
         }
-        let (host, gpus) = tokio::task::spawn_blocking(move || {
-            let (host, gpus) = probe();
-            *cache = Some(StatusHardwareSample {
-                sampled_at: Instant::now(),
-                host: host.clone(),
-                gpus: gpus.clone(),
-            });
-            (host, gpus)
-        })
-        .await?;
+        // Tokio waits for started blocking tasks at shutdown. A stalled filesystem
+        // or driver must not keep the runtime alive after the last reader leaves.
+        let (send, receive) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new()
+            .name("node-status-probe".into())
+            .spawn(move || {
+                let (host, gpus) = probe();
+                *cache = Some(StatusHardwareSample {
+                    sampled_at: Instant::now(),
+                    host: host.clone(),
+                    gpus: gpus.clone(),
+                });
+                let _ = send.send((host, gpus));
+            })?;
+        let (host, gpus) = receive.await?;
         Ok((Some(host), gpus))
     };
     tokio::time::timeout(deadline, sample)
@@ -138,6 +143,38 @@ mod tests {
             after["runtime"]["serving_models"],
             serde_json::json!(["model-a"])
         );
+    }
+
+    #[test]
+    fn an_abandoned_probe_does_not_hold_runtime_shutdown_open() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (release, gate) = std::sync::mpsc::channel();
+        let (finished, done) = std::sync::mpsc::channel();
+        runtime.block_on(async {
+            let node = Node::new_for_tests(crate::mesh::NodeRole::Worker)
+                .await
+                .unwrap();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let read = sample_hardware(&node, Duration::from_secs(60), move || {
+                started.send(()).unwrap();
+                // Bound a regression even if dropping the runtime waits for this thread.
+                let released = gate.recv_timeout(Duration::from_secs(15)).is_ok();
+                let _ = finished.send(released);
+                (HostMetrics::default(), vec![])
+            });
+            tokio::select! {
+                result = read => panic!("probe finished before release: {result:?}"),
+                result = ready => result.unwrap(),
+            }
+        });
+
+        // The reader is gone. The runtime must be able to exit before the probe does.
+        drop(runtime);
+        release.send(()).expect("runtime waited for the probe");
+        assert!(done.recv_timeout(Duration::from_secs(15)).unwrap());
     }
 
     #[tokio::test]
