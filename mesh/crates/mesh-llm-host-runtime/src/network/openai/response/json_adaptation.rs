@@ -1,12 +1,12 @@
 use super::cache_cost::parse_cache_cost_from_json_body;
 use super::common::{
     ResponseRetryPolicy, RouteAttemptResult, parse_token_usage_from_json_body,
-    retryable_quality_result,
+    retryable_quality_result, retryable_route_result_from_error,
 };
 use super::probe::{
     ParsedResponseHeaders, RESPONSE_BODY_IDLE_TIMEOUT, ResponseBodyReadLimits, ResponseProbe,
-    append_capsule_nonce_headers, append_mesh_request_id_header, append_mesh_served_by_header,
-    read_transformed_response_body, try_parse_response_headers,
+    append_mesh_request_id_header, append_mesh_served_by_header, read_transformed_response_body,
+    try_parse_response_headers,
 };
 use super::relay::relay_error_response;
 use crate::logging::OpenAiRouteObserver;
@@ -147,25 +147,37 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
     let mut buffered = probe.buffered;
     let parsed = try_parse_response_headers(&buffered)?
         .ok_or_else(|| anyhow!("incomplete HTTP response"))?;
-    let body = read_whole_response_body(reader, &mut buffered, &parsed).await?;
+    let body = match read_whole_response_body(reader, &mut buffered, &parsed).await {
+        Ok(body) => body,
+        // Nothing has reached the client yet, so another target can still
+        // answer, also when the client asked for a stream.
+        Err(err) => return Ok(retryable_route_result_from_error(&err)),
+    };
     let body = body.as_slice();
     if let Some(result) = retryable_quality_result(body, retry_policy) {
         return Ok(result);
     }
     let translated_body = if anthropic {
         let value = match serde_json::from_slice::<serde_json::Value>(body) {
-            Ok(value) if (200..300).contains(&status_code) || value.get("error").is_some() => value,
+            Ok(value) if (200..300).contains(&status_code) => value,
+            Ok(value) if !value["error"].is_null() => value,
             Ok(_) => {
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without an error envelope")}})
             }
             Err(_) if !(200..300).contains(&status_code) => {
                 serde_json::json!({"error":{"type":"server_error","message":format!("upstream returned HTTP {status_code} without a JSON error body")}})
             }
-            Err(error) => return Err(error.into()),
+            // JSON that stops early may be a cut body, unless its framing says it is whole.
+            Err(error) if error.is_eof() && parsed.body_ends_with_connection() => {
+                return Ok(RouteAttemptResult::RetryableUnavailable);
+            }
+            Err(_) => return Ok(RouteAttemptResult::RetryableUpstreamUnavailable),
         };
-        serde_json::to_vec(&skippy_inference_api::anthropic::translate_chat_value(
-            &value,
-        )?)?
+        match skippy_inference_api::anthropic::translate_chat_value(&value) {
+            Ok(message) => serde_json::to_vec(&message)?,
+            // The host answered in full: asking it again only pays for the same answer twice.
+            Err(_) => return Ok(RouteAttemptResult::RetryableUpstreamUnavailable),
+        }
     } else {
         match responses_turn {
             Some(turn) => {
@@ -200,14 +212,9 @@ pub(in crate::network::openai::response) async fn relay_translated_json<R: Async
         "HTTP/1.1 {status_code} {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         translated_body.len()
     );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
+    append_mesh_request_id_header(&mut header, request_id);
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
     header.push_str("Connection: close\r\n\r\n");
     tcp_stream
         .write_all(header.as_bytes())
@@ -279,11 +286,6 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     let mut header = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
         normalized_body.len()
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
@@ -549,62 +551,6 @@ mod tests {
         assert_eq!(
             parsed["choices"][0]["message"]["tool_calls"][0]["function"]["name"],
             "lookup_fixture_fact"
-        );
-    }
-
-    #[tokio::test]
-    async fn relay_normalized_chat_completion_json_echoes_capsule_nonce_headers() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let body = br#"{"id":"chatcmpl-a","object":"chat.completion","created":1,"model":"test","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
-        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let header = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nx-capsule-client-nonce: nonce-under-test\r\nx-capsule-nonce-origin: frontend\r\n\r\n",
-            body.len()
-        );
-        let header_end = header.len();
-        let server_task = tokio::spawn(async move {
-            let (client_socket, _) = listener.accept().await.unwrap();
-            let mut client_socket: ClientStream = client_socket.into();
-            let probe = ResponseProbe {
-                buffered: header.into_bytes(),
-                header_end,
-                status_code: 200,
-                retryable_context_overflow: false,
-            };
-            relay_normalized_chat_completion_json(
-                &mut client_socket,
-                &mut upstream_reader,
-                probe,
-                ResponseRetryPolicy::next_target_available(false),
-                None,
-                OpenAiRouteObserver::default(),
-                RequestId::new(),
-            )
-            .await
-            .expect("relay")
-        });
-
-        upstream_writer.write_all(body).await.unwrap();
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let mut output = Vec::new();
-        tokio::time::timeout(Duration::from_secs(1), client.read_to_end(&mut output))
-            .await
-            .expect("relay should not wait for upstream keep-alive close")
-            .unwrap();
-        drop(upstream_writer);
-        server_task.await.expect("server task");
-
-        let output_text = String::from_utf8_lossy(&output);
-        assert!(
-            output_text.contains("x-capsule-client-nonce: nonce-under-test\r\n"),
-            "public-proxy JSON response must echo the client nonce header: {output_text}"
-        );
-        assert!(
-            output_text.contains("x-capsule-nonce-origin: frontend\r\n"),
-            "public-proxy JSON response must echo the nonce origin marker: {output_text}"
         );
     }
 

@@ -152,12 +152,25 @@ pub(crate) struct TuneBenchmarkTrial {
     // function that computes this value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decode_only_tok_s: Option<f64>,
+    // Use `uncached_ms` for the prefill time: `ttft_ms` also covers the request
+    // and the first token. Null, meaning unknown and not uncached, when the
+    // trial failed or the server left out a count or timing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefill: Option<TuneBenchmarkPrefillStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timings: Option<TuneBenchmarkTimingStats>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+// The measured request's prompt, as the server counted it.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+pub(crate) struct TuneBenchmarkPrefillStats {
+    pub cached_tokens: u64,
+    pub uncached_tokens: u64,
+    pub uncached_ms: f64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -179,18 +192,23 @@ pub(crate) enum TuneBenchmarkTrialStatus {
     Failed,
 }
 
-// Schema/comparability marker for `ttft_ms` / `decode_only_tok_s`. Recorded
+// Schema/comparability marker for the streamed metrics. Recorded
 // on every benchmark target report; `#[serde(default)]` makes a pre-task-18
 // JSON report (missing this field entirely) deserialize as
 // `NonStreamingHistorical` instead of silently reading as comparable
-// streaming data. `decode_tok_s` itself is unaffected: its definition never
-// changed and stays comparable across both schema versions.
+// streaming data. `decode_tok_s` has kept its definition: completion tokens
+// over the whole request, prefill included.
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum TuneBenchmarkMetricsSchema {
     #[default]
     NonStreamingHistorical,
+    // The readiness request sent the same prompt, so `ttft_ms` and
+    // `decode_tok_s` can leave out most of its prefill.
     StreamingV1,
+    // The readiness request sends a different prompt. That a trial was uncached
+    // is known only from `prefill.cached_tokens` being zero.
+    StreamingV2,
 }
 
 // Frozen definition of what one benchmark "trial" and one "pair" mean,

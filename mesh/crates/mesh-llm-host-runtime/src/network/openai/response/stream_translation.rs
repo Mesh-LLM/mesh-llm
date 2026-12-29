@@ -4,8 +4,8 @@ use super::common::{
     parse_token_usage_from_json_body,
 };
 use super::probe::{
-    ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
-    append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
+    ResponseProbe, append_mesh_request_id_header, append_mesh_served_by_header,
+    response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
@@ -289,11 +289,11 @@ pub(super) async fn write_captured_sse_event(
         .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
 }
 
-pub(in crate::network::openai) async fn write_incomplete_chat_error(
+async fn write_incomplete_chat_error(
     stream: &mut ClientStream,
     capture: &mut Option<OpenAiStreamArtifactCapture>,
 ) -> Result<()> {
-    if stream.is_remote_ingress() {
+    if stream.is_mesh_peer() {
         return Ok(());
     }
     let error = serde_json::json!({
@@ -305,6 +305,21 @@ pub(in crate::network::openai) async fn write_incomplete_chat_error(
         }
     });
     write_captured_sse_event(stream, capture, None, &error.to_string()).await
+}
+
+/// Only the final HTTP client should see an error event. Leave the peer
+/// transport unterminated so a direct client detects the failed read.
+pub(in crate::network::openai) async fn close_incomplete_chat(
+    stream: &mut ClientStream,
+    capture: &mut Option<OpenAiStreamArtifactCapture>,
+) {
+    use tokio::io::AsyncWriteExt;
+    let _ = write_incomplete_chat_error(stream, capture).await;
+    stream.finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
+    if !stream.is_mesh_peer() {
+        let _ = stream.write_all(b"0\r\n\r\n").await;
+    }
+    let _ = stream.shutdown().await;
 }
 
 pub(super) use normalized_chat_stream::relay_normalized_chat_completion_stream;
@@ -609,58 +624,6 @@ mod tests {
         assert!(body.contains("hello"));
         assert!(body.contains("data: [DONE]"));
         assert_eq!(media_kind.as_deref(), Some("text/event-stream"));
-    }
-
-    #[tokio::test]
-    async fn relay_normalized_chat_completion_stream_echoes_capsule_nonce_headers() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nx-capsule-client-nonce: nonce-under-test\r\nx-capsule-nonce-origin: frontend\r\n\r\n";
-        let server_task = tokio::spawn(async move {
-            let (client_socket, _) = listener.accept().await.unwrap();
-            let mut client_socket: ClientStream = client_socket.into();
-            let probe = ResponseProbe {
-                buffered: header.to_vec(),
-                header_end: header.len(),
-                status_code: 200,
-                retryable_context_overflow: false,
-            };
-            relay_normalized_chat_completion_stream(
-                &mut client_socket,
-                &mut upstream_reader,
-                probe,
-                ResponseRetryPolicy::next_target_available(false),
-                None,
-                OpenAiRouteObserver::default(),
-                RequestId::new(),
-            )
-            .await
-            .expect("relay")
-        });
-
-        upstream_writer
-            .write_all(b"data: {\"id\":\"chatcmpl-y\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"qwen\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-            .await
-            .unwrap();
-        upstream_writer.shutdown().await.unwrap();
-
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let mut output = Vec::new();
-        client.read_to_end(&mut output).await.unwrap();
-        server_task.await.expect("server task");
-
-        let output_text = String::from_utf8_lossy(&output);
-        assert!(
-            output_text.contains("x-capsule-client-nonce: nonce-under-test\r\n"),
-            "public-proxy SSE response must echo the client nonce header: {output_text}"
-        );
-        assert!(
-            output_text.contains("x-capsule-nonce-origin: frontend\r\n"),
-            "public-proxy SSE response must echo the nonce origin marker: {output_text}"
-        );
     }
 
     #[tokio::test]

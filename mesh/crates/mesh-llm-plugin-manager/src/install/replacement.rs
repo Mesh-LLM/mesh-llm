@@ -99,7 +99,12 @@ async fn prepare_resolved_plugin(
         .resolve_release(&resolved.source, resolved.version.as_ref())
         .await?;
 
-    if let Some(outcome) = unchanged_install(current.as_ref(), &release.tag_name, host_version)? {
+    if let Some(outcome) = unchanged_install(
+        current.as_ref(),
+        &release.tag_name,
+        resolved.sha256.as_deref(),
+        host_version,
+    )? {
         progress.report(PluginProgressEvent::AlreadyCurrent {
             name: outcome.metadata.name.clone(),
             version: outcome.metadata.installed_version.clone(),

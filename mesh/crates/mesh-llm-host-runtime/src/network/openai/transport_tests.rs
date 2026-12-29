@@ -32,7 +32,7 @@ impl Clock for DeterministicClock {
 struct TransportProxySink {
     proxy_records: Mutex<Vec<ProxyRecord>>,
     summaries: Mutex<HashMap<String, RequestSummaryEntry>>,
-    artifact_pointers: Mutex<Vec<(String, serde_json::Value)>>,
+    artifact_captures: AtomicU64,
 }
 
 impl TransportProxySink {
@@ -48,13 +48,6 @@ impl TransportProxySink {
             .lock()
             .expect("transport summaries lock")
             .len()
-    }
-
-    fn artifact_pointers(&self) -> Vec<(String, serde_json::Value)> {
-        self.artifact_pointers
-            .lock()
-            .expect("transport artifact pointers lock")
-            .clone()
     }
 }
 
@@ -80,16 +73,12 @@ impl PersistSink for TransportProxySink {
         Ok(())
     }
 
-    async fn persist_artifact_pointer(
+    async fn persist_artifact_capture(
         &self,
-        request_id: String,
-        artifact_data: serde_json::Value,
-    ) -> Result<(), String> {
-        self.artifact_pointers
-            .lock()
-            .expect("transport artifact pointers lock")
-            .push((request_id, artifact_data));
-        Ok(())
+        _entry: crate::logging::ArtifactCaptureEntry,
+    ) -> Result<crate::logging::ArtifactPersistenceStatus, String> {
+        self.artifact_captures.fetch_add(1, AtomicOrdering::Relaxed);
+        Ok(crate::logging::ArtifactPersistenceStatus::Written)
     }
 
     async fn persist_proxy_record(&self, proxy_json: String) -> Result<(), String> {
@@ -104,19 +93,6 @@ impl PersistSink for TransportProxySink {
         &self,
         _record: crate::logging::OperationalAuditRecord,
     ) -> Result<(), String> {
-        Ok(())
-    }
-
-    async fn persist_webhook_delivery(
-        &self,
-        _request_id: Option<String>,
-        _status_code: u16,
-        _error: Option<String>,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
-    async fn persist_cleanup_run(&self, _deleted_count: u64) -> Result<(), String> {
         Ok(())
     }
 }

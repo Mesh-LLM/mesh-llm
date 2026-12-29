@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 
 import { useConfigQuery } from '@/features/configuration/api/use-config-query'
+import * as pluginCommandConfirmation from '@/features/configuration/api/plugin-command-confirmation'
 import { setOwnerControlCredential } from '@/features/configuration/api/owner-control-credential'
+import { configKeys } from '@/lib/query/query-keys'
 import type {
   RuntimeConfigControlStatePayload,
   RuntimeConfigSchemaEntry,
@@ -601,6 +603,118 @@ describe('useConfigQuery', () => {
 
     expect(readSettingValue(result.current.data!, 'defaults.request_defaults.reasoning_format')).toBe('deepseek')
     expect(result.current.controlConfigQuery.data?.snapshot?.revision).toBe(7)
+  })
+
+  it('rejects applyDefaults if config_hash changes in cache while awaiting plugin command approval', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const pluginSchema: RuntimeConfigSchemaReference = {
+      plugin_instances: [
+        {
+          name: 'scanner',
+          enabled: true,
+          source_repository: 'local',
+          installed_version: '1.0.0',
+          has_config_schema: true,
+          allow_unvalidated_config: false
+        }
+      ],
+      settings: [
+        ...CONFIG_SCHEMA_REFERENCE.settings,
+        {
+          canonical_path: 'plugin.<plugin-name>.command',
+          owner: 'built_in',
+          source: { kind: 'built_in' },
+          value_schema: { kind: 'string' },
+          support: 'supported',
+          control_surfaces: ['config_file', 'owner_control'],
+          apply_mode: 'dynamic_apply',
+          restart_scope: 'process_restart',
+          visibility: 'user',
+          presentation: {
+            label: 'Command',
+            help: 'Plugin executable.',
+            category_id: 'plugins',
+            category_label: 'Plugins',
+            category_summary: 'Plugin settings',
+            category_order: 50,
+            setting_order: 10,
+            control_hint: 'text'
+          }
+        }
+      ]
+    }
+    let applyCalled = false
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.endsWith('/api/status')) return jsonResponse(STATUS_PAYLOAD)
+      if (url.endsWith('/api/models')) return jsonResponse(MODELS_RESPONSE)
+      if (url.endsWith('/api/runtime/control-bootstrap')) {
+        return jsonResponse({
+          enabled: true,
+          local_only: true,
+          requires_explicit_remote_endpoint: false,
+          endpoint: 'control://owner'
+        })
+      }
+      if (url.endsWith('/api/runtime/config-schema')) return jsonResponse(pluginSchema)
+      if (url.endsWith('/api/runtime/config-control-state')) return jsonResponse({ settings: {} })
+      if (url.endsWith('/api/runtime/control/get-config')) {
+        return jsonResponse({
+          snapshot: {
+            revision: 7,
+            config_hash: 'initial-hash',
+            config: {
+              version: 1,
+              plugin: [{ name: 'scanner', command: '/bin/old' }]
+            }
+          }
+        })
+      }
+      if (url.endsWith('/api/runtime/control/apply-config')) {
+        applyCalled = true
+        return jsonResponse({ success: true, current_revision: 8, config_hash: 'saved-hash', apply_mode: 'live' })
+      }
+      throw new Error(`Unexpected fetch request: ${url}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const confirmSpy = vi.spyOn(pluginCommandConfirmation, 'confirmPluginCommands').mockImplementation(async () => {
+      // Simulate a reconnect updating cached config_hash while the user reviews the approval dialog.
+      queryClient.setQueryData(configKeys.runtimeControl(), (current: Record<string, unknown> | undefined) => {
+        if (!current) return current
+        const snapshot = current.snapshot as Record<string, unknown>
+        return {
+          ...current,
+          snapshot: { ...snapshot, config_hash: 'restarted-hash' }
+        }
+      })
+      return true
+    })
+
+    const { result } = renderHook(() => useConfigQuery({ enabled: true }), { wrapper })
+    await waitFor(() => expect(result.current.data).toBeDefined())
+
+    await expect(
+      result.current.applyDefaults({
+        values: {
+          ...readDefaultsValues(result.current.data!),
+          'plugin.scanner.command': '/bin/new'
+        },
+        nodes: result.current.data!.nodes,
+        assigns: result.current.data!.assigns,
+        catalog: result.current.data!.catalog,
+        modelPlacementPaths: result.current.data!.modelPlacementPaths,
+        expectedRevision: 7,
+        expectedConfigHash: 'initial-hash'
+      })
+    ).rejects.toThrow(/configuration changed on the node/i)
+    expect(confirmSpy).toHaveBeenCalledTimes(1)
+    expect(applyCalled).toBe(false)
   })
 })
 

@@ -86,6 +86,10 @@ struct ActiveDownloadState {
     per_repo_sources: BTreeMap<String, Option<Vec<String>>>,
     cli_source_override: Option<String>,
     plugin_manager: Option<(PluginManager, tokio::runtime::Handle)>,
+    /// Set while a [`TestDownloadPolicyGuard`] is alive, so a config applied by
+    /// a test running in parallel doesn't replace that guard's policy.
+    #[cfg(test)]
+    held_by_test: bool,
 }
 
 static DOWNLOAD_STATE: LazyLock<RwLock<ActiveDownloadState>> =
@@ -105,6 +109,7 @@ fn collect_per_model_and_repo_sources(
     entries: impl IntoIterator<Item = (String, Vec<String>)>,
 ) -> IndexedModelSources {
     let mut per_model_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut exact_names: Vec<(String, Vec<String>)> = Vec::new();
     let mut repo_candidates: Vec<(String, Vec<String>)> = Vec::new();
 
     for (raw_model, raw_sources) in entries {
@@ -117,6 +122,7 @@ fn collect_per_model_and_repo_sources(
             continue;
         }
         per_model_sources.insert(normalize_model_key(trimmed), normalized_sources.clone());
+        exact_names.push((trimmed.to_string(), normalized_sources.clone()));
         if let Some(repo) = extract_repo_identity(trimmed) {
             repo_candidates.push((repo, normalized_sources.clone()));
         }
@@ -137,6 +143,9 @@ fn collect_per_model_and_repo_sources(
             }
         }
     }
+
+    // Two entries can differ in letter case only, as two files of one repo do.
+    per_model_sources.extend(exact_names);
 
     let mut per_repo_sources: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
     for (repo, sources) in repo_candidates {
@@ -198,6 +207,10 @@ pub(crate) fn refresh_download_policy_from_config(config: &MeshConfig) {
     let mut state = DOWNLOAD_STATE
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[cfg(test)]
+    if state.held_by_test {
+        return;
+    }
     state.downloads = config.downloads.clone();
     state.per_model_sources = per_model_sources;
     state.per_repo_sources = per_repo_sources;
@@ -210,8 +223,10 @@ fn lookup_per_model_sources<'a>(
     if per_model_sources.is_empty() {
         return None;
     }
-    let normalized = normalize_model_key(model_id);
-    if let Some(sources) = per_model_sources.get(&normalized) {
+    if let Some(sources) = per_model_sources
+        .get(model_id.trim())
+        .or_else(|| per_model_sources.get(&normalize_model_key(model_id)))
+    {
         return Some(sources);
     }
     if let Some(catalog_model) = crate::models::remote_catalog::find_loaded_model_exact(model_id) {
@@ -522,6 +537,7 @@ pub(crate) fn set_download_policy_with_options_for_test(
             per_repo_sources,
             cli_source_override,
             plugin_manager: plugin_entry,
+            held_by_test: true,
         },
     );
     TestDownloadPolicyGuard { previous }
@@ -530,6 +546,16 @@ pub(crate) fn set_download_policy_with_options_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
+
+    #[test]
+    #[serial]
+    fn applying_a_config_keeps_the_policy_a_test_holds() {
+        let _policy =
+            set_download_policy_for_test(vec!["corp-s3".into()], BTreeMap::new(), None, None);
+        refresh_download_policy_from_config(&MeshConfig::default());
+        assert_eq!(effective_sources_for_model(None), ["corp-s3"]);
+    }
 
     #[test]
     fn parse_direct_uri_scheme_recognizes_plugin_uris_and_excludes_hf_and_paths() {

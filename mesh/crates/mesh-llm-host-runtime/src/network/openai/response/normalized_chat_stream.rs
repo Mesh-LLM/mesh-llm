@@ -1,6 +1,7 @@
 //! Client-facing chat SSE normalization. Billing watermarks remain on the peer transport.
 use super::normalized_stream_completion::finish_normalized_chat_stream;
 use super::*;
+use crate::network::openai::response::raw_stream_inspector::BodyFraming;
 use crate::network::openai::response::stream_resume;
 use serde_json::Value;
 
@@ -56,7 +57,7 @@ fn hold_usage_frame(data: &str, pending: &mut Option<String>) -> bool {
             .and_then(serde_json::Value::as_array)
             .is_some_and(Vec::is_empty)
             && value.get("usage").is_some_and(serde_json::Value::is_object)
-            && value.get("error").is_none()
+            && value["error"].is_null()
     });
     // A usage-only frame between deltas is a billing watermark, not the
     // terminal usage frame OpenAI clients expect. Keep only a trailing one.
@@ -270,28 +271,28 @@ async fn read_resumable<R: AsyncRead + Unpin>(
     }
 }
 
-async fn read_with_terminal_error<R: AsyncRead + Unpin>(
-    reader: &mut R,
-    chunk: &mut [u8],
-    resumable: bool,
-    stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    progress: (bool, bool),
+/// A broken read after the backend's error only ends the stream: the client has
+/// that error, and nothing resumes a failed stream.
+fn end_after_error(
+    read: Result<usize>,
+    upstream_error_seen: bool,
+    read_failed: &mut bool,
 ) -> Result<usize> {
-    let result = read_resumable(reader, chunk, resumable).await;
-    if let Err(error) = &result {
-        let upstream = matches!(
-            error.downcast_ref::<crate::network::openai::response::common::RelayIoError>(),
-            Some(crate::network::openai::response::common::RelayIoError::UpstreamRead(_))
-        );
-        if upstream && normalized_stream_is_truncated(progress.0, progress.1) {
-            write_incomplete_chat_error(stream, capture).await?;
-            stream.finish_wire_bytes(
-                skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-            );
-            let _ = stream.write_all(b"0\r\n\r\n").await;
-            let _ = stream.shutdown().await;
-        }
+    *read_failed = upstream_error_seen && read.is_err();
+    if *read_failed { Ok(0) } else { read }
+}
+
+async fn handle_stream_read(
+    read: Result<usize>,
+    upstream_error_seen: bool,
+    read_failed: &mut bool,
+    assembly: &StreamedChatAssembly,
+    tcp_stream: &mut ClientStream,
+    response_capture: &mut Option<crate::logging::OpenAiStreamArtifactCapture>,
+) -> Result<usize> {
+    let result = end_after_error(read, upstream_error_seen, read_failed);
+    if result.is_err() && (!assembly.finished || assembly.multi_choice) {
+        super::close_incomplete_chat(tcp_stream, response_capture).await;
     }
     result
 }
@@ -368,11 +369,6 @@ async fn open_relayed_stream(
 ) -> Result<Option<crate::logging::OpenAiStreamArtifactCapture>> {
     let mut header = String::from(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
@@ -452,6 +448,9 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         .await;
     }
 
+    let mut framing = BodyFraming::new(parsed.chunked, parsed.content_length);
+    framing.feed(&probe.buffered[parsed.header_end..], |_| {});
+    let mut read_failed = false;
     let mut carry = String::new();
     let mut partial_char = Vec::new();
     push_utf8(
@@ -541,19 +540,21 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         }
 
         let mut chunk = [0u8; 8192];
-        let resumable = can_hand_off_stream(&assembly, &delivered);
-        let n = read_with_terminal_error(
-            reader,
-            &mut chunk,
-            resumable,
+        let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
+        let read = read_resumable(reader, &mut chunk, resumable).await;
+        let n = handle_stream_read(
+            read,
+            upstream_error_seen,
+            &mut read_failed,
+            &assembly,
             tcp_stream,
             &mut response_capture,
-            (done_seen, upstream_error_seen),
         )
         .await?;
         if n == 0 {
             break;
         }
+        framing.feed(&chunk[..n], |_| {});
         push_utf8(&mut carry, &mut partial_char, &chunk[..n]);
         if carry.contains('\r') {
             carry = carry.replace("\r\n", "\n");
@@ -584,7 +585,7 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
     finish_normalized_chat_stream(
         tcp_stream,
         route_observer,
-        (done_seen, upstream_error_seen),
+        (done_seen, upstream_error_seen, framing.is_cut(read_failed)),
         response_capture,
         &assembly,
         observed_usage,
@@ -692,6 +693,13 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn billing_watermarks_with_a_null_error_do_not_reach_the_client() {
+        let body = frames(true).replace("\"usage\":", "\"error\":null,\"usage\":");
+        let (wire, _) = relay(body, RequestId::new()).await;
+        assert_eq!(wire.matches("\"usage\"").count(), 1, "{wire}");
+    }
+
+    #[tokio::test]
     async fn usage_precedes_upstream_error_without_hiding_error() {
         let usage = json!({"choices":[],"usage":{"completion_tokens":2}});
         let error = json!({"error":{"message":"generation failed","type":"backend_error"}});
@@ -711,6 +719,7 @@ mod tests {
         let (wire, result) = relay(body, RequestId::new()).await;
         assert!(result.is_err());
         assert_eq!(wire.matches("\"usage\"").count(), 1);
+        assert!(!wire.contains("upstream_stream_incomplete"));
         assert!(!wire.contains("[DONE]"));
     }
 
@@ -910,14 +919,6 @@ mod tests {
         reader: R,
         resume_raw: Option<Vec<u8>>,
     ) -> (String, Result<RouteAttemptResult>) {
-        relay_stream_with_origin(reader, resume_raw, false).await
-    }
-
-    async fn relay_stream_with_origin<R: AsyncRead + Unpin + Send + 'static>(
-        reader: R,
-        resume_raw: Option<Vec<u8>>,
-        remote: bool,
-    ) -> (String, Result<RouteAttemptResult>) {
         let header =
             b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -929,9 +930,6 @@ mod tests {
                 }
                 let (socket, _) = listener.accept().await.unwrap();
                 let mut client = ClientStream::from(socket);
-                if remote {
-                    client.mark_remote_ingress();
-                }
                 let mut reader = reader;
                 relay_normalized_chat_completion_stream(
                     &mut client,
@@ -1004,34 +1002,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unresumed_read_failure_reports_one_error_only_at_the_final_client() {
-        for remote in [false, true] {
-            let body = format!("data: {}\n\n", chunk("partial"));
-            let (wire, result) =
-                relay_stream_with_origin(PrefixThenBroken(body.into_bytes()), None, remote).await;
-            assert!(result_is_upstream_read_error(result));
-            assert_eq!(
-                wire.matches("upstream_stream_incomplete").count(),
-                usize::from(!remote),
-                "{wire}"
-            );
-            assert_eq!(wire.matches("partial").count(), 1, "{wire}");
-            assert!(!wire.contains("[DONE]"), "{wire}");
-            assert!(wire.ends_with("0\r\n\r\n"), "{wire}");
-        }
-    }
-
-    #[tokio::test]
-    async fn backend_error_before_read_failure_is_not_followed_by_an_incomplete_error() {
-        let body =
-            "data: {\"error\":{\"message\":\"backend failed\",\"type\":\"server_error\"}}\n\n";
-        let (wire, result) = relay_stream(PrefixThenBroken(body.as_bytes().to_vec()), None).await;
-        assert!(result_is_upstream_read_error(result));
-        assert_eq!(wire.matches("backend failed").count(), 1, "{wire}");
-        assert!(!wire.contains("upstream_stream_incomplete"), "{wire}");
-    }
-
-    #[tokio::test]
     async fn a_broken_read_before_first_content_keeps_its_error() {
         let (wire, result) = relay_stream(PrefixThenBroken(vec![]), Some(resume_request(40))).await;
         assert!(
@@ -1055,6 +1025,7 @@ mod tests {
             result_is_upstream_read_error(result),
             "a broken read on a spent cap must surface as an upstream read error"
         );
+        assert_eq!(wire.matches("upstream_stream_incomplete").count(), 1);
         assert!(wire.contains("one") && wire.contains("two"));
         assert!(!wire.contains("[DONE]"));
     }
@@ -1098,6 +1069,32 @@ mod tests {
         );
         assert!(wire.contains("two tokens"));
         assert!(!wire.contains("[DONE]"));
+    }
+
+    #[tokio::test]
+    async fn a_broken_read_after_an_error_frame_still_ends_the_stream() {
+        // The same stream without the error frame is held for a continuation.
+        // Nothing continues a failed one, and its client has the error already.
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: {}\n\n",
+            chunk("partial"),
+            json!({"choices": [], "usage": {"completion_tokens": 1}}),
+            json!({"error": {"message": "model crashed", "type": "server_error"}})
+        );
+        let (wire, result) = relay_stream(
+            PrefixThenBroken(body.into_bytes()),
+            Some(resume_request(40)),
+        )
+        .await;
+        assert!(wire.contains("model crashed"));
+        assert!(wire.ends_with("0\r\n\r\n"), "{wire}");
+        assert_eq!(
+            result.unwrap(),
+            RouteAttemptResult::CommittedStreamFailure {
+                status_code: 200,
+                cause: CommittedStreamFailureCause::BackendError,
+            }
+        );
     }
 
     #[tokio::test]

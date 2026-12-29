@@ -55,6 +55,7 @@ fn canonical_public_field_count() -> usize {
         include_str!("model/receipts.rs"),
         include_str!("model/downloads.rs"),
         include_str!("model/request_tiers.rs"),
+        include_str!("model/network.rs"),
     ];
     let occurrences = [
         ("MeshConfig", 1usize),
@@ -88,6 +89,7 @@ fn canonical_public_field_count() -> usize {
         ("LoggingArtifactConfig", 1),
         ("LoggingWebhookConfig", 1),
         ("RequestTiersConfig", 1),
+        ("NetworkConfig", 1),
     ];
     let nested = [
         "RequestTiersConfig",
@@ -124,6 +126,7 @@ fn canonical_public_field_count() -> usize {
         "LoggingConfig",
         "LoggingArtifactConfig",
         "LoggingWebhookConfig",
+        "NetworkConfig",
     ];
     let ignored = [
         "extra",
@@ -132,6 +135,7 @@ fn canonical_public_field_count() -> usize {
         "source_directory", // runtime origin, skipped by config serialization
         "lifecycle_log_parser_override",
         "download_override",
+        "dns_fallback_override", // set from the environment, never saved
         "settings",
     ];
     // The `[[models]]` and `[[plugin]]` lists hold entries, not leaves; a

@@ -227,6 +227,7 @@ async fn answer_virtual_model(
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        request.client_nonce.clone(),
         crate::network::openai::routing_scope::is_peer_caller(&request.raw),
         announced,
     )
@@ -286,7 +287,7 @@ mod tests {
         client.write_all(wire.as_bytes()).await.unwrap();
         let mut request = proxy::read_http_request(&mut stream).await.unwrap();
         {
-            let mut begin = Box::pin(AnnouncedExchange::begin(
+            let mut begin = std::pin::pin!(AnnouncedExchange::begin(
                 &plugins,
                 &mut request,
                 "committee",

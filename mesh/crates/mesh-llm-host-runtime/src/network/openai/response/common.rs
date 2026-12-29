@@ -135,9 +135,10 @@ pub(in crate::network::openai) enum RouteAttemptResult {
     },
     RetryableTimeout,
     RetryableUnavailable,
-    /// The peer answered 502–504 itself. Treated like `RetryableUnavailable`,
-    /// except that the same host is not retried on a fresh tunnel: the host
-    /// is up and said its backend is not, so the request moves on.
+    /// The peer answered 502–504 itself, or with a whole 200 that can't become
+    /// the client's protocol. Treated like `RetryableUnavailable`, except that
+    /// the same host is not retried on a fresh tunnel: the host is up and its
+    /// backend is no use, so the request moves on.
     RetryableUpstreamUnavailable,
     RetryableShedding {
         retry_after: std::time::Duration,
@@ -325,7 +326,7 @@ pub(in crate::network::openai) fn target_health_outcome_for_attempt(
     }
 }
 
-fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
+pub(in crate::network::openai) fn is_disconnect_kind(kind: std::io::ErrorKind) -> bool {
     matches!(
         kind,
         std::io::ErrorKind::BrokenPipe
@@ -720,6 +721,28 @@ mod tests {
     }
     use crate::network::openai::response_quality::ResponseQualityFailure;
     use std::time::Duration;
+
+    #[test]
+    fn caller_capped_empty_reply_does_not_select_another_target() {
+        let body = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"length"}],"usage":{"completion_tokens":16}}"#;
+        let policy = ResponseRetryPolicy::next_target_available(true);
+        assert!(
+            retryable_quality_result(body, policy.with_caller_completion_cap(Some(16))).is_none()
+        );
+        assert!(matches!(
+            retryable_quality_result(body, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::LengthFinishReason
+            ))
+        ));
+        let empty = br#"{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}"#;
+        assert!(matches!(
+            retryable_quality_result(empty, policy),
+            Some(RouteAttemptResult::RetryableResponseQuality(
+                ResponseQualityFailure::EmptyAssistantOutput
+            ))
+        ));
+    }
 
     #[test]
     fn test_route_attempt_result_label_values() {

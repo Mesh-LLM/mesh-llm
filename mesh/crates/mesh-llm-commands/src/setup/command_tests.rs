@@ -262,3 +262,17 @@ fn github_summary_reports_nonfatal_star_request_failure() {
         "not starred; GitHub star request failed: timed out running `gh api`"
     );
 }
+
+#[test]
+fn setup_shows_the_runtime_download_progress() {
+    let actions = CliSetupActions::new(
+        SetupEnvironment {
+            platform: SetupPlatform::Windows,
+            interactive: false,
+        },
+        crate::runtime_native::NativeRuntimeConfigSelection::default(),
+        false,
+    );
+
+    assert!(actions.runtime_options().progress.is_some());
+}

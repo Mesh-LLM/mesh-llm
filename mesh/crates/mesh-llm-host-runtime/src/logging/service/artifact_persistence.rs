@@ -310,14 +310,6 @@ mod tests {
             Ok(())
         }
 
-        async fn persist_artifact_pointer(
-            &self,
-            _request_id: String,
-            _artifact_data: serde_json::Value,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
         async fn persist_artifact_capture(
             &self,
             entry: ArtifactCaptureEntry,
@@ -349,19 +341,6 @@ mod tests {
         }
 
         async fn persist_audit_entry(&self, _record: OperationalAuditRecord) -> Result<(), String> {
-            Ok(())
-        }
-
-        async fn persist_webhook_delivery(
-            &self,
-            _request_id: Option<String>,
-            _status_code: u16,
-            _error: Option<String>,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
-        async fn persist_cleanup_run(&self, _deleted_count: u64) -> Result<(), String> {
             Ok(())
         }
     }

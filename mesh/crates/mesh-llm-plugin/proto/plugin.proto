@@ -616,6 +616,8 @@ enum ServiceKind {
   // Host-private model source (model_source.v1), never projected as MCP or
   // plugin HTTP.
   SERVICE_KIND_MODEL_SOURCE = 8;
+  // Host-private stage authorization and terminal reports (stage_session.v1).
+  SERVICE_KIND_STAGE_SESSION = 9;
 }
 
 message InvokeServiceRequest {

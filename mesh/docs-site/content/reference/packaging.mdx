@@ -91,7 +91,7 @@ CUDA download (650). Turning startup downloads off avoids the question.
 | Behavior | Default | For a package |
 |---|---|---|
 | Startup downloads a missing runtime, for example a GPU runtime the package did not install | on | `MESH_LLM_NO_RUNTIME_DOWNLOAD=1` or `runtime.native_runtime.download = false` |
-| Startup checks for a newer release | on | `MESH_LLM_NO_UPDATE_CHECK=1` or `updates.check = false` |
+| Checks for a newer release at startup, then once a day | on | `MESH_LLM_NO_UPDATE_CHECK=1` or `updates.check = false` |
 | The new-version notice, `mesh-llm update` and `--auto-update` | the notice suggests a self-update, or the package manager when the binary's directory isn't writable | build with `MESH_LLM_UPDATE_HINT="Update mesh-llm with <your tool>."`: the notice shows that text, and `mesh-llm update` and `--auto-update` refuse to replace the binary |
 | Anonymous analytics | off in a build without a key | nothing to do: a node reports only with `MESH_LLM_POSTHOG_KEY` set at build or run time, see [Analytics](/docs/reference/analytics/) |
 

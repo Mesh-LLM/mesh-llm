@@ -1,5 +1,17 @@
 //! Shared accepted-exchange orchestration for local and tunneled ingress.
+use std::io;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use mesh_llm_events::audit::AuditEvent;
+
 use super::*;
+use crate::network::openai::client_nonce::is_nonce_header;
+
+/// The shortest time between two warnings that the audit log misses entries.
+const AUDIT_WARNING_INTERVAL: Duration = Duration::from_secs(60);
+
+static LAST_AUDIT_WARNING: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Drive one buffered OpenAI-shaped request through every ingress stage in
 /// order: control-plane/admission gates, auto-route resolution, mesh routing
@@ -240,7 +252,48 @@ fn audit_model_access(
         if let Some(cid) = request.correlation_id.as_deref() {
             event = event.with_metadata("request_id", serde_json::Value::String(cid.to_string()));
         }
-        let _ = emit_audit(event);
+        record_model_access(event);
+    }
+}
+
+/// Writes `event` to the audit log. The request was answered already, so a
+/// failed write only warns the operator.
+fn record_model_access(event: AuditEvent) {
+    let Err(error) = emit_audit(event) else {
+        return;
+    };
+    let mut last = LAST_AUDIT_WARNING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    warn_of_failed_audit_write(
+        &mut last,
+        Instant::now(),
+        &error,
+        mesh_llm_events::warn_operator,
+    );
+}
+
+/// Tells the operator of an audit write that failed at `now`, unless a
+/// warning went out less than [`AUDIT_WARNING_INTERVAL`] ago. One that
+/// `warn` could not deliver does not count.
+fn warn_of_failed_audit_write(
+    last: &mut Option<Instant>,
+    now: Instant,
+    error: &io::Error,
+    warn: impl FnOnce(String) -> bool,
+) {
+    if last.is_some_and(|last| now.duration_since(last) < AUDIT_WARNING_INTERVAL) {
+        return;
+    }
+    // the system's own words: the error's text may name the log's path
+    let reason = error.raw_os_error().map_or_else(
+        || error.kind().to_string(),
+        |code| io::Error::from_raw_os_error(code).to_string(),
+    );
+    if warn(format!(
+        "The audit log misses model accesses, because it could not be written: {reason}"
+    )) {
+        *last = Some(now);
     }
 }
 
@@ -344,9 +397,13 @@ async fn begin_exchange(
         if let Ok(line) = std::str::from_utf8(line)
             && let Some((name, value)) = line.split_once(':')
             && mesh_llm_config::safe_exchange_header(name)
+            && !is_nonce_header(name)
         {
             headers.insert(name.to_ascii_lowercase(), value.trim().to_owned());
         }
+    }
+    for (name, value) in request.client_nonce.headers() {
+        headers.insert(name.to_owned(), value.to_owned());
     }
     let mut event = crate::plugin::request_event(
         request.request_id.as_uuid().to_string(),
@@ -382,9 +439,16 @@ async fn begin_exchange(
     if caller_is_peer {
         session.mark_peer_caller();
     }
-    let stream = stream
+    let mut stream = stream
         .with_wire_bytes_observer(session.observer())
         .with_response_metadata(result.headers.clone());
+    // A refusal from here on can still be matched to this exchange. A later
+    // route overwrites the id with that of the dispatch that serves.
+    crate::network::openai::exchange_admission::set_exchange_headers(
+        &mut stream,
+        &request.request_id.as_uuid().to_string(),
+        &request.exchange_id(),
+    );
     if let Some(status) = result.error_status() {
         let written = proxy::send_plugin_denial_observed(
             stream,
@@ -480,6 +544,92 @@ fn exchange_outcome(outcome: proxy::RouteDispatchOutcome) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An audit log no entry can be written to.
+    struct UnwritableAudit;
+
+    impl mesh_llm_events::audit::AuditSink for UnwritableAudit {
+        fn emit_audit(&self, _: &AuditEvent) -> io::Result<()> {
+            Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "cannot open /home/someone/audit.log",
+            ))
+        }
+
+        fn flush(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<()>> + Send + '_>>
+        {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[derive(Default)]
+    struct AuditWarnings(Mutex<Vec<String>>);
+
+    impl mesh_llm_events::OutputSink for AuditWarnings {
+        fn emit_event(&self, event: OutputEvent) -> io::Result<()> {
+            // other tests of this process may emit events meanwhile
+            if let OutputEvent::Warning { message, .. } = event
+                && message.contains("audit log")
+            {
+                self.0.lock().unwrap().push(message);
+            }
+            Ok(())
+        }
+    }
+
+    struct SinksReset;
+
+    impl Drop for SinksReset {
+        fn drop(&mut self) {
+            mesh_llm_events::audit::clear_audit_sink();
+            mesh_llm_events::clear_output_sink();
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn failed_audit_writes_warn_the_operator_once() {
+        let _reset = SinksReset;
+        let warnings = std::sync::Arc::new(AuditWarnings::default());
+        mesh_llm_events::set_output_sink(warnings.clone());
+        *LAST_AUDIT_WARNING.lock().unwrap() = None;
+        mesh_llm_events::audit::set_audit_sink(std::sync::Arc::new(UnwritableAudit));
+
+        for _ in 0..3 {
+            record_model_access(audit_events::model_access(None, "m", "route", true));
+        }
+
+        assert_eq!(
+            *warnings.0.lock().unwrap(),
+            [
+                "The audit log misses model accesses, because it could not be written: permission denied"
+            ]
+        );
+    }
+
+    #[test]
+    fn an_audit_write_warning_waits_for_its_interval() {
+        let start = Instant::now();
+        let error = io::Error::from(io::ErrorKind::StorageFull);
+        let mut last = None;
+        let mut warn_after = |after: Duration, delivered: bool| {
+            let mut warned = false;
+            warn_of_failed_audit_write(&mut last, start + after, &error, |_| {
+                warned = true;
+                delivered
+            });
+            warned
+        };
+        // a warning that was not delivered does not start the interval
+        assert!(warn_after(Duration::ZERO, false));
+        let mut warned = |after| warn_after(after, true);
+        assert!(warned(Duration::ZERO));
+        assert!(!warned(AUDIT_WARNING_INTERVAL - Duration::from_millis(1)));
+        assert!(warned(AUDIT_WARNING_INTERVAL));
+        assert!(!warned(AUDIT_WARNING_INTERVAL + Duration::from_millis(1)));
+    }
 
     #[tokio::test]
     async fn failed_admission_error_write_records_one_dropped_core_terminal() {

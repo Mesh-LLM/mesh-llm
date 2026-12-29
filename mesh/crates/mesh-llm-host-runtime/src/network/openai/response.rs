@@ -28,9 +28,9 @@ pub(crate) use captured_responses::{CapturedResponsesOutcome, capture_responses_
 pub(super) use common::{
     CommittedStreamFailureCause, ReceiptAuditAttempt, ResponseRetryPolicy,
     RouteAttemptLoggingContext, RouteAttemptResult, attempt_outcome_for_result,
-    attempt_report_for_result, completion_tokens_for_result, parse_token_usage_from_json_body,
-    request_outcome_for_status, request_service_for_target, route_attempt_result_label,
-    target_health_outcome_for_attempt,
+    attempt_report_for_result, completion_tokens_for_result, is_disconnect_kind,
+    parse_token_usage_from_json_body, request_outcome_for_status, request_service_for_target,
+    route_attempt_result_label, target_health_outcome_for_attempt,
 };
 pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use external_endpoint::route_http_endpoint_attempt;
@@ -46,7 +46,7 @@ pub(crate) use send::{
 };
 pub(crate) use served_model_headers::ServedModelHeaders;
 pub(super) use stream_translation::StreamedChatAssembly;
-pub(super) use stream_translation::write_incomplete_chat_error;
+pub(super) use stream_translation::close_incomplete_chat;
 
 #[cfg(test)]
 pub(crate) use probe::TEST_RESPONSE_FIRST_BYTE_TIMEOUT;
