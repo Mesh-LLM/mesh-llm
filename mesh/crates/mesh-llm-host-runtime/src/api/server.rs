@@ -5,12 +5,22 @@ use super::{
     http::{http_body_text, respond_error},
     routes::dispatch_request,
 };
-use crate::{inference::election, network::proxy};
-use std::task::Poll;
+use crate::{
+    inference::election,
+    network::{local_listener::bind_ipv6_loopback, proxy},
+};
+use std::{task::Poll, time::Duration};
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::watch,
+    task::JoinSet,
 };
+
+/// Time between two release checks of a node that stays up.
+const RELEASE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Time before the first retry of a check that got no answer, as when the node
+/// starts before the network is up. It doubles up to the interval.
+const RELEASE_CHECK_FIRST_RETRY: Duration = Duration::from_secs(5 * 60);
 
 // ── Server ──
 
@@ -26,7 +36,7 @@ pub(crate) async fn start_with_listener(
     spawn_target_watcher(state.clone(), target_rx);
     spawn_peer_watcher(state.clone()).await;
     spawn_inflight_watcher(state.clone()).await;
-    spawn_latest_version_check(state.clone());
+    let _release_checks = spawn_latest_version_checks(state.clone());
 
     let Some(listeners) = bind_management_listeners(port, listen_all, existing_listeners).await
     else {
@@ -123,31 +133,55 @@ async fn spawn_inflight_watcher(state: MeshApi) {
     });
 }
 
-fn spawn_latest_version_check(state: MeshApi) {
-    tokio::spawn(record_latest_version(
+/// The checks stop when the returned set is dropped, so they end with the
+/// console server that holds it.
+fn spawn_latest_version_checks(state: MeshApi) -> JoinSet<()> {
+    let mut checks = JoinSet::new();
+    checks.spawn(watch_latest_version(
         state,
         crate::system::autoupdate::latest_release_version,
     ));
+    checks
 }
 
-/// Runs `fetch` and shows a newer release in the console, unless
-/// `updates.check` turns the check off.
-pub(super) async fn record_latest_version<F, Fut>(state: MeshApi, fetch: F)
+/// Runs `fetch` at once, then every [`RELEASE_CHECK_INTERVAL`], and sooner
+/// after a check that got no answer. Shows a newer release in the console.
+/// Does nothing when `updates.check` turns the checks off.
+pub(super) async fn watch_latest_version<F, Fut>(state: MeshApi, fetch: F)
 where
-    F: FnOnce() -> Fut,
+    F: Fn() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
     if !state.inner.lock().await.update_check {
         return;
     }
-    let Some(latest) = fetch().await else {
-        return;
-    };
+    let mut retry = RELEASE_CHECK_FIRST_RETRY;
+    loop {
+        let wait = match fetch().await {
+            Some(latest) => {
+                record_latest_version(&state, latest).await;
+                retry = RELEASE_CHECK_FIRST_RETRY;
+                RELEASE_CHECK_INTERVAL
+            }
+            None => {
+                let wait = retry;
+                retry = (retry * 2).min(RELEASE_CHECK_INTERVAL);
+                wait
+            }
+        };
+        tokio::time::sleep(wait).await;
+    }
+}
+
+async fn record_latest_version(state: &MeshApi, latest: String) {
     if !crate::system::autoupdate::version_newer(&latest, crate::VERSION) {
         return;
     }
     {
         let mut inner = state.inner.lock().await;
+        if inner.latest_version.as_ref() == Some(&latest) {
+            return;
+        }
         inner.latest_version = Some(latest);
     }
     state.push_status().await;
@@ -165,12 +199,21 @@ async fn bind_management_listeners(
     match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!("{addr}:{port}"))
         .await
     {
-        Ok(listener) => Some(vec![listener]),
+        Ok(listener) => Some(with_ipv6_loopback(listener).await),
         Err(e) => {
             tracing::error!("Management API: failed to bind :{port}: {e}");
             None
         }
     }
+}
+
+/// `listener`, then the `[::1]` one beside it where `localhost` needs it.
+pub(crate) async fn with_ipv6_loopback(listener: TcpListener) -> Vec<TcpListener> {
+    let ipv6_loopback = match listener.local_addr() {
+        Ok(addr) => bind_ipv6_loopback(addr.port()).await,
+        Err(_) => None,
+    };
+    std::iter::once(listener).chain(ipv6_loopback).collect()
 }
 
 /// The next connection on any of `listeners`. `turn` names the listener asked
@@ -238,6 +281,10 @@ pub(crate) fn is_console_index_route(path: &str) -> bool {
 }
 
 pub(crate) fn is_console_asset_route(path: &str) -> bool {
+    // A plugin's document, whatever its extension.
+    if path.starts_with("/.well-known/") {
+        return false;
+    }
     path.starts_with("/assets/")
         || matches!(path.rsplit('.').next(), Some("png" | "ico" | "webmanifest"))
         || (path.ends_with(".json") && !path.starts_with("/api/"))

@@ -13,22 +13,27 @@ use tokio::io::AsyncWriteExt;
 pub(super) async fn finish_normalized_chat_stream(
     tcp_stream: &mut ClientStream,
     route_observer: OpenAiRouteObserver<'_>,
-    progress: (bool, bool),
+    progress: (bool, bool, bool),
     response_capture: Option<OpenAiStreamArtifactCapture>,
     assembly: &StreamedChatAssembly,
     observed_usage: Option<TokenUsage>,
     observed_cache_cost: Option<CacheCostObservation>,
 ) -> Result<RouteAttemptResult> {
-    let (done_seen, upstream_error_seen) = progress;
+    let (done_seen, upstream_error_seen, body_cut) = progress;
     if upstream_error_seen {
         tcp_stream.record_exchange_outcome("backend_error");
     }
-    if normalized_stream_is_truncated(done_seen, upstream_error_seen) {
+    let body_cut = body_cut && !done_seen;
+    if body_cut || normalized_stream_is_truncated(done_seen, upstream_error_seen) {
         tcp_stream.finish_wire_bytes(
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );
     }
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
+    // The missing closing chunk tells a mesh peer about the cut. A stream that ended
+    // properly without `[DONE]` goes on as it came: the peer's endpoint may allow it.
+    if !(body_cut && tcp_stream.is_mesh_peer()) {
+        let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
+    }
     let _ = tcp_stream.shutdown().await;
     if upstream_error_seen {
         route_observer.stream_error("upstream_stream_error");

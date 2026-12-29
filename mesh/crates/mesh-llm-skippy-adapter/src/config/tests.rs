@@ -962,6 +962,71 @@ fn resolve_with_config_and_model_path(
 }
 
 #[test]
+fn zero_leaves_threads_and_prefill_chunks_to_the_runtime() {
+    let config = parse_config(
+        r#"
+[defaults.throughput]
+threads = 0
+threads_batch = 0
+
+[defaults.skippy]
+prefill_chunk_size = 0
+"#,
+    );
+    let resolved = resolve_with_config(&config);
+    let unset = resolve_with_config(&parse_config(""));
+
+    assert_eq!(resolved.throughput.threads, None);
+    assert_eq!(resolved.throughput.threads_batch, None);
+    assert_eq!(
+        resolved.skippy.prefill_chunk_size,
+        unset.skippy.prefill_chunk_size
+    );
+}
+
+#[test]
+fn a_model_can_undo_the_default_thread_count_with_zero() {
+    let config = parse_config(
+        r#"
+[defaults.throughput]
+threads = 8
+threads_batch = 6
+
+[[models]]
+model = "Qwen/Qwen3-0.6B:Q4_K_M"
+
+[models.throughput]
+threads = 0
+"#,
+    );
+    let resolved = resolve_with_config(&config);
+
+    assert_eq!(resolved.throughput.threads, None);
+    assert_eq!(resolved.throughput.threads_batch, Some(6));
+}
+
+#[test]
+fn auto_draft_cache_types_fall_back_to_the_default() {
+    let config = parse_config(
+        r#"
+[defaults.speculative]
+draft_cache_type_k = "auto"
+draft_cache_type_v = "q8_0"
+
+[[models]]
+model = "Qwen/Qwen3-0.6B:Q4_K_M"
+
+[models.speculative]
+draft_cache_type_v = "auto"
+"#,
+    );
+    let decode = resolve_with_config(&config).speculative.decode;
+
+    assert_eq!(decode.draft_cache_type_k, "f16");
+    assert_eq!(decode.draft_cache_type_v, "q8_0");
+}
+
+#[test]
 fn explicit_kv_offload_reaches_model_load_options() {
     let mesh_config = parse_config(
         r#"

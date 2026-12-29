@@ -41,6 +41,7 @@ pub mod identity_persistence;
 pub mod lan_bootstrap;
 pub mod model_identity;
 pub mod peer_health;
+pub mod peer_index;
 #[cfg(feature = "host-io")]
 pub mod peer_state;
 pub mod redial_backoff;

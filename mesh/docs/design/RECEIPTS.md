@@ -59,7 +59,7 @@ writes one log line for each.
 
 | Verdict | Meaning | Action |
 |---|---|---|
-| Passed | Every check ran and passed | An info line |
+| Passed | Every check that ran passed. The response and prompt checks do not run for every request | An info line |
 | Failed | A defect is in something that the peer signed | Keep the evidence. Block the peer for 7 days |
 | Strike | The peer did something that only this node saw, or it gave no usable answer | Count one strike against the peer |
 | No audit | The node did not audit the turn, or it was not able to | An info line with the reason |

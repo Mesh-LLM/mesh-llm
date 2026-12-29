@@ -72,6 +72,7 @@ fn operation_name(request: &proto::RuntimeControlRequest) -> &'static str {
         Some(Operation::ScanInventory(_)) => "scan_inventory",
         Some(Operation::ModelIntent(_)) => "model_intent",
         Some(Operation::KvCache(_)) => "kv_cache",
+        Some(Operation::NodeStatus(_)) => "node_status",
         None => "unspecified",
     }
 }
@@ -82,7 +83,8 @@ async fn run_operation(
 ) -> proto::RuntimeControlResponse {
     use proto::runtime_control_request::Operation;
     match operation {
-        Operation::ReadConfig(_) => read_config(node).await,
+        Operation::ReadConfig(_) => json_body(200, &config_snapshot(node).await),
+        Operation::NodeStatus(_) => node_status(node).await,
         Operation::ApplyConfig(request) => apply_config(node, request).await,
         Operation::ScanInventory(_) => scan_inventory(node).await,
         Operation::ModelIntent(request) => submit_model_intent(node, request).await,
@@ -144,20 +146,40 @@ struct RuntimeConfigSnapshot {
     config: MeshConfig,
 }
 
-async fn read_config(node: &Node) -> proto::RuntimeControlResponse {
-    let snapshot = {
-        let state = node.config_state.lock().await;
-        let mut config = state.config().clone();
-        crate::protocol::config_redaction::redact_telemetry_headers(&mut config);
-        RuntimeConfigSnapshot {
-            node_id: hex::encode(node.id().as_bytes()),
-            revision: state.revision(),
-            config_hash: hex::encode(state.config_hash()),
-            hostname: node.hostname.clone(),
-            config,
-        }
+async fn node_status(node: &Node) -> proto::RuntimeControlResponse {
+    let role = match node.role().await {
+        crate::mesh::NodeRole::Host { .. } => "host",
+        crate::mesh::NodeRole::Worker => "worker",
+        crate::mesh::NodeRole::Client => "client",
     };
-    json_body(200, &snapshot)
+    let serving = node.serving_models().await;
+    let hosted = node.hosted_models().await;
+    json_body(
+        200,
+        &serde_json::json!({
+            "node_id": hex::encode(node.id().as_bytes()),
+            "hostname": node.hostname,
+            "role": role,
+            "version": env!("CARGO_PKG_VERSION"),
+            "serving_models": serving,
+            "hosted_models": hosted,
+            "vram_bytes": node.vram_bytes(),
+            "host_ram_capacity_bytes": node.host_ram_capacity_bytes,
+        }),
+    )
+}
+
+async fn config_snapshot(node: &Node) -> RuntimeConfigSnapshot {
+    let state = node.config_state.lock().await;
+    let mut config = state.config().clone();
+    crate::protocol::config_redaction::redact_telemetry_headers(&mut config);
+    RuntimeConfigSnapshot {
+        node_id: hex::encode(node.id().as_bytes()),
+        revision: state.revision(),
+        config_hash: hex::encode(state.config_hash()),
+        hostname: node.hostname.clone(),
+        config,
+    }
 }
 
 async fn apply_config(
@@ -364,6 +386,13 @@ async fn scan_inventory(node: &Node) -> proto::RuntimeControlResponse {
         Ok(Err(error)) => return error_body(503, &error.to_string()),
         Err(_) => return error_body(503, "Inventory scan timed out"),
     };
+    inventory_response(outcome, config_snapshot(node).await)
+}
+
+fn inventory_response(
+    outcome: crate::runtime_data::InventoryScanOutcome,
+    snapshot: RuntimeConfigSnapshot,
+) -> proto::RuntimeControlResponse {
     let disposition = match outcome.disposition {
         InventoryScanDisposition::Executed => "executed",
         InventoryScanDisposition::Coalesced => "coalesced",
@@ -372,9 +401,11 @@ async fn scan_inventory(node: &Node) -> proto::RuntimeControlResponse {
         .into_iter()
         .map(inventory_entry)
         .collect();
+    // Return the redacted snapshot with the outcome so a second RPC failure
+    // cannot turn a completed scan into a client-visible failure.
     json_body(
         200,
-        &serde_json::json!({ "disposition": disposition, "entries": entries }),
+        &serde_json::json!({ "disposition": disposition, "entries": entries, "snapshot": snapshot }),
     )
 }
 

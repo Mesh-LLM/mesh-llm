@@ -49,6 +49,8 @@ import { useBooleanFeatureFlag } from '@/lib/feature-flags'
 
 type ConfigurationEditorPageProps = {
   activeTab?: ConfigurationTabId
+  configHash?: string
+  configRevision?: number
   data: ConfigurationHarnessData
   enableNavigationBlocker?: boolean
   initialTab?: ConfigurationTabId
@@ -60,6 +62,8 @@ type ConfigurationEditorPageProps = {
 }
 
 const RUNTIME_CONTROL_SAVE_UNAVAILABLE_ERROR = 'Config was not saved. Runtime control config is unavailable.'
+const RUNTIME_CONTROL_CONFIG_CHANGED_ERROR =
+  'Config was not saved. Configuration changed on the node while you had unsaved edits. Revert to load the latest config before saving.'
 
 function valuesSnapshot(values: Record<string, string>, settingIds: readonly string[]) {
   return JSON.stringify(Object.fromEntries(settingIds.map((settingId) => [settingId, values[settingId] ?? null])))
@@ -73,6 +77,8 @@ function formatRuntimeControlFailure(error: unknown) {
 export function ConfigurationEditorPage({
   activeTab: controlledActiveTab,
   applyDefaults,
+  configHash,
+  configRevision,
   data: displayData,
   enableNavigationBlocker = true,
   initialTab = 'general',
@@ -271,6 +277,15 @@ export function ConfigurationEditorPage({
     setSaveError(null)
     appliedConfigurationSourceKeyRef.current = configurationSourceKey
   }, [configurationSourceKey, hasUnsavedChanges, resetConfiguration])
+  // A draft keeps its values when the config is read again, so it also keeps the revision and hash they came from.
+  const draftRevisionRef = useRef(configRevision)
+  const draftConfigHashRef = useRef(configHash)
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      draftRevisionRef.current = configRevision
+      draftConfigHashRef.current = configHash
+    }
+  }, [configHash, configRevision, hasUnsavedChanges])
   const saveAlertMessage = useMemo(() => {
     if (!hasUnsavedChanges || !saveError) return null
     if (saveError === RUNTIME_CONTROL_SAVE_UNAVAILABLE_ERROR) {
@@ -355,6 +370,7 @@ export function ConfigurationEditorPage({
     const restoredConfiguration = cloneConfigurationState(savedConfiguration)
 
     resetConfiguration(restoredConfiguration)
+    setSaveError(null)
     restorePreferredSelection(restoredConfiguration, displayData.preferredAssignId)
   }, [displayData.preferredAssignId, resetConfiguration, restorePreferredSelection, savedConfiguration])
 
@@ -374,13 +390,19 @@ export function ConfigurationEditorPage({
     }
 
     if (liveMode) {
+      if (configHash !== undefined && draftConfigHashRef.current !== configHash) {
+        setSaveError(RUNTIME_CONTROL_CONFIG_CHANGED_ERROR)
+        return
+      }
       setIsSavingConfiguration(true)
       void applyDefaults({
         values: configuration.defaultsValues,
         nodes: localNodes.length > 0 ? localNodes : nodes,
         assigns: localAssigns,
         catalog: displayData.catalog,
-        modelPlacementPaths: displayData.modelPlacementPaths
+        modelPlacementPaths: displayData.modelPlacementPaths,
+        expectedRevision: draftRevisionRef.current,
+        expectedConfigHash: draftConfigHashRef.current
       })
         .then((response) => {
           if (!response?.success) {
@@ -392,6 +414,8 @@ export function ConfigurationEditorPage({
             )
             return
           }
+          draftRevisionRef.current = response.current_revision
+          if (response.config_hash) draftConfigHashRef.current = response.config_hash
           setSavedConfiguration(cloneConfigurationState(configuration))
         })
         .catch((error: unknown) => setSaveError(formatRuntimeControlFailure(error)))
@@ -402,6 +426,7 @@ export function ConfigurationEditorPage({
     setSavedConfiguration(cloneConfigurationState(configuration))
   }, [
     applyDefaults,
+    configHash,
     configuration,
     displayData.catalog,
     displayData.modelPlacementPaths,

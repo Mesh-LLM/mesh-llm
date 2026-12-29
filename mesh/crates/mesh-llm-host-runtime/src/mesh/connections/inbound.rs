@@ -73,7 +73,8 @@ impl Node {
         // If this peer was previously dead, immediately gossip to restore their
         // assigned/routable state in our peer list. Without this, models served by the
         // reconnecting peer stay invisible until the next heartbeat (up to 60s).
-        if was_dead {
+        // Where peers are screened, its own first gossip restores it instead.
+        if was_dead && self.may_receive_mesh_data(remote).await {
             self.spawn_reconnect_gossip(conn.clone(), remote);
         }
 
@@ -87,38 +88,40 @@ impl Node {
         protocol: ControlProtocol,
     ) -> Result<AcceptedMeshStream, ()> {
         let remote = conn.remote_id();
-        let (send, mut recv) = conn.accept_bi().await.map_err(|error| {
-            tracing::info!("Connection to {} closed: {error}", remote.fmt_short());
-            self.capture_connection_event(ConnectionCaptureEvent {
-                event: "peer_connection_closed",
+        loop {
+            let (send, mut recv) = conn.accept_bi().await.map_err(|error| {
+                tracing::info!("Connection to {} closed: {error}", remote.fmt_short());
+                self.capture_connection_event(ConnectionCaptureEvent {
+                    event: "peer_connection_closed",
+                    remote,
+                    direction: "unknown",
+                    phase: "accept_bi",
+                    protocol: Some(protocol),
+                    path_type: None,
+                    rtt_ms: None,
+                    admitted_peer: None,
+                    reason: Some("accept_bi_error"),
+                });
+            })?;
+            let mut type_buf = [0u8; 1];
+            if !matches!(
+                tokio::time::timeout(
+                    MESH_STREAM_TYPE_READ_TIMEOUT,
+                    recv.read_exact(&mut type_buf),
+                )
+                .await,
+                Ok(Ok(_))
+            ) {
+                let _ = recv.stop(0u32.into());
+                continue;
+            }
+            return Ok(AcceptedMeshStream {
                 remote,
-                direction: "unknown",
-                phase: "accept_bi",
-                protocol: Some(protocol),
-                path_type: None,
-                rtt_ms: None,
-                admitted_peer: None,
-                reason: Some("accept_bi_error"),
+                send,
+                recv,
+                stream_type: type_buf[0],
             });
-        })?;
-        let mut type_buf = [0u8; 1];
-        if !matches!(
-            tokio::time::timeout(
-                MESH_STREAM_TYPE_READ_TIMEOUT,
-                recv.read_exact(&mut type_buf),
-            )
-            .await,
-            Ok(Ok(_))
-        ) {
-            let _ = recv.stop(0u32.into());
-            return Err(());
         }
-        Ok(AcceptedMeshStream {
-            remote,
-            send,
-            recv,
-            stream_type: type_buf[0],
-        })
     }
 
     /// Enforce stream permissions and peer admission before dispatching mesh traffic.

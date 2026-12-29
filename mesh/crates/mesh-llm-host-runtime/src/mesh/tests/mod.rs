@@ -3,6 +3,7 @@ use crate::mesh::artifact_transfer_io::{PartialArtifactGuard, write_artifact_tra
 use crate::mesh::node::LocalRequestMetricsSampler;
 use mesh_llm_types::mesh::{DEMAND_TTL_SECS, merge_demand};
 
+mod decode_limits;
 mod memberships;
 mod mesh_id_convergence;
 mod signed_gossip;
@@ -26,17 +27,23 @@ mod split_coverage {
     use super::super::*;
 
     mod cases {
-        use super::super::{make_test_endpoint_id, make_test_peer};
+        use super::super::{
+            identity_test_inventory_request, make_test_endpoint_id, make_test_peer,
+        };
         use super::*;
         use crate::mesh::node_requirements::preflight_pushed_config_for_current_node_with_gpus;
 
         include!("announcement_unique.rs");
         include!("control_plane_unique.rs");
         include!("stage_control.rs");
+        include!("stage_peers.rs");
     }
 }
 
+mod mesh_data_recipients;
 mod model_requirements;
 mod peer_evidence;
 mod plugin_local_channel;
+mod plugin_peer_events;
 mod private_scope;
+mod trust_reload;

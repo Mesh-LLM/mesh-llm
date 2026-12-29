@@ -9,6 +9,17 @@ mod exchange_grants;
 pub(crate) mod plugin_command_approval;
 
 impl Node {
+    /// Last applied settings. Callers must reapply any process-level CLI overrides.
+    pub(crate) async fn applied_config(&self) -> crate::plugin::MeshConfig {
+        self.config_state.lock().await.config().clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn set_applied_config_for_test(&self, config: crate::plugin::MeshConfig) {
+        *self.config_state.lock().await =
+            crate::runtime::config_state::ConfigState::in_memory(config);
+    }
+
     #[cfg(test)]
     pub(crate) async fn replace_config_state_for_test(
         &self,
@@ -30,8 +41,14 @@ impl Node {
         let config_state = Arc::clone(&self.config_state);
         let node = self.clone();
         let runtime = tokio::runtime::Handle::current();
+        let current_plugins = self.config_state.lock().await.config().plugins.clone();
+        let enforced = self
+            .plugin_manager()
+            .await
+            .map(|manager| manager.enforced_approvals())
+            .unwrap_or_default();
         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            preflight_pushed_config_for_current_node(&mesh_config)?;
+            preflight_pushed_config_for_current_node(&mesh_config, &current_plugins, &enforced)?;
             let applied = exchange_grants::apply_with_exchange_grants_and_raw_toml(
                 Arc::clone(&config_state),
                 mesh_config,
@@ -98,6 +115,7 @@ where
         None,
         expected_revision,
         persist,
+        |_| {},
     )
 }
 
@@ -107,6 +125,7 @@ fn apply_config_with_persistence_and_raw_toml<F>(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: F,
+    committed: impl FnOnce(&crate::runtime::config_state::ApplyResult),
 ) -> (crate::runtime::config_state::ApplyResult, u64, [u8; 32])
 where
     F: FnOnce(
@@ -136,6 +155,8 @@ where
             let mut state = config_state.blocking_lock();
             state.finish_apply(pending, persistence)
         });
+    // Publish approvals in commit order under the serialization lock.
+    committed(&result);
     let state = config_state.blocking_lock();
     let current_revision = state.revision();
     let current_hash = *state.config_hash();

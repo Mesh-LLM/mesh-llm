@@ -1,15 +1,30 @@
 # Host control (`runtime_control.v1`)
 
-A native plugin RPC lane for privileged host operations. It replaces the
-`/api/runtime/*` administration routes and the `mesh-llm runtime …` CLI
-commands, which Mesh no longer serves: an installed plugin owns that
-administration surface, and Mesh keeps only the mechanism behind it.
+A plugin can use its existing connection to read node status, manage configuration,
+rescan inventory, request model changes and manage the disk prompt cache.
+Mesh validates each request. The [Operator plugin](https://github.com/Mesh-LLM/operator-plugin)
+provides the remote listener, CLI and console pages.
 
-> The retired surface is gone, not deprecated. No Mesh release serves both
-> forms; a host that answers `runtime_control.v1` has no administration routes,
-> and an older host answers `404` for every retired path.
+## Upgrading from owner control
 
-The first consumer is the [Operator plugin](https://github.com/Mesh-LLM/operator-plugin).
+1. Back up the current configuration and keep local access to the node during
+   the upgrade. Download the matching [Operator archive](https://github.com/Mesh-LLM/operator-plugin/releases)
+   before switching hosts. The new host must advertise `runtime_control.v1`.
+2. Stop the old daemon. Remove the ignored `[owner_control]` section. Install
+   the archive with the new host using
+   `mesh-llm plugins install --archive <path> --name operator`. Enable the
+   plugin and its web UI. Start the daemon and verify the Operator pages open.
+3. For remote access, use the packaged Operator executable to generate separate
+   server and client identity files with `keygen`. Set `--admin-bind`,
+   `--admin-identity`, `--owner-key` and, where used, `--trust-store` in
+   the installed plugin's arguments. Use a reachable UDP address and restrict
+   it to the administration network. Without a bind address the listener stays off.
+4. Restart the daemon. On the server run `operator endpoint <server-key> <address:port>`.
+   Replace the old endpoint token on each client and verify `operator get-config`
+   with the client identity and the same owner. Keep private keys on their
+   respective machines. An old Mesh token cannot authenticate to Operator.
+5. If verification fails, stop the daemon and restore the previous host and
+   backed-up configuration together before resuming remote administration.
 
 ## Why an RPC instead of HTTP
 
@@ -55,6 +70,7 @@ message RuntimeControlRequest {
     ScanModelInventoryRequest scan_inventory = 3;
     SubmitModelIntentRequest model_intent = 4;
     KvCacheControlRequest kv_cache = 5;
+    ReadNodeStatusRequest node_status = 6;
   }
 }
 
@@ -64,8 +80,7 @@ message RuntimeControlResponse {
 }
 ```
 
-The response reuses the retired routes' status codes and JSON bodies verbatim,
-so migrating a caller is a transport change rather than a contract rewrite. A
+Each response carries an HTTP-equivalent status and a JSON body. A
 request the host refuses as malformed, or one from a plugin without the
 capability, answers `proto::ErrorResponse` instead of a `RuntimeControlResponse`.
 
@@ -74,6 +89,14 @@ host capability first, and fails if the host has not answered within 60
 seconds.
 
 ## Operations
+
+### Local node status (`node_status`)
+
+Send an empty `ReadNodeStatusRequest` to sample this node. The response includes
+`node_id`, optional hostname (null if unknown), `role` (host, worker or client),
+`version`, `serving_models`, `hosted_models`, `vram_bytes` and
+`host_ram_capacity_bytes`. Memory values describe capacity. They do not measure
+current utilization. A watcher can request a fresh sample on each tick.
 
 ### Read configuration: `read_config`
 
@@ -139,6 +162,7 @@ No fields. Answers `200` with:
 ```json
 {
   "disposition": "executed",
+  "snapshot": { "node_id": "…", "revision": 7, "config_hash": "…", "config": { "version": 1 } },
   "entries": [
     {
       "canonical_model_ref": "org/model:Q4_K_M",
@@ -149,6 +173,9 @@ No fields. Answers `200` with:
   ]
 }
 ```
+
+`snapshot` is the redacted `read_config` result sampled after the scan. The
+caller can validate the node identity without another request.
 
 `disposition` is `executed` for a scan this request ran or `coalesced` when a
 concurrent scan was already in flight. Attachments are serialized, so the answer

@@ -1,13 +1,15 @@
 use super::{
     ManagedModelController, ModelTargetReconciliationAction, ModelTargetReconciliationCandidate,
     ModelTargetReconciliationCapacityState, ModelTargetReconciliationInput,
-    ModelTargetReconciliationPolicy, ModelTargetReconciliationState, RuntimeEvent,
-    RuntimeModelHandleEntry, plan_model_target_reconciliation,
+    ModelTargetReconciliationPolicy, RunAutoRuntimeLoopContext, RuntimeLoadOptions,
+    RuntimeModelHandleEntry, effective_model_load_config, plan_model_target_reconciliation,
+    resolve_runtime_unload_target, run_auto_load_runtime_model, run_auto_unload_runtime_model,
+    runtime_unload_candidates,
 };
 use crate::api;
-use crate::mesh;
 use crate::models;
 use crate::plugin;
+use anyhow::{Context, Result, ensure};
 use mesh_llm_events::{OutputEvent, emit_event};
 use mesh_llm_node::serving::{UnloadOptions, UnloadTarget};
 use std::collections::{BTreeSet, HashMap};
@@ -26,32 +28,14 @@ pub(crate) fn model_target_reconciliation_policy(
     }
 }
 
-pub(crate) struct ReconcileModelTargetsContext<'a> {
-    pub(super) policy: &'a ModelTargetReconciliationPolicy,
-    pub(super) state: &'a mut ModelTargetReconciliationState,
-    pub(super) node: &'a mesh::Node,
-    pub(super) console_state: Option<&'a api::MeshApi>,
-    pub(super) runtime_models: &'a HashMap<String, RuntimeModelHandleEntry>,
-    pub(super) managed_models: &'a HashMap<String, ManagedModelController>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
-    pub(super) runtime_event_tx: &'a tokio::sync::mpsc::UnboundedSender<RuntimeEvent>,
-}
-
-pub(crate) async fn reconcile_model_targets_once(ctx: ReconcileModelTargetsContext<'_>) {
-    let ReconcileModelTargetsContext {
-        policy,
-        state,
-        node,
-        console_state,
-        runtime_models,
-        managed_models,
-        control_tx,
-        runtime_event_tx,
-    } = ctx;
+pub(crate) async fn run_auto_reconcile_model_targets(ctx: &mut RunAutoRuntimeLoopContext<'_>) {
+    let policy = &ctx.model_target_reconciliation_policy;
+    let state = &mut ctx.model_target_reconciliation_state;
+    let node = ctx.node;
     if !policy.enabled {
         return;
     }
-    let Some(console_state) = console_state else {
+    let Some(console_state) = ctx.console_state else {
         return;
     };
     let local_interest_model_refs = node
@@ -59,7 +43,7 @@ pub(crate) async fn reconcile_model_targets_once(ctx: ReconcileModelTargetsConte
         .await
         .into_iter()
         .collect::<BTreeSet<_>>();
-    let loaded_model_refs = runtime_loaded_model_refs(runtime_models, managed_models);
+    let loaded_model_refs = runtime_loaded_model_refs(ctx.runtime_models, ctx.managed_models);
     if local_interest_model_refs.is_empty() && loaded_model_refs.is_empty() {
         state.prune_expired(runtime_unix_secs());
         return;
@@ -119,84 +103,240 @@ pub(crate) async fn reconcile_model_targets_once(ctx: ReconcileModelTargetsConte
     );
 
     for action in actions {
-        let load_spec = action.load_spec.to_string_lossy().to_string();
-        let profile = action.profile.clone();
-        state.mark_load_started(&action.model_ref, &profile);
-        let event_tx = runtime_event_tx.clone();
-        let model_ref = action.model_ref.clone();
-        let control_tx = control_tx.clone();
-        let replace_model_ref = action.replace_model_ref.clone();
-        let event_profile = action.profile.clone();
-        tokio::spawn(async move {
-            let result = run_model_target_reconciliation_action(
-                control_tx,
-                model_ref.clone(),
-                load_spec,
-                replace_model_ref,
-                profile,
-            )
-            .await;
-            let _ = event_tx.send(RuntimeEvent::ModelTargetReconciliationLoadFinished {
-                model_ref,
-                profile: event_profile,
-                result,
-            });
-        });
         emit_model_target_reconciliation_queued(&action);
+        ctx.model_target_reconciliation_state
+            .mark_load_started(&action.model_ref, &action.profile);
+        let config = effective_model_load_config(ctx.node, ctx.options, ctx.config).await;
+        // Keep eviction, launch and recovery together so owner commands cannot interleave.
+        let result = run_model_target_reconciliation_action(ctx, &config, &action).await;
+        super::run_auto_handle_model_target_reconciliation_result(
+            ctx,
+            action.model_ref,
+            action.profile,
+            result.map_err(|error| format!("{error:#}")),
+        );
     }
 }
 
-pub(crate) async fn run_model_target_reconciliation_action(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
-    config_model_id: String,
-    load_spec: String,
-    replace_model_ref: Option<String>,
-    profile: String,
-) -> std::result::Result<api::RuntimeLoadResponse, String> {
-    if let Some(replace_model_ref) = replace_model_ref {
-        run_model_target_reconciliation_unload(control_tx.clone(), replace_model_ref).await?;
+fn target_selector(config: &plugin::MeshConfig, model_ref: &str) -> Result<Option<String>> {
+    Ok(super::configured_row::rows_for_model(config, model_ref)?
+        .first()
+        .map(|model| model.model.clone()))
+}
+
+mod source;
+pub(in crate::runtime) use source::{RecoverySources, SourceVersion};
+pub(super) use source::{check_local_metadata, check_local_source};
+
+pub(super) async fn run_model_target_reconciliation_action(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    config: &plugin::MeshConfig,
+    action: &ModelTargetReconciliationAction,
+) -> Result<api::RuntimeLoadResponse> {
+    ensure!(
+        !ctx.options.client,
+        "client mode does not allow local model loading"
+    );
+    let spec = action
+        .load_spec
+        .to_str()
+        .context("invalid local model path")?;
+    let selector = target_selector(config, &action.model_ref)?;
+    let identities = super::super::control_loop::configured_model_identities(
+        ctx.config,
+        config,
+        &action.model_ref,
+        spec,
+    );
+    let identities: Vec<_> = identities.iter().map(String::as_str).collect();
+    ensure!(
+        !ctx.model_target_reconciliation_state
+            .blocks_configured_native_load(&identities),
+        "model load suppressed by owner"
+    );
+    let previous = action
+        .replace_model_ref
+        .as_deref()
+        .map(|model| {
+            resolve_runtime_unload_target(
+                model,
+                runtime_unload_candidates(ctx.runtime_models, ctx.managed_models),
+            )
+        })
+        .transpose()?;
+    let mut replacement = previous.map(|previous| Replacement {
+        previous,
+        recovery: None,
+    });
+    let result = run_auto_load_runtime_model(
+        ctx,
+        config,
+        spec.to_owned(),
+        selector,
+        action.profile.clone(),
+        RuntimeLoadOptions {
+            local_only: true,
+            replacement: replacement.as_mut(),
+            ..Default::default()
+        },
+    )
+    .await;
+    if let Some(replacement) = replacement {
+        replacement.finish(ctx, config, &result).await?;
     }
-    run_model_target_reconciliation_load(control_tx, config_model_id, load_spec, profile).await
+    result
 }
 
-pub(crate) async fn run_model_target_reconciliation_unload(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
-    model_ref: String,
-) -> std::result::Result<api::RuntimeUnloadResponse, String> {
-    let (resp, response) = tokio::sync::oneshot::channel();
-    control_tx
-        .send(api::RuntimeCommand::Unload {
-            target: UnloadTarget::Model(model_ref.clone()),
-            options: UnloadOptions::default(),
-            resp,
-        })
-        .map_err(|_| format!("runtime unload queue closed for replacement target '{model_ref}'"))?;
-    response
-        .await
-        .map_err(|err| format!("runtime unload response channel closed: {err}"))?
-        .map_err(|err| err.to_string())
+pub(in crate::runtime) struct Replacement {
+    previous: super::RuntimeUnloadCandidate,
+    recovery: Option<Recovery>,
 }
 
-pub(crate) async fn run_model_target_reconciliation_load(
-    control_tx: tokio::sync::mpsc::UnboundedSender<api::RuntimeCommand>,
-    config_model_id: String,
-    load_spec: String,
-    profile: String,
-) -> std::result::Result<api::RuntimeLoadResponse, String> {
-    let (resp, response) = tokio::sync::oneshot::channel();
-    control_tx
-        .send(api::RuntimeCommand::Load {
-            spec: load_spec.clone(),
-            config_model_id: Some(config_model_id),
-            profile: profile.clone(),
-            sizing: api::RuntimeLoadSizing::default(),
-            resp,
-        })
-        .map_err(|_| format!("runtime load queue closed for '{load_spec}'"))?;
-    response
-        .await
-        .map_err(|err| format!("runtime unload response channel closed: {err}"))?
-        .map_err(|err| err.to_string())
+struct Recovery {
+    sources: RecoverySources,
+    path: String,
+    native_residency: bool,
+    sizing: api::RuntimeLoadSizing,
+}
+
+impl Replacement {
+    async fn unload(&self, ctx: &mut RunAutoRuntimeLoopContext<'_>) -> Result<()> {
+        let target = UnloadTarget::Instance(self.previous.instance_id.clone());
+        run_auto_unload_runtime_model(ctx, target, UnloadOptions::default()).await?;
+        Ok(())
+    }
+
+    pub(super) async fn make_room(
+        &mut self,
+        ctx: &mut RunAutoRuntimeLoopContext<'_>,
+        config: &plugin::MeshConfig,
+        error: crate::runtime::capacity::RuntimeCapacityError,
+    ) -> Result<()> {
+        // A startup controller owns a restart loop that a runtime load can't recreate.
+        let Some(entry) = ctx.runtime_models.get(&self.previous.instance_id) else {
+            return Err(error.into());
+        };
+        if !entry.capacity_reservation.covers_shortfall(&error) {
+            return Err(error.into());
+        }
+        let path = entry
+            .model_path
+            .to_str()
+            .context("invalid recovery path")?
+            .to_owned();
+        ensure!(
+            !path.contains('#'),
+            "cannot restore a path with a profile delimiter"
+        );
+        let (row, resolved_profile) = super::load::resolve_runtime_model_config(
+            config,
+            entry.config_model_id.as_deref(),
+            &path,
+            &entry.profile,
+        )?;
+        ensure!(
+            resolved_profile == entry.profile,
+            "configuration changed the recovery profile"
+        );
+        let projector =
+            check_local_source(ctx.options, config, row, &entry.model_path)?.or_else(|| {
+                crate::runtime::local::mmproj_path_for_model(&entry.model_name, &entry.model_path)
+                    .filter(|path| path.is_file())
+            });
+        let source = entry.model_path.clone();
+        let sizing =
+            tokio::task::spawn_blocking(move || super::runtime_model_sizing(&source)).await??;
+        check_local_metadata(&entry.model_path, &sizing)?;
+        let version = entry
+            .source_version
+            .as_ref()
+            .filter(|version| version.matches(&entry.model_path))
+            .context("the serving model file changed or cannot be verified for recovery")?;
+        let sources = RecoverySources {
+            model: version.clone(),
+            projector: entry.handle.projector_version().cloned(),
+        };
+        sources.verify_projector(SourceVersion::projector(projector.as_deref())?.as_deref())?;
+        let recovery = Recovery {
+            sources,
+            path,
+            native_residency: entry.native_residency,
+            sizing: api::RuntimeLoadSizing {
+                ctx_size: Some(entry.handle.context_length),
+                parallel: Some(entry.handle.slots),
+            },
+        };
+        crate::sdk::embedded_shutdown::ensure_running()?;
+        self.unload(ctx).await?;
+        self.recovery = Some(recovery);
+        // A stop requested while draining takes precedence over another cold start.
+        crate::sdk::embedded_shutdown::ensure_running()
+    }
+
+    async fn finish(
+        self,
+        ctx: &mut RunAutoRuntimeLoopContext<'_>,
+        config: &plugin::MeshConfig,
+        result: &Result<api::RuntimeLoadResponse>,
+    ) -> Result<()> {
+        if result.is_ok() {
+            if self.recovery.is_none() {
+                self.unload(ctx).await?;
+            }
+            let now = runtime_unix_secs();
+            for identity in std::iter::once(&self.previous.model_name)
+                .chain(self.previous.config_model_id.as_ref())
+            {
+                ctx.model_target_reconciliation_state.record_manual_unload(
+                    identity,
+                    &self.previous.profile,
+                    now,
+                    &ctx.model_target_reconciliation_policy,
+                );
+            }
+            return Ok(());
+        }
+        let (Err(error), Some(recovery)) = (result, self.recovery) else {
+            return Ok(());
+        };
+        crate::sdk::embedded_shutdown::ensure_running()?;
+        let previous = self.previous;
+        let options = RuntimeLoadOptions {
+            native_residency: recovery.native_residency,
+            sizing: recovery.sizing,
+            local_only: true,
+            restore: Some((&previous.model_name, &recovery.sources)),
+            replacement: None,
+        };
+        let restored = run_auto_load_runtime_model(
+            ctx,
+            config,
+            recovery.path.clone(),
+            previous.config_model_id.clone(),
+            previous.profile.clone(),
+            options,
+        )
+        .await;
+        if let Err(failure) = &restored {
+            // A serving alias alone cannot identify an unconfigured file outside the catalog.
+            let model = previous
+                .config_model_id
+                .as_deref()
+                .unwrap_or(&recovery.path);
+            let state = &mut ctx.model_target_reconciliation_state;
+            if !state.is_desired(model, &previous.profile) {
+                state.add_desired(model, &previous.profile, super::IntentSource::MeshDemand);
+            }
+            state.set_effective_intent_error(model, &previous.profile, failure.to_string());
+        }
+        restored.with_context(|| {
+            format!(
+                "replacement failed ({error:#}) and could not restore {}",
+                previous.model_name
+            )
+        })?;
+        Ok(())
+    }
 }
 
 pub(crate) fn emit_model_target_reconciliation_queued(action: &ModelTargetReconciliationAction) {
@@ -240,7 +380,7 @@ pub(crate) fn local_model_path_for_reconciliation_target(
     .into_iter()
     .flatten()
     .map(models::find_model_path)
-    .find(|path| path.exists())
+    .find(|path| path.is_file())
 }
 
 pub(crate) fn model_target_reconciliation_local_fit(
@@ -273,3 +413,6 @@ pub(crate) fn runtime_unix_secs() -> u64 {
         .map(|duration| duration.as_secs())
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests;

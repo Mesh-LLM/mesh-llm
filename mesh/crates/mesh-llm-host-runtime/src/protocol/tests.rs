@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 fn make_valid_gossip_frame() -> GossipFrame {
     GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,

@@ -147,6 +147,7 @@ impl Fixture {
             queue_capacity: 4,
             membership_queue_capacity: 2,
             lan_only: true,
+            relays: Vec::new(),
             bind_ip: Some(std::net::Ipv4Addr::LOCALHOST.into()),
             memberships,
         };

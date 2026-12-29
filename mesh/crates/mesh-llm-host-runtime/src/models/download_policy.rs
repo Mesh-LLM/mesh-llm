@@ -109,6 +109,7 @@ fn collect_per_model_and_repo_sources(
     entries: impl IntoIterator<Item = (String, Vec<String>)>,
 ) -> IndexedModelSources {
     let mut per_model_sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut exact_names: Vec<(String, Vec<String>)> = Vec::new();
     let mut repo_candidates: Vec<(String, Vec<String>)> = Vec::new();
 
     for (raw_model, raw_sources) in entries {
@@ -121,6 +122,7 @@ fn collect_per_model_and_repo_sources(
             continue;
         }
         per_model_sources.insert(normalize_model_key(trimmed), normalized_sources.clone());
+        exact_names.push((trimmed.to_string(), normalized_sources.clone()));
         if let Some(repo) = extract_repo_identity(trimmed) {
             repo_candidates.push((repo, normalized_sources.clone()));
         }
@@ -141,6 +143,9 @@ fn collect_per_model_and_repo_sources(
             }
         }
     }
+
+    // Two entries can differ in letter case only, as two files of one repo do.
+    per_model_sources.extend(exact_names);
 
     let mut per_repo_sources: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
     for (repo, sources) in repo_candidates {
@@ -218,8 +223,10 @@ fn lookup_per_model_sources<'a>(
     if per_model_sources.is_empty() {
         return None;
     }
-    let normalized = normalize_model_key(model_id);
-    if let Some(sources) = per_model_sources.get(&normalized) {
+    if let Some(sources) = per_model_sources
+        .get(model_id.trim())
+        .or_else(|| per_model_sources.get(&normalize_model_key(model_id)))
+    {
         return Some(sources);
     }
     if let Some(catalog_model) = crate::models::remote_catalog::find_loaded_model_exact(model_id) {

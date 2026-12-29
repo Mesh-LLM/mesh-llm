@@ -4,9 +4,7 @@
 // `Endpoint dropped without calling `Endpoint::close`. Aborting ungracefully.`
 // at ERROR unless the endpoint was closed first, and it then aborts the socket
 // instead of flushing the queued connection-close frames — so peers time the
-// connections out rather than seeing this node depart. A node owns two
-// endpoints (the mesh endpoint and, for a verified owner, the control
-// listener), and shutdown has to close both.
+// connections out rather than seeing this node depart.
 //
 // The observable invariant these tests pin is iroh's own `is_closed()` flag,
 // because that is precisely the condition `EndpointInner::drop` checks before
@@ -61,5 +59,43 @@ async fn accept_loop_exits_once_the_endpoint_is_closed() -> anyhow::Result<()> {
     tokio::time::timeout(std::time::Duration::from_secs(5), accept_loop)
         .await
         .expect("accept loop should exit when the endpoint closes")?;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_node_that_left_is_not_listed_again() -> anyhow::Result<()> {
+    let leaving = make_test_node(super::NodeRole::Worker).await?;
+    leaving.start_accepting();
+    let staying = make_test_node(super::NodeRole::Worker).await?;
+    staying.join(&leaving.invite_token().await).await?;
+    wait_for_peer(&staying, leaving.id()).await;
+    wait_for_peer(&leaving, staying.id()).await;
+    let heartbeat = leaving.heartbeat_peer_targets().await;
+    assert_eq!(heartbeat.len(), 1);
+    let token = leaving.invite_token().await;
+
+    leaving.broadcast_leaving().await;
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        while !staying.peers().await.is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a peer that leaves is no longer listed");
+
+    // Both ways a node announces a change on its own.
+    leaving.gossip_one_peer().await;
+    leaving
+        .run_heartbeat_cycle(&mut std::collections::HashMap::new())
+        .await;
+    for (peer, connection) in heartbeat {
+        let outcome = leaving.probe_heartbeat_peer(peer, connection).await;
+        assert_eq!(outcome, crate::mesh::heartbeat::GossipHealth::Deferred);
+    }
+    assert!(staying.peers().await.is_empty());
+
+    let newcomer = make_test_node(super::NodeRole::Worker).await?;
+    assert!(newcomer.join(&token).await.is_err());
+    assert!(newcomer.peers().await.is_empty());
     Ok(())
 }

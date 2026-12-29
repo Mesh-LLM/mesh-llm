@@ -64,6 +64,7 @@ impl Node {
         let protocol = connection_protocol(&conn);
         let dispatcher_stable_id = conn.stable_id();
         let pre_admission_slots = super::super::pre_admission::PreAdmissionSlots::new();
+        let admitted_stream = self.close_when_refused(&conn, remote);
         loop {
             let accepted = match self.accept_mesh_stream(&conn, protocol).await {
                 Ok(accepted) => accepted,
@@ -85,6 +86,10 @@ impl Node {
             else {
                 continue;
             };
+            // An enforced owner policy lets only gossip in before admission.
+            if accepted.stream_type != STREAM_GOSSIP {
+                admitted_stream.notify_one();
+            }
             let slot = match pre_admission_slots.claim(accepted.stream_type) {
                 super::super::pre_admission::SlotClaim::Unlimited => None,
                 super::super::pre_admission::SlotClaim::Granted(permit) => Some(permit),

@@ -1,4 +1,8 @@
 use super::shutdown_steps::shutdown_step;
+use super::waiting_startup_models::{
+    is_network_failure, start_settled_startup_model, stop_waiting_for_startup_model,
+    unloaded_model_names,
+};
 use super::{
     DASHBOARD_CONTEXT_USAGE_REFRESH_INTERVAL, IntentSource, MODEL_TARGET_RECONCILIATION_INTERVAL,
     ModelIntent, ModelTargetReconciliationState, OpenAiGuardrailPolicyHandle,
@@ -6,12 +10,12 @@ use super::{
     RunAutoStartupTasksContext, RuntimeEvent, RuntimeOperationalEvent,
     ShutdownRuntimeLoadedModelsContext, UnloadTarget, advertise_run_auto_models,
     apply_startup_model_load_finished, cleanup_run_auto_runtime_dir, current_time_secs,
-    dashboard_context_usage_source, emit_shutdown, model_target_reconciliation_policy,
-    normalize_runtime_model_request_for_config, publish_runtime_llama_slots,
-    record_runtime_operational_event_with_context, refresh_dashboard_context_usage_batch,
-    resolve_eager_startup_models, resolve_runtime_unload_target,
-    run_auto_handle_model_target_reconciliation_result, run_auto_handle_runtime_exit,
-    run_auto_load_runtime_model, run_auto_model_identity, run_auto_reconcile_model_targets,
+    dashboard_context_usage_source, effective_model_load_config, emit_shutdown,
+    model_target_reconciliation_policy, normalize_runtime_model_request_for_config,
+    publish_runtime_llama_slots, record_runtime_operational_event_with_context,
+    refresh_dashboard_context_usage_batch, resolve_eager_startup_models,
+    resolve_runtime_unload_target, run_auto_handle_runtime_exit, run_auto_load_runtime_model,
+    run_auto_model_identity, run_auto_reconcile_model_targets,
     run_auto_record_model_target_manual_unload, run_auto_unload_runtime_model,
     runtime_unload_candidates, set_openai_guardrail_policy_mode, shutdown_run_auto_services,
     shutdown_runtime_loaded_models, shutdown_runtime_managed_models,
@@ -106,6 +110,7 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
         model_target_reconciliation_state: ModelTargetReconciliationState::with_shared_history(
             node.runtime_intents.clone(),
         ),
+        waiting_startup_models: Default::default(),
     };
 
     // Seed startup config as desired state before any resolution I/O.
@@ -171,17 +176,26 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
                 Err(error) => {
                     let detail = format!("{error:#}");
                     let model_ref = spec.model_ref.to_string_lossy().into_owned();
-                    if let Some((intent_id, _, _)) =
-                        startup_intent_ids.iter().find(|(_, candidate, profile)| {
+                    let intent_id = startup_intent_ids
+                        .iter()
+                        .find(|(_, candidate, profile)| {
                             candidate == &model_ref && profile == &spec.profile
                         })
-                    {
+                        .map(|(intent_id, _, _)| intent_id);
+                    if let Some(intent_id) = intent_id {
                         loop_ctx
                             .model_target_reconciliation_state
                             .set_intent_error(intent_id, detail.clone());
                     }
                     if startup_ready_reporter.record_terminal_failure(&model_ref, &detail) {
                         shutdown_requested = true;
+                    } else if let Some(intent_id) = intent_id
+                        && is_network_failure(&error)
+                    {
+                        loop_ctx
+                            .waiting_startup_models
+                            .add(intent_id, spec, &detail, options, config);
+                        continue;
                     }
                     let _ = emit_event(OutputEvent::Warning {
                         message: format!(
@@ -211,6 +225,9 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
                 .model_target_reconciliation_state
                 .mark_load_started(&model.declared_ref, &model.profile);
         }
+        loop_ctx
+            .waiting_startup_models
+            .record_started(&eligible_startup_models);
         let (eligible_primary_name, model_source) =
             run_auto_model_identity(Some(primary), &primary.resolved_path);
         advertise_run_auto_models(
@@ -256,18 +273,20 @@ pub(super) async fn run_auto_runtime_loop_and_shutdown(ctx: RunAutoRuntimeLifecy
             skippy_telemetry,
             api_port,
             interactive_started,
+            startup_load_gate: &loop_ctx.waiting_startup_models.load_gate,
         })
         .await;
     }
-    // The startup models are assigned by now, or none will be: a name that
-    // is still unknown gets its 404 again.
-    node.set_startup_resolution(crate::mesh::StartupResolution::Done)
+    // Only a model that waits for the network may still be assigned: any other
+    // name that is still unknown gets its 404 again.
+    node.set_startup_resolution(loop_ctx.waiting_startup_models.resolution())
         .await;
 
     if !shutdown_requested {
         run_auto_runtime_event_loop(&mut loop_ctx, control_rx, runtime_event_rx, model_intent_rx)
             .await;
     }
+    loop_ctx.waiting_startup_models.cancel_all();
 
     // This audit must precede the cleanup-worker stop and service drain below,
     // so normal shutdown retains the same durable boundary as other lifecycle
@@ -567,9 +586,15 @@ pub(super) async fn run_auto_handle_model_intent(
                 }
                 return;
             }
-            let (spec, profile) = match normalize_runtime_model_request_for_config(
-                ctx.config,
-                config_model_id.as_deref(),
+            // A load reads the configuration applied to the node right now, not
+            // the process-startup snapshot: `apply-config` replaces it, and a
+            // setting whose schema restart scope is `model reload` must take
+            // effect on the next load without a process restart (#3420). A
+            // setting whose scope is `process restart` keeps its startup value.
+            let config = effective_model_load_config(ctx.node, ctx.options, ctx.config).await;
+            let (spec, config_model_id, profile) = match normalize_runtime_model_request_for_config(
+                &config,
+                config_model_id,
                 spec,
                 profile,
             ) {
@@ -581,6 +606,17 @@ pub(super) async fn run_auto_handle_model_intent(
                     return;
                 }
             };
+            if source == IntentSource::NativeLifecycle
+                && let Some(model) = config_model_id.as_deref()
+                && native_load_is_suppressed(ctx, &config, model, &spec)
+            {
+                if let Some(tx) = completion {
+                    let _ = tx.send(Err(anyhow::anyhow!(
+                        "model load intent is suppressed by a higher-priority desired state"
+                    )));
+                }
+                return;
+            }
             if ctx
                 .model_target_reconciliation_state
                 .is_load_pending(&spec, &profile)
@@ -613,39 +649,138 @@ pub(super) async fn run_auto_handle_model_intent(
                     .stack_load_completion(&spec, &profile, tx);
             }
 
+            // The request string, the configured identity it resolved to, the
+            // alias the row serves under and the name the load reports all
+            // address the same model, and an unload may have been recorded
+            // under any of them. The alias matters on its own: an unload sent
+            // to it while the model was not loaded had no instance to be
+            // resolved through, so it was stored as typed.
+            let load_identities = configured_model_identities(
+                ctx.config,
+                &config,
+                config_model_id.as_deref().unwrap_or(spec.as_str()),
+                &spec,
+            );
             let result = run_auto_load_runtime_model(
                 ctx,
+                &config,
                 spec.clone(),
                 config_model_id,
                 profile.clone(),
-                source == IntentSource::NativeLifecycle,
-                sizing,
+                super::model_lifecycle::RuntimeLoadOptions {
+                    native_residency: source == IntentSource::NativeLifecycle,
+                    sizing,
+                    ..Default::default()
+                },
             )
             .await;
-            match &result {
-                Ok(response) => {
-                    ctx.model_target_reconciliation_state
-                        .record_load_success(&spec, &profile);
-                    ctx.model_target_reconciliation_state.notify_load_success(
-                        &spec,
-                        &profile,
-                        response.clone(),
-                    );
-                    ctx.model_target_reconciliation_state
-                        .retire_one_shot_present(&intent_id);
-                }
-                Err(e) => {
-                    ctx.model_target_reconciliation_state
-                        .set_intent_error(&intent_id, e.to_string());
-                    ctx.model_target_reconciliation_state
-                        .retire_one_shot_present(&intent_id);
-                    ctx.model_target_reconciliation_state
-                        .notify_load_failure(&spec, &profile, e);
-                }
-            }
+            run_auto_finish_load_intent(ctx, &intent_id, &spec, &profile, &load_identities, result)
+                .await;
         }
         intent @ ModelIntent::Unload { .. } => {
             run_auto_handle_unload_intent(ctx, intent).await;
+        }
+    }
+}
+
+/// Every name that addresses the configured row a runtime intent resolved to.
+///
+/// The request string, the row's configured identity and the alias it serves
+/// under all address the same model, and an unload may have been recorded under
+/// any of them. A model that is not loaded has no instance for an unload to be
+/// resolved through, so an unload sent to the alias is stored as typed: the
+/// alias has to be in this list for a later intent, such as an explicit load, to
+/// be recognised as superseding that unload.
+///
+/// The row is found the way a load finds it — by identity rather than by the
+/// exact text that was typed — so a load that names a configured model another
+/// way, such as the canonical `org/model@main:Q4_K_M` for the row
+/// `org/model:Q4_K_M`, still lists that row's alias. A reference no row resolves
+/// to, or one two rows could supply, names no single row and contributes only
+/// the spellings it was typed with.
+///
+/// Both configurations are read because a load sees the applied one while the
+/// native-lifecycle residency registry still holds the startup one, so a row
+/// renamed by `apply-config` is addressed under either alias until a restart.
+pub(super) fn configured_model_identities(
+    startup_config: &crate::plugin::MeshConfig,
+    applied_config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> Vec<String> {
+    let resolved_row =
+        super::model_lifecycle::configured_row::rows_for_model(applied_config, model)
+            .ok()
+            .and_then(|rows| rows.into_iter().next())
+            .map(|row| row.model.as_str());
+    let alias = |config: &crate::plugin::MeshConfig| {
+        config
+            .models
+            .iter()
+            .find(|entry| entry.provider.is_none() && entry.model == resolved_row.unwrap_or(model))
+            .and_then(|entry| {
+                super::startup_models::configured_server_alias(entry, config.defaults.as_ref())
+            })
+    };
+    let startup_alias = alias(startup_config);
+    let applied_alias = alias(applied_config);
+    [
+        Some(model),
+        resolved_row,
+        Some(spec),
+        startup_alias.as_deref(),
+        applied_alias.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::to_owned)
+    .collect()
+}
+
+fn native_load_is_suppressed(
+    ctx: &RunAutoRuntimeLoopContext<'_>,
+    config: &crate::plugin::MeshConfig,
+    model: &str,
+    spec: &str,
+) -> bool {
+    let identities = configured_model_identities(ctx.config, config, model, spec);
+    let identities: Vec<&str> = identities.iter().map(String::as_str).collect();
+    ctx.model_target_reconciliation_state
+        .blocks_configured_native_load(&identities)
+}
+
+/// Record how a load ended and answer those who asked for it.
+pub(super) async fn run_auto_finish_load_intent(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    intent_id: &str,
+    spec: &str,
+    profile: &str,
+    load_identities: &[String],
+    result: Result<api::RuntimeLoadResponse>,
+) {
+    match result {
+        Ok(response) => {
+            let identities: Vec<&str> = load_identities
+                .iter()
+                .map(String::as_str)
+                .chain([response.model.as_str(), response.model_ref.as_str()])
+                .collect();
+            // The model runs now, so a startup model that waits under one of its
+            // names would only load it again. After a failed load the wait goes on.
+            for name in &identities {
+                stop_waiting_for_startup_model(ctx, name, profile).await;
+            }
+            let state = &mut ctx.model_target_reconciliation_state;
+            state.record_load_success(spec, profile);
+            state.notify_load_success(spec, profile, response.clone());
+            state.lift_superseded_unloads(intent_id, &identities);
+            state.retire_one_shot_present(intent_id);
+        }
+        Err(error) => {
+            let state = &mut ctx.model_target_reconciliation_state;
+            state.set_intent_error(intent_id, error.to_string());
+            state.retire_one_shot_present(intent_id);
+            state.notify_load_failure(spec, profile, &error);
         }
     }
 }
@@ -699,6 +834,13 @@ async fn run_auto_handle_unload_intent(
             )));
         }
         return;
+    }
+    // The model may be loaded under one profile and still wait under another.
+    if let UnloadTarget::Model(model) = &target {
+        let model = canonical_model_ref.as_deref().unwrap_or(model);
+        for name in unloaded_model_names(model, resolved_unload.as_ref()) {
+            stop_waiting_for_startup_model(ctx, name, "").await;
+        }
     }
     let intent_id = if let Some(candidate) = &resolved_unload {
         suppress_desired_for_resolved_unload_candidate(
@@ -832,6 +974,45 @@ pub(super) async fn publish_initial_openai_guardrails_status(
         .await;
 }
 
+async fn run_auto_handle_runtime_event(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    event: RuntimeEvent,
+) {
+    match event {
+        RuntimeEvent::StartupModelLoadFinished {
+            model_ref,
+            profile,
+            result,
+        } => {
+            apply_startup_model_load_finished(
+                &mut ctx.model_target_reconciliation_state,
+                &ctx.model_target_reconciliation_policy,
+                &model_ref,
+                &profile,
+                result,
+                current_time_secs(),
+            );
+        }
+        RuntimeEvent::Exited {
+            instance_id,
+            model,
+            port,
+        } => {
+            run_auto_handle_runtime_exit(ctx, instance_id, model, port).await;
+        }
+    }
+}
+
+async fn run_auto_handle_shutdown_signal(
+    ctx: &mut RunAutoRuntimeLoopContext<'_>,
+    signal: &'static str,
+) {
+    let _ = emit_event(OutputEvent::ShutdownRequested { signal });
+    ctx.startup_ready_reporter.mark_shutdown_requested();
+    let _ = flush_output().await;
+    emit_shutdown(None).await;
+}
+
 pub(super) async fn run_auto_runtime_event_loop(
     ctx: &mut RunAutoRuntimeLoopContext<'_>,
     control_rx: &mut tokio::sync::mpsc::UnboundedReceiver<api::RuntimeCommand>,
@@ -876,10 +1057,7 @@ pub(super) async fn run_auto_runtime_event_loop(
                 run_auto_reconcile_model_targets(ctx).await;
             }
             signal = wait_for_shutdown_signal() => {
-                let _ = emit_event(OutputEvent::ShutdownRequested { signal });
-                ctx.startup_ready_reporter.mark_shutdown_requested();
-                let _ = flush_output().await;
-                emit_shutdown(None).await;
+                run_auto_handle_shutdown_signal(ctx, signal).await;
                 break;
             }
             Some(cmd) = control_rx.recv() => {
@@ -888,40 +1066,13 @@ pub(super) async fn run_auto_runtime_event_loop(
                 }
             }
             Some(event) = runtime_event_rx.recv() => {
-                match event {
-                    RuntimeEvent::ModelTargetReconciliationLoadFinished {
-                        model_ref,
-                        profile,
-                        result,
-                    } => {
-                        run_auto_handle_model_target_reconciliation_result(
-                            ctx,
-                            model_ref,
-                            profile,
-                            result,
-                        );
-                    }
-                    RuntimeEvent::StartupModelLoadFinished {
-                        model_ref,
-                        profile,
-                        result,
-                    } => {
-                        apply_startup_model_load_finished(
-                            &mut ctx.model_target_reconciliation_state,
-                            &ctx.model_target_reconciliation_policy,
-                            &model_ref,
-                            &profile,
-                            result,
-                            current_time_secs(),
-                        );
-                    }
-                    RuntimeEvent::Exited { instance_id, model, port } => {
-                        run_auto_handle_runtime_exit(ctx, instance_id, model, port).await;
-                    }
-                }
+                run_auto_handle_runtime_event(ctx, event).await;
             }
             Some(intent) = model_intent_rx.recv() => {
                 run_auto_handle_model_intent(ctx, intent).await;
+            }
+            Some(settled) = ctx.waiting_startup_models.next() => {
+                start_settled_startup_model(ctx, settled).await;
             }
         }
     }

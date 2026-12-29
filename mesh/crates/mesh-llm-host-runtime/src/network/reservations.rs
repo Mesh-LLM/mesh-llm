@@ -122,20 +122,28 @@ impl RoutingReservations {
     /// onto a host whose gossiped speed is stale.
     ///
     /// Targets `spillover` marks (penalized or deprioritized hosts) are drawn
-    /// only when every candidate is one. The pick is reserved under the same
-    /// lock that read the loads, so concurrent requests cannot all see the
-    /// same idle host and pile onto it. `None` only when `candidates` is empty.
+    /// only when every candidate is one. It also gets the number of requests in
+    /// flight to the target. The pick is reserved under the same lock that read
+    /// the loads, so concurrent requests cannot all see the same idle host and
+    /// pile onto it. `None` only when `candidates` is empty.
     pub(crate) fn reserve_two_choice(
         &self,
         model: &str,
         candidates: &[election::InferenceTarget],
-        spillover: impl Fn(&election::InferenceTarget) -> bool,
+        spillover: impl Fn(&election::InferenceTarget, usize) -> bool,
         weight_of: impl Fn(&election::InferenceTarget) -> PlacementWeight,
         seed: u64,
     ) -> Option<(election::InferenceTarget, RoutingReservation)> {
+        let mut counts = self.counts.lock().unwrap();
         let preferred: Vec<election::InferenceTarget> = candidates
             .iter()
-            .filter(|candidate| !spillover(candidate))
+            .filter(|candidate| {
+                let key = ReservationKey {
+                    model: model.to_string(),
+                    target: (*candidate).clone(),
+                };
+                !spillover(candidate, counts.get(&key).copied().unwrap_or(0))
+            })
             .cloned()
             .collect();
         let candidates = if preferred.is_empty() {
@@ -146,7 +154,6 @@ impl RoutingReservations {
         if candidates.is_empty() {
             return None;
         }
-        let mut counts = self.counts.lock().unwrap();
         let winner = self.two_choice_index(model, candidates, weight_of, seed, &counts);
         let key = ReservationKey {
             model: model.to_string(),
@@ -172,7 +179,7 @@ impl RoutingReservations {
         weight_of: impl Fn(&election::InferenceTarget) -> PlacementWeight,
         seed: u64,
     ) -> Option<election::InferenceTarget> {
-        self.reserve_two_choice(model, candidates, |_| false, weight_of, seed)
+        self.reserve_two_choice(model, candidates, |_, _| false, weight_of, seed)
             .map(|(target, _reservation)| target)
     }
 
@@ -641,7 +648,7 @@ mod tests {
     fn reserve_two_choice_holds_its_pick_and_keeps_spillover_last() {
         let reservations = RoutingReservations::default();
         let targets = [local(1), local(2)];
-        let spill = |target: &election::InferenceTarget| *target == local(2);
+        let spill = |target: &election::InferenceTarget, _| *target == local(2);
         let mut held = Vec::new();
         for seed in 0..6 {
             let (target, reservation) = reservations

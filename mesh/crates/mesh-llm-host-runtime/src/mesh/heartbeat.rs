@@ -24,6 +24,7 @@ use mesh_llm_membership::peer_health::{
 use prost::Message;
 
 mod gossip_health;
+mod stage_peers;
 pub(crate) use gossip_health::GossipHealth;
 
 const DIRECT_RESCUE_CONNECT_TIMEOUT_SECS: u64 = 10;
@@ -501,6 +502,7 @@ impl Node {
         &self,
         fail_counts: &mut std::collections::HashMap<EndpointId, u32>,
     ) {
+        self.refresh_trust_on_heartbeat().await;
         // Renewed before gossiping, so this cycle already carries it.
         self.renew_owner_attestation_on_heartbeat(super::current_time_unix_ms())
             .await;
@@ -607,6 +609,7 @@ impl Node {
         self.capture_heartbeat_reconnect_opened(peer_id, &new_conn);
         {
             let mut state = self.state.lock().await;
+            state.forget_dead_peers_if_offline();
             state.connections.insert(peer_id, new_conn.clone());
             state
                 .redial_backoff
@@ -926,15 +929,8 @@ impl Node {
 
     /// Broadcast that a peer is down to all connected peers.
     pub(crate) async fn broadcast_peer_down(&self, dead_id: EndpointId) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(id, _)| **id != dead_id)
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
+        let mut conns = self.mesh_data_connections().await;
+        conns.retain(|(id, _)| *id != dead_id);
         let dead_bytes = dead_id.as_bytes().to_vec();
         for (peer_id, conn) in conns {
             let bytes = dead_bytes.clone();
@@ -967,7 +963,8 @@ impl Node {
     pub async fn broadcast_leaving(&self) {
         let my_id_bytes = self.endpoint.id().as_bytes().to_vec();
         let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.left = true;
             state
                 .connections
                 .iter()

@@ -28,6 +28,20 @@ hosting, and built-in plugin wiring should remain in the host crate for now and
 move later to a dedicated plugin-host crate. Keep this crate focused on the
 stable API and protocol surface that plugin authors can depend on.
 
+## Stage sessions
+
+Use [`stage_session`](src/stage_session.rs) to authorize split inference and
+record completed work per stage. See the [plugin contract](../../docs/plugins/stage-sessions.md)
+and [test fixture](examples/stage-session.rs).
+
+## Mesh events
+
+A plugin gets the event kinds it declares, in order. The host doesn't wait for a slow plugin: it queues the events, and drops them when too many wait. Once the plugin takes events again, it gets `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set, and then `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if it declares that and not `PEER_UP`. Handle `PEER_UP` for a peer you already know as an update, and don't expect to hear of every peer that came and went.
+
+## Documents under `/.well-known/`
+
+A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route. The path also needs the connected process to be the one the host launched: a plugin behind a script that starts a child process answers 502 there.
+
 ## Invocation callbacks
 
 Hosts and SDK runtimes negotiate `invocation_callbacks.v1` during initialization.
@@ -60,6 +74,17 @@ so the plugin fails to initialize on a host that does not list the
 `model_source.v1` host capability; set `required(false)` to degrade instead.
 See [`mesh/docs/plugins/model-source.md`](../../docs/plugins/model-source.md)
 for the full contract and trust model.
+
+## Approving bound operations
+
+An operator can make the host ask your plugin before it dispatches a bound
+operation (`approve_operations`). Declare
+`capability(host_capabilities::OPERATION_APPROVAL)` and an operation named
+`operation_approval::OPERATION` taking `OperationApprovalRequest` and returning
+`OperationApprovalDecision`. A caller that knows which request an operation is
+for sends `operation_approval::METHOD` with a `BoundOperationRequestV2` when the
+host lists that capability. The rules are in the
+[plugin guide](../../docs/plugins/README.md#approving-bound-operations).
 
 ## Peer evidence verification
 

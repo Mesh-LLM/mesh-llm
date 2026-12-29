@@ -14,7 +14,7 @@ use crate::plugin;
 use crate::system::{backend, hardware};
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
-use skippy_protocol::FlashAttentionType;
+use skippy_protocol::{FlashAttentionType, StageDevice};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -73,7 +73,7 @@ impl StartupPinnedGpuTarget {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct StartupModelPlan {
     /// Original source, independent of the content-addressed split routing ID.
     pub(super) model_source: String,
@@ -199,6 +199,10 @@ pub(super) fn owner_runtime_config(
         keypair,
         node_label: options.node_label.clone(),
         trust_store,
+        trust_store_source: Some(mesh::TrustStoreSource {
+            path: trust_store_path,
+            extra_owners: options.trust_owner.clone(),
+        }),
         trust_policy,
         activity: config.runtime.activity.clone(),
         drain_timeout_secs: config.runtime.drain_timeout_secs,
@@ -670,6 +674,38 @@ fn is_plain_model_alias(candidate: &str) -> bool {
         && !candidate.contains('@')
 }
 
+/// The KV cache types the settings choose for keys and values: the model's own,
+/// else `[defaults.model_fit]`. `auto` chooses none: the package's own default,
+/// or F16, then applies. Every load plans with these and starts with them.
+///
+/// A model's own types are read from its `model_fit`: settings built in memory,
+/// as the SDK does, have no flat copy of them.
+pub(super) fn chosen_cache_types<'a>(
+    model: Option<&'a plugin::ModelConfigEntry>,
+    defaults: Option<&'a plugin::ModelConfigDefaults>,
+) -> (Option<&'a str>, Option<&'a str>) {
+    let model_fit = model.and_then(|value| value.model_fit.as_ref());
+    let default_fit = defaults.and_then(|value| value.model_fit.as_ref());
+    let chosen = |nested: Option<&'a str>, flat: Option<&'a str>, default: Option<&'a str>| {
+        [nested.or(flat), default]
+            .into_iter()
+            .flatten()
+            .find(|value| !value.eq_ignore_ascii_case("auto"))
+    };
+    (
+        chosen(
+            model_fit.and_then(|value| value.cache_type_k.as_deref()),
+            model.and_then(|value| value.cache_type_k.as_deref()),
+            default_fit.and_then(|value| value.cache_type_k.as_deref()),
+        ),
+        chosen(
+            model_fit.and_then(|value| value.cache_type_v.as_deref()),
+            model.and_then(|value| value.cache_type_v.as_deref()),
+            default_fit.and_then(|value| value.cache_type_v.as_deref()),
+        ),
+    )
+}
+
 fn effective_startup_model_config(
     model_ref: &str,
     model: Option<&plugin::ModelConfigEntry>,
@@ -686,6 +722,7 @@ fn effective_startup_model_config(
     let default_hardware = defaults.and_then(|value| value.hardware.as_ref());
     let default_throughput = defaults.and_then(|value| value.throughput.as_ref());
     let default_multimodal = defaults.and_then(|value| value.multimodal.as_ref());
+    let (cache_type_k, cache_type_v) = chosen_cache_types(model, defaults);
     plugin::ModelConfigEntry {
         model: model_ref.to_string(),
         mmproj: model
@@ -701,12 +738,8 @@ fn effective_startup_model_config(
         parallel: model
             .and_then(|value| value.parallel)
             .or_else(|| default_throughput.and_then(|value| value.parallel)),
-        cache_type_k: model
-            .and_then(|value| value.cache_type_k.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_k.clone())),
-        cache_type_v: model
-            .and_then(|value| value.cache_type_v.clone())
-            .or_else(|| default_fit.and_then(|value| value.cache_type_v.clone())),
+        cache_type_k: cache_type_k.map(str::to_string),
+        cache_type_v: cache_type_v.map(str::to_string),
         batch: model
             .and_then(|value| value.batch)
             .or_else(|| default_fit.and_then(|value| value.batch)),
@@ -1258,7 +1291,7 @@ async fn resolve_startup_models_with_package_discovery(
                         read_layer_package_model_id(&resolved_path)
                             .unwrap_or_else(|| models::model_ref_for_path(&resolved_path))
                     } else {
-                        models::model_ref_for_path(&resolved_path)
+                        models::model_ref_for_request(&requested_ref, &resolved_path)
                     }
                 })
         };
@@ -1316,10 +1349,10 @@ fn is_gguf_file(path: &Path) -> Result<bool> {
 }
 
 fn direct_gguf_model_id(identity: &skippy::SkippyPackageIdentity) -> String {
-    format!("local-gguf/sha256-{}", identity.source_model_sha256)
+    mesh_llm_skippy_adapter::local_gguf::content_ref(&identity.source_model_sha256)
 }
 
-/// Teach `find_model_path` which file a served GGUF ref was loaded from.
+/// Teach `served_model_path` which file a served GGUF ref was loaded from.
 ///
 /// The served ref is often not recoverable from the HF cache: the
 /// content-addressed `local-gguf/sha256-…` id above is derived from the weights
@@ -1369,7 +1402,8 @@ pub(super) fn resolve_split_layer_package(model_query: &str, model_path: &Path) 
 
     // Existing local GGUFs should stay local. Layer-package lookup is only meant
     // to avoid remote monolithic downloads, not replace an explicit local file.
-    if model_path.exists() {
+    // A generated `local-gguf/` name stands for one, and holds a digest of it.
+    if model_path.exists() || mesh_llm_skippy_adapter::local_gguf::is_local_gguf_ref(&path_str) {
         return None;
     }
 
@@ -1617,6 +1651,73 @@ pub(super) fn startup_device_override(requested_device: Option<&str>) -> Option<
     requested_device
         .filter(|device| is_cpu_startup_device(Some(device)))
         .map(|_| "CPU".to_string())
+}
+
+/// What `serve --device` leaves this node to offer to a split another node coordinates.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct NodeDevice {
+    /// Where the stages it is asked to load go. Its status reaches the
+    /// coordinator, so it carries the backend name and nothing else.
+    pub(super) stage: Option<StageDevice>,
+    /// The memory of the chosen GPU, when it is less than the node's.
+    vram_bytes: Option<u64>,
+}
+
+impl NodeDevice {
+    pub(super) fn detect(options: &RuntimeOptions) -> Self {
+        let Some(device) = effective_startup_gpu_id(options, None).filter(|_| !options.client)
+        else {
+            return Self::default();
+        };
+        if let Some(cpu) = startup_device_override(Some(&device)) {
+            return Self {
+                stage: Some(named_stage_device(cpu)),
+                vram_bytes: None,
+            };
+        }
+        let mut survey = hardware::query(pinned_startup_preflight_metrics());
+        apply_backend_devices_for_flavor(&mut survey.gpus, options.llama_flavor);
+        Self::among(&device, &survey.gpus).unwrap_or_else(|error| {
+            // Startup models report it too, but this node may have none.
+            let _ = emit_event(OutputEvent::Warning {
+                message: format!(
+                    "{error:#}. For the splits of other nodes, this node uses its default device."
+                ),
+                context: Some(format!("--device {device}")),
+            });
+            Self::default()
+        })
+    }
+
+    pub(super) fn among(device: &str, gpus: &[hardware::GpuFacts]) -> Result<Self> {
+        let gpu = resolve_requested_startup_device(Some(device), gpus, true)?;
+        let allocatable = |gpu: &hardware::GpuFacts| {
+            mesh_llm_system::vram::allocatable_bytes(gpu.vram_bytes, gpu.reserved_bytes)
+        };
+        let node_bytes: u64 = hardware::memory_bearing_gpus(gpus).map(allocatable).sum();
+        Ok(Self {
+            stage: gpu.backend_device.clone().map(named_stage_device),
+            vram_bytes: Some(allocatable(gpu)).filter(|bytes| *bytes < node_bytes),
+        })
+    }
+
+    /// `--max-vram`, lowered to the memory of the chosen GPU.
+    pub(super) fn max_vram_gb(&self, max_vram_gb: Option<f64>) -> Option<f64> {
+        let device_gb = self.vram_bytes.map(|bytes| bytes as f64 / 1e9);
+        match (max_vram_gb, device_gb) {
+            (Some(max), Some(device)) => Some(max.min(device)),
+            (max, device) => max.or(device),
+        }
+    }
+}
+
+fn named_stage_device(backend_device: String) -> StageDevice {
+    StageDevice {
+        backend_device,
+        stable_id: None,
+        index: None,
+        vram_bytes: None,
+    }
 }
 
 fn resolve_startup_backend_device_by_name<'a>(

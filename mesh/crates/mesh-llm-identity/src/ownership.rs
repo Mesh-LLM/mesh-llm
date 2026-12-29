@@ -161,9 +161,21 @@ pub fn save_node_ownership(
 }
 
 pub fn load_trust_store(path: &Path) -> Result<TrustStore, CryptoError> {
-    if !path.exists() {
-        return Ok(TrustStore::default());
+    Ok(find_trust_store(path)?.unwrap_or_default())
+}
+
+/// `None` when there is no file. A path below something that isn't a folder,
+/// as with `HOME=/dev/null`, can't hold one.
+pub fn find_trust_store(path: &Path) -> Result<Option<TrustStore>, CryptoError> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match read_trust_store(path) {
+        Err(CryptoError::Io(error)) if matches!(error.kind(), NotFound | NotADirectory) => Ok(None),
+        read => read.map(Some),
     }
+}
+
+/// Like [`load_trust_store`], but a missing file is an error, not an empty store.
+pub fn read_trust_store(path: &Path) -> Result<TrustStore, CryptoError> {
     let raw = std::fs::read_to_string(path)?;
     let store: TrustStore = serde_json::from_str(&raw)?;
     if store.version != TRUST_STORE_VERSION {
@@ -493,6 +505,25 @@ impl TrustStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_that_cannot_hold_a_trust_store_is_an_empty_one() {
+        let below_a_file = std::env::current_exe().unwrap().join("trusted-owners.json");
+        assert_eq!(
+            load_trust_store(&below_a_file).unwrap(),
+            TrustStore::default()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_trust_store_that_cannot_be_looked_up_is_an_error() {
+        let to_itself = std::env::temp_dir().join(format!("mesh-trust-{}", rand::random::<u64>()));
+        std::os::unix::fs::symlink(&to_itself, &to_itself).unwrap();
+        let loaded = load_trust_store(&to_itself);
+        std::fs::remove_file(&to_itself).unwrap();
+        loaded.unwrap_err();
+    }
 
     #[test]
     fn signed_ownership_verifies() {

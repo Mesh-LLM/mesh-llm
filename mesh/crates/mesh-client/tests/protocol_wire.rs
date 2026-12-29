@@ -90,6 +90,7 @@ fn config_stream_constants_remain_stable() {
 
 fn make_valid_gossip_frame() -> GossipFrame {
     GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -179,6 +180,7 @@ fn gossip_frame_roundtrip() {
 #[test]
 fn mesh_requirements_missing_optional_fields_remain_legacy_compatible() {
     let frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -207,6 +209,7 @@ fn mesh_requirements_missing_optional_fields_remain_legacy_compatible() {
 #[test]
 fn mesh_requirements_gossip_roundtrip_preserves_policy_and_attestation_fields() {
     let frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -315,6 +318,7 @@ fn gossip_frame_bad_generation_rejected() {
 #[test]
 fn gossip_subprotocol_discovery_roundtrip_and_validation() {
     let frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,

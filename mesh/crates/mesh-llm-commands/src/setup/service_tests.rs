@@ -473,6 +473,7 @@ fn windows_task_runs_the_service_host_hidden_from_the_binary_directory() {
         2
     );
     for line in [
+        "<Delay>PT10S</Delay>",
         "<LogonType>InteractiveToken</LogonType>",
         "<RunLevel>LeastPrivilege</RunLevel>",
         "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>",

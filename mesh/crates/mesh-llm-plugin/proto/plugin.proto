@@ -617,6 +617,8 @@ enum ServiceKind {
   // Host-private model source (model_source.v1), never projected as MCP or
   // plugin HTTP.
   SERVICE_KIND_MODEL_SOURCE = 8;
+  // Host-private stage authorization and terminal reports (stage_session.v1).
+  SERVICE_KIND_STAGE_SESSION = 9;
 }
 
 message InvokeServiceRequest {
@@ -1139,6 +1141,7 @@ message RuntimeControlRequest {
     ScanModelInventoryRequest scan_inventory = 3;
     SubmitModelIntentRequest model_intent = 4;
     KvCacheControlRequest kv_cache = 5;
+    ReadNodeStatusRequest node_status = 6;
   }
 }
 
@@ -1160,6 +1163,9 @@ message ApplyRuntimeConfigRequest {
 
 // Refresh the host's local model inventory (did the files change on disk?).
 message ScanModelInventoryRequest {}
+
+// A single local sample. Plugins choose when to refresh it for remote watchers.
+message ReadNodeStatusRequest {}
 
 // Load, ensure, unload or drain a local model, expressed as desired state
 // rather than as a command, so duplicate submissions converge.

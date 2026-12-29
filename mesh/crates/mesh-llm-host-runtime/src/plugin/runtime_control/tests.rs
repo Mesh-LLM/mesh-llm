@@ -56,6 +56,32 @@ fn read_config_request() -> proto::RuntimeControlRequest {
     }
 }
 
+#[tokio::test]
+#[serial]
+async fn node_status_is_local_and_requires_the_declared_capability() -> anyhow::Result<()> {
+    let node = node_with(Some(declaring_plugin_manager().await)).await?;
+    node.set_serving_models(vec!["demo".into()]).await;
+    let request = proto::RuntimeControlRequest {
+        operation: Some(proto::runtime_control_request::Operation::NodeStatus(
+            proto::ReadNodeStatusRequest::default(),
+        )),
+    };
+    assert!(
+        handle_request(&node, "other", request.clone())
+            .await
+            .is_err()
+    );
+    let answer = handle_request(&node, "operator", request).await.unwrap();
+    assert_eq!(answer.status, 200);
+    let sample: serde_json::Value = serde_json::from_str(&answer.body_json)?;
+    assert_eq!(sample["node_id"], hex::encode(node.id().as_bytes()));
+    assert_eq!(sample["role"], "worker");
+    assert_eq!(sample["serving_models"][0], "demo");
+    assert!(sample.get("config").is_none());
+    node.close_endpoint().await;
+    Ok(())
+}
+
 fn assert_invalid_params(error: proto::ErrorResponse, expected: &str) {
     assert_eq!(error.code, rmcp::model::ErrorCode::INVALID_PARAMS.0);
     assert!(
@@ -194,6 +220,7 @@ async fn applying_an_embedded_configuration_updates_live_private_nodes() -> anyh
 }
 
 #[tokio::test]
+#[serial]
 async fn runtime_control_is_refused_without_a_declaring_plugin() -> anyhow::Result<()> {
     // No plugin manager at all: nothing can have declared the capability.
     let node = node_with(None).await?;
@@ -219,6 +246,7 @@ async fn runtime_control_is_refused_without_a_declaring_plugin() -> anyhow::Resu
 }
 
 #[tokio::test]
+#[serial]
 async fn read_config_redacts_telemetry_headers() -> anyhow::Result<()> {
     let node = node_with(Some(declaring_plugin_manager().await)).await?;
     let directory = tempfile::tempdir()?;
@@ -243,6 +271,17 @@ async fn read_config_redacts_telemetry_headers() -> anyhow::Result<()> {
         response.body_json
     );
     let body: serde_json::Value = serde_json::from_str(&response.body_json)?;
+    let scan = inventory_response(
+        crate::runtime_data::InventoryScanOutcome {
+            disposition: InventoryScanDisposition::Coalesced,
+            snapshot: Default::default(),
+        },
+        config_snapshot(&node).await,
+    );
+    let inventory: serde_json::Value = serde_json::from_str(&scan.body_json)?;
+    assert_eq!(inventory["disposition"], "coalesced");
+    assert_eq!(inventory["entries"], serde_json::json!([]));
+    assert_eq!(inventory["snapshot"], body);
     assert_eq!(body["revision"], 0);
     assert_eq!(
         body["config"]["telemetry"]["headers"]["Authorization"],
@@ -252,6 +291,7 @@ async fn read_config_redacts_telemetry_headers() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+#[serial]
 async fn apply_config_with_a_stale_revision_reports_the_current_revision() -> anyhow::Result<()> {
     let node = node_with(Some(declaring_plugin_manager().await)).await?;
     let config_json = {
