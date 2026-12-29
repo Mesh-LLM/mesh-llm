@@ -86,6 +86,7 @@ pub(crate) mod survey;
 #[cfg(test)]
 mod tests;
 mod tracing_writer;
+mod waiting_startup_models;
 pub(crate) mod wakeable;
 
 pub(crate) use self::capacity::runtime_model_required_bytes;
