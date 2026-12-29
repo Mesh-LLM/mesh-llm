@@ -198,9 +198,14 @@ depends on each setting's restart scope — the Restart column in the
   `lifecycle`, and `runtime.kv_cache.disk` `mode`, `directory` and `codec`. A
   load is not the path that re-reads them, so a committed change to one still
   waits for a restart.
-- A process-level CLI flag (`--parallel`, `--strategy`, `--speculative-*`) is
-  re-applied on every load rather than frozen by an apply; a model's own lane
-  count still beats `--parallel`, as at startup.
+- A process-level CLI flag (`--parallel`, `--device`, `--strategy`,
+  `--speculative-*`) is re-applied on every load rather than frozen by an
+  apply; the lane count of a model's row or of `[defaults]` still beats
+  `--parallel`, as at startup.
+- A model without a row runs on `--device`, else on `[defaults.hardware]
+  device`. One that can't take a pinned GPU, such as a Clef decision model,
+  keeps its usual placement. Clef doesn't read the context of `[defaults]`
+  either: give it a row to change it.
 
 When an apply changes `[gpu] assignment`, the next load keeps the device
 selectors that were validated with the startup assignment: the mode and its

@@ -18,7 +18,7 @@ async fn load(config: &str, reference: &Path) -> Result<ResolvedRuntimeModelSour
     super::super::with_test_runtime(&node, &config, async |ctx| {
         let reference = reference.to_str().unwrap();
         let (entry, profile) = resolve_runtime_model_config(&config, None, reference, "")?;
-        assert!(entry.is_some(), "{reference} selects no entry");
+        assert_eq!(entry.is_some(), !config.models.is_empty(), "{reference}");
         resolve_runtime_model_source(
             ctx,
             &config,
@@ -87,6 +87,18 @@ async fn a_load_gets_the_device_and_projector_of_its_entry() {
         plan.mmproj_path.unwrap().canonicalize().unwrap(),
         projector.canonicalize().unwrap()
     );
+}
+
+#[tokio::test]
+async fn a_load_without_an_entry_gets_the_default_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = gguf(&dir, "model.gguf");
+    let default = "[defaults.hardware]\ndevice = \"CPU\"\n";
+    for (config, expected) in [(default, Some("CPU")), ("", None)] {
+        let source = load(config, &model).await.unwrap();
+        let device = source.prepared.and_then(|prepared| prepared.plan.gpu_id);
+        assert_eq!(device.as_deref(), expected);
+    }
 }
 
 #[tokio::test]
