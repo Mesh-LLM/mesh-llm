@@ -222,6 +222,26 @@ pub(crate) fn validate_model_entry(
     gpu_assignment: GpuAssignment,
     defaults_hardware: Option<&HardwareConfig>,
 ) -> DiagnosticResult {
+    if let Some(sources) = model.download_sources.as_deref()
+        && let Some(first_error) =
+            crate::validate_download_sources(sources, &format!("{base_path}.download_sources"))
+                .into_iter()
+                .next()
+    {
+        return Err(first_error);
+    }
+    if let Some(specialties) = model.specialties.as_deref() {
+        for (index, specialty) in specialties.iter().enumerate() {
+            let item_path = format!("{base_path}.specialties[{index}]");
+            validate_non_empty(&specialty.domain, &format!("{item_path}.domain"))?;
+            if let Some(scope) = &specialty.scope {
+                validate_non_empty(scope, &format!("{item_path}.scope"))?;
+            }
+            if let Some(description) = &specialty.description {
+                validate_non_empty(description, &format!("{item_path}.description"))?;
+            }
+        }
+    }
     if let Some(provider) = &model.provider {
         validate_non_empty(provider, &format!("{base_path}.provider"))?;
         if let Some(variant) = &model.variant {

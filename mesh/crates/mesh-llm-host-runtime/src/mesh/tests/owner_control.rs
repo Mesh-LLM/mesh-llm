@@ -715,15 +715,36 @@ async fn control_plane_watch_without_snapshot_observes_apply_revision() -> Resul
 
 #[tokio::test]
 async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
+    use crate::mesh::request_tier::InferenceRequestTier;
     use crate::proto::node::{
         NodeConfigSnapshot, NodeGpuConfig, OwnerControlErrorCode, OwnerControlRequest,
     };
 
+    if !mesh_llm_config::env_override_in_child_for_test(
+        concat!(
+            module_path!(),
+            "::control_plane_apply_rejects_stale_revision"
+        ),
+        mesh_llm_config::MESH_LLM_DNS_FALLBACK_ENV,
+        "never",
+    ) {
+        return Ok(());
+    }
     let owner_keypair = test_owner_keypair(0x95, 0x96);
     let tmp =
         std::env::temp_dir().join(format!("mesh-llm-control-stale-{}", rand::random::<u64>()));
-    std::fs::create_dir_all(&tmp).ok();
-    let (server, _secret_key, _config_path) =
+    std::fs::create_dir_all(&tmp)?;
+    let private_peer = make_test_endpoint_id(41);
+    let tier_peer = make_test_endpoint_id(42);
+    let revoked = make_test_endpoint_id(43);
+    let owner = "11".repeat(32);
+    std::fs::write(
+        tmp.join("config.toml"),
+        format!(
+            "[private]\nnodes = [\"{private_peer}\", \"{revoked}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+        ),
+    )?;
+    let (server, _secret_key, config_path) =
         start_owner_control_test_server(&owner_keypair, &tmp).await?;
 
     let initial_hash = { *server.config_state.lock().await.config_hash() };
@@ -792,6 +813,93 @@ async fn control_plane_apply_rejects_stale_revision() -> Result<()> {
         hash_after_first
     );
     assert_ne!(initial_hash, hash_after_first);
+
+    let mut peer = make_test_peer(tier_peer, None, 0);
+    peer.owner_summary = verified_owner_summary(&owner);
+    server.insert_test_peer_without_liveness(peer).await;
+    assert!(server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Trusted
+    );
+    assert!(server.is_private_node(revoked));
+    let narrowed = format!(
+        "[private]\nnodes = [\"{private_peer}\"]\n[request_tiers.owners]\n\"{owner}\" = \"trusted\"\n"
+    );
+    std::fs::write(&config_path, &narrowed)?;
+    let mut invalid = apply_once(23, 1);
+    let draft = invalid
+        .request
+        .as_mut()
+        .unwrap()
+        .apply_config
+        .as_mut()
+        .unwrap()
+        .config
+        .as_mut()
+        .unwrap();
+    draft.gpu.as_mut().unwrap().assignment = crate::proto::node::GpuAssignment::Pinned as i32;
+    draft.models[0].gpu_id = Some("pci:ffff:ff:1f.7".into());
+    write_len_prefixed(&mut apply_send, &invalid.encode_to_vec()).await?;
+    let refusal = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("preflight refusal");
+    assert!(
+        refusal.message.contains("failed pinned GPU preflight"),
+        "{refusal:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&config_path)?, narrowed);
+    assert!(!server.is_private_node(revoked));
+    assert!(server.is_private_node(private_peer));
+
+    std::fs::remove_file(&config_path)?;
+    write_len_prefixed(&mut apply_send, &apply_once(24, 1).encode_to_vec()).await?;
+    let missing = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("missing config");
+    assert_eq!(missing.code, OwnerControlErrorCode::RevisionConflict as i32);
+    assert!(missing.message.contains("restore it if missing"));
+    assert!(
+        missing
+            .message
+            .contains("validate its access rules before restarting")
+    );
+    assert!(!config_path.try_exists()?);
+    assert!(!server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Trusted
+    );
+
+    std::fs::write(&config_path, &narrowed)?;
+    server.private_nodes.reload_now();
+    assert!(server.is_private_node(private_peer));
+
+    let edit = "[gpu]\nparallel = 2\n";
+    std::fs::write(&config_path, edit)?;
+    write_len_prefixed(&mut apply_send, &apply_once(22, 1).encode_to_vec()).await?;
+    let conflict = read_owner_control_envelope(&mut apply_recv)
+        .await?
+        .error
+        .expect("disk conflict");
+    assert_eq!(
+        conflict.code,
+        OwnerControlErrorCode::RevisionConflict as i32
+    );
+    assert_eq!(conflict.current_revision, Some(1));
+    assert!(conflict.message.contains("changed on disk"));
+    assert_eq!(std::fs::read_to_string(&config_path)?, edit);
+    assert!(!server.is_private_node(private_peer));
+    assert_eq!(
+        server.peer_request_tier(tier_peer).await,
+        InferenceRequestTier::Mesh
+    );
+    assert_eq!(
+        *server.config_state.lock().await.config_hash(),
+        hash_after_first
+    );
 
     server.shutdown_control_listener().await;
     std::fs::remove_dir_all(&tmp).ok();
@@ -1201,7 +1309,8 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
-        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\nallow_receipt_evidence = true\n",
+        "[[plugin]]\nname = \"layerstream\"\nexclusive_gpu = true\nallow_receipt_evidence = true\n\
+         approve_operations = [\"wallet_pay\"]\n[plugin.openai_exchange_grant]\n",
     )?;
     *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
 
@@ -1219,6 +1328,12 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     assert_eq!(legacy_applied.plugins[0].exclusive_gpu, Some(true));
     // the grant is not in a legacy snapshot, and its absence must not revoke it
     assert_eq!(legacy_applied.plugins[0].allow_receipt_evidence, Some(true));
+    // without the empty grant, the plugin would get its package's default access back
+    assert_eq!(
+        legacy_applied.plugins[0].openai_exchange_grant,
+        Some(Default::default())
+    );
+    assert_eq!(legacy_applied.plugins[0].approve_operations, ["wallet_pay"]);
 
     let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
         config_toml: Some("[[plugin]]\nname = \"layerstream\"\nenabled = true\n".into()),
@@ -1230,5 +1345,58 @@ async fn a_legacy_snapshot_keeps_plugin_settings_it_cannot_carry() -> Result<()>
     assert_eq!(modern_applied.plugins[0].exclusive_gpu, None);
     // a full TOML without the grant is an explicit revocation
     assert_eq!(modern_applied.plugins[0].allow_receipt_evidence, None);
+    assert_eq!(modern_applied.plugins[0].openai_exchange_grant, None);
+    assert!(modern_applied.plugins[0].approve_operations.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_legacy_snapshot_keeps_downloads_and_model_download_sources() -> Result<()> {
+    let node = make_test_node(super::NodeRole::Worker).await?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("config.toml");
+    std::fs::write(
+        &path,
+        concat!(
+            "[downloads]\n",
+            "sources = [\"mirror\", \"huggingface\"]\n\n",
+            "[[models]]\n",
+            "model = \"org/private:Q4_K_M\"\n",
+            "download_sources = [\"huggingface\"]\n",
+        ),
+    )?;
+    *node.config_state.lock().await = crate::runtime::config_state::ConfigState::load(&path)?;
+
+    let legacy_snapshot = crate::proto::node::NodeConfigSnapshot {
+        models: vec![crate::proto::node::NodeModelEntry {
+            model: "org/private:Q4_K_M".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut legacy_applied = crate::protocol::convert::proto_config_to_mesh(&legacy_snapshot);
+    node.restore_unsent_settings(&mut legacy_applied, &legacy_snapshot)
+        .await;
+    assert_eq!(
+        legacy_applied.downloads.sources,
+        Some(vec!["mirror".to_string(), "huggingface".to_string()])
+    );
+    assert_eq!(
+        legacy_applied.models[0].download_sources,
+        Some(vec!["huggingface".to_string()])
+    );
+
+    let modern_snapshot = crate::proto::node::NodeConfigSnapshot {
+        config_toml: Some("[[models]]\nmodel = \"org/private:Q4_K_M\"\n".into()),
+        ..legacy_snapshot
+    };
+    let mut modern_applied = crate::protocol::convert::proto_config_to_mesh(&modern_snapshot);
+    node.restore_unsent_settings(&mut modern_applied, &modern_snapshot)
+        .await;
+    assert_eq!(
+        modern_applied.downloads.sources,
+        mesh_llm_config::DownloadsConfig::default().sources
+    );
+    assert_eq!(modern_applied.models[0].download_sources, None);
     Ok(())
 }

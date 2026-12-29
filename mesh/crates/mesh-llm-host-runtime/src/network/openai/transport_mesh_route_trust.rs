@@ -58,10 +58,15 @@ pub(super) fn unserved(
     if state.last_retryable {
         tracing::warn!("All hosts failed for model {:?}", effective_model);
         if let Some(key) = plan.auto_session_key {
-            tracing::debug!(
-                "auto: all hosts failed for cached model, forgetting session {key:016x}"
-            );
-            affinity.forget_auto_model(key);
+            let pinned_matches = affinity
+                .lookup_auto_model(key)
+                .is_some_and(|pinned| Some(pinned.as_str()) == effective_model);
+            if pinned_matches {
+                tracing::debug!(
+                    "auto: all hosts failed for cached model, forgetting session {key:016x}"
+                );
+                affinity.forget_auto_model(key);
+            }
         }
     }
     node.record_routed_request(

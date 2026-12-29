@@ -4,8 +4,8 @@ use super::common::{
     parse_token_usage_from_json_body,
 };
 use super::probe::{
-    ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
-    append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
+    ResponseProbe, append_mesh_request_id_header, append_mesh_served_by_header,
+    response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
@@ -224,6 +224,60 @@ impl StreamedChatAssembly {
         }
     }
 
+    /// Fold one post-normalization typed [`skippy_inference_api::ChatCompletionChunk`]
+    /// directly without JSON parsing.
+    pub(super) fn ingest_typed_chunk(&mut self, chunk: &skippy_inference_api::ChatCompletionChunk) {
+        if chunk.choices.len() > 1
+            || chunk
+                .choices
+                .first()
+                .is_some_and(|choice| choice.index != 0)
+        {
+            self.multi_choice = true;
+        }
+        let Some(choice) = chunk.choices.first() else {
+            return;
+        };
+        if let Some(content) = choice.delta.content.as_deref() {
+            self.content.push_str(content);
+            self.saw_content = true;
+        }
+        if let Some(reasoning) = choice.delta.reasoning_content.as_deref() {
+            self.reasoning_content.push_str(reasoning);
+            self.saw_reasoning = true;
+        }
+        let Some(tool_calls) = choice
+            .delta
+            .tool_calls
+            .as_ref()
+            .and_then(serde_json::Value::as_array)
+        else {
+            return;
+        };
+        for (position, tool_call) in tool_calls.iter().enumerate() {
+            let index = tool_call
+                .get("index")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(position as u64);
+            let entry = self.tool_calls.entry(index).or_default();
+            if let Some(id) = tool_call.get("id").and_then(|v| v.as_str()) {
+                entry.id = Some(id.to_string());
+            }
+            if let Some(kind) = tool_call.get("type").and_then(|v| v.as_str()) {
+                entry.kind = Some(kind.to_string());
+            }
+            let Some(function) = tool_call.get("function") else {
+                continue;
+            };
+            if let Some(name) = function.get("name").and_then(|v| v.as_str()) {
+                entry.name = Some(name.to_string());
+            }
+            if let Some(arguments) = function.get("arguments").and_then(|v| v.as_str()) {
+                entry.arguments.push_str(arguments);
+            }
+        }
+    }
+
     /// Render the accumulated deltas as the single served message a
     /// non-streamed response would have carried, in the same
     /// `choices[].message.*` shape [`ExchangeOutputDigests::from_response_value`]
@@ -287,6 +341,39 @@ pub(super) async fn write_captured_sse_event(
     response_adapter::write_chunked_sse_event(tcp_stream, event, data)
         .await
         .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
+}
+
+async fn write_incomplete_chat_error(
+    stream: &mut ClientStream,
+    capture: &mut Option<OpenAiStreamArtifactCapture>,
+) -> Result<()> {
+    if stream.is_mesh_peer() {
+        return Ok(());
+    }
+    let error = serde_json::json!({
+        "error": {
+            "message": "upstream chat stream ended before completion",
+            "type": "server_error",
+            "param": serde_json::Value::Null,
+            "code": "upstream_stream_incomplete",
+        }
+    });
+    write_captured_sse_event(stream, capture, None, &error.to_string()).await
+}
+
+/// Only the final HTTP client should see an error event. Leave the peer
+/// transport unterminated so a direct client detects the failed read.
+pub(in crate::network::openai) async fn close_incomplete_chat(
+    stream: &mut ClientStream,
+    capture: &mut Option<OpenAiStreamArtifactCapture>,
+) {
+    use tokio::io::AsyncWriteExt;
+    let _ = write_incomplete_chat_error(stream, capture).await;
+    stream.finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
+    if !stream.is_mesh_peer() {
+        let _ = stream.write_all(b"0\r\n\r\n").await;
+    }
+    let _ = stream.shutdown().await;
 }
 
 pub(super) use normalized_chat_stream::relay_normalized_chat_completion_stream;
@@ -581,6 +668,7 @@ mod tests {
         assert!(output_digests.tool_calls.is_none());
         assert!(output_digests.reasoning.is_none());
         assert!(String::from_utf8_lossy(&output).contains("hello"));
+        assert!(!String::from_utf8_lossy(&output).contains("upstream_stream_incomplete"));
         let captured = capture.0.lock().unwrap();
         assert_eq!(captured.len(), 1);
         let CapturedArtifact::Body(body, media_kind) = &captured[0] else {
@@ -590,58 +678,6 @@ mod tests {
         assert!(body.contains("hello"));
         assert!(body.contains("data: [DONE]"));
         assert_eq!(media_kind.as_deref(), Some("text/event-stream"));
-    }
-
-    #[tokio::test]
-    async fn relay_normalized_chat_completion_stream_echoes_capsule_nonce_headers() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nx-capsule-client-nonce: nonce-under-test\r\nx-capsule-nonce-origin: frontend\r\n\r\n";
-        let server_task = tokio::spawn(async move {
-            let (client_socket, _) = listener.accept().await.unwrap();
-            let mut client_socket: ClientStream = client_socket.into();
-            let probe = ResponseProbe {
-                buffered: header.to_vec(),
-                header_end: header.len(),
-                status_code: 200,
-                retryable_context_overflow: false,
-            };
-            relay_normalized_chat_completion_stream(
-                &mut client_socket,
-                &mut upstream_reader,
-                probe,
-                ResponseRetryPolicy::next_target_available(false),
-                None,
-                OpenAiRouteObserver::default(),
-                RequestId::new(),
-            )
-            .await
-            .expect("relay")
-        });
-
-        upstream_writer
-            .write_all(b"data: {\"id\":\"chatcmpl-y\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"qwen\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-            .await
-            .unwrap();
-        upstream_writer.shutdown().await.unwrap();
-
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let mut output = Vec::new();
-        client.read_to_end(&mut output).await.unwrap();
-        server_task.await.expect("server task");
-
-        let output_text = String::from_utf8_lossy(&output);
-        assert!(
-            output_text.contains("x-capsule-client-nonce: nonce-under-test\r\n"),
-            "public-proxy SSE response must echo the client nonce header: {output_text}"
-        );
-        assert!(
-            output_text.contains("x-capsule-nonce-origin: frontend\r\n"),
-            "public-proxy SSE response must echo the nonce origin marker: {output_text}"
-        );
     }
 
     #[tokio::test]
@@ -701,6 +737,20 @@ mod tests {
             }
         );
         assert!(!body.contains("data: [DONE]"));
+        let errors: Vec<serde_json::Value> = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str::<serde_json::Value>(data).ok())
+            .filter(|event| event.get("error").is_some())
+            .collect();
+        assert_eq!(
+            errors.len(),
+            1,
+            "partial answer must end with an error: {body}"
+        );
+        assert_eq!(errors[0]["error"]["code"], "upstream_stream_incomplete");
+        assert_eq!(errors[0]["error"]["type"], "server_error");
+        assert_eq!(body.matches("partial").count(), 1);
     }
 
     /// Drive the Responses-API translated stream over raw upstream SSE bytes.
@@ -957,6 +1007,7 @@ data: [DONE]\n\n",
 
         // The error frame is relayed to the client untouched...
         assert!(body.contains("exceeded its deadline"));
+        assert!(!body.contains("upstream_stream_incomplete"));
         assert!(body.contains("data: [DONE]"));
 
         // ...but the attempt is a failed inference, not a success.
@@ -1014,6 +1065,7 @@ data: [DONE]\n\n",
 
         // The error frame still reaches the client...
         assert!(body.contains("exceeded its deadline"));
+        assert!(!body.contains("upstream_stream_incomplete"));
         // ...and the embedded error is terminal: a backend failure, not
         // misreported as an incomplete-stream truncation.
         assert_eq!(
@@ -1221,11 +1273,15 @@ data: [DONE]\n\n",
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        // Split the first SSE field between a chunk in the probe and a
+        // second chunk read from the socket. Both must be decoded.
+        let (first, rest) = upstream.split_at(2);
+        let buffered = [header.as_slice(), b"2\r\n", first, b"\r\n"].concat();
         let server_task = tokio::spawn(async move {
             let (client_socket, _) = listener.accept().await.unwrap();
             let mut client_socket: ClientStream = client_socket.into();
             let probe = ResponseProbe {
-                buffered: header.to_vec(),
+                buffered,
                 header_end: header.len(),
                 status_code: 200,
                 retryable_context_overflow: false,
@@ -1241,7 +1297,12 @@ data: [DONE]\n\n",
             )
             .await
         });
-        upstream_writer.write_all(upstream).await.unwrap();
+        upstream_writer
+            .write_all(format!("{:x}\r\n", rest.len()).as_bytes())
+            .await
+            .unwrap();
+        upstream_writer.write_all(rest).await.unwrap();
+        upstream_writer.write_all(b"\r\n0\r\n\r\n").await.unwrap();
         upstream_writer.shutdown().await.unwrap();
         let mut client = ClientStream::connect(addr).await.unwrap();
         let mut output = Vec::new();

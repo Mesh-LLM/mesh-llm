@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, anyhow};
+use mesh_llm_system::program::launchable_program;
 use rmcp::{
     ErrorData, RoleClient, ServiceExt,
     service::{Peer, RunningService},
@@ -13,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 
 use crate::plugin::PluginEndpointSummary;
+use crate::plugin::batch_file::with_its_program;
 
 use super::internal_error;
 
@@ -110,18 +112,25 @@ pub(super) struct ExternalMcpClient {
     pub(super) running: Arc<Mutex<RunningService<RoleClient, ()>>>,
 }
 
+/// `command` may be a bare name such as `npx`, a batch file on Windows.
+fn stdio_command(command: &str, args: &[String]) -> Command {
+    let mut child = Command::new(launchable_program(command));
+    child.args(args);
+    child
+}
+
 impl ExternalMcpClient {
     async fn connect(endpoint: &ExternalMcpEndpoint) -> Result<Self> {
         let running = match &endpoint.transport {
             ExternalMcpTransport::Stdio { command, args } => {
-                let mut child = Command::new(command);
-                child.args(args);
-                let transport = TokioChildProcess::new(child).with_context(|| {
-                    format!(
-                        "Spawn external MCP endpoint '{}:{}' with command '{}'",
-                        endpoint.plugin_name, endpoint.endpoint_id, command
-                    )
-                })?;
+                let child = stdio_command(command, args);
+                let transport =
+                    TokioChildProcess::new(with_its_program(child)).with_context(|| {
+                        format!(
+                            "Spawn external MCP endpoint '{}:{}' with command '{}'",
+                            endpoint.plugin_name, endpoint.endpoint_id, command
+                        )
+                    })?;
                 ().serve(transport).await.map_err(anyhow::Error::from)
             }
             ExternalMcpTransport::Http { uri } => {
@@ -475,6 +484,31 @@ pub(super) async fn spawn_fake_external_unix_endpoint() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    #[serial_test::serial]
+    fn a_stdio_command_such_as_npx_can_be_a_batch_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = folder.path().join("mesh-test-npx.cmd");
+        std::fs::write(&script, "@exit /b 0\r\n").unwrap();
+        let path = format!(
+            "{};{}",
+            folder.path().display(),
+            std::env::var("PATH").unwrap()
+        );
+        let args = ["-y".to_string(), "@scope/server".to_string()];
+        let command = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+            stdio_command("mesh-test-npx", &args)
+        });
+        assert_eq!(command.as_std().get_program(), script.as_os_str());
+        assert!(
+            command
+                .as_std()
+                .get_args()
+                .eq(args.iter().map(|arg| arg.as_str()))
+        );
+    }
 
     #[test]
     fn external_endpoint_namespaces_tools_under_plugin_and_endpoint_namespace() {

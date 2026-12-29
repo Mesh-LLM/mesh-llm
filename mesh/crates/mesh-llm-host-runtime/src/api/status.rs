@@ -5,6 +5,7 @@
 use super::{RuntimeModelPayload, RuntimeProcessPayload};
 use crate::crypto::{OwnershipStatus, OwnershipSummary, ReleaseAttestationSummary};
 use crate::mesh::requirements::{MeshRequirementPolicySummary, MeshRequirementRejectionEvent};
+use crate::network::receipt_audit::printable_label;
 use crate::network::{affinity, metrics};
 use crate::system::hardware::expand_gpu_names;
 pub(crate) use mesh_llm_control_api::status::processes::{
@@ -299,6 +300,7 @@ pub(crate) fn build_gpus(
     .unwrap_or(0);
     let names = expand_gpu_names(gpu_name, expected_count)
         .into_iter()
+        .map(|name| printable_label(&name))
         .filter(|name| !name.is_empty())
         .collect::<Vec<_>>();
     if names.is_empty() {
@@ -601,8 +603,9 @@ pub(crate) fn build_ownership_payload(summary: &OwnershipSummary) -> OwnershipPa
         .to_string(),
         verified: summary.verified,
         expires_at_unix_ms: summary.expires_at_unix_ms,
-        node_label: summary.node_label.clone(),
-        hostname_hint: summary.hostname_hint.clone(),
+        // The certificate keeps the text as its owner signed it.
+        node_label: summary.node_label.as_deref().map(printable_label),
+        hostname_hint: summary.hostname_hint.as_deref().map(printable_label),
     }
 }
 
@@ -619,6 +622,8 @@ pub(crate) struct LocalInstance {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct MeshModelPayload {
     pub(crate) name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) quant_alias: Option<String>,
     pub(crate) display_name: String,
     pub(crate) status: String,
     /// The workload the loaded runtime actually serves, the same value the

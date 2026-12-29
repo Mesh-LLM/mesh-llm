@@ -230,33 +230,49 @@ pub(super) fn prepare_peer_forwarded_request(
     Ok(forwarded)
 }
 
+/// Headers never forwarded to a remote peer over the realtime relay:
+/// caller credentials (must not be handed to another node) and routing/policy
+/// headers this node already consumed.
+pub(crate) fn is_omitted_on_peer_forward(name: &str) -> bool {
+    is_ingress_credential_header(name)
+        || OMITTED_ON_PEER_FORWARD
+            .iter()
+            .any(|omitted| name.eq_ignore_ascii_case(omitted))
+}
+
+const OMITTED_ON_PEER_FORWARD: &[&str] = &[
+    // The receipt id is the auditing node's to choose.
+    "x-receipt-id",
+    super::request_parse::MESH_TARGET_HEADER,
+    super::request_parse::MESH_EXCLUDE_HEADER,
+    // The pairing is the client's and the routing node's business: a peer
+    // never learns that its answer is one half of a comparison.
+    super::request_parse::MESH_TWIN_BRACKET_HEADER,
+    // A client's scope headers never pass through as is; see below.
+    super::routing_scope::MESH_SCOPE_HEADER,
+    super::routing_scope::MESH_SCOPE_NODES_HEADER,
+    // Restamped below with the tier this node serves the request at.
+    crate::mesh::request_tier::REQUEST_TIER_HEADER,
+    // The trust policy is the routing node's to apply.
+    crate::network::request_trust::MESH_TRUST_HEADER,
+];
+
 fn finalize_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
-    const OMITTED_ON_PEER_FORWARD: &[&str] = &[
-        // The receipt id is the auditing node's to choose.
-        "x-receipt-id",
-        super::request_parse::MESH_TARGET_HEADER,
-        super::request_parse::MESH_EXCLUDE_HEADER,
-        // The pairing is the client's and the routing node's business: a peer
-        // never learns that its answer is one half of a comparison.
-        super::request_parse::MESH_TWIN_BRACKET_HEADER,
-        // A client's scope headers never pass through as is; see below.
-        super::routing_scope::MESH_SCOPE_HEADER,
-        super::routing_scope::MESH_SCOPE_NODES_HEADER,
-        // Restamped below with the tier this node serves the request at.
-        crate::mesh::request_tier::REQUEST_TIER_HEADER,
-        // The trust policy is the routing node's to apply.
-        crate::network::request_trust::MESH_TRUST_HEADER,
-    ];
     let omitted = INGRESS_CREDENTIAL_HEADERS
         .iter()
         .copied()
         .chain(OMITTED_ON_PEER_FORWARD.iter().copied());
     let mut forwarded =
         finalize_forwarded_request(raw, false, None, None, &omitted.collect::<Vec<_>>())?;
+    stamp_peer_headers(&mut forwarded);
+    Ok(forwarded)
+}
+
+pub(super) fn stamp_peer_headers(forwarded: &mut Vec<u8>) {
     // Name the tier of this node's client, so the peer serves the request no
     // higher. The peer keeps the lower of this and its own view of this node.
     crate::mesh::request_tier::insert_request_tier_header(
-        &mut forwarded,
+        forwarded,
         crate::mesh::request_tier::current_request_tier(),
     );
     // A private request only reaches nodes in this node's private scope. Tell that node
@@ -273,7 +289,6 @@ fn finalize_peer_forwarded_request(raw: &[u8]) -> Result<Vec<u8>> {
             + &super::routing_scope::node_limit_header_line(&scope);
         forwarded.splice(request_line_end..request_line_end, marker.into_bytes());
     }
-    Ok(forwarded)
 }
 
 #[cfg(test)]

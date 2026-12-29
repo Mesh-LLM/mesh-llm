@@ -10,6 +10,40 @@ const MAX_TRAILER_BYTES: usize = 64 * 1024;
 const MAX_SSE_LINE_BYTES: usize = 256 * 1024;
 const MAX_SSE_EVENT_BYTES: usize = 256 * 1024;
 
+/// Tells a body that reached the end its HTTP framing announced from a prefix.
+pub(super) struct BodyFraming {
+    chunks: Option<ChunkedFramingTracker>,
+    missing: Option<usize>,
+}
+
+impl BodyFraming {
+    pub(super) fn new(chunked: bool, content_length: Option<usize>) -> Self {
+        Self {
+            chunks: chunked.then(ChunkedFramingTracker::default),
+            missing: content_length,
+        }
+    }
+
+    pub(super) fn feed(&mut self, bytes: &[u8], mut on_entity: impl FnMut(&[u8])) {
+        if let Some(chunks) = &mut self.chunks {
+            return chunks.feed(bytes, on_entity);
+        }
+        if let Some(missing) = &mut self.missing {
+            *missing = missing.saturating_sub(bytes.len());
+        }
+        on_entity(bytes);
+    }
+
+    /// `read_failed` only counts for a body that runs until the connection
+    /// closes: the others say themselves where they end.
+    pub(super) fn is_cut(&self, read_failed: bool) -> bool {
+        match &self.chunks {
+            Some(chunks) => chunks.finish() == ChunkedFramingStatus::Truncated,
+            None => self.missing.map_or(read_failed, |missing| missing > 0),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ChunkedFramingStatus {
     Complete,

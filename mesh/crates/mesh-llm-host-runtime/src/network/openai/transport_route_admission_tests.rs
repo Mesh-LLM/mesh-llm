@@ -115,6 +115,7 @@ async fn route_observed(
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -360,15 +361,38 @@ async fn peer_host(backend: u16) -> u16 {
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let asking_peer = iroh::SecretKey::generate().public();
+    // The route harness targets loopback ports. Bridge that socket to a real
+    // peer stream so the host sees the same sender as in production.
+    let caller = mesh::Node::new_for_tests(mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let (connection, incoming) = tokio::join!(
+        caller
+            .endpoint
+            .connect(node.endpoint.addr(), crate::protocol::ALPN_V1),
+        async { node.endpoint.accept().await.unwrap().await.unwrap() }
+    );
+    let connection = connection.unwrap();
+    let asking_peer = incoming.remote_id();
     tokio::spawn(async move {
-        loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                return;
-            };
+        let _caller = caller;
+        while let Ok((stream, _)) = listener.accept().await {
+            let (mut send, mut recv) = connection.open_bi().await.unwrap();
+            tokio::spawn(async move {
+                let (mut reader, mut writer) = stream.into_split();
+                tokio::select! {
+                    _ = tokio::io::copy(&mut reader, &mut send) => {}
+                    _ = tokio::io::copy(&mut recv, &mut writer) => {}
+                }
+            });
+            let (send, recv) = incoming.accept_bi().await.unwrap();
             tokio::spawn(crate::network::openai::ingress::handle_remote_http_stream(
                 node.clone(),
-                stream.into(),
+                crate::network::openai::client_stream::ClientStream::from_quic_with_prefix(
+                    recv,
+                    send,
+                    Vec::new(),
+                ),
                 targets.clone(),
                 AffinityRouter::new(),
                 asking_peer,
@@ -391,6 +415,7 @@ fn capped_stream_request() -> BufferedHttpRequest {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         parent_exchange_id: None,
         body_json: None,
         body_json_attempted: false,
@@ -643,6 +668,7 @@ async fn a_continuation_resumes_through_a_peer_host() {
         .unwrap();
     let affinity = AffinityRouter::new();
     let (outcome, wire) = route_with_resume(&node, &affinity, &ports).await;
+    assert!(!wire.contains("upstream_stream_incomplete"), "{wire}");
 
     assert!(
         received

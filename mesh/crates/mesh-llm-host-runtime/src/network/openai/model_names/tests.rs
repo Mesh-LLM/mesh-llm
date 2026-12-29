@@ -94,7 +94,7 @@ fn served_refs_registered_against_a_real_gguf_keep_their_listed_id() {
 
         // The file now resolves by name, which is what the metadata scan
         // needs, and would otherwise be re-derived into a path-hash ref.
-        assert_eq!(crate::models::find_model_path(model_ref), gguf);
+        assert_eq!(crate::models::served_model_path(model_ref), gguf);
         assert!(crate::models::model_ref_for_path(&gguf).starts_with("local-gguf/sha256-"));
 
         let descriptor = mesh::ServedModelDescriptor {
@@ -164,4 +164,33 @@ fn re_registering_a_served_alias_replaces_its_file() {
         ..Default::default()
     };
     assert_eq!(public_model_id(alias, Some(&descriptor), ""), alias);
+}
+
+#[test]
+fn quant_alias_routing_requires_one_distinct_file() {
+    let descriptor = |internal: &str, file: &str| {
+        let mut id = identity(mesh::ModelSourceKind::HuggingFace);
+        id.repository = Some("org/model".into());
+        id.model_name = internal.into();
+        id.artifact = Some(file.into());
+        mesh::ServedModelDescriptor {
+            identity: id,
+            ..Default::default()
+        }
+    };
+    let descriptors = [
+        descriptor("base", "base-Q4_K_M.gguf"),
+        descriptor("instruct", "instruct-Q4_K_M.gguf"),
+    ];
+    let models = ["base#small".to_owned(), "instruct#small".to_owned()];
+    let resolve = |id, models: &[String]| internal_model_for_public_id(id, models, &descriptors);
+    assert_eq!(
+        resolve("org/model:instruct-Q4_K_M.gguf#small", &models),
+        Some(models[1].clone())
+    );
+    assert_eq!(
+        resolve("org/model:Q4_K_M#small", &models[..1]),
+        Some(models[0].clone())
+    );
+    assert_eq!(resolve("org/model:Q4_K_M#small", &models), None);
 }

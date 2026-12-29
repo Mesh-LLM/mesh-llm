@@ -1,5 +1,7 @@
+use super::state_owner::StateOwner;
 use super::*;
 use mesh_llm_membership::adopted_membership::RequirementAwareMeshState;
+use mesh_llm_membership::identity_persistence::random_mesh_id;
 
 /// Merge the startup-discovered public address into an advertisement set.
 ///
@@ -31,18 +33,6 @@ pub(crate) fn merge_public_addr_into_advertisement(
             _ => true,
         }),
     }
-}
-
-pub(crate) fn direct_admission_attestation_hash(
-    release_attestation: Option<&crate::ReleaseBuildAttestation>,
-) -> String {
-    release_attestation
-        .map(|attestation| {
-            attestation
-                .canonical_hash_hex()
-                .unwrap_or_else(|_| "invalid-release-attestation".to_string())
-        })
-        .unwrap_or_else(|| "missing-release-attestation".to_string())
 }
 
 pub(crate) fn signed_policy_matches_owner(
@@ -121,7 +111,11 @@ impl Node {
                     "persisted mesh genesis policy requires signed gossip; keep --require-signed-gossip enabled or use a new node identity to create a different mesh"
                 );
             }
-            let mesh_id = generate_mesh_id(name, nostr_pubkey)?;
+            let mesh_id = if name.is_none() && self.state_owner != StateOwner::NodeKey {
+                random_mesh_id()
+            } else {
+                generate_mesh_id(name, nostr_pubkey)?
+            };
             self.set_mesh_id_force(mesh_id.clone()).await;
             return Ok(mesh_id);
         }
@@ -403,7 +397,6 @@ impl Node {
                 if let Some(ref their_id) = ann.mesh_id {
                     self.set_mesh_id(their_id.clone()).await;
                 }
-                self.merge_remote_demand(&ann.model_demand);
                 self.add_peer(
                     remote_id,
                     ann.addr.clone(),
@@ -484,13 +477,14 @@ impl Node {
                 })?;
                 self.reject_join_to_own_identity(&addr).await?;
                 if token_is_expired {
-                    if !self
+                    if self
                         .restore_adopted_mesh_membership(&[invite_token.to_owned()])
                         .await
                     {
+                        tracing::info!("join_token_expired_using_persisted_membership");
+                    } else if !self.is_in_mesh_of(&token).await {
                         anyhow::bail!("join rejected: could not restore adopted mesh membership");
                     }
-                    tracing::info!("join_token_expired_using_persisted_membership");
                 } else {
                     self.install_requirement_aware_mesh_state(
                         token.mesh_id.clone(),
@@ -634,8 +628,9 @@ impl Node {
         };
         for (attempt, delay_secs) in backoffs.iter().enumerate() {
             tracing::info!(
-                "Join attempt {} failed ({last_err:#}), retrying in {delay_secs}s...",
-                attempt + 1
+                "Join attempt {} failed ({}), retrying in {delay_secs}s...",
+                attempt + 1,
+                crate::network::receipt_audit::printable_error(&last_err)
             );
             tokio::time::sleep(std::time::Duration::from_secs(*delay_secs)).await;
             self.state.lock().await.dead_peers.remove(&addr.id);

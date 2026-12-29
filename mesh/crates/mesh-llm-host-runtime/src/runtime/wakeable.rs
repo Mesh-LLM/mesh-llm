@@ -20,6 +20,14 @@ impl TryFrom<&str> for WakeableState {
     }
 }
 
+impl std::str::FromStr for WakeableState {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Self::try_from(value)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WakeableInventoryEntry {
     pub(crate) logical_id: String,

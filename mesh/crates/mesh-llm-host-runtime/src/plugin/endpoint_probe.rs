@@ -2,9 +2,7 @@
 //! it lists for the endpoint's protocol, and the sizes it states for them.
 
 use super::EndpointHealthRecord;
-use anyhow::Result;
 use serde_json::Value;
-use std::collections::BTreeMap;
 use url::Url;
 
 fn is_loopback_host(url: &Url) -> bool {
@@ -66,7 +64,7 @@ pub(super) async fn probe_openai_compatible_http_endpoint_for_protocol(
                 available: false,
                 detail: Some(format!("invalid endpoint address '{address}'")),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             });
         }
     };
@@ -79,7 +77,7 @@ pub(super) async fn probe_openai_compatible_http_endpoint_for_protocol(
                 available: false,
                 detail: Some(format!("build health probe client: {err}")),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             });
         }
     };
@@ -87,43 +85,43 @@ pub(super) async fn probe_openai_compatible_http_endpoint_for_protocol(
     match client.get(models_url.clone()).send().await {
         Ok(response) if response.status().is_success() => {
             let status = response.status();
-            match parse_models_response(response, protocol).await {
-                Ok((models, parameter_counts_b)) => Ok(EndpointHealthRecord {
-                    state: "healthy".into(),
-                    available: true,
-                    detail: Some(format!("GET {models_url} -> {status}")),
-                    models,
-                    parameter_counts_b,
-                }),
-                Err(err) => Err(UnreadableModels {
+            let body = response
+                .json::<Value>()
+                .await
+                .map_err(|err| UnreadableModels {
                     detail: format!("GET {models_url} -> {status}, unreadable body: {err}"),
-                }),
-            }
+                })?;
+            let mut record = EndpointHealthRecord {
+                state: "healthy".into(),
+                available: true,
+                detail: Some(format!("GET {models_url} -> {status}")),
+                ..Default::default()
+            };
+            read_model_listing(&mut record, &body, protocol);
+            Ok(record)
         }
         Ok(response) => Ok(EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} -> {}", models_url, response.status())),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         }),
         Err(err) => Ok(EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: Some(format!("GET {} failed: {}", models_url, err)),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         }),
     }
 }
 
-async fn parse_models_response(
-    response: reqwest::Response,
-    protocol: Option<&str>,
-) -> Result<(Vec<String>, BTreeMap<String, f64>)> {
-    let body = response.json::<Value>().await?;
-    let mut models = Vec::new();
-    let mut parameter_counts_b = BTreeMap::new();
+fn read_model_listing(record: &mut EndpointHealthRecord, body: &Value, protocol: Option<&str>) {
+    let captured_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
     for entry in body
         .get("data")
         .and_then(|value| value.as_array())
@@ -136,12 +134,33 @@ async fn parse_models_response(
         };
         // A listed id's last entry decides its size, as with any repeated key.
         match entry_parameter_count_b(entry) {
-            Some(count) => parameter_counts_b.insert(id.to_string(), count),
-            None => parameter_counts_b.remove(id),
+            Some(count) => record.parameter_counts_b.insert(id.to_string(), count),
+            None => record.parameter_counts_b.remove(id),
         };
-        models.push(id.to_string());
+        match entry_capacity(entry, captured_at) {
+            Some(value) => record.capacities.insert(id.to_string(), value),
+            None => record.capacities.remove(id),
+        };
+        record.models.push(id.to_string());
     }
-    Ok((models, parameter_counts_b))
+}
+
+fn entry_capacity(
+    entry: &Value,
+    captured_at_unix_ms: u64,
+) -> Option<crate::sdk::capacity::LaneCapacity> {
+    let positive = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| entry[key].as_u64().filter(|n| *n > 0))
+    };
+    let context = positive(&["context_length", "max_model_len"])?;
+    let lanes = positive(&["max_concurrent_requests", "parallel"]).unwrap_or(1);
+    Some(crate::sdk::capacity::LaneCapacity {
+        execution_lanes: lanes,
+        context_tokens_per_lane: context,
+        context_pool_tokens: context.checked_mul(lanes)?,
+        captured_at_unix_ms,
+    })
 }
 
 /// The largest size, in billions of parameters, an endpoint may state. Far
@@ -223,6 +242,25 @@ mod tests {
         probe_openai_compatible_http_endpoint_for_protocol(address, None)
             .await
             .expect("models list readable")
+    }
+
+    #[test]
+    fn capacity_uses_positive_aliases_and_checked_pool_size() {
+        let capacity = super::entry_capacity(
+            &json!({
+                "context_length":0,"max_model_len":4096,"max_concurrent_requests":0,"parallel":4
+            }),
+            7,
+        )
+        .unwrap();
+        assert_eq!(capacity.execution_lanes, 4);
+        assert_eq!(capacity.context_tokens_per_lane, 4096);
+        assert_eq!(capacity.context_pool_tokens, 16384);
+        assert_eq!(capacity.captured_at_unix_ms, 7);
+        assert!(
+            super::entry_capacity(&json!({"context_length":u64::MAX,"parallel":2}), 7).is_none()
+        );
+        assert!(super::entry_capacity(&json!({}), 7).is_none());
     }
 
     #[test]

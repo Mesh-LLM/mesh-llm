@@ -33,14 +33,19 @@ pub mod advertised_throughput;
 pub mod announcements;
 pub mod cache_affinity_gossip;
 #[cfg(feature = "host-io")]
+pub mod client_state;
+#[cfg(feature = "host-io")]
 pub mod connection_reservation;
 #[cfg(feature = "host-io")]
 pub mod identity_persistence;
 pub mod lan_bootstrap;
+pub mod model_descriptors;
 pub mod model_identity;
 pub mod peer_health;
+pub mod peer_index;
 #[cfg(feature = "host-io")]
 pub mod peer_state;
+pub mod peer_text;
 pub mod redial_backoff;
 pub mod release_attestation;
 pub mod requirements;
@@ -61,8 +66,8 @@ pub use cache_affinity_gossip::{
 pub use identity_persistence::{
     adopted_mesh_membership_path, clear_public_identity, default_node_key_path, generate_mesh_id,
     identity_home_dir, identity_state_dir, load_last_mesh_id, load_node_key_from_path,
-    load_or_create_key, mark_was_public, mesh_genesis_policy_path, save_last_mesh_id,
-    save_node_key_to_path, was_previously_public,
+    load_or_create_key, mark_was_public, mesh_genesis_policy_path, node_ownership_path,
+    node_ownership_path_for, save_last_mesh_id, save_node_key_to_path, was_previously_public,
 };
 pub use lan_bootstrap::{is_private_lan_ipv4, lan_ipv4_candidates};
 pub use model_identity::{

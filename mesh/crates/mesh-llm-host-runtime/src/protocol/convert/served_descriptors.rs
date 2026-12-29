@@ -1,10 +1,10 @@
 //! Restore authoritative model descriptors without reviving rejected legacy routes.
 
-use super::{
-    proto_capability_level_to_local, proto_identity_to_local, proto_model_metadata_to_local,
-};
-use crate::mesh::{PeerAnnouncement, ServedModelDescriptor};
+use crate::mesh::PeerAnnouncement;
 use crate::proto::node;
+use mesh_llm_membership::model_descriptors::{
+    legacy_descriptor_from_identity, proto_descriptor_to_local,
+};
 
 mod legacy_model_gates;
 pub(super) use legacy_model_gates::relay as relay_legacy_model_gates;
@@ -18,8 +18,7 @@ pub(super) fn restore_served_descriptors(
         ann.served_model_descriptors = source
             .served_model_identities
             .iter()
-            .filter(|identity| !identity.model_name.is_empty())
-            .map(legacy_descriptor_from_identity)
+            .filter_map(legacy_descriptor_from_identity)
             .collect();
         crate::mesh::backfill_legacy_descriptors(ann);
     } else {
@@ -32,87 +31,10 @@ pub(super) fn restore_served_descriptors(
     legacy_model_gates::restore(&source.legacy_lightning_offers, ann)
 }
 
-/// Convert a legacy identity without inventing capability or workload metadata.
-fn legacy_descriptor_from_identity(
-    identity: &crate::proto::node::ServedModelIdentity,
-) -> crate::mesh::ServedModelDescriptor {
-    crate::mesh::ServedModelDescriptor {
-        identity: proto_identity_to_local(identity),
-        requires: Vec::new(),
-        capabilities_known: false,
-        capabilities: crate::models::ModelCapabilities::default(),
-        topology: None,
-        metadata: None,
-        receipts: false,
-    }
-}
-
-/// Retain complete metadata for valid descriptors and discard missing/empty identities.
-fn proto_descriptor_to_local(
-    descriptor: &node::ServedModelDescriptor,
-) -> Option<ServedModelDescriptor> {
-    let identity = descriptor
-        .identity
-        .as_ref()
-        .filter(|id| !id.model_name.is_empty())?;
-    let capabilities = descriptor
-        .capabilities
-        .as_ref()
-        .map(|caps| crate::models::ModelCapabilities {
-            multimodal: caps.multimodal,
-            vision: proto_capability_level_to_local(caps.vision),
-            audio: proto_capability_level_to_local(caps.audio),
-            reasoning: proto_capability_level_to_local(caps.reasoning),
-            tool_use: proto_capability_level_to_local(caps.tool_use),
-            moe: caps.moe,
-            system_one: proto_capability_level_to_local(caps.system_one),
-        })
-        .unwrap_or_default();
-    Some(ServedModelDescriptor {
-        requires: descriptor
-            .requires
-            .iter()
-            .map(|r| mesh_llm_types::mesh::ChannelRequirement {
-                channel: r.channel.clone(),
-                terms: r.terms.clone(),
-            })
-            .collect(),
-        identity: proto_identity_to_local(identity),
-        capabilities_known: descriptor
-            .capabilities_known
-            .unwrap_or(capabilities != crate::models::ModelCapabilities::default()),
-        capabilities,
-        topology: descriptor
-            .topology
-            .as_ref()
-            .map(|topology| crate::models::ModelTopology {
-                moe: topology
-                    .moe
-                    .as_ref()
-                    .map(|moe| crate::models::ModelMoeInfo {
-                        expert_count: moe.expert_count,
-                        used_expert_count: moe.used_expert_count,
-                        min_experts_per_node: moe.min_experts_per_node,
-                        source: moe.source.clone(),
-                        ranking_source: moe.ranking_source.clone(),
-                        ranking_origin: moe.ranking_origin.clone(),
-                        ranking: moe.ranking.clone(),
-                        ranking_prompt_count: moe.ranking_prompt_count,
-                        ranking_tokens: moe.ranking_tokens,
-                        ranking_layer_scope: moe.ranking_layer_scope.clone(),
-                    }),
-            }),
-        metadata: descriptor
-            .metadata
-            .as_ref()
-            .map(proto_model_metadata_to_local),
-        receipts: descriptor.receipts.unwrap_or(false),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::ServedModelDescriptor;
     use crate::protocol::convert::proto_ann_to_local;
 
     /// The legacy wire schema is deliberately independent of the current reader.
@@ -254,6 +176,13 @@ mod tests {
                 identity: Some(node::ServedModelIdentity::default()),
                 ..Default::default()
             },
+            node::ServedModelDescriptor {
+                identity: Some(node::ServedModelIdentity {
+                    model_name: "legacy\u{1b}-model".to_string(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
         ] {
             let source = node::PeerAnnouncement {
                 served_model_descriptors: vec![descriptor],
@@ -262,6 +191,69 @@ mod tests {
             let (_, ann) = proto_ann_to_local(&source).unwrap();
             assert!(ann.served_model_descriptors.is_empty());
         }
+    }
+
+    /// A public id with a hidden character is left out whole. The descriptor
+    /// stays, or a gated model would look like a free one.
+    #[test]
+    fn a_public_id_with_a_hidden_character_is_left_out_whole() {
+        let clean = node::ServedModelIdentity {
+            model_name: "gated".to_string(),
+            source_kind: node::ModelSourceKind::HuggingFace as i32,
+            canonical_ref: Some("org/gated@dev/gated-Q4_K_M.gguf".to_string()),
+            repository: Some("org/gated".to_string()),
+            revision: Some("dev".to_string()),
+            artifact: Some("gated-Q4_K_M.gguf".to_string()),
+            identity_hash: Some("abc123".to_string()),
+            ..Default::default()
+        };
+        let decoded = |identity| {
+            let source = node::PeerAnnouncement {
+                served_model_descriptors: vec![node::ServedModelDescriptor {
+                    identity: Some(identity),
+                    requires: vec![node::ChannelRequirement {
+                        channel: "pay".to_string(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..announcement_with_legacy_routes()
+            };
+            let (_, ann) = proto_ann_to_local(&source).unwrap();
+            let [descriptor] = ann.served_model_descriptors.try_into().unwrap();
+            descriptor
+        };
+        let public_id = |descriptor: &ServedModelDescriptor| {
+            crate::mesh::public_model_id_from_identity(&descriptor.identity)
+        };
+        let exact = public_id(&decoded(clean.clone())).unwrap();
+        assert_eq!(exact, "org/gated@dev:gated-Q4_K_M.gguf");
+        assert_eq!(
+            mesh_llm_types::mesh::model_names::quant_alias(&exact).as_deref(),
+            Some("org/gated@dev:Q4_K_M")
+        );
+
+        let hide = |text: &mut Option<String>| text.as_mut().unwrap().push('\u{202e}');
+        let [mut reference, mut repository, mut revision, mut artifact] =
+            std::array::from_fn(|_| clean.clone());
+        hide(&mut reference.canonical_ref);
+        hide(&mut repository.repository);
+        hide(&mut revision.revision);
+        hide(&mut artifact.artifact);
+        for identity in [reference, repository, revision, artifact] {
+            let descriptor = decoded(identity);
+            assert_eq!(public_id(&descriptor), None);
+            assert_eq!(descriptor.identity.model_name, "gated");
+            assert_eq!(descriptor.requires.len(), 1);
+            // the catalog finds the runtime of the model by its hash
+            let hash = descriptor.identity.identity_hash;
+            assert_eq!(hash.as_deref(), Some("abc123"));
+        }
+        let mut hash = clean.clone();
+        hide(&mut hash.identity_hash);
+        let descriptor = decoded(hash);
+        assert_eq!(descriptor.identity.identity_hash, None);
+        assert_eq!(public_id(&descriptor), public_id(&decoded(clean)));
     }
 
     /// Older identity-aware peers still restore the identities they actually advertise.

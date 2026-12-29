@@ -1,7 +1,9 @@
 use super::MeshApi;
 use super::status::{ModelTargetCapacityAdvicePayload, ModelTargetCapacityAdviceState};
 use crate::mesh::{NodeRole, PeerInfo, SplitStagePathSnapshot};
+use mesh_llm_skippy_adapter::local_gguf::is_local_gguf_ref;
 use serde::Serialize;
+use std::path::Path;
 
 const MIN_SPLIT_PARTICIPANTS: usize = 2;
 
@@ -124,6 +126,8 @@ pub(crate) struct SplitReadinessBlocker {
 impl MeshApi {
     pub(crate) async fn split_readiness_report(&self, model_ref: &str) -> SplitReadinessReport {
         let node = self.inner.lock().await.node.clone();
+        let served_name = served_name_of_file(&node, Path::new(model_ref)).await;
+        let model_ref = served_name.as_deref().unwrap_or(model_ref);
         let model_target_lookup = self.model_target_lookup().await;
         let capacity_advice = model_target_lookup
             .target_by_model_ref(model_ref)
@@ -141,7 +145,7 @@ impl MeshApi {
             explicit_model_interests: node.explicit_model_interests().await,
             serving_models: node.serving_models().await,
             hosted_models: node.hosted_models().await,
-            available_models: node.available_models().await,
+            available_models: local_available_models(&node, model_ref).await,
             model_source: None,
             stage_protocol_generation_supported: true,
             artifact_transfer_supported: true,
@@ -187,6 +191,33 @@ impl MeshApi {
             active_stage_count,
         })
     }
+}
+
+/// The name this node serves the file at `path` under. `serve --model` takes a path, but nodes
+/// know the model by this name only. The path comes from a request: compare it, never open it.
+/// It has to be the one `canonicalize` gives, which on Windows starts with `\\?\`.
+async fn served_name_of_file(node: &crate::mesh::Node, path: &Path) -> Option<String> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let mut names = node.serving_models().await;
+    names.extend(node.requested_models().await);
+    names.into_iter().find(|name| {
+        crate::models::served_model_path(name)
+            .canonicalize()
+            .is_ok_and(|served| served == path)
+    })
+}
+
+/// The models on this node's disk. A hashed local GGUF is listed by its content name only,
+/// but still loads by its path name, so that name counts as well.
+async fn local_available_models(node: &crate::mesh::Node, model_ref: &str) -> Vec<String> {
+    let mut available = node.available_models().await;
+    let listed = crate::models::local::listed_model_ref(model_ref.to_string());
+    if listed != model_ref && available.contains(&listed) {
+        available.push(model_ref.to_string());
+    }
+    available
 }
 
 pub(crate) fn build_split_readiness_report(input: SplitReadinessInput) -> SplitReadinessReport {
@@ -466,8 +497,14 @@ fn split_readiness_recommendations(
 ) -> Vec<String> {
     let mut recommendations = Vec::new();
     if verdict == SplitReadinessVerdict::WaitingForPeers {
+        // Another node can't look up the name of a local file.
+        let model = if is_local_gguf_ref(model_ref) {
+            "<its own copy of the same GGUF file>"
+        } else {
+            model_ref
+        };
         recommendations.push(format!(
-            "Start at least one more worker/host with --model {model_ref} --split and join it to this mesh."
+            "Start at least one more worker/host with --model {model} --split and join it to this mesh."
         ));
         recommendations.push(
             "When testing multiple nodes on one machine, use distinct --port, --console, and --bind-port values for every process."
@@ -815,7 +852,7 @@ impl SplitReadinessExclusionReason {
             }
             Self::Client => "Run this peer in serve mode if it should contribute compute.",
             Self::MissingVram => {
-                "Check GPU visibility or pass a lower --max-vram only after confirming the backend is detected."
+                "This peer offers no memory. Without a GPU, start it with --max-vram <GB>. With one, check that its backend is detected."
             }
             Self::MissingModelInterest => {
                 "Start the peer with the same --model value or add explicit model interest."
@@ -903,6 +940,48 @@ mod tests {
         local.source = SplitReadinessNodeSource::Local;
         local.stage_path = crate::mesh::SplitStagePathSnapshot::unknown();
         local
+    }
+
+    #[tokio::test]
+    async fn a_served_file_is_diagnosed_by_its_path() {
+        let node = crate::mesh::Node::new_for_tests(NodeRole::Worker)
+            .await
+            .unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let [served, other] = ["served.gguf", "other.gguf"].map(|file| directory.path().join(file));
+        std::fs::write(&served, b"GGUF").unwrap();
+        std::fs::write(&other, b"GGUF").unwrap();
+        let name = format!("local-gguf/sha256-{}", "5a".repeat(32));
+        crate::models::remember_served_model_ref(&name, &served);
+        let [served, other] = [served, other].map(|file| file.canonicalize().unwrap());
+
+        assert_eq!(served_name_of_file(&node, &served).await, None);
+        node.set_requested_models(vec![name.clone()]).await;
+        assert_eq!(
+            served_name_of_file(&node, &served).await,
+            Some(name.clone())
+        );
+        assert_eq!(served_name_of_file(&node, &other).await, None);
+        assert_eq!(served_name_of_file(&node, Path::new(&name)).await, None);
+    }
+
+    #[test]
+    fn the_advice_never_names_a_local_file_by_its_digest() {
+        let digest = "5a".repeat(32);
+        let local = format!("local-gguf/sha256-{digest}");
+        for (model_ref, shown) in [
+            (local.as_str(), "same GGUF file"),
+            ("org/model:Q4", "org/model:Q4"),
+        ] {
+            let advice = split_readiness_recommendations(
+                model_ref,
+                SplitReadinessVerdict::WaitingForPeers,
+                &[],
+            )
+            .join("\n");
+            assert!(advice.contains(shown), "{advice}");
+            assert!(!advice.contains(&digest), "{advice}");
+        }
     }
 
     #[test]

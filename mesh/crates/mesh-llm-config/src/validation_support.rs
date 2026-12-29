@@ -119,14 +119,12 @@ pub(crate) fn validate_optional_enum(
     Ok(())
 }
 
+/// The KV cache types a setting can name: `auto`, and those the Skippy runtime
+/// loads (`skippy_runtime::parse_cache_type`).
+pub const KV_CACHE_TYPES: [&str; 4] = ["auto", "f16", "q8_0", "q4_0"];
+
 pub(crate) fn validate_optional_kv_cache_type(value: Option<&str>, path: &str) -> DiagnosticResult {
-    validate_optional_enum(
-        value,
-        &[
-            "auto", "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1",
-        ],
-        path,
-    )
+    validate_optional_enum(value, &KV_CACHE_TYPES, path)
 }
 
 pub(crate) fn validate_allowed(value: &str, allowed: &[&str], path: &str) -> DiagnosticResult {

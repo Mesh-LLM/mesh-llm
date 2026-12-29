@@ -6,6 +6,8 @@ use mesh_llm_events::{
     audit::{AuditLevel, AuditLogFormat},
 };
 
+pub use skippy_inference_api::LocalStreamMode;
+
 use crate::crypto::TrustPolicy;
 use crate::discovery::MeshDiscoveryMode;
 use crate::plugin::SpeculativeConfig;
@@ -46,6 +48,7 @@ pub struct RuntimeOptions {
     pub mmproj: Option<PathBuf>,
     pub port: u16,
     pub local_model_only: bool,
+    pub local_stream_mode: skippy_inference_api::LocalStreamMode,
     pub native_serving_plugin: Option<PathBuf>,
     pub native_serving_plugin_config: Option<PathBuf>,
     pub native_serving_plugin_state: Option<PathBuf>,
@@ -104,6 +107,7 @@ pub struct RuntimeOptions {
     pub kv_cache_disk_dir: Option<PathBuf>,
     pub kv_cache_min_free: Option<String>,
     pub no_peer_model_downloads: bool,
+    pub download_source: Option<String>,
     pub owner_key: Option<PathBuf>,
     pub control_bind: Option<SocketAddr>,
     pub control_advertise_addr: Option<SocketAddr>,
@@ -138,6 +142,7 @@ impl Default for RuntimeOptions {
             mmproj: None,
             port: 9337,
             local_model_only: false,
+            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
             native_serving_plugin: None,
             native_serving_plugin_config: None,
             native_serving_plugin_state: None,
@@ -192,6 +197,7 @@ impl Default for RuntimeOptions {
             kv_cache_disk_dir: None,
             kv_cache_min_free: None,
             no_peer_model_downloads: false,
+            download_source: None,
             owner_key: None,
             control_bind: None,
             control_advertise_addr: None,

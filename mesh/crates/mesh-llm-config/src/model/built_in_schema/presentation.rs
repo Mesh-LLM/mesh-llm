@@ -126,6 +126,7 @@ fn setting_presentation_for_path(rendered: &str) -> Option<SettingPresentation> 
         .or_else(|| kv_disk_presentation(rendered))
         .or_else(|| gpu_setting_presentation(rendered))
         .or_else(|| process_setting_presentation(rendered))
+        .or_else(|| network_setting_presentation(rendered))
         .or_else(|| runtime_policy_presentation(rendered))
         .or_else(|| receipts_presentation(rendered))
         .or_else(|| native_runtime_presentation(rendered))
@@ -225,6 +226,30 @@ fn gpu_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     }
 }
 
+fn network_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
+    match rendered {
+        "network.dns_fallback" => Some(sp(
+            "DNS fallback mode",
+            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
+            MESHLLM_CATEGORY,
+            50,
+        )),
+        "network.iroh_relays" => Some(sp(
+            "iroh relays",
+            "iroh relay URLs (http, https, ws or wss) this node uses to reach peers behind NAT. Empty keeps the built-in relays. `--relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            51,
+        )),
+        "network.nostr_relays" => Some(sp(
+            "Nostr relays",
+            "Nostr relay URLs (ws:// or wss://) used to discover and publish meshes. Empty keeps the built-in relays. `--nostr-relay` replaces the list for one run.",
+            MESHLLM_CATEGORY,
+            52,
+        )),
+        _ => None,
+    }
+}
+
 fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "analytics.enabled" => Some(sp(
@@ -236,17 +261,11 @@ fn process_setting_presentation(rendered: &str) -> Option<SettingPresentation> {
         .hint("toggle")),
         "updates.check" => Some(sp(
             "Check for updates",
-            "Look for a newer release at startup and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
+            "Look for a newer release at startup, then once a day, and show it in the console. Turn off when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK` overrides it.",
             MESHLLM_CATEGORY,
             40,
         )
         .hint("toggle")),
-        "network.dns_fallback" => Some(sp(
-            "DNS fallback mode",
-            "Control whether iroh falls back to public DNS resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when the system resolver fails or has no nameservers. `MESH_LLM_DNS_FALLBACK` overrides it.",
-            MESHLLM_CATEGORY,
-            50,
-        )),
         "telemetry.enabled" => Some(sp(
             "Telemetry export",
             "Enable opt-in metrics export. Ambient OTel environment variables do not enable export by themselves.",
@@ -429,7 +448,7 @@ fn runtime_policy_presentation(rendered: &str) -> Option<SettingPresentation> {
     match rendered {
         "runtime.reconcile_model_targets" => Some(sp(
             "Reconcile model targets",
-            "Allow the runtime loop to reconcile configured model targets against current mesh demand.",
+            "Allow the runtime loop to reconcile configured model targets against the demand this node sees.",
             RUNTIME_POLICY_CATEGORY,
             10,
         )
@@ -894,6 +913,30 @@ fn model_and_plugin_presentation(rendered: &str) -> Option<SettingPresentation> 
             )
             .renderer("model-placement-model"),
         ),
+        "downloads.sources" => Some(sp(
+            "Model download sources",
+            "Ordered list of model download sources (default [\"huggingface\"]). Any other entry names an installed model_source.v1 plugin.",
+            RUNTIME_POLICY_CATEGORY,
+            35,
+        )),
+        "downloads.allow_full_audit_downloads" => Some(sp(
+            "Allow full audit downloads via plugins",
+            "Allow receipt audits to download full model shards through a model_source.v1 plugin when sparse range reads or verified local caches are unavailable (default false).",
+            RUNTIME_POLICY_CATEGORY,
+            36,
+        )),
+        "models.<model-ref>.download_sources" => Some(sp(
+            "Download sources",
+            "Per-model override for the ordered list of model download sources.",
+            RUNTIME_CATEGORY,
+            15,
+        )),
+        "models.<model-ref>.specialties" => Some(sp(
+            "Domain specialties",
+            "Domain specialties ({ domain, scope, description }) advertised for specialist decision routing.",
+            RUNTIME_CATEGORY,
+            16,
+        )),
         "models.<model-ref>.model_fit.ctx_size" => Some(
             sp(
                 "Context window size",
@@ -1200,6 +1243,9 @@ fn fallback_category_for_path(rendered: &str) -> Option<CategoryPresentation> {
     }
     if rendered.starts_with("receipts.") {
         return Some(RECEIPTS_CATEGORY);
+    }
+    if rendered.starts_with("downloads.") {
+        return Some(RUNTIME_POLICY_CATEGORY);
     }
     if rendered.starts_with("mesh_requirements.") {
         return Some(ATTESTATION_CATEGORY);

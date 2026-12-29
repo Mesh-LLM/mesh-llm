@@ -206,6 +206,20 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     receipts::AUDIT_ONE_IN,
     receipts::AUDIT_THREADS,
     WiringEntry {
+        path: "downloads.sources",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "downloads.allow_full_audit_downloads",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
         path: "telemetry.enabled",
         status: WiringStatus::Wired,
         owner: "n/a",
@@ -228,6 +242,20 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     },
     WiringEntry {
         path: "network.dns_fallback",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "network.iroh_relays",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "network.nostr_relays",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",
@@ -622,6 +650,8 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     managed_models::OPTIONS,
     managed_models::REQUEST_DEFAULTS,
     managed_models::SOURCE,
+    managed_models::DOWNLOAD_SOURCES,
+    managed_models::SPECIALTIES,
     WiringEntry {
         path: "hardware.model_path",
         status: WiringStatus::Wired,
@@ -1822,6 +1852,13 @@ pub const WIRING_MANIFEST: &[WiringEntry] = &[
     },
     WiringEntry {
         path: "plugin.<name>.allow_peer_blocks",
+        status: WiringStatus::Wired,
+        owner: "n/a",
+        reason: "",
+        behavior: WiringBehavior::None,
+    },
+    WiringEntry {
+        path: "plugin.<name>.approve_operations",
         status: WiringStatus::Wired,
         owner: "n/a",
         reason: "",

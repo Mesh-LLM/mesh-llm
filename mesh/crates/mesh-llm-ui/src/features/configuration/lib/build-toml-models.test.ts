@@ -20,6 +20,7 @@ describe('buildTOML model and plugin serialization', () => {
           categoryId: 'plugin:com.example.tool',
           canonicalPath: 'plugin.com.example.tool.settings.url-base',
           tomlSection: 'plugin.com.example.tool.settings',
+          pluginName: 'com.example.tool',
           tomlKey: 'url-base',
           icon: 'cog',
           label: 'URL Base',
@@ -34,6 +35,7 @@ describe('buildTOML model and plugin serialization', () => {
           categoryId: 'plugin:com.example.tool',
           canonicalPath: 'plugin.com.example.tool.settings.foo-bar',
           tomlSection: 'plugin.com.example.tool.settings',
+          pluginName: 'com.example.tool',
           tomlKey: 'foo-bar',
           icon: 'cog',
           label: 'Foo Bar',
@@ -48,6 +50,7 @@ describe('buildTOML model and plugin serialization', () => {
           categoryId: 'plugin:com.example.tool',
           canonicalPath: 'plugin.com.example.tool.settings.nested.key',
           tomlSection: 'plugin.com.example.tool.settings',
+          pluginName: 'com.example.tool',
           tomlKey: 'nested.key',
           icon: 'cog',
           label: 'Nested Key',
@@ -234,7 +237,7 @@ describe('buildTOML model and plugin serialization', () => {
         draftModelPath: '/models/draft.gguf',
         flashAttention: 'enabled',
         cacheTypeK: 'q8_0',
-        cacheTypeV: 'q5_1'
+        cacheTypeV: 'q4_0'
       }
     }
 
@@ -252,7 +255,7 @@ describe('buildTOML model and plugin serialization', () => {
     expect(toml).toContain('[models.speculative]\ndraft_model = "/models/draft.gguf"')
     expect(toml).toContain('flash_attention = "enabled"')
     expect(toml).toContain('cache_type_k = "q8_0"')
-    expect(toml).toContain('cache_type_v = "q5_1"')
+    expect(toml).toContain('cache_type_v = "q4_0"')
   })
 
   it('deduplicates keys when explicit config overlaps with preserved model config entry', () => {

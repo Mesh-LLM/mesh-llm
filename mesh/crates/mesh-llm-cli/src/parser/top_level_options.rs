@@ -109,6 +109,10 @@ pub struct ServingOptions {
     #[arg(long)]
     pub local_model_only: bool,
 
+    /// Try in-process local OpenAI chat for single-mesh serving. Other routes keep using HTTP.
+    #[arg(long)]
+    pub experimental_streaming: bool,
+
     /// Load a native serving plugin into the dedicated local-model path.
     #[arg(
         long,
@@ -315,7 +319,8 @@ pub struct PlacementOptions {
     pub ctx_size: Option<u32>,
 
     /// Parallel lanes (concurrent sequences) for served models. Overrides `[gpu].parallel`
-    /// from the config file. Default: planned, currently 4.
+    /// from the config file and pins the count. Default: planned, currently 4, or fewer on an
+    /// integrated GPU outside macOS to keep context.
     #[arg(long, hide = true)]
     pub parallel: Option<std::num::NonZeroUsize>,
 

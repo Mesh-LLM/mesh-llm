@@ -15,7 +15,7 @@ pub(super) fn apply_with_exchange_grants(
     config: MeshConfig,
     expected_revision: u64,
     persist: impl FnOnce(&PendingConfigApply) -> ConfigPersistence,
-    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    manager_provider: impl Fn() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
     apply_with_exchange_grants_and_raw_toml(
@@ -35,22 +35,27 @@ pub(super) fn apply_with_exchange_grants_and_raw_toml(
     raw_toml: Option<&str>,
     expected_revision: u64,
     persist: impl FnOnce(&PendingConfigApply) -> ConfigPersistence,
-    manager_provider: impl FnOnce() -> Option<PluginManager>,
+    manager_provider: impl Fn() -> Option<PluginManager>,
     runtime: tokio::runtime::Handle,
 ) -> (ApplyResult, u64, [u8; 32]) {
+    let requirements = config.clone();
     let result = super::apply_owner_control_config_with_persistence_and_raw_toml(
         Arc::clone(&config_state),
         config,
         raw_toml,
         expected_revision,
         persist,
+        // Approval requirements and disables are recorded per commit: a later
+        // apply may publish first, having dropped one that holds until restart.
+        |result| {
+            if result.is_applied()
+                && let Some(manager) = manager_provider()
+            {
+                manager.require_operation_approvals(&requirements);
+            }
+        },
     );
-    if matches!(
-        &result.0,
-        ApplyResult::Applied { .. }
-            | ApplyResult::AppliedWithRestartRequired { .. }
-            | ApplyResult::PersistedWithRevisionTrackingError { .. }
-    ) {
+    if result.0.is_applied() {
         with_serialized_config(config_state, |config| {
             if let Some(manager) = manager_provider() {
                 runtime.block_on(manager.apply_exchange_grants(&config));
@@ -157,7 +162,7 @@ mod tests {
             crate::plugin::config_to_toml(&config).unwrap(),
         )
         .unwrap();
-        let state = Arc::new(Mutex::new(ConfigState::load(&config_path).unwrap()));
+        let state = Arc::new(Mutex::new(ConfigState::load_fixture(&config_path).unwrap()));
         let (tx, _rx) = tokio::sync::mpsc::channel(4);
         let manager = PluginManager::start(
             &ResolvedPlugins {
@@ -173,6 +178,103 @@ mod tests {
         .unwrap();
         manager.apply_exchange_grants(&config).await;
         (directory, state, manager)
+    }
+
+    #[tokio::test]
+    async fn approval_changes_are_recorded_in_commit_order() {
+        let (directory, state, manager) = granted_fixture().await;
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let runtime = tokio::runtime::Handle::current();
+        let seen = manager.clone();
+        tokio::task::spawn_blocking(move || {
+            let rules = |value: serde_json::Value| -> MeshConfig {
+                serde_json::from_value(serde_json::json!({ "plugin": [value] })).unwrap()
+            };
+            let configs = [
+                serde_json::json!({"name": "rules", "approve_operations": ["wallet_pay"]}),
+                serde_json::json!({"name": "rules", "enabled": false}),
+                serde_json::json!({"name": "rules"}),
+            ];
+            for (revision, config) in configs.into_iter().map(rules).enumerate() {
+                // Present at each commit, absent at publication, as when a
+                // successor publishes in its place.
+                let provider = || {
+                    let first = calls
+                        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+                        .is_multiple_of(2);
+                    first.then(|| seen.clone())
+                };
+                let applied = apply_with_exchange_grants(
+                    Arc::clone(&state),
+                    config,
+                    revision as u64,
+                    PendingConfigApply::persist,
+                    provider,
+                    runtime.clone(),
+                );
+                assert!(
+                    !matches!(applied.0, ApplyResult::RevisionConflict { .. }),
+                    "{:?}",
+                    applied.0
+                );
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(manager.approvers_of("wallet_pay"), ["rules"]);
+        assert!(manager.approver_is_disabled("rules"));
+        manager.shutdown().await;
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn revision_write_failure_still_records_approvals_and_revokes_grants() {
+        let (directory, state, manager) = granted_fixture().await;
+        assert!(manager.effective_exchange_grant("observer").is_some());
+        assert!(manager.approvers_of("wallet_pay").is_empty());
+        let mut config = state.lock().await.config().clone();
+        config.plugins[0].openai_exchange_grant = None;
+        config.plugins[0].approve_operations = vec!["wallet_pay".into()];
+        // Block only the revision file's atomic rename, leaving config.toml writable.
+        std::fs::create_dir(directory.join("config.toml.revision")).unwrap();
+
+        let runtime = tokio::runtime::Handle::current();
+        let applying = manager.clone();
+        let ((result, revision, _), approvers_at_publication) =
+            tokio::task::spawn_blocking(move || {
+                // Grant publication also records approvals. Check what it sees on entry.
+                let approvers = std::cell::Cell::default();
+                let applied = apply_with_exchange_grants(
+                    state,
+                    config,
+                    0,
+                    PendingConfigApply::persist,
+                    || {
+                        approvers.set(applying.approvers_of("wallet_pay"));
+                        Some(applying.clone())
+                    },
+                    runtime,
+                );
+                (applied, approvers.into_inner())
+            })
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(
+                result,
+                ApplyResult::PersistedWithRevisionTrackingError { .. }
+            ),
+            "{result:?}"
+        );
+        assert_eq!(revision, 1);
+        let saved = ConfigState::load_fixture(&directory.join("config.toml")).unwrap();
+        assert_eq!(saved.config().plugins[0].approve_operations, ["wallet_pay"]);
+        assert!(saved.config().plugins[0].openai_exchange_grant.is_none());
+        assert!(manager.effective_exchange_grant("observer").is_none());
+        assert_eq!(approvers_at_publication, ["observer"]);
+        manager.shutdown().await;
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[tokio::test]
@@ -253,7 +355,7 @@ mod tests {
                         release_rx.recv().unwrap();
                         persistence
                     },
-                    || Some(apply_manager),
+                    move || Some(apply_manager.clone()),
                     runtime,
                 );
                 published_tx.send(result).unwrap();

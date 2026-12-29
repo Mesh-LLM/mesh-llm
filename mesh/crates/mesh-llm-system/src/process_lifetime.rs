@@ -2,12 +2,15 @@
 //!
 //! Windows does not end a process's children when the process ends, and a
 //! scheduled task that is ended only loses its own process. The Windows
-//! background service host uses these two pieces to stop the node with the
+//! background service host uses two pieces to stop the node with the
 //! task: a kill-on-close job that takes its children down when it exits, and
-//! a watch on the console host that started it.
+//! a watch on the console host that started it. Each node it starts also has a
+//! job of its own, and a process that a node left behind can be followed.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle, RawHandle};
+use std::os::windows::process::ExitStatusExt;
+use std::process::{Child, ExitStatus};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::{
     ERROR_INVALID_PARAMETER, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
@@ -16,14 +19,21 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
     SetInformationJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetProcessShutdownParameters,
+    WaitForSingleObject,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+};
+
+/// The class of the window that a node opens to be asked to stop.
+pub const STOP_WINDOW_CLASS: windows_sys::core::PCWSTR = windows_sys::w!("MeshLlmStop");
 
 /// Puts the current process in a kill-on-close job, so its children, which
 /// inherit the job, end when it does, however it ends.
@@ -42,6 +52,99 @@ pub fn end_children_with_current_process() -> io::Result<()> {
     // Left to the process exit to close, as documented above.
     let _ = job.into_raw_handle();
     Ok(())
+}
+
+/// Has Windows end this process after its children when it shuts down, restarts
+/// or signs the user out. A child that is asked to stop then still has the
+/// process whose job it is in.
+pub fn end_after_children_at_session_end() -> io::Result<()> {
+    // Every process starts at 0x280, whatever its parent is at, and the highest
+    // go first. 0x200 is in the range that Windows leaves to applications.
+    // SAFETY: the call only takes plain values.
+    if unsafe { SetProcessShutdownParameters(0x200, 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// A child and everything it starts, which all end when this is dropped.
+pub struct ChildJob(OwnedHandle);
+
+impl ChildJob {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self(kill_on_close_job()?))
+    }
+
+    /// Adds `child`, and with it whatever `child` starts from now on.
+    pub fn add(&self, child: &mut Child) -> io::Result<()> {
+        // SAFETY: both handles are owned by their borrowed owners.
+        let added = unsafe {
+            AssignProcessToJobObject(
+                self.0.as_raw_handle() as HANDLE,
+                child.as_raw_handle() as HANDLE,
+            )
+        };
+        if added != 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        // A process that has already exited cannot join a job.
+        match child.try_wait()? {
+            Some(_) => Ok(()),
+            None => Err(error),
+        }
+    }
+
+    /// Opens process `id`, which this job holds; `None` when it has already
+    /// exited.
+    ///
+    /// An id is reused once its process has exited, so a process outside the job
+    /// is another one.
+    pub fn open(&self, id: u32) -> io::Result<Option<LeftProcess>> {
+        let Some(process) = open_process(id)? else {
+            return Ok(None);
+        };
+        let mut held = 0;
+        // SAFETY: both handles are owned by their borrowed owners and `held`
+        // outlives the call.
+        let asked = unsafe {
+            IsProcessInJob(
+                process.as_raw_handle() as HANDLE,
+                self.0.as_raw_handle() as HANDLE,
+                &mut held,
+            )
+        };
+        if asked == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok((held != 0).then_some(LeftProcess(process)))
+    }
+
+    /// Asks the node that this job holds to stop. False when nothing here
+    /// listens for that, as with an older node: it can only be ended.
+    ///
+    /// Straight to its window: `taskkill` would be one more console program,
+    /// and Windows starts none while it shuts down.
+    pub fn ask_to_stop(&self) -> bool {
+        let none = std::ptr::null_mut();
+        let mut asked = false;
+        let mut window = none;
+        loop {
+            // SAFETY: null means "none" for the parent and the title, and the
+            // class name is static.
+            window = unsafe { FindWindowExW(none, window, STOP_WINDOW_CLASS, std::ptr::null()) };
+            if window.is_null() {
+                return asked;
+            }
+            let mut owner = 0;
+            // SAFETY: `owner` outlives the call, which allows a closed window.
+            unsafe { GetWindowThreadProcessId(window, &mut owner) };
+            if matches!(self.open(owner), Ok(Some(_))) {
+                // SAFETY: the message carries plain values.
+                asked |= unsafe { PostMessageW(window, WM_CLOSE, 0, 0) } != 0;
+            }
+        }
+    }
 }
 
 pub(crate) fn kill_on_close_job() -> io::Result<OwnedHandle> {
@@ -80,25 +183,9 @@ impl ParentProcess {
     pub fn open() -> io::Result<Option<Self>> {
         // SAFETY: a plain query of the current process id.
         let parent_id = parent_process_id(unsafe { GetCurrentProcessId() })?;
-        // SAFETY: opening by id takes values only; the null return is checked.
-        let handle = unsafe {
-            OpenProcess(
-                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
-                0,
-                parent_id,
-            )
+        let Some(parent) = open_process(parent_id)?.map(Self) else {
+            return Ok(None);
         };
-        if handle.is_null() {
-            let error = io::Error::last_os_error();
-            // No process has that id any more.
-            return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
-                Ok(None)
-            } else {
-                Err(error)
-            };
-        }
-        // SAFETY: `handle` is a fresh handle owned from here on.
-        let parent = Self(unsafe { OwnedHandle::from_raw_handle(handle as RawHandle) });
         // An id is reused once its process has exited, so a process created
         // after this one is not the parent.
         // SAFETY: the current-process pseudo-handle is always valid.
@@ -118,7 +205,74 @@ impl ParentProcess {
     }
 }
 
+/// A process that a child of this one started and left running, opened with
+/// [`ChildJob::open`].
+pub struct LeftProcess(OwnedHandle);
+
+impl LeftProcess {
+    /// The exit status, once the process has exited.
+    pub fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
+        let process = self.0.as_raw_handle() as HANDLE;
+        // SAFETY: the handle is owned by `self` and carries SYNCHRONIZE.
+        if unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0 {
+            return Ok(None);
+        }
+        let mut code = 0;
+        // SAFETY: the handle carries query rights and `code` outlives the call.
+        if unsafe { GetExitCodeProcess(process, &mut code) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Some(ExitStatus::from_raw(code)))
+    }
+}
+
+/// Opens a process for waiting; `None` when no process has that id any more.
+fn open_process(id: u32) -> io::Result<Option<OwnedHandle>> {
+    // SAFETY: opening by id takes values only; the null return is checked.
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            id,
+        )
+    };
+    if handle.is_null() {
+        let error = io::Error::last_os_error();
+        return if error.raw_os_error() == Some(ERROR_INVALID_PARAMETER as i32) {
+            Ok(None)
+        } else {
+            Err(error)
+        };
+    }
+    // SAFETY: `handle` is a fresh handle owned from here on.
+    Ok(Some(unsafe {
+        OwnedHandle::from_raw_handle(handle as RawHandle)
+    }))
+}
+
 fn parent_process_id(own_id: u32) -> io::Result<u32> {
+    processes()?
+        .into_iter()
+        .find(|process| process.pid == own_id)
+        .map(|process| process.parent)
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                "the current process is missing from the process snapshot",
+            )
+        })
+}
+
+/// One process from a snapshot: its id, its parent's id, its file name.
+#[derive(Clone, Debug)]
+pub(crate) struct ProcessEntry {
+    pub(crate) pid: u32,
+    pub(crate) parent: u32,
+    pub(crate) name: String,
+}
+
+/// Every running process, from a ToolHelp snapshot.
+pub(crate) fn processes() -> io::Result<Vec<ProcessEntry>> {
     // SAFETY: a process snapshot takes values only; the invalid return is checked.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE {
@@ -131,24 +285,25 @@ fn parent_process_id(own_id: u32) -> io::Result<u32> {
             .map_err(|_| io::Error::other("PROCESSENTRY32W does not fit in u32"))?,
         ..Default::default()
     };
+    let mut processes = Vec::new();
     // SAFETY: `entry.dwSize` is set and the entry outlives each call.
     let mut found = unsafe { Process32FirstW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     while found != 0 {
-        if entry.th32ProcessID == own_id {
-            return Ok(entry.th32ParentProcessID);
-        }
+        let name = entry.szExeFile.split(|&unit| unit == 0).next();
+        processes.push(ProcessEntry {
+            pid: entry.th32ProcessID,
+            parent: entry.th32ParentProcessID,
+            name: String::from_utf16_lossy(name.unwrap_or_default()),
+        });
         // SAFETY: as above.
         found = unsafe { Process32NextW(snapshot.as_raw_handle() as HANDLE, &mut entry) };
     }
-    Err(io::Error::new(
-        io::ErrorKind::NotFound,
-        "the current process is missing from the process snapshot",
-    ))
+    Ok(processes)
 }
 
 /// Creation time in 100-nanosecond ticks, finer than the seconds
 /// `process_started_at_unix` reports.
-fn creation_time(process: HANDLE) -> io::Result<u64> {
+pub(crate) fn creation_time(process: HANDLE) -> io::Result<u64> {
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();
@@ -173,6 +328,59 @@ mod tests {
             .expect("the test runner's parent is running");
 
         assert!(!parent.gone_within(Duration::ZERO));
+    }
+
+    // The child is this test again, with a window that Windows closes, and the
+    // process with it, on request.
+    #[test]
+    fn only_what_the_job_holds_is_asked_to_stop() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IsWindow, MSG,
+            RegisterClassW, WNDCLASSW,
+        };
+        const OPENED: &str = "MESH_LLM_PROCESS_LIFETIME_WINDOW_FILE";
+        if let Some(opened) = std::env::var_os(OPENED) {
+            let (class, none) = (STOP_WINDOW_CLASS, std::ptr::null_mut());
+            let no_data = std::ptr::null();
+            // SAFETY: the class name is static, null means "none", and the
+            // message is a plain structure that Windows fills in.
+            unsafe {
+                let mut kind: WNDCLASSW = std::mem::zeroed();
+                kind.lpfnWndProc = Some(DefWindowProcW);
+                kind.lpszClassName = class;
+                RegisterClassW(&kind);
+                let window =
+                    CreateWindowExW(0, class, class, 0, 0, 0, 0, 0, none, none, none, no_data);
+                std::fs::write(opened, "").expect("say that the window is open");
+                let mut message: MSG = std::mem::zeroed();
+                while IsWindow(window) != 0 && GetMessageW(&mut message, none, 0, 0) > 0 {
+                    DispatchMessageW(&message);
+                }
+            }
+            return;
+        }
+        let temp = tempfile::tempdir().expect("tempdir");
+        let opened = temp.path().join("opened");
+        let mut child = Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "process_lifetime::tests::only_what_the_job_holds_is_asked_to_stop",
+            ])
+            .env(OPENED, &opened)
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("run this test in a child process");
+        while !opened.exists() {
+            assert_eq!(child.try_wait().expect("child status"), None);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let job = ChildJob::new().expect("create a job");
+
+        assert!(!job.ask_to_stop(), "the job does not hold it yet");
+        job.add(&mut child).expect("add the child to the job");
+        assert!(job.ask_to_stop());
+        assert!(child.wait().expect("wait for the child").success());
+        assert!(!job.ask_to_stop(), "nothing is left to ask");
     }
 
     // A child process puts itself in the job and starts a long grandchild;

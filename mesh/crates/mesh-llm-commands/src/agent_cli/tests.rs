@@ -3,14 +3,32 @@ use super::{
     OPENCODE_OUTPUT_LIMIT, build_mesh_provider_spec_for_test, build_opencode_launch_spec,
     build_opencode_launch_spec_with_limits, build_pi_provider_config,
     build_pi_provider_config_with_limits, cleanup_mesh_child, configure_claude_launch_command,
-    configure_opencode_launch_command, goose_config_dir_for, launcher_exit_code, local_mcp_url,
-    merge_goose_mcp_config, mesh_mcp_claude_config_json, normalize_opencode_host,
-    opencode_missing_binary_guidance, pi_missing_binary_guidance,
-    resolve_opencode_config_path_from_home, write_opencode_config_for_test,
-    write_pi_config_for_test, write_pi_config_to_path,
+    configure_opencode_launch_command, goose_config_dir_for, is_loopback_http_url,
+    launcher_exit_code, local_mcp_url, merge_goose_mcp_config, mesh_mcp_claude_config_json,
+    normalize_opencode_host, opencode_missing_binary_guidance, pi_missing_binary_guidance,
+    resolve_opencode_config_path_for, write_opencode_config_for_test, write_pi_config_for_test,
+    write_pi_config_to_path,
 };
 
 const LOCAL_OPENCODE_HOST: &str = "127.0.0.1:9337";
+
+#[test]
+fn launcher_resolves_saved_quant_only_when_unambiguous() {
+    let requested = Some("org/repo@v1:Q4_K_M#fast".to_owned());
+    let resolve =
+        |models: &[String]| super::choose_requested_or_agent_model(models, &requested, &mut None);
+    let mut models = vec![
+        "org/repo@v2:base-Q4_K_M.gguf#fast".into(),
+        "org/repo@v1:base-Q4_K_M.gguf#slow".into(),
+    ];
+    assert!(resolve(&models).is_err());
+    models.push("org/repo@v1:base-Q4_K_M.gguf#fast".into());
+    assert_eq!(resolve(&models).unwrap(), models[2]);
+    models.push("org/repo@v1:instruct-Q4_K_M.gguf#fast".into());
+    assert!(resolve(&models).is_err());
+    models.push(requested.clone().unwrap());
+    assert_eq!(resolve(&models).unwrap(), models[4]);
+}
 
 fn write_config(
     config_path: &std::path::Path,
@@ -229,10 +247,14 @@ fn opencode_missing_binary_reports_official_install_hint() {
         "GLM-4.7-Flash-Q4_K_M",
         "http://127.0.0.1:9337/v1",
     );
-    let lines =
-        opencode_missing_binary_guidance("GLM-4.7-Flash-Q4_K_M", LOCAL_OPENCODE_HOST, &spec);
+    let lines = opencode_missing_binary_guidance(
+        &std::io::ErrorKind::NotFound.into(),
+        "GLM-4.7-Flash-Q4_K_M",
+        LOCAL_OPENCODE_HOST,
+        &spec,
+    );
 
-    assert_eq!(lines[0], "opencode not found in PATH");
+    assert_eq!(lines[0], "opencode not found in PATH.");
     assert_eq!(lines[1], OPENCODE_INSTALL_HINT);
     assert_eq!(lines[2], "Then rerun through mesh-llm:");
     assert_eq!(
@@ -247,7 +269,8 @@ fn opencode_missing_binary_reports_official_install_hint() {
 
 #[test]
 fn pi_missing_binary_guidance_quotes_model_argument() {
-    let lines = pi_missing_binary_guidance("mesh/Qwen's 3.6 27B");
+    let not_found = std::io::ErrorKind::NotFound.into();
+    let lines = pi_missing_binary_guidance(&not_found, "mesh/Qwen's 3.6 27B");
 
     assert_eq!(lines[0], "pi not found in PATH.");
     assert_eq!(
@@ -256,6 +279,15 @@ fn pi_missing_binary_guidance_quotes_model_argument() {
     );
     assert_eq!(lines[2], "Or run manually:");
     assert_eq!(lines[3], "  pi --model 'mesh/Qwen'\"'\"'s 3.6 27B'");
+}
+
+#[test]
+fn an_agent_that_could_not_start_gives_the_error_and_how_to_install_it() {
+    let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Permission denied");
+    let lines = pi_missing_binary_guidance(&denied, "mesh/model");
+
+    assert_eq!(lines[0], "pi could not start: Permission denied");
+    assert!(lines[1].starts_with("Install: "));
 }
 
 #[test]
@@ -906,10 +938,37 @@ fn resolve_opencode_config_path_accepts_jsonc_only_configs() {
     let jsonc_path = config_dir.join("opencode.jsonc");
     std::fs::write(&jsonc_path, "{/* comments */}").expect("failed to write jsonc config");
 
-    let resolved =
-        resolve_opencode_config_path_from_home(temp_dir.path()).expect("jsonc should resolve");
+    let resolved = resolve_opencode_config_path_for(None, None, temp_dir.path())
+        .expect("jsonc should resolve");
 
     assert_eq!(resolved, jsonc_path);
+}
+
+#[test]
+fn resolve_opencode_config_path_follows_where_opencode_reads_its_config() {
+    let temp_dir = tempfile::tempdir().expect("failed to create temp dir");
+    let home = temp_dir.path().join("home");
+    let xdg = temp_dir.path().join("xdg");
+    let custom = temp_dir.path().join("custom");
+    let resolve = |config_dir: Option<&std::path::Path>, xdg: Option<&std::path::Path>| {
+        resolve_opencode_config_path_for(config_dir.map(Into::into), xdg.map(Into::into), &home)
+            .expect("config should resolve")
+    };
+    let empty = std::path::Path::new("");
+    let default_path = home.join(".config").join("opencode").join("opencode.json");
+
+    assert_eq!(resolve(None, None), default_path);
+    // OpenCode treats an empty variable as unset.
+    assert_eq!(resolve(Some(empty), Some(empty)), default_path);
+    assert_eq!(
+        resolve(None, Some(&xdg)),
+        xdg.join("opencode").join("opencode.json")
+    );
+    // OPENCODE_CONFIG_DIR is the config directory itself, and wins.
+    assert_eq!(
+        resolve(Some(&custom), Some(&xdg)),
+        custom.join("opencode.json")
+    );
 }
 
 #[test]
@@ -939,10 +998,9 @@ fn opencode_write_accepts_jsonc_config_with_comments_and_trailing_commas() {
     assert!(parsed["provider"]["mesh"].is_object());
 }
 
-#[test]
-fn cleanup_mesh_child_stops_spawned_process() {
-    // A child that outlives the test unless it is stopped. Windows has no
-    // `sleep`; `ping` waits about a second between loopback echoes.
+/// A child that outlives the test unless it is stopped. Windows has no
+/// `sleep`; `ping` waits about a second between loopback echoes.
+fn long_child(stdout: std::process::Stdio) -> std::process::Child {
     #[cfg(windows)]
     let mut command = std::process::Command::new("ping");
     #[cfg(windows)]
@@ -951,12 +1009,44 @@ fn cleanup_mesh_child_stops_spawned_process() {
     let mut command = std::process::Command::new("sleep");
     #[cfg(not(windows))]
     command.arg("30");
-    let mut child = Some(
-        command
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("failed to spawn test child"),
-    );
+    command
+        .stdout(stdout)
+        .spawn()
+        .expect("failed to spawn test child")
+}
+
+#[tokio::test]
+async fn a_started_node_stops_when_the_launcher_is_interrupted() {
+    let mut child = long_child(std::process::Stdio::piped());
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let started = std::time::Instant::now();
+
+    let launch = async move {
+        let _node = super::StartedNode(Some(child));
+        std::future::pending::<()>().await;
+    };
+    let interrupted = tokio::time::timeout(std::time::Duration::from_millis(50), launch).await;
+
+    assert!(interrupted.is_err());
+    // The pipe only ends once the child that holds it is gone.
+    std::io::Read::read_to_end(&mut stdout, &mut Vec::new()).expect("read until the child ends");
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[test]
+fn a_started_node_that_is_kept_goes_on() {
+    let node = super::StartedNode(Some(long_child(std::process::Stdio::null())));
+
+    let mut child = node.keep();
+
+    let running = child.as_mut().expect("child handle").try_wait();
+    cleanup_mesh_child(&mut child);
+    assert!(matches!(running, Ok(None)), "{running:?}");
+}
+
+#[test]
+fn cleanup_mesh_child_stops_spawned_process() {
+    let mut child = Some(long_child(std::process::Stdio::null()));
 
     cleanup_mesh_child(&mut child);
 
@@ -1133,8 +1223,57 @@ fn launcher_exit_code_maps_child_outcomes_to_script_exit_codes() {
     assert_eq!(launcher_exit_code(&Ok(ExitStatus::from_raw(9))), Some(137));
 }
 
+#[cfg(windows)]
+#[test]
+#[serial_test::serial]
+fn an_agent_installed_by_npm_starts_from_its_batch_file() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("mesh-test-npm-agent.cmd"),
+        "@exit /b 7\r\n",
+    )
+    .unwrap();
+    let path = format!(
+        "{};{}",
+        folder.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let status = mesh_llm_config::with_env_override_for_test("PATH", &path, || {
+        super::agent_command("mesh-test-npm-agent")
+            .args(["--model", "mesh/auto"])
+            .status()
+    });
+    assert_eq!(launcher_exit_code(&status), Some(7));
+}
+
 #[test]
 fn launcher_exit_code_reports_a_spawn_failure_as_one() {
     let not_found = std::io::Error::new(std::io::ErrorKind::NotFound, "agent not found");
     assert_eq!(launcher_exit_code(&Err(not_found)), Some(1));
+}
+
+#[test]
+fn only_plain_http_loopback_targets_get_the_local_client() {
+    for (host, local) in [
+        ("127.0.0.1:9337", true),
+        ("9337", true),
+        ("localhost", true),
+        ("http://LOCALHOST:9337", true),
+        ("http://127.0.0.2:9337", true),
+        ("[::1]:9337", true),
+        ("http://[::1]:9337/v1", true),
+        ("https://127.0.0.1:9337", false),
+        ("https://[::1]:9337", false),
+        ("http://192.168.1.10:9337", false),
+        ("mesh.example.com", false),
+        ("https://mesh.example.com", false),
+    ] {
+        let target = normalize_opencode_host(host).unwrap();
+        assert_eq!(
+            is_loopback_http_url(&target.api_base_url),
+            local,
+            "{host} -> {}",
+            target.api_base_url
+        );
+    }
 }

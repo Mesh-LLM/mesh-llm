@@ -1,5 +1,8 @@
 use super::model_lifecycle::runtime_model_audit_context;
-use super::startup_retry::is_retryable_split_start_failure;
+use super::split_start_diagnostics::{
+    StandbyStallTracker, clear_split_start_warnings, report_split_start_failed,
+};
+use super::startup_retry::{is_retryable_split_start_failure, next_split_stage_went_away};
 use super::status::current_time_unix_ms;
 use super::status::single_quote_shell_arg;
 use super::{
@@ -38,7 +41,13 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+mod return_to_split;
+mod stage_release;
 mod startup_loop;
+use return_to_split::{
+    PendingSplitReturn, check_standby_limit, split_retry_wait, stage_assigned_by, standby_gives_up,
+};
+use stage_release::release_split_stage;
 pub(super) use startup_loop::*;
 
 pub(super) type BootstrapProxyStopTx = tokio::sync::mpsc::Sender<
@@ -118,6 +127,7 @@ where
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
 {
     make_start_spec: F,
+    instance_id: &'a str,
     model_ref: &'a str,
     model_name: &'a str,
     local_capacity: u64,
@@ -128,10 +138,16 @@ where
     launch_failure: StartupLaunchFailureContext<'a>,
     make_survey_spec: G,
     announce_capacity_fallback: bool,
+    /// `runtime.startup_failure_policy = "fail_fast"`: a launch that cannot
+    /// find a first peer fails instead of waiting for one.
+    fail_fast: bool,
     /// What `gpu.host_ram_offload = true` would add to this node's local fit
     /// budget. Zero when it is already on or cannot change anything here, in
     /// which case the capacity fallback does not name the setting.
     host_ram_offload_gain_bytes: u64,
+    /// Hand the first start failure back instead of waiting or giving up, so
+    /// the caller can restore the local runtime this split replaced.
+    restore_local_on_failure: bool,
 }
 
 pub(super) struct StartupLocalRuntimeOnceParams<'a, F>
@@ -226,13 +242,14 @@ pub(super) async fn startup_emit_launch_failure(
 
 pub(super) async fn startup_start_split_runtime_loop<'a, F, G>(
     params: StartupSplitRuntimeLoopParams<'a, F, G>,
-) -> Option<(StartupLaunchHandles, Instant)>
+) -> anyhow::Result<Option<(StartupLaunchHandles, Instant)>>
 where
     F: Fn() -> LocalRuntimeModelStartSpec<'a>,
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
 {
     let StartupSplitRuntimeLoopParams {
         make_start_spec,
+        instance_id,
         model_ref,
         model_name,
         local_capacity,
@@ -243,7 +260,9 @@ where
         launch_failure,
         make_survey_spec,
         announce_capacity_fallback,
+        fail_fast,
         host_ram_offload_gain_bytes,
+        restore_local_on_failure,
     } = params;
     let StartupLaunchFailureContext {
         target_tx,
@@ -269,14 +288,29 @@ where
     }
 
     let mut peer_rx = node.peer_change_rx.clone();
+    let mut asked_for_peers = false;
+    let mut standby_since = None;
+    let mut standby_coordinator = None;
+    // Dropped on every return below, which clears a raised stall warning.
+    let mut standby_stall = StandbyStallTracker::new(instance_id, model_ref, model_name);
     loop {
+        // The wait below wakes at the standby deadline: give up before
+        // another attempt (and its election delay) runs past it.
+        check_standby_limit(
+            node,
+            model_ref,
+            restore_local_on_failure,
+            standby_since.zip(standby_coordinator),
+        )
+        .await?;
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
+                clear_split_start_warnings(instance_id, model_ref);
                 let mut loaded = *loaded;
-                return Some((
+                return Ok(Some((
                     StartupLaunchHandles {
                         loaded_name: loaded.loaded_name,
                         handle: loaded.handle,
@@ -287,23 +321,51 @@ where
                         capacity_reservation: None,
                     },
                     launch_started,
-                ));
+                )));
             }
             Ok(SplitRuntimeStart::Standby { coordinator }) => {
                 drop(startup_load_guard);
+                announce_split_standby(
+                    coordinator,
+                    model_ref,
+                    target_tx,
+                    model_name,
+                    console_state,
+                )
+                .await;
+                standby_stall.record_round(node, coordinator).await;
+                standby_since.get_or_insert(Instant::now());
+                standby_coordinator = Some(coordinator);
+                check_standby_limit(
+                    node,
+                    model_ref,
+                    restore_local_on_failure,
+                    standby_since.zip(standby_coordinator),
+                )
+                .await?;
+            }
+            Err(err) if restore_local_on_failure => {
+                drop(startup_load_guard);
+                // A start superseded by another coordinator can leave this
+                // node running that coordinator's stage: a full local copy
+                // beside it may not fit. Stand by while any stage of the
+                // model runs here, or while that is unknown.
+                if standby_gives_up(stage_assigned_by(node, model_ref, None).await) {
+                    return Err(err);
+                }
                 let _ = emit_event(OutputEvent::Info {
                     message: format!(
-                        "Split runtime coordinator is {}; standing by for stage assignment",
-                        coordinator.fmt_short()
+                        "Split relaunch failed but this node runs a stage of model '{model_name}'; standing by instead of loading it locally"
                     ),
-                    context: Some(format!("model={model_ref}")),
+                    context: Some(format!("error={err:#}")),
                 });
-                startup_reset_model_target(target_tx, model_name, console_state).await;
+                standby_stall.lose_coordinator();
             }
             Err(err) => {
                 drop(startup_load_guard);
                 let fallback = CapacityFallback {
                     announced: announce_capacity_fallback,
+                    fail_fast,
                     model_name,
                     required_bytes: runtime_model_required_bytes(model_bytes),
                     local_capacity_bytes: local_capacity,
@@ -311,12 +373,25 @@ where
                 };
                 match split_start_retry_decision(node, err, &fallback).await {
                     SplitStartRetry::Wait(err_msg) => {
+                        standby_stall.lose_coordinator();
+                        asked_for_peers = false;
                         let _ = emit_event(OutputEvent::Info {
                             message: format!("Split waiting to retry: {err_msg}"),
                             context: Some(format!("model={model_name}")),
                         });
                     }
+                    SplitStartRetry::WaitForPeers(message) => {
+                        standby_stall.lose_coordinator();
+                        ask_for_split_peers(&mut asked_for_peers, message, model_name);
+                    }
                     SplitStartRetry::Stop(err) => {
+                        let config_model_id = make_start_spec().config_model_id;
+                        report_split_start_failed(
+                            instance_id,
+                            model_ref,
+                            &[model_name, config_model_id.unwrap_or_default()],
+                            &format!("{err:#}"),
+                        );
                         startup_emit_launch_failure(
                             survey_telemetry,
                             make_survey_spec(),
@@ -327,34 +402,64 @@ where
                             console_state,
                         )
                         .await;
-                        return None;
+                        return Ok(None);
                     }
                 }
             }
         }
 
-        tokio::select! {
-            result = peer_rx.changed() => {
-                if result.is_err() {
-                    return None;
-                }
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                    result = stop_rx.changed() => {
-                        if result.is_err() || *stop_rx.borrow() {
-                            return None;
-                        }
-                    }
-                }
-            }
-            _ = tokio::time::sleep(SPLIT_STANDBY_RETRY_INTERVAL) => {}
-            result = stop_rx.changed() => {
-                if result.is_err() || *stop_rx.borrow() {
-                    return None;
-                }
-            }
+        let delay = split_retry_wait(restore_local_on_failure, standby_since, Instant::now());
+        if !wait_for_split_retry(&mut peer_rx, stop_rx, delay).await {
+            return Ok(None);
         }
     }
+}
+
+async fn wait_for_split_retry(
+    peer_rx: &mut tokio::sync::watch::Receiver<usize>,
+    stop_rx: &mut tokio::sync::watch::Receiver<bool>,
+    delay: Duration,
+) -> bool {
+    tokio::select! {
+        result = peer_rx.changed() => {
+            if result.is_err() {
+                return false;
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => true,
+                result = stop_rx.changed() => result.is_ok() && !*stop_rx.borrow(),
+            }
+        }
+        _ = tokio::time::sleep(delay) => true,
+        result = stop_rx.changed() => result.is_ok() && !*stop_rx.borrow(),
+    }
+}
+
+/// Say once what to start on another node, however often a lone node retries.
+fn ask_for_split_peers(already_asked: &mut bool, message: String, model_name: &str) {
+    if !std::mem::replace(already_asked, true) {
+        let _ = emit_event(OutputEvent::Warning {
+            message,
+            context: Some(format!("model={model_name}")),
+        });
+    }
+}
+
+async fn announce_split_standby(
+    coordinator: iroh::EndpointId,
+    model_ref: &str,
+    target_tx: &Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
+    model_name: &str,
+    console_state: Option<&api::MeshApi>,
+) {
+    let _ = emit_event(OutputEvent::Info {
+        message: format!(
+            "Split runtime coordinator is {}; standing by for stage assignment",
+            coordinator.fmt_short()
+        ),
+        context: Some(format!("model={model_ref}")),
+    });
+    startup_reset_model_target(target_tx, model_name, console_state).await;
 }
 
 pub(super) async fn startup_start_local_runtime_once<'a, F>(
@@ -561,8 +666,9 @@ pub(super) async fn startup_register_loaded_runtime(
 }
 
 /// Why a split start fell back from a local launch, for the decision below.
-struct CapacityFallback<'a> {
+pub(super) struct CapacityFallback<'a> {
     announced: bool,
+    fail_fast: bool,
     model_name: &'a str,
     required_bytes: u64,
     local_capacity_bytes: u64,
@@ -572,20 +678,31 @@ struct CapacityFallback<'a> {
 enum SplitStartRetry {
     /// Keep waiting: a participant can still appear. Carries the message.
     Wait(String),
+    /// Keep waiting for a first peer. Carries what to start on another node.
+    WaitForPeers(String),
     /// Stop the launch with this error.
     Stop(anyhow::Error),
 }
 
-/// Whether a failed split start keeps waiting. A capacity fallback that
-/// cannot gather a second participant, with no peer connected or joining,
-/// stops with an actionable error; other failures keep their retry policy.
+/// Whether a failed split start keeps waiting. A capacity fallback with no
+/// peer connected or joining says what to start on another node and waits for
+/// it: this node stays up and advertises the model, so a node that joins later
+/// can elect it coordinator. Under `fail_fast` it stops the launch instead.
+/// Other failures keep their retry policy.
 async fn split_start_retry_decision(
     node: &mesh::Node,
     err: anyhow::Error,
     fallback: &CapacityFallback<'_>,
 ) -> SplitStartRetry {
     let err_msg = format!("{err:#}");
-    let connected_peers = node.peers().await.len();
+    // A client never takes a stage: it is no reason to keep quiet. It still keeps
+    // a fail_fast node up when a split that was serving it loses its last peer.
+    let connected_peers = node
+        .peers()
+        .await
+        .iter()
+        .filter(|peer| fallback.fail_fast || !matches!(peer.role, mesh::NodeRole::Client))
+        .count();
     let pending_join_targets = node.join_targets.lock().await.len();
     if split_fallback_cannot_gather_peers(
         fallback.announced,
@@ -593,14 +710,14 @@ async fn split_start_retry_decision(
         connected_peers,
         pending_join_targets,
     ) {
-        return SplitStartRetry::Stop(err.context(no_split_peer_message(
-            fallback.model_name,
-            fallback.required_bytes,
-            fallback.local_capacity_bytes,
-            fallback.host_ram_offload_gain_bytes,
-        )));
+        let message = no_split_peer_message(fallback, node.vram_bytes);
+        return if fallback.fail_fast {
+            SplitStartRetry::Stop(err.context(message))
+        } else {
+            SplitStartRetry::WaitForPeers(message)
+        };
     }
-    if is_retryable_split_start_failure(&err_msg) {
+    if is_retryable_split_start_failure(&err_msg) || next_split_stage_went_away(&err) {
         SplitStartRetry::Wait(err_msg)
     } else {
         SplitStartRetry::Stop(err)
@@ -650,10 +767,8 @@ pub(super) fn host_ram_offload_hint(
     )
 }
 
-/// A capacity fallback whose split cannot find a second participant only
-/// keeps waiting when a peer can actually appear: one is connected, or a join
-/// target is recorded and being dialled. Otherwise the node would stay up
-/// without ever serving the model it was asked for.
+/// A capacity fallback whose split cannot find a second participant while no
+/// peer is connected and no join target is being dialled.
 pub(super) fn split_fallback_cannot_gather_peers(
     capacity_fallback: bool,
     split_error: &str,
@@ -667,28 +782,39 @@ pub(super) fn split_fallback_cannot_gather_peers(
         && pending_join_targets == 0
 }
 
-pub(super) fn no_split_peer_message(
-    model_name: &str,
-    required_bytes: u64,
-    local_capacity_bytes: u64,
-    host_ram_offload_gain_bytes: u64,
-) -> String {
+/// `offered_bytes` is the memory this node advertises to a split.
+pub(super) fn no_split_peer_message(fallback: &CapacityFallback<'_>, offered_bytes: u64) -> String {
+    let next_step = if fallback.fail_fast {
+        "no peer is connected or joining to take split stages. Start it on a mesh whose peers can (--join or --auto)".to_string()
+    } else {
+        format!(
+            "{}. Start the same --model on that node with `mesh-llm serve --join <invite token of this node>`",
+            mesh_llm_events::WAITING_FOR_SPLIT_PEER
+        )
+    };
+    // Peers leave out a node that offers no memory.
+    let lend = if offered_bytes == 0 {
+        ". This node offers no memory to a split: restart it with --max-vram set to the GB of system RAM it may lend"
+    } else {
+        ""
+    };
     let offload = if host_ram_offload_would_fit(
-        required_bytes,
-        local_capacity_bytes,
-        host_ram_offload_gain_bytes,
+        fallback.required_bytes,
+        fallback.local_capacity_bytes,
+        fallback.host_ram_offload_gain_bytes,
     ) {
         format!(
-            ", or set gpu.host_ram_offload = true to run it on this node with {:.1} GB of system RAM (an order of magnitude slower)",
-            host_ram_offload_gain_bytes as f64 / 1e9
+            ". To run it on this node alone instead, set gpu.host_ram_offload = true in its config and restart it: {:.1} GB of system RAM, an order of magnitude slower",
+            fallback.host_ram_offload_gain_bytes as f64 / 1e9
         )
     } else {
         String::new()
     };
     format!(
-        "Model {model_name} needs {:.1} GB but this node plans on {:.1} GB, and no peer is connected or joining to take split stages. Start it on a mesh whose peers can (--join or --auto){offload}",
-        required_bytes as f64 / 1e9,
-        local_capacity_bytes as f64 / 1e9,
+        "Model {} needs {:.1} GB but this node plans on {:.1} GB: {next_step}{lend}{offload}",
+        fallback.model_name,
+        fallback.required_bytes as f64 / 1e9,
+        fallback.local_capacity_bytes as f64 / 1e9,
     )
 }
 
@@ -864,6 +990,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry,
         placement,
         resource_planning_profile,
         openai_guardrail_policy,
@@ -878,6 +1005,7 @@ pub(super) async fn startup_launch_runtime(
         cpu_onnx,
         runtime_plan,
         launch_kind,
+        restore_local_on_split_failure,
     } = ctx;
     let make_start_spec = || LocalRuntimeModelStartSpec {
         node,
@@ -887,6 +1015,9 @@ pub(super) async fn startup_launch_runtime(
         model_path,
         preindexed_split_package,
         model_bytes,
+        local_only: false,
+        source_version: None,
+        recovery: None,
         mmproj_override: mmproj_path.map(PathBuf::as_path),
         ctx_size_override: ctx_size,
         pinned_gpu,
@@ -900,6 +1031,7 @@ pub(super) async fn startup_launch_runtime(
         parallel_override,
         local_source_required,
         split_topology_lock,
+        return_retry: return_retry.clone(),
         placement,
         planning_profile: resource_planning_profile,
         openai_guardrail_policy: openai_guardrail_policy.clone(),
@@ -915,10 +1047,36 @@ pub(super) async fn startup_launch_runtime(
         backend: None,
         context_length: ctx_size.map(u64::from),
     };
+    let start_local_once = || {
+        startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
+            make_start_spec: make_start_spec(),
+            runtime_capacity_ledger,
+            instance_id,
+            model_name,
+            pinned_gpu,
+            device_override: device_override.as_deref(),
+            compact_meta,
+            cpu_onnx,
+            local_capacity,
+            host_ram_capacity_bytes: node.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
+            model_bytes,
+            startup_load_gate,
+            launch_failure: StartupLaunchFailureContext {
+                target_tx,
+                console_state,
+                survey_telemetry,
+            },
+            make_survey_spec: make_launch_failure_spec,
+            model_ref,
+        })
+    };
     match runtime_plan {
         StartupRuntimePlan::Split { reason } => {
-            startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
-                make_start_spec,
+            let stop_watch = stop_rx.clone();
+            let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
+                make_start_spec: &make_start_spec,
+                instance_id,
                 model_ref,
                 model_name,
                 local_capacity,
@@ -933,35 +1091,31 @@ pub(super) async fn startup_launch_runtime(
                 },
                 make_survey_spec: make_launch_failure_spec,
                 announce_capacity_fallback: reason == SplitRuntimeReason::LocalCapacity,
+                fail_fast: config.runtime.startup_failure_policy
+                    == mesh_llm_config::StartupFailurePolicy::FailFast,
                 host_ram_offload_gain_bytes: node.host_ram_offload_gain_bytes,
+                restore_local_on_failure: restore_local_on_split_failure,
             })
-            .await
+            .await;
+            match split {
+                Ok(started) => started,
+                Err(err) => {
+                    if *stop_watch.borrow() {
+                        // Stopping: restoring a model about to be unloaded
+                        // would only delay the stop.
+                        return None;
+                    }
+                    let _ = emit_event(OutputEvent::Warning {
+                        message: format!(
+                            "Split relaunch for model '{model_name}' failed; serving it locally again"
+                        ),
+                        context: Some(format!("error={err:#}")),
+                    });
+                    start_local_once().await
+                }
+            }
         }
-        StartupRuntimePlan::Local => {
-            startup_start_local_runtime_once(StartupLocalRuntimeOnceParams {
-                make_start_spec: make_start_spec(),
-                runtime_capacity_ledger,
-                instance_id,
-                model_name,
-                pinned_gpu,
-                device_override: device_override.as_deref(),
-                compact_meta,
-                cpu_onnx,
-                local_capacity,
-                host_ram_capacity_bytes: node.host_ram_capacity_bytes,
-                cpu_onnx_capacity_bytes: node.cpu_onnx_capacity_bytes,
-                model_bytes,
-                startup_load_gate,
-                launch_failure: StartupLaunchFailureContext {
-                    target_tx,
-                    console_state,
-                    survey_telemetry,
-                },
-                make_survey_spec: make_launch_failure_spec,
-                model_ref,
-            })
-            .await
-        }
+        StartupRuntimePlan::Local => start_local_once().await,
     }
 }
 
@@ -1282,9 +1436,12 @@ mod startup_failure_policy_tests {
 #[cfg(test)]
 mod capacity_fallback_tests {
     use super::{
-        StartupPinnedGpuTarget, host_ram_offload_hint, no_split_peer_message,
-        split_fallback_cannot_gather_peers, startup_local_capacity_bytes,
+        CapacityFallback, SplitStartRetry, StartupPinnedGpuTarget, host_ram_offload_hint,
+        no_split_peer_message, split_fallback_cannot_gather_peers, split_start_retry_decision,
+        startup_local_capacity_bytes,
     };
+    use crate::mesh;
+    use crate::runtime::local_split::test_support::split_test_peer;
 
     fn pinned_12gb() -> StartupPinnedGpuTarget {
         StartupPinnedGpuTarget {
@@ -1335,7 +1492,7 @@ mod capacity_fallback_tests {
     }
 
     #[test]
-    fn a_capacity_fallback_without_any_reachable_peer_stops_instead_of_waiting() {
+    fn a_capacity_fallback_without_any_reachable_peer_is_told_apart() {
         let quorum = "split runtime needs at least two participating nodes for m; found 1 eligible";
         assert!(split_fallback_cannot_gather_peers(true, quorum, 0, 0));
         // A connected peer or a recorded join target can still bring a stage.
@@ -1351,22 +1508,146 @@ mod capacity_fallback_tests {
         ));
     }
 
+    const NO_QUORUM: &str =
+        "split runtime needs at least two participating nodes for m; found 1 eligible";
+
+    fn too_large_for_this_node(
+        required_bytes: u64,
+        offload_gain_bytes: u64,
+    ) -> CapacityFallback<'static> {
+        CapacityFallback {
+            announced: true,
+            fail_fast: false,
+            model_name: "Qwen3-32B",
+            required_bytes,
+            local_capacity_bytes: 12_878_610_432,
+            host_ram_offload_gain_bytes: offload_gain_bytes,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_model_too_large_for_a_lone_node_waits_for_a_peer() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = too_large_for_this_node(20_240_000_000, 0);
+        match split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await {
+            SplitStartRetry::WaitForPeers(message) => {
+                assert!(message.contains("--join"), "{message}");
+            }
+            SplitStartRetry::Wait(message) => panic!("waits without saying what to do: {message}"),
+            SplitStartRetry::Stop(error) => {
+                panic!("a node that joins later would wait for this one: {error:#}")
+            }
+        }
+    }
+
+    /// A client never takes a stage, so the node still says what to start.
+    #[tokio::test]
+    async fn a_connected_client_does_not_hide_what_to_start() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = too_large_for_this_node(20_240_000_000, 0);
+        let mut peer = split_test_peer(0x21, "m", true);
+        peer.role = mesh::NodeRole::Client;
+        node.insert_test_peer(peer.clone()).await;
+        assert!(matches!(
+            split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await,
+            SplitStartRetry::WaitForPeers(_)
+        ));
+
+        // A worker that is left out for now gets its own reason in the message.
+        peer.role = mesh::NodeRole::Worker;
+        node.insert_test_peer(peer).await;
+        assert!(matches!(
+            split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await,
+            SplitStartRetry::Wait(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_split_whose_next_node_left_during_the_load_keeps_waiting() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = too_large_for_this_node(20_240_000_000, 0);
+        let opening_lanes = |kind: std::io::ErrorKind| {
+            anyhow::Error::from(std::io::Error::from(kind))
+                .context("persistent downstream lane did not become ready")
+        };
+        let left = opening_lanes(std::io::ErrorKind::UnexpectedEof);
+        assert!(matches!(
+            split_start_retry_decision(&node, left, &fallback).await,
+            SplitStartRetry::Wait(_)
+        ));
+        let other_version = opening_lanes(std::io::ErrorKind::InvalidData);
+        assert!(matches!(
+            split_start_retry_decision(&node, other_version, &fallback).await,
+            SplitStartRetry::Stop(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn fail_fast_still_stops_a_lone_node_with_a_model_too_large() {
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .expect("test node should start");
+        let fallback = CapacityFallback {
+            fail_fast: true,
+            ..too_large_for_this_node(20_240_000_000, 0)
+        };
+        match split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await {
+            SplitStartRetry::Stop(error) => {
+                let error = format!("{error:#}");
+                assert!(error.contains("--join or --auto"), "{error}");
+                assert!(
+                    !error.contains(mesh_llm_events::WAITING_FOR_SPLIT_PEER),
+                    "{error}"
+                );
+            }
+            SplitStartRetry::Wait(message) | SplitStartRetry::WaitForPeers(message) => {
+                panic!("fail_fast promises to abort startup: {message}")
+            }
+        }
+
+        let mut client = split_test_peer(0x21, "m", true);
+        client.role = mesh::NodeRole::Client;
+        node.insert_test_peer(client).await;
+        assert!(matches!(
+            split_start_retry_decision(&node, anyhow::anyhow!(NO_QUORUM), &fallback).await,
+            SplitStartRetry::Wait(_)
+        ));
+    }
+
     #[test]
-    fn the_no_peer_error_says_what_to_do() {
-        let message =
-            no_split_peer_message("Qwen3-32B", 20_240_000_000, 12_878_610_432, 18_548_836_761);
+    fn the_no_peer_message_says_what_to_do() {
+        const OFFERED: u64 = 12_878_610_432;
+        let message = no_split_peer_message(
+            &too_large_for_this_node(20_240_000_000, 18_548_836_761),
+            OFFERED,
+        );
         assert!(message.contains("needs 20.2 GB"), "{message}");
         assert!(message.contains("plans on 12.9 GB"), "{message}");
-        assert!(message.contains("--join or --auto"), "{message}");
+        assert!(message.contains("serve --join"), "{message}");
+        assert!(
+            message.contains(mesh_llm_events::WAITING_FOR_SPLIT_PEER),
+            "{message}"
+        );
         assert!(message.contains("gpu.host_ram_offload = true"), "{message}");
+        assert!(!message.contains("--max-vram"), "{message}");
 
-        let cpu_only = no_split_peer_message("Qwen3-32B", 20_240_000_000, 16_000_000_000, 0);
+        // Peers leave out a node that offers no memory, whoever joins it.
+        let cpu_only = no_split_peer_message(&too_large_for_this_node(20_240_000_000, 0), 0);
         assert!(!cpu_only.contains("host_ram_offload"), "{cpu_only}");
+        assert!(cpu_only.contains("--max-vram"), "{cpu_only}");
 
         // 31.4 GB with offload still falls short of 40 GB: only peers can help.
-        let too_large =
-            no_split_peer_message("Llama-70B", 40_000_000_000, 12_878_610_432, 18_548_836_761);
-        assert!(too_large.contains("--join or --auto"), "{too_large}");
+        let too_large = no_split_peer_message(
+            &too_large_for_this_node(40_000_000_000, 18_548_836_761),
+            OFFERED,
+        );
+        assert!(too_large.contains("serve --join"), "{too_large}");
         assert!(!too_large.contains("host_ram_offload"), "{too_large}");
     }
 }

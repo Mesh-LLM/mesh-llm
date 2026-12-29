@@ -151,7 +151,8 @@ fn handle_apply_mode(
             None => ConfigStore::default_path()?,
         };
         emit_runner_output_for(writer, context, &[])?;
-        let written = tune_apply::apply_prepared_tune_plans(&store, context.prepared)?;
+        let written =
+            tune_apply::apply_prepared_tune_plans(&store, context.config, context.prepared)?;
         if written == 0 {
             let mut apply_failures: Vec<String> = context
                 .target_failures
@@ -199,7 +200,7 @@ fn prepare_tune_plans(
     let survey = hardware::survey();
     let mut prepared = Vec::new();
     for target in &resolution.resolved {
-        let metadata = match tune::inspect_tune_target_metadata(
+        let (metadata, model_version) = match tune::inspect_tune_target_metadata(
             &target.requested_input,
             &target.resolved_path,
         ) {
@@ -236,7 +237,11 @@ fn prepare_tune_plans(
             hardware: &hardware,
             survey: &survey,
         });
-        prepared.push(tune_apply::PreparedTunePlan::new(target.clone(), plan));
+        prepared.push(tune_apply::PreparedTunePlan {
+            target: target.clone(),
+            plan,
+            model_version,
+        });
     }
     prepared
 }
@@ -558,4 +563,4 @@ const fn tune_apply_mode(launch_args: bool, apply: bool, replace_existing: bool)
 
 #[cfg(test)]
 #[path = "tune_runner_tests.rs"]
-mod tests;
+pub(crate) mod tests;

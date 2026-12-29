@@ -33,8 +33,19 @@ impl GossipFrameEncoder {
         remote: EndpointId,
         limit: usize,
     ) -> anyhow::Result<Vec<u8>> {
+        // A frame that doesn't describe its sender follows one that does, and
+        // both count against the receiver's quota for the sender.
+        let opens_exchange = frame
+            .peers
+            .iter()
+            .any(|peer| peer.endpoint_id == frame.sender_id);
+        let max_records = if opens_exchange {
+            MAX_GOSSIP_RECORDS
+        } else {
+            MAX_GOSSIP_RECORDS / 2
+        };
         let size = frame.encoded_len();
-        if size <= limit && signed_count(&frame) <= MAX_GOSSIP_RECORDS {
+        if size <= limit && signed_count(&frame) <= max_records {
             return encode_gossip(&frame);
         }
         // A locally signed record can itself exceed its envelope limit. An
@@ -46,7 +57,7 @@ impl GossipFrameEncoder {
             own.append_to(&mut frame);
         }
         let mut size = frame.encoded_len();
-        if size > limit || signed_count(&frame) > MAX_GOSSIP_RECORDS {
+        if size > limit || signed_count(&frame) > max_records {
             return Err(GossipFrameBudgetExceeded { size }.into());
         }
         let own_size = size;
@@ -65,12 +76,12 @@ impl GossipFrameEncoder {
             let added = records.encoded_len();
             let count = records.signed_count();
             // An individually untransportable origin must not block other peers.
-            if added > limit - own_size || count > MAX_GOSSIP_RECORDS - own_count {
+            if added > limit - own_size || count > max_records - own_count {
                 tracing::warn!(peer = %id.fmt_short(), "gossip origin exceeds the outbound frame budget");
                 last = Some(id);
                 continue;
             }
-            if added > limit - size || count > MAX_GOSSIP_RECORDS - signed_count(&frame) {
+            if added > limit - size || count > max_records - signed_count(&frame) {
                 break;
             }
             size += added;

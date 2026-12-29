@@ -2,6 +2,8 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::task::{TaskError, TaskRequest, TaskResponse, TaskRouting};
+
 pub use mesh_llm_embedded_runtime::{
     EmbeddedMeshAdmissionConfig, EmbeddedMeshDiscoveryMode, EmbeddedMeshHttpConfig,
     EmbeddedMeshLogFormat, EmbeddedMeshNetworkConfig, EmbeddedMeshNodeConfig, EmbeddedMeshNodeMode,
@@ -153,7 +155,7 @@ impl MeshNode {
 
     /// Discover local and peer models, including their advertised effort levels.
     /// Each entry retains its exact provider and serving ID. This query uses
-    /// in-process mesh state and makes no HTTP request.
+    /// in-process mesh state, including plugin health observations, without HTTP.
     ///
     /// `MeshNode::models()` remains the paged [`crate::models::ModelCatalog`]
     /// view over every advertised workload; this method returns the native
@@ -163,8 +165,9 @@ impl MeshNode {
     }
 
     /// Execute a non-streaming chat request against a discovered provider.
-    /// Local execution is in process; remote execution uses mesh transport.
-    /// There is no loopback HTTP request or provider substitution.
+    /// Peers use native QUIC. The selected provider runs built-in models in
+    /// process and posts plugin chat requests to the plugin's HTTP endpoint.
+    /// The selected provider never changes.
     pub async fn chat_completion(
         &self,
         target: crate::inference::ModelTarget,
@@ -198,40 +201,73 @@ impl MeshNode {
     /// that no provider can run, or that advertises another operation, fails
     /// with a typed [`crate::task::TaskError`] naming what it does serve.
     ///
-    /// Dropping the future cancels the work: no token is needed, and the
-    /// request's slot, in-flight count and on-demand residency are released.
+    /// Dropping the future signals cancellation. An admitted decision keeps
+    /// its slot, in-flight count and model residency until the backend returns.
     pub async fn run_task(
         &self,
         model: &str,
-        request: crate::task::TaskRequest,
-    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+        request: TaskRequest,
+    ) -> Result<TaskResponse, TaskError> {
         self.require_client_inference()?;
         self.handle.run_task(model, request).await
+    }
+
+    /// Run one typed task with an explicit provider routing policy.
+    ///
+    /// [`TaskRouting::LocalOnly`] limits execution to this node and returns
+    /// [`crate::task::TaskErrorKind::ModelUnavailable`] when no local provider
+    /// can run the requested operation. Local on-demand models remain eligible.
+    /// A build without the `onnx-task-runtime` feature reports
+    /// [`crate::task::TaskErrorKind::Unsupported`] for local-only ONNX media tasks.
+    pub async fn run_task_with_routing(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+    ) -> Result<TaskResponse, TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_with_routing(model, request, routing)
+            .await
     }
 
     /// Run one typed task until `cancelled` completes.
     ///
     /// Use this to propagate a caller disconnect or a request deadline into
-    /// Mesh. Cancelling stops active inference and releases the resources the
-    /// request held. Dropping the future cancels as well, so a race with
-    /// `tokio::time::timeout` needs no token either.
+    /// Mesh. Cancelling signals active inference to stop. An admitted
+    /// decision keeps its slot, in-flight count and model residency until the
+    /// backend exits. Dropping the future also signals cancellation.
     pub async fn run_task_cancellable(
         &self,
         model: &str,
-        request: crate::task::TaskRequest,
+        request: TaskRequest,
         cancelled: impl std::future::Future<Output = ()> + Send,
-    ) -> Result<crate::task::TaskResponse, crate::task::TaskError> {
+    ) -> Result<TaskResponse, TaskError> {
         self.require_client_inference()?;
         self.handle
             .run_task_cancellable(model, request, cancelled)
             .await
     }
 
-    fn require_client_inference(&self) -> Result<(), crate::task::TaskError> {
+    /// Run one typed task with the supplied routing policy until `cancelled` resolves.
+    pub async fn run_task_with_routing_cancellable(
+        &self,
+        model: &str,
+        request: TaskRequest,
+        routing: TaskRouting,
+        cancelled: impl std::future::Future<Output = ()> + Send,
+    ) -> Result<TaskResponse, TaskError> {
+        self.require_client_inference()?;
+        self.handle
+            .run_task_with_routing_cancellable(model, request, routing, cancelled)
+            .await
+    }
+
+    fn require_client_inference(&self) -> Result<(), TaskError> {
         if self.mode.allows_client_inference() {
             return Ok(());
         }
-        Err(crate::task::TaskError::unsupported(
+        Err(TaskError::unsupported(
             "client inference is disabled for a serve-only node",
         ))
     }
@@ -259,6 +295,31 @@ impl MeshNode {
     /// The running memberships, with their peers and any join failure.
     pub async fn memberships(&self) -> anyhow::Result<Vec<MeshMembershipStatus>> {
         self.handle.memberships().await
+    }
+
+    /// Prepare an owned task future for native bindings that store this node behind a lock.
+    #[doc(hidden)]
+    pub fn task_binding_call<F>(
+        &self,
+        model: String,
+        request: crate::task::TaskRequest,
+        routing: crate::task::TaskRouting,
+        cancelled: F,
+    ) -> impl std::future::Future<Output = Result<crate::task::TaskResponse, crate::task::TaskError>>
+    + Send
+    + 'static
+    + use<F>
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let can_run = self.require_client_inference();
+        let task = self
+            .handle
+            .task_binding_call(model, request, routing, cancelled);
+        async move {
+            can_run?;
+            task.await
+        }
     }
 
     pub async fn shutdown(self) -> anyhow::Result<()> {
@@ -579,6 +640,7 @@ impl MeshNodeBuilder {
     }
 }
 
+/// Client for the embedded node's OpenAI-compatible API on 127.0.0.1.
 #[derive(Clone)]
 pub struct OpenAiClient {
     http: reqwest::Client,
@@ -587,9 +649,23 @@ pub struct OpenAiClient {
 }
 
 impl OpenAiClient {
+    /// `base_url` is the embedded node's own API on 127.0.0.1. Without a CA
+    /// bundle the default client can't be built, so fall back to one without
+    /// TLS roots (as plugin health probes do), which is all that API needs.
+    /// Bypass system proxies and redirects so loopback requests always stay
+    /// local.
     pub(crate) fn new(base_url: impl Into<String>) -> Self {
+        let loopback_builder = || {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .no_proxy()
+        };
+        let http = loopback_builder()
+            .build()
+            .or_else(|_| loopback_builder().tls_certs_only([]).build())
+            .expect("a client without TLS roots builds");
         Self {
-            http: reqwest::Client::new(),
+            http,
             base_url: base_url.into(),
             api_key: "mesh".to_string(),
         }
@@ -1191,6 +1267,100 @@ mod tests {
         let raw = client.stream_raw("responses", "{}".into()).await.unwrap();
         assert_eq!(raw.status().as_u16(), 422);
         server.await.unwrap();
+    }
+
+    // SSL_CERT_FILE and SSL_CERT_DIR point the system root loading at an empty
+    // file and directory, as on a Linux host without a CA bundle. The client
+    // only talks plain HTTP to the node's own API, so it must not need one.
+    #[test]
+    fn openai_client_works_without_a_ca_bundle() {
+        let temp = tempfile::tempdir().unwrap();
+        let empty_file = temp.path().join("empty.pem");
+        std::fs::write(&empty_file, "").unwrap();
+        let empty_dir = temp.path().join("certs");
+        std::fs::create_dir(&empty_dir).unwrap();
+        let test = "embedded_node::tests::checked_and_raw_requests_preserve_provider_error_details";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env("SSL_CERT_FILE", &empty_file)
+            .env("SSL_CERT_DIR", &empty_dir)
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{test} failed without a CA bundle:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{test} did not run:\n{stdout}");
+    }
+
+    #[tokio::test]
+    async fn openai_client_does_not_follow_redirects() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let redirect_hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let hits = std::sync::Arc::clone(&redirect_hits);
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let mut buffer = [0; 2048];
+                let count = stream.read(&mut buffer).await.unwrap();
+                let req = String::from_utf8_lossy(&buffer[..count]);
+                if req.starts_with("POST /v1/chat/completions") {
+                    let body = "moved";
+                    let response = format!(
+                        "HTTP/1.1 302 Found\r\nLocation: http://{addr}/redirect-target\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                } else {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let response = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nredirected";
+                    stream.write_all(response.as_bytes()).await.unwrap();
+                }
+            }
+        });
+
+        let client = OpenAiClient::new(format!("http://{addr}/v1"));
+        let raw = client
+            .request_raw("chat/completions", "{}".to_string())
+            .await
+            .unwrap();
+        assert_eq!(raw.status_code, 302);
+        assert_eq!(raw.body, "moved");
+        assert_eq!(
+            redirect_hits.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "OpenAiClient must not follow redirects"
+        );
+
+        server.abort();
+    }
+
+    #[test]
+    fn openai_client_ignores_proxy_env_vars() {
+        let test = "embedded_node::tests::openai_client_does_not_follow_redirects";
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env("HTTP_PROXY", "http://127.0.0.1:1")
+            .env("http_proxy", "http://127.0.0.1:1")
+            .env("ALL_PROXY", "http://127.0.0.1:1")
+            .env("NO_PROXY", "")
+            .env("no_proxy", "")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{test} failed with unreachable proxy env vars:\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(stdout.contains("1 passed"), "{test} did not run:\n{stdout}");
     }
 
     #[test]

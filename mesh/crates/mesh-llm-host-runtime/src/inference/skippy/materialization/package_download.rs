@@ -16,11 +16,14 @@ fn acquisition_for(
     fetch: StageSourceFetch,
 ) -> skippy_api::package::acquisition::remote::PackageAcquisition {
     mesh_llm_skippy_adapter::package::acquisition::with_client(move || {
-        if fetch.allows_fetch() {
-            crate::models::build_hf_api(false)
-        } else {
-            Err(StageSourceFetch::refusal("layer package"))
+        if !fetch.allows_fetch() {
+            return Err(StageSourceFetch::refusal("layer package"));
         }
+        anyhow::ensure!(
+            !crate::models::download_policy::is_offline_mode(),
+            "HF_HUB_OFFLINE=1 prevents downloading an uncached layer package"
+        );
+        crate::models::build_hf_api(false)
     })
 }
 
@@ -927,6 +930,40 @@ mod tests {
 
         crate::inference::skippy::identity_from_layer_package("hf://meshllm/demo").unwrap();
 
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    #[serial]
+    fn offline_package_cache_misses_do_not_contact_the_hub() {
+        let temp = tempfile::tempdir().unwrap();
+        let upstream = temp.path().join("upstream");
+        write_upstream_v2(&upstream);
+        let (endpoint, hits) = spawn_fake_hub(upstream, UPSTREAM_COMMIT);
+        let _env = isolated_hub_env(temp.path(), &endpoint);
+        restore_env("HF_HUB_OFFLINE", Some(OsString::from("1")));
+        let error = resolve_hf_package_to_local("hf://meshllm/demo", 0, 0, false, false)
+            .expect_err("offline cache misses must not download a package");
+        assert!(format!("{error:#}").contains("HF_HUB_OFFLINE"));
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+        restore_env("HF_HUB_OFFLINE", None);
+        resolve_hf_package_to_local("hf://meshllm/demo", 0, 0, false, false).unwrap();
+        assert!(hits.load(std::sync::atomic::Ordering::SeqCst) > 0);
+    }
+
+    #[test]
+    #[serial]
+    fn offline_cached_v2_package_still_resolves_without_a_client() {
+        let temp = tempfile::tempdir().unwrap();
+        let (endpoint, hits) = spawn_fake_hub(temp.path().join("empty"), UPSTREAM_COMMIT);
+        let _env = isolated_hub_env(temp.path(), &endpoint);
+        let repo = temp.path().join("hf/hub/models--meshllm--demo");
+        write_upstream_v2(&repo.join("snapshots").join(UPSTREAM_COMMIT));
+        fs::create_dir_all(repo.join("refs")).unwrap();
+        fs::write(repo.join("refs/main"), UPSTREAM_COMMIT).unwrap();
+        restore_env("HF_HUB_OFFLINE", Some(OsString::from("1")));
+        resolve_hf_package_to_local("hf://meshllm/demo", 0, 0, false, false).unwrap();
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 

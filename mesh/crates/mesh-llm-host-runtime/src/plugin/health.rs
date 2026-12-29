@@ -24,6 +24,7 @@ pub(super) struct EndpointHealthRecord {
     /// Sizes the endpoint's `/v1/models` entries state as `parameter_count_b`,
     /// by model id; the host has no weights of its own to measure them from.
     pub(super) parameter_counts_b: BTreeMap<String, f64>,
+    capacities: BTreeMap<String, crate::sdk::capacity::LaneCapacity>,
 }
 
 #[derive(Clone, Debug)]
@@ -168,15 +169,13 @@ impl PluginManager {
         registry.retain(|key, _| !key.starts_with(&prefix));
         registry.extend(endpoint_states);
         drop(registry);
-        self.plugin_summary_producer(plugin_name)
-            .clear_plugin_reports(plugin_name);
         self.publish_plugin_summary(&summary);
         self.publish_plugin_manifest(plugin_name, Some(plugin_manifest_overview(&manifest)));
         self.publish_plugin_providers(plugin_name, providers);
-        for endpoint_summary in endpoint_summaries {
-            self.plugin_endpoint_producer(plugin_name, &endpoint_summary.endpoint_id)
-                .publish_plugin_endpoint(endpoint_summary);
-        }
+        // Discovery and dispatch can run during a probe. Never withdraw a
+        // healthy route between clearing the old report and publishing the new.
+        self.plugin_summary_producer(plugin_name)
+            .replace_plugin_endpoints(endpoint_summaries);
         if let Some(plugin) = self.inner.plugins.get(plugin_name) {
             plugin
                 .sync_observed_models_if_generation(observed_generation, ready_models)
@@ -238,6 +237,27 @@ impl PluginManager {
         Ok(endpoints)
     }
 
+    /// Select the same first chat endpoint as dispatch, even if it reported
+    /// no capacity. A synchronous SDK getter must never block a Tokio worker.
+    pub(crate) fn chat_capacity(&self, model: &str) -> Option<crate::sdk::capacity::LaneCapacity> {
+        let endpoints = self.inner.runtime_data.plugins_snapshot().endpoints;
+        let endpoint = endpoints
+            .iter()
+            .filter(|e| {
+                e.available
+                    && e.kind == "inference"
+                    && e.address.is_some()
+                    && super::inference_routing::is_chat_protocol(e.protocol.as_deref())
+                    && e.models.iter().any(|id| id == model)
+            })
+            .min_by_key(|e| (&e.plugin_name, &e.endpoint_id))?;
+        let health = self.inner.endpoint_health.try_lock().ok()?;
+        let record = &health
+            .get(&endpoint_key(&endpoint.plugin_name, &endpoint.endpoint_id))?
+            .record;
+        record.capacities.get(model).copied()
+    }
+
     /// The model sizes an endpoint's last probe found, by model id; empty when
     /// it stated none or the endpoint isn't known.
     pub async fn endpoint_parameter_counts_b(
@@ -272,6 +292,7 @@ impl PluginManager {
                     detail: None,
                     models: parameter_counts_b.keys().cloned().collect(),
                     parameter_counts_b,
+                    ..Default::default()
                 },
                 first_checked_at: Instant::now(),
                 consecutive_failures: 0,
@@ -287,7 +308,7 @@ pub(super) fn endpoint_record_from_plugin_status(summary: &PluginSummary) -> End
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         };
     }
 
@@ -297,28 +318,28 @@ pub(super) fn endpoint_record_from_plugin_status(summary: &PluginSummary) -> End
             available: true,
             detail: None,
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         },
         "starting" | "restarting" => EndpointHealthRecord {
             state: "starting".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         },
         "degraded" => EndpointHealthRecord {
             state: "unhealthy".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         },
         _ => EndpointHealthRecord {
             state: "unavailable".into(),
             available: false,
             detail: summary.error.clone(),
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         },
     }
 }
@@ -366,22 +387,21 @@ async fn endpoint_health_for_summary(
         return endpoint_state_from_plugin_status(summary, now);
     }
 
-    let probe = match probe_endpoint(endpoint).await {
-        Some(Ok(record)) => record,
-        Some(Err(unreadable)) => return apply_unreadable_models(previous, unreadable, now),
-        None => EndpointHealthRecord {
-            state: "healthy".into(),
-            available: true,
-            detail: None,
-            models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
-        },
+    let mut state = match probe_endpoint(endpoint).await {
+        Some(Err(unreadable)) => apply_unreadable_models(previous, unreadable, now),
+        Some(Ok(probe)) => apply_endpoint_probe(previous, probe, now),
+        None => apply_endpoint_probe(
+            previous,
+            EndpointHealthRecord {
+                state: "healthy".into(),
+                available: true,
+                ..Default::default()
+            },
+            now,
+        ),
     };
-    apply_endpoint_probe(
-        previous,
-        restrict_endpoint_models(probe, allowed_models),
-        now,
-    )
+    state.record = restrict_endpoint_models(state.record, allowed_models);
+    state
 }
 
 /// Drops the models the operator has not allowed this endpoint to expose, so
@@ -394,6 +414,9 @@ fn restrict_endpoint_models(
         probe
             .models
             .retain(|model| allowed_models.iter().any(|allowed| allowed == model));
+        probe
+            .capacities
+            .retain(|model, _| allowed_models.contains(model));
         probe
             .parameter_counts_b
             .retain(|model, _| allowed_models.iter().any(|allowed| allowed == model));
@@ -431,20 +454,14 @@ fn apply_endpoint_probe(
             available: false,
             detail: probe.detail,
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         }
     } else if was_available && failure_streak < ENDPOINT_FAILURE_THRESHOLD {
         EndpointHealthRecord {
             state: "degraded".into(),
             available: true,
             detail: probe.detail,
-            // Keep routable models for the same grace period as availability.
-            models: previous
-                .map(|state| state.record.models.clone())
-                .unwrap_or_default(),
-            parameter_counts_b: previous
-                .map(|state| state.record.parameter_counts_b.clone())
-                .unwrap_or_default(),
+            ..last_readable_inventory(previous)
         }
     } else {
         EndpointHealthRecord {
@@ -452,7 +469,7 @@ fn apply_endpoint_probe(
             available: false,
             detail: probe.detail,
             models: Vec::new(),
-            parameter_counts_b: BTreeMap::new(),
+            ..Default::default()
         }
     };
 
@@ -463,45 +480,37 @@ fn apply_endpoint_probe(
     }
 }
 
-/// An unreadable model list says nothing about the endpoint being down, so it
-/// stays available: it keeps its last models for the failure grace, then
-/// lists none, like an endpoint that reports no models.
+/// Only a fresh listing can be carried forward. A degraded probe has
+/// already used its one-probe grace, regardless of the type of failure.
+fn last_readable_inventory(previous: Option<&EndpointHealthState>) -> EndpointHealthRecord {
+    previous
+        .filter(|state| state.record.available && state.record.state == "healthy")
+        .map(|state| state.record.clone())
+        .unwrap_or_default()
+}
+
 fn apply_unreadable_models(
     previous: Option<&EndpointHealthState>,
     unreadable: UnreadableModels,
     now: Instant,
 ) -> EndpointHealthState {
-    let first_checked_at = previous.map(|state| state.first_checked_at).unwrap_or(now);
-    match previous {
-        Some(state)
-            if state.record.available
-                && !state.record.models.is_empty()
-                && state.consecutive_failures.saturating_add(1) < ENDPOINT_FAILURE_THRESHOLD =>
-        {
-            EndpointHealthState {
-                record: EndpointHealthRecord {
-                    state: "degraded".into(),
-                    available: true,
-                    detail: Some(unreadable.detail),
-                    models: state.record.models.clone(),
-                    parameter_counts_b: state.record.parameter_counts_b.clone(),
-                },
-                first_checked_at,
-                consecutive_failures: state.consecutive_failures + 1,
+    let inventory = last_readable_inventory(previous);
+    // A successful HTTP response resets the availability failure streak.
+    apply_endpoint_probe(
+        previous,
+        EndpointHealthRecord {
+            state: if inventory.models.is_empty() {
+                "healthy"
+            } else {
+                "degraded"
             }
-        }
-        _ => EndpointHealthState {
-            record: EndpointHealthRecord {
-                state: "healthy".into(),
-                available: true,
-                detail: Some(unreadable.detail),
-                models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
-            },
-            first_checked_at,
-            consecutive_failures: 0,
+            .into(),
+            available: true,
+            detail: Some(unreadable.detail),
+            ..inventory
         },
-    }
+        now,
+    )
 }
 
 async fn probe_endpoint(
@@ -601,7 +610,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             }
         );
     }
@@ -620,7 +629,7 @@ mod tests {
                 available: false,
                 detail: Some("timed out".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             }
         );
     }
@@ -639,7 +648,7 @@ mod tests {
                 available: false,
                 detail: Some("lost heartbeat".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             }
         );
     }
@@ -654,7 +663,7 @@ mod tests {
                 available: false,
                 detail: Some("GET /models failed".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             now,
         );
@@ -672,7 +681,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: vec!["demo".into()],
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
             consecutive_failures: 0,
@@ -685,7 +694,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             now,
         );
@@ -701,7 +710,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             now + Duration::from_secs(HEALTH_CHECK_INTERVAL_SECS),
         );
@@ -724,6 +733,7 @@ mod tests {
                 detail: None,
                 models: vec!["demo".into()],
                 parameter_counts_b: BTreeMap::from([("demo".to_string(), 32.0)]),
+                ..Default::default()
             },
             first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
             consecutive_failures: 0,
@@ -737,6 +747,20 @@ mod tests {
             degraded.record.parameter_counts_b,
             healthy.record.parameter_counts_b
         );
+
+        assert_eq!(degraded.consecutive_failures, 0);
+        let failure = || EndpointHealthRecord {
+            state: "unhealthy".into(),
+            detail: Some("503".into()),
+            ..Default::default()
+        };
+        let first = apply_endpoint_probe(Some(&degraded), failure(), now);
+        assert!(first.record.available);
+        assert_eq!(first.consecutive_failures, 1);
+        assert!(first.record.models.is_empty());
+        assert!(first.record.parameter_counts_b.is_empty());
+        let second = apply_endpoint_probe(Some(&first), failure(), now);
+        assert!(!second.record.available);
 
         let listing_none = apply_unreadable_models(Some(&degraded), unreadable(), now);
         assert_eq!(listing_none.record.state, "healthy");
@@ -763,7 +787,7 @@ mod tests {
                 available: false,
                 detail: Some("503".into()),
                 models: Vec::new(),
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             first_checked_at: now - Duration::from_secs(ENDPOINT_STARTUP_GRACE_SECS + 1),
             consecutive_failures: ENDPOINT_FAILURE_THRESHOLD,
@@ -776,7 +800,7 @@ mod tests {
                 available: true,
                 detail: None,
                 models: vec!["demo".into()],
-                parameter_counts_b: BTreeMap::new(),
+                ..Default::default()
             },
             now,
         );
@@ -935,13 +959,13 @@ mod tests {
             (
                 "200 OK",
                 r#"{"data":[
-                    {"id":"large","parameter_count_b":32.5},
+                    {"id":"large","parameter_count_b":32.5,"context_length":8192},
                     {"id":"unsized"},
                     {"id":"text","parameter_count_b":"14"},
                     {"id":"zero","parameter_count_b":0},
                     {"id":"negative","parameter_count_b":-3},
                     {"parameter_count_b":9},
-                    {"id":"hidden","parameter_count_b":70}
+                    {"id":"hidden","parameter_count_b":70,"context_length":4096}
                 ]}"#,
             ),
             ("503 Service Unavailable", r#"{"error":"temporary"}"#),
@@ -969,6 +993,11 @@ mod tests {
             endpoint_health_for_summary(&summary, &endpoint, Some(&allowed), None, now).await;
         assert_eq!(healthy.record.models, allowed);
         assert_eq!(healthy.record.parameter_counts_b, expected);
+        assert_eq!(healthy.record.capacities.len(), 1);
+        assert_eq!(
+            healthy.record.capacities["large"].context_tokens_per_lane,
+            8192
+        );
 
         let degraded = endpoint_health_for_summary(
             &summary,
@@ -980,6 +1009,7 @@ mod tests {
         .await;
         assert_eq!(degraded.record.state, "degraded");
         assert_eq!(degraded.record.parameter_counts_b, expected);
+        assert_eq!(degraded.record.capacities, healthy.record.capacities);
 
         let unhealthy = endpoint_health_for_summary(
             &summary,
@@ -991,6 +1021,7 @@ mod tests {
         .await;
         assert!(!unhealthy.record.available);
         assert!(unhealthy.record.parameter_counts_b.is_empty());
+        assert!(unhealthy.record.capacities.is_empty());
         handle.await.unwrap();
     }
 

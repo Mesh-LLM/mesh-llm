@@ -9,7 +9,7 @@ export const EMPTY_MODEL_ALLOWLIST_TEXT = '[]'
  * unset one shares them all, and a split or merged model ID changes which
  * models are shared. */
 export function isPluginModelAllowlist(
-  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'tomlSection' | 'tomlKey'>
+  setting: Pick<ConfigurationDefaultsSetting, 'canonicalPath' | 'pluginName'>
 ): boolean {
   const parsed = parsePluginCanonicalPath(setting)
   return parsed?.path.length === 1 && parsed.path[0] === 'models'

@@ -71,16 +71,14 @@ pub mod models;
 
 /// Typed in-process task execution over local and mesh providers.
 ///
-/// Rust only, for now: [`MeshNode::run_task`] and [`MeshNode::run_task_cancellable`]
-/// are not yet reachable from the FFI bridge or the Node.js, Python, Swift and
-/// Kotlin SDKs, and this surface has no website example. Until those land, this
-/// module is a Rust capability rather than a five-language one, and the SDK
-/// parity invariant is in progress for it.
+/// [`MeshNode::run_task`] prefers this node and can select a compatible peer.
+/// Use [`MeshNode::run_task_with_routing`] with [`task::TaskRouting::LocalOnly`]
+/// when the request must stay on this node.
 #[cfg(feature = "serving")]
 pub mod task {
     pub use mesh_llm_embedded_runtime::task::{
         DepthPreview, LabelScore, OcrPage, RankedDocument, TaskError, TaskErrorKind, TaskOperation,
-        TaskRequest, TaskResponse, TaskUpload, TranscriptSegment,
+        TaskRequest, TaskResponse, TaskRouting, TaskUpload, TranscriptSegment,
     };
 }
 
@@ -117,9 +115,7 @@ pub mod native_runtime {
 /// Entry point for a host binary that the engine re-execs as a built-in
 /// plugin (`<exe> --plugin <name>`), such as the blobstore.
 #[cfg(feature = "serving")]
-pub mod plugin {
-    pub use mesh_llm_host_runtime::plugin::run_plugin_process;
-}
+pub use mesh_llm_embedded_runtime::plugin;
 
 /// Node identity keys on disk.
 #[cfg(feature = "identity")]

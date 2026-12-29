@@ -1,4 +1,6 @@
+import { useRouter } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
+import { useConfigurationTabAvailability } from '@/features/configuration/components/use-configuration-tab-availability'
 import { StatusBanner } from '@/components/ui/StatusBanner'
 import {
   resolvePluginWebUiAssetUrl,
@@ -10,6 +12,7 @@ import {
   assertPluginUiRegistration,
   importPluginUiBundle
 } from '@/features/plugins/web-ui/bundle-loader'
+import { navigateInConsole, pluginPagePath } from '@/features/plugins/web-ui/in-console-navigation'
 import type {
   MeshPluginUiConfigMountContext,
   MeshPluginUiMountHandle,
@@ -69,9 +72,18 @@ export function PluginConfigSectionMount({ pluginName, section, webUi }: PluginC
   const [mutationStatus, setMutationStatus] = useState<MutationStatus>({ kind: 'idle' })
   const visibleConfigQuery = usePluginWebUiConfigQuery(pluginName)
   const configMutation = usePluginWebUiConfigMutation(pluginName)
+  // No router outside the app shell; navigation then loads in the browser.
+  const router = useRouter({ warn: false })
+  const routerRef = useRef(router)
+  const configurationTabs = useConfigurationTabAvailability()
+  const configurationTabsRef = useRef(configurationTabs)
   const mutateConfigRef = useRef(configMutation.mutateAsync)
   const visibleConfigRef = useRef(visibleConfigQuery.data)
   const visibleConfigReady = Boolean(visibleConfigQuery.data)
+
+  useEffect(() => {
+    configurationTabsRef.current = configurationTabs
+  })
 
   useEffect(() => {
     mutateConfigRef.current = configMutation.mutateAsync
@@ -111,9 +123,8 @@ export function PluginConfigSectionMount({ pluginName, section, webUi }: PluginC
         page,
         webUi,
         visibleConfig,
-        navigateTo: (path) => window.location.assign(path),
-        openPluginPage: (pageId) =>
-          window.location.assign(`/plugins/${encodeURIComponent(pluginName)}/${encodeURIComponent(pageId)}`),
+        navigateTo: (path) => navigateInConsole(routerRef.current, path, configurationTabsRef.current),
+        openPluginPage: (pageId) => navigateInConsole(routerRef.current, pluginPagePath(pluginName, pageId)),
         requestConfigMutation: async (request) => {
           setMutationStatus({ kind: 'pending' })
           try {

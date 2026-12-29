@@ -81,7 +81,7 @@ The upstream callback is installed through `llama_log_set`, with the sibling `gg
 
 | Surface | Trigger | Owner | Emits or returns | Readiness | Fallback |
 |---|---|---|---|---|---|
-| Plugin mesh delivery | A plugin sends a channel message, a bulk transfer message, or the host broadcasts a mesh event | `mesh/crates/mesh-llm-host-runtime/src/plugin/mod.rs` | Forwards `PluginMeshEvent::{Channel,BulkTransfer,OpenStream}` or `proto::MeshEvent` to subscribed plugins | No | Undeclared channels are dropped, unloaded plugins are skipped, and unsubscribed mesh events are not delivered |
+| Plugin mesh delivery | A plugin sends a channel message, a bulk transfer message, or the host broadcasts a mesh event | `mesh/crates/mesh-llm-host-runtime/src/plugin/mod.rs` | Forwards `PluginMeshEvent::{Channel,BulkTransfer,OpenStream}` or `proto::MeshEvent` to subscribed plugins | No | Undeclared channels are dropped, unloaded plugins are skipped, unsubscribed mesh events are not delivered, and a plugin that falls too far behind gets the current peers instead of the events it missed |
 | Mesh log helpers | Mesh code wants a simple info or warning line | `mesh/crates/mesh-llm-host-runtime/src/mesh/mod.rs` | Thin `OutputEvent::Info` and `OutputEvent::Warning` wrappers | No | Same `emit_event` no-op fallback |
 
 ## Notes

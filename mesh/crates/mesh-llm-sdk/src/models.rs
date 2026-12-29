@@ -2,10 +2,9 @@
 //!
 //! These queries run in process and include non-LLM models such as OCR.
 
-pub use mesh_llm_host_runtime::models::discovery::ModelWorkloadClass;
-pub use mesh_llm_host_runtime::models::discovery::{
+pub use mesh_llm_embedded_runtime::models::{
     MeshModel, MeshModelAvailability, MeshModelKind, MeshModelPage, MeshModelProvider,
-    MeshModelQuery,
+    MeshModelQuery, ModelWorkloadClass,
 };
 
 /// A borrowed view of the embedded node's primary mesh model inventory.

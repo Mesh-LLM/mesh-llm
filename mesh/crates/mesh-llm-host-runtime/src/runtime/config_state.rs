@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use mesh_llm_config::{
     ConfigDiagnostic, ConfigDiagnosticSeverity, ConfigPath, KvDiskTierConfig, LoggingConfig,
     built_in_config_schema_descriptor, legacy_validation_error_text,
@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 use crate::plugin::{
-    ConfigStore, MeshConfig, config_to_toml, load_config,
+    ConfigStore, MeshConfig, config_to_toml, load_config_with_source, read_config_file,
     validate_config_diagnostics_with_plugin_command_manifests,
 };
 use crate::protocol::convert::{canonical_config_hash, mesh_config_to_proto};
@@ -65,6 +65,17 @@ pub(crate) enum ApplyResult {
     PersistError(String),
 }
 
+impl ApplyResult {
+    pub(crate) fn is_applied(&self) -> bool {
+        matches!(
+            self,
+            Self::Applied { .. }
+                | Self::AppliedWithRestartRequired { .. }
+                | Self::PersistedWithRevisionTrackingError { .. }
+        )
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum ConfigApplyPreparation {
     Immediate(ApplyResult),
@@ -113,18 +124,11 @@ pub(crate) struct PendingConfigApply {
             AppliedRequestDefaults<<ScopedServingBackends as RequestDefaultsBackends>::Previous>,
         >,
     >,
-    /// Held until this apply is written and done, so no other writer of the
-    /// file edits it between the read in `prepare_apply` and that write.
+    /// Held from preparation through commit to exclude other config writers.
     _file_lock: Option<mesh_llm_config::ConfigFileLock>,
-    /// The file as `prepare_apply` read it (`None`: missing). A hand edit does
-    /// not take the lock, so `persist` refuses to write over a file that has
-    /// changed since.
-    file_on_read: Option<Vec<u8>>,
-}
-
-/// The config file's bytes, or `None` when it cannot be read (missing).
-fn read_config_file(path: &Path) -> Option<Vec<u8>> {
-    std::fs::read(path).ok()
+    /// Detect edits by writers that ignore the advisory lock.
+    file_on_read: Option<String>,
+    serialized_toml: Option<String>,
 }
 
 impl PendingConfigApply {
@@ -132,7 +136,11 @@ impl PendingConfigApply {
         let Some(path) = &self.config_path else {
             return ConfigPersistence::InMemory;
         };
-        if read_config_file(path) != self.file_on_read {
+        let current = match read_config_file(path) {
+            Ok(current) => current,
+            Err(error) => return ConfigPersistence::PersistError(format!("{error:#}")),
+        };
+        if current != self.file_on_read {
             return ConfigPersistence::PersistError(
                 "the config file changed while this apply was prepared; reload and apply again"
                     .into(),
@@ -263,6 +271,8 @@ pub(crate) struct ConfigState {
     config_hash: [u8; 32],
     config: MeshConfig,
     config_path: Option<PathBuf>,
+    // The file we loaded or saved, before any environment overrides.
+    disk_toml: Option<String>,
     last_write_config_hash: [u8; 32],
     apply_serialization_lock: std::sync::Arc<std::sync::Mutex<()>>,
     /// The request-defaults tracker of the node this state belongs to.
@@ -328,6 +338,14 @@ fn atomic_write(target: &Path, contents: &[u8]) -> std::io::Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+fn only_private_changed(baseline: Option<&str>, current: &str) -> Result<bool> {
+    let mut before: toml::Table = toml::from_str(baseline.unwrap_or_default())?;
+    let mut after: toml::Table = toml::from_str(current)?;
+    before.remove("private");
+    after.remove("private");
+    Ok(before == after)
 }
 
 fn local_config_write_hash(config: &MeshConfig) -> [u8; 32] {
@@ -606,6 +624,7 @@ impl Default for ConfigState {
             config_hash,
             config,
             config_path: Some(PathBuf::from("config.toml")),
+            disk_toml: None,
             last_write_config_hash: [0xFF; 32],
             apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
             live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
@@ -615,24 +634,29 @@ impl Default for ConfigState {
 
 impl ConfigState {
     pub(crate) fn load(path: &Path) -> Result<Self> {
-        let config = load_config(Some(path))?;
+        let (config, disk_toml) = load_config_with_source(path)?;
+        Ok(Self::from_file(path, config, disk_toml))
+    }
+
+    fn from_file(path: &Path, config: MeshConfig, disk_toml: Option<String>) -> Self {
         let revision = read_revision(&revision_sidecar_path(path));
         let proto = mesh_config_to_proto(&config);
         let config_hash = canonical_config_hash(&proto);
-        let last_write_config_hash = if path.exists() {
+        let last_write_config_hash = if disk_toml.is_some() {
             local_config_write_hash(&config)
         } else {
             [0xFF; 32]
         };
-        Ok(Self {
+        Self {
             revision,
             config_hash,
             config,
             config_path: Some(path.to_path_buf()),
+            disk_toml,
             last_write_config_hash,
             apply_serialization_lock: std::sync::Arc::new(std::sync::Mutex::new(())),
             live_request_defaults: std::sync::Arc::new(LiveRequestDefaults::new()),
-        })
+        }
     }
 
     pub(crate) fn in_memory(config: MeshConfig) -> Self {
@@ -640,6 +664,7 @@ impl ConfigState {
         Self {
             revision: 0,
             config_hash: canonical_config_hash(&proto),
+            disk_toml: None,
             last_write_config_hash: local_config_write_hash(&config),
             config,
             config_path: None,
@@ -681,23 +706,33 @@ impl ConfigState {
     fn prepare_file_apply(
         &self,
         new_config: &mut MeshConfig,
-    ) -> Result<(Option<mesh_llm_config::ConfigFileLock>, Option<Vec<u8>>)> {
+    ) -> Result<(Option<mesh_llm_config::ConfigFileLock>, Option<String>), ApplyResult> {
         new_config.source_directory = self.config.source_directory.clone();
         let Some(path) = self.config_path.as_deref() else {
             return Ok((None, None));
         };
-        let lock = mesh_llm_config::lock_config_file(path)?;
-        let file_on_read = read_config_file(path);
-        if new_config.private == self.config.private {
-            new_config.private = if path.exists() {
-                std::fs::read_to_string(path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|raw| mesh_llm_config::parse_config_toml(&raw))
-                    .map(|on_disk| on_disk.private)
-                    .context("cannot read the current config file")?
-            } else {
-                MeshConfig::default().private
+        let lock = mesh_llm_config::lock_config_file(path)
+            .map_err(|error| ApplyResult::PersistError(format!("{error:#}")))?;
+        let read_error = |error: anyhow::Error| {
+            ApplyResult::PersistError(format!("cannot read the current config file: {error:#}"))
+        };
+        let file_on_read = read_config_file(path).map_err(read_error)?;
+        if file_on_read != self.disk_toml {
+            let conflict = ApplyResult::RevisionConflict {
+                current_revision: self.revision,
             };
+            let Some(raw) = file_on_read.as_deref() else {
+                return Err(conflict);
+            };
+            let disk = mesh_llm_config::parse_config_toml(raw).map_err(read_error)?;
+            // Only merge a private CLI edit when the draft left that section alone.
+            if new_config.private != self.config.private
+                || disk.private == self.config.private
+                || !only_private_changed(self.disk_toml.as_deref(), raw).map_err(read_error)?
+            {
+                return Err(conflict);
+            }
+            new_config.private = disk.private;
         }
         if new_config.source_directory.is_none() {
             new_config.source_directory = std::path::absolute(path)
@@ -726,10 +761,6 @@ impl ConfigState {
         expected_revision: u64,
     ) -> ConfigApplyPreparation {
         record_config_operational_event(ConfigOperationalEvent::ApplyStarted);
-        // `mesh-llm private` changes `[private]` in the file without telling
-        // this state. Holding the file's lock from this read until the pending
-        // apply is written and dropped keeps such an edit from landing in
-        // between, where this write would undo it.
         if expected_revision != self.revision {
             record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
             return ConfigApplyPreparation::Immediate(ApplyResult::RevisionConflict {
@@ -740,15 +771,10 @@ impl ConfigState {
             Ok(prepared) => prepared,
             Err(error) => {
                 record_config_operational_event(ConfigOperationalEvent::ApplyRejected);
-                return ConfigApplyPreparation::Immediate(ApplyResult::PersistError(format!(
-                    "{error:#}"
-                )));
+                return ConfigApplyPreparation::Immediate(error);
             }
         };
-        let serialized_toml = raw_toml_override
-            .is_none()
-            .then(|| config_to_toml(&new_config).ok())
-            .flatten();
+        let serialized_toml = config_to_toml(&new_config).ok();
         let raw_toml = raw_toml_override.or(serialized_toml.as_deref());
         let diagnostics =
             validate_config_diagnostics_with_plugin_command_manifests(&new_config, raw_toml);
@@ -832,6 +858,7 @@ impl ConfigState {
             request_defaults_undo: std::sync::Mutex::new(None),
             _file_lock: file_lock,
             file_on_read,
+            serialized_toml,
         }))
     }
 
@@ -857,8 +884,12 @@ impl ConfigState {
                 let preserved_dns_fallback_override = self.config.network.dns_fallback_override;
                 self.config = pending.config.clone();
                 self.config.network.dns_fallback_override = preserved_dns_fallback_override;
+                crate::models::download_policy::refresh_download_policy_from_config(&self.config);
                 self.config_hash = pending.hash;
                 self.last_write_config_hash = pending.write_hash;
+                if self.config_path.is_some() {
+                    self.disk_toml = pending.serialized_toml.clone();
+                }
                 self.revision = pending.revision;
 
                 record_config_operational_event(ConfigOperationalEvent::ApplyAccepted);
