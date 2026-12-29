@@ -982,6 +982,13 @@ impl Node {
         remote: EndpointId,
         mut recv: iroh::endpoint::RecvStream,
     ) {
+        if !self.relays_peer(remote).await {
+            tracing::debug!(
+                "PeerDown from {} ignored: peer is not relayed under active verifier",
+                remote.fmt_short()
+            );
+            return;
+        }
         let Some(dead_id) = self.decode_peer_down_frame(&mut recv).await else {
             return;
         };

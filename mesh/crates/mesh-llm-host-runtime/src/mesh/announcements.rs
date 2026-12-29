@@ -4,7 +4,7 @@
 //! selection are owned by `mesh_llm_membership::announcements`.
 
 use super::{
-    ModelDemand, ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
+    ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
     SignedNodeOwnership, infer_remote_served_descriptors,
 };
 use crate::mesh::requirements::current_time_unix_ms;
@@ -22,7 +22,6 @@ pub(crate) struct LocalAnnouncementData {
     available_models: Vec<String>,
     requested_models: Vec<String>,
     explicit_model_interests: Vec<String>,
-    model_demand: HashMap<String, ModelDemand>,
     mesh_id: Option<String>,
     mesh_policy_hash: Option<String>,
     signed_genesis_policy: Option<crate::SignedMeshGenesisPolicy>,
@@ -158,7 +157,6 @@ impl Node {
             available_models: self.available_models.lock().await.clone(),
             requested_models: self.requested_models.lock().await.clone(),
             explicit_model_interests: self.explicit_model_interests.lock().await.clone(),
-            model_demand: self.get_demand(),
             mesh_id,
             mesh_policy_hash,
             signed_genesis_policy,
@@ -271,7 +269,9 @@ impl Node {
             requested_models: data.requested_models,
             explicit_model_interests: data.explicit_model_interests,
             version: Some(crate::VERSION.to_string()),
-            model_demand: data.model_demand,
+            // Demand stays on the node that saw the requests: a peer can name
+            // any number of models, and a merged map would carry them onward.
+            model_demand: HashMap::new(),
             mesh_id: data.mesh_id,
             mesh_policy_hash: data.mesh_policy_hash,
             gpu_name: self.enumerate_host.then(|| self.gpu_name.clone()).flatten(),
