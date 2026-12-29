@@ -414,20 +414,6 @@ mesh-llm --llama-flavor cuda serve \
 | [docs/skippy/FAMILY_STATUS.md](https://github.com/Mesh-LLM/skippy/blob/main/docs/FAMILY_STATUS.md) | Certified Skippy model-family status |
 | [docs/specs/mesh-setup-installer.md](mesh/docs/specs/mesh-setup-installer.md) | Installer/bootstrap and setup command behavior spec |
 
-## CI infrastructure
-
-<a href="https://depot.dev">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg">
-    <img alt="Depot" src="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg" width="128">
-  </picture>
-</a>
-
-Trusted `main` Linux jobs may use [Depot's managed GitHub Actions
-runners](https://depot.dev/docs/github-actions/overview) through the checked-in
-runner policy. Pull requests remain on GitHub-hosted runners. Hardware-qualified GPU tests remain on dedicated runners.
-
 ## Community
 
 See [MAINTAINERS.md](MAINTAINERS.md) for the Mesh maintainers
@@ -437,8 +423,8 @@ and [CONTRIBUTING.md](CONTRIBUTING.md) to get involved.
 
 Mesh LLM is free and open source, thanks to the hard work of contributors and sponsors.
 
-Thank you to [Spiral](https://spiral.xyz) and [General Inference](https://generalinference.xyz)
-for backing the project.
+Thank you to [Spiral](https://spiral.xyz), [General Inference](https://generalinference.xyz),
+and [Depot](https://depot.dev) for backing the project.
 
 <table>
   <tr>
@@ -451,5 +437,18 @@ for backing the project.
       <a href="https://generalinference.xyz/#gh-light-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo.svg" height="32"></a>
       <a href="https://generalinference.xyz/#gh-dark-mode-only"><img alt="General Inference" src="mesh/docs/sponsors/general-inference-logo-white.svg" height="32"></a>
     </td>
+    <td align="center" valign="middle" width="280" height="120">
+      <a href="https://depot.dev">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg">
+          <img alt="Depot" src="https://depot.dev/assets/brand/1693758816/depot-logo-horizontal-on-light.svg" width="128">
+        </picture>
+      </a>
+    </td>
   </tr>
 </table>
+
+Our CI policy allows trusted jobs on `main` to use [Depot's managed GitHub Actions
+runners](https://depot.dev/docs/github-actions/overview). Pull request checks run
+on GitHub-hosted runners. Hardware-qualified GPU tests run on dedicated runners.
