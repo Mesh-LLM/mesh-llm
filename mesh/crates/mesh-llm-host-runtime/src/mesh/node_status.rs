@@ -99,9 +99,11 @@ async fn sample_hardware(
         std::thread::Builder::new()
             .name("node-status-probe".into())
             .spawn(move || {
+                // A slow GPU query must not extend the lifetime of earlier host readings.
+                let sampled_at = Instant::now();
                 let (host, gpus) = probe();
                 *cache = Some(StatusHardwareSample {
-                    sampled_at: Instant::now(),
+                    sampled_at,
                     host: host.clone(),
                     gpus: gpus.clone(),
                 });
@@ -197,9 +199,18 @@ mod tests {
             .await
         };
         let (a, b) = tokio::join!(first, second);
+        let before_release = Instant::now();
         release.send(()).unwrap();
         assert!(a.unwrap().0.is_none());
         assert!(b.unwrap().0.is_none());
+        // The blocked part of the probe must count against the cache lifetime.
+        {
+            let cache = node.status_hardware_sample.lock().await;
+            assert!(
+                cache.as_ref().unwrap().sampled_at <= before_release,
+                "probe completion reset the cache lifetime"
+            );
+        }
         let recovered = sample_hardware(&node, Duration::from_secs(5), || panic!("lost sample"))
             .await
             .unwrap();
