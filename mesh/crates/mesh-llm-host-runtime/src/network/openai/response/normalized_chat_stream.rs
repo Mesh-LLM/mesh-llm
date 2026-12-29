@@ -251,6 +251,21 @@ fn end_after_error(
     if *read_failed { Ok(0) } else { read }
 }
 
+async fn handle_stream_read(
+    read: Result<usize>,
+    upstream_error_seen: bool,
+    read_failed: &mut bool,
+    assembly: &StreamedChatAssembly,
+    tcp_stream: &mut ClientStream,
+    response_capture: &mut Option<crate::logging::OpenAiStreamArtifactCapture>,
+) -> Result<usize> {
+    let result = end_after_error(read, upstream_error_seen, read_failed);
+    if result.is_err() && (!assembly.finished || assembly.multi_choice) {
+        super::close_incomplete_chat(tcp_stream, response_capture).await;
+    }
+    result
+}
+
 /// Whether this attempt's stream can still be handed to another target:
 /// resume is on, no choice has finished, the caller already received
 /// content, and the request's output budget is established. The budget
@@ -447,9 +462,8 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
                 upstream_error_seen = true;
                 flush_pending_usage(tcp_stream, &mut response_capture, &mut pending_usage).await?;
             }
-            if let Some(usage) = parse_token_usage_from_json_body(data.as_bytes()) {
-                observed_usage = Some(usage);
-            }
+            // Keep the latest usage report and the first advertised cache cost.
+            observed_usage = parse_token_usage_from_json_body(data.as_bytes()).or(observed_usage);
             observed_cache_cost =
                 observed_cache_cost.or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
             let normalized = state.normalize_data(&data);
@@ -479,7 +493,15 @@ pub(in crate::network::openai::response) async fn relay_normalized_chat_completi
         let mut chunk = [0u8; 8192];
         let resumable = !upstream_error_seen && can_hand_off_stream(&assembly, &delivered);
         let read = read_resumable(reader, &mut chunk, resumable).await;
-        let n = end_after_error(read, upstream_error_seen, &mut read_failed)?;
+        let n = handle_stream_read(
+            read,
+            upstream_error_seen,
+            &mut read_failed,
+            &assembly,
+            tcp_stream,
+            &mut response_capture,
+        )
+        .await?;
         if n == 0 {
             break;
         }
@@ -644,6 +666,7 @@ mod tests {
         let (wire, result) = relay(body, RequestId::new()).await;
         assert!(result.is_err());
         assert_eq!(wire.matches("\"usage\"").count(), 1);
+        assert!(!wire.contains("upstream_stream_incomplete"));
         assert!(!wire.contains("[DONE]"));
     }
 
@@ -944,6 +967,7 @@ mod tests {
             result_is_upstream_read_error(result),
             "a broken read on a spent cap must surface as an upstream read error"
         );
+        assert_eq!(wire.matches("upstream_stream_incomplete").count(), 1);
         assert!(wire.contains("one") && wire.contains("two"));
         assert!(!wire.contains("[DONE]"));
     }
