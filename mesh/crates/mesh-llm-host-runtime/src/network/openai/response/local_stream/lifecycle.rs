@@ -60,7 +60,7 @@ impl LocalExecution {
     pub(super) fn finish(
         mut self,
         outcome: Option<&RouteAttemptResult>,
-        exchange_id: Option<String>,
+        mut exchange_id: Option<String>,
     ) {
         let Some(observer) = self.observer.take() else {
             return;
@@ -68,6 +68,12 @@ impl LocalExecution {
         let context = self.context.clone();
         let operation = self.operation;
         let streaming = operation == Operation::ChatCompletionStream;
+        if streaming && let Some(exchange_id) = exchange_id.take() {
+            observer.observe(&Event::ExchangeIdentified {
+                context: context.clone(),
+                exchange_id,
+            });
+        }
         let result = match outcome {
             Some(RouteAttemptResult::Delivered {
                 status_code, usage, ..
@@ -172,11 +178,21 @@ mod tests {
                 cache_cost: None,
                 output_digests: Default::default(),
             }),
-            None,
+            Some("stream-id".into()),
         );
         let events = recorder.0.lock().unwrap();
-        assert!(
-            matches!(events.as_slice(),[Event::Admitted{..},Event::BackendDispatched{..},Event::BackendTerminal{..},Event::StreamTerminal{result:Terminal::CompletedWithUsage{usage:reported,..},..}] if *reported == usage)
-        );
+        assert!(matches!(
+            events.as_slice(),
+            [
+                Event::Admitted { .. },
+                Event::BackendDispatched { .. },
+                Event::ExchangeIdentified { exchange_id, .. },
+                Event::BackendTerminal { .. },
+                Event::StreamTerminal {
+                    result: Terminal::CompletedWithUsage { usage: reported, .. },
+                    ..
+                }
+            ] if exchange_id == "stream-id" && *reported == usage
+        ));
     }
 }

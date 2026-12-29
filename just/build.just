@@ -137,6 +137,7 @@ perf-test package test_name *args:
     package="$1"
     test_name="$2"
     shift 2
+    scripts/prepare-ort-build-dirs.sh release-fast
     if [[ -z "${CARGO_BUILD_RUSTC_WRAPPER:-}" ]]; then
         if command -v kache >/dev/null 2>&1; then
             export CARGO_BUILD_RUSTC_WRAPPER=kache

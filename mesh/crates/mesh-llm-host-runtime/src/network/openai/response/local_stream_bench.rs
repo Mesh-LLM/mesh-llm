@@ -107,6 +107,7 @@ impl Drop for ActiveLaneGuard {
 }
 
 struct BenchBackend {
+    direct_requests: Arc<AtomicU64>,
     chunks: usize,
     chunk_delay: Duration,
     pressure: Option<PressureGate>,
@@ -134,6 +135,9 @@ impl InferenceBackend for BenchBackend {
         _request: GenerationRequest,
         context: skippy_inference_api::InferenceRequestContext,
     ) -> skippy_inference_api::InferenceResult<GenerationEventStream> {
+        if super::local_stream::is_in_local_direct_stream() {
+            self.direct_requests.fetch_add(1, Ordering::Relaxed);
+        }
         let lane_guard = match &self.pressure {
             Some(gate) => Some(gate.acquire().await),
             None => None,
@@ -173,6 +177,7 @@ impl InferenceBackend for BenchBackend {
 }
 
 pub struct LocalStreamBenchHarness {
+    direct_requests: Arc<AtomicU64>,
     node: mesh::Node,
     port: u16,
     server: tokio::task::JoinHandle<()>,
@@ -203,7 +208,9 @@ impl LocalStreamBenchHarness {
             None => (None, None, None),
         };
 
+        let direct_requests = Arc::new(AtomicU64::new(0));
         let backend: Arc<dyn InferenceBackend> = Arc::new(BenchBackend {
+            direct_requests: direct_requests.clone(),
             chunks,
             chunk_delay: delay,
             pressure,
@@ -256,6 +263,7 @@ impl LocalStreamBenchHarness {
         );
 
         Self {
+            direct_requests,
             node,
             port,
             server,
@@ -299,6 +307,12 @@ impl LocalStreamBenchHarness {
         raw_request: &[u8],
         concurrency: usize,
     ) -> (Vec<LocalStreamBenchSample>, f64) {
+        let expected_direct = if self.node.local_stream_mode().is_experimental_streaming() {
+            concurrency as u64
+        } else {
+            0
+        };
+        let before = self.direct_requests.load(Ordering::Relaxed);
         let round_start = Instant::now();
         let mut handles = Vec::with_capacity(concurrency);
         for _ in 0..concurrency {
@@ -313,7 +327,13 @@ impl LocalStreamBenchHarness {
         for handle in handles {
             samples.push(handle.await.expect("benchmark worker joined"));
         }
-        (samples, round_start.elapsed().as_secs_f64())
+        let elapsed = round_start.elapsed().as_secs_f64();
+        assert_eq!(
+            self.direct_requests.load(Ordering::Relaxed) - before,
+            expected_direct,
+            "benchmark used the wrong transport; check for HTTP fallback (including SKIPPY_AGENT_SESSION_HEADER)"
+        );
+        (samples, elapsed)
     }
 
     pub async fn shutdown(self) {

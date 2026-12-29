@@ -985,17 +985,26 @@ async fn forward_toctou_and_enabled_exchange_policy_fall_back_pre_commit() {
     assert!(!node.local_stream_mode().is_experimental_streaming());
     node.set_local_stream_mode(LocalStreamMode::ExperimentalStreaming);
     assert!(node.local_stream_mode().is_experimental_streaming());
+    assert!(route_test_stream(&node, port, &req_bytes).await.is_none());
+    node.close_endpoint().await;
+}
+
+async fn route_test_stream(
+    node: &mesh::Node,
+    port: u16,
+    request: &[u8],
+) -> Option<RouteAttemptResult> {
     let (mut writer, _reader) = ClientStream::capture_pair(16 * 1024);
     let attachment = OpenAiLifecycleAttachment::unowned();
-    let result = TEST_AGENT_SESSION_HEADER
+    TEST_AGENT_SESSION_HEADER
         .scope(
             None,
             try_route_local_streaming(
-                &node,
+                node,
                 &mut writer,
                 port,
                 Some("test-model"),
-                &req_bytes,
+                request,
                 RouteAttemptLoggingContext {
                     request_id: RequestId::new(),
                     retry_policy: ResponseRetryPolicy::next_target_available(false),
@@ -1009,37 +1018,37 @@ async fn forward_toctou_and_enabled_exchange_policy_fall_back_pre_commit() {
                 },
             ),
         )
-        .await;
-    assert!(result.is_none());
+        .await
+}
 
-    node.unregister_runtime_instance_lifecycle(port);
-    let unguarded = TEST_AGENT_SESSION_HEADER
-        .scope(
-            None,
-            try_route_local_streaming(
-                &node,
-                &mut writer,
-                port,
-                Some("test-model"),
-                &req_bytes,
-                RouteAttemptLoggingContext {
-                    request_id: RequestId::new(),
-                    retry_policy: ResponseRetryPolicy::next_target_available(false),
-                    response_adapter: ResponseAdapter::None,
-                    responses_turn: None,
-                    route_observer: attachment.route_observer(),
-                    served_by: None,
-                    peer_served_model_sink: None,
-                    trust: RequestTrust::UNRESTRICTED,
-                    receipt_audit: None,
-                },
-            ),
-        )
-        .await;
-    assert!(
-        unguarded.is_none(),
-        "port without registered lifecycle record must fall back instead of running unguarded"
+#[tokio::test]
+async fn direct_route_requires_a_registered_lifecycle_even_without_exchange_policy() {
+    let port = closed_loopback_port().await;
+    let request = http_chat_request(
+        &[],
+        &json!({"model":"test-model","stream":true,"messages":[{"role":"user","content":"test"}]}),
     );
+    let backend = StubBackend::new(StubBehavior::StreamEvents {
+        events: vec![
+            Ok(GenerationEvent::delta("test-model", "ready")),
+            Ok(GenerationEvent::done_with_reason(
+                "test-model",
+                FinishReason::Stop,
+            )),
+        ],
+        exchange_id: None,
+        wait_cancel: false,
+    });
+    let (node, _dir) = start_test_node(backend, port).await;
+    assert!(matches!(
+        route_test_stream(&node, port, &request).await,
+        Some(RouteAttemptResult::Delivered {
+            status_code: 200,
+            ..
+        })
+    ));
+    node.unregister_runtime_instance_lifecycle(port);
+    assert!(route_test_stream(&node, port, &request).await.is_none());
     node.close_endpoint().await;
 }
 
@@ -1244,7 +1253,7 @@ async fn first_event_failure_or_empty_generation_does_not_commit_success() {
         "busy",
     ))];
     for (events, expected) in [(failed, 503), (vec![], 500)] {
-        let (outcome, _) = run_stub_turn(
+        let (outcome, mut reader) = run_stub_turn(
             StubBehavior::StreamEvents {
                 events,
                 exchange_id: None,
@@ -1255,9 +1264,19 @@ async fn first_event_failure_or_empty_generation_does_not_commit_success() {
             16384,
         )
         .await;
+        let mut wire = String::new();
+        reader.read_to_string(&mut wire).await.unwrap();
         if expected == 503 {
+            assert!(wire.is_empty(), "{wire}");
             assert_eq!(outcome, RouteAttemptResult::RetryableUpstreamUnavailable);
         } else {
+            assert!(wire.starts_with("HTTP/1.1 500 "), "{wire}");
+            assert!(
+                !wire.contains("HTTP/1.1 200")
+                    && !wire.contains("text/event-stream")
+                    && !wire.contains("\ndata:"),
+                "{wire}"
+            );
             assert!(matches!(
                 outcome,
                 RouteAttemptResult::Delivered {
