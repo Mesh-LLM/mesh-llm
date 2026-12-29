@@ -19,8 +19,7 @@ pub(crate) fn build_tune_plan(input: TuneRecommendationInput<'_>) -> TunePlan {
     let defaults = input.config.defaults.as_ref();
     let placement = placement_constraints(input.apply_mode, model_entry, defaults);
     let fit = plan_fit(input.metadata, input.hardware, input.survey, placement);
-    let recommended_quant = recommended_kv_cache_quant(input.metadata.model_bytes);
-    let recommended_cache_type = tune_kv_cache_type_from_quant(recommended_quant);
+    let recommended_cache_type = recommended_kv_cache_type(input.metadata.model_bytes);
 
     let mut plan = TunePlan {
         target: plan_target(input.target, model_entry),
