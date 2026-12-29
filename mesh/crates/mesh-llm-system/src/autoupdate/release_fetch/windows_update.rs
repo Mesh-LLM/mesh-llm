@@ -1,13 +1,16 @@
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::path::Path;
 use std::process::{Child, Command};
 
 use anyhow::{Context, Result};
+use skippy_native_runtime::{NativeRuntimeCache, NativeRuntimePruneMode};
 
 use super::{
     PostInstallAction, UPDATE_RECOVERY_MARKER, UPDATE_SCRIPT_PID_FILE, mesh_binary_name,
     parse_update_workspace_name,
 };
+use crate::powershell::escape_single_quoted;
 
 const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 
@@ -16,6 +19,47 @@ const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
 fn write_script(path: &Path, body: &str) -> Result<()> {
     std::fs::write(path, [UTF8_BOM.as_slice(), body.as_bytes()].concat())
         .with_context(|| format!("Failed to write {}", path.display()))
+}
+
+/// Remove the cached native runtimes of every version but `release` and the
+/// one the config pins, which a node loads whatever its own version.
+///
+/// Windows does not delete a library that a running node has loaded, and a
+/// removal would stop there with the other files already gone. Such a version
+/// stays whole until the next update.
+pub(super) fn remove_other_runtimes(
+    cache: &NativeRuntimeCache,
+    release: &str,
+    pinned: Option<&str>,
+) -> Result<()> {
+    let plan = cache.prune_plan(release, NativeRuntimePruneMode::ActiveOnly)?;
+    for dir in plan.remove_dirs {
+        // The cache holds one directory per version, named after it.
+        if dir.file_name() == pinned.map(OsStr::new) || holds_file_in_use(&dir) {
+            continue;
+        }
+        std::fs::remove_dir_all(&dir)
+            .with_context(|| format!("Failed to remove {}", dir.display()))?;
+    }
+    Ok(())
+}
+
+/// Whether something under `dir` cannot be opened for writing, which is so for
+/// a loaded library. What cannot be read counts as in use.
+fn holds_file_in_use(dir: &Path) -> bool {
+    let Ok(mut entries) = std::fs::read_dir(dir) else {
+        return true;
+    };
+    entries.any(|entry| {
+        entry.map_or(true, |entry| {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                holds_file_in_use(&path)
+            } else {
+                std::fs::OpenOptions::new().write(true).open(path).is_err()
+            }
+        })
+    })
 }
 
 pub(super) struct WindowsUpdate<'a> {
@@ -30,7 +74,11 @@ pub(super) struct WindowsUpdate<'a> {
 impl WindowsUpdate<'_> {
     pub(super) fn launch(&self, action: PostInstallAction, wait_pid: u32) -> Result<Child> {
         let script = self.workspace.join("apply-update.ps1");
-        write_script(&script, &self.script(action, wait_pid)?)?;
+        let restart_args: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect();
+        write_script(&script, &self.script(action, wait_pid, &restart_args)?)?;
 
         let pid_file = self.workspace.join(UPDATE_SCRIPT_PID_FILE);
         // An empty owner record protects the workspace across a failed PID write.
@@ -55,23 +103,24 @@ impl WindowsUpdate<'_> {
         Ok(child)
     }
 
-    fn script(&self, action: PostInstallAction, wait_pid: u32) -> Result<String> {
+    fn script(
+        &self,
+        action: PostInstallAction,
+        wait_pid: u32,
+        restart_args: &[String],
+    ) -> Result<String> {
         let staged_json = serde_json::to_string(self.staged_files)?;
         let restart_after_update = matches!(action, PostInstallAction::RestartCurrentProcess);
-        let args: Vec<String> = std::env::args_os()
-            .skip(1)
-            .map(|arg| arg.to_string_lossy().to_string())
-            .collect();
-        let args_json = serde_json::to_string(&args)?;
+        let args_json = serde_json::to_string(restart_args)?;
 
         let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
         let managed_json = serde_json::to_string(&managed_names.into_iter().collect::<Vec<_>>())?;
 
-        let quote = |path: &Path| path.to_string_lossy().replace('\'', "''");
+        let quote = |path: &Path| escape_single_quoted(&path.to_string_lossy());
 
-        let args_json_ps = args_json.replace('\'', "''");
-        let managed_json_ps = managed_json.replace('\'', "''");
-        let staged_json_ps = staged_json.replace('\'', "''");
+        let args_json_ps = escape_single_quoted(&args_json);
+        let managed_json_ps = escape_single_quoted(&managed_json);
+        let staged_json_ps = escape_single_quoted(&staged_json);
 
         Ok(format!(
             r#"$ErrorActionPreference = 'Stop'
@@ -93,21 +142,21 @@ Set-Content -LiteralPath (Join-Path $workspace '{script_pid_file}') -Value $PID 
 
 function Ensure-Parent([string]$Path) {{
     $parent = Split-Path -Parent $Path
-    if (-not (Test-Path $parent)) {{
+    if (-not (Test-Path -LiteralPath $parent)) {{
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }}
 }}
 
 function Move-ToBackup([string]$Name, [System.Collections.Generic.List[string]]$BackedUp) {{
     $dest = Join-Path $installDir $Name
-    if (-not (Test-Path $dest)) {{
+    if (-not (Test-Path -LiteralPath $dest)) {{
         return
     }}
     $backupPath = Join-Path $backupDir $Name
     Ensure-Parent $backupPath
     # Noted first: when a file in a directory is held, Move-Item stops half way.
     $BackedUp.Add($Name) | Out-Null
-    Move-Item -Force $dest $backupPath
+    Move-Item -Force -LiteralPath $dest -Destination $backupPath
 }}
 
 function Restore-Backups([string[]]$BackedUpNames, [string[]]$InstalledNames) {{
@@ -182,6 +231,9 @@ try {{
 
     if ($restartAfterUpdate) {{
         $env:MESH_LLM_SELF_UPDATE_ATTEMPTED = '1'
+        # This script may be ended while the node runs, and the marker would
+        # then keep this workspace for good.
+        Remove-Item -LiteralPath $recoveryMarker -Force -ErrorAction SilentlyContinue
         & $exePath @args
         $preserveWorkspace = $false
         exit $LASTEXITCODE
@@ -191,6 +243,8 @@ try {{
 }} catch {{
     $updateError = $_
     $restored = $false
+    # Gone when the new version could not be started.
+    Set-Content -LiteralPath $recoveryMarker -Value 'Update recovery may be required.' -Encoding ascii -ErrorAction SilentlyContinue
     try {{
         Restore-Backups $backedUp.ToArray() $installed.ToArray()
         $preserveWorkspace = $false

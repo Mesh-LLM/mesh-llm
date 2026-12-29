@@ -7,11 +7,15 @@ use std::path::{Path, PathBuf};
 
 use super::platform_probe::is_blackwell_compute_capability;
 use crate::backend;
+#[cfg(windows)]
+use crate::native_runtime_install;
 use crate::release_target::{CanonicalOs, ReleaseTarget};
 
 #[path = "release_integrity.rs"]
 mod release_integrity;
 
+#[cfg(not(windows))]
+mod bundle_recovery;
 #[cfg(windows)]
 mod windows_update;
 #[cfg(windows)]
@@ -36,7 +40,7 @@ const STALE_UPDATE_WORKSPACE_SECS: u64 = 60 * 60;
 /// Where the Windows update script records its own PID, so cleanup can tell
 /// it still runs after the updater that started it has exited.
 const UPDATE_SCRIPT_PID_FILE: &str = "apply-update.pid";
-/// Marks a Windows update whose backups may still be needed for recovery.
+/// Marks an update whose backups may still be needed for recovery.
 const UPDATE_RECOVERY_MARKER: &str = "rollback-required";
 #[cfg(not(windows))]
 pub(super) const INSTALL_SCRIPT_URL: &str =
@@ -424,6 +428,7 @@ pub(super) async fn install_latest_bundle(
     asset_name: &str,
     expected_flavor: backend::BinaryFlavor,
     action: PostInstallAction,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<InstallOutcome> {
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -460,13 +465,13 @@ pub(super) async fn install_latest_bundle(
             &staged_files,
             action,
         )?;
-        install_native_runtime_after_update(install_dir, release, &workspace).await;
+        install_native_runtime_after_update(install_dir, release, &workspace, pinned_runtime).await;
         Ok::<InstallOutcome, anyhow::Error>(install_outcome(action))
     }
     .await;
 
     if !matches!(result, Ok(InstallOutcome::HandoffAndExit)) {
-        let _ = std::fs::remove_dir_all(&workspace);
+        remove_update_workspace(&workspace);
     }
     result
 }
@@ -478,7 +483,7 @@ pub(super) async fn install_latest_bundle(
 /// A workspace is removed only when it is an hour old and nothing that may
 /// still use it runs: neither the updater whose PID is in its name nor the
 /// Windows update script, which records its PID inside. A PID that cannot be
-/// checked, or that a new process reused, keeps the workspace. A Windows
+/// checked, or that a new process reused, keeps the workspace. A
 /// workspace marked for recovery stays available for manual restoration.
 /// Cleanup retries files that are still held open at the next update.
 fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
@@ -501,10 +506,13 @@ fn remove_stale_update_workspaces(install_dir: &Path, now_secs: u64) {
         if update_workspace_in_use(&workspace, updater_pid) {
             continue;
         }
-        let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
-        if !matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
-            continue;
-        }
+        remove_update_workspace(&workspace);
+    }
+}
+
+fn remove_update_workspace(workspace: &Path) {
+    let recovery = std::fs::symlink_metadata(workspace.join(UPDATE_RECOVERY_MARKER));
+    if matches!(recovery, Err(error) if error.kind() == io::ErrorKind::NotFound) {
         let _ = std::fs::remove_dir_all(workspace);
     }
 }
@@ -537,11 +545,13 @@ fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
     }
 }
 
+// `runtime install` and `runtime prune` read the pin from the config themselves.
 #[cfg(not(windows))]
 async fn install_native_runtime_after_update(
     install_dir: &Path,
     release: &ReleaseInfo,
     workspace: &Path,
+    _pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) {
     // Older releases published their own runtime catalog. Without one, the
     // updated host resolves against the Skippy release it was built for.
@@ -591,12 +601,29 @@ async fn install_native_runtime_after_update(
     }
 }
 
+/// Each version downloads its own native runtime, several hundred megabytes for
+/// a GPU. The update script replaces this version only once this process has
+/// exited, so its runtime stays, with the one the config pins, and the others
+/// go. The new version downloads its own when it starts.
 #[cfg(windows)]
 async fn install_native_runtime_after_update(
     _install_dir: &Path,
     _release: &ReleaseInfo,
     _workspace: &Path,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) {
+    let removed = native_runtime_install::default_native_runtime_cache().and_then(|cache| {
+        // Without the config, any of them may be the pinned one: remove none.
+        let pinned = pinned_runtime().context("read the pinned runtime version")?;
+        windows_update::remove_other_runtimes(
+            &cache,
+            native_runtime_install::current_runtime_release(),
+            pinned.as_deref(),
+        )
+    });
+    if let Err(error) = removed {
+        tracing::warn!(%error, "Failed to remove old native runtimes");
+    }
 }
 
 // Only the non-Windows `install_native_runtime_after_update` calls this.
@@ -721,7 +748,7 @@ mod stale_workspace_tests {
     const TWO_HOURS_AGO: u64 = NOW - 2 * 60 * 60;
 
     /// The PID of a process that has exited.
-    fn exited_pid() -> u32 {
+    pub(super) fn exited_pid() -> u32 {
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .arg("--list")
             .stdout(std::process::Stdio::null())
@@ -1230,22 +1257,13 @@ fn replace_bundle_files(
     backup: &Path,
     staged_files: &[String],
 ) -> Result<()> {
-    use std::collections::BTreeSet;
-
     std::fs::create_dir_all(backup)
         .with_context(|| format!("Failed to create backup dir {}", backup.display()))?;
 
-    let managed_names: BTreeSet<String> = BTreeSet::from([mesh_binary_name()]);
-
-    let mut backed_up = Vec::new();
-    let mut installed = Vec::new();
-
-    let result = (|| {
-        for name in managed_names {
-            backup_existing_path(install_dir, backup, &name, &mut backed_up)?;
-        }
+    bundle_recovery::with_rollback(install_dir, backup, |backed_up, installed| {
+        backup_existing_path(install_dir, backup, &mesh_binary_name(), backed_up)?;
         for relative in staged_files {
-            backup_existing_path(install_dir, backup, relative, &mut backed_up)?;
+            backup_existing_path(install_dir, backup, relative, backed_up)?;
         }
 
         for relative in staged_files {
@@ -1264,13 +1282,7 @@ fn replace_bundle_files(
         }
 
         Ok(())
-    })();
-
-    if result.is_err() {
-        rollback_bundle_replace(install_dir, backup, &installed, &backed_up);
-    }
-
-    result
+    })
 }
 
 #[cfg(not(windows))]
@@ -1319,35 +1331,6 @@ fn finish_bundle_install(
     }
     .launch(action, std::process::id())?;
     Ok(())
-}
-
-#[cfg(not(windows))]
-fn rollback_bundle_replace(
-    install_dir: &Path,
-    backup: &Path,
-    installed: &[String],
-    backed_up: &[String],
-) {
-    // Staged entries can be whole trees (`native-runtimes`). `remove_file`
-    // no-ops on a directory, which would leave the new tree in place and make
-    // the restore rename below fail.
-    for relative in installed.iter().rev() {
-        let dest = install_dir.join(relative);
-        match std::fs::symlink_metadata(&dest) {
-            Ok(metadata) if metadata.is_dir() => {
-                let _ = std::fs::remove_dir_all(&dest);
-            }
-            Ok(_) => {
-                let _ = std::fs::remove_file(&dest);
-            }
-            Err(_) => {}
-        }
-    }
-    for relative in backed_up.iter().rev() {
-        let backup_path = backup.join(relative);
-        let dest = install_dir.join(relative);
-        let _ = std::fs::rename(&backup_path, &dest);
-    }
 }
 
 #[cfg(unix)]

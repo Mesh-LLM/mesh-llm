@@ -558,3 +558,48 @@ fn cli_unmatched_model_uses_global_pinned_default_without_model_ownership() {
         "CUDA0"
     );
 }
+
+#[test]
+fn a_node_device_offers_the_memory_of_the_gpu_it_names() {
+    let gpus = [
+        synthetic_gpu(0, Some("pci:0000:65:00.0"), Some("CUDA0")),
+        synthetic_gpu(1, Some("pci:0000:b3:00.0"), Some("CUDA1")),
+    ];
+    for named in ["CUDA1", "pci:0000:b3:00.0"] {
+        let device = NodeDevice::among(named, &gpus).unwrap();
+        let stage = device.stage.as_ref().expect("the GPU exists");
+        assert_eq!(stage.backend_device, "CUDA1");
+        assert_eq!(
+            (&stage.stable_id, stage.index, stage.vram_bytes),
+            (&None, None, None),
+            "the coordinator reads the stage's status"
+        );
+        assert_eq!(device.max_vram_gb(None), Some(24.0));
+        assert_eq!(device.max_vram_gb(Some(8.0)), Some(8.0));
+        assert_eq!(device.max_vram_gb(Some(40.0)), Some(24.0));
+    }
+
+    // Nothing to leave out: the detected memory stays as it is.
+    let only = NodeDevice::among("CUDA0", &gpus[..1]).unwrap();
+    assert!(only.stage.is_some());
+    assert_eq!(only.max_vram_gb(None), None);
+
+    let unknown = NodeDevice::among("CUDA7", &gpus).unwrap_err().to_string();
+    assert!(unknown.contains("CUDA7"), "{unknown}");
+}
+
+#[test]
+fn a_node_device_follows_the_flag_of_a_serving_node() {
+    let detect = |args: &[&str]| NodeDevice::detect(&runtime_options_for_test(args));
+    let cpu = detect(&["mesh-llm", "--device", "cpu"]);
+    assert_eq!(cpu.stage.as_ref().unwrap().backend_device, "CPU");
+    assert_eq!(cpu.max_vram_gb(None), None);
+
+    for args in [
+        &["mesh-llm"][..],
+        &["mesh-llm", "--device", "auto"],
+        &["mesh-llm", "--client", "--device", "cpu"],
+    ] {
+        assert_eq!(detect(args), NodeDevice::default(), "{args:?}");
+    }
+}

@@ -53,6 +53,7 @@ impl ClientSession {
         // empty map starts no relay connections until an invite supplies one.
         let invite_relays = iroh::RelayMap::empty();
         let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .ca_tls_config(mesh_llm_transport::relay_tls_config())
             .relay_mode(iroh::RelayMode::Custom(invite_relays.clone()))
             .bind()
             .await?;

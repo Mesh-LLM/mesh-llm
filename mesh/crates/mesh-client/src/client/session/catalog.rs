@@ -42,8 +42,7 @@ pub(super) fn advertised_descriptors(ann: &PeerAnnouncement) -> Option<Vec<Serve
     let mut descriptors: Vec<_> = if ann.served_model_descriptors.is_empty() {
         ann.served_model_identities
             .iter()
-            .filter(|identity| !identity.model_name.is_empty())
-            .map(legacy_descriptor_from_identity)
+            .filter_map(legacy_descriptor_from_identity)
             .collect()
     } else {
         ann.served_model_descriptors

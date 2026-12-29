@@ -655,6 +655,13 @@ mesh-llm unload GLM-4.7-Flash-Q4_K_M
 ### 9a. Local runtime load/unload and local status view
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 # Running node
 mesh-llm serve --model Qwen2.5-0.5B-Instruct-Q4_K_M --console 3131
 
@@ -666,10 +673,10 @@ mesh-llm unload Llama-3.2-1B-Instruct-Q4_K_M
 # REST surface
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 ```
 
 - `mesh-llm status` shows the local models currently backed by running inference processes, including PID when present
@@ -687,15 +694,15 @@ curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 
 ```bash
 cd mesh/crates/mesh-llm-ui/
-npm run test:run
-npm run typecheck
+pnpm test
+pnpm run typecheck
 just build
 ```
 
 - Live badges show only `Client`, `Standby`, `Loading`, and `Serving`
 - Wakeable capacity renders in a separate section from topology peers and live nodes
 - Wakeable entries do not appear in the topology peer list
-- Validation uses `npm run test:run`, `npm run typecheck`, and `just build`
+- Validation uses `pnpm test`, `pnpm run typecheck`, and `just build`
 - `just build` must leave `target/debug/mesh-llm` with exactly one adjacent
   `target/debug/native-runtimes/<runtime-id>/` tree. Validate it with
   `./target/debug/mesh-llm --log-format json runtime list`; CI also starts the
@@ -1026,14 +1033,21 @@ Expected checks:
 Manual spot checks if the harness fails:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 mesh-llm runtime bootstrap --port 3131 --json
 mesh-llm runtime get-config --port 3131 --endpoint '<control-endpoint>' --json
 mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>' --json
 curl -s localhost:3131/api/runtime/control-bootstrap | jq .
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 ```

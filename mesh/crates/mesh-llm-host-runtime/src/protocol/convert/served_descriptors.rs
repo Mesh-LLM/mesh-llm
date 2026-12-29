@@ -18,8 +18,7 @@ pub(super) fn restore_served_descriptors(
         ann.served_model_descriptors = source
             .served_model_identities
             .iter()
-            .filter(|identity| !identity.model_name.is_empty())
-            .map(legacy_descriptor_from_identity)
+            .filter_map(legacy_descriptor_from_identity)
             .collect();
         crate::mesh::backfill_legacy_descriptors(ann);
     } else {
@@ -35,6 +34,7 @@ pub(super) fn restore_served_descriptors(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::ServedModelDescriptor;
     use crate::protocol::convert::proto_ann_to_local;
 
     /// The legacy wire schema is deliberately independent of the current reader.
@@ -176,6 +176,13 @@ mod tests {
                 identity: Some(node::ServedModelIdentity::default()),
                 ..Default::default()
             },
+            node::ServedModelDescriptor {
+                identity: Some(node::ServedModelIdentity {
+                    model_name: "legacy\u{1b}-model".to_string(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
         ] {
             let source = node::PeerAnnouncement {
                 served_model_descriptors: vec![descriptor],
@@ -184,6 +191,69 @@ mod tests {
             let (_, ann) = proto_ann_to_local(&source).unwrap();
             assert!(ann.served_model_descriptors.is_empty());
         }
+    }
+
+    /// A public id with a hidden character is left out whole. The descriptor
+    /// stays, or a gated model would look like a free one.
+    #[test]
+    fn a_public_id_with_a_hidden_character_is_left_out_whole() {
+        let clean = node::ServedModelIdentity {
+            model_name: "gated".to_string(),
+            source_kind: node::ModelSourceKind::HuggingFace as i32,
+            canonical_ref: Some("org/gated@dev/gated-Q4_K_M.gguf".to_string()),
+            repository: Some("org/gated".to_string()),
+            revision: Some("dev".to_string()),
+            artifact: Some("gated-Q4_K_M.gguf".to_string()),
+            identity_hash: Some("abc123".to_string()),
+            ..Default::default()
+        };
+        let decoded = |identity| {
+            let source = node::PeerAnnouncement {
+                served_model_descriptors: vec![node::ServedModelDescriptor {
+                    identity: Some(identity),
+                    requires: vec![node::ChannelRequirement {
+                        channel: "pay".to_string(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+                ..announcement_with_legacy_routes()
+            };
+            let (_, ann) = proto_ann_to_local(&source).unwrap();
+            let [descriptor] = ann.served_model_descriptors.try_into().unwrap();
+            descriptor
+        };
+        let public_id = |descriptor: &ServedModelDescriptor| {
+            crate::mesh::public_model_id_from_identity(&descriptor.identity)
+        };
+        let exact = public_id(&decoded(clean.clone())).unwrap();
+        assert_eq!(exact, "org/gated@dev:gated-Q4_K_M.gguf");
+        assert_eq!(
+            mesh_llm_types::mesh::model_names::quant_alias(&exact).as_deref(),
+            Some("org/gated@dev:Q4_K_M")
+        );
+
+        let hide = |text: &mut Option<String>| text.as_mut().unwrap().push('\u{202e}');
+        let [mut reference, mut repository, mut revision, mut artifact] =
+            std::array::from_fn(|_| clean.clone());
+        hide(&mut reference.canonical_ref);
+        hide(&mut repository.repository);
+        hide(&mut revision.revision);
+        hide(&mut artifact.artifact);
+        for identity in [reference, repository, revision, artifact] {
+            let descriptor = decoded(identity);
+            assert_eq!(public_id(&descriptor), None);
+            assert_eq!(descriptor.identity.model_name, "gated");
+            assert_eq!(descriptor.requires.len(), 1);
+            // the catalog finds the runtime of the model by its hash
+            let hash = descriptor.identity.identity_hash;
+            assert_eq!(hash.as_deref(), Some("abc123"));
+        }
+        let mut hash = clean.clone();
+        hide(&mut hash.identity_hash);
+        let descriptor = decoded(hash);
+        assert_eq!(descriptor.identity.identity_hash, None);
+        assert_eq!(public_id(&descriptor), public_id(&decoded(clean)));
     }
 
     /// Older identity-aware peers still restore the identities they actually advertise.

@@ -36,7 +36,7 @@ skippy-config = { workspace = true }
 mesh-llm-config = { path = "../mesh-llm-config", version = "0.81.0" }
 mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
 skippy-native-runtime = { workspace = true }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0" }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0", features = ["config-validation"] }
 mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0" }
 mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"] }
 mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0", features = ["host-io"] }

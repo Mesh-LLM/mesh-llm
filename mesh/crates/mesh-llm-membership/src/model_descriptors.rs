@@ -1,6 +1,6 @@
 //! Interpret model advertisements consistently in serving nodes and native clients.
 
-use mesh::ServedModelDescriptor;
+use mesh::{ServedModelDescriptor, ServedModelIdentity};
 use mesh_llm_protocol::proto::node;
 use mesh_llm_types::{mesh, models};
 
@@ -23,12 +23,32 @@ pub const MAX_REMOTE_MODEL_LIST_LEN: usize = 256;
 /// under this; anything larger is dropped rather than rendered.
 pub const MAX_REMOTE_MODEL_NAME_BYTES: usize = 512;
 
-/// Sanitize a remotely-supplied list of model names: drop entries that exceed
-/// the per-name byte cap and keep at most `MAX_REMOTE_MODEL_LIST_LEN` of them.
+/// Removing a hidden character would turn a peer's model name into a different name.
+pub fn can_name_a_model(text: &str) -> bool {
+    !text.contains(crate::peer_text::hidden)
+}
+
+fn keeps_model_name(name: &str) -> bool {
+    name.len() <= MAX_REMOTE_MODEL_NAME_BYTES && can_name_a_model(name)
+}
+
+/// Check the original first model before filtering the list. Its source
+/// must never be attributed to the next model if the first is dropped.
+pub fn remote_model_source(ann: &node::PeerAnnouncement) -> Option<&str> {
+    ann.model_source.as_deref().filter(|source| {
+        can_name_a_model(source)
+            && ann
+                .serving_models
+                .first()
+                .is_none_or(|name| keeps_model_name(name))
+    })
+}
+
+/// Bound the number and length of names after rejecting hidden characters.
 pub fn cap_remote_model_names(names: &[String]) -> Vec<String> {
     names
         .iter()
-        .filter(|name| name.len() <= MAX_REMOTE_MODEL_NAME_BYTES)
+        .filter(|name| keeps_model_name(name))
         .take(MAX_REMOTE_MODEL_LIST_LEN)
         .cloned()
         .collect()
@@ -56,8 +76,12 @@ fn proto_capability_level_to_local(level: i32) -> models::CapabilityLevel {
     }
 }
 
-pub fn proto_identity_to_local(identity: &node::ServedModelIdentity) -> mesh::ServedModelIdentity {
-    mesh::ServedModelIdentity {
+/// Keep the peer's original public ID until legacy gates have been matched.
+fn proto_identity_to_local(identity: &node::ServedModelIdentity) -> Option<ServedModelIdentity> {
+    if identity.model_name.is_empty() || !can_name_a_model(&identity.model_name) {
+        return None;
+    }
+    Some(ServedModelIdentity {
         model_name: identity.model_name.clone(),
         is_primary: identity.is_primary,
         source_kind: proto_source_kind_to_local(identity.source_kind),
@@ -71,7 +95,7 @@ pub fn proto_identity_to_local(identity: &node::ServedModelIdentity) -> mesh::Se
         // -- a descriptor rebuilt from a peer's proto message has no
         // load-time weights digest to report, honestly `None`.
         weights_digest: None,
-    }
+    })
 }
 
 /// Decode serving metadata while distinguishing unknown workload values from absent fields.
@@ -145,10 +169,7 @@ pub fn proto_runtime_descriptor_to_local(
 pub fn proto_descriptor_to_local(
     descriptor: &node::ServedModelDescriptor,
 ) -> Option<ServedModelDescriptor> {
-    let identity = descriptor
-        .identity
-        .as_ref()
-        .filter(|id| !id.model_name.is_empty())?;
+    let identity = proto_identity_to_local(descriptor.identity.as_ref()?)?;
     let capabilities = descriptor
         .capabilities
         .as_ref()
@@ -171,7 +192,7 @@ pub fn proto_descriptor_to_local(
                 terms: r.terms.clone(),
             })
             .collect(),
-        identity: proto_identity_to_local(identity),
+        identity,
         capabilities_known: descriptor
             .capabilities_known
             .unwrap_or(capabilities != models::ModelCapabilities::default()),
@@ -204,6 +225,7 @@ pub fn proto_descriptor_to_local(
 /// Opaque channel identifying the retired payment gate in legacy advertisements.
 pub const LEGACY_LIGHTNING_CHANNEL: &str = "mesh-llm.legacy-lightning";
 
+/// Match gates against the original identities before omitting unsafe public IDs.
 pub fn restore_legacy_gates(
     gates: &[Vec<u8>],
     descriptors: &mut Vec<ServedModelDescriptor>,
@@ -225,7 +247,7 @@ pub fn restore_legacy_gates(
             return None;
         }
         if let Some((base, profile)) = gate.model.rsplit_once('#') {
-            if profile.is_empty() {
+            if profile.is_empty() || !can_name_a_model(profile) {
                 return None;
             }
             add_gated_profile_descriptors(descriptors, base, profile)?;
@@ -245,7 +267,34 @@ pub fn restore_legacy_gates(
             }
         }
     }
+    for descriptor in descriptors {
+        leave_out_hidden_public_id(&mut descriptor.identity);
+    }
     Some(())
+}
+
+/// A partial ID could name a different model, such as its default revision.
+/// Keep the descriptor itself so a gated model cannot appear free.
+fn leave_out_hidden_public_id(identity: &mut ServedModelIdentity) {
+    let mut texts = [
+        &mut identity.canonical_ref,
+        &mut identity.repository,
+        &mut identity.revision,
+        &mut identity.artifact,
+        &mut identity.local_file_name,
+    ];
+    if texts
+        .iter()
+        .any(|text| text.as_deref().is_some_and(|text| !can_name_a_model(text)))
+    {
+        for text in &mut texts {
+            **text = None;
+        }
+    }
+    // The hash links a descriptor to its runtime independently of its public ID.
+    identity
+        .identity_hash
+        .take_if(|hash| !can_name_a_model(hash));
 }
 
 /// A requirement belongs to a descriptor. Give a gated profile its own
@@ -281,16 +330,16 @@ fn add_gated_profile_descriptors(
 /// Convert a legacy identity without inventing capability or workload metadata.
 pub fn legacy_descriptor_from_identity(
     identity: &node::ServedModelIdentity,
-) -> mesh::ServedModelDescriptor {
-    mesh::ServedModelDescriptor {
-        identity: proto_identity_to_local(identity),
+) -> Option<ServedModelDescriptor> {
+    Some(ServedModelDescriptor {
+        identity: proto_identity_to_local(identity)?,
         requires: Vec::new(),
         capabilities_known: false,
         capabilities: models::ModelCapabilities::default(),
         topology: None,
         metadata: None,
         receipts: false,
-    }
+    })
 }
 
 #[cfg(test)]

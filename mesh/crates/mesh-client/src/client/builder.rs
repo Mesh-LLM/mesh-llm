@@ -659,7 +659,9 @@ async fn direct_mesh_request(
         .alpns(vec![ALPN_V1.to_vec()])
         .bind_addr(std::net::SocketAddr::from(([0, 0, 0, 0], 0)))
         .map_err(|err| format!("build mesh endpoint: {err}"))?;
-    builder = builder.relay_mode(relay_mode_from_endpoint_addr(&addr));
+    builder = builder
+        .ca_tls_config(mesh_llm_transport::relay_tls_config())
+        .relay_mode(relay_mode_from_endpoint_addr(&addr));
     let endpoint = builder
         .bind()
         .await

@@ -4,69 +4,37 @@ use super::{
     ResolvedRuntimeModelSource, RuntimeLoadReference, resolve_runtime_model_config,
     resolve_runtime_model_source,
 };
-use crate::inference::election::ModelTargets;
 use crate::mesh::{Node, NodeRole};
 use crate::models::model_ref_for_path;
-use crate::runtime::model_lifecycle::model_target_reconciliation_policy;
-use crate::runtime::run_auto::{RunAutoRuntimeLoopContext, initialize_run_auto_runtime_state};
-use crate::runtime::survey::SurveyTelemetry;
-use crate::runtime::{ModelTargetReconciliationState, RuntimeOptions, StartupReadyReporter};
 use anyhow::Result;
 use mesh_llm_config::MeshConfig;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::{mpsc, watch};
 
 /// What `mesh-llm load <reference>` opens on a node with this config.
 async fn load(config: &str, reference: &Path) -> Result<ResolvedRuntimeModelSource> {
     let config: MeshConfig = toml::from_str(config).unwrap();
-    let options = RuntimeOptions::default();
     let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
-    let mut state = initialize_run_auto_runtime_state(&options);
-    let target_tx = Arc::new(watch::channel(ModelTargets::default()).0);
-    let control_tx = mpsc::unbounded_channel().0;
-    let runtime_event_tx = mpsc::unbounded_channel().0;
-    let startup_ready_reporter = StartupReadyReporter::new(&[], String::new(), None, 0, None);
-    let ctx = RunAutoRuntimeLoopContext {
-        options: &options,
-        config: &config,
-        node: &node,
-        primary_model_name: "",
-        target_tx: &target_tx,
-        control_tx: &control_tx,
-        runtime_models: &mut state.runtime_models,
-        runtime_survey_models: &mut state.runtime_survey_models,
-        managed_models: &mut state.managed_models,
-        runtime_capacity_ledger: &state.runtime_capacity_ledger,
-        next_runtime_instance_sequence: &mut state.next_runtime_instance_sequence,
-        runtime_instance_registry: &state.runtime_instance_registry,
-        dashboard_processes: &state.dashboard_processes,
-        dashboard_context_usage: &state.dashboard_context_usage,
-        console_state: None,
-        runtime_data_producer: None,
-        runtime_event_tx: &runtime_event_tx,
-        survey_telemetry: &SurveyTelemetry::disabled(),
-        startup_ready_reporter: &startup_ready_reporter,
-        openai_guardrail_policy: &state.openai_guardrail_policy,
-        model_target_reconciliation_policy: model_target_reconciliation_policy(&config),
-        model_target_reconciliation_state: ModelTargetReconciliationState::default(),
-    };
-    let reference = reference.to_str().unwrap();
-    let (entry, profile) = resolve_runtime_model_config(&config, None, reference, "")?;
-    assert!(entry.is_some(), "{reference} selects no entry");
-    resolve_runtime_model_source(
-        &ctx,
-        &config,
-        RuntimeLoadReference {
-            spec: reference,
-            config_model_id: None,
-            profile: &profile,
-        },
-        entry,
-        "instance",
-        Instant::now(),
-    )
+    super::super::with_test_runtime(&node, &config, async |ctx| {
+        let reference = reference.to_str().unwrap();
+        let (entry, profile) = resolve_runtime_model_config(&config, None, reference, "")?;
+        assert!(entry.is_some(), "{reference} selects no entry");
+        resolve_runtime_model_source(
+            ctx,
+            &config,
+            RuntimeLoadReference {
+                spec: reference,
+                config_model_id: None,
+                profile: &profile,
+                local_only: false,
+                restore_name: None,
+            },
+            entry,
+            "instance",
+            Instant::now(),
+        )
+        .await
+    })
     .await
 }
 

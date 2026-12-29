@@ -997,10 +997,9 @@ fn opencode_write_accepts_jsonc_config_with_comments_and_trailing_commas() {
     assert!(parsed["provider"]["mesh"].is_object());
 }
 
-#[test]
-fn cleanup_mesh_child_stops_spawned_process() {
-    // A child that outlives the test unless it is stopped. Windows has no
-    // `sleep`; `ping` waits about a second between loopback echoes.
+/// A child that outlives the test unless it is stopped. Windows has no
+/// `sleep`; `ping` waits about a second between loopback echoes.
+fn long_child(stdout: std::process::Stdio) -> std::process::Child {
     #[cfg(windows)]
     let mut command = std::process::Command::new("ping");
     #[cfg(windows)]
@@ -1009,12 +1008,44 @@ fn cleanup_mesh_child_stops_spawned_process() {
     let mut command = std::process::Command::new("sleep");
     #[cfg(not(windows))]
     command.arg("30");
-    let mut child = Some(
-        command
-            .stdout(std::process::Stdio::null())
-            .spawn()
-            .expect("failed to spawn test child"),
-    );
+    command
+        .stdout(stdout)
+        .spawn()
+        .expect("failed to spawn test child")
+}
+
+#[tokio::test]
+async fn a_started_node_stops_when_the_launcher_is_interrupted() {
+    let mut child = long_child(std::process::Stdio::piped());
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let started = std::time::Instant::now();
+
+    let launch = async move {
+        let _node = super::StartedNode(Some(child));
+        std::future::pending::<()>().await;
+    };
+    let interrupted = tokio::time::timeout(std::time::Duration::from_millis(50), launch).await;
+
+    assert!(interrupted.is_err());
+    // The pipe only ends once the child that holds it is gone.
+    std::io::Read::read_to_end(&mut stdout, &mut Vec::new()).expect("read until the child ends");
+    assert!(started.elapsed() < std::time::Duration::from_secs(15));
+}
+
+#[test]
+fn a_started_node_that_is_kept_goes_on() {
+    let node = super::StartedNode(Some(long_child(std::process::Stdio::null())));
+
+    let mut child = node.keep();
+
+    let running = child.as_mut().expect("child handle").try_wait();
+    cleanup_mesh_child(&mut child);
+    assert!(matches!(running, Ok(None)), "{running:?}");
+}
+
+#[test]
+fn cleanup_mesh_child_stops_spawned_process() {
+    let mut child = Some(long_child(std::process::Stdio::null()));
 
     cleanup_mesh_child(&mut child);
 

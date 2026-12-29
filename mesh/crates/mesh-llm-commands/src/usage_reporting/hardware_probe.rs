@@ -16,6 +16,16 @@ impl HardwareReport {
         Self { probes, task }
     }
 
+    /// Start the survey only when its result is `wanted`. Otherwise the owner
+    /// has nothing to stop, and shuts down like a finished one.
+    pub(super) fn start_if(wanted: bool, collect: impl FnOnce() + Send + 'static) -> Self {
+        Self::start(move || {
+            if wanted {
+                collect();
+            }
+        })
+    }
+
     /// Allow a failed startup a bounded chance to report its hardware.
     pub async fn finish_within(&mut self, budget: std::time::Duration) -> anyhow::Result<()> {
         match tokio::time::timeout(budget, &mut self.task).await {

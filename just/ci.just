@@ -22,6 +22,7 @@ lint *ARGS:
     scripts/tests/ci-skippy-runtime-test.sh
     python3 scripts/tests/ci-cpu-host-smoke-test.py
     scripts/tests/release-skippy-runtime-test.sh
+    scripts/tests/release-version-test.sh
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
     python3 scripts/tests/ci-split-stage-loss-smoke-test.py

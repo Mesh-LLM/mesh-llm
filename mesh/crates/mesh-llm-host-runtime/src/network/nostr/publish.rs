@@ -8,6 +8,7 @@ use super::discovery::{
 #[cfg(test)]
 use super::discovery::{RelayFetchResult, merge_relay_fetch_results};
 use super::keys::node_keys;
+use crate::network::receipt_audit::printable_error;
 use anyhow::Result;
 use mesh_llm_events::{OutputEvent, emit_event};
 use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
@@ -579,10 +580,11 @@ async fn unpublish_before_rejoin(publisher: &Publisher) {
 }
 
 async fn join_larger_mesh(node: &crate::mesh::Node, target: &DiscoveredMesh) -> Result<()> {
-    node.join(&target.listing.invite_token).await.map_err(|e| {
-        tracing::warn!("Merge/rejoin failed: {e}");
-        e
-    })
+    node.join(&target.listing.invite_token)
+        .await
+        .inspect_err(|e| {
+            tracing::warn!("Merge/rejoin failed: {}", printable_error(e));
+        })
 }
 
 fn pick_larger_mesh_target<'a>(

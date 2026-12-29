@@ -5,6 +5,7 @@ pub(crate) mod http_framing;
 pub(crate) mod lan_beacon;
 pub(crate) mod lan_bootstrap;
 pub(crate) mod local_http;
+pub(crate) mod local_listener;
 pub(crate) mod management_origin;
 pub(crate) mod mdns_reverse_dial;
 pub(crate) mod metrics;

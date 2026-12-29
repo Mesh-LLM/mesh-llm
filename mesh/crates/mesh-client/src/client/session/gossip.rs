@@ -128,7 +128,7 @@ fn take_sender(
     );
     scope.validate(remote, &entry)?;
     use mesh_llm_membership::model_descriptors::{
-        MAX_REMOTE_MODEL_LIST_LEN, cap_remote_model_names,
+        MAX_REMOTE_MODEL_LIST_LEN, can_name_a_model, cap_remote_model_names, remote_model_source,
     };
     // Reject excessive structured claims as a unit: truncating requirements could open a gated route.
     ensure!(
@@ -142,6 +142,17 @@ fn take_sender(
         .all(|count| count <= MAX_REMOTE_MODEL_LIST_LEN),
         "peer advertised too many model records"
     );
+    if remote_model_source(&entry).is_none() {
+        entry.model_source = None;
+    }
+    entry
+        .served_model_runtime
+        .retain(|runtime| can_name_a_model(&runtime.model_name));
+    // A legacy peer may omit the flag. If filtering empties a supplied list,
+    // it is still authoritative: do not fall back to all serving models.
+    entry
+        .hosted_models_known
+        .get_or_insert(!entry.hosted_models.is_empty());
     entry.hosted_models = cap_remote_model_names(&entry.hosted_models);
     entry.serving_models = cap_remote_model_names(&entry.serving_models);
     let descriptors = super::catalog::advertised_descriptors(&entry)
@@ -255,6 +266,62 @@ mod tests {
         assert_eq!(first.len(), MAX_CANDIDATES);
         assert_eq!(next.len(), MAX_CANDIDATES);
         assert!(next.iter().all(|addr| !first.contains(addr)));
+    }
+
+    #[test]
+    fn dropping_the_first_legacy_name_does_not_move_its_source_to_another_model() {
+        let key = SecretKey::generate();
+        let mut message = frame(&key);
+        let entry = &mut message.peers[0];
+        let hidden = "first\u{1b}".to_owned();
+        entry.serving_models = vec![hidden.clone(), "second".into()];
+        entry.hosted_models_known = None;
+        entry.hosted_models = vec![hidden.clone()];
+        entry.model_source = Some("org/first-GGUF:Q4_K_M".into());
+        entry
+            .served_model_runtime
+            .push(node::ModelRuntimeDescriptor {
+                model_name: hidden,
+                ..Default::default()
+            });
+
+        let (peer, descriptors) =
+            take_sender(&mut message, key.public(), &Scope::default()).unwrap();
+        assert_eq!(peer.serving_models, ["second"]);
+        assert!(peer.hosted_models.is_empty());
+        assert_eq!(peer.hosted_models_known, Some(true));
+        assert_eq!(peer.model_source, None);
+        assert!(peer.served_model_runtime.is_empty());
+        assert_eq!(descriptors.len(), 1);
+        assert_eq!(descriptors[0].identity.model_name, "second");
+        assert_eq!(descriptors[0].identity.repository, None);
+    }
+
+    #[test]
+    fn client_matches_legacy_gates_before_removing_hidden_public_ids() {
+        let key = SecretKey::generate();
+        let mut message = frame(&key);
+        let entry = &mut message.peers[0];
+        let id = "org/restricted\u{202e}";
+        entry.served_model_identities = vec![
+            node::ServedModelIdentity {
+                model_name: "restricted".into(),
+                source_kind: node::ModelSourceKind::HuggingFace.into(),
+                repository: Some(id.into()),
+                ..Default::default()
+            },
+            node::ServedModelIdentity {
+                model_name: "other\u{1b}".into(),
+                ..Default::default()
+            },
+        ];
+        let gate = node::LegacyModelGate { model: id.into() }.encode_to_vec();
+        entry.legacy_lightning_offers.push(gate.clone());
+
+        let (_, descriptors) = take_sender(&mut message, key.public(), &Scope::default()).unwrap();
+        assert_eq!(descriptors.len(), 1);
+        assert_eq!(descriptors[0].identity.repository, None);
+        assert_eq!(descriptors[0].requires[0].terms, gate);
     }
 
     #[test]

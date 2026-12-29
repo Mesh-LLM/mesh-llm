@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tokio::sync::Mutex;
 
 use crate::plugin::PluginEndpointSummary;
+use crate::plugin::batch_file::with_its_program;
 
 use super::internal_error;
 
@@ -123,12 +124,13 @@ impl ExternalMcpClient {
         let running = match &endpoint.transport {
             ExternalMcpTransport::Stdio { command, args } => {
                 let child = stdio_command(command, args);
-                let transport = TokioChildProcess::new(child).with_context(|| {
-                    format!(
-                        "Spawn external MCP endpoint '{}:{}' with command '{}'",
-                        endpoint.plugin_name, endpoint.endpoint_id, command
-                    )
-                })?;
+                let transport =
+                    TokioChildProcess::new(with_its_program(child)).with_context(|| {
+                        format!(
+                            "Spawn external MCP endpoint '{}:{}' with command '{}'",
+                            endpoint.plugin_name, endpoint.endpoint_id, command
+                        )
+                    })?;
                 ().serve(transport).await.map_err(anyhow::Error::from)
             }
             ExternalMcpTransport::Http { uri } => {
