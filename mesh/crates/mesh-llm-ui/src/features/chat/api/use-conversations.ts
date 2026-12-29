@@ -181,6 +181,13 @@ function mergePendingChats(restored: ResolvedChatState, edits: ResolvedChatState
 
 export function useConversations(fallback: ChatHarnessData, scope: ChatStorageScope) {
   const [state, setState] = useState<ResolvedChatState>(() => createFallbackState(fallback))
+  // React can defer rendering a stream update until after history resolves.
+  // Keep one ordered snapshot for edits, hydration and persistence.
+  const latest = useRef(state)
+  const publish = useCallback((next: ResolvedChatState) => {
+    latest.current = next
+    setState(next)
+  }, [])
   const pending = useRef<Partial<Record<ChatStorageScope, PendingHistory>>>({})
   const currentScope = useRef(scope)
   const lastFallbackSignatureRef = useRef<string | null>(null)
@@ -198,7 +205,7 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
     if (currentScope.current !== scope) {
       currentScope.current = scope
       lastFallbackSignatureRef.current = fallbackSignature
-      setState(read.edits ?? fallbackState)
+      publish(read.edits ?? fallbackState)
     }
 
     loadChatState(scope).then((storedState) => {
@@ -211,9 +218,9 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
         const restored = normalizeChatState(storedState, fallback)
         const resolved = read.edits ? mergePendingChats(restored, read.edits, fallback) : restored
         if (resolved !== restored) void saveChatState(scope, resolved)
-        if (!cancelled) setState(resolved)
+        if (!cancelled) publish(resolved)
       } else if (!cancelled && !read.edits && lastFallbackSignatureRef.current !== fallbackSignature) {
-        setState(fallbackState)
+        publish(fallbackState)
       }
       if (!cancelled) lastFallbackSignatureRef.current = fallbackSignature
     })
@@ -221,34 +228,31 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
     return () => {
       cancelled = true
     }
-  }, [fallback, scope])
+  }, [fallback, publish, scope])
 
-  const persistState = useCallback(
-    async (nextState: ResolvedChatState) => {
+  const edit = useCallback(
+    (apply: (current: ResolvedChatState) => ResolvedChatState) => {
+      if (currentScope.current !== scope) return
+      const next = apply(latest.current)
+      if (next === latest.current) return
       const read = pending.current[scope]
-      if (read) read.edits = nextState
-      await saveChatState(scope, nextState)
+      if (read) read.edits = next
+      publish(next)
+      void saveChatState(scope, next)
     },
-    [scope]
+    [publish, scope]
   )
 
   const selectConversation = useCallback(
     (conversationId: string) => {
-      setState((currentState) => {
+      edit((currentState) => {
         const activeConversationId = normalizeActiveConversationId(conversationId, currentState.conversations)
-        const nextState =
-          activeConversationId === currentState.activeConversationId
-            ? currentState
-            : { ...currentState, activeConversationId }
-
-        if (nextState !== currentState) {
-          void persistState(nextState)
-        }
-
-        return nextState
+        return activeConversationId === currentState.activeConversationId
+          ? currentState
+          : { ...currentState, activeConversationId }
       })
     },
-    [persistState]
+    [edit]
   )
 
   const createConversation = useCallback(
@@ -256,19 +260,12 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
       const conversation = createConversationRecord()
       const nextConversation = conversationId ? { ...conversation, id: conversationId } : conversation
 
-      setState((currentState) => {
+      edit((currentState) => {
         const existingConversation = currentState.conversations.find((item) => item.id === nextConversation.id)
         if (existingConversation) {
-          const nextState =
-            currentState.activeConversationId === existingConversation.id
-              ? currentState
-              : { ...currentState, activeConversationId: existingConversation.id }
-
-          if (nextState !== currentState) {
-            void persistState(nextState)
-          }
-
-          return nextState
+          return currentState.activeConversationId === existingConversation.id
+            ? currentState
+            : { ...currentState, activeConversationId: existingConversation.id }
         }
 
         const conversations = trimConversations([nextConversation, ...currentState.conversations])
@@ -276,24 +273,22 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
           conversationId: nextConversation.id,
           messages: []
         })
-        const nextState = {
+        return {
           conversations,
           conversationGroups: normalizeConversationGroups(conversations, currentState.conversationGroups),
           threads,
           activeConversationId: nextConversation.id
         }
-        void persistState(nextState)
-        return nextState
       })
 
       return nextConversation.id
     },
-    [persistState]
+    [edit]
   )
 
   const updateThread = useCallback(
     (conversationId: string, messages: ThreadMessage[]) => {
-      setState((currentState) => {
+      edit((currentState) => {
         const existingConversation = currentState.conversations.find(
           (conversation) => conversation.id === conversationId
         )
@@ -310,7 +305,7 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
           conversationId,
           messages: updatedMessages
         })
-        const nextState = {
+        return {
           conversations,
           conversationGroups: normalizeConversationGroups(conversations, currentState.conversationGroups),
           threads,
@@ -319,17 +314,14 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
             conversations
           )
         }
-
-        void persistState(nextState)
-        return nextState
       })
     },
-    [persistState]
+    [edit]
   )
 
   const renameConversation = useCallback(
     (conversationId: string, title: string) => {
-      setState((currentState) => {
+      edit((currentState) => {
         const existingConversation = currentState.conversations.find(
           (conversation) => conversation.id === conversationId
         )
@@ -341,24 +333,21 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
           updatedAt: new Date().toISOString()
         }
         const conversations = trimConversations(reorderConversations(currentState.conversations, updatedConversation))
-        const nextState = {
+        return {
           ...currentState,
           conversations,
           conversationGroups: normalizeConversationGroups(conversations, currentState.conversationGroups),
           threads: retainThreadsForConversations(currentState.threads, conversations),
           activeConversationId: normalizeActiveConversationId(currentState.activeConversationId, conversations)
         }
-
-        void persistState(nextState)
-        return nextState
       })
     },
-    [persistState]
+    [edit]
   )
 
   const deleteConversation = useCallback(
     (conversationId: string) => {
-      setState((currentState) => {
+      edit((currentState) => {
         const conversations = currentState.conversations.filter((conversation) => conversation.id !== conversationId)
         if (conversations.length === currentState.conversations.length) return currentState
 
@@ -367,18 +356,15 @@ export function useConversations(fallback: ChatHarnessData, scope: ChatStorageSc
           currentState.activeConversationId === conversationId
             ? (conversations[0]?.id ?? '')
             : normalizeActiveConversationId(currentState.activeConversationId, conversations)
-        const nextState = {
+        return {
           conversations,
           conversationGroups: normalizeConversationGroups(conversations, currentState.conversationGroups),
           threads,
           activeConversationId
         }
-
-        void persistState(nextState)
-        return nextState
       })
     },
-    [persistState]
+    [edit]
   )
 
   return {

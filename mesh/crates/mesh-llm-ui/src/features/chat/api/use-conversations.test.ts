@@ -44,6 +44,49 @@ describe('useConversations', () => {
     expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads: result.current.threads }))
   })
 
+  it('keeps the latest streamed message and restored history when React batches edits with hydration', async () => {
+    const fallback = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    let finish!: (value: ChatState) => void
+    vi.mocked(loadChatState).mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+    const { result } = renderHook(() => useConversations(fallback, 'live'))
+    act(() => result.current.createConversation('stream'))
+    const message = { id: 'm', messageRole: 'assistant' as const, body: 'Answer', timestamp: 'Now' }
+    await act(async () => {
+      result.current.updateThread('stream', [{ ...message, body: 'An' }])
+      result.current.updateThread('stream', [message])
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+
+    const threads = { ...CHAT_HARNESS.threads, stream: [message] }
+    expect(result.current.activeConversationId).toBe('stream')
+    expect(result.current.threads).toEqual(threads)
+    expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads }))
+  })
+
+  it('keeps edits batched with a fallback refresh when storage is empty', async () => {
+    const original = cloneHarness()
+    const updated = cloneHarness()
+    updated.conversations[0].title = 'Changed fixture'
+    const { result, rerender } = renderHook((data) => useConversations(data, 'harness'), { initialProps: original })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    let finish!: () => void
+    vi.mocked(loadChatState).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(undefined))))
+    rerender(updated)
+    const message = { id: 'm', messageRole: 'assistant' as const, body: 'Answer', timestamp: 'Now' }
+    await act(async () => {
+      result.current.createConversation('stream')
+      result.current.updateThread('stream', [message])
+      finish()
+    })
+    expect(result.current.threads.stream).toEqual([message])
+    expect(saveChatState).toHaveBeenLastCalledWith(
+      'harness',
+      expect.objectContaining({ threads: result.current.threads })
+    )
+  })
+
   it('keeps harness chats out of live history when both reads are pending during a round trip', async () => {
     const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
     const harness = cloneHarness()
