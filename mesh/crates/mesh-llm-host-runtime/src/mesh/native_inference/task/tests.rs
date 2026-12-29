@@ -23,6 +23,29 @@ const MODEL: &str = "task-model";
 const PORT: u16 = 31337;
 const INSTANCE: &str = "instance-1";
 
+#[test]
+fn remote_task_checks_encoded_upload_size() {
+    let request = TaskRequest::Ocr {
+        document: TaskUpload {
+            bytes: vec![0; 6 * 1024 * 1024],
+            filename: "example.pdf".into(),
+            content_type: Some("application/pdf".into()),
+        },
+        pages: None,
+        max_pages: None,
+    };
+    assert!(request.validate().is_ok());
+    let error = checked_task_request_frame(NativeTaskCall {
+        target: ModelTarget {
+            provider_node_id: "peer".into(),
+            serving_id: MODEL.into(),
+        },
+        request,
+    })
+    .unwrap_err();
+    assert_eq!(error.kind, TaskErrorKind::InvalidRequest);
+}
+
 /// Every task family one model can advertise.
 const ALL_OPERATIONS: &[&str] = &[
     "embedding",

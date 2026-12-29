@@ -57,6 +57,10 @@ deny:
 test-rust *ARGS:
     cargo test --workspace {{ ARGS }}
 
+# A separate invocation keeps the host's default ONNX feature out of SDK tests.
+test-sdk-task-routing:
+    cargo test --locked -p mesh-llm-host-runtime --lib --no-default-features --features dynamic-native-runtime native_inference::task::tests
+
 # Console lint, type check, unit tests, and build.
 test-ui:
     cd "{{ ui_dir }}" && pnpm install --frozen-lockfile && pnpm run validate
