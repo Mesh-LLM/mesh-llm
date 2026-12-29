@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use tokio::time::Duration;
 
 mod fatal;
-pub use fatal::{emit_fatal_error, emit_fatal_panic};
+pub use fatal::{emit_abort_reason, emit_fatal_error, emit_fatal_panic};
 
 mod console_capture;
 mod dashboard;

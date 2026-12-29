@@ -2,7 +2,8 @@
 //!
 //! Four verdicts, and each calls for something else (`enforcement`):
 //!
-//! - **passed:** every check ran and held. Nothing happens.
+//! - **passed:** every check that ran held (the response and prompt checks do
+//!   not run for every request). Nothing happens.
 //! - **failed:** a defect lies in something the peer signed, its receipt or
 //!   an answer kept as evidence, so anyone can be shown it and
 //!   `skippy recheck-receipt` fails the same way. The peer is blocked.

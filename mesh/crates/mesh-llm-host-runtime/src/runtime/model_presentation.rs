@@ -56,7 +56,11 @@ pub(super) fn onnx_model_id(source: &str, path: &Path) -> String {
         )
 }
 
-pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[StartupModelPlan]) {
+pub(super) async fn advertise_startup_sources(
+    node: &mesh::Node,
+    models: &[StartupModelPlan],
+    first_is_primary: bool,
+) {
     for (index, model) in models.iter().enumerate() {
         let descriptors = mesh::infer_served_model_descriptors(
             &model.declared_ref,
@@ -65,7 +69,7 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
             Some(&model.resolved_path),
         );
         for mut descriptor in descriptors {
-            descriptor.identity.is_primary = index == 0;
+            descriptor.identity.is_primary = first_is_primary && index == 0;
             // The upsert replaces the whole descriptor, so a `None` here used
             // to wipe the GGUF-derived metadata (size, arch, quant) and leave
             // the node advertising only the runtime's workload class.
@@ -77,6 +81,16 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
             }
             node.upsert_served_model_descriptor(descriptor).await;
         }
+    }
+}
+
+/// List the files on disk again under the names known by now. The first scan of a
+/// start runs before any model is hashed or named. A client, or a node without a
+/// native runtime, lists none and must not start to.
+pub(super) async fn relist_available_models(node: &mesh::Node) {
+    if !node.available_models().await.is_empty() {
+        node.set_available_models(crate::models::scan_local_models())
+            .await;
     }
 }
 
@@ -172,7 +186,7 @@ mod advertisement_tests {
         ];
         let names: Vec<_> = plans.iter().map(|plan| plan.declared_ref.clone()).collect();
         node.set_serving_models(names.clone()).await;
-        advertise_startup_sources(&node, &plans).await;
+        advertise_startup_sources(&node, &plans, true).await;
         node.set_serving_models(names).await;
         let descriptors = node.served_model_descriptors().await;
         assert_eq!(

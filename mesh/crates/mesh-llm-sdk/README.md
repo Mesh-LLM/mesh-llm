@@ -2,8 +2,10 @@
 
 Rust facade for the real embedded Mesh LLM node. `MeshNode::builder()` supports
 client (`client()`), serve-only (`serve_only()`), and combined (`serve()`) roles.
-The legacy thin client re-export is removed. The default feature is `serving`,
-which includes the embedded runtime and native runtime management APIs.
+The default `serving` feature includes the [embedded runtime](../mesh-llm-embedded-runtime/README.md)
+and its host dependency for all three roles. Setting `default-features = false`
+without enabling `serving` leaves out the host and the `MeshNode` API, including
+`client()`. Independent features such as `identity` remain available.
 
 See [Rust SDK usage](../../docs/sdk/rust.md) and
 [native runtime guidance](../../docs/SDK.md#native-runtime-artifacts).

@@ -492,6 +492,7 @@ impl ConfigEditor {
             None => {
                 self.config.plugins.push(PluginConfigEntry {
                     operation_bindings: Vec::new(),
+                    approve_operations: Vec::new(),
                     name,
                     enabled: None,
                     web_ui_enabled: None,
@@ -723,6 +724,11 @@ impl PluginConfigEditor<'_> {
         bindings: Vec<crate::PluginOperationBinding>,
     ) -> &mut Self {
         self.plugin.operation_bindings = bindings;
+        self
+    }
+
+    pub fn approve_operations(&mut self, operations: Vec<String>) -> &mut Self {
+        self.plugin.approve_operations = operations;
         self
     }
 

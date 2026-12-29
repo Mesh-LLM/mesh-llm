@@ -16,11 +16,14 @@ lint *ARGS:
     scripts/tests/ci-skippy-runtime-test.sh
     python3 scripts/tests/ci-cpu-host-smoke-test.py
     scripts/tests/release-skippy-runtime-test.sh
+    scripts/tests/release-version-test.sh
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
     python3 scripts/tests/ci-split-stage-loss-smoke-test.py
     scripts/tests/install-asset-test.sh
     scripts/tests/install-setup-flag-test.sh
+    scripts/tests/install-validate-test.sh
+    scripts/tests/install-hardening-test.sh
     scripts/tests/check-host-imports-test.sh
     scripts/tests/prepare-ort-build-dirs-test.sh
     scripts/tests/check-release-readiness-test.sh
@@ -31,6 +34,10 @@ lint *ARGS:
         powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-release-zip-test.ps1; \
     elif command -v pwsh >/dev/null 2>&1; then \
         pwsh -NoProfile -File scripts/tests/windows-release-zip-test.ps1; \
+    fi
+    if [ "{{ os() }}" = windows ]; then \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1 && \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/build-skippy-windows-test.ps1; \
     fi
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh

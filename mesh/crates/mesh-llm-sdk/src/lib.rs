@@ -115,9 +115,7 @@ pub mod native_runtime {
 /// Entry point for a host binary that the engine re-execs as a built-in
 /// plugin (`<exe> --plugin <name>`), such as the blobstore.
 #[cfg(feature = "serving")]
-pub mod plugin {
-    pub use mesh_llm_host_runtime::plugin::run_plugin_process;
-}
+pub use mesh_llm_embedded_runtime::plugin;
 
 /// Node identity keys on disk.
 #[cfg(feature = "identity")]

@@ -62,7 +62,7 @@ function writeStoredDataMode(storageKey: string, mode: DataMode, persist: boolea
 // hard-coded `'harness'` default leaking into production after the
 // swap-ui-preview commit.
 //
-// Dev builds (`npm run dev` via vite) still default to `'harness'` so
+// Dev builds (`pnpm run dev` via vite) still default to `'harness'` so
 // designers iterating on mockups don't have to flip the in-app toggle each
 // reload. The toggle is persisted in localStorage per-origin, so any user
 // who explicitly picks a mode keeps it.

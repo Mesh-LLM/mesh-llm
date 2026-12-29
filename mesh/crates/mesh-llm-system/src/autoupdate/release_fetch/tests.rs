@@ -524,7 +524,8 @@ fn test_replace_bundle_files_installs_and_backs_up_runtime_tree() {
         .unwrap(),
         b"old-runtime"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[cfg(not(windows))]
@@ -620,7 +621,8 @@ fn test_replace_bundle_files_restores_previous_runtime_tree() {
             .exists(),
         "the failed update's runtime files must not survive rollback"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[test]
@@ -859,11 +861,20 @@ fn commands_run_after_update(release: &ReleaseInfo, install_succeeds: bool) -> V
     )
     .unwrap();
     std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The updater only logs a failed start. Once the script has started here,
+    // it can't be "Text file busy" for the updater any more.
+    crate::text_file_busy::retry(|| Ok(std::process::Command::new(&host).status()?)).unwrap();
+    std::fs::remove_file(&log).unwrap();
 
     tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(install_native_runtime_after_update(&dir, release, &dir));
+        .block_on(install_native_runtime_after_update(
+            &dir,
+            release,
+            &dir,
+            || Ok(None),
+        ));
 
     let commands = std::fs::read_to_string(&log)
         .unwrap_or_default()

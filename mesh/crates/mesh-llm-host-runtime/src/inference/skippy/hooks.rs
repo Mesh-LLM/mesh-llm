@@ -31,6 +31,15 @@ impl MeshAutoHookPolicy {
         })
     }
 
+    /// The policy of `node`, whatever hook debug variables the tests run under.
+    #[cfg(test)]
+    pub(crate) fn new_without_debug(node: mesh::Node) -> Arc<Self> {
+        Self::new_with_executor(
+            Arc::new(NodeVirtualHookExecutor { node }),
+            HookDebugConfig::default(),
+        )
+    }
+
     #[cfg(test)]
     fn new_with_executor(
         executor: Arc<dyn VirtualHookExecutor>,

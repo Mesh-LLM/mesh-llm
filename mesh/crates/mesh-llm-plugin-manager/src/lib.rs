@@ -9,6 +9,8 @@ pub mod legacy_defaults;
 mod package_identity;
 mod placement;
 pub mod plugin_toml;
+#[cfg(feature = "config-validation")]
+pub mod schema_validation;
 mod sets;
 pub mod skills;
 pub mod source_ref;

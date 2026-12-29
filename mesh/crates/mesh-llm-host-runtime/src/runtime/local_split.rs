@@ -29,8 +29,8 @@ use super::split_participant_settle::{
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
     plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
-    plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use super::split_topology_lock::{
     load_configured_split_assignments, load_locked_split_assignments,
@@ -261,7 +261,7 @@ pub(super) async fn start_runtime_split_model(
     let projector_path = spec
         .mmproj_override
         .map(Path::to_path_buf)
-        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path)))
+        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path), spec.model_path))
         .filter(|path| path.exists())
         .map(|path| path.to_string_lossy().to_string());
     let active = SplitTopologyGeneration::new(
@@ -511,14 +511,14 @@ async fn prepare_split_runtime_start(
             &locked_stages,
         )?
     } else {
-        plan_runtime_slice_topology_with_resources_and_stage0(
+        plan_runtime_slice_topology_with_resources(
             topology_id,
             model_ref,
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
             resources,
-            Some(canonical_coordinator),
+            canonical_coordinator,
         )?
     };
     let stage_admissions = realize_split_stage_admissions(

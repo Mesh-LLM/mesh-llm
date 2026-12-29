@@ -4,8 +4,8 @@ use super::common::{
     parse_token_usage_from_json_body, sse_data_frame_is_openai_error,
 };
 use super::probe::{
-    ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
-    append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
+    ResponseProbe, append_mesh_request_id_header, append_mesh_served_by_header,
+    response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
 use super::stream_translation::{StreamedChatAssembly, write_captured_sse_event};
@@ -219,15 +219,11 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
         parsed.chunked,
         parsed.content_length,
     );
+    let mut body_cut = false;
     let mut carry = Vec::new();
     let mut state = ChatProtocolRelayState::new(anthropic);
     let mut header = String::from(
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
     );
     parsed.served_model.append_to(&mut header);
     append_mesh_served_by_header(&mut header, served_by);
@@ -282,8 +278,13 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
             break;
         }
 
-        let Some(bytes) = body_reader.next().await? else {
-            break;
+        let bytes = match body_reader.next().await {
+            Ok(Some(bytes)) => bytes,
+            // The client's stream still ends properly, with an error event.
+            ended => {
+                body_cut = ended.is_err();
+                break;
+            }
         };
         carry.extend(bytes);
         if carry.len() > 8 * 1024 * 1024 {
@@ -301,7 +302,7 @@ pub(in crate::network::openai::response) async fn relay_chat_protocol_stream<
     if state.upstream_error_seen {
         tcp_stream.record_exchange_outcome("backend_error");
     }
-    if !state.done_seen && !state.upstream_error_seen {
+    if body_cut || !(state.done_seen || state.upstream_error_seen) {
         tcp_stream.finish_wire_bytes(
             skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
         );

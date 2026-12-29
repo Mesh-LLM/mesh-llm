@@ -67,6 +67,7 @@ fn gpu_tune_local_resolver_handles_paths_cache_refs_configured_misses_and_duplic
         .current_dir(cache.path())
         .env("HF_HUB_CACHE", cache.path())
         .env("MESH_TUNE_RESOLVER_TEST_CACHE", cache.path())
+        .env("MESH_LLM_HASH_CACHE_DIR", cache.path().join("hashes"))
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -139,6 +140,21 @@ fn local_resolver_private_cache_child() {
         }
         LocalTargetSource::FilesystemPath { .. } => panic!("expected cache target"),
     }
+
+    // A node lists a local GGUF by content, and that name can end up in the config.
+    let loose = crate::gpus::tune_runner::tests::write_valid_tune_fixture(
+        &huggingface_hub_cache_dir(),
+        "loose.gguf",
+    );
+    let package = mesh_llm_skippy_adapter::synthetic_direct_gguf_package("loose", &loose).unwrap();
+    let content_ref =
+        mesh_llm_skippy_adapter::local_gguf::content_ref(&package.source_model_sha256);
+    let configured = resolve_configured_tune_targets(&mesh_config_with_models(&[content_ref]));
+    assert!(configured.errors.is_empty(), "{:?}", configured.errors);
+    assert_eq!(
+        configured.resolved[0].resolved_path,
+        loose.canonicalize().unwrap()
+    );
 }
 
 #[test]

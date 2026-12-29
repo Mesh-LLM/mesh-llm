@@ -102,10 +102,10 @@ fn release_warnings(
         &loaded.release_version,
         &loaded.native_runtime_id,
     );
-    if let Some(error) = &loaded.catalog_error {
+    if let Some(error) = &loaded.download_error {
         for warning in &mut warnings {
             warning.push_str(&format!(
-                " This start could not read the runtime catalog: {error}"
+                " This start could not download a runtime: {error}"
             ));
         }
     }
@@ -203,12 +203,12 @@ mod tests {
         }
     }
 
-    fn loaded(release: &str, id: &str, catalog_error: Option<&str>) -> LoadedNativeRuntime {
+    fn loaded(release: &str, id: &str, download_error: Option<&str>) -> LoadedNativeRuntime {
         LoadedNativeRuntime {
             native_runtime_id: id.to_string(),
             release_version: release.to_string(),
             libraries: Vec::new(),
-            catalog_error: catalog_error.map(ToString::to_string),
+            download_error: download_error.map(ToString::to_string),
         }
     }
 
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unread_catalog_is_named_as_the_reason_for_the_unused_gpu() {
+    fn a_failed_download_is_named_as_the_reason_for_the_unused_gpu() {
         let warnings = release_warnings(
             vec![installed("0.80.0", "cpu", NativeRuntimeBackend::cpu())],
             &cuda12_host(),
@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
             warnings[0].contains("no cuda runtime is installed")
-                && warnings[0].contains("could not read the runtime catalog: 404 Not Found"),
+                && warnings[0].contains("could not download a runtime: 404 Not Found"),
             "{}",
             warnings[0]
         );
