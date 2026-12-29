@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone, serde::Serialize)]
 pub struct HostMetricsSample {
     pub cpu_logical_count: Option<u32>,
     pub cpu_utilization: Option<f64>,
@@ -11,14 +11,14 @@ pub struct HostMetricsSample {
     pub filesystems: Vec<FilesystemSample>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct FilesystemSample {
     pub role: String,
     pub limit_bytes: Option<u64>,
     pub used_bytes: Option<u64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct GpuMetricsSample {
     pub index: u32,
     pub name: Option<String>,
@@ -364,8 +364,13 @@ fn read_memory_macos() -> Option<(u64, u64)> {
         4096
     };
 
-    // XNU includes speculative pages in free_count.
-    let available_bytes = u64::from(vm_stat.free_count).saturating_mul(page_size);
+    // Estimate reclaimable file cache too. Speculative pages are already
+    // in free_count and must not be counted a second time as file-backed.
+    let cached = vm_stat
+        .external_page_count
+        .saturating_sub(vm_stat.speculative_count);
+    let available_bytes =
+        (u64::from(vm_stat.free_count) + u64::from(cached)).saturating_mul(page_size);
     let used_bytes = total_bytes.saturating_sub(available_bytes);
     Some((total_bytes, used_bytes))
 }

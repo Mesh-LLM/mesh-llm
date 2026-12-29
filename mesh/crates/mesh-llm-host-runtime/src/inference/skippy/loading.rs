@@ -31,7 +31,7 @@ impl SkippyModelHandle {
     pub(crate) fn output_activation_boundary(
         &self,
     ) -> Option<skippy_runtime::ActivationBoundaryDesc> {
-        self.runtime.output_activation_boundary()
+        self.loaded.runtime.output_activation_boundary()
     }
 
     pub(super) fn resolved_mtp_source(
@@ -72,13 +72,10 @@ impl SkippyModelHandle {
         })
     }
 
-    fn load_local(
-        options: SkippyModelLoadOptions,
-        hook_policy: Option<Arc<dyn InferenceHookPolicy>>,
-        guardrail_telemetry: survey::SurveyTelemetry,
-        model_open_events: Option<NativeModelOpenEvents>,
-    ) -> Result<Self> {
-        let stage_config = single_stage_config(&options)?;
+    fn build_local_runtime_options_from_stage_config(
+        stage_config: StageConfig,
+        options: &SkippyModelLoadOptions,
+    ) -> EmbeddedRuntimeOptions {
         let mtp_source = Self::resolved_mtp_source(
             options.native_mtp_enabled,
             options
@@ -86,21 +83,38 @@ impl SkippyModelHandle {
                 .as_ref()
                 .and_then(|args| args.native_mtp_draft_model_path.as_deref()),
         );
-        let runtime_options = EmbeddedRuntimeOptions {
-            config: stage_config,
-            topology: None,
-            n_threads: options.n_threads,
-            n_threads_batch: options.n_threads_batch,
-            mtp_source,
-            recurrent_rollback_tokens: 0,
-            metrics_otlp_grpc: options.telemetry.metrics_otlp_grpc.clone(),
-            telemetry_queue_capacity: options.telemetry.queue_capacity,
-            telemetry_level: options.telemetry.level,
-            session_lifecycle_observer: Some(Arc::new(
-                runtime_events::SkippySessionRuntimeEventObserver::new(),
-            )),
-            receipts: options.receipts.clone().map(Into::into),
-        };
+        let mut runtime_options = EmbeddedRuntimeOptions::new(stage_config);
+        runtime_options.n_threads = options.n_threads;
+        runtime_options.n_threads_batch = options.n_threads_batch;
+        runtime_options.mtp_source = mtp_source;
+        runtime_options.metrics_otlp_grpc = options.telemetry.metrics_otlp_grpc.clone();
+        runtime_options.telemetry_queue_capacity = options.telemetry.queue_capacity;
+        runtime_options.telemetry_level = options.telemetry.level;
+        runtime_options.session_lifecycle_observer = Some(Arc::new(
+            runtime_events::SkippySessionRuntimeEventObserver::new(),
+        ));
+        runtime_options.receipts = options.receipts.clone().map(Into::into);
+        runtime_options.local_stream_mode = options.local_stream_mode;
+        runtime_options
+    }
+
+    fn build_local_runtime_options(
+        options: &SkippyModelLoadOptions,
+    ) -> Result<EmbeddedRuntimeOptions> {
+        let stage_config = single_stage_config(options)?;
+        Ok(Self::build_local_runtime_options_from_stage_config(
+            stage_config,
+            options,
+        ))
+    }
+
+    fn load_local(
+        options: SkippyModelLoadOptions,
+        hook_policy: Option<Arc<dyn InferenceHookPolicy>>,
+        guardrail_telemetry: survey::SurveyTelemetry,
+        model_open_events: Option<NativeModelOpenEvents>,
+    ) -> Result<Self> {
+        let runtime_options = Self::build_local_runtime_options(&options)?;
         let embedded_args = options.embedded_openai.unwrap_or_else(|| {
             resolver::ResolvedEmbeddedOpenAiArgs::direct_single_stage_defaults(
                 options.model_id,
@@ -158,20 +172,14 @@ impl SkippyModelHandle {
         );
         let session_observer: Arc<dyn skippy_serving::runtime_state::SessionLifecycleObserver> =
             Arc::new(runtime_events::SkippySessionRuntimeEventObserver::new());
+        let mut runtime_options = EmbeddedRuntimeOptions::new(config);
+        runtime_options.mtp_source = mtp_source;
+        runtime_options.metrics_otlp_grpc = telemetry.metrics_otlp_grpc.clone();
+        runtime_options.telemetry_queue_capacity = telemetry.queue_capacity;
+        runtime_options.telemetry_level = telemetry.level;
+        runtime_options.session_lifecycle_observer = Some(session_observer);
         Self::load_stage0_runtime_options_with_openai_args(
-            EmbeddedRuntimeOptions {
-                config,
-                topology: None,
-                n_threads: None,
-                n_threads_batch: None,
-                mtp_source,
-                recurrent_rollback_tokens: 0,
-                metrics_otlp_grpc: telemetry.metrics_otlp_grpc.clone(),
-                telemetry_queue_capacity: telemetry.queue_capacity,
-                telemetry_level: telemetry.level,
-                session_lifecycle_observer: Some(session_observer),
-                receipts: None,
-            },
+            runtime_options,
             embedded_args,
             hook_policy,
             telemetry,
@@ -259,7 +267,7 @@ impl SkippyModelHandle {
         request.serving_telemetry = Some(telemetry);
         let model =
             Self::finish_load_with_open_events(request, guardrails.config, model_open_events)?;
-        register_stage0_compute_meter(&model.config.run_id, &model.runtime);
+        register_stage0_compute_meter(&model.config.run_id, &model.loaded.runtime);
         Ok(model)
     }
 
@@ -314,10 +322,9 @@ impl SkippyModelHandle {
     ) -> Result<Self> {
         let loaded = request.load()?;
         Ok(Self {
-            runtime: loaded.runtime,
-            backend: loaded.backend,
-            config: loaded.config,
-            thinking: loaded.thinking,
+            backend: loaded.backend.clone(),
+            config: loaded.config.clone(),
+            thinking: loaded.thinking.clone(),
             openai_guardrails,
             started_at_unix_nanos: now_unix_nanos(),
             status: Arc::new(Mutex::new(HandleState {
@@ -325,7 +332,7 @@ impl SkippyModelHandle {
                 stopped_at_unix_nanos: None,
                 last_error: None,
             })),
-            _prediction_return_listener: loaded.prediction_return_listener,
+            loaded,
         })
     }
 
@@ -347,7 +354,33 @@ impl SkippyModelHandle {
 
 fn audit_load(load: impl FnOnce() -> Result<SkippyModelHandle>) -> Result<SkippyModelHandle> {
     let mut audit = NativeSkippyStartupAudit::new();
-    let model = load()?;
+    let model = load().map_err(lost_gpu::explain)?;
     audit.mark_ready();
     Ok(model)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skippy_inference_api::LocalStreamMode;
+
+    #[test]
+    fn build_local_runtime_options_propagates_local_stream_mode() {
+        let legacy = SkippyModelLoadOptions::for_direct_gguf("test-model", "test-model.gguf");
+        let legacy_runtime = SkippyModelHandle::build_local_runtime_options_from_stage_config(
+            StageConfig::default(),
+            &legacy,
+        );
+        assert_eq!(legacy_runtime.local_stream_mode, LocalStreamMode::Legacy);
+
+        let experimental = legacy.with_local_stream_mode(LocalStreamMode::ExperimentalStreaming);
+        let experimental_runtime = SkippyModelHandle::build_local_runtime_options_from_stage_config(
+            StageConfig::default(),
+            &experimental,
+        );
+        assert_eq!(
+            experimental_runtime.local_stream_mode,
+            LocalStreamMode::ExperimentalStreaming
+        );
+    }
 }

@@ -49,6 +49,19 @@ pub(super) fn apply_model_fit_behavior(
             set_numeric(setting, Some(0.0), None, Some(1.0), None);
             push_prefix_cache_disable(setting, prefix);
         }
+        "prefix_cache.shutdown_flush_budget_bytes"
+        | "prefix_cache.shutdown_flush_timeout_ms"
+        | "prefix_cache.model_disk_budget_bytes" => {
+            set_numeric(setting, Some(1.0), None, Some(1.0), None);
+            push_prefix_cache_disable(setting, prefix);
+        }
+        "prefix_cache.model_disk_low_water_percent" => {
+            set_numeric(setting, Some(1.0), Some(99.0), Some(1.0), Some("%"));
+            push_prefix_cache_disable(setting, prefix);
+        }
+        "prefix_cache.turn_persistence"
+        | "prefix_cache.record_format"
+        | "prefix_cache.shutdown_flush" => push_prefix_cache_disable(setting, prefix),
         "keep_tokens" => {
             set_numeric(setting, Some(0.0), None, Some(1.0), Some("tokens"));
             push_constraint(

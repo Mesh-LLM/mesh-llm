@@ -429,15 +429,11 @@ fn built_in_schema_covers_t5_fallback_choices_or_keeps_open_text_intentional() {
         ),
         (
             "defaults.speculative.draft_cache_type_k",
-            vec![
-                "auto", "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1",
-            ],
+            crate::KV_CACHE_TYPES.to_vec(),
         ),
         (
             "defaults.speculative.draft_cache_type_v",
-            vec![
-                "auto", "f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1",
-            ],
+            crate::KV_CACHE_TYPES.to_vec(),
         ),
     ] {
         assert_eq!(

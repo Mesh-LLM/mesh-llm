@@ -4,7 +4,7 @@
 //! selection are owned by `mesh_llm_membership::announcements`.
 
 use super::{
-    ModelDemand, ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
+    ModelRuntimeDescriptor, Node, NodeRole, PeerAnnouncement, ServedModelDescriptor,
     SignedNodeOwnership, infer_remote_served_descriptors,
 };
 use crate::mesh::requirements::current_time_unix_ms;
@@ -12,6 +12,7 @@ use crate::models::append_external_inference_models;
 use std::collections::HashMap;
 
 pub(crate) struct LocalAnnouncementData {
+    peer_rtt_ms: std::collections::BTreeMap<String, u32>,
     role: NodeRole,
     first_joined_mesh_ts: Option<u64>,
     models: Vec<String>,
@@ -21,7 +22,6 @@ pub(crate) struct LocalAnnouncementData {
     available_models: Vec<String>,
     requested_models: Vec<String>,
     explicit_model_interests: Vec<String>,
-    model_demand: HashMap<String, ModelDemand>,
     mesh_id: Option<String>,
     mesh_policy_hash: Option<String>,
     signed_genesis_policy: Option<crate::SignedMeshGenesisPolicy>,
@@ -138,7 +138,16 @@ impl Node {
             ),
             _ => None,
         };
+        let peer_rtt_ms = self
+            .state
+            .lock()
+            .await
+            .peers
+            .iter()
+            .filter_map(|(id, peer)| Some((id.to_string(), peer.stage_path_rtt_ms()?)))
+            .collect();
         LocalAnnouncementData {
+            peer_rtt_ms,
             role: self.role.lock().await.clone(),
             first_joined_mesh_ts: *self.first_joined_mesh_ts.lock().await,
             models,
@@ -148,7 +157,6 @@ impl Node {
             available_models: self.available_models.lock().await.clone(),
             requested_models: self.requested_models.lock().await.clone(),
             explicit_model_interests: self.explicit_model_interests.lock().await.clone(),
-            model_demand: self.get_demand(),
             mesh_id,
             mesh_policy_hash,
             signed_genesis_policy,
@@ -189,7 +197,7 @@ impl Node {
             .inference_models()
             .await
             .unwrap_or_else(|error| {
-                tracing::debug!(%error, "failed to collect plugin inference models");
+                tracing::debug!(%error, "failed to collect plugin inference models for gossip");
                 Vec::new()
             })
     }
@@ -210,18 +218,20 @@ impl Node {
         let Ok(endpoints) = plugin_manager.inference_endpoints().await else {
             return Vec::new();
         };
-        endpoints
-            .into_iter()
-            .flat_map(|endpoint| {
-                let protocol = endpoint.protocol;
-                endpoint.models.into_iter().map(move |model_name| {
-                    crate::plugin::inference_routing::plugin_inference_descriptor(
-                        &model_name,
-                        protocol.as_deref(),
-                    )
-                })
-            })
-            .collect()
+        let mut descriptors = Vec::new();
+        for endpoint in endpoints {
+            let sizes_b = plugin_manager
+                .endpoint_parameter_counts_b(&endpoint.plugin_name, &endpoint.endpoint_id)
+                .await;
+            descriptors.extend(endpoint.models.iter().map(|model_name| {
+                crate::plugin::inference_routing::plugin_inference_descriptor(
+                    model_name,
+                    endpoint.protocol.as_deref(),
+                    sizes_b.get(model_name).copied(),
+                )
+            }));
+        }
+        descriptors
     }
 
     pub(crate) async fn local_descriptors_with_plugins(&self) -> Vec<ServedModelDescriptor> {
@@ -259,7 +269,9 @@ impl Node {
             requested_models: data.requested_models,
             explicit_model_interests: data.explicit_model_interests,
             version: Some(crate::VERSION.to_string()),
-            model_demand: data.model_demand,
+            // Demand stays on the node that saw the requests: a peer can name
+            // any number of models, and a merged map would carry them onward.
+            model_demand: HashMap::new(),
             mesh_id: data.mesh_id,
             mesh_policy_hash: data.mesh_policy_hash,
             gpu_name: self.enumerate_host.then(|| self.gpu_name.clone()).flatten(),
@@ -295,6 +307,7 @@ impl Node {
             private_routing_supported: true,
             persistent_lane_marker_supported: true,
             refuses_peer_model_downloads: !self.peer_stage_source_fetch.allows_fetch(),
+            peer_rtt_ms: data.peer_rtt_ms,
             advertised_model_throughput: data.advertised_model_throughput,
             cache_affinity: data.cache_affinity,
             latency_ms: None,

@@ -114,7 +114,7 @@ Single QUIC connection per peer, multiplexed by 1-byte prefix:
 
 | Byte | Type | Purpose | Format |
 |------|------|---------|--------|
-| 0x01 | GOSSIP | Peer announcements (role, serving, VRAM, models, explicit interest, demand, mesh_id) | protobuf `GossipFrame` |
+| 0x01 | GOSSIP | Peer announcements (role, serving, VRAM, models, explicit interest, mesh_id) | protobuf `GossipFrame` |
 | 0x02 | TUNNEL | TCP relay for remote runtime compute traffic | raw TCP relay |
 | 0x03 | TUNNEL_MAP | B2B tunnel port map exchange | protobuf `TunnelMap` |
 | 0x04 | TUNNEL_HTTP | TCP relay to a remote node's HTTP API | raw TCP relay |
@@ -171,6 +171,13 @@ Every mesh has a stable `mesh_id`:
 - **Legacy unnamed unrestricted mesh**: random UUID, persisted to
   `~/.mesh-llm/mesh-id`
 
+A node on a throwaway key (`MESH_LLM_EPHEMERAL_KEY`, or a client without
+`MESH_LLM_NODE_KEY_PATH`) neither reads nor saves the genesis policy, the mesh
+ID or the Nostr key, so an unnamed, published or requirement-aware mesh that it
+starts gets a new ID on every run. An unrestricted mesh with `--mesh-name` and no
+`--publish` is the exception: its ID is a hash of the name alone, the same for every
+node that uses that name.
+
 For requirement-aware meshes, the immutable inputs are node-version bounds,
 protocol-generation bounds, and release-attestation policy. Local owner-trust
 policy is excluded from the mesh identity hash.
@@ -178,6 +185,8 @@ policy is excluded from the mesh identity hash.
 Propagated via gossip (`PeerAnnouncement.mesh_id`) and routing table (`RoutingTable.mesh_id`).
 Published in Nostr listings (`MeshListing.mesh_id`).
 Saved to `~/.mesh-llm/last-mesh` on successful join for sticky preference scoring.
+A client on a throwaway key saves it to `~/.mesh-llm/client-last-mesh` instead, and
+a node run with `MESH_LLM_EPHEMERAL_KEY` saves none.
 
 Mesh metadata and admission facts are different things:
 
@@ -278,11 +287,35 @@ Scales to hundreds of clients without O(n²) gossip cost.
 
 ## Demand-Aware Rebalancing
 
-- `record_request(model)` increments per-model counter on every API proxy request
-- `snapshot_request_rates()` computes delta each gossip cycle (requests/min)
-- Rates gossipped in `PeerAnnouncement.request_rates`
+- `record_request(model)` increments the local per-model demand counter on every API proxy request (and on peer requests for models this node runs)
+- Demand stays local to each node and is not gossiped across the mesh
 - Standby nodes check on 60s timer + topology changes via `tokio::select!`
 - Promotion triggers: (1) model with 0 servers, (2) ≥3x demand imbalance + ≥10 req/min, (3) single hot model ≥10 req/min
+
+## Direct-Path Address Advertisement
+
+Iroh finds direct paths: the relay handles discovery and hole punching, and
+traffic moves to a direct UDP path when one works. Mesh's job is to give it
+correct candidates, never to remove working ones.
+
+Public candidates in invites and gossip come from three sources, strongest first:
+
+1. **Host-published port forward.** Providers with a static inbound forward
+   (vast.ai: `PUBLIC_IPADDR` + `VAST_UDP_PORT_<bind>`, read from our env or
+   PID 1's) publish the tuple inbound packets actually arrive on. It goes to
+   iroh's `external_addr` and is the startup public address.
+2. **Relay-observed tuple (QAD).** This shows how our *outgoing* packets leave,
+   so it carries a NAT-mapped port (#1300, #1774). When outbound mapping and
+   inbound forwarding differ, as on vast where outgoing packets keep the bind
+   port, it is unreachable inbound and must not displace (1).
+3. **Locally enumerated public IPv4.** Its port was never verified, so it only
+   fills a gap.
+
+The startup public address replaces same-IP candidates in the advertisement,
+because an unverified same-IP tuple sorts first and is dead (#1300).
+
+Placement uses the RTT iroh measures on the path it has selected. A relayed
+link is costed at its real RTT, with no separate multiplier.
 
 ## Latency-Aware Tensor Split
 
@@ -394,9 +427,11 @@ provides the same read-only model search payload as `mesh-llm models search --js
 to operators and future UI flows without requiring CLI output parsing.
 `/api/model-interests` is intentionally local-node-only in phase 2: it stores
 explicit interest on the connected host and advertises those canonical refs
-through gossip for read-only mesh target ranking. `/api/model-targets` combines
-local and peer explicit interest with active demand and current serving
-visibility; it does not launch, unload, or auto-assign models by itself. Entries
+through gossip for read-only target ranking. Only direct peers use them: a
+relayed signed record still carries them, but only older nodes apply them.
+`/api/model-targets` combines local and peer explicit interest with active
+demand and current serving visibility; it does not launch, unload, or
+auto-assign models by itself. Entries
 should use canonical refs such as `org/repo@rev:variant`. Mesh management works
 without the HTML via curl/scripts.
 
@@ -413,8 +448,9 @@ reconciliation does not download models, start split serving, or act on
 requested-only seed interest.
 
 `/api/model-targets` keeps raw inputs and computed hints separate. Each target
-reports `signals` from observed mesh state (`explicit_interest_count`,
-`request_count`, `last_active_secs_ago`, `serving_node_count`, and `requested`)
+reports `signals` from observed state (`explicit_interest_count` from this
+node and its direct peers; `serving_node_count` across the mesh;
+`request_count`, `last_active_secs_ago`, and `requested` from this node)
 alongside `derived` hints (`target_rank`, `wanted`, and optional
 `wanted_reason`) plus `capacity_advice`. Capacity advice is also advisory: it
 uses existing catalog size and node VRAM signals to report whether a target is
@@ -510,7 +546,7 @@ backend reports no selectable GPU.
 | `available_model_metadata` | `repeated CompactModelMetadata` | GGUF-derived metadata per available model |
 | `available_model_sizes` | `map<string, uint64>` | File sizes in bytes per model name |
 | `mesh_id` | `optional string` | Stable mesh identity (self entry only) |
-| `demand` | `repeated ModelDemandEntry` | Per-model demand entries (self entry only) |
+| `demand` | `repeated ModelDemandEntry` | Sent empty and ignored on receipt; older nodes may still fill it (self entry only) |
 
 GGUF-derived metadata (architecture, quantization type, tokenizer, RoPE parameters, expert counts) is transported via `CompactModelMetadata` in the `available_model_metadata` field. This lets peers learn model capabilities without downloading the file. The `ScannedModel` type in the proto schema carries the same information for catalog-level model listings. Current gossip sanitization still strips `available_models`, `available_model_metadata`, and `available_model_sizes` before sending announcements on the wire, so these schema fields remain compatibility surface rather than a second transitive model-inventory source.
 

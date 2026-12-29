@@ -55,8 +55,6 @@ async fn success_envelope(
             ensure_model: None,
             drain_model: None,
             kv_cache: None,
-            get_status: None,
-            watch_status: None,
         }),
         error: None,
     }

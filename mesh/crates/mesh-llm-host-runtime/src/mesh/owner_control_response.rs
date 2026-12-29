@@ -22,11 +22,27 @@ pub(super) fn apply_response_envelope(
             ensure_model: None,
             drain_model: None,
             kv_cache: None,
-            get_status: None,
-            watch_status: None,
         }),
         error: None,
     }
+}
+
+pub(super) fn config_conflict(
+    request_id: u64,
+    expected_revision: u64,
+    current_revision: u64,
+) -> node::OwnerControlEnvelope {
+    let message = if current_revision == expected_revision {
+        "Config changed on disk. Check the file, restore it if missing, and validate its access rules before restarting the node. Fetch a fresh snapshot before applying again."
+    } else {
+        "revision conflict: expected_revision does not match current"
+    };
+    super::owner_control::owner_control_error_envelope(
+        node::OwnerControlErrorCode::RevisionConflict,
+        Some(request_id),
+        Some(current_revision),
+        message,
+    )
 }
 
 pub(super) fn config_diagnostics_to_proto(

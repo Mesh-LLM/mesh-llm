@@ -1,7 +1,6 @@
 mod control_plane;
 pub(crate) mod release_attestation;
 
-pub(crate) use self::control_plane::proto_signed_node_ownership_to_local;
 pub use self::control_plane::{
     ControlPlaneAuthError, verify_control_plane_peer_ownership, verify_control_plane_target_node,
 };
@@ -19,11 +18,10 @@ pub use mesh_llm_identity::{
     DEFAULT_OWNER_ACCOUNT, KEYCHAIN_SERVICE, KeystoreInfo, NodeOwnershipClaim, OpenedMessage,
     OwnerKeychainLoadError, OwnerKeypair, OwnershipStatus, OwnershipSummary,
     SignedEncryptedEnvelope, SignedNodeOwnership, TrustPolicy, TrustStore,
-    certificate_needs_renewal, default_keystore_path, default_node_ownership_path,
-    default_trust_store_path, keychain_available, keychain_delete, keychain_get, keychain_set,
-    keystore_exists, keystore_metadata, load_keystore, load_node_ownership,
-    load_owner_keypair_from_keychain, load_trust_store, open_message, owner_id_from_verifying_key,
-    owner_keychain_account_for_path, save_keystore, save_keystore_with_keychain,
-    save_node_ownership, save_trust_store, seal_message, sign_node_ownership,
-    verify_node_ownership,
+    certificate_needs_renewal, default_keystore_path, default_trust_store_path, find_trust_store,
+    keychain_available, keychain_delete, keychain_get, keychain_set, keystore_exists,
+    keystore_metadata, load_keystore, load_node_ownership, load_owner_keypair_from_keychain,
+    load_trust_store, open_message, owner_id_from_verifying_key, owner_keychain_account_for_path,
+    read_trust_store, save_keystore, save_keystore_with_keychain, save_node_ownership,
+    save_trust_store, seal_message, sign_node_ownership, verify_node_ownership,
 };

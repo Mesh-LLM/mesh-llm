@@ -8,27 +8,27 @@ use super::{
     mesh_peer_operational_context, parse_invite_token, record_mesh_operational_event,
     record_mesh_operational_event_with_context,
 };
-use crate::crypto::{OwnershipSummary, verify_node_ownership};
+use crate::crypto::{OwnershipSummary, SignedNodeOwnership, verify_node_ownership};
 use crate::mesh::peer_state::policy_accepts_peer;
 use crate::mesh::plugin_keys::Announced;
 use crate::mesh::requirements::current_time_unix_ms;
 use crate::mesh::stage_transport::PeerLifecycleCaptureEvent;
-use crate::protocol::{
-    ControlProtocol, GossipWithPluginKeys, NODE_PROTOCOL_GENERATION, OutboundGossip, STREAM_GOSSIP,
-    connection_protocol, decode_gossip_frame_and_plugin_keys, read_len_prefixed,
-    write_gossip_payload,
-};
+use crate::protocol::{ControlProtocol, NODE_PROTOCOL_GENERATION};
 use anyhow::Result;
 use iroh::{EndpointAddr, EndpointId, endpoint::Connection};
 use mesh_llm_membership::announcements::{
     RebroadcastAnnouncements, peer_is_idle_transitive_client, version_allowed_for_rebroadcast,
 };
 
+use mesh_llm_membership::state::MembershipState;
 use mesh_llm_membership::transitions::{TransitiveMention, TransitivePeerUpdate};
+use tokio::sync::MutexGuard;
 
 mod admission;
 mod discovery;
+pub(in crate::mesh) mod exchange;
 pub(super) use discovery::{PendingDiscovery, ReservedDial};
+use exchange::ReceivedGossip;
 pub(super) mod reply_limit;
 
 /// Minimum peer version we accept into the local mesh table and re-broadcast.
@@ -81,9 +81,7 @@ pub(crate) struct JoinProbeCandidate {
 pub(crate) struct JoinProbeSuccess {
     candidate: JoinProbeCandidate,
     conn: Connection,
-    announcements: Vec<(EndpointAddr, PeerAnnouncement)>,
-    /// The candidate's verified plugin keys, stored only once it is admitted.
-    plugin_keys: Announced,
+    reply: ReceivedGossip,
     rtt_ms: u32,
     elapsed: std::time::Duration,
 }
@@ -107,8 +105,7 @@ impl JoinProbeSuccess {
                 addr,
             },
             conn,
-            announcements,
-            plugin_keys: Announced::default(),
+            reply: ReceivedGossip::new_for_tests(announcements),
             rtt_ms,
             elapsed: std::time::Duration::from_millis(0),
         }
@@ -116,7 +113,7 @@ impl JoinProbeSuccess {
 
     /// The plugin keys the candidate announced in its gossip.
     pub(super) fn with_plugin_keys(mut self, plugin_keys: impl Into<Announced>) -> Self {
-        self.plugin_keys = plugin_keys.into();
+        self.reply.plugin_keys = plugin_keys.into();
         self
     }
 }
@@ -246,9 +243,8 @@ impl Node {
                 .await
             {
                 if let Some(ref their_id) = ann.mesh_id {
-                    self.set_mesh_id(their_id.clone()).await;
+                    self.set_mesh_id_from_peer(remote, their_id.clone()).await;
                 }
-                self.merge_remote_demand(&ann.model_demand);
                 if let Some(rtt_ms) = context.rtt_ms {
                     self.update_peer_rtt(remote, rtt_ms).await;
                 }
@@ -309,6 +305,17 @@ impl Node {
             direct_peer_requirements_validated: true,
             ..context
         };
+        self.apply_validated_announcements(their_announcements, context)
+            .await
+    }
+
+    /// Applies announcements from a sender whose own entry already passed
+    /// validation, in this frame or an earlier one of the same exchange.
+    async fn apply_validated_announcements(
+        &self,
+        their_announcements: &[(EndpointAddr, PeerAnnouncement)],
+        context: AnnouncedPeerContext,
+    ) -> Result<()> {
         for (addr, ann) in their_announcements {
             self.apply_announced_peer(addr.id, addr, ann, context)
                 .await?;
@@ -369,20 +376,37 @@ impl Node {
 
     pub(crate) async fn remove_disallowed_peer(&self, id: EndpointId) {
         let mut state = self.state.lock().await;
+        self.unlist_refused_peer(&mut state, id);
+    }
+
+    /// Drops a refused peer from the table and tells the plugins, which hear of
+    /// every peer that is listed. They do in a task of its own, because the caller
+    /// may end with the connection of the peer.
+    fn unlist_refused_peer(&self, state: &mut MembershipState, id: EndpointId) {
         self.plugin_keys.purge_peer(id);
+        let peer = state.peers.get(&id).cloned();
         if let Some(admitted_count) = state.remove_disallowed_peer(id) {
             let _ = self.peer_change_tx.send(admitted_count);
+            let node = self.clone();
+            tokio::spawn(async move {
+                node.emit_plugin_mesh_event(
+                    crate::plugin::proto::mesh_event::Kind::PeerDown,
+                    peer.as_ref(),
+                    String::new(),
+                )
+                .await;
+            });
         }
     }
 
-    pub(crate) async fn direct_peer_owner_summary(
+    pub(crate) async fn peer_owner_summary(
         &self,
         id: EndpointId,
-        ann: &PeerAnnouncement,
+        attestation: Option<&SignedNodeOwnership>,
     ) -> OwnershipSummary {
         let trust_store = self.trust_store.lock().await.clone();
         verify_node_ownership(
-            ann.owner_attestation.as_ref(),
+            attestation,
             id.as_bytes(),
             &trust_store,
             self.trust_policy,
@@ -398,8 +422,31 @@ impl Node {
         if policy_accepts_peer(self.trust_policy, owner_summary) {
             return false;
         }
+        let state = self.state.lock().await;
+        self.refuse_peer(state, id, owner_summary).await;
+        true
+    }
 
-        let mut state = self.state.lock().await;
+    /// Drops a peer and closes its connection, unless the certificate it is
+    /// listed with is accepted: the refused one may come from an older
+    /// announcement. Says whether it did.
+    ///
+    /// Takes over the lock, so that a caller can verify the listed certificate
+    /// and refuse the peer before a renewed one is listed.
+    pub(super) async fn refuse_peer(
+        &self,
+        mut state: MutexGuard<'_, MembershipState>,
+        id: EndpointId,
+        owner_summary: &OwnershipSummary,
+    ) -> bool {
+        if let Some(peer) = state.peers.get(&id).filter(|peer| peer.is_admitted()) {
+            let listed = self
+                .peer_owner_summary(id, peer.owner_attestation.as_ref())
+                .await;
+            if policy_accepts_peer(self.trust_policy, &listed) {
+                return false;
+            }
+        }
         let last_status = state.policy_rejected_peers.get(&id).cloned();
         let newly_rejected = last_status.as_ref() != Some(&owner_summary.status);
         if newly_rejected {
@@ -412,10 +459,8 @@ impl Node {
                 .policy_rejected_peers
                 .insert(id, owner_summary.status.clone());
         }
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
+        let connection = state.connections.get(&id).cloned();
         drop(state);
         if newly_rejected
             && let Some(reason) =
@@ -425,6 +470,10 @@ impl Node {
                 MeshOperationalEvent::GossipPolicyRejected(reason),
                 mesh_peer_operational_context(id, self.authenticated_peer_path(id).await),
             );
+        }
+        // Otherwise the streams it already opened would keep running.
+        if let Some(connection) = connection {
+            connection.close(0u32.into(), b"owner-policy");
         }
         true
     }
@@ -455,18 +504,18 @@ impl Node {
         }
     }
 
-    pub(crate) async fn upsert_existing_direct_peer(
+    async fn upsert_existing_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
         now: std::time::Instant,
-    ) -> bool {
-        let mut state = self.state.lock().await;
+    ) {
         let Some(update) = state.upsert_existing_direct_peer(id, addr, ann, owner_summary, now)
         else {
-            return false;
+            return;
         };
         drop(state);
         self.publish_direct_peer_update(
@@ -476,17 +525,16 @@ impl Node {
             update.admitted_count,
         )
         .await;
-        true
     }
 
-    pub(crate) async fn insert_new_direct_peer(
+    async fn insert_new_direct_peer(
         &self,
+        mut state: MutexGuard<'_, MembershipState>,
         id: EndpointId,
         addr: EndpointAddr,
         ann: &PeerAnnouncement,
         owner_summary: OwnershipSummary,
     ) {
-        let mut state = self.state.lock().await;
         tracing::info!(
             "Peer added: {} role={:?} vram={:.1}GB assigned={:?} catalog={:?} (total: {})",
             id.fmt_short(),
@@ -535,11 +583,8 @@ impl Node {
         )
         .await
         {
-            Ok(Ok(((their_announcements, their_plugin_keys), rtt_ms))) => {
-                self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, true)
-                    .await?;
-                self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-                    .await;
+            Ok(Ok((reply, rtt_ms))) => {
+                self.apply_gossip_reply(remote, reply, rtt_ms, true).await?;
                 if !self.state.lock().await.connections.contains_key(&remote) {
                     self.refresh_gossip_path_rtt_for_connection(remote, &conn, Some(rtt_ms))
                         .await;
@@ -684,9 +729,8 @@ impl Node {
         let started = std::time::Instant::now();
         let result = tokio::time::timeout(CLIENT_AUTO_JOIN_PROBE_TIMEOUT, async {
             let conn = connect_mesh(&self.endpoint, candidate.addr.clone()).await?;
-            let ((announcements, plugin_keys), rtt_ms) =
-                self.gossip_round_trip(&conn, peer_id).await?;
-            Ok::<_, anyhow::Error>((conn, announcements, plugin_keys, rtt_ms))
+            let (reply, rtt_ms) = self.gossip_round_trip(&conn, peer_id).await?;
+            Ok::<_, anyhow::Error>((conn, reply, rtt_ms))
         })
         .await
         .map_err(|_| {
@@ -700,9 +744,8 @@ impl Node {
         Ok(JoinProbeSuccess {
             candidate,
             conn: result.0,
-            announcements: result.1,
-            plugin_keys: result.2,
-            rtt_ms: result.3,
+            reply: result.1,
+            rtt_ms: result.2,
             elapsed: started.elapsed(),
         })
     }
@@ -714,8 +757,7 @@ impl Node {
         let JoinProbeSuccess {
             candidate,
             conn,
-            announcements,
-            plugin_keys,
+            reply,
             rtt_ms,
             elapsed,
         } = success;
@@ -738,10 +780,7 @@ impl Node {
                 .await;
         });
 
-        if let Err(error) = self
-            .apply_gossip_announcements(peer_id, rtt_ms, &announcements, true)
-            .await
-        {
+        if let Err(error) = self.apply_gossip_reply(peer_id, reply, rtt_ms, true).await {
             // Drop the tracked entry AND close the QUIC connection. The
             // dispatcher task above holds its own `conn` clone, so removing the
             // map entry alone would leave a live, keep-alive'd connection and a
@@ -753,8 +792,6 @@ impl Node {
             record_mesh_operational_event(MeshOperationalEvent::AutoJoinFailed);
             return Err(error);
         }
-        self.store_plugin_keys_if_admitted(peer_id, plugin_keys)
-            .await;
 
         // Match `connect_to_peer`: the probe gossip RTT above likely reflects
         // relay latency, so refresh the selected-path/RTT after holepunch.
@@ -783,12 +820,9 @@ impl Node {
         remote: EndpointId,
         discover_peers: bool,
     ) -> Result<()> {
-        let ((their_announcements, their_plugin_keys), rtt_ms) =
-            self.gossip_round_trip(&conn, remote).await?;
-        self.apply_gossip_announcements(remote, rtt_ms, &their_announcements, discover_peers)
+        let (reply, rtt_ms) = self.gossip_round_trip(&conn, remote).await?;
+        self.apply_gossip_reply(remote, reply, rtt_ms, discover_peers)
             .await?;
-        self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-            .await;
         if !self.state.lock().await.connections.contains_key(&remote) {
             self.refresh_gossip_path_rtt_for_connection(remote, &conn, Some(rtt_ms))
                 .await;
@@ -799,49 +833,6 @@ impl Node {
         Ok(())
     }
 
-    /// One gossip exchange: the remote's announcements and verified plugin
-    /// keys, and the round-trip time. Validates the direct sender before
-    /// retaining signed records; the caller stores plugin keys only once
-    /// the remote is admitted (`store_plugin_keys_if_admitted`).
-    pub(crate) async fn gossip_round_trip(
-        &self,
-        conn: &Connection,
-        remote: EndpointId,
-    ) -> Result<(GossipWithPluginKeys, u32)> {
-        let protocol = connection_protocol(conn);
-        let t0 = std::time::Instant::now();
-        let (mut send, mut recv) = conn.open_bi().await?;
-        send.write_all(&[STREAM_GOSSIP]).await?;
-
-        let outbound = self.collect_outbound_gossip().await;
-        write_gossip_payload(
-            &mut send,
-            protocol,
-            &outbound,
-            self.endpoint.id(),
-            &self.plugin_keys.own_announced(),
-            &self.gossip_encoder,
-            remote,
-        )
-        .await?;
-        send.finish()?;
-
-        let buf = read_len_prefixed(&mut recv).await?;
-        let rtt_ms = t0.elapsed().as_millis() as u32;
-        let (inbound, their_plugin_keys) =
-            decode_gossip_frame_and_plugin_keys(protocol, remote, &buf)?;
-        self.validate_direct_announcement_before_payload_apply(
-            &inbound.announcements,
-            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
-        )
-        .await?;
-        let their_announcements = self.resolve_inbound_gossip(remote, inbound).await;
-
-        let _ = recv.read_to_end(0).await;
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        Ok(((their_announcements, their_plugin_keys), rtt_ms))
-    }
-
     /// Apply peer announcements and refresh observed path latency.
     pub(crate) async fn apply_gossip_announcements(
         &self,
@@ -850,6 +841,9 @@ impl Node {
         their_announcements: &[(EndpointAddr, PeerAnnouncement)],
         discover_peers: bool,
     ) -> Result<()> {
+        // A dial or redial is tracked only after this, so a reply with nothing
+        // live is the first connection back.
+        self.state.lock().await.forget_dead_peers_if_offline();
         self.apply_announced_peers_with_context(
             their_announcements,
             AnnouncedPeerContext {
@@ -869,74 +863,6 @@ impl Node {
         Ok(())
     }
 
-    /// A remote that reconnects in a loop gets the whole table a few times per
-    /// interval; after that it gets only our own announcement (#3070).
-    pub(super) async fn collect_gossip_reply(&self, remote: EndpointId) -> OutboundGossip {
-        if self.gossip_reply_limiter.allow_full_reply(remote) {
-            tracing::debug!("Inbound gossip from {}", remote.fmt_short());
-            return self.collect_outbound_gossip().await;
-        }
-        tracing::debug!(
-            remote = %remote.fmt_short(),
-            "Inbound gossip: full replies used up for this interval; replying with own announcement only"
-        );
-        self.collect_own_outbound_gossip().await
-    }
-
-    pub(super) async fn handle_gossip_stream(
-        &self,
-        remote: EndpointId,
-        protocol: ControlProtocol,
-        mut send: iroh::endpoint::SendStream,
-        mut recv: iroh::endpoint::RecvStream,
-    ) -> Result<()> {
-        let buf = super::pre_admission::read_pre_admission_frame(&mut recv).await?;
-        let (inbound, their_plugin_keys) =
-            decode_gossip_frame_and_plugin_keys(protocol, remote, &buf)?;
-        self.validate_direct_announcement_before_payload_apply(
-            &inbound.announcements,
-            AnnouncedPeerContext::direct(remote, Some(NODE_PROTOCOL_GENERATION)),
-        )
-        .await?;
-        let their_announcements = self.resolve_inbound_gossip(remote, inbound).await;
-        let negotiated_protocol_generation = match protocol {
-            ControlProtocol::ProtoV1 => Some(NODE_PROTOCOL_GENERATION),
-        };
-        let context = AnnouncedPeerContext::direct(remote, negotiated_protocol_generation);
-        self.validate_and_capture_inbound_gossip(protocol, &their_announcements, context)
-            .await?;
-
-        let outbound = self.collect_gossip_reply(remote).await;
-        write_gossip_payload(
-            &mut send,
-            protocol,
-            &outbound,
-            self.endpoint.id(),
-            &self.plugin_keys.own_announced(),
-            &self.gossip_encoder,
-            remote,
-        )
-        .await?;
-        send.finish()?;
-
-        let _ = recv.read_to_end(0).await;
-
-        self.apply_announced_peers(
-            remote,
-            &their_announcements,
-            None,
-            negotiated_protocol_generation,
-            true,
-        )
-        .await?;
-        self.store_plugin_keys_if_admitted(remote, their_plugin_keys)
-            .await;
-        self.refresh_gossip_path_rtt(remote, None).await;
-
-        self.enqueue_inbound_discovery(&their_announcements).await;
-
-        Ok(())
-    }
     /// Lists a peer's plugin keys only while it is an admitted member. Checked
     /// and written under the state lock, as every removal clears them, so a
     /// peer rejected or removed in between is never listed again.
@@ -1044,10 +970,7 @@ impl Node {
             );
             let mut state = self.state.lock().await;
             state.requirement_rejected_peers.insert(id);
-            self.plugin_keys.purge_peer(id);
-            if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-                let _ = self.peer_change_tx.send(admitted_count);
-            }
+            self.unlist_refused_peer(&mut state, id);
             return;
         }
         self.add_peer_after_direct_requirements_validated(
@@ -1083,12 +1006,17 @@ impl Node {
             self.remove_disallowed_peer(id).await;
             return false;
         }
-        let owner_summary = self.direct_peer_owner_summary(id, ann).await;
-        if self.reject_direct_peer_for_policy(id, &owner_summary).await {
+        // Held until the peer is listed: a revocation that comes in between
+        // would check the peers before this one is there.
+        let mut state = self.state.lock().await;
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
+        if !policy_accepts_peer(self.trust_policy, &owner_summary) {
+            self.refuse_peer(state, id, &owner_summary).await;
             self.capture_peer_rejected(id, &addr, ann, &owner_summary, "direct", None);
             return false;
         }
-        let mut state = self.state.lock().await;
         state.policy_rejected_peers.remove(&id);
         state.requirement_rejected_peers.remove(&id);
         if id == self.endpoint.id() {
@@ -1105,17 +1033,13 @@ impl Node {
                 id.fmt_short()
             ));
         }
-        let peer_exists = state.peers.contains_key(&id);
-        drop(state);
-        if peer_exists
-            && self
-                .upsert_existing_direct_peer(id, addr.clone(), ann, owner_summary.clone(), now)
-                .await
-        {
-            return true;
+        if state.peers.contains_key(&id) {
+            self.upsert_existing_direct_peer(state, id, addr, ann, owner_summary, now)
+                .await;
+        } else {
+            self.insert_new_direct_peer(state, id, addr, ann, owner_summary)
+                .await;
         }
-        self.insert_new_direct_peer(id, addr, ann, owner_summary)
-            .await;
         true
     }
 
@@ -1154,11 +1078,10 @@ impl Node {
         // /api/status, the UI, and routing all stop seeing them.
         let version_filtered = !version_allowed_for_rebroadcast(ann.version.as_deref());
         // Refuse transitive ingest of idle clients — clients that aren't
-        // asking for any model, aren't serving anything, and aren't hosting
-        // anything. They contribute nothing the mesh can use:
+        // serving anything and aren't hosting anything. They contribute
+        // nothing the mesh can use:
         //   - not routable to (no model to serve)
         //   - not findable (clients-don't-dial-clients by design)
-        //   - no demand signal (empty requested_models)
         //   - not relaying for us (no connection — purely transitive)
         // The moment any of those become non-empty, this filter stops firing
         // and the peer is admitted normally. Direct connections (`add_peer`)
@@ -1171,14 +1094,9 @@ impl Node {
             }
             return;
         }
-        let trust_store = self.trust_store.lock().await.clone();
-        let owner_summary = verify_node_ownership(
-            ann.owner_attestation.as_ref(),
-            id.as_bytes(),
-            &trust_store,
-            self.trust_policy,
-            current_time_unix_ms(),
-        );
+        let owner_summary = self
+            .peer_owner_summary(id, ann.owner_attestation.as_ref())
+            .await;
         if !policy_accepts_peer(self.trust_policy, &owner_summary) {
             if !has_fresh_direct_admission && self.reject_transitive_peer(id).await {
                 self.capture_peer_rejected(
@@ -1274,10 +1192,7 @@ impl Node {
             return false;
         }
         self.peer_discovery.lock().await.withdraw(id);
-        self.plugin_keys.purge_peer(id);
-        if let Some(admitted_count) = state.remove_disallowed_peer(id) {
-            let _ = self.peer_change_tx.send(admitted_count);
-        }
+        self.unlist_refused_peer(&mut state, id);
         true
     }
 

@@ -7,6 +7,7 @@ import { PluginContributionSlot } from '@/features/plugins/web-ui/PluginContribu
 import type { Conversation, ThreadMessage, TransparencyMessage } from '@/features/app-tabs/types'
 import {
   AttachmentProcessingPanel,
+  getStoredDocumentPreviews,
   type AttachmentProcessingStatus,
   type SubmittedAttachmentPreview
 } from '@/features/chat/pages/chat-page-attachments'
@@ -108,7 +109,8 @@ export function ChatConversationPanel({
       ) : null}
       {activeMessages.map((message) => {
         const transparencyMessage = message.inspectMessage
-        const messageAttachments = submittedAttachmentsByMessageId[message.id] ?? []
+        const messageAttachments =
+          submittedAttachmentsByMessageId[message.id] ?? getStoredDocumentPreviews(message, displayedConversationId)
         const isLatestAssistantMessage = message.messageRole === 'assistant' && message.id === lastActiveMessage?.id
         const messageIsStreamingResponse = activeConversationIsStreaming && isLatestAssistantMessage
         const messageWasStopped = stoppedConversationIds.has(displayedConversationId) && isLatestAssistantMessage
@@ -126,6 +128,7 @@ export function ChatConversationPanel({
             tokens={message.tokens}
             tokPerSec={message.tokPerSec}
             ttft={message.ttft}
+            incompleteReason={message.incompleteReason}
             inspect={
               transparencyTabEnabled && transparencyMessage ? () => onInspectMessage(transparencyMessage) : undefined
             }

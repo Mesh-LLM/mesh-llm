@@ -13,7 +13,7 @@ Install Mesh on every Linux machine that should serve a model or call into a mes
 curl -fsSL https://meshllm.cloud/install.sh | bash
 ```
 
-Open a new terminal after install if the installer added Mesh to your `PATH`.
+If the installer says that its directory is not on your `PATH`, run the two commands it prints for your shell before you go on. It prints them for bash and zsh; in fish, run `fish_add_path ~/.local/bin`.
 
 Check the install:
 
@@ -87,7 +87,7 @@ glibc rather than musl.
 
 ## What the installer does
 
-The installer downloads the `mesh-llm` executable and adds `~/.local/bin` to your user `PATH` when needed. After install, run `mesh-llm setup` to finish runtime configuration and, if you want it, the background service.
+The installer puts the `mesh-llm` executable in `~/.local/bin` by default. If that directory isn't on your `PATH`, add it first, as described above. Then run `mesh-llm setup` to finish runtime configuration and, if you want it, the background service.
 
 `mesh-llm serve` is a foreground process attached to the current terminal.
 When setup installs the optional background service, the systemd user service

@@ -8,11 +8,22 @@ use super::{
     http::{http_body_text, respond_error},
     routes::dispatch_request,
 };
-use crate::{inference::election, network::proxy};
+use crate::{
+    inference::election,
+    network::{local_listener::bind_ipv6_loopback, proxy},
+};
+use std::{task::Poll, time::Duration};
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::watch,
+    task::JoinSet,
 };
+
+/// Time between two release checks of a node that stays up.
+const RELEASE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// Time before the first retry of a check that got no answer, as when the node
+/// starts before the network is up. It doubles up to the interval.
+const RELEASE_CHECK_FIRST_RETRY: Duration = Duration::from_secs(5 * 60);
 
 // ── Server ──
 
@@ -22,26 +33,28 @@ pub(crate) async fn start_with_listener(
     target_rx: watch::Receiver<election::InferenceTarget>,
     listen_all: bool,
     headless: bool,
-    existing_listener: Option<TcpListener>,
+    existing_listeners: Vec<TcpListener>,
 ) {
     state.set_headless(headless).await;
     spawn_target_watcher(state.clone(), target_rx);
     spawn_peer_watcher(state.clone()).await;
     spawn_inflight_watcher(state.clone()).await;
-    spawn_latest_version_check(state.clone());
+    let _release_checks = spawn_latest_version_checks(state.clone());
 
-    let Some(listener) = bind_management_listener(port, listen_all, existing_listener).await else {
+    let Some(listeners) = bind_management_listeners(port, listen_all, existing_listeners).await
+    else {
         return;
     };
     {
         let mut inner = state.inner.lock().await;
         inner.listeners_ready = true;
     }
-    let management_url = management_url(&listener, port);
+    let management_url = management_url(&listeners[0], port);
     tracing::info!("Management API on {management_url}");
 
+    let mut turn = 0;
     loop {
-        let Ok((stream, _)) = listener.accept().await else {
+        let Ok((stream, _)) = accept_any(&listeners, &mut turn).await else {
             continue;
         };
         let state = state.clone();
@@ -123,56 +136,119 @@ async fn spawn_inflight_watcher(state: MeshApi) {
     });
 }
 
-fn spawn_latest_version_check(state: MeshApi) {
-    tokio::spawn(record_latest_version(
+/// The checks stop when the returned set is dropped, so they end with the
+/// console server that holds it.
+fn spawn_latest_version_checks(state: MeshApi) -> JoinSet<()> {
+    let mut checks = JoinSet::new();
+    checks.spawn(watch_latest_version(
         state,
         crate::system::autoupdate::latest_release_version,
     ));
+    checks
 }
 
-/// Runs `fetch` and shows a newer release in the console, unless
-/// `updates.check` turns the check off.
-pub(super) async fn record_latest_version<F, Fut>(state: MeshApi, fetch: F)
+/// Runs `fetch` at once, then every [`RELEASE_CHECK_INTERVAL`], and sooner
+/// after a check that got no answer. Shows a newer release in the console.
+/// Does nothing when `updates.check` turns the checks off.
+pub(super) async fn watch_latest_version<F, Fut>(state: MeshApi, fetch: F)
 where
-    F: FnOnce() -> Fut,
+    F: Fn() -> Fut,
     Fut: std::future::Future<Output = Option<String>>,
 {
     if !state.inner.lock().await.update_check {
         return;
     }
-    let Some(latest) = fetch().await else {
-        return;
-    };
+    let mut retry = RELEASE_CHECK_FIRST_RETRY;
+    loop {
+        let wait = match fetch().await {
+            Some(latest) => {
+                record_latest_version(&state, latest).await;
+                retry = RELEASE_CHECK_FIRST_RETRY;
+                RELEASE_CHECK_INTERVAL
+            }
+            None => {
+                let wait = retry;
+                retry = (retry * 2).min(RELEASE_CHECK_INTERVAL);
+                wait
+            }
+        };
+        tokio::time::sleep(wait).await;
+    }
+}
+
+async fn record_latest_version(state: &MeshApi, latest: String) {
     if !crate::system::autoupdate::version_newer(&latest, crate::VERSION) {
         return;
     }
     {
         let mut inner = state.inner.lock().await;
+        if inner.latest_version.as_ref() == Some(&latest) {
+            return;
+        }
         inner.latest_version = Some(latest);
     }
     state.push_status().await;
 }
 
-async fn bind_management_listener(
+async fn bind_management_listeners(
     port: u16,
     listen_all: bool,
-    existing_listener: Option<TcpListener>,
-) -> Option<TcpListener> {
-    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
-    match existing_listener {
-        Some(listener) => Some(listener),
-        None => match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!(
-            "{addr}:{port}"
-        ))
-        .await
-        {
-            Ok(listener) => Some(listener),
-            Err(e) => {
-                tracing::error!("Management API: failed to bind :{port}: {e}");
-                None
-            }
-        },
+    existing_listeners: Vec<TcpListener>,
+) -> Option<Vec<TcpListener>> {
+    if !existing_listeners.is_empty() {
+        return Some(existing_listeners);
     }
+    let addr = if listen_all { "0.0.0.0" } else { "127.0.0.1" };
+    match crate::network::exclusive_listener::bind_exclusive_tcp_listener(&format!("{addr}:{port}"))
+        .await
+    {
+        Ok(listener) => Some(with_ipv6_loopback(listener).await),
+        Err(e) => {
+            tracing::error!("Management API: failed to bind :{port}: {e}");
+            None
+        }
+    }
+}
+
+/// `listener`, then the `[::1]` one beside it where `localhost` needs it.
+pub(crate) async fn with_ipv6_loopback(listener: TcpListener) -> Vec<TcpListener> {
+    let ipv6_loopback = match listener.local_addr() {
+        Ok(addr) => bind_ipv6_loopback(addr.port()).await,
+        Err(_) => None,
+    };
+    std::iter::once(listener).chain(ipv6_loopback).collect()
+}
+
+/// The next connection on any of `listeners`. `turn` names the listener asked
+/// first and moves past the one that answered, so a busy listener cannot keep
+/// the others waiting.
+pub(crate) async fn accept_any(
+    listeners: &[TcpListener],
+    turn: &mut usize,
+) -> std::io::Result<(TcpStream, std::net::SocketAddr)> {
+    std::future::poll_fn(|cx| {
+        poll_in_turn(listeners.len(), turn, |index| {
+            listeners[index].poll_accept(cx)
+        })
+    })
+    .await
+}
+
+/// Polls `count` sources once each, starting at `turn`, and moves `turn` past
+/// the first that is ready.
+fn poll_in_turn<T>(
+    count: usize,
+    turn: &mut usize,
+    mut poll: impl FnMut(usize) -> Poll<T>,
+) -> Poll<T> {
+    for offset in 0..count {
+        let index = (*turn + offset) % count;
+        if let Poll::Ready(ready) = poll(index) {
+            *turn = index + 1;
+            return Poll::Ready(ready);
+        }
+    }
+    Poll::Pending
 }
 
 fn management_url(listener: &TcpListener, port: u16) -> String {
@@ -208,6 +284,10 @@ pub(crate) fn is_console_index_route(path: &str) -> bool {
 }
 
 pub(crate) fn is_console_asset_route(path: &str) -> bool {
+    // A plugin's document, whatever its extension.
+    if path.starts_with("/.well-known/") {
+        return false;
+    }
     path.starts_with("/assets/")
         || matches!(path.rsplit('.').next(), Some("png" | "ico" | "webmanifest"))
         || (path.ends_with(".json") && !path.starts_with("/api/"))
@@ -364,5 +444,30 @@ async fn read_management_request(
         Ok(Ok(request)) => Ok(Some(request)),
         Ok(Err(e)) => Err(e),
         Err(_) => Ok(None), // read timeout — health check probe, just close
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_source_does_not_keep_the_others_waiting() {
+        let mut turn = 0;
+        let served: Vec<_> = (0..4)
+            .map(|_| poll_in_turn(2, &mut turn, Poll::Ready))
+            .collect();
+        assert_eq!(served, [0, 1, 0, 1].map(Poll::Ready));
+    }
+
+    #[test]
+    fn a_source_that_is_not_ready_is_passed_over() {
+        let mut turn = 0;
+        let only_second = |index| match index {
+            1 => Poll::Ready(index),
+            _ => Poll::Pending,
+        };
+        assert_eq!(poll_in_turn(2, &mut turn, only_second), Poll::Ready(1));
+        assert_eq!(poll_in_turn(2, &mut turn, only_second), Poll::Ready(1));
     }
 }

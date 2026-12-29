@@ -8,7 +8,6 @@ use super::control_apply_diagnostics::{
     local_control_apply_diagnostic_payload_from_local,
 };
 use super::runtime_control_state::collect_runtime_config_control_state_payload;
-mod node_status;
 mod owner_control_credential;
 mod plugin_approval;
 use super::runtime_load_request::parse_runtime_load_request;
@@ -92,7 +91,6 @@ fn requires_owner_control_credential(method: &str, path_only: &str) -> bool {
             | ("POST", "/api/runtime/models")
             | ("POST", "/api/runtime/kv-cache/prune")
             | ("POST", "/api/runtime/mesh-guardrails")
-            | ("POST", "/api/runtime/control/fleet-status")
             | ("DELETE", "/api/runtime/kv-cache")
     ) || (method == "DELETE"
         && (path_only.starts_with("/api/runtime/models/")
@@ -122,11 +120,19 @@ async fn handle_get(
         "/api/runtime/control/owner-control-token" => {
             owner_control_credential::reject_token_disclosure(stream).await
         }
+        "/api/runtime/node-status" => handle_node_status(stream, state).await,
         "/api/runtime/intents" => handle_get_intents(stream, state).await,
         "/api/runtime/activity" => super::runtime_activity::handle_get(stream, state).await,
         "/api/events" => handle_events(stream, state).await,
-        "/api/runtime/node-status" => node_status::handle_node_status(stream, state).await,
         _ => Ok(()),
+    }
+}
+
+async fn handle_node_status(stream: &mut TcpStream, state: &MeshApi) -> anyhow::Result<()> {
+    let node = state.node().await;
+    match crate::mesh::node_status::collect_node_status(&node).await {
+        Ok(status) => respond_json(stream, 200, &status).await,
+        Err(error) => respond_control_error(stream, control_error_from_anyhow(error)).await,
     }
 }
 
@@ -160,9 +166,6 @@ async fn handle_post(
         "/api/runtime/mesh-guardrails" => handle_set_mesh_guardrails(stream, state, body).await,
         "/api/runtime/models" => handle_load_model(stream, state, body).await,
         "/api/runtime/kv-cache/prune" => super::kv_cache::handle_prune(stream, body).await,
-        "/api/runtime/control/fleet-status" => {
-            node_status::handle_fleet_status(stream, state, body).await
-        }
         _ => Ok(()),
     }
 }
@@ -257,8 +260,8 @@ async fn handle_runtime_config_control_state_inner(
 }
 
 #[derive(Debug, Deserialize)]
-pub(super) struct ControlEndpointRequest {
-    pub(super) endpoint: Option<String>,
+struct ControlEndpointRequest {
+    endpoint: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -400,12 +403,12 @@ struct LocalConfigValidatePayload {
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct LocalControlErrorPayload {
-    pub(super) code: String,
-    pub(super) message: String,
-    pub(super) legacy_retry_allowed: bool,
+struct LocalControlErrorPayload {
+    code: String,
+    message: String,
+    legacy_retry_allowed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) current_revision: Option<u64>,
+    current_revision: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -967,7 +970,7 @@ async fn handle_runtime_config_validate(stream: &mut TcpStream, body: &str) -> a
     .await
 }
 
-pub(super) async fn connect_owner_control_client(
+async fn connect_owner_control_client(
     state: &MeshApi,
     endpoint: &str,
 ) -> Result<mesh_client::OwnerControlClient, LocalControlErrorPayload> {
@@ -986,9 +989,7 @@ pub(super) async fn connect_owner_control_client(
     }
 }
 
-pub(super) fn required_control_endpoint(
-    endpoint: Option<String>,
-) -> Result<String, LocalControlErrorPayload> {
+fn required_control_endpoint(endpoint: Option<String>) -> Result<String, LocalControlErrorPayload> {
     match endpoint.map(|value| value.trim().to_string()) {
         Some(endpoint) if !endpoint.is_empty() => Ok(endpoint),
         _ => Err(LocalControlErrorPayload {
@@ -1248,9 +1249,7 @@ fn resolve_owner_passphrase(path: &std::path::Path) -> anyhow::Result<Option<Zer
     Err(crate::crypto::CryptoError::MissingPassphrase.into())
 }
 
-pub(super) fn control_error_from_client(
-    error: ControlPlaneClientError,
-) -> LocalControlErrorPayload {
+fn control_error_from_client(error: ControlPlaneClientError) -> LocalControlErrorPayload {
     match error {
         ControlPlaneClientError::Negotiation(error) => LocalControlErrorPayload {
             code: owner_control_error_code_label(error.code),
@@ -1329,7 +1328,7 @@ fn control_error_status_code(error: &LocalControlErrorPayload) -> u16 {
     }
 }
 
-pub(super) async fn respond_control_error(
+async fn respond_control_error(
     stream: &mut TcpStream,
     error: LocalControlErrorPayload,
 ) -> anyhow::Result<()> {

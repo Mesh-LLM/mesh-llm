@@ -20,6 +20,15 @@ use skippy_receipt_audit::claimed_file::{self, HfFile};
 use skippy_receipt_audit::native_model::load_claimed_model;
 use skippy_receipt_audit::turn_audit::ClaimedSetup;
 
+use super::plugin_audit::{self, ActiveBranchAttestationGuard, PluginBranchAttestation};
+
+#[cfg(not(test))]
+use super::plugin_audit::check_on_branch_via_sources;
+#[cfg(test)]
+pub(crate) use super::plugin_audit::{
+    check_on_branch_and_open_claimed_file_via_sources, check_on_branch_via_sources,
+};
+
 /// Claimed models kept open between audits.
 const KEPT_MODELS: usize = 2;
 /// How long a claimed model stays open without an audit that uses it.
@@ -35,7 +44,8 @@ const MAX_BRANCH_VERIFICATIONS: usize = 256;
 pub(super) type Opener = fn(&HfFile) -> Result<ClaimedSetup>;
 
 pub(super) fn open_from_hub(file: &HfFile) -> Result<ClaimedSetup> {
-    let claimed = claimed_file::open_remote(file, &claimed_file::default_cache_root()?)?;
+    let cache_root = claimed_file::default_cache_root()?;
+    let claimed = plugin_audit::open_claimed_file_via_sources(file, &cache_root)?;
     let setup = ClaimedSetup::from_file(claimed, &load_claimed_model)?;
     // a node that cannot load the model here cannot check it
     setup
@@ -43,6 +53,36 @@ pub(super) fn open_from_hub(file: &HfFile) -> Result<ClaimedSetup> {
         .detokenize(&[])
         .context("load the claimed model here")?;
     Ok(setup)
+}
+
+/// Whether a Hugging Face failure during receipt audit may fall back to a
+/// configured `model_source.v1` plugin.
+///
+/// `skippy-receipt-audit` uses `reqwest::blocking` rather than `hf_hub`, so
+/// HTTP 401/403 errors appear in the error chain as status messages rather
+/// than `hf_hub::HFError`. Both are classified here, and offline mode never
+/// falls back.
+pub(crate) fn should_fallback_audit_hf_error(error: &anyhow::Error) -> bool {
+    if !crate::models::resolve::source_chain::should_fallback_hf_error_to_plugin(error) {
+        return false;
+    }
+    // Definitive missing-file error from Hugging Face must not fall back.
+    if error
+        .chain()
+        .any(|cause| cause.is::<claimed_file::NoSuchFile>())
+    {
+        return false;
+    }
+    let is_auth_status = error.chain().any(|cause| {
+        let text = cause.to_string();
+        text.contains("answered 401")
+            || text.contains("answered 403")
+            || text.contains("401 Unauthorized")
+            || text.contains("403 Forbidden")
+            || text.contains("status 401")
+            || text.contains("status 403")
+    });
+    !is_auth_status
 }
 
 struct Kept {
@@ -61,14 +101,15 @@ pub(super) struct ClaimedModels<O> {
     kept: Vec<Kept>,
     /// Verified `(file_id, branch)` memberships cached for `MODEL_IDLE`
     /// so repeated audits of an already-verified file do not hit Hugging Face
-    /// on every turn.
-    verified_branches: HashMap<(String, String), Instant>,
+    /// on every turn. Carries any plugin branch attestation so subsequent opens
+    /// stay pinned to the attesting provider and its described digests.
+    verified_branches: HashMap<(String, String), (Instant, Option<PluginBranchAttestation>)>,
 }
 
 impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
-    /// Models `open` opens, whose commits Hugging Face places on a branch.
+    /// Models `open` opens, whose commits configured model sources place on a branch.
     pub(super) fn opened_by(open: O) -> Self {
-        Self::checked_by(open, claimed_file::check_on_branch)
+        Self::checked_by(open, check_on_branch_via_sources)
     }
 
     pub(super) fn checked_by(open: O, on_branch: OnBranch) -> Self {
@@ -91,35 +132,46 @@ impl<O: Fn(&HfFile) -> Result<ClaimedSetup>> ClaimedModels<O> {
         branch: Option<&str>,
         now: Instant,
     ) -> Result<&ClaimedSetup> {
+        let mut branch_attestation: Option<PluginBranchAttestation> = None;
         if let Some(branch) = branch {
             let key = (file.to_string(), branch.to_owned());
-            let fresh = self.verified_branches.get(&key).is_some_and(|verified_at| {
-                now.saturating_duration_since(*verified_at) < MODEL_IDLE
-            });
+            let fresh = self
+                .verified_branches
+                .get(&key)
+                .is_some_and(|(verified_at, _)| {
+                    now.saturating_duration_since(*verified_at) < MODEL_IDLE
+                });
             if !fresh {
+                plugin_audit::clear_captured_branch_attestation();
                 (self.on_branch)(file, branch)?;
+                let captured = plugin_audit::take_captured_branch_attestation();
                 if !self.verified_branches.contains_key(&key)
                     && self.verified_branches.len() >= MAX_BRANCH_VERIFICATIONS
                 {
                     self.verified_branches
-                        .retain(|_, at| now.saturating_duration_since(*at) < MODEL_IDLE);
+                        .retain(|_, (at, _)| now.saturating_duration_since(*at) < MODEL_IDLE);
                     if self.verified_branches.len() >= MAX_BRANCH_VERIFICATIONS
                         && let Some(oldest) = self
                             .verified_branches
                             .iter()
-                            .min_by_key(|(_, at)| **at)
+                            .min_by_key(|(_, (at, _))| *at)
                             .map(|(k, _)| k.clone())
                     {
                         self.verified_branches.remove(&oldest);
                     }
                 }
-                self.verified_branches.insert(key, now);
+                self.verified_branches.insert(key.clone(), (now, captured));
             }
+            branch_attestation = self
+                .verified_branches
+                .get(&key)
+                .and_then(|(_, att)| att.clone());
         }
         let name = file.to_string();
         let at = match self.kept.iter().position(|kept| kept.name == name) {
             Some(at) => at,
             None => {
+                let _attestation_guard = ActiveBranchAttestationGuard::install(branch_attestation);
                 let setup = (self.open)(file)?;
                 if self.kept.len() >= KEPT_MODELS {
                     // the one used longest ago

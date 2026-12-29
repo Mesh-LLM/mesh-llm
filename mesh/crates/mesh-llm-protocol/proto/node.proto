@@ -30,6 +30,13 @@ message GossipFrame {
   // byte-for-byte alongside its node record. Additive: older nodes keep
   // reading PeerAnnouncement.cache_affinity in compatibility meshes.
   repeated SignedCacheAffinity signed_cache_affinity = 5;
+  // Which signed node record the sender holds for each peer it relays, without
+  // the record: one flag byte (bit 0: every such peer is listed), then 64 bytes
+  // per peer in strictly ascending id order. Layout and rules are in
+  // docs/design/message_protocol.md. Presence means the sender understands
+  // compact gossip. Additive: older nodes ignore this field, and a receiver
+  // treats a malformed value as absent.
+  optional bytes peer_index = 6;
 }
 
 // A node's self-description, signed with its endpoint key. Relays store and
@@ -199,6 +206,10 @@ message PeerAnnouncement {
   // false`). Additive; older nodes ignore it. Absent means the node accepts
   // peer model downloads, which is the legacy behavior.
   optional bool refuses_peer_model_downloads = 55;
+  // This node's measured direct round trip to each peer it talks to, keyed by
+  // the peer's endpoint id in hex (self entry only). Lets a split planner see
+  // node-to-node latency, not just its own. Additive; older nodes ignore it.
+  map<string, uint32> peer_rtt_ms = 56;
 }
 
 // A public key a plugin on this node signs with, bound to this node by the
@@ -555,6 +566,13 @@ message ServedModelMetadata {
   repeated string operations = 16;
   repeated string input_modalities = 17;
   repeated string output_modalities = 18;
+  repeated ModelSpecialty specialties = 19;
+}
+
+message ModelSpecialty {
+  string domain = 1;
+  optional string scope = 2;
+  optional string description = 3;
 }
 
 message ThinkingEfforts {
@@ -858,8 +876,6 @@ message OwnerControlRequest {
   OwnerControlEnsureModelRequest ensure_model = 8;
   OwnerControlDrainModelRequest drain_model = 9;
   OwnerControlKvCacheRequest kv_cache = 10;
-  OwnerControlGetStatusRequest get_status = 11;
-  OwnerControlWatchStatusRequest watch_status = 12;
 }
 
 message OwnerControlResponse {
@@ -873,8 +889,6 @@ message OwnerControlResponse {
   OwnerControlEnsureModelResponse ensure_model = 8;
   OwnerControlDrainModelResponse drain_model = 9;
   OwnerControlKvCacheResponse kv_cache = 10;
-  OwnerControlGetStatusResponse get_status = 11;
-  OwnerControlWatchStatusResponse watch_status = 12;
 }
 
 message OwnerControlError {
@@ -1068,77 +1082,4 @@ message OwnerControlConfigUpdate {
   uint64 revision = 2;
   bytes config_hash = 3;                  // SHA-256 of canonical proto bytes (32 bytes)
   NodeConfigSnapshot config = 4;
-}
-
-message OwnerControlGetStatusRequest {
-  bytes requester_node_id = 1;
-  bytes target_node_id = 2;
-}
-
-message OwnerControlGetStatusResponse {
-  NodeStatus status = 1;
-}
-
-message OwnerControlWatchStatusRequest {
-  bytes requester_node_id = 1;
-  bytes target_node_id = 2;
-  uint32 interval_ms = 3;
-}
-
-message OwnerControlWatchStatusResponse {
-  OwnerControlWatchAccepted accepted = 1;
-  NodeStatus update = 2;
-}
-
-message NodeStatus {
-  bytes node_id = 1;
-  uint64 sequence = 2;
-  uint64 observed_at_unix_ms = 3;
-  uint64 process_start_unix_ms = 4;
-  uint32 interval_ms = 5;
-  SignedNodeOwnership ownership = 6;
-  optional string hostname = 7;
-  string version = 8;
-  HostMetrics host = 9;
-  repeated GpuMetrics gpus = 10;
-  RuntimeSummary runtime = 11;
-  UsageCounters usage = 12;
-}
-
-message HostMetrics {
-  optional uint32 cpu_logical_count = 1;
-  optional double cpu_utilization = 2;
-  optional uint64 memory_limit_bytes = 3;
-  optional uint64 memory_used_bytes = 4;
-  repeated FilesystemMetrics filesystems = 5;
-}
-
-message FilesystemMetrics {
-  string role = 1;
-  optional uint64 limit_bytes = 2;
-  optional uint64 used_bytes = 3;
-}
-
-message GpuMetrics {
-  uint32 index = 1;
-  optional string name = 2;
-  optional string vendor = 3;
-  optional uint64 memory_limit_bytes = 4;
-  optional uint64 memory_used_bytes = 5;
-  optional double utilization = 6;
-  optional double power_watts = 7;
-  optional double temperature_celsius = 8;
-}
-
-message RuntimeSummary {
-  repeated string serving_models = 1;
-  uint32 inflight_requests = 2;
-  optional string activity_state = 3;
-  optional string role = 4;
-}
-
-message UsageCounters {
-  uint64 requests = 1;
-  uint64 input_tokens = 2;
-  uint64 output_tokens = 3;
 }

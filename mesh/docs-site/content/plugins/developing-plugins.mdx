@@ -150,6 +150,17 @@ let plugin = plugin! {
 };
 ```
 
+Mesh reads an inference endpoint's models from its `GET /v1/models`. An entry may
+also state `parameter_count_b`, the model's total parameters in billions (for
+example `{"id": "my-model-32b", "parameter_count_b": 32.0}`). It is not a raw
+count such as llama-server's `n_params`: Mesh ignores a value that isn't a
+positive number of at most 10,000. Mesh advertises it as the model's size. The Mixture-of-Agents gateway uses it to pick committee
+members, and when `mesh` picks a single model it favours those of 10B and up.
+Without it the size is unknown: the gateway treats the model as small, and the
+single-model pick guesses from a number like `7b` in the name. Mesh can't check a
+stated size and takes it as given, so state the real one: an overstated size
+ranks the model above measured ones.
+
 Keep declarations narrow. A plugin receives mesh channels and events only when it explicitly declares them. Use capabilities for stable contracts, not as a second name for the plugin itself.
 
 ## Lifecycle and host context
@@ -161,17 +172,39 @@ The host launches the plugin as a child process and supplies:
 | `MESH_LLM_PLUGIN_ENDPOINT` | Local control endpoint to connect to |
 | `MESH_LLM_PLUGIN_TRANSPORT` | Transport kind, such as `unix` or `pipe` |
 | `MESH_LLM_PLUGIN_NAME` | Configured plugin name |
+| `MESH_LLM_CONSOLE_URL` | This node's console base URL (`http://127.0.0.1:<console port>`), when known |
+
+Read the node's own `/api/*` (for example `GET /api/plugin-keys`) from
+`MESH_LLM_CONSOLE_URL`, not from a default address: a machine can run several
+nodes. The running node sets it for any non-zero console port, headless included, and
+not for console port `0`; a plugin run as a standalone command does not get it. The node holds that port from before plugins start, but serves it only after they have:
+until then a connection is closed at once, so retry until it answers. Startup waits for every plugin's `initialize` before the console serves, so a plugin must not wait for the console inside `initialize`; it would never get an answer. Read the console after `initialize` returns. A value the node inherited from its own environment never reaches the plugin: it is replaced, or removed when the node sets none.
 
 Use lifecycle hooks only when the plugin needs them:
 
 - `health` reports plugin liveness.
 - `on_initialized` runs after the host accepts the manifest.
 - `on_channel_message` handles declared plugin mesh channels.
-- `on_mesh_event` handles declared host events.
+- `on_mesh_event` handles declared host events. See [Mesh events](#mesh-events) for what a slow plugin can miss.
 
 Keep health fast and independent from long-running operations. Plugin health and the health of a registered inference endpoint are separate: an endpoint may restart while the plugin remains healthy.
 
+### Mesh events
+
+The host doesn't wait for a plugin that is slow to take its events. It queues them, and drops them when too many wait. Once the plugin takes events again, it gets:
+
+1. `PEER_DOWN` for each peer it had heard of that is gone, with only `peer_id` set.
+2. `PEER_UP` for each peer the node knows, or `PEER_UPDATED` if the plugin declares that and not `PEER_UP`.
+
+If your plugin keeps a list of peers, declare both `events::peer_up()` and `events::peer_down()`, and handle `PEER_UP` for a peer you already know as an update. A slow plugin may never hear of a peer that came and went in between.
+
+### Large and streaming payloads
+
 For large request bodies, downloads, or streaming responses, declare the mode on the HTTP binding with `.stream_request()`, `.stream_response()`, or `.sse()`. The host then negotiates a side stream so control messages and health checks remain responsive.
+
+### Documents under `/.well-known/`
+
+A plugin that declares the `well_known.v1` capability has its buffered `GET` binding at `/.well-known/<name>` (one segment) served at that path on the node's origin too, with no arguments and its JSON unchanged. The management API serves it: loopback only unless `--listen-all` is set, and anyone who can reach the path gets the document, so keep nothing private in it. An older host ignores the capability and serves only the namespaced route. The path also needs the connected process to be the one the host launched: a plugin behind a script that starts a child process answers 502 there.
 
 ## Configuration schemas
 
@@ -375,6 +408,12 @@ capability another plugin provides asks for it as a capability grant, and the
 operator binds a provider; which plugin provides it is the operator's choice.
 How two plugins talk is likewise declared by the operator, for example with an
 `[[plugin.operation_bindings]]` entry.
+
+An operator can also require your plugin's approval before the host dispatches
+one of these bound operations, such as a payment, by listing it in
+`approve_operations` on your plugin's entry. Declare an `approve_operation`
+operation and the `operation_approval.v1` capability to answer. See
+[Approving bound operations](https://github.com/Mesh-LLM/mesh-llm/blob/main/mesh/docs/plugins/README.md#approving-bound-operations).
 
 Expose a deterministic manifest-export option from `main` so the packaged
 metadata is generated by the same `build_plugin` declaration above that the

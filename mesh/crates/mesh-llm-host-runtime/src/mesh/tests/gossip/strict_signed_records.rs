@@ -11,6 +11,7 @@ async fn unsigned_relay_cannot_replace_verified_models_or_cache() {
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![signed_worker_record(0x61, 1, "signed-model")],
             signed_cache_affinity: vec![signed_cache_affinity(0x61, 1, "signed-model", 1)],
@@ -93,30 +94,15 @@ async fn missing_relay_signature_does_not_hide_an_origin_signed_record() {
 }
 
 #[tokio::test]
-async fn compact_gossip_keeps_origin_bytes_and_local_merged_demand() {
+async fn compact_gossip_keeps_origin_bytes_and_carries_no_demand() {
     let node = strict_node().await;
-    let demand = HashMap::from([(
-        "remote-demand".to_string(),
-        ModelDemand {
-            last_active: now_secs(),
-            request_count: 3,
-        },
-    )]);
-    node.merge_remote_demand(&demand);
+    node.record_request("local-demand");
     let record = signed_worker_record(0x61, 1, "signed-model");
     receive(&node, 0x62, Vec::new(), vec![record.clone()]).await;
-    let full = node.collect_announcements().await;
-    let own = full.iter().find(|a| a.addr.id == node.id()).unwrap();
     let compact = node.collect_outbound_gossip().await;
     assert_eq!(compact.announcements.len(), 1);
     assert_eq!(compact.announcements[0].addr.id, node.id());
-    let propagated = &compact.announcements[0].model_demand["remote-demand"];
-    assert_eq!(
-        propagated.last_active,
-        own.model_demand["remote-demand"].last_active
-    );
-    assert_eq!(propagated.last_active, demand["remote-demand"].last_active);
-    assert_eq!(propagated.request_count, 3);
+    assert!(compact.announcements[0].model_demand.is_empty());
     assert!(
         compact
             .signed_records
@@ -145,6 +131,7 @@ async fn verification_completes_while_membership_is_locked() {
     let node = strict_node().await;
     let _membership_guard = node.state.lock().await;
     let mut inbound = InboundGossip {
+        peer_index: None,
         announcements: Vec::new(),
         signed_records: vec![signed_worker_record(0x61, 1, "signed-model")],
         signed_cache_affinity: Vec::new(),
@@ -167,6 +154,7 @@ async fn deferred_verification_does_not_erase_previously_verified_sender_records
         &node,
         0x62,
         InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![record.clone()],
             signed_cache_affinity: vec![signed_cache_affinity(0x62, 1, "relay-model", 1)],

@@ -1,15 +1,14 @@
 pub(crate) mod kv_cache;
 pub(crate) mod model_lifecycle;
-pub(crate) mod node_status;
 pub(crate) mod scan_refresh;
 
 const OWNER_CONTROL_KV_CACHE_DEADLINE_SECS: u64 = 30;
 
 use crate::proto::node::{
     OwnerControlApplyConfigRequest, OwnerControlDrainModelRequest, OwnerControlEnsureModelRequest,
-    OwnerControlGetConfigRequest, OwnerControlGetStatusRequest, OwnerControlKvCacheRequest,
-    OwnerControlLoadModelRequest, OwnerControlRefreshInventoryRequest, OwnerControlRequest,
-    OwnerControlUnloadModelRequest, OwnerControlWatchConfigRequest, OwnerControlWatchStatusRequest,
+    OwnerControlGetConfigRequest, OwnerControlKvCacheRequest, OwnerControlLoadModelRequest,
+    OwnerControlRefreshInventoryRequest, OwnerControlRequest, OwnerControlUnloadModelRequest,
+    OwnerControlWatchConfigRequest,
 };
 use std::future::Future;
 use std::time::Duration;
@@ -101,14 +100,6 @@ pub(crate) enum OwnedNodeCommand {
         request_id: u64,
         request: OwnerControlKvCacheRequest,
     },
-    GetStatus {
-        request_id: u64,
-        request: OwnerControlGetStatusRequest,
-    },
-    WatchStatus {
-        request_id: u64,
-        request: OwnerControlWatchStatusRequest,
-    },
 }
 
 impl OwnedNodeCommand {
@@ -162,19 +153,7 @@ impl OwnedNodeCommand {
                 request,
             });
         }
-        if let Some(request) = request.kv_cache {
-            return Some(Self::KvCache {
-                request_id,
-                request,
-            });
-        }
-        if let Some(request) = request.get_status {
-            return Some(Self::GetStatus {
-                request_id,
-                request,
-            });
-        }
-        request.watch_status.map(|request| Self::WatchStatus {
+        request.kv_cache.map(|request| Self::KvCache {
             request_id,
             request,
         })
@@ -190,9 +169,7 @@ impl OwnedNodeCommand {
             | Self::UnloadModel { request_id, .. }
             | Self::EnsureModel { request_id, .. }
             | Self::DrainModel { request_id, .. }
-            | Self::KvCache { request_id, .. }
-            | Self::GetStatus { request_id, .. }
-            | Self::WatchStatus { request_id, .. } => *request_id,
+            | Self::KvCache { request_id, .. } => *request_id,
         }
     }
 
@@ -207,8 +184,6 @@ impl OwnedNodeCommand {
             Self::EnsureModel { request, .. } => &request.requester_node_id,
             Self::DrainModel { request, .. } => &request.requester_node_id,
             Self::KvCache { request, .. } => &request.requester_node_id,
-            Self::GetStatus { request, .. } => &request.requester_node_id,
-            Self::WatchStatus { request, .. } => &request.requester_node_id,
         }
     }
 
@@ -223,16 +198,12 @@ impl OwnedNodeCommand {
             Self::EnsureModel { request, .. } => &request.target_node_id,
             Self::DrainModel { request, .. } => &request.target_node_id,
             Self::KvCache { request, .. } => &request.target_node_id,
-            Self::GetStatus { request, .. } => &request.target_node_id,
-            Self::WatchStatus { request, .. } => &request.target_node_id,
         }
     }
 
     pub(crate) fn execution_shape(&self) -> OwnedNodeCommandExecutionShape {
         match self {
-            Self::WatchConfig { .. } | Self::WatchStatus { .. } => {
-                OwnedNodeCommandExecutionShape::Watch
-            }
+            Self::WatchConfig { .. } => OwnedNodeCommandExecutionShape::Watch,
             Self::GetConfig { .. }
             | Self::ApplyConfig { .. }
             | Self::ScanRefresh { .. }
@@ -240,8 +211,7 @@ impl OwnedNodeCommand {
             | Self::UnloadModel { .. }
             | Self::EnsureModel { .. }
             | Self::DrainModel { .. }
-            | Self::KvCache { .. }
-            | Self::GetStatus { .. } => OwnedNodeCommandExecutionShape::Unary,
+            | Self::KvCache { .. } => OwnedNodeCommandExecutionShape::Unary,
         }
     }
 
@@ -259,8 +229,7 @@ impl OwnedNodeCommand {
             Self::ScanRefresh { .. } => OwnedNodeCommandDeadline::Scan(Duration::from_secs(
                 OWNER_CONTROL_SCAN_DEADLINE_SECS,
             )),
-            Self::WatchConfig { .. } | Self::WatchStatus { .. } => OwnedNodeCommandDeadline::Watch,
-            Self::GetStatus { .. } => OwnedNodeCommandDeadline::Unary(Duration::from_secs(5)),
+            Self::WatchConfig { .. } => OwnedNodeCommandDeadline::Watch,
         }
     }
 
@@ -297,8 +266,6 @@ mod tests {
             ensure_model: None,
             drain_model: None,
             kv_cache: None,
-            get_status: None,
-            watch_status: None,
         })
         .expect("typed command");
 
@@ -415,8 +382,6 @@ mod tests {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
-                get_status: None,
-                watch_status: None,
             }),
             error: None,
         };
@@ -425,7 +390,7 @@ mod tests {
             "fixture must exceed the bound"
         );
 
-        let bounded = super::super::bound_owner_control_envelope(envelope);
+        let bounded = super::super::operator_answers::bound_owner_control_envelope(envelope);
         let error = bounded
             .error
             .as_ref()
@@ -457,8 +422,6 @@ mod tests {
             ensure_model: None,
             drain_model: None,
             kv_cache: None,
-            get_status: None,
-            watch_status: None,
         }
     }
 

@@ -46,7 +46,7 @@ fn log_trial_result(index: usize, total: usize, trial: &TuneBenchmarkTrial) {
         TuneBenchmarkTrialStatus::Succeeded => {
             let _ = writeln!(
                 err,
-                "benchmark tune: trial {}/{} ok {} decode_tok_s={} ttft_ms={} decode_only_tok_s={}{}",
+                "benchmark tune: trial {}/{} ok {} decode_tok_s={}{}{}",
                 index + 1,
                 total,
                 render_benchmark_candidate(&trial.candidate),
@@ -54,14 +54,7 @@ fn log_trial_result(index: usize, total: usize, trial: &TuneBenchmarkTrial) {
                     .decode_tok_s
                     .map(|rate| format!("{rate:.2}"))
                     .unwrap_or_else(|| "n/a".to_string()),
-                trial
-                    .ttft_ms
-                    .map(|value| format!("{value:.0}"))
-                    .unwrap_or_else(|| "n/a".to_string()),
-                trial
-                    .decode_only_tok_s
-                    .map(|rate| format!("{rate:.2}"))
-                    .unwrap_or_else(|| "n/a".to_string()),
+                render_new_metrics(trial),
                 render_progress_timing(trial.timings.as_ref()),
             );
         }

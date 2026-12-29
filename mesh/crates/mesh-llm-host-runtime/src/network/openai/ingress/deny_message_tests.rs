@@ -25,6 +25,7 @@ async fn denying_node(at_received: bool, status: Option<u16>, reason: Option<&st
         at_received,
         status,
         reason: reason.map(str::to_owned),
+        ..Default::default()
     };
     node.set_plugin_manager(denying_policy_manager(deny).await)
         .await;
@@ -102,6 +103,7 @@ async fn local_caller_with(
     .expect("an answer")
     .unwrap();
     ingress.await.unwrap();
+    assert!(response.contains("\r\nX-Exchange-Id: "), "{response}");
     parse(&response)
 }
 

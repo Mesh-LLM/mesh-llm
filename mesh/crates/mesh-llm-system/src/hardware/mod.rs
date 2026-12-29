@@ -5,6 +5,8 @@ mod default_collector;
 #[cfg(any(feature = "skippy-devices", test))]
 mod enrichers;
 mod parsers;
+#[cfg(feature = "synthetic-runtime")]
+pub mod simulated;
 #[cfg(feature = "skippy-devices")]
 mod skippy_devices;
 #[cfg(test)]
@@ -328,7 +330,7 @@ fn read_system_ram_bytes() -> u64 {
 
 #[cfg(all(
     any(target_os = "linux", target_os = "windows", target_os = "macos"),
-    any(feature = "skippy-devices", test)
+    any(feature = "skippy-devices", feature = "synthetic-runtime", test)
 ))]
 fn apply_cpu_only_runtime_budget(
     survey: &mut HardwareSurvey,
@@ -783,7 +785,7 @@ fn read_dedicated_graphics_memory_bytes() -> Option<u64> {
 /// for a unified-memory survey outside Metal that requests VramBytes or
 /// GpuFacts: it caps the budget and each integrated GPU's facts there (see the
 /// comment at its use).
-#[cfg(any(feature = "skippy-devices", test))]
+#[cfg(any(feature = "skippy-devices", feature = "synthetic-runtime", test))]
 fn apply_gpu_probe_outcome_to_survey<E>(
     survey: &mut HardwareSurvey,
     metrics: &[Metric],
@@ -885,7 +887,7 @@ fn apply_gpu_probe_outcome_to_survey<E>(
 /// Whether the runtime reached this GPU through Metal, judged from the
 /// backend device name rather than the target OS: MoltenVK on macOS stamps
 /// non-MTL names.
-#[cfg(any(feature = "skippy-devices", test))]
+#[cfg(any(feature = "skippy-devices", feature = "synthetic-runtime", test))]
 fn is_metal_device(gpu: &GpuFacts) -> bool {
     gpu.backend_device
         .as_deref()
@@ -1008,8 +1010,17 @@ fn detect_collector_impl() -> Box<dyn Collector> {
     Box::new(DefaultCollector)
 }
 
+fn detect_collector_with_origin() -> (Box<dyn Collector>, bool) {
+    #[cfg(feature = "synthetic-runtime")]
+    if let Some(simulated_collector) = simulated::collector() {
+        return (simulated_collector, true);
+    }
+    (detect_collector_impl(), false)
+}
+
+#[cfg(test)]
 fn detect_collector() -> Box<dyn Collector> {
-    detect_collector_impl()
+    detect_collector_with_origin().0
 }
 
 #[cfg(any(
@@ -1383,15 +1394,17 @@ fn hydrate_gpu_facts_with_identities(
 
 /// Collect only the requested hardware metrics.
 pub fn query(metrics: &[Metric]) -> HardwareSurvey {
-    let collector = detect_collector();
+    let (collector, is_simulated) = detect_collector_with_origin();
     let mut survey = collector.collect(metrics);
-    if metrics.contains(&Metric::Hostname) {
+    if metrics.contains(&Metric::Hostname) && survey.hostname.is_none() {
         survey.hostname = detect_hostname();
     }
     #[cfg(any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime"))]
-    if metrics.contains(&Metric::GpuFacts) && survey.gpus.is_empty() {
+    if metrics.contains(&Metric::GpuFacts) && survey.gpus.is_empty() && !is_simulated {
         hydrate_gpu_facts(&mut survey, metrics);
     }
+    #[cfg(not(any(not(feature = "skippy-devices"), feature = "dynamic-native-runtime")))]
+    let _ = is_simulated;
     survey.ram_offload_bytes = ram_offload_bytes(&survey);
     survey
 }

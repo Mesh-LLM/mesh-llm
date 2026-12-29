@@ -2,6 +2,14 @@
 
 ## Read local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 For a started serving node and an exact local serving ID, within a coroutine:
 
 ```kotlin
@@ -109,6 +117,27 @@ A model's operations mean at least one provider advertises each operation.
 Runtime limits, capabilities, thinking controls and plugin requirements belong to
 their provider. `node.inference.listModels()` stays the LLM-only compatibility
 view. Full discovery does not call the OpenAI model endpoint.
+
+## Native inference tasks
+
+Use `node.runTask` with a model ID from native discovery and a
+`TaskRequestNative` variant. The default routing prefers a compatible local
+provider. Choose `TaskRoutingNative.LOCAL_ONLY` to require this node.
+
+```kotlin
+import uniffi.mesh_ffi.TaskRequestNative
+import uniffi.mesh_ffi.TaskResponseNative
+import uniffi.mesh_ffi.TaskRoutingNative
+
+val result = node.runTask("embedder", TaskRequestNative.Embed(listOf("mesh inference")),
+    TaskRoutingNative.LOCAL_ONLY)
+if (result is TaskResponseNative.Embed) println(result.embeddings.firstOrNull())
+```
+
+Cancelling the awaiting coroutine signals the native request. The native task
+exception includes its kind, model when available, and supported operations.
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-kotlin.mdx#native-inference-tasks)
+for request constructors and result variants.
 
 ## Document OCR
 

@@ -17,8 +17,8 @@ wiring status, and whether a CLI flag exists for it.
 Status values used below:
 
 - **wired** — the field changes runtime behavior today.
-- **partial** — part of the field's path, or only some of its values, take effect.
-- **unwired** — the schema accepts and validates the value, but no consumer reads it yet.
+- **partial** — part of the field's path, or only some of its values, take effect. A node still refuses the `hardware.*` fields marked partial, even at their default.
+- **unwired** — the setting has no effect. Leave it out. `mesh-llm config validate` and startup reject explicit values unless the field’s status lists an exception.
 - **rejected** — `mesh-llm config validate` fails the field; see [Unsupported and reserved settings](#unsupported-and-reserved-settings).
 
 Precedence for every field below: request value (where applicable), then
@@ -29,15 +29,17 @@ built-in runtime default.
 
 | Variable | Effect |
 |---|---|
-| `MESH_LLM_CONFIG` | Full path to the config file, instead of `~/.mesh-llm/config.toml` |
+| `MESH_LLM_CONFIG` | Full path to the config file, instead of `~/.mesh-llm/config.toml`. A file named here or with `--config` must exist: a missing one stops `serve`, `client` and `discover` with an error, whether or not relays are configured. Runs that take no relays from it start without it: `--local-model-only`, a `lan_only = true` memberships config, and `discover` with `--relay` or mDNS |
 | `MESH_LLM_LIFECYCLE_LOG_PARSER` | Overrides `runtime.lifecycle_log_parser`; accepts `auto`, `enabled`, or `disabled` |
 | `MESH_LLM_NO_UPDATE_CHECK` | Overrides `updates.check`; `1` turns the release checks off, `0` on |
 | `MESH_LLM_DNS_FALLBACK` | Overrides `network.dns_fallback`; accepts `never`, `if-system-empty`, or `deferred` |
 | `MESH_LLM_NO_RUNTIME_DOWNLOAD` | Overrides `runtime.native_runtime.download`; `1` turns runtime downloads at startup off, `0` on |
 | `MESH_LLM_JOIN` | Join token for a published or unpublished mesh; equivalent to one `--join` |
+| `MESH_LLM_OPENAI_ALLOWED_HOSTS` | Additional exact Host values for the loopback OpenAI listener, separated by commas. Include the port if the proxy sends one. Localhost, loopback IPs and host.docker.internal work by default. |
+| `MESH_LLM_OPENAI_ALLOWED_ORIGINS` | Additional exact browser origins allowed on the loopback OpenAI listener, separated by commas. For example, use `http://tauri.localhost` for a trusted desktop client. Only list origins you control. Both Host and Origin must pass. |
 | `MESH_LLM_JOIN_FILE` | Path to a file holding the invite token; equivalent to `--join-file`, and re-read on every rejoin attempt |
 | `MESH_MOA_CAPTURE_PATH` | File the `mesh-moa` plugin appends synthesized committee turns to, one JSON line each and best effort (turns can be skipped); unset or empty records nothing. Records are raw and unredacted, so keep the file in a `0700` directory. See [Capturing committee turns](/docs/capabilities/automatic-routing/#capturing-committee-turns) |
-| `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | Whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
+| `MESH_LLM_OPENAI_FIRST_BYTE_TIMEOUT_SECS` | For eligible `--experimental-streaming` chat requests this bounds the first generation event or complete unary response, defaulting to the backend timeout. Otherwise, whole seconds the local proxy waits for the first byte of a local model response; `0` removes this local deadline. Defaults to 600. The frontend independently applies `MESH_OPENAI_BACKEND_TIMEOUT_SECS` (also 600 by default), so raising only the proxy timeout does not extend the frontend deadline. A non-streaming request's first byte is its whole completion. For long prefills, raise the backend timeout to the required duration; with this local setting unset, a longer configured backend timeout gets a one-second margin. If setting the local timeout explicitly, set it longer than the backend timeout |
 
 When neither `--join-file` nor `MESH_LLM_JOIN_FILE` names a file, an
 `invite.token` beside the resolved config file is used automatically
@@ -81,7 +83,7 @@ produces a clear startup error rather than a partial start.
 | Key path | Type | Allowed values / default (`auto`) | `[defaults]` / `[[models]]` | Restart | Status | CLI equivalent |
 |---|---|---|---|---|---|---|
 | `gpu.assignment` | enum | `auto` (default), `pinned` | node-level | process restart | wired | none |
-| `gpu.parallel` | integer | optional total parallel slot count; unset lets the runtime choose (currently 4) | node-level | process restart | wired | `--parallel` |
+| `gpu.parallel` | integer | optional total parallel slot count; unset lets the runtime choose (currently 4; an integrated GPU outside macOS may get fewer, to keep up to 4096 tokens of context in each); a set value is kept | node-level | process restart | wired | `--parallel` |
 | `gpu.host_ram_offload` | boolean | `false` (default), `true`: lets the local fit and auto-join count system RAM on a GPU host; the advertised capacity never includes RAM | node-level | process restart | wired | none |
 | `mesh_requirements.min_node_version`<br />`mesh_requirements.max_node_version` | string (semver) | optional peer version bounds; unset means no bound | node-level | process restart | wired | none |
 | `mesh_requirements.min_protocol_version`<br />`mesh_requirements.max_protocol_version` | integer | `0` means no bound | node-level | process restart | wired | none |
@@ -99,6 +101,8 @@ produces a clear startup error rather than a partial start.
 | `receipts.offline` | boolean | `false`; experimental. `true` never audits a receipt, whatever `receipts.audit`, `receipts.require` or `x-mesh-trust` ask, so the node never contacts Hugging Face and keeps no model data for an audit. No peer then counts as serving with receipts: a request that requires them is served by this node's own runtime or fails with `trust_policy_unsatisfied`. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_one_in` | integer | unset, which audits one in 10; experimental. Audits one in this many of the receipted turns peers serve this node's clients, from 1 (every turn) to 10,000. The VRF of each turn still decides which turns, with one in this many as its threshold, so a peer cannot tell which. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
 | `receipts.audit_threads` | integer | unset, which audits on 2 threads; experimental. The threads this node audits drawn turns on, from 1 to 16. Each audits one turn at a time and keeps the claimed models it audited against open, so more threads audit more turns at once and hold more model data. A drawn turn that waits longer than 10 minutes for a thread is not audited. A value outside the range is a configuration error. Read for every request | node-level | applies dynamically | wired | none |
+| `downloads.sources` | array of string | `["huggingface"]`; ordered model download sources. `"huggingface"` uses the built-in Hugging Face transport; any other entry names an installed `model_source.v1` plugin | node-level | process restart | wired | `--download-source` |
+| `downloads.allow_full_audit_downloads` | boolean | `false`; permit cold receipt audits to download full multi-shard models through a `model_source.v1` plugin when sparse byte-range reads are unavailable or Hugging Face LFS digest verification requires the full file | node-level | process restart | wired | none |
 | `telemetry.enabled` | boolean | `false` | node-level | process restart | wired | none |
 | `telemetry.service_name` | string | `mesh-llm` | node-level | process restart | wired | none |
 | `telemetry.endpoint` | URL | unset | node-level | process restart | wired | none |
@@ -108,8 +112,10 @@ produces a clear startup error rather than a partial start.
 | `telemetry.prompt_shape_metrics` | boolean | `false` | node-level | process restart | wired; exports token-count histograms only when explicitly enabled | none |
 | `telemetry.metrics.endpoint` | URL | unset (falls back to `telemetry.endpoint`) | node-level | process restart | wired | none |
 | `analytics.enabled` | boolean | unset (anonymous usage reporting is on when an analytics key is available, compiled in or set at run time); `false` opts out permanently | node-level | process restart | wired | `mesh-llm analytics disable` |
-| `updates.check` | boolean | unset (mesh-llm checks for a newer release at startup and shows it as a notice and in the web console); `false` turns the checks off, e.g. for installs that a package manager updates | node-level | process restart | wired | none |
+| `updates.check` | boolean | unset (mesh-llm checks for a newer release at startup, then once a day while it runs, and shows it as a notice and in the web console); `false` turns the checks off, e.g. for installs that a package manager updates | node-level | process restart | wired | none |
 | `network.dns_fallback` | enum | unset (uses iroh's `deferred` default); `never` uses only the system resolver, `if-system-empty` falls back to public resolvers (1.1.1.1, 8.8.8.8, 9.9.9.9) when system DNS discovery yields no nameservers, including when discovery fails, `deferred` falls back after system resolvers fail. Applies to main node and membership endpoints (direct/rescue endpoints and `mesh-client` do not read it) | node-level | process restart | wired | none |
+| `network.iroh_relays` | array of URL | `[]` (uses the built-in iroh relays); `--relay` replaces the list for one run. Each entry must be an `http`, `https`, `ws` or `wss` URL with a host and no surrounding spaces; `config validate` reports each bad entry by index. `serve --memberships-config` uses the list too, but refuses `--relay`. Ignored with `--mesh-discovery-mode mdns`, which turns relays off, with `--local-model-only`, and by a `lan_only = true` memberships config | node-level | process restart | wired | `--relay` |
+| `network.nostr_relays` | array of URL | `[]` (uses the built-in Nostr relays for mesh discovery and publishing); `--nostr-relay` replaces the list for one run. Standalone `mesh-llm discover` also searches these relays unless `discover --relay` names its own. Each entry must use `ws://` or `wss://`; `config validate` reports each bad entry by index. Ignored with `--mesh-discovery-mode mdns`, which does not use Nostr, and with `--local-model-only` | node-level | process restart | wired | `--nostr-relay` |
 | `logging.audit.enabled` | boolean | unset | node-level | process restart | wired | none |
 | `logging.audit.log_path` | path | unset | node-level | process restart | wired | none |
 | `logging.audit.log_format` | enum | `json_lines` | node-level | process restart | wired | none |
@@ -148,10 +154,10 @@ produces a clear startup error rather than a partial start.
 | `runtime.activity.response` | enum | `pause_remote` (default), `pause_all`, `reduce_priority` | node-level | process restart | wired | none |
 | `runtime.activity.advertisement` | enum | `none`, `availability_only`, `coarse_state` (default), `private_coarse_state` | node-level | process restart | wired | none |
 | `runtime.reconcile_model_targets` | boolean | `false` | node-level | process restart | wired | none |
-| `runtime.reconcile_model_target_demand_upgrades` | boolean | `false` | node-level | process restart | wired | none |
+| `runtime.reconcile_model_target_demand_upgrades` | boolean | `false`; demand upgrades only count requests this node sees locally (not requests that enter through a separate client node) | node-level | process restart | wired | none |
 | `runtime.peer_model_downloads` | boolean | unset (a peer's split-stage request may download model files this node lacks); `false` limits peer requests to model files already on local disk. Local loads and configured models are unaffected; see [Peer model downloads](/docs/configuration/#peer-model-downloads) | node-level | process restart | wired | `--no-peer-model-downloads` |
 | `runtime.native_runtime.mesh_version`<br />`runtime.native_runtime.skippy_abi`<br />`runtime.native_runtime.selection` | string | unset (auto-selected) | node-level | process restart | wired | none |
-| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
+| `runtime.native_runtime.download` | boolean | unset (startup fetches the release catalog and downloads a missing runtime; off in a build with `MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`); `false` uses only bundled and installed runtimes, e.g. when a package manager ships them. `mesh-llm runtime install` ignores it | node-level | process restart | wired | none |
 | `runtime.kv_cache.disk.mode` | enum | `off` (default), `auto`, `fixed` | node-level | process restart | wired | `--kv-cache-disk` |
 | `runtime.kv_cache.disk.directory` | absolute path | `$MESH_LLM_HOME/kv-cache` | node-level | process restart | wired | `--kv-cache-disk-dir` |
 | `runtime.kv_cache.disk.budget_mib` | integer | required and > 0 only for `fixed` | node-level | applies dynamically | wired | fixed size passed to `--kv-cache-disk` |
@@ -205,12 +211,14 @@ normal warnings in every mode.
 | `options` | object | empty; typed and validated by the selected provider | `[[models]]` only | model reload | wired | none |
 | `request_defaults` | object | empty provider-specific request defaults | `[[models]]` only | model reload | wired | none |
 | `source` | object | model reference; optional local_dir or repo/revision override | `[[models]]` only | model reload | wired | none |
+| `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
+| `specialties` | array of object | inferred from curated model identity/GGUF metadata when unset; `[]` marks a model generalist; entries `{ domain, scope?, description? }` advertise domain expertise for specialist decision routing | `[[models]]` only | model reload | wired | none |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
-| `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
-| `model_fit.ctx_size` | integer | `0` = auto | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
-| `model_fit.batch` | integer | `0` = auto (`n_batch`) | both | model reload | wired | none |
-| `model_fit.ubatch` | integer | `0` = auto (`n_ubatch`); should not exceed `batch` | both | model reload | wired | none |
-| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit schema values are `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, and `q5_1`, gated by runtime support | both | model reload | wired | none |
+| `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | not read (accepted and ignored; name the file in `model` or `hardware.model_path`) | none |
+| `model_fit.ctx_size` | integer | unset (auto) | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
+| `model_fit.batch` | integer | unset (auto, `n_batch`) | both | model reload | wired | none |
+| `model_fit.ubatch` | integer | unset (auto, `n_ubatch`); must not exceed `batch` | both | model reload | wired | none |
+| `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit values are `f16`, `q8_0`, and `q4_0` | both | model reload | wired | none |
 | `model_fit.kv_offload` | bool-or-`auto` | `auto` | both | model reload | wired | none |
 | `model_fit.kv_unified` | bool-or-`auto` | `auto` derives from lane count; `false` requests per-sequence KV (multi-lane activation exports require unified KV) | both | model reload | wired (hidden compatibility setting) | none |
 | `model_fit.cache_ram_mib` | integer | `0`/unset = host-RAM L2 disabled | both | model reload | wired; requires prefix caching and active L3 | none |
@@ -222,8 +230,15 @@ normal warnings in every mode.
 | `model_fit.prefix_cache.min_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_stride_tokens` | integer | runtime default | both | model reload | wired | none |
 | `model_fit.prefix_cache.shared_record_limit` | integer | runtime default | both | model reload | wired | none |
-| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired | none |
-| `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired | none |
+| `model_fit.prefix_cache.turn_persistence` | enum | `idle-only` (the default), `turn-end`, `off`. `turn-end` also writes a finished turn's prefix at once | both | model reload | wired | none |
+| `model_fit.prefix_cache.record_format` | enum | `append-only-delta` (the default), `full-snapshot`. A model whose durable tier stores whole state writes whole records either way | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush` | boolean | off; `true` writes the prefixes still in memory to the disk tier when the model stops | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_budget_bytes` | integer | `1073741824` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.shutdown_flush_timeout_ms` | integer | `5000` when the flush is on; setting it turns the flush on | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_budget_bytes` | integer | unset leaves the model uncapped by the node-wide disk budget alone | both | model reload | wired | none |
+| `model_fit.prefix_cache.model_disk_low_water_percent` | integer | `75`; requires `model_disk_budget_bytes` | both | model reload | wired | none |
+| `model_fit.keep_tokens` | integer | unset | both | model reload | unwired (omit this field, even for `0`) | none |
+| `model_fit.context_shift` | bool-or-`auto` | `auto` | both | model reload | unwired (`auto` and `false` are accepted) | none |
 | `model_fit.swa_full` | boolean | unset | both | model reload | wired | none |
 | `model_fit.checkpoint_interval`<br />`model_fit.checkpoint_count` | integer | unset (disabled) | both | model reload | unwired | none |
 | `model_fit.lookup_cache_static`<br />`model_fit.lookup_cache_dynamic` | string | unset | both | model reload | unwired | none |
@@ -246,13 +261,13 @@ Lifecycle settings apply to native and provider model entries. Native policy cha
 | `hardware.device` | string | unset (auto) | both | model reload | wired | `--device` |
 | `hardware.gpu_layers` | integer-or-`auto` | `auto`; `-1` means all where the backend supports it | both | model reload | wired | `--gpu-layers` |
 | `hardware.stage_layer_start`<br />`hardware.stage_layer_end` | integer | planner-generated unless pinned; `start >= 0`, `end > start` | both | model reload | wired (staged mode only) | none |
-| `hardware.placement` | enum | `auto` (default), `pooled`, `separated` | both | model reload | unwired (passes validation, then fails at model load) | none |
-| `hardware.tensor_split` | comma ratios or string | unset | both | model reload | unwired (passes validation, then fails at model load; the separate `--tensor-split` CLI flag has its own plumbing) | `--tensor-split` (separate code path, does not read this field) |
+| `hardware.placement` | enum | `auto` (default), `pooled`, `separated` | both | model reload | unwired | none |
+| `hardware.tensor_split` | comma ratios or string | unset | both | model reload | unwired (the separate `--tensor-split` CLI flag has its own plumbing) | `--tensor-split` (separate code path, does not read this field) |
 | `hardware.split_mode` | enum | `auto` (default), `none`, `layer`, `row`, `tensor` | both | model reload | partial (single-node resolution only; multi-node stages use auto) | none |
 | `hardware.main_gpu` | integer | unset (auto); overrides the derived GPU index when `split_mode` resolves to `none` | both | model reload | partial (single-node resolution only; multi-node stages use auto) | none |
 | `hardware.cpu_moe`<br />`hardware.n_cpu_moe` | bool-or-`auto` / integer | routed experts stay on the accelerator (`auto`) | both | model reload | wired (routed experts of the selected blocks load into host memory; `n_cpu_moe` counts blocks from block 0 like llama.cpp `--n-cpu-moe`; `cpu_moe = false` wins over `n_cpu_moe`) | none |
-| `hardware.fit_target_mib` | integer | optional | both | model reload | wired (GPU tuner authors it and Skippy fit planning consumes it) | derived from allocatable memory when unset |
-| `hardware.safety_margin_gb` | float | not a saved key; documented mapping only | both | model reload | wired (feeds `fit_target_mib` derivation) | none |
+| `hardware.fit_target_mib` | integer | optional | both | model reload | read by `mesh-llm benchmark tune` only; serving does not use it | derived from allocatable memory when unset |
+| `hardware.safety_margin_gb` | float | not a saved key; documented mapping only | both | model reload | wired (feeds `fit_target_mib` derivation; on an integrated GPU outside macOS, the planner also keeps an automatic context out of the `[defaults]` margin, and only the minimum context, or a plan that already loaded once, may use part of it) | none |
 | `hardware.fit_context` | bool-or-`auto` | unsupported | both | not applicable | rejected | none |
 | `hardware.lora_adapters` | array of string | unsupported | both | not applicable | rejected | none |
 | `hardware.control_vectors` | array of string | unsupported | both | not applicable | rejected | none |
@@ -293,7 +308,7 @@ per-tensor device overrides. None of these has a schema key yet.
 | `throughput.cpu_affinity` | string or list | unsupported | both | not applicable | rejected (no inference-thread affinity consumer) | none |
 | `throughput.numa` | string | unsupported | both | not applicable | rejected (the embedded runtime exposes no NUMA policy) | none |
 | `throughput.slot_prompt_similarity` | float | unsupported | both | not applicable | rejected (Skippy prefix reuse has no similarity threshold) | none |
-| `throughput.tuning_profile` | enum | `throughput`, `balanced` (default), `saver` | both | model reload | wired (expands batch, ubatch, parallel, and continuous batching) | none |
+| `throughput.tuning_profile` | enum | `throughput`, `balanced` (default), `saver` | both | model reload | wired (sets batch, ubatch, and continuous batching; it does not change the number of lanes) | none |
 
 ## Group 6: Skippy staged serving, transport, topology, and lifecycle
 
@@ -315,10 +330,13 @@ per-tensor device overrides. None of these has a schema key yet.
 | `skippy.prefill_chunk_schedule` | string | unset | both | model reload | wired (staged mode only; monotonic comma-separated positive integers) | none |
 | `skippy.activation_codec` | enum | `f16` (default), `lossless`, `bf16`, `s8-row`, `fp8-e4m3-row`, `fp8-e4m3-block32`, `fp8-e5m2-row`, `f32` | both | model reload | wired (split serving only; the split's coordinator chooses and every stage follows its stage load; `f16` halves activation bytes and rounds each activation to half precision (100% top-1 agreement with single-node decode on Qwen3.5-4B; a value outside the finite f16 range fails the frame), `lossless` sends exact values, `bf16` also halves them, `s8-row` and the `fp8-*` codecs quarter them with measurable drift) | none |
 
-Staged-only controls stay staged-only: lifecycle intervals, prefill controls,
-and manual stage layer ranges only take effect
-when the model actually runs in staged mode. The hidden
-`--split-topology-lock` remains a maintainer compatibility flag. New operator
+Lifecycle intervals only take effect in staged mode. When one node serves the
+whole model, omit `prefill_chunking` or set it to `"auto"` in both the defaults
+and the model entry. The model fails to load if either selects another chunking
+mode, sets a positive `prefill_chunk_size`, supplies a `prefill_chunk_schedule`,
+or specifies a manual stage layer range.
+
+The hidden `--split-topology-lock` remains a maintainer compatibility flag. New operator
 configuration should use typed per-model `topology`; explicit `--model` and
 `--gguf` continue to bypass configured `[[models]]` entries and their topology.
 
@@ -338,10 +356,10 @@ configuration should use typed per-model `topology`; explicit `--model` and
 | `speculative.draft_split_probability` | float | `0.0`–`1.0` | both | model reload | wired (deterministic per-window probability for splitting draft verification spans) | none |
 | `speculative.draft_gpu_layers` | integer | planner or runtime default | both | model reload | wired (may propagate on the staged draft path) | none |
 | `speculative.draft_device`<br />`speculative.draft_threads` | string / integer | target device / runtime default | both | model reload | wired (overrides the draft model's native loader device and thread counts) | none |
-| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f32`, `f16` (default), `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, `q5_1` | both | model reload | wired (draft-model KV cache dtypes) | none |
-| `speculative.ngram_min`<br />`speculative.ngram_max` | integer | required for a direct N-gram plan; `0 < min <= max` | both | model reload | wired | none |
+| `speculative.draft_cache_type_k`<br />`speculative.draft_cache_type_v` | enum (dtype) | `auto`, `f16` (default), `q8_0`, `q4_0` | both | model reload | wired (draft-model KV cache dtypes) | none |
+| `speculative.ngram_min`<br />`speculative.ngram_max` | integer | `5` and `32` for `ngram-suffix` when neither is set, the package gives none, and `ngram_proposer` isn't `cache`; required for any other direct N-gram plan; `0 < min <= max` | both | model reload | wired | none |
 | `speculative.ngram_proposer` | enum | `cache` (default), `suffix` | both | model reload | wired | none |
-| `speculative.ngram_max_proposal_tokens` | integer | N-gram maximum | both | model reload | wired | none |
+| `speculative.ngram_max_proposal_tokens` | integer | N-gram maximum; `48` when `ngram-suffix` uses its default bounds | both | model reload | wired | none |
 | `speculative.ngram_fallback` | string | `none` (default), `draft`; `draft` requires an N-gram proposer, a configured draft model, and pipeline depth greater than one | both | model reload | wired | `--speculative-ngram-fallback` |
 | `speculative.gate` | boolean or `auto` | **`true` (default)**, `false`, `auto`; closed-loop gating that periodically measures whether speculation pays and stands it down when it does not. On by default because a model package can declare speculation, so a deployment can be in a losing regime without having opted in; a governor is only created when the resolved plan actually speculates, so a non-speculating deployment pays nothing. `auto` defers to the built-in default. Overridden by `SKIPPY_SPECULATION_GATE`, which decides on its own when set | both | model reload | wired | — |
 | `speculative.gate_min_window_s` | integer | `60` (default); shortest measurement window a gate verdict may be drawn from. `0` restores the default | both | model reload | wired | — |
@@ -387,13 +405,13 @@ opt-in on a node whose callers are all trusted.
 | `request_defaults.dynatemp_range`<br />`request_defaults.dynatemp_exponent` | float | `>= 0.0` | both | request-time | wired | none |
 | `request_defaults.repeat_penalty` | float | `>= 0.0` | both | request-time | wired | none |
 | `request_defaults.repeat_last_n` | integer | `>= 0`, default `64`; legacy `-1` uses the default | both | request-time | wired | none |
-| `request_defaults.presence_penalty`<br />`request_defaults.frequency_penalty` | float | backend range | both | request-time | wired | none |
+| `request_defaults.presence_penalty`<br />`request_defaults.frequency_penalty` | float | `0.0` or more | both | request-time | wired | none |
 | `request_defaults.dry` | object | typed multiplier, base, length, window, and sequence breakers | both | request-time | wired | none |
 | `request_defaults.xtc` | object | probability and threshold | both | request-time | wired | none |
 | `request_defaults.mirostat_mode` | integer-or-enum | `disabled`, `1`, `2` | both | request-time | wired | none |
 | `request_defaults.mirostat_entropy`<br />`request_defaults.mirostat_learning_rate` | float | `> 0.0` | both | request-time | wired | none |
 | `request_defaults.samplers`<br />`request_defaults.sampler_sequence` | array of string / string | supported native sampler names | both | request-time | wired | none |
-| `request_defaults.seed` | integer | unset | both | request-time | wired | none |
+| `request_defaults.seed` | integer | unset (random); `0` or more. `-1` passes validation, but the model does not load | both | request-time | wired | none |
 | `request_defaults.logit_bias` | object | unset | both | request-time | wired | none |
 | `request_defaults.ignore_eos` | boolean | `false` | both | request-time | wired | none |
 | `request_defaults.reasoning_format` | enum | `auto` (default), `none`, `deepseek`, `deepseek-legacy`, `hidden` | both | request-time | wired | none |
@@ -434,6 +452,7 @@ sampling at the backend when it selects mode `1` or `2`.
 | `plugin.<name>.web_ui_enabled` | boolean | unset (follows the plugin's declared default) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.web_ui_primary_tab` | boolean | unset (`false`; primary placement stays off until explicitly enabled) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_peer_blocks` | boolean | unset (`false`; the plugin's peer block requests are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |
+| `plugin.<name>.approve_operations` | array of strings | empty; bound operations the host dispatches only when this plugin allows them; a name added by an owner-control config apply takes effect at once, a hand edit of the file does not until restart, removing one or enabling an approver again needs a node restart | plugin entry | Mesh node restart | wired | none |
 | `plugin.<name>.operation_bindings` | array of objects | empty; operator-fixed provider/profile, setup JSON and operation allowlist | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_inference_observation` | boolean | unset (`false`; the plugin's local inference observation subscription is refused until explicitly enabled) | plugin entry | plugin process restart | wired | none |
 | `plugin.<name>.allow_receipt_evidence` | boolean | unset (`false`; the plugin's requests for the kept evidence of a failed receipt audit are refused until explicitly enabled) | plugin entry | applies dynamically | wired | none |

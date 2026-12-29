@@ -26,20 +26,25 @@ async fn receive_response(
     received.send(bytes).await.unwrap();
 }
 
-fn delayed_observer(denied: bool, received: tokio::sync::mpsc::Sender<Vec<u8>>) -> SimplePlugin {
+fn delayed_observer(
+    name: &'static str,
+    denied: bool,
+    open_delay: Duration,
+    received: tokio::sync::mpsc::Sender<Vec<u8>>,
+) -> SimplePlugin {
     use mesh_llm_plugin::openai_exchange::openai_exchange_hook;
     let mut hook = openai_exchange_hook("observe");
     hook.required = true;
     hook.admission = true;
     hook.response_body = true;
-    hook.deadline_ms = 1_000;
+    hook.deadline_ms = 30_000;
     hook.endpoints = vec!["chat_completions".into()];
     hook.phases = vec!["request_received".into(), "exchange_finished".into()];
     let metadata = PluginMetadata::new(
-        "delayed-observer",
+        name,
         "1.0.0",
         mesh_llm_plugin::plugin_server_info(
-            "delayed-observer",
+            name,
             "1.0.0",
             "Observer",
             "Test observer",
@@ -72,8 +77,7 @@ fn delayed_observer(denied: bool, received: tokio::sync::mpsc::Sender<Vec<u8>>) 
         .on_open_stream(move |request: proto::OpenStreamRequest, _| {
             let received = received.clone();
             Box::pin(async move {
-                // Each operation fits its budget; their combined latency does not.
-                tokio::time::sleep(Duration::from_millis(700)).await;
+                tokio::time::sleep(open_delay).await;
                 let id = uuid::Uuid::new_v4().simple().to_string();
                 let listener =
                     mesh_llm_plugin::bind_side_stream("bd", &id)
@@ -91,43 +95,106 @@ fn delayed_observer(denied: bool, received: tokio::sync::mpsc::Sender<Vec<u8>>) 
 }
 
 async fn observer_manager(denied: bool) -> (PluginManager, tokio::sync::mpsc::Receiver<Vec<u8>>) {
-    let (received, receiver) = tokio::sync::mpsc::channel(1);
-    let runner: InProcessPluginRunner = Arc::new(move |stream| {
-        Box::pin(PluginRuntime::run_with_stream(
-            delayed_observer(denied, received.clone()),
-            stream,
-        ))
-    });
-    let mut spec = config::in_process_builtin_spec("delayed-observer");
-    spec.startup.optional = false;
-    spec.openai_exchange_grant = Some(Box::new(OpenAiExchangeGrant {
-        endpoints: vec!["chat_completions".into()],
-        phases: vec!["request_received".into(), "exchange_finished".into()],
-        admission: true,
-        response_body: true,
-        metadata: true,
-        deadline_ms: 1_000,
-        max_body_bytes: 1_024,
-        max_queue_bytes: 1_024,
-        max_in_flight: 1,
-        failure_policy: OpenAiExchangeFailurePolicy::Required,
-        ..Default::default()
-    }));
+    // Each operation fits its budget, but their combined latency does not.
+    response_observers(
+        &[("delayed-observer", 1_000)],
+        denied,
+        Duration::from_millis(700),
+    )
+    .await
+}
+
+async fn response_observers(
+    grants: &[(&'static str, u64)],
+    denied: bool,
+    open_delay: Duration,
+) -> (PluginManager, tokio::sync::mpsc::Receiver<Vec<u8>>) {
+    let (received, receiver) = tokio::sync::mpsc::channel(grants.len());
+    let mut externals = Vec::new();
+    let mut runners = InProcessPlugins::default();
+    for &(name, deadline_ms) in grants {
+        let received = received.clone();
+        let runner: InProcessPluginRunner = Arc::new(move |stream| {
+            Box::pin(PluginRuntime::run_with_stream(
+                delayed_observer(name, denied, open_delay, received.clone()),
+                stream,
+            ))
+        });
+        runners = runners.with(name, runner);
+        let mut spec = config::in_process_builtin_spec(name);
+        spec.startup.optional = false;
+        spec.openai_exchange_grant = Some(Box::new(OpenAiExchangeGrant {
+            endpoints: vec!["chat_completions".into()],
+            phases: vec!["request_received".into(), "exchange_finished".into()],
+            admission: true,
+            response_body: true,
+            metadata: true,
+            deadline_ms,
+            max_body_bytes: 1_024,
+            max_queue_bytes: 1_024,
+            max_in_flight: 1,
+            failure_policy: OpenAiExchangeFailurePolicy::Required,
+            ..Default::default()
+        }));
+        externals.push(spec);
+    }
     let (mesh_tx, _mesh_rx) = tokio::sync::mpsc::channel(4);
     let manager = PluginManager::start_with_in_process(
         &config::ResolvedPlugins {
-            externals: vec![spec],
+            externals,
             inactive: Vec::new(),
         },
         config::PluginHostMode {
             mesh_visibility: mesh_llm_plugin::MeshVisibility::Private,
         },
         mesh_tx,
-        InProcessPlugins::default().with("delayed-observer", runner),
+        runners,
     )
     .await
     .unwrap();
     (manager, receiver)
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_response_streams_keep_their_own_deadlines() {
+    let (manager, mut receiver) = response_observers(
+        &[("short", 250), ("long", 30_000)],
+        false,
+        Duration::from_millis(500),
+    )
+    .await;
+    // Isolate response negotiation from the delayed admission callback.
+    let event = json!({"exchange_id": "deadlines", "endpoint": "chat_completions"});
+    let mut copies = super::super::exchange_streams::ResponseCopies::open(&manager, &event).await;
+    assert_eq!(copies.admission_failure(), (true, true));
+    assert!(!copies.enqueue(0, b"response"));
+    let delivery = copies.close_with_receipts().await;
+    assert!(!delivery["short"]);
+    assert!(delivery["long"]);
+    assert_eq!(receiver.recv().await.unwrap(), b"response");
+    manager.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn response_streams_open_concurrently() {
+    // Opening one after the other would take 1 s, past the second observer's deadline.
+    let (manager, mut receiver) = response_observers(
+        &[("first", 600), ("second", 600)],
+        false,
+        Duration::from_millis(500),
+    )
+    .await;
+    let event = json!({"exchange_id": "concurrent", "endpoint": "chat_completions"});
+    let mut copies = super::super::exchange_streams::ResponseCopies::open(&manager, &event).await;
+    assert_eq!(copies.admission_failure(), (false, false));
+    assert!(copies.enqueue(0, b"response"));
+    let delivery = copies.close_with_receipts().await;
+    assert!(delivery["first"]);
+    assert!(delivery["second"]);
+    for _ in 0..2 {
+        assert_eq!(receiver.recv().await.unwrap(), b"response");
+    }
+    manager.shutdown().await;
 }
 
 #[tokio::test]

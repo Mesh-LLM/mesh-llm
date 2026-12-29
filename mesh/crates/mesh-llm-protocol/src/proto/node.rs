@@ -41,6 +41,14 @@ pub struct GossipFrame {
     /// reading PeerAnnouncement.cache_affinity in compatibility meshes.
     #[prost(message, repeated, tag = "5")]
     pub signed_cache_affinity: ::prost::alloc::vec::Vec<SignedCacheAffinity>,
+    /// Which signed node record the sender holds for each peer it relays, without
+    /// the record: one flag byte (bit 0: every such peer is listed), then 64 bytes
+    /// per peer in strictly ascending id order. Layout and rules are in
+    /// docs/design/message_protocol.md. Presence means the sender understands
+    /// compact gossip. Additive: older nodes ignore this field, and a receiver
+    /// treats a malformed value as absent.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub peer_index: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// A node's self-description, signed with its endpoint key. Relays store and
 /// forward `signed` and `signature` unchanged; they never re-encode them.
@@ -335,6 +343,11 @@ pub struct PeerAnnouncement {
     /// peer model downloads, which is the legacy behavior.
     #[prost(bool, optional, tag = "55")]
     pub refuses_peer_model_downloads: ::core::option::Option<bool>,
+    /// This node's measured direct round trip to each peer it talks to, keyed by
+    /// the peer's endpoint id in hex (self entry only). Lets a split planner see
+    /// node-to-node latency, not just its own. Additive; older nodes ignore it.
+    #[prost(map = "string, uint32", tag = "56")]
+    pub peer_rtt_ms: ::std::collections::HashMap<::prost::alloc::string::String, u32>,
 }
 /// A public key a plugin on this node signs with, bound to this node by the
 /// node's own key, so a peer's plugin can check what that plugin signed without
@@ -842,6 +855,17 @@ pub struct ServedModelMetadata {
     pub input_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "18")]
     pub output_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "19")]
+    pub specialties: ::prost::alloc::vec::Vec<ModelSpecialty>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ModelSpecialty {
+    #[prost(string, tag = "1")]
+    pub domain: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub description: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ThinkingEfforts {
@@ -1198,10 +1222,6 @@ pub struct OwnerControlRequest {
     pub drain_model: ::core::option::Option<OwnerControlDrainModelRequest>,
     #[prost(message, optional, tag = "10")]
     pub kv_cache: ::core::option::Option<OwnerControlKvCacheRequest>,
-    #[prost(message, optional, tag = "11")]
-    pub get_status: ::core::option::Option<OwnerControlGetStatusRequest>,
-    #[prost(message, optional, tag = "12")]
-    pub watch_status: ::core::option::Option<OwnerControlWatchStatusRequest>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OwnerControlResponse {
@@ -1225,10 +1245,6 @@ pub struct OwnerControlResponse {
     pub drain_model: ::core::option::Option<OwnerControlDrainModelResponse>,
     #[prost(message, optional, tag = "10")]
     pub kv_cache: ::core::option::Option<OwnerControlKvCacheResponse>,
-    #[prost(message, optional, tag = "11")]
-    pub get_status: ::core::option::Option<OwnerControlGetStatusResponse>,
-    #[prost(message, optional, tag = "12")]
-    pub watch_status: ::core::option::Option<OwnerControlWatchStatusResponse>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OwnerControlError {
@@ -2123,120 +2139,4 @@ impl OwnerControlRefreshInventoryDisposition {
             _ => None,
         }
     }
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OwnerControlGetStatusRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub requester_node_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub target_node_id: ::prost::alloc::vec::Vec<u8>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct OwnerControlGetStatusResponse {
-    #[prost(message, optional, tag = "1")]
-    pub status: ::core::option::Option<NodeStatus>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct OwnerControlWatchStatusRequest {
-    #[prost(bytes = "vec", tag = "1")]
-    pub requester_node_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(bytes = "vec", tag = "2")]
-    pub target_node_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(uint32, tag = "3")]
-    pub interval_ms: u32,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct OwnerControlWatchStatusResponse {
-    #[prost(message, optional, tag = "1")]
-    pub accepted: ::core::option::Option<OwnerControlWatchAccepted>,
-    #[prost(message, optional, tag = "2")]
-    pub update: ::core::option::Option<NodeStatus>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct NodeStatus {
-    #[prost(bytes = "vec", tag = "1")]
-    pub node_id: ::prost::alloc::vec::Vec<u8>,
-    #[prost(uint64, tag = "2")]
-    pub sequence: u64,
-    #[prost(uint64, tag = "3")]
-    pub observed_at_unix_ms: u64,
-    #[prost(uint64, tag = "4")]
-    pub process_start_unix_ms: u64,
-    #[prost(uint32, tag = "5")]
-    pub interval_ms: u32,
-    #[prost(message, optional, tag = "6")]
-    pub ownership: ::core::option::Option<SignedNodeOwnership>,
-    #[prost(string, optional, tag = "7")]
-    pub hostname: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, tag = "8")]
-    pub version: ::prost::alloc::string::String,
-    #[prost(message, optional, tag = "9")]
-    pub host: ::core::option::Option<HostMetrics>,
-    #[prost(message, repeated, tag = "10")]
-    pub gpus: ::prost::alloc::vec::Vec<GpuMetrics>,
-    #[prost(message, optional, tag = "11")]
-    pub runtime: ::core::option::Option<RuntimeSummary>,
-    #[prost(message, optional, tag = "12")]
-    pub usage: ::core::option::Option<UsageCounters>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct HostMetrics {
-    #[prost(uint32, optional, tag = "1")]
-    pub cpu_logical_count: ::core::option::Option<u32>,
-    #[prost(double, optional, tag = "2")]
-    pub cpu_utilization: ::core::option::Option<f64>,
-    #[prost(uint64, optional, tag = "3")]
-    pub memory_limit_bytes: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "4")]
-    pub memory_used_bytes: ::core::option::Option<u64>,
-    #[prost(message, repeated, tag = "5")]
-    pub filesystems: ::prost::alloc::vec::Vec<FilesystemMetrics>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FilesystemMetrics {
-    #[prost(string, tag = "1")]
-    pub role: ::prost::alloc::string::String,
-    #[prost(uint64, optional, tag = "2")]
-    pub limit_bytes: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "3")]
-    pub used_bytes: ::core::option::Option<u64>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct GpuMetrics {
-    #[prost(uint32, tag = "1")]
-    pub index: u32,
-    #[prost(string, optional, tag = "2")]
-    pub name: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "3")]
-    pub vendor: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(uint64, optional, tag = "4")]
-    pub memory_limit_bytes: ::core::option::Option<u64>,
-    #[prost(uint64, optional, tag = "5")]
-    pub memory_used_bytes: ::core::option::Option<u64>,
-    #[prost(double, optional, tag = "6")]
-    pub utilization: ::core::option::Option<f64>,
-    #[prost(double, optional, tag = "7")]
-    pub power_watts: ::core::option::Option<f64>,
-    #[prost(double, optional, tag = "8")]
-    pub temperature_celsius: ::core::option::Option<f64>,
-}
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct RuntimeSummary {
-    #[prost(string, repeated, tag = "1")]
-    pub serving_models: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
-    #[prost(uint32, tag = "2")]
-    pub inflight_requests: u32,
-    #[prost(string, optional, tag = "3")]
-    pub activity_state: ::core::option::Option<::prost::alloc::string::String>,
-    #[prost(string, optional, tag = "4")]
-    pub role: ::core::option::Option<::prost::alloc::string::String>,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct UsageCounters {
-    #[prost(uint64, tag = "1")]
-    pub requests: u64,
-    #[prost(uint64, tag = "2")]
-    pub input_tokens: u64,
-    #[prost(uint64, tag = "3")]
-    pub output_tokens: u64,
 }

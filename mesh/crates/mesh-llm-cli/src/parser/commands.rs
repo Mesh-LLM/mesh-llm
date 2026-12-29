@@ -565,6 +565,11 @@ pub struct Cli {
     #[arg(long)]
     pub no_peer_model_downloads: bool,
 
+    /// Override the model download source for this run ("auto", "huggingface",
+    /// or the name of an installed `model_source.v1` plugin).
+    #[arg(long, value_name = "SOURCE")]
+    pub download_source: Option<String>,
+
     #[command(flatten)]
     pub owner: OwnerOptions,
 
@@ -590,13 +595,21 @@ pub enum Command {
         #[command(subcommand)]
         command: models::ModelsCommand,
     },
-    /// Download a model from the remote catalog or Hugging Face
+    /// Download a model from the remote catalog, Hugging Face, or a configured
+    /// `model_source.v1` plugin
     Download {
-        /// Model name (e.g. "Qwen2.5-32B-Instruct-Q4_K_M" or just "32b")
+        /// Model name, Hugging Face ref, or plugin direct URI
         name: Option<String>,
         /// Also download the recommended draft model for speculative decoding
         #[arg(long)]
         draft: bool,
+        /// Override the download source for this command ("auto", "huggingface",
+        /// or an installed `model_source.v1` plugin name)
+        #[arg(long, value_name = "SOURCE")]
+        download_source: Option<String>,
+        /// Select a specific file or quant when downloading a multi-file direct URI
+        #[arg(long, value_name = "SELECTOR")]
+        file: Option<String>,
     },
     /// Update mesh-llm to a bundled release and exit.
     Update {
@@ -681,7 +694,7 @@ pub enum Command {
     Load {
         /// Model name/path/url to load
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Context size per lane, in tokens. Default: planned for this node.
@@ -696,13 +709,13 @@ pub enum Command {
     Unload {
         /// Model name to unload
         name: String,
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
     },
     /// Show local model status on a running mesh-llm instance.
     Status {
-        /// Console/API port of the running mesh-llm instance (default: 3131)
+        /// Console/API port of the running mesh-llm instance
         #[arg(long, default_value = "3131")]
         port: u16,
         /// Print machine-readable JSON output.
@@ -722,10 +735,10 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// API port for mesh-llm (default: 9337)
+        /// API port for mesh-llm
         #[arg(long, default_value = "9337")]
         port: u16,
-        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets (default: 3131)
+        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets
         #[arg(long, default_value = "3131")]
         console: u16,
     },
@@ -737,10 +750,10 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// API port for mesh-llm (default: 9337)
+        /// API port for mesh-llm
         #[arg(long, default_value = "9337")]
         port: u16,
-        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets (default: 3131)
+        /// Console port of the mesh-llm node, which serves the MCP tools the agent gets
         #[arg(long, default_value = "3131")]
         console: u16,
     },
@@ -753,7 +766,7 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// mesh-llm host or URL for Pi (default: 127.0.0.1:9337)
+        /// mesh-llm host or URL for Pi
         #[arg(long, default_value = "127.0.0.1:9337")]
         host: String,
         /// Write the mesh provider config to Pi's models.json instead of launching.
@@ -768,7 +781,7 @@ pub enum Command {
         /// Model id to use from /v1/models (default: auto = mesh picks best)
         #[arg(long)]
         model: Option<String>,
-        /// mesh-llm host or URL for OpenCode (default: 127.0.0.1:9337)
+        /// mesh-llm host or URL for OpenCode
         #[arg(long, default_value = "127.0.0.1:9337")]
         host: String,
         /// Write the mesh provider config to opencode's config file instead of launching.
@@ -1074,7 +1087,7 @@ pub enum SkillAgentArg {
 pub enum DoctorCommand {
     /// Diagnose split-readiness for a model on a running local mesh node.
     Split {
-        /// Model ref/name to diagnose.
+        /// Model ref, name, or GGUF file to diagnose, as given to `serve --model`.
         #[arg(long, visible_alias = "model")]
         model_ref: String,
         /// Console/API port of the running mesh-llm instance.
@@ -1111,6 +1124,56 @@ mod tests {
             let cli = Cli::try_parse_from(["mesh-llm", spelling, "owner/model"])
                 .expect("model preparation spelling should parse");
             assert!(matches!(cli.command, Some(Command::ModelPrepare(_))));
+        }
+    }
+
+    #[test]
+    fn model_prepare_mode_matrix_matches_the_declared_relations() {
+        let source = "owner/model";
+        let modes: &[&[&str]] = &[
+            &[source],
+            &["--status", "job-1"],
+            &["--logs", "job-1"],
+            &["--cancel", "job-1"],
+            &["--list"],
+            &["--update-script"],
+            &["--confirm"],
+            &["--dry-run"],
+            &["--follow"],
+        ];
+        let command = ["mesh-llm", "model-prepare"];
+        for &mode_a in modes {
+            Cli::try_parse_from(command.into_iter().chain(mode_a.iter().copied()))
+                .unwrap_or_else(|error| panic!("single mode {mode_a:?} must parse, got: {error}"));
+            for &mode_b in modes {
+                if mode_a == mode_b {
+                    continue;
+                }
+                let result = Cli::try_parse_from(
+                    command
+                        .into_iter()
+                        .chain(mode_a.iter().copied())
+                        .chain(mode_b.iter().copied()),
+                );
+                let planning_flags = ["--confirm", "--dry-run", "--follow"];
+                let pair = [mode_a[0], mode_b[0]];
+                let allowed = (pair.contains(&"--confirm") && pair.contains(&"--follow"))
+                    || (pair.contains(&source)
+                        && pair.iter().any(|flag| planning_flags.contains(flag)));
+                if allowed {
+                    result.unwrap_or_else(|error| {
+                        panic!("{mode_a:?} + {mode_b:?} must parse, got: {error}")
+                    });
+                } else {
+                    let error =
+                        result.expect_err(&format!("{mode_a:?} + {mode_b:?} must conflict"));
+                    assert_eq!(
+                        error.kind(),
+                        ErrorKind::ArgumentConflict,
+                        "{mode_a:?} + {mode_b:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -1672,6 +1735,15 @@ mod tests {
         assert!(help.contains("Terminal output format for app-owned runtime events"));
         assert!(help.contains("[default: pretty]"));
         assert!(help.contains("[possible values: pretty, json]"));
+    }
+
+    #[test]
+    fn load_help_shows_port_default_once() {
+        let help = Cli::try_parse_from(["mesh-llm", "load", "--help"])
+            .expect_err("help exits through clap")
+            .to_string();
+        assert_eq!(help.matches("[default: 3131]").count(), 1);
+        assert!(!help.contains("(default: 3131)"));
     }
 
     #[test]

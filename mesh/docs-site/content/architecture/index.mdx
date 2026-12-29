@@ -95,7 +95,7 @@ Roles and live serving state are different concepts. A node can be connected whi
 
 ### Discovery, admission, and gossip
 
-Published meshes are discovered through listings. Join tokens can connect to published or unpublished meshes and do not themselves grant admission; LAN deployments can use the configured local discovery mode. After transport negotiation, nodes exchange additive gossip containing peer identity, capabilities, model visibility, serving state, demand signals, and mesh metadata.
+Published meshes are discovered through listings. Join tokens can connect to published or unpublished meshes and do not themselves grant admission; LAN deployments can use the configured local discovery mode. After transport negotiation, nodes exchange additive gossip containing peer identity, capabilities, model visibility, serving state, and mesh metadata.
 
 Discovery finds a candidate mesh. Admission decides whether the node is allowed to participate. Gossip tells admitted peers what the topology currently looks like. These are separate stages and should not be treated as one trust decision.
 

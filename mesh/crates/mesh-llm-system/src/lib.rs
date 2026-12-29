@@ -8,9 +8,12 @@ pub use mesh_llm_release_footer as embedded_release_footer;
 pub mod hardware;
 pub mod host_metrics;
 pub mod local_http;
+#[cfg(windows)]
+pub mod powershell;
 pub mod process;
 #[cfg(windows)]
 pub mod process_lifetime;
+pub mod program;
 pub mod release_target;
 #[cfg(test)]
 mod text_file_busy;

@@ -48,11 +48,7 @@ impl Manager {
             iroh::endpoint::SendStream,
             iroh::endpoint::RecvStream,
         )>,
-        mut tunnel_http_rx: tokio::sync::mpsc::Receiver<(
-            EndpointId,
-            iroh::endpoint::SendStream,
-            iroh::endpoint::RecvStream,
-        )>,
+        mut tunnel_http_rx: tokio::sync::mpsc::Receiver<crate::mesh::pre_admission::HttpTunnel>,
         mut stage_transport_rx: tokio::sync::mpsc::Receiver<(
             EndpointId,
             iroh::endpoint::SendStream,
@@ -70,7 +66,8 @@ impl Manager {
         let http_node = mgr.node.clone();
         let admission = admission::TunnelHttpAdmission::new();
         tokio::spawn(async move {
-            while let Some((remote, mut send, mut recv)) = tunnel_http_rx.recv().await {
+            while let Some((caller, mut send, mut recv)) = tunnel_http_rx.recv().await {
+                let remote = caller.remote;
                 match admission.claim(remote) {
                     admission::TunnelHttpClaim::Full => {
                         // Above the global or per-peer quota: close the stream
@@ -88,7 +85,7 @@ impl Manager {
                         tokio::spawn(async move {
                             let _permit = permit;
                             if let Err(e) = inbound_http::handle_inbound_http_stream(
-                                node, remote, send, recv, ingress,
+                                node, caller, send, recv, ingress,
                             )
                             .await
                             {
@@ -142,11 +139,7 @@ const MEMBERSHIP_INGRESS_STREAMS: usize = 256;
 /// so it has no [`Manager`].
 pub(crate) async fn serve_membership_http_ingress(
     node: Node,
-    mut tunnel_http_rx: tokio::sync::mpsc::Receiver<(
-        EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    )>,
+    mut tunnel_http_rx: tokio::sync::mpsc::Receiver<crate::mesh::pre_admission::HttpTunnel>,
     targets: tokio::sync::watch::Receiver<crate::inference::election::ModelTargets>,
     affinity: crate::network::affinity::AffinityRouter,
 ) {
@@ -157,7 +150,7 @@ pub(crate) async fn serve_membership_http_ingress(
         let Ok(slot) = slots.clone().acquire_owned().await else {
             return;
         };
-        let Some((remote, send, recv)) = tunnel_http_rx.recv().await else {
+        let Some((caller, send, recv)) = tunnel_http_rx.recv().await else {
             return;
         };
         let node = node.clone();
@@ -165,7 +158,7 @@ pub(crate) async fn serve_membership_http_ingress(
         streams.spawn(async move {
             let _slot = slot;
             if let Err(e) =
-                inbound_http::handle_inbound_http_stream(node, remote, send, recv, Some(ingress))
+                inbound_http::handle_inbound_http_stream(node, caller, send, recv, Some(ingress))
                     .await
             {
                 tracing::warn!("Inbound membership HTTP tunnel stream error: {e}");

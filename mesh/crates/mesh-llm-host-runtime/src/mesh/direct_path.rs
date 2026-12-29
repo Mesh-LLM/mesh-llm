@@ -65,7 +65,7 @@ impl Node {
         let Some(addr) = self.direct_path_request_addr_for_peer(remote, addr).await else {
             tracing::debug!(
                 peer = %remote.fmt_short(),
-                "Direct path request ignored because no known direct candidate was supplied"
+                "Direct path request ignored: no known direct candidate, or a peer this node does not relay"
             );
             return Ok(());
         };
@@ -100,11 +100,18 @@ impl Node {
         Ok(frame)
     }
 
+    /// The address to dial back for `remote`'s request. Under a peer evidence
+    /// verifier only a peer this node would relay gets a dial: a client could
+    /// otherwise advertise someone else's IP address, with a fresh identity
+    /// per cooldown, and have this node send handshakes there.
     pub(crate) async fn direct_path_request_addr_for_peer(
         &self,
         remote: EndpointId,
         requested: EndpointAddr,
     ) -> Option<EndpointAddr> {
+        if !self.relays_peer(remote).await {
+            return None;
+        }
         let state = self.state.lock().await;
         let peer = state.peers.get(&remote).filter(|peer| peer.admitted)?;
         endpoint_addr_with_previously_advertised_direct_candidates(requested, &peer.addr)

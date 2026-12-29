@@ -49,7 +49,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
         .open_http_tunnel(receiver.id())
         .await
         .expect("open authenticated HTTP tunnel");
-    let (remote, _send, _recv) = tokio::time::timeout(
+    let (caller, _send, _recv) = tokio::time::timeout(
         std::time::Duration::from_secs(5),
         receiver_channels.http.recv(),
     )
@@ -57,7 +57,7 @@ async fn inbound_http_tunnel_channel_retains_authenticated_remote_endpoint() {
     .expect("HTTP tunnel should reach receiver")
     .expect("HTTP tunnel channel should remain open");
 
-    assert_eq!(remote, sender.id());
+    assert_eq!(caller.remote, sender.id());
 }
 
 #[tokio::test]
@@ -182,17 +182,7 @@ fn quic_bind_addr_uses_explicit_ip_with_ephemeral_port() {
 }
 
 #[test]
-#[cfg(target_os = "windows")]
-fn quic_bind_addr_falls_back_to_localhost_ephemeral_on_windows() {
-    assert_eq!(
-        quic_bind_addr(QuicBindSelection::default()),
-        Some(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
-    );
-}
-
-#[test]
-#[cfg(not(target_os = "windows"))]
-fn quic_bind_addr_keeps_endpoint_default_on_non_windows() {
+fn quic_bind_addr_keeps_endpoint_default_on_all_platforms() {
     assert_eq!(quic_bind_addr(QuicBindSelection::default()), None);
 }
 
@@ -276,7 +266,7 @@ fn endpoint_addr_filter_for_lan_only_bind_ip_strips_public_candidates() {
     );
 }
 
-fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
+pub(super) fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     crate::inference::skippy::StageLoadRequest {
         topology_id: "topology-a".to_string(),
         run_id: "run-a".to_string(),
@@ -335,7 +325,7 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     }
 }
 
-async fn make_test_node(role: super::NodeRole) -> Result<Node> {
+pub(super) async fn make_test_node(role: super::NodeRole) -> Result<Node> {
     make_test_node_with_requirements(role, crate::MeshRequirements::unrestricted()).await
 }
 
@@ -389,12 +379,19 @@ async fn make_configured_test_node(
     let live_request_defaults = config_state.live_request_defaults();
     let mut node = Node {
         gossip_verification: Arc::default(),
+        unadmitted_decodes: Arc::default(),
+        inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
+            crate::mesh::pre_admission::MAX_INBOUND_CONNECTIONS,
+        )),
         gossip_encoder: Arc::default(),
         gossip_reply_limiter: Arc::default(),
         peer_discovery: Arc::default(),
         native_inference: Default::default(),
         adopted_membership_file: None,
         identity_state_dir: None,
+        // A test node leaves the home folder alone unless the test says otherwise.
+        state_owner: crate::mesh::state_owner::StateOwner::Nobody,
+        receipt_evidence_dir: None,
         full_model_only: false,
         endpoint,
         endpoint_secret_key,
@@ -444,7 +441,6 @@ async fn make_configured_test_node(
         peer_change_tx,
         peer_change_rx,
         inflight_requests: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
-        status_hardware_sample: Default::default(),
         inflight_change_tx,
         routing_metrics: crate::network::metrics::RoutingMetrics::default(),
         routing_telemetry: Arc::new(std::sync::Mutex::new(None)),
@@ -473,6 +469,7 @@ async fn make_configured_test_node(
         owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
         control_listener: Arc::new(Mutex::new(None)),
         trust_store: Arc::new(Mutex::new(TrustStore::default())),
+        trust_store_source: None,
         trust_policy: TrustPolicy::Off,
         private_nodes: Default::default(),
         request_tier_owners: Default::default(),
@@ -493,11 +490,12 @@ async fn make_configured_test_node(
         route_target_health: Arc::new(std::sync::OnceLock::new()),
         plugin_keys: crate::mesh::plugin_keys::PluginKeys::default(),
         model_requirements: Default::default(),
-            unmatched_model_requirements: Default::default(),
+        unmatched_model_requirements: Default::default(),
         config_revision_tx: {
             let (tx, _rx) = tokio::sync::watch::channel(0u64);
             Arc::new(tx)
         },
+        status_hardware_sample: Default::default(),
         activity_policy_guard: crate::runtime::activity_policy::ActivityPolicyGuard::new(
             &mesh_llm_config::RuntimeActivityConfig::default(),
         ),
@@ -505,10 +503,13 @@ async fn make_configured_test_node(
         drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
         drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
         peer_stage_source_fetch: Default::default(),
+        stage_device: None,
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
         test_apply_config_deadline: Arc::default(),
+        #[cfg(test)]
+        test_admission_deadline: None,
         native_model_lifecycle: Arc::default(),
         model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
         memberships: super::node::MeshMemberships::default(),
@@ -516,6 +517,7 @@ async fn make_configured_test_node(
         unsaved_owner_attestation: Arc::default(),
         local_endpoints: super::node::LocalEndpoints::default(),
         is_membership: false,
+        local_stream_mode: Arc::new(super::node::AtomicLocalStreamMode::default()),
     };
     configure(&mut node);
 

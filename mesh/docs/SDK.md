@@ -1,10 +1,17 @@
 # Mesh LLM SDK Usage Guide
 
-Python, Rust, Swift, Kotlin, and Node.js now expose one embedded node. Select
+Python, Rust, Swift, Kotlin, and Node.js all offer an embedded node. Select
 client-only, serve-only, or combined mode when constructing it. Client mode joins
 a mesh and consumes inference without loading a serving runtime. Serve-only
 mode loads and advertises local models but rejects SDK inference requests.
 Combined mode does both.
+
+Node.js also has a [client-only package](sdk/node.md), `@mesh-llm/sdk-client`.
+It keeps the `Node` API for joining by invitation and calling remote models
+while leaving the embedded host out of the native addon. Node.js is the
+first packaging target. The path to the other four SDKs is to expose the
+shared Rust client in each language and verify it against the same real
+mesh peers. Until then, use their embedded client mode.
 
 | SDK | Guide |
 |---|---|
@@ -34,13 +41,16 @@ entire SDK lifecycle is HTTP-free.
 
 ## Native Rust discovery and inference
 
-Rust consumers can use `MeshNode::models()` to discover local and remote models
+Rust consumers can use `MeshNode::inference_models()` to discover local and remote models
 with their advertised thinking effort levels, then pass the selected model's
 provider-specific target and a `ChatCompletionRequest` to
 `MeshNode::chat_completion()`. Startup readiness and discovery use native runtime
-state; local inference runs in process and remote inference uses mesh transport.
+state. Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
 See the [complete Rust example](sdk/rust.md) for joining a mesh, waiting for model
-metadata, selecting an effort, and requesting inference without loopback HTTP.
+metadata, selecting an effort, and requesting inference.
 
 Thinking metadata contains only model-specific effort strings. Missing metadata
 is unknown, including older peers; render-probe observations are not guarantees
@@ -67,6 +77,14 @@ times out after fifteen seconds. See the
 Rust, Node.js, Python, Swift, and Kotlin can read the latest published local
 runtime capacity in process, without a console listener or an inference request.
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 Use an exact local serving ID. Results contain execution lanes (including busy
 lanes), the smallest per-lane context budget, the total context pool, and the
 oldest observation's Unix timestamp in milliseconds. Each call reads shared
@@ -85,6 +103,26 @@ before their model has complete capacity.
 | Swift | `try await node.runtimeCapacity(model)` | `UInt64` |
 | Kotlin | `node.runtimeCapacity(model)` | `ULong` |
 
+### Local runtime metrics
+
+Query a running embedded node with the exact serving ID. The result holds one
+observation per local instance with available data and can be empty. Poll the
+SDK for updates, including while a model is idle. Use the KV pool and decode
+timestamps to check each measurement's freshness independently.
+
+| SDK | Read |
+| --- | --- |
+| Rust | `node.runtime_metrics(model)?` |
+| Node.js | `await node.runtimeMetrics(model)` |
+| Python | `await node.runtime_metrics(model)` |
+| Swift | `try await node.runtimeMetrics(model)` |
+| Kotlin | `node.runtimeMetrics(model)` |
+
+The observations expose admitted and waiting requests and aggregate generated
+text tokens per second. An unavailable gauge is absent. A measured idle rate
+is zero. KV occupancy includes retained resident cells and is independent of
+prompt reuse. This API reads local state in process.
+
 ### Shared operations
 
 | Capability | Contract across Rust, Node.js, Python, Swift and Kotlin |
@@ -93,11 +131,12 @@ before their model has complete capacity.
 | Native runtimes | Explicit install with progress, list, resolve/validate, remove/prune and version/ABI queries |
 | Model catalog | Native list/get for every primary-mesh workload, AND filters, bounded pages and provider observations |
 | Compatibility inference | LLM-only model list, lossless requests and SSE streams |
-| Document OCR | Binary upload, exact model ID, format/page options and preserved provider response information |
+| Compatibility OCR | Binary upload, exact model ID, format/page options and preserved provider response information |
+| Native inference tasks | Typed single-result inference, placement policy, cancellation, and structured task errors |
 | Memberships | Add/list/remove additional isolated meshes while sharing already loaded models |
 | Live transcription | Send PCM16 or float samples, commit turns, read events, stop/close |
 
-Inference requests and OCR calls check HTTP success by default in every SDK.
+OpenAI-compatible requests and compatibility OCR check HTTP success by default in every SDK.
 For explicit provider-error handling, Rust exposes `request_raw`, `stream_raw`
 and `document_ocr_raw`; the other SDKs accept `raiseForStatus: false` or Python's
 `raise_for_status=False` where a raw response is requested. Raw responses retain
@@ -113,19 +152,28 @@ graceful stop returning remaining events, and immediate close. Defaults are
 16 kHz mono audio and turn detection with threshold `0.5`, 300 ms prefix padding
 and 500 ms silence. An explicit null turn detector (Python `None`) enables
 push-to-talk. Events preserve speech-start/stop, delta, committed, completed and
-error variants. Rust, Node.js, Swift and Kotlin embedded sessions use typed
-channels directly to a locally loaded speech model; no local HTTP or WebSocket
-connection is opened.
+error variants. Embedded sessions in all five SDKs communicate through typed
+channels directly to a locally loaded speech model.
 Remote-only speech models are rejected before audio is accepted. Rust's explicit
 `LiveTranscription::start` and `OpenAiClient` retain network-based mesh relaying.
 Sample rates remain 8000–96000 Hz, with the same language, prompt, model/profile,
 VAD, cadence and tentative-result options. Dropping either native half, closing
-the session, or stopping the node cancels inference and releases admission.
-Native sessions validate audio rate, cadence and VAD settings before startup
+the session, or stopping the node signals cancellation. Admission remains held
+until the backend session ends. Native sessions validate audio rate, cadence and VAD settings before startup
 returns; invalid options fail before audio is accepted.
 Turn IDs remain opaque and stable within each session.
-The separately versioned Python SDK retains its current transport; its native
-transcription migration is deferred.
+
+Native task inference supports embeddings, reranking, speech synthesis,
+structured decisions, file transcription, OCR, image similarity, depth, and
+image classification. Use local-only routing when inference must stay on the
+current node. The default local-first policy can send your audio, documents,
+or images to a peer when no compatible local provider is available. Local ONNX media
+execution requires the `onnx-task-runtime` build feature and a target-specific
+ONNX Runtime. The current prebuilt ONNX Runtime set lacks Mac Catalyst and
+the Android `armeabi-v7a` and `x86_64` ABIs. Native local-first tasks on those
+builds can use a compatible peer. Local ONNX execution on those targets also
+needs a runtime built and packaged for the target.
+The language guides show typed requests, results, and cancellation.
 
 ## In-memory node configuration
 
@@ -201,7 +249,9 @@ CUDA and ROCm compatibility is encoded as structured backend metadata, not as
 free-form flavor matching. CUDA runtimes declare a toolkit major and optional
 SM architectures; ROCm runtimes can declare GFX targets.
 
-Build and package one flavor:
+The packaging scripts live in [Skippy](https://github.com/Mesh-LLM/skippy), not in this Mesh checkout.
+Run [`scripts/skippy-pin.sh`](../../scripts/skippy-pin.sh) from the Mesh checkout and check out the
+commit it prints in Skippy. Build and package one flavor from that pinned checkout:
 
 ```bash
 scripts/package-native-runtime.sh \
@@ -211,10 +261,13 @@ scripts/package-native-runtime.sh \
   --out dist/native-runtimes
 ```
 
-Set `MESH_LLM_CUDA_TOOLKIT_MAJOR=13` to emit a CUDA 13 lane. Use
-`--backend cuda-blackwell` for the CUDA 13 `sm120` lane.
+For the CUDA 13 `sm120` lane, select a CUDA 13 `nvcc` (set `CUDACXX` to its path
+if needed) and use `--backend cuda-blackwell`. The backend selects the architecture,
+not the toolkit version. Mesh's
+[`scripts/build-skippy-runtime.sh`](../../scripts/build-skippy-runtime.sh) also
+invokes Skippy's packaging script from a pinned Skippy checkout.
 
-Verify produced artifacts:
+Verify produced artifacts from the same Skippy checkout:
 
 ```bash
 scripts/verify-native-runtime-package.sh dist/native-runtimes/*.tar.gz
@@ -276,14 +329,9 @@ Generated runtime crates are not the supported distribution story for native
 runtimes in this PR. The supported path is release artifacts plus the release
 manifest, shared by the CLI, SDK, and autoupdater.
 
-At runtime, set one of these environment variables or pass the artifact
-directory directly to the SDK resolver for offline packages:
-
-```text
-MESHLLM_NATIVE_RUNTIME_ARTIFACT_DIR
-MESHLLM_NATIVE_RUNTIME_DIR
-MESH_SDK_NATIVE_RUNTIME_DIR
-```
+For offline packages, set `MESH_LLM_NATIVE_RUNTIME_BUNDLE_DIR` at runtime to a
+directory that holds the unpacked runtime, or pass that directory to the SDK
+resolver in `bundle_dirs`.
 
 ## Validation
 

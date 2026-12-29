@@ -24,6 +24,7 @@ use mesh_llm_membership::peer_health::{
 use prost::Message;
 
 mod gossip_health;
+mod stage_peers;
 pub(crate) use gossip_health::GossipHealth;
 
 const DIRECT_RESCUE_CONNECT_TIMEOUT_SECS: u64 = 10;
@@ -114,6 +115,9 @@ impl Node {
         &self,
         peer_id: EndpointId,
     ) -> Option<(EndpointAddr, Connection)> {
+        if !self.relays_peer(peer_id).await {
+            return None;
+        }
         let state = self.state.lock().await;
         let peer = state.peers.get(&peer_id).cloned()?;
         let conn = state.connections.get(&peer_id).cloned()?;
@@ -501,6 +505,7 @@ impl Node {
         &self,
         fail_counts: &mut std::collections::HashMap<EndpointId, u32>,
     ) {
+        self.refresh_trust_on_heartbeat().await;
         // Renewed before gossiping, so this cycle already carries it.
         self.renew_owner_attestation_on_heartbeat(super::current_time_unix_ms())
             .await;
@@ -571,6 +576,11 @@ impl Node {
     }
 
     pub(crate) async fn reconnect_heartbeat_peer(&self, peer_id: EndpointId) -> GossipHealth {
+        // Under a verifier, do not dial a peer's advertised address unless
+        // this node would relay it: a client redials on its own.
+        if !self.relays_peer(peer_id).await {
+            return GossipHealth::Failed;
+        }
         let Some(addr) = self.heartbeat_peer_addr(peer_id).await else {
             return GossipHealth::Failed;
         };
@@ -607,6 +617,7 @@ impl Node {
         self.capture_heartbeat_reconnect_opened(peer_id, &new_conn);
         {
             let mut state = self.state.lock().await;
+            state.forget_dead_peers_if_offline();
             state.connections.insert(peer_id, new_conn.clone());
             state
                 .redial_backoff
@@ -920,21 +931,19 @@ impl Node {
             None,
         )
         .await;
+        // Check relay eligibility before `remove_peer` drops the peer's state:
+        // peers this node never relayed are unknown to the rest of the mesh.
+        let broadcast = self.relays_peer(dead_id).await;
         self.remove_peer(dead_id, reason).await;
-        self.broadcast_peer_down(dead_id).await;
+        if broadcast {
+            self.broadcast_peer_down(dead_id).await;
+        }
     }
 
     /// Broadcast that a peer is down to all connected peers.
     pub(crate) async fn broadcast_peer_down(&self, dead_id: EndpointId) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(id, _)| **id != dead_id)
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
+        let mut conns = self.mesh_data_connections().await;
+        conns.retain(|(id, _)| *id != dead_id);
         let dead_bytes = dead_id.as_bytes().to_vec();
         for (peer_id, conn) in conns {
             let bytes = dead_bytes.clone();
@@ -967,7 +976,8 @@ impl Node {
     pub async fn broadcast_leaving(&self) {
         let my_id_bytes = self.endpoint.id().as_bytes().to_vec();
         let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.left = true;
             state
                 .connections
                 .iter()

@@ -1,27 +1,36 @@
+use super::state_owner::StateOwner;
 use super::*;
 use mesh_llm_membership::adopted_membership::{
     AdoptedMeshMembership, RequirementAwareMeshState, enrich_requirement_mesh_state,
     install_requirement_mesh_state_transition, load_adopted_mesh_membership,
     persist_adopted_mesh_membership,
 };
-#[cfg(not(test))]
-use mesh_llm_membership::adopted_mesh_membership_path;
 use mesh_llm_membership::mesh_genesis_policy_path;
 
 pub(crate) fn preflight_pushed_config_for_current_node(
     config: &crate::plugin::MeshConfig,
+    current_plugins: &[crate::plugin::PluginConfigEntry],
+    enforced_approvals: &[(String, String)],
 ) -> Result<()> {
     let survey = crate::system::hardware::query(&[
         crate::system::hardware::Metric::GpuName,
         crate::system::hardware::Metric::GpuFacts,
     ]);
-    preflight_pushed_config_for_current_node_with_gpus(config, &survey.gpus)
+    preflight_pushed_config_for_current_node_with_gpus(
+        config,
+        current_plugins,
+        enforced_approvals,
+        &survey.gpus,
+    )
 }
 
 pub(crate) fn preflight_pushed_config_for_current_node_with_gpus(
     config: &crate::plugin::MeshConfig,
+    current_plugins: &[crate::plugin::PluginConfigEntry],
+    enforced_approvals: &[(String, String)],
     gpus: &[crate::system::hardware::GpuFacts],
 ) -> Result<()> {
+    crate::plugin::check_approval_names(config, current_plugins, enforced_approvals)?;
     if config.gpu.assignment != crate::plugin::GpuAssignment::Pinned {
         return Ok(());
     }
@@ -74,26 +83,29 @@ pub(crate) fn preflight_pushed_config_for_current_node_with_gpus(
 
 impl Node {
     /// Resolve the attachment-specific membership file before the process default.
-    /// Tests without an explicit file avoid accessing the user's persisted membership.
     fn membership_file(&self) -> Result<Option<std::path::PathBuf>> {
-        if let Some(path) = &self.adopted_membership_file {
-            return Ok(Some(path.clone()));
-        }
-        #[cfg(test)]
-        {
-            Ok(self.adopted_membership_file.clone())
-        }
-        #[cfg(not(test))]
-        {
-            adopted_mesh_membership_path().map(Some)
+        match &self.adopted_membership_file {
+            Some(path) => Ok(Some(path.clone())),
+            None => self.state_owner.adopted_membership_path(),
         }
     }
 
     fn load_membership(&self) -> Result<Option<AdoptedMeshMembership>> {
-        match self.membership_file()? {
-            Some(path) => load_adopted_mesh_membership(&path),
-            None => Ok(None),
+        match &self.adopted_membership_file {
+            Some(path) => load_adopted_mesh_membership(path),
+            None => self.state_owner.load_adopted_membership(),
         }
+    }
+
+    /// Whether this node is already in the mesh a verified token is for. The
+    /// policy names the owner whose key has to sign the token, so a token for
+    /// the same policy has the same signer.
+    pub(crate) async fn is_in_mesh_of(&self, token: &crate::SignedBootstrapToken) -> bool {
+        self.active_mesh_policy_state().await.is_some_and(|state| {
+            state.mesh_id == token.mesh_id
+                && state.policy_hash == token.policy_hash
+                && state.policy == token.genesis_policy
+        })
     }
 
     fn persist_membership(
@@ -186,12 +198,21 @@ impl Node {
         }
     }
 
+    /// `None` for a node on a throwaway key: the saved policy is not its own,
+    /// and its mesh ends with it.
+    fn genesis_policy_file(&self) -> Result<Option<std::path::PathBuf>> {
+        match &self.identity_state_dir {
+            Some(directory) => Ok(Some(directory.join("mesh_genesis_policy.json"))),
+            None if self.state_owner == StateOwner::NodeKey => mesh_genesis_policy_path().map(Some),
+            None => Ok(None),
+        }
+    }
+
     pub(crate) fn load_persisted_signed_genesis_policy(
         &self,
     ) -> Result<Option<crate::SignedMeshGenesisPolicy>> {
-        let path = match &self.identity_state_dir {
-            Some(directory) => directory.join("mesh_genesis_policy.json"),
-            None => mesh_genesis_policy_path()?,
+        let Some(path) = self.genesis_policy_file()? else {
+            return Ok(None);
         };
         match std::fs::read(&path) {
             Ok(serialized) => {
@@ -228,10 +249,6 @@ impl Node {
             return Ok(existing);
         }
 
-        let path = match &self.identity_state_dir {
-            Some(directory) => directory.join("mesh_genesis_policy.json"),
-            None => mesh_genesis_policy_path()?,
-        };
         let signed = crate::SignedMeshGenesisPolicy::sign(
             crate::MeshGenesisPolicy::new(
                 owner.owner_id(),
@@ -242,6 +259,9 @@ impl Node {
             owner,
         )
         .map_err(|reason| anyhow::anyhow!("failed to sign mesh genesis policy: {reason:?}"))?;
+        let Some(path) = self.genesis_policy_file()? else {
+            return Ok(signed);
+        };
         let bytes = serde_json::to_vec_pretty(&signed).context("serialize mesh genesis policy")?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
@@ -442,10 +462,13 @@ impl Node {
                         tracing::warn!(error = %error, "ignoring invalid adopted mesh membership")
                     })
                     .ok()
-                    .flatten()
-                    .ok_or(MeshRequirementRejectReason::BootstrapTokenExpired)?;
-                if !membership.matches_token(token) {
-                    return Err(MeshRequirementRejectReason::MeshPolicyMismatch);
+                    .flatten();
+                match membership {
+                    Some(membership) if membership.matches_token(token) => {}
+                    Some(_) => return Err(MeshRequirementRejectReason::MeshPolicyMismatch),
+                    // A node that saves no membership can still rejoin the mesh it runs in.
+                    None if self.is_in_mesh_of(token).await => {}
+                    None => return Err(MeshRequirementRejectReason::BootstrapTokenExpired),
                 }
             }
             Err(reason) => return Err(reason),
@@ -604,23 +627,14 @@ impl Node {
         active_policy: &ActiveMeshPolicyState,
         proof: &crate::DirectNodeAdmissionProof,
     ) -> std::result::Result<(), MeshRequirementRejectReason> {
-        proof.verify_for_live_sender(peer_id.as_bytes(), current_time_unix_ms())?;
-        if proof.mesh_id.trim() != active_policy.mesh_id
-            || proof.policy_hash.trim() != active_policy.policy_hash
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        if ann.mesh_id.as_deref() != Some(proof.mesh_id.as_str())
-            || ann.mesh_policy_hash.as_deref() != Some(proof.policy_hash.as_str())
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        let expected_attestation_hash =
-            direct_admission_attestation_hash(ann.release_attestation.as_ref());
-        if proof.attestation_hash.trim() != expected_attestation_hash {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        Ok(())
+        proof.verify_membership(
+            peer_id,
+            &active_policy.mesh_id,
+            &active_policy.policy_hash,
+            ann.mesh_id.as_deref(),
+            ann.mesh_policy_hash.as_deref(),
+            ann.release_attestation.as_ref(),
+        )
     }
 
     pub(crate) fn build_self_direct_admission_proof(
@@ -629,22 +643,12 @@ impl Node {
         policy_hash: &str,
         release_attestation: Option<&crate::ReleaseBuildAttestation>,
     ) -> Option<crate::DirectNodeAdmissionProof> {
-        let attestation_hash = direct_admission_attestation_hash(release_attestation);
-        let signing_key =
-            ed25519_dalek::SigningKey::from_bytes(&self.endpoint_secret_key.to_bytes());
-        let mut proof = crate::DirectNodeAdmissionProof {
-            version: 1,
-            sender_id: self.endpoint.id().as_bytes().to_vec(),
-            mesh_id: mesh_id.to_string(),
-            policy_hash: policy_hash.to_string(),
-            attestation_hash,
-            timestamp_unix_ms: current_time_unix_ms(),
-            signature_algorithm: "ed25519".to_string(),
-            signature: Vec::new(),
-        };
-        proof.signature = ed25519_dalek::Signer::sign(&signing_key, &proof.canonical_bytes().ok()?)
-            .to_bytes()
-            .to_vec();
-        Some(proof)
+        crate::DirectNodeAdmissionProof::sign_for_endpoint(
+            &self.endpoint_secret_key,
+            mesh_id,
+            policy_hash,
+            release_attestation,
+        )
+        .ok()
     }
 }

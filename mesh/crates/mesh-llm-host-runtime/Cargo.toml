@@ -5,7 +5,6 @@ edition = "2024"
 license.workspace = true
 description = "Host runtime orchestration for mesh-llm nodes"
 repository = "https://github.com/Mesh-LLM/mesh-llm"
-homepage = "https://github.com/Mesh-LLM/mesh-llm"
 readme = "README.md"
 
 [features]
@@ -35,6 +34,12 @@ dynamic-native-runtime = [
 claude-code-integration = []
 # Extends the real-client smoke through a credentialed Anthropic Claude model.
 claude-live-model-integration = ["claude-code-integration"]
+# Exposes the local-stream A/B benchmark harness to integration perf tests.
+bench-support = []
+# Compile-gated synthetic inference backend and virtual hardware personas for
+# fast local multi-node, UI, routing, and fault-injection verification without
+# a native Skippy runtime or model weights. Never enabled in release builds.
+synthetic-runtime = ["mesh-llm-system/synthetic-runtime"]
 
 [lints]
 workspace = true
@@ -53,12 +58,12 @@ mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0"  }
 mesh-llm-log-store = { path = "../mesh-llm-log-store", version = "0.81.0"  }
 mesh-llm-membership = { path = "../mesh-llm-membership", version = "0.81.0", features = ["host-io"] }
 mesh-llm-plugin = { path = "../mesh-llm-plugin", version = "0.81.0"  }
-mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0"  }
+mesh-llm-plugin-manager = { path = "../mesh-llm-plugin-manager", version = "0.81.0", features = ["config-validation"] }
 mesh-llm-identity = { path = "../mesh-llm-identity", version = "0.81.0", features = ["host-io"]  }
 skippy-native-runtime = { workspace = true }
 mesh-native-serving-plugin-host = { path = "../mesh-native-serving-plugin-host", version = "0.81.0" }
 skippy-guardrails = { workspace = true }
-mesh-llm-protocol = { path = "../mesh-llm-protocol", version = "0.81.0"  }
+mesh-llm-protocol = { path = "../mesh-llm-protocol", version = "0.81.0", features = ["host-control"] }
 mesh-llm-routing = { path = "../mesh-llm-routing", version = "0.81.0"  }
 mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["skippy-devices"]  }
 mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0"  }
@@ -124,8 +129,9 @@ urlencoding = "2"
 uuid = { version = "1", features = ["v4"] }
 libc = "0.2.183"
 mdns-sd = "0.21"
+process-wrap = { version = "11", features = ["tokio1"] }
 regex-lite = "0.1"
-rmcp = { version = "3.4", features = ["client", "server", "transport-child-process", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
+rmcp = { version = "3.12.1", features = ["client", "server", "transport-child-process", "transport-io", "transport-streamable-http-client-reqwest", "transport-streamable-http-server"] }
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
 schemars = "1"
@@ -135,9 +141,13 @@ hf_hub = { workspace = true, features = ["blocking"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+# Nostr relays: also trust the authorities Windows trusts, next to the bundled ones.
+nostr-sdk = { version = "0.45.1", default-features = false, features = ["rustls-tls-native-roots"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_Graphics_Gdi",
     "Win32_Networking_WinSock",
     "Win32_Security_Authorization",
     "Win32_Storage_FileSystem",
@@ -145,6 +155,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Pipes",
     "Win32_System_Threading",
     "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
@@ -171,3 +182,10 @@ iroh = { version = "1.6.0", features = ["test-utils"] }
 iroh-relay = { version = "1.6.0", features = ["server", "test-utils"] }
 # The toy model and its honest turn, for the receipt audit's policy tests.
 skippy-receipts = { workspace = true, features = ["test-support"] }
+
+[[test]]
+name = "local_stream_perf_ab"
+required-features = ["bench-support"]
+[target.'cfg(windows)'.dev-dependencies]
+# Closing a real console window in the termination-signal tests.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

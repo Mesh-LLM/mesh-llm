@@ -303,6 +303,9 @@ pub fn env_override_in_child_for_test(test: &str, name: &str, value: &str) -> bo
     for &override_name in CONFIG_OVERRIDE_ENV_NAMES {
         command.env_remove(override_name);
     }
+    // Either would move the identity files out of the home a test gives.
+    command.env_remove("MESH_LLM_NODE_KEY_PATH");
+    command.env_remove("MESH_LLM_TEST_HOME");
     let output = command
         .args([test, "--exact", "--nocapture", "--test-threads", "1"])
         .env(ENV_OVERRIDE_TEST_CHILD_ENV, test)

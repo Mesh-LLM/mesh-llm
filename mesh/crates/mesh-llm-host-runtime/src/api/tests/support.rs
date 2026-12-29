@@ -349,8 +349,6 @@ async fn spawn_owner_control_test_server() -> OwnerControlTestServer {
                 ensure_model: None,
                 drain_model: None,
                 kv_cache: None,
-                get_status: None,
-                watch_status: None,
             }),
             error: None,
         };
@@ -436,8 +434,6 @@ async fn spawn_owner_control_apply_test_server(
                     ensure_model: None,
                     drain_model: None,
                     kv_cache: None,
-                    get_status: None,
-                    watch_status: None,
                 }),
                 error: None,
             },
@@ -636,6 +632,7 @@ fn make_test_peer(
 ) -> mesh::PeerInfo {
     let peer_id = iroh::EndpointId::from(iroh::SecretKey::from_bytes(&[seed; 32]).public());
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

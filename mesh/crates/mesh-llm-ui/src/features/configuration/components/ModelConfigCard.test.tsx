@@ -51,8 +51,8 @@ describe('ModelConfigCard', () => {
         node={node}
         models={[model]}
         modelPlacementOptions={{
-          cacheTypeK: ['f16', 'q8_0', 'q4_0', 'q5_0'],
-          cacheTypeV: ['f16', 'q8_0', 'q4_0', 'q5_1']
+          cacheTypeK: ['f16', 'q8_0', 'q4_0'],
+          cacheTypeV: ['f16', 'q8_0', 'q4_0']
         }}
         containerFreeGB={8}
         onCtxChange={vi.fn()}
@@ -118,8 +118,8 @@ describe('ModelConfigCard', () => {
     expect(onConfigChange).toHaveBeenLastCalledWith({ slots: 4, cacheTypeK: 'f16', cacheTypeV: 'q4_0' })
 
     fireEvent.change(screen.getByLabelText('Cache type V'), {
-      target: { value: 'q5_1' }
+      target: { value: 'q8_0' }
     })
-    expect(onConfigChange).toHaveBeenLastCalledWith({ slots: 4, cacheTypeK: 'q8_0', cacheTypeV: 'q5_1' })
+    expect(onConfigChange).toHaveBeenLastCalledWith({ slots: 4, cacheTypeK: 'q8_0', cacheTypeV: 'q8_0' })
   })
 })

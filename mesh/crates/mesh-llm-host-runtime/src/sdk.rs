@@ -28,12 +28,14 @@ mod embedded_lifecycle_tests;
 pub(crate) mod embedded_logging;
 mod embedded_memberships;
 mod embedded_models;
-mod embedded_openai;
+pub(crate) mod embedded_openai;
 pub(crate) mod embedded_shutdown;
 mod embedded_startup;
 mod embedded_startup_config;
 pub mod native;
+pub mod runtime_metrics;
 pub mod task;
+mod task_binding;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};
 pub use embedded_config::*;

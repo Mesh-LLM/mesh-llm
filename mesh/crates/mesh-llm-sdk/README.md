@@ -2,8 +2,10 @@
 
 Rust facade for the real embedded Mesh LLM node. `MeshNode::builder()` supports
 client (`client()`), serve-only (`serve_only()`), and combined (`serve()`) roles.
-The legacy thin client re-export is removed. The default feature is `serving`,
-which includes the embedded runtime and native runtime management APIs.
+The default `serving` feature includes the [embedded runtime](../mesh-llm-embedded-runtime/README.md)
+and its host dependency for all three roles. Setting `default-features = false`
+without enabling `serving` leaves out the host and the `MeshNode` API, including
+`client()`. Independent features such as `identity` remain available.
 
 See [Rust SDK usage](../../docs/sdk/rust.md) and
 [native runtime guidance](../../docs/SDK.md#native-runtime-artifacts).
@@ -107,9 +109,17 @@ the node's trust store apply to it too.
 
 ## Local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 `node.runtime_capacity("exact-serving-id")?` reads current host-owned runtime
 observations in process, without a console listener or inference request. It
-returns `Option<mesh_llm_sdk::capacity::RuntimeCapacity>` with execution lane
+returns `Option<mesh_llm_sdk::capacity::LaneCapacity>` with execution lane
 count, the smallest lane's context budget, the sum of all lane budgets, and
 the oldest observation's `captured_at_unix_ms`. Busy lanes remain part of
 capacity; applications must track their own reservations.
@@ -123,13 +133,24 @@ These are local host observations, never remote peers' advertised capacity.
 
 The Node.js, Swift, and Kotlin SDKs expose the same observation through
 `node.runtimeCapacity(model)`, and Python through `node.runtime_capacity(model)`.
-Node.js fields are `bigint`; Swift uses `UInt64`, Kotlin uses `ULong` and Python
-uses `int`.
+
+Read live gauges with `node.runtime_metrics("exact-serving-id")?`. The result
+contains one entry per local instance with available metrics and can be empty.
+Each entry includes optional shared KV pool occupancy, active and waiting
+requests, and measured decode tokens/s. The KV pool and decode rate each carry
+their own capture timestamp. Poll again for fresh observations.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
+Integer gauges and timestamps use `bigint` in Node.js, `UInt64` in Swift,
+`ULong` in Kotlin, and `int` in Python. Decode throughput is floating-point.
 
 ## Native model discovery and inference
 
 Join a mesh, read the local and remote model catalog, choose an advertised
-thinking effort, and call inference without a loopback HTTP request:
+thinking effort, and request native chat.
 
 ```rust,no_run
 use mesh_llm_sdk::{MeshNode, inference::{
@@ -178,8 +199,14 @@ async fn infer(invite_token: String) -> anyhow::Result<serde_json::Value> {
 Each catalog entry retains its `target.provider_node_id` and exact
 `target.serving_id`, plus the provider's descriptor. Providers of the same model
 are separate entries, so one provider's thinking levels never authorize a request
-to another provider. Local targets execute in process; remote targets use native
-mesh transport. Unsupported native peers return an error rather than falling
+to another provider.
+
+Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
+
+Unsupported native peers return an error rather than falling
 back to HTTP. Startup readiness also uses the runtime's native control channel.
 
 `thinking_efforts` contains only the model-specific strings observed by the

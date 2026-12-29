@@ -149,7 +149,7 @@ pub fn verify_control_plane_peer_ownership(
     }
 }
 
-pub(crate) fn proto_signed_node_ownership_to_local(
+fn proto_signed_node_ownership_to_local(
     attestation: &crate::proto::node::SignedNodeOwnership,
 ) -> SignedNodeOwnership {
     SignedNodeOwnership {

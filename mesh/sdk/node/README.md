@@ -5,6 +5,8 @@ combined roles. The legacy thin `Client` is removed. See the
 [node usage guide](../../docs/sdk/node.md) for current constructors,
 streaming, role selection, and native runtime requirements.
 
+For an outbound-only native client, use `npm run build:client` and `npm run pack:client` here, then install the generated `@mesh-llm/sdk-client` tarball. The [runnable client example](example/client.cjs) is included with the client tarball. See the [client API and compatibility checks](../../docs/sdk/node.md#join-a-mesh-with-the-lightweight-addon).
+
 The `serve` role serves local models; `combined` also permits mesh inference.
 Client mode starts no native serving runtime. Supply a Mesh LLM owner keystore
 path through `ownerKeyPath`/`owner_key_path` if owner identity is required.
@@ -43,6 +45,82 @@ lanes, without HTTP or a reservation. Unknown, unsupported, unavailable or
 incomplete capacity returns `null`; stopped nodes reject. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
+
+## Run native inference tasks
+
+`node.runTask(model, request, options)` runs a typed task through the embedded
+node. The default routing policy, `local_first`, prefers a compatible local
+provider and can select a peer. Choose `local_only` to require a provider on
+this node. Pass an `AbortSignal` to cancel a queued or active task.
+
+```js
+const { TaskError } = require('@mesh-llm/sdk')
+
+async function embedHere(node, model, texts, signal) {
+  try {
+    const result = await node.runTask(model, { task: 'embed', input: texts }, {
+      routing: 'local_only',
+      signal
+    })
+    return result.embeddings
+  } catch (error) {
+    if (error instanceof TaskError && error.kind === 'model_unavailable') {
+      console.error('No local embedder is available', error.model, error.operations)
+    }
+    throw error
+  }
+}
+```
+
+Use a model ID from the SDK catalog; the provider must advertise the requested
+operation. Here are requests for the other native workloads. The variables
+`audioBytes`, `pdfBytes` and `imageBytes` are Node Buffers or Uint8Arrays.
+
+```js
+const choiceSchema = {
+  type: 'object',
+  properties: { choice: { type: 'string', enum: ['keep', 'discard'] } },
+  required: ['choice'],
+  additionalProperties: false
+}
+const image = { bytes: imageBytes, filename: 'image.png', contentType: 'image/png' }
+
+const requests = {
+  rerank: { task: 'rerank', query: 'shipping', documents: ['shipping', 'returns'], topN: 1 },
+  speech: { task: 'synthesize', input: 'Hello', responseFormat: 'wav' },
+  decision: { task: 'decide', input: 'Keep the receipt?', schema: choiceSchema },
+  transcript: { task: 'transcribe', audio: { bytes: audioBytes, filename: 'audio.wav' }, language: 'en' },
+  document: { task: 'ocr', document: { bytes: pdfBytes, filename: 'scan.pdf' }, pages: '1-2' },
+  similarity: { task: 'image_similarity', image, labels: ['cat', 'dog'], topK: 1 },
+  depth: { task: 'depth', image, outputResolution: 'native', preview: true },
+  classes: { task: 'classify', image, topK: 3 }
+}
+const result = await node.runTask(model, requests.document, { routing: 'local_only' })
+console.log(result.text)
+```
+
+Responses retain the request's `task` discriminator. Binary fields such as
+synthesized audio and depth-preview pixels are returned as Node Buffers. For
+local OCR, image similarity, depth and classification, build the addon with the
+ONNX task runtime on a supported target using
+`MESH_NODE_ONNX_TASK_RUNTIME=1 npm run build:native`. The default addon build
+keeps that runtime optional.
+
+## Live runtime metrics
+
+```js
+const samples = await node.runtimeMetrics('exact-serving-id')
+for (const sample of samples) {
+  console.log(sample.sharedKvPool, sample.activeRequests, sample.waitingRequests,
+    sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs, sample.l2, sample.l3)
+}
+```
+
+Each entry is a local instance. A missing gauge is omitted.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
 
 ## Document OCR
 

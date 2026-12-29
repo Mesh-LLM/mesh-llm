@@ -61,6 +61,21 @@ returns `None`; stopped nodes raise the native error. The timestamp is the
 oldest observation in Unix milliseconds; callers choose the freshness policy.
 The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```python
+for sample in await node.runtime_metrics("exact-serving-id"):
+    print(sample.shared_kv_pool, sample.active_requests,
+          sample.waiting_requests, sample.decode_tokens_per_second,
+          sample.decode_captured_at_unix_ms, sample.l2, sample.l3)
+```
+
+Each entry is a local instance. A missing gauge is `None`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Component tests
 
 From the repository root, use an existing Python 3.10 or newer interpreter:
@@ -112,3 +127,39 @@ serving or a published wheel.
 The SDK's source distribution includes the native bridge prepared by
 `scripts/build-native.sh`, so the default `python -m build` sdist-to-wheel flow
 can build the platform wheel without compiling or downloading a bridge.
+
+## Native inference tasks
+
+Run typed inference with a running node and a model ID from native discovery.
+The default routing prefers the local provider and can use a peer. Select
+local-only routing to keep the request on the current node.
+
+The request variants cover embeddings, reranking, speech synthesis,
+structured decisions, file transcription, document OCR, image similarity,
+depth estimation, and image classification. Local ONNX media tasks require
+a native build with the `onnx-task-runtime` feature and compatible ONNX
+Runtime libraries for its target platform.
+
+```python
+from meshllm import TaskRequest, TaskRouting, TaskUpload
+
+# node is a running combined node with these workload models configured.
+vectors = await node.run_task("embedder", TaskRequest.embed(["mesh inference"]),
+                              routing=TaskRouting.LOCAL_ONLY)
+print(vectors.embeddings[0])
+
+pages = await node.run_task("ocr", TaskRequest.ocr(
+    TaskUpload(pdf_bytes, "scan.pdf", "application/pdf"), pages="1-2"),
+    routing=TaskRouting.LOCAL_ONLY)
+print(pages.text)
+```
+
+Cancel the awaiting asyncio task to stop the native request. `TaskError`
+exposes `kind`, `model`, and the provider's advertised `operations`.
+
+## Live transcription
+
+Use `node.start_live_transcription(LiveTranscriptionOptions(...))` with a
+locally loaded speech model. Its in-process session accepts PCM audio, emits
+transcript events, and supports explicit commits, stop, and close.
+See the [live transcription example](../../docs/sdk/python.md#live-transcription).

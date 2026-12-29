@@ -118,6 +118,31 @@ fn gpu_tune_reads_compact_meta() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn gpu_tune_detects_replacement_with_same_size_and_modification_time() {
+    let fixture = write_valid_tune_fixture(true);
+    let path = fixture.path();
+    let (_, original) = inspect_tune_target_metadata("sample", &path).unwrap();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
+    let replacement = path.with_extension("replacement");
+    let mut bytes = fs::read(&path).unwrap();
+    bytes[0] ^= 1;
+    fs::write(&replacement, bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    fs::rename(replacement, &path).unwrap();
+    assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), modified);
+    assert_ne!(
+        original.unwrap(),
+        super::tune_model_version("sample", &path).unwrap()
+    );
+}
+
 #[test]
 fn gpu_tune_reads_layer_package_metadata_from_shared_metadata_artifact() {
     let metadata_fixture = write_valid_tune_fixture(true);
@@ -147,8 +172,13 @@ fn gpu_tune_reads_layer_package_metadata_from_shared_metadata_artifact() {
     )
     .expect("manifest should be written");
 
-    let metadata = inspect_tune_target_metadata("package-model", package_dir.path())
+    let (metadata, version) = inspect_tune_target_metadata("package-model", package_dir.path())
         .expect("layer package metadata should parse through shared metadata GGUF");
+    assert!(version.is_some());
+    assert_eq!(
+        version,
+        super::tune_model_version("package-model", package_dir.path())
+    );
 
     assert_eq!(metadata.compact_meta.architecture, "llama");
     assert_eq!(metadata.compact_meta.layer_count, 24);

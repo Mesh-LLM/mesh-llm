@@ -66,12 +66,13 @@ pub use plugin_validation::{
 };
 pub use private_file::{
     create_private_file_if_absent, read_private_file, replace_file_keeping_access,
-    restrict_private_directory,
+    restrict_private_directory, verify_private_file_path,
 };
 pub use size::{IecSizeParseError, parse_iec_size};
 pub use store::{
-    ConfigFileLock, ConfigStore, config_lock_path, config_path, config_to_toml, load_config,
-    lock_config_file, parse_config_toml, parse_config_toml_structural,
+    ConfigFileLock, ConfigStore, config_lock_path, config_path, config_to_toml,
+    ensure_explicit_config_exists, load_config, lock_config_file, parse_config_toml,
+    parse_config_toml_structural,
 };
 pub use validate::{
     ConfigDiagnostic, ConfigDiagnosticCode, ConfigDiagnosticSchemaSource, ConfigDiagnosticSeverity,
@@ -81,6 +82,7 @@ pub use validate::{
     validate_config_diagnostics, validate_config_diagnostics_with_plugin_schemas,
     validate_config_with_plugin_schemas,
 };
+pub use validation_support::KV_CACHE_TYPES;
 pub use wiring_status::{
     WIRING_MANIFEST, WiringBehavior, WiringEntry, WiringStatus, wiring_entry_for_path,
 };
@@ -321,9 +323,8 @@ selection = "cuda12"
     }
 
     #[test]
-    fn native_runtime_download_is_on_unless_the_config_turns_it_off() {
+    fn native_runtime_download_setting_round_trips() {
         let parse = |toml: &str| parse_config_toml(toml).unwrap();
-        assert!(parse("").runtime.native_runtime.download_enabled());
         assert!(
             parse("[runtime.native_runtime]\ndownload = true\n")
                 .runtime
@@ -965,6 +966,10 @@ gpu_id = "pci:0000:65:00.0"
             (
                 "PluginConfigEditor::operation_bindings",
                 vec!["plugin.<plugin-name>.operation_bindings"],
+            ),
+            (
+                "PluginConfigEditor::approve_operations",
+                vec!["plugin.<plugin-name>.approve_operations"],
             ),
             (
                 "PluginConfigEditor::allow_peer_blocks",

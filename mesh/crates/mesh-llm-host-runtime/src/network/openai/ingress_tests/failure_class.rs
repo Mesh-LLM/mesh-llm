@@ -111,6 +111,7 @@ fn remote_delivered_terminal_states_the_failure_class() {
                 observed_served_by_hex: Some("ab".repeat(32)),
                 peer_served_model: ServedModelHeaders::default(),
                 request_digest: None,
+                parent_exchange_id: None,
             },
             &outcome,
         )

@@ -9,6 +9,7 @@ use iroh::EndpointId;
 use mesh_llm_membership::signed_record::{
     CACHE_AFFINITY_RECORD, NODE_RECORD, RecordHeader, VerifiedRecord,
 };
+use mesh_llm_protocol::decode_limit::MAX_MESSAGE_MEMORY;
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -30,7 +31,11 @@ struct Usage {
 
 /// Limits both sustained work from one authenticated sender and aggregate
 /// blocking-pool concurrency. Full accounting tables fail closed; churn cannot
-/// evict another sender's still-active quota and reset its allowance.
+/// evict another sender's still-active quota and reset its allowance. A
+/// provider the peer evidence verifier has already accepted is still
+/// admitted to a full table: free identities could otherwise fill it and
+/// stop its records from being refreshed, while each accepted provider costs
+/// a proof of work. A provider not yet accepted waits for a free entry.
 pub(crate) struct VerificationGate {
     slots: Arc<Semaphore>,
     senders: Mutex<HashMap<EndpointId, Usage>>,
@@ -55,6 +60,7 @@ impl VerificationGate {
         sender: EndpointId,
         records: usize,
         bytes: usize,
+        accepted_provider: bool,
     ) -> Option<OwnedSemaphorePermit> {
         if records > MAX_RECORDS || bytes > MAX_BYTES {
             return None;
@@ -66,7 +72,7 @@ impl VerificationGate {
         let now = Instant::now();
         let mut senders = self.senders.lock().unwrap_or_else(|e| e.into_inner());
         senders.retain(|_, usage| now.saturating_duration_since(usage.since) < WINDOW);
-        if !senders.contains_key(&sender) && senders.len() >= MAX_SENDERS {
+        if !accepted_provider && !senders.contains_key(&sender) && senders.len() >= MAX_SENDERS {
             return None;
         }
         let usage = senders.entry(sender).or_insert(Usage {
@@ -115,9 +121,10 @@ impl Node {
             .map(|r| r.signed.len())
             .chain(inbound.signed_cache_affinity.iter().map(|r| r.signed.len()))
             .fold(0usize, usize::saturating_add);
+        let accepted_provider = self.is_accepted_provider(remote).await;
         let Some(permit) = self
             .gossip_verification
-            .reserve(remote, records, bytes)
+            .reserve(remote, records, bytes, accepted_provider)
             .await
         else {
             tracing::debug!(peer = %remote.fmt_short(), records, bytes, "gossip signature work budget exhausted");
@@ -147,12 +154,16 @@ fn verify_records(
     caches: Vec<SignedCacheAffinity>,
 ) -> PreparedRecords {
     let mut prepared = PreparedRecords::default();
+    // Nodes send their own record first, so it never misses out.
+    let mut memory_left = MAX_MESSAGE_MEMORY;
     for wire in nodes {
         prepared.sender_node_record_present |= RecordHeader::parse(&NODE_RECORD, &wire.signed)
             .is_ok_and(|header| header.endpoint_id == remote);
         let result = verified
             .verify(NODE_RECORD, &wire.signed, &wire.signature)
-            .and_then(|record| decode_node_record(record.body()).map(|body| (record, body)));
+            .and_then(|record| {
+                decode_node_record(record.body(), &mut memory_left).map(|body| (record, body))
+            });
         match result {
             Ok((record, body)) => prepared.nodes.push(PreparedNode {
                 record,
@@ -246,6 +257,85 @@ mod tests {
     }
 
     #[test]
+    fn a_record_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use prost::Message;
+        let body = NodeRecord {
+            served_models: vec![Default::default(); 1000],
+            ..Default::default()
+        }
+        .encode_to_vec();
+        let key = ed25519_dalek::SigningKey::from_bytes(&[1; 32]);
+        let record = VerifiedRecord::sign(NODE_RECORD, &key, 1, 1_000_000, &body);
+        let prepared = verify_records(
+            &VerificationCache::default(),
+            sender(1),
+            vec![SignedNodeRecord {
+                signed: record.signed_bytes().to_vec(),
+                signature: record.signature().to_vec(),
+                hop: None,
+            }],
+            Vec::new(),
+        );
+        assert!(prepared.nodes.is_empty());
+        assert!(prepared.sender_node_record_present);
+    }
+
+    #[test]
+    fn only_a_record_that_is_kept_uses_up_the_memory() {
+        use prost::Message;
+        let body = NodeRecord {
+            version: "0.81.0".to_string(),
+            ..Default::default()
+        }
+        .encode_to_vec();
+        // Right size, wrong content: the version is no longer valid UTF-8.
+        let mut broken = body.clone();
+        *broken.last_mut().unwrap() = 0xff;
+        let mut memory_left = 20_000;
+        assert!(decode_node_record(&broken, &mut memory_left).is_err());
+        assert_eq!(memory_left, 20_000);
+
+        let kept = (0..100)
+            .take_while(|_| decode_node_record(&body, &mut memory_left).is_ok())
+            .count();
+        assert!((1..100).contains(&kept), "kept {kept}");
+        assert!(kept * size_of::<NodeRecord>() <= 20_000, "kept {kept}");
+    }
+
+    #[test]
+    fn a_cache_affinity_body_that_would_take_far_more_memory_than_its_size_is_not_decoded() {
+        use crate::proto::node as wire;
+        use mesh_llm_membership::signed_record::RecordError;
+        use mesh_llm_routing::cache_inventory::CACHE_AFFINITY_MAX_ENTRIES;
+        use prost::Message;
+        let decode_full_body_of = |entry: wire::CacheAffinityEntry| {
+            let body = wire::CacheAffinityAdvertisement {
+                salt: vec![3; 32],
+                epoch: 1,
+                generated_at_unix_ms: mesh_llm_membership::requirements::current_time_unix_ms(),
+                ttl_ms: 120_000,
+                entries: vec![entry; CACHE_AFFINITY_MAX_ENTRIES],
+            };
+            decode_cache_affinity(&body.encode_to_vec())
+        };
+        assert_eq!(
+            decode_full_body_of(Default::default()),
+            Err(RecordError::Decode)
+        );
+        // The shortest name grows the most, the longest makes the largest body.
+        for name in ["a".to_string(), "a".repeat(512)] {
+            let healthy = decode_full_body_of(wire::CacheAffinityEntry {
+                model_name: name,
+                prefix_digest: vec![1; 16],
+                matched_tokens: 1,
+                tier: wire::CacheTier::L1 as i32,
+                ..Default::default()
+            });
+            assert_eq!(healthy.unwrap().entries.len(), CACHE_AFFINITY_MAX_ENTRIES);
+        }
+    }
+
+    #[test]
     fn cached_signature_does_not_bypass_body_validation() {
         let cache = VerificationCache::default();
         let record = VerifiedRecord::sign(
@@ -279,28 +369,32 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn quotas_are_per_sender_and_reset_only_after_the_window() {
         let gate = VerificationGate::default();
-        drop(gate.reserve(sender(1), MAX_RECORDS, 1).await.unwrap());
+        drop(
+            gate.reserve(sender(1), MAX_RECORDS, 1, false)
+                .await
+                .unwrap(),
+        );
         tokio::time::advance(WINDOW / 2).await;
-        assert!(gate.reserve(sender(1), 1, 1).await.is_none());
-        drop(gate.reserve(sender(2), 1, MAX_BYTES).await.unwrap());
-        assert!(gate.reserve(sender(2), 0, 1).await.is_none());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_none());
+        drop(gate.reserve(sender(2), 1, MAX_BYTES, false).await.unwrap());
+        assert!(gate.reserve(sender(2), 0, 1, false).await.is_none());
         tokio::time::advance(WINDOW / 2).await;
-        assert!(gate.reserve(sender(1), 1, 1).await.is_some());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_some());
     }
 
     #[tokio::test(start_paused = true)]
     async fn concurrent_jobs_wait_for_a_worker_to_release_its_slot() {
         let gate = VerificationGate::default();
-        let first = gate.reserve(sender(1), 1, 1).await.unwrap();
-        let second = gate.reserve(sender(2), 1, 1).await.unwrap();
-        let pending = gate.reserve(sender(3), MAX_RECORDS, MAX_BYTES);
+        let first = gate.reserve(sender(1), 1, 1, false).await.unwrap();
+        let second = gate.reserve(sender(2), 1, 1, false).await.unwrap();
+        let pending = gate.reserve(sender(3), MAX_RECORDS, MAX_BYTES, false);
         tokio::pin!(pending);
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::time::advance(SLOT_WAIT / 2).await;
         drop(first);
         assert!(pending.await.is_some());
         drop(second);
-        assert!(gate.reserve(sender(3), 1, 0).await.is_none());
+        assert!(gate.reserve(sender(3), 1, 0, false).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -309,14 +403,14 @@ mod tests {
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
         let started = Instant::now();
         assert!(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .is_none()
         );
         assert!(started.elapsed() >= SLOT_WAIT);
         drop(workers);
         assert!(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .is_some()
         );
@@ -326,12 +420,12 @@ mod tests {
     async fn cancelled_slot_wait_does_not_consume_quota_or_leak_a_permit() {
         let gate = VerificationGate::default();
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
-        let mut pending = Box::pin(gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES));
+        let mut pending = Box::pin(gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false));
         assert!(futures_util::poll!(&mut pending).is_pending());
         drop(pending);
         drop(workers);
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
@@ -342,13 +436,13 @@ mod tests {
     async fn quota_window_is_evaluated_after_the_slot_wait() {
         let gate = VerificationGate::default();
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
         tokio::time::advance(WINDOW - SLOT_WAIT / 2).await;
         let workers = gate.slots.clone().acquire_many_owned(2).await.unwrap();
-        let pending = gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES);
+        let pending = gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false);
         tokio::pin!(pending);
         assert!(futures_util::poll!(&mut pending).is_pending());
         tokio::time::advance(SLOT_WAIT / 2).await;
@@ -369,6 +463,7 @@ mod tests {
             &prost::Message::encode_to_vec(&NodeRecord::default()),
         );
         let mut inbound = InboundGossip {
+            peer_index: None,
             announcements: Vec::new(),
             signed_records: vec![SignedNodeRecord {
                 signed: record.signed_bytes().to_vec(),
@@ -402,14 +497,22 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn oversized_batches_do_not_consume_a_slot_or_reset_existing_usage() {
         let gate = VerificationGate::default();
-        assert!(gate.reserve(sender(1), MAX_RECORDS + 1, 0).await.is_none());
-        assert!(gate.reserve(sender(1), 0, MAX_BYTES + 1).await.is_none());
+        assert!(
+            gate.reserve(sender(1), MAX_RECORDS + 1, 0, false)
+                .await
+                .is_none()
+        );
+        assert!(
+            gate.reserve(sender(1), 0, MAX_BYTES + 1, false)
+                .await
+                .is_none()
+        );
         drop(
-            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES)
+            gate.reserve(sender(1), MAX_RECORDS, MAX_BYTES, false)
                 .await
                 .unwrap(),
         );
-        assert!(gate.reserve(sender(1), 1, 1).await.is_none());
+        assert!(gate.reserve(sender(1), 1, 1, false).await.is_none());
     }
 
     #[tokio::test(start_paused = true)]
@@ -419,10 +522,17 @@ mod tests {
             let mut seed = [0; 32];
             seed[..8].copy_from_slice(&(index as u64).to_be_bytes());
             let id = iroh::SecretKey::from_bytes(&seed).public();
-            drop(gate.reserve(id, 1, 1).await.unwrap());
+            drop(gate.reserve(id, 1, 1, false).await.unwrap());
         }
-        assert!(gate.reserve(sender(255), 1, 1).await.is_none());
+        assert!(gate.reserve(sender(255), 1, 1, false).await.is_none());
+        // An accepted provider is admitted anyway, under its own quota.
+        assert!(gate.reserve(sender(254), 1, 1, true).await.is_some());
+        assert!(
+            gate.reserve(sender(254), MAX_RECORDS, 1, true)
+                .await
+                .is_none()
+        );
         tokio::time::advance(WINDOW).await;
-        assert!(gate.reserve(sender(255), 1, 1).await.is_some());
+        assert!(gate.reserve(sender(255), 1, 1, false).await.is_some());
     }
 }
