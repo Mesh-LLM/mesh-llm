@@ -869,7 +869,12 @@ fn commands_run_after_update(release: &ReleaseInfo, install_succeeds: bool) -> V
     tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(install_native_runtime_after_update(&dir, release, &dir));
+        .block_on(install_native_runtime_after_update(
+            &dir,
+            release,
+            &dir,
+            || Ok(None),
+        ));
 
     let commands = std::fs::read_to_string(&log)
         .unwrap_or_default()

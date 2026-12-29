@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use super::platform_probe::is_blackwell_compute_capability;
 use crate::backend;
+#[cfg(windows)]
+use crate::native_runtime_install;
 use crate::release_target::{CanonicalOs, ReleaseTarget};
 
 #[path = "release_integrity.rs"]
@@ -426,6 +428,7 @@ pub(super) async fn install_latest_bundle(
     asset_name: &str,
     expected_flavor: backend::BinaryFlavor,
     action: PostInstallAction,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<InstallOutcome> {
     let now_secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -462,7 +465,7 @@ pub(super) async fn install_latest_bundle(
             &staged_files,
             action,
         )?;
-        install_native_runtime_after_update(install_dir, release, &workspace).await;
+        install_native_runtime_after_update(install_dir, release, &workspace, pinned_runtime).await;
         Ok::<InstallOutcome, anyhow::Error>(install_outcome(action))
     }
     .await;
@@ -542,11 +545,13 @@ fn update_workspace_in_use(workspace: &Path, updater_pid: u32) -> bool {
     }
 }
 
+// `runtime install` and `runtime prune` read the pin from the config themselves.
 #[cfg(not(windows))]
 async fn install_native_runtime_after_update(
     install_dir: &Path,
     release: &ReleaseInfo,
     workspace: &Path,
+    _pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) {
     // Older releases published their own runtime catalog. Without one, the
     // updated host resolves against the Skippy release it was built for.
@@ -596,12 +601,29 @@ async fn install_native_runtime_after_update(
     }
 }
 
+/// Each version downloads its own native runtime, several hundred megabytes for
+/// a GPU. The update script replaces this version only once this process has
+/// exited, so its runtime stays, with the one the config pins, and the others
+/// go. The new version downloads its own when it starts.
 #[cfg(windows)]
 async fn install_native_runtime_after_update(
     _install_dir: &Path,
     _release: &ReleaseInfo,
     _workspace: &Path,
+    pinned_runtime: impl FnOnce() -> Result<Option<String>>,
 ) {
+    let removed = native_runtime_install::default_native_runtime_cache().and_then(|cache| {
+        // Without the config, any of them may be the pinned one: remove none.
+        let pinned = pinned_runtime().context("read the pinned runtime version")?;
+        windows_update::remove_other_runtimes(
+            &cache,
+            native_runtime_install::current_runtime_release(),
+            pinned.as_deref(),
+        )
+    });
+    if let Err(error) = removed {
+        tracing::warn!(%error, "Failed to remove old native runtimes");
+    }
 }
 
 // Only the non-Windows `install_native_runtime_after_update` calls this.
