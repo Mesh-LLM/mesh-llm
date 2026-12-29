@@ -1,7 +1,7 @@
 #[cfg(test)]
 use crate::mesh::RouteEntry;
 use crate::mesh::{ModelDemand, NodeRole, PeerAnnouncement, RoutingTable};
-use crate::network::receipt_audit::{hidden, printable_label, printable_text};
+use crate::network::receipt_audit::{hidden, printable_label};
 use crate::protocol::NODE_PROTOCOL_GENERATION;
 pub(crate) use crate::protocol::config_diagnostic::{
     config_diagnostic_to_proto, proto_config_diagnostic_to_local,
@@ -588,8 +588,21 @@ struct LegacyGpuFields {
     gpu_compute_tflops_fp16: Option<String>,
 }
 
+/// The GPUs of a machine in one text, as older nodes send them. Each name is
+/// made a label of its own: cutting the whole would lose the last ones.
+fn printable_gpu_names(summary: &str) -> String {
+    summary
+        .split(',')
+        .map(|name| printable_label(name.trim()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn proto_gpu_info_to_legacy_fields(gpus: &[crate::proto::node::GpuInfo]) -> LegacyGpuFields {
-    let names: Vec<String> = gpus.iter().filter_map(|gpu| gpu.name.clone()).collect();
+    let names: Vec<String> = gpus
+        .iter()
+        .filter_map(|gpu| gpu.name.as_deref().map(printable_label))
+        .collect();
     let gpu_name = crate::system::hardware::summarize_gpu_name(&names);
     let gpu_vram = join_optional_csv(
         &gpus
@@ -1267,12 +1280,9 @@ pub(crate) fn proto_ann_to_local(
         model_demand,
         mesh_id: pa.mesh_id.clone(),
         mesh_policy_hash: pa.mesh_policy_hash.clone(),
-        // One text for all the GPUs of the machine, so it is not cut.
         gpu_name: legacy_gpu_fields
             .gpu_name
-            .as_deref()
-            .or(pa.gpu_name.as_deref())
-            .map(printable_text),
+            .or_else(|| pa.gpu_name.as_deref().map(printable_gpu_names)),
         hostname: hardware
             .and_then(|hardware| hardware.hostname.as_deref())
             .or(pa.hostname.as_deref())

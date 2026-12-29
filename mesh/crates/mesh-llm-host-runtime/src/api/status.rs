@@ -300,6 +300,7 @@ pub(crate) fn build_gpus(
     .unwrap_or(0);
     let names = expand_gpu_names(gpu_name, expected_count)
         .into_iter()
+        .map(|name| printable_label(&name))
         .filter(|name| !name.is_empty())
         .collect::<Vec<_>>();
     if names.is_empty() {
