@@ -772,6 +772,9 @@ pub fn validate_peer_announcement(
     validate_role_and_subprotocols(pa.role, pa.http_port, &pa.subprotocols)
 }
 
+/// Maximum encoded size of one evidence value in a received node record.
+pub const MAX_RECEIVED_EVIDENCE_BYTES: usize = 2048;
+
 /// The same shape rules as [`validate_peer_announcement`], for the body of a
 /// signed node record. The signer's id lives in the record header.
 pub fn validate_node_record(
@@ -779,7 +782,9 @@ pub fn validate_node_record(
 ) -> Result<(), ControlFrameError> {
     if record.peer_evidence.len() > 8
         || record.peer_evidence.iter().any(|(namespace, bytes)| {
-            namespace.is_empty() || namespace.len() > 64 || bytes.len() > 2048
+            namespace.is_empty()
+                || namespace.len() > 64
+                || bytes.len() > MAX_RECEIVED_EVIDENCE_BYTES
         })
     {
         return Err(ControlFrameError::InvalidPeerEvidence);

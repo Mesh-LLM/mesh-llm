@@ -38,6 +38,29 @@ fn accepted_for(seconds: u64) -> Result<PeerEvidenceVerificationResult> {
     )
 }
 
+#[tokio::test]
+async fn publishing_respects_older_peers_evidence_limit() {
+    let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Client)
+        .await
+        .unwrap();
+    let publish = async |encoded_bytes: usize| {
+        // The JSON string's two quotes count toward the limit.
+        let evidence = "a".repeat(encoded_bytes - 2);
+        let request = proto::RpcRequest {
+            method: "PublishPeerEvidence".into(),
+            params_json: json!({"evidence": evidence}).to_string(),
+            invocation_id: None,
+        };
+        handle_request(&node, "verifier", 0, request)
+            .await
+            .unwrap_err()
+            .message
+    };
+    // This node has no plugins, so a value that passes validation reaches the manager lookup.
+    assert_eq!(publish(1024).await, "plugin manager unavailable");
+    assert_eq!(publish(1025).await, "oversized peer evidence");
+}
+
 #[test]
 fn only_one_verifier_is_supported() {
     let mut registry = EvidenceRegistry::default();
