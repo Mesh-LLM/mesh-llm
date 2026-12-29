@@ -29,9 +29,9 @@ mod split_coverage {
 
     mod cases {
         use super::super::{
-            make_test_endpoint_id, make_test_peer, open_owner_control_stream,
-            owner_control_request, read_owner_control_envelope, start_owner_control_test_server,
-            test_owner_keypair,
+            identity_test_inventory_request, make_test_endpoint_id, make_test_peer,
+            open_owner_control_stream, owner_control_request, read_owner_control_envelope,
+            start_owner_control_test_server, test_owner_keypair,
         };
         use super::*;
         use crate::mesh::node_requirements::preflight_pushed_config_for_current_node_with_gpus;
@@ -40,6 +40,7 @@ mod split_coverage {
         include!("announcement_unique.rs");
         include!("control_plane_unique.rs");
         include!("stage_control.rs");
+        include!("stage_peers.rs");
     }
 }
 

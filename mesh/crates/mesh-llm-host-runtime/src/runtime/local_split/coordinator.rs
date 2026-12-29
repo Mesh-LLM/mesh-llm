@@ -183,7 +183,14 @@ pub(super) enum SplitReplanDecision {
 pub(super) fn spawn_split_topology_coordinator(
     coordinator: SplitTopologyCoordinator,
 ) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(Box::pin(coordinator.run()))
+    let node = coordinator.node.clone();
+    tokio::spawn(async move {
+        // Beside the loop, which waits up to 30 s for a peer's inventory.
+        tokio::select! {
+            () = Box::pin(coordinator.run()) => {}
+            () = node.watch_stage_peers() => {}
+        }
+    })
 }
 
 impl SplitTopologyCoordinator {
