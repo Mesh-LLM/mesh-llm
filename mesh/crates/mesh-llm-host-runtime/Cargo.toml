@@ -140,6 +140,9 @@ hf_hub = { workspace = true, features = ["blocking"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+# Nostr relays: also trust the authorities Windows trusts, next to the bundled ones.
+nostr-sdk = { version = "0.45.1", default-features = false, features = ["rustls-tls-native-roots"] }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Globalization",
