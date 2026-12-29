@@ -694,6 +694,7 @@ fn windows_service_setup_leaves_the_task_of_another_account() {
         let error = error.to_string();
         assert!(error.contains(OTHER_SID), "{error}");
         assert!(error.contains("`mesh-llm serve` instead"), "{error}");
+        assert!(error.contains("--port 9338 --console 3132"), "{error}");
         assert!(error.contains("`mesh-llm setup --no-service`"), "{error}");
         assert!(!temp.path().join("config").exists());
     }
@@ -935,6 +936,41 @@ fn windows_service_whose_running_task_cannot_be_ended_is_reported_started() {
     runner.fail_once("schtasks /End", "ERROR: Access is denied.");
 
     assert_eq!(install_status(runner), ServiceInstallStatus::Started);
+}
+
+/// Without the time of the earlier run, its result could pass for this one's.
+#[test]
+fn windows_service_with_an_unread_earlier_run_does_not_trust_a_finished_one() {
+    for earlier in ["0", "1"] {
+        let mut runner = runner_with_task(ran_before(earlier), &[ran_before(earlier)]);
+        runner.fail_once(TASK_STATUS_QUERY, "ERROR: The RPC server is unavailable.");
+
+        assert_unverified(runner);
+    }
+}
+
+#[test]
+fn windows_service_whose_last_look_fails_is_not_reported_started() {
+    assert_unverified(runner_with_task(
+        never_run(),
+        &[runs_now("267009"), String::new()],
+    ));
+}
+
+fn assert_unverified(mut runner: FakeRunner) {
+    let temp = tempfile::tempdir().expect("tempdir should exist");
+    let context = windows_context(temp.path(), "mesh-llm.exe", true);
+    let report = install_service(&context, &mut runner).expect("task install should succeed");
+
+    assert_eq!(report.status, ServiceInstallStatus::StartsAtLogon);
+    assert!(
+        report
+            .messages
+            .iter()
+            .any(|message| message.contains("could not read whether it did")),
+        "{:#?}",
+        report.messages
+    );
 }
 
 #[test]
