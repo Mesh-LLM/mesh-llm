@@ -590,6 +590,8 @@ items unique to splits:
   (`stage_control_unreachable`). On macOS, allow `mesh-llm` for incoming
   connections (System Settings → Network → Firewall → Options) and disable
   stealth mode; a managed/MDM Mac needs the GUI or an MDM policy, not the CLI.
+  Windows 11 needed no change on a local network: a worker whose default firewall
+  blocks inbound connections to `mesh-llm.exe` still received its stage.
 - **Coordinator decode headroom.** The planner budgets weights plus KV but
   reserves no margin for decode-time command buffers, so a node packed to its
   advertised capacity can load and then fail on the first token with an
