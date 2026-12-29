@@ -277,6 +277,8 @@ Switches:
 
 ### Common runtime options
 
+Use `mesh-llm serve --gguf model.gguf --experimental-streaming` to try in-process chat on a single node. Eligible local OpenAI chat completions use the embedded backend. Responses, Messages, continuations, receipts, exchange plugins, local-model-only and shared serving use the existing HTTP path. The flag is incompatible with `--memberships-config`. The direct path waits for the first generation event before sending a success status, so a long prefill delays the headers.
+
 - `--join <TOKEN>`: join a specific mesh using an invite token (repeatable).
 - `--discover[=NAME]`: discover a mesh via Nostr and join it. With a name, joins the mesh matching that name. Without a name, behaves like `--auto`. The name must be `=`-attached (`--discover=alice`), so the next token is never mistaken for it (`--discover status` runs `status`).
 - `--mesh-discovery-mode <nostr|mdns>`: choose public Nostr or LAN mDNS discovery. mDNS is LAN-scoped and still requires an invite token for joining.

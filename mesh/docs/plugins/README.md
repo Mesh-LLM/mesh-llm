@@ -1056,7 +1056,7 @@ In this model:
 
 - `mcp` contains both local MCP contributions and attached external MCP servers
 - `http` contains local HTTP contributions
-- `inference` contains both attached external inference endpoints and plugin-hosted inference providers
+- `inference` contains both attached external inference endpoints and plugin-hosted inference providers. A plugin's OpenAI chat models appear in the native SDK catalog. The provider admits local and peer QUIC calls before posting to the plugin's HTTP endpoint. Its regular health probe supplies SDK lane and context observations.
 - `provides` declares stable capability contracts that core product routes can depend on
 - `mesh` declares which mesh channels the plugin is allowed to receive and send
 - `events` declares which mesh events the host may deliver to the plugin
@@ -1624,11 +1624,14 @@ Withdrawing does not revoke: a peer that has not yet received the record
 without the evidence may rely on it until its verdict expires.
 
 While a verifier is loaded, the host takes third-party peer descriptions only
-from origin-signed records, and relays, lists and routes inference only to
-providers whose evidence the verifier currently accepts; pure clients need no
-verdict. This applies to the node's own mesh: additional mesh memberships do
-not apply the verifier. Verification runs in the background and routing reads
-cached verdicts.
+from origin-signed records sent by a provider it accepts, and relays, lists
+and routes inference only to providers whose evidence the verifier currently
+accepts. Pure clients need no verdict to use the mesh, but the host does not
+relay them to other nodes, nor forward plugin frames they address to other
+peers. Any peer may give the node its first mesh ID, but only a provider whose
+evidence is accepted can move it to a lower one. This applies to the node's
+own mesh: additional mesh memberships do not apply the verifier. Verification
+runs in the background and routing reads cached verdicts.
 If the verifier never initializes, the node runs without one, so no provider
 is checked; once it has initialized, the node keeps enforcing its declaration,
 even while the plugin restarts.

@@ -109,9 +109,17 @@ the node's trust store apply to it too.
 
 ## Local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 `node.runtime_capacity("exact-serving-id")?` reads current host-owned runtime
 observations in process, without a console listener or inference request. It
-returns `Option<mesh_llm_sdk::capacity::RuntimeCapacity>` with execution lane
+returns `Option<mesh_llm_sdk::capacity::LaneCapacity>` with execution lane
 count, the smallest lane's context budget, the sum of all lane budgets, and
 the oldest observation's `captured_at_unix_ms`. Busy lanes remain part of
 capacity; applications must track their own reservations.
@@ -142,7 +150,7 @@ Integer gauges and timestamps use `bigint` in Node.js, `UInt64` in Swift,
 ## Native model discovery and inference
 
 Join a mesh, read the local and remote model catalog, choose an advertised
-thinking effort, and call inference without a loopback HTTP request:
+thinking effort, and request native chat.
 
 ```rust,no_run
 use mesh_llm_sdk::{MeshNode, inference::{
@@ -191,8 +199,14 @@ async fn infer(invite_token: String) -> anyhow::Result<serde_json::Value> {
 Each catalog entry retains its `target.provider_node_id` and exact
 `target.serving_id`, plus the provider's descriptor. Providers of the same model
 are separate entries, so one provider's thinking levels never authorize a request
-to another provider. Local targets execute in process; remote targets use native
-mesh transport. Unsupported native peers return an error rather than falling
+to another provider.
+
+Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
+
+Unsupported native peers return an error rather than falling
 back to HTTP. Startup readiness also uses the runtime's native control channel.
 
 `thinking_efforts` contains only the model-specific strings observed by the

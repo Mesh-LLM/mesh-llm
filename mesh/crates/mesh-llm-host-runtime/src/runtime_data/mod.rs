@@ -39,9 +39,10 @@ pub(crate) use self::processes::{
     upsert_runtime_process_snapshot,
 };
 pub(crate) use self::producers::{RuntimeDataProducer, RuntimeDataSource};
+#[cfg(test)]
+pub(crate) use self::snapshots::PluginEndpointKey;
 pub(crate) use self::snapshots::{
-    HardwareViewInput, ModelViewInput, PluginDataKey, PluginEndpointKey, RuntimeStatusSnapshot,
-    StatusViewInput,
+    HardwareViewInput, ModelViewInput, PluginDataKey, RuntimeStatusSnapshot, StatusViewInput,
 };
 pub(crate) use self::subscriptions::RuntimeDataDirty;
 

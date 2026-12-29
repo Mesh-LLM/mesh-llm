@@ -7,7 +7,11 @@ mod common;
 mod completions_stream_digest;
 mod dispatch;
 mod external_endpoint;
+pub(crate) use external_endpoint::endpoint_url;
 mod json_adaptation;
+mod local_stream;
+#[cfg(feature = "bench-support")]
+pub(crate) mod local_stream_bench;
 mod local_upstream;
 mod models;
 pub(crate) mod prepared_dispatch;
@@ -35,6 +39,12 @@ pub(super) use common::{
 };
 pub(crate) use common::{PeerServedModelSink, ServedByNodeIdSink};
 pub(super) use external_endpoint::route_http_endpoint_attempt;
+pub(crate) use local_stream::{
+    LOCAL_DIRECT_STREAM_FALLBACK_MESSAGE, is_in_local_direct_stream,
+    local_direct_stream_fallback_error,
+};
+#[cfg(test)]
+pub(crate) use local_stream::{is_local_direct_stream_fallback_error, scope_local_direct_stream};
 pub(in crate::network::openai) use local_upstream::acquire_local_attempt_upstream;
 pub(crate) use models::{
     error_response as model_error_response, models_response, skippy_models_response,
@@ -52,6 +62,7 @@ pub(crate) use send::{
 };
 pub(crate) use served_model_headers::ServedModelHeaders;
 pub(super) use stream_translation::StreamedChatAssembly;
+pub(super) use stream_translation::close_incomplete_chat;
 
 #[cfg(test)]
 pub(crate) use probe::TEST_RESPONSE_FIRST_BYTE_TIMEOUT;

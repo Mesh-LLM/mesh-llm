@@ -815,7 +815,7 @@ fn public_model_id_from_identity_preserves_huggingface_revision() {
 
     assert_eq!(
         public_model_id_from_identity(&identity).as_deref(),
-        Some("Qwen/Qwen3-8B-GGUF@revabc:Q4_K_M")
+        Some("Qwen/Qwen3-8B-GGUF@revabc:Qwen3-8B-Q4_K_M.gguf")
     );
 }
 
@@ -944,6 +944,7 @@ fn transitive_peer_update_refreshes_metadata_fields() {
     existing.available_models = vec!["OldModel-Q4_K_M".to_string()];
     existing.models = vec!["OldModel-Q4_K_M".to_string()];
     existing.requested_models = vec!["OldModel-Q4_K_M".to_string()];
+    existing.explicit_model_interests = vec!["Org/OldModel-GGUF@main:Q4_K_M".to_string()];
 
     let meta = CompactModelMetadata {
         model_key: "NewModel-Q4_K_M".to_string(),
@@ -1030,6 +1031,13 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         claimed_log_head: None,
     };
 
+    let mut indirect = existing.clone();
+    indirect.admitted = false;
+    apply_transitive_ann(&mut indirect, &addr, &ann, make_test_endpoint_id(0xee), NOW);
+    assert!(indirect.requested_models.is_empty());
+    assert!(indirect.explicit_model_interests.is_empty());
+
+    assert!(existing.is_admitted());
     apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
 
     assert!(
@@ -1041,15 +1049,11 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         vec!["NewModel-Q4_K_M".to_string()],
         "models must be refreshed from transitive gossip"
     );
-    assert_eq!(
-        existing.requested_models,
-        vec!["NewModel-Q4_K_M".to_string()],
-        "requested_models must be refreshed from transitive gossip"
-    );
+    // Relayed values cannot replace or erase what the peer told us directly.
+    assert_eq!(existing.requested_models, ["OldModel-Q4_K_M"]);
     assert_eq!(
         existing.explicit_model_interests,
-        vec!["Org/NewModel-GGUF@main:Q4_K_M".to_string()],
-        "explicit_model_interests must be refreshed from transitive gossip"
+        ["Org/OldModel-GGUF@main:Q4_K_M"]
     );
     assert!(existing.available_model_metadata.is_empty());
     assert!(existing.available_model_sizes.is_empty());

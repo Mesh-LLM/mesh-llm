@@ -81,9 +81,7 @@ use self::web_ui::{
 #[cfg(test)]
 use self::web_ui::{installed_metadata_with_web_ui, projected_existing_web_ui_state};
 
-use crate::runtime_data::{
-    PluginDataKey, PluginEndpointKey, RuntimeDataCollector, RuntimeDataSource,
-};
+use crate::runtime_data::{PluginDataKey, RuntimeDataCollector, RuntimeDataSource};
 use anyhow::{Context, Result, anyhow, bail};
 pub use mesh_llm_plugin::proto;
 use rmcp::model::ServerConfig;
@@ -113,7 +111,9 @@ pub use self::config::{
     TelemetryConfig, TelemetryMetricsConfig, bundled_cli_plugin_spec, config_path, config_to_toml,
     in_process_builtin_spec, load_config, parse_config_toml, resolve_plugins, validate_config_file,
 };
-pub(crate) use self::config::{ModelConfigDefaults, SkippyConfig};
+pub(crate) use self::config::{
+    ModelConfigDefaults, SkippyConfig, load_config_with_source, read_config_file,
+};
 #[cfg(test)]
 pub(crate) use self::config::{ModelFitConfig, RequestDefaultsConfig, ThroughputConfig};
 pub(crate) use self::config::{
@@ -624,6 +624,7 @@ impl PluginManager {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::plugin) fn plugin_endpoint_producer(
         &self,
         plugin_name: &str,
@@ -632,7 +633,7 @@ impl PluginManager {
         self.inner.runtime_data.producer(RuntimeDataSource {
             scope: "plugin",
             plugin_data_key: None,
-            plugin_endpoint_key: Some(PluginEndpointKey {
+            plugin_endpoint_key: Some(crate::runtime_data::PluginEndpointKey {
                 plugin_name: plugin_name.to_string(),
                 endpoint_id: endpoint_id.to_string(),
             }),

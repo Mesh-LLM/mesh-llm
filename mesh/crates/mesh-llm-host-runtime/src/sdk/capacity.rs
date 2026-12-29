@@ -1,7 +1,9 @@
 //! Capacity observations for local embedded runtimes, without HTTP or inference.
 
 use super::EmbeddedServeHandle;
-use crate::runtime_data::{RuntimeDataCollector, RuntimeLlamaEndpointStatus};
+#[cfg(test)]
+use crate::runtime_data::RuntimeDataCollector;
+use crate::runtime_data::RuntimeLlamaEndpointStatus;
 use anyhow::Result;
 
 /// A complete observation across the local instances of one exact serving ID.
@@ -29,11 +31,20 @@ impl EmbeddedServeHandle {
     /// # Errors
     /// Returns an error after runtime shutdown or when the native node is absent.
     pub fn runtime_capacity(&self, model: &str) -> Result<Option<LaneCapacity>> {
-        let collector = self.native_node()?.runtime_data_collector();
-        Ok(snapshot(&collector, model))
+        let node = self.native_node()?;
+        let collector = node.runtime_data_collector();
+        let native = collector.with_runtime_status(|status| {
+            status
+                .active_runtime_instances
+                .values()
+                .any(|name| name == model)
+                .then(|| capacity_from_status(status, model))
+        });
+        Ok(native.unwrap_or_else(|| node.plugin_capacity(model)))
     }
 }
 
+#[cfg(test)]
 fn snapshot(collector: &RuntimeDataCollector, model: &str) -> Option<LaneCapacity> {
     collector.with_runtime_status(|status| capacity_from_status(status, model))
 }

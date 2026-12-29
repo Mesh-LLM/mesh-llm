@@ -26,7 +26,7 @@ fn native_chat_requires_peer_admission_under_every_trust_policy() {
 }
 
 #[derive(Default)]
-struct RecordingBackend {
+pub(super) struct RecordingBackend {
     failure: Option<skippy_inference_api::errors::InferenceError>,
     requests: Mutex<Vec<GenerationRequest>>,
     stream_tokens: Mutex<Vec<skippy_inference_api::CancellationToken>>,
@@ -114,7 +114,7 @@ impl InferenceBackend for RecordingBackend {
     }
 }
 
-async fn serving_node(
+pub(super) async fn serving_node(
     efforts: Option<Vec<String>>,
 ) -> (
     Node,

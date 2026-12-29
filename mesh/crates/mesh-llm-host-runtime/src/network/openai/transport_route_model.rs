@@ -11,6 +11,7 @@ use crate::network::openai::response::stream_resume;
 use crate::network::openai::routing_rank::{RankedCandidates, rank_targets_by_context};
 use crate::network::reservations::RoutingReservation;
 use crate::network::router::PlacementWeight;
+use mesh_llm_routing::context::no_context_eligible_target_reason;
 
 pub(crate) struct RouteModelRequestContext<'a> {
     /// Peer ingress may execute local targets only, never discover a fallback peer.
@@ -109,11 +110,7 @@ pub async fn route_model_request(
 /// The stream never reached `[DONE]`, so the wire transcript is marked
 /// incomplete before the terminating chunk, as a truncated relay does.
 async fn close_held_stream(tcp_stream: &mut ClientStream) {
-    use tokio::io::AsyncWriteExt;
-    tcp_stream
-        .finish_wire_bytes(skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError);
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
-    let _ = tcp_stream.shutdown().await;
+    crate::network::openai::response::close_incomplete_chat(tcp_stream, &mut None).await;
 }
 
 struct RouteModelRequestArgs<'a> {
@@ -149,15 +146,6 @@ enum RouteModelDisposition {
     /// Continue the caller's committed stream with this request on the next target.
     Resume(Vec<u8>),
     Return(RouteDispatchOutcome),
-}
-
-fn no_context_eligible_target_reason(model: &str, required_tokens: Option<u32>) -> String {
-    match required_tokens {
-        Some(tokens) => format!(
-            "no context-compatible target for model '{model}' can fit approximately {tokens} tokens"
-        ),
-        None => format!("no eligible target for model '{model}'"),
-    }
 }
 
 async fn cache_target_for_request(

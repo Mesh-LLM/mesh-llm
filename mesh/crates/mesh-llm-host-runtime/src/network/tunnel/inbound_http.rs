@@ -14,11 +14,12 @@ mod tests;
 /// Handle an inbound HTTP tunnel bi-stream through in-process execution ingress.
 pub(super) async fn handle_inbound_http_stream(
     node: Node,
-    remote: EndpointId,
+    caller: crate::mesh::pre_admission::HttpCaller,
     quic_send: iroh::endpoint::SendStream,
     mut quic_recv: iroh::endpoint::RecvStream,
     ingress: Option<super::HttpIngress>,
 ) -> Result<()> {
+    let remote = caller.remote;
     let _inflight = node.begin_inflight_request();
 
     let admitted_as = node
@@ -64,7 +65,7 @@ pub(super) async fn handle_inbound_http_stream(
             stream,
             targets,
             ingress.affinity,
-            remote,
+            caller,
         )
         .await;
         return Ok(());

@@ -434,7 +434,7 @@ ctx_size = 2048
 batch = 768
 ubatch = 192
 cache_type_k = "q4_0"
-cache_type_v = "q5_0"
+cache_type_v = "q8_0"
 
 [models.hardware]
 model_path = {model_path}
@@ -546,7 +546,7 @@ stop = ["END"]
         Some("CUDA0")
     );
     assert_eq!(settings.runtime_options.config.cache_type_k, "q4_0");
-    assert_eq!(settings.runtime_options.config.cache_type_v, "q5_0");
+    assert_eq!(settings.runtime_options.config.cache_type_v, "q8_0");
     assert_eq!(
         settings.runtime_options.config.projector_path.as_deref(),
         Some(projector_path.to_string_lossy().as_ref())
@@ -1106,6 +1106,7 @@ max_tokens = 222
         hook_policy: None,
         serving_hooks_factory: None,
         http_bind_addr: "127.0.0.1:0".parse().expect("valid loopback address"),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     };
 
     let resolved = resolve_local_openai_skippy_config(
@@ -1162,6 +1163,7 @@ max_tokens = 222
         hook_policy: None,
         serving_hooks_factory: None,
         http_bind_addr: "127.0.0.1:0".parse().expect("valid loopback address"),
+        local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
     };
     let cli_resolved = resolve_local_openai_skippy_config(
         &cli_spec,

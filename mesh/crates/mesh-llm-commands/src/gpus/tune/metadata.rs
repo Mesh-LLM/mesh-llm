@@ -80,12 +80,68 @@ impl fmt::Display for TuneGgufMetadataError {
     }
 }
 
-pub fn inspect_tune_target_metadata(
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TuneModelVersion {
+    source: TuneMetadataSource,
+    size: u64,
+    modified: std::time::SystemTime,
+    // A replacement can preserve both size and modification time.
+    #[cfg(unix)]
+    device_and_inode: (u64, u64),
+    #[cfg(unix)]
+    changed: (i64, i64),
+    #[cfg(windows)]
+    volume_and_index: (u64, u64),
+    #[cfg(not(unix))]
+    created: Option<std::time::SystemTime>,
+}
+
+impl TuneMetadataSource {
+    fn version(&self) -> Option<TuneModelVersion> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+
+        #[cfg(not(windows))]
+        let file = std::fs::metadata(&self.gguf_path).ok()?;
+        // NTFS can reuse the creation time of a recently deleted file at this path.
+        #[cfg(windows)]
+        let (file, volume_and_index) = {
+            let handle = std::fs::File::open(&self.gguf_path).ok()?;
+            let info = winapi_util::file::information(&handle).ok()?;
+            (
+                handle.metadata().ok()?,
+                (info.volume_serial_number(), info.file_index()),
+            )
+        };
+        Some(TuneModelVersion {
+            source: self.clone(),
+            size: file.len(),
+            modified: file.modified().ok()?,
+            #[cfg(unix)]
+            device_and_inode: (file.dev(), file.ino()),
+            #[cfg(unix)]
+            changed: (file.ctime(), file.ctime_nsec()),
+            #[cfg(windows)]
+            volume_and_index,
+            #[cfg(not(unix))]
+            created: file.created().ok(),
+        })
+    }
+}
+
+pub(crate) fn tune_model_version(model: &str, path: &Path) -> Option<TuneModelVersion> {
+    tune_metadata_source(model, path).ok()?.version()
+}
+
+pub(crate) fn inspect_tune_target_metadata(
     model: &str,
     path: &Path,
-) -> Result<TuneGgufMetadata, TuneGgufMetadataError> {
+) -> Result<(TuneGgufMetadata, Option<TuneModelVersion>), TuneGgufMetadataError> {
     let source = tune_metadata_source(model, path)?;
-    inspect_gguf_metadata(model, &source.gguf_path, source.model_bytes)
+    // Capture before inspection. A later replacement must invalidate the plan.
+    let version = source.version();
+    let metadata = inspect_gguf_metadata(model, &source.gguf_path, source.model_bytes)?;
+    Ok((metadata, version))
 }
 
 pub fn inspect_local_gguf_metadata(
@@ -131,7 +187,7 @@ fn inspect_gguf_metadata(
     })
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TuneMetadataSource {
     gguf_path: PathBuf,
     model_bytes: Option<u64>,

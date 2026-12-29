@@ -104,7 +104,7 @@ async fn tunnel_from_peer(host: &Node, targets: ModelTargets, opening: &[u8]) ->
         let mut marker = [0];
         recv.read_exact(&mut marker).await.unwrap();
         assert_eq!(marker[0], crate::protocol::STREAM_TUNNEL_HTTP);
-        http_tx.send((remote, send, recv)).await.unwrap();
+        http_tx.send((remote.into(), send, recv)).await.unwrap();
         connection
     });
     let connection = tokio::time::timeout(
@@ -212,6 +212,7 @@ async fn a_public_alias_is_forwarded_as_the_resolved_model_through_quic() {
     let opening = super::upgrade_request(
         &opening("speech%2Fwhisper%3Alive&intent=transcription&x=a%20b"),
         &resolved,
+        true,
     );
     let response = tunnel_from_peer(&host, targets, &opening).await;
     assert!(response.starts_with(b"HTTP/1.1 101"));

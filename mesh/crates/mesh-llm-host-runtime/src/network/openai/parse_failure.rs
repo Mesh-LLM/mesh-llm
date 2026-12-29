@@ -28,6 +28,12 @@ pub(crate) async fn send_read_failure(
     tcp_stream: ClientStream,
     error: &OpenAiRequestReadError,
 ) -> RouteDispatchOutcome {
+    if error.forbidden() {
+        return match super::response::send_error(tcp_stream, 403, &error.to_string()).await {
+            Ok(()) => RouteDispatchOutcome::Responded(403),
+            Err(_) => RouteDispatchOutcome::Dropped("response_write_failed"),
+        };
+    }
     let mut lifecycle = attach_read_failure_logging(error);
     // Responses continuation needs its typed 404/validation errors. Other
     // protocols keep their own error envelopes (notably Anthropic Messages).
