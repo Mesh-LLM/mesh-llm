@@ -27,6 +27,7 @@ mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 mod responses_websocket;
+pub(super) use body_rewrite::request_for_peer;
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
 pub(super) use buffered_headers::buffered_head_header_capacity;
 use buffered_headers::untrimmed_header_values_from_raw;
@@ -592,16 +593,26 @@ pub(crate) async fn read_http_request_with_plugin_manager_with_context(
     transforms: RequestTransforms,
     response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
 ) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
+    read_ingress_request(stream, plugin_manager, transforms, response_store, || {}).await
+}
+
+pub(super) async fn read_ingress_request(
+    stream: &mut super::client_stream::ClientStream,
+    plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
+    response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
+    on_headers: impl FnOnce(),
+) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError> {
     let response_peer = stream.peer_addr().ok().map(|address| address.ip());
     let sender = stream.sender();
-    let result = read_http_request_with_limits_with_context(
+    let result = read_buffered_request(
         stream,
         HTTP_READ_LIMITS,
         plugin_manager,
         transforms,
         response_store,
-        response_peer,
-        sender,
+        (response_peer, sender),
+        on_headers,
     )
     .await;
     let known = match &result {
@@ -684,6 +695,30 @@ async fn read_http_request_with_limits_with_context<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    read_buffered_request(
+        stream,
+        limits,
+        plugin_manager,
+        transforms,
+        response_store,
+        (response_peer, sender),
+        || {},
+    )
+    .await
+}
+
+async fn read_buffered_request<S>(
+    stream: &mut S,
+    limits: HttpReadLimits,
+    plugin_manager: Option<&plugin::PluginManager>,
+    transforms: RequestTransforms,
+    response_store: Option<Arc<skippy_inference_api::responses::ResponseStore>>,
+    (response_peer, sender): (Option<std::net::IpAddr>, RequestSender),
+    on_headers: impl FnOnce(),
+) -> std::result::Result<BufferedHttpRequest, OpenAiRequestReadError>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let mut raw = Vec::with_capacity(8192);
     let (parsed, checked) = tokio::time::timeout(
         HTTP_HEADER_READ_TIMEOUT,
@@ -704,6 +739,9 @@ where
     }
     let body_limits = body_limits_for_path(&parsed.path, limits);
     let header_end = parsed.header_end;
+    // Valid uploads can outlast the mesh admission window. Body size and
+    // throughput are still enforced by the bounded reader below.
+    on_headers();
     let body = read_buffered_request_body(stream, &mut raw, &parsed, header_end, body_limits)
         .await
         .map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
@@ -948,6 +986,21 @@ where
     Ok(Vec::new())
 }
 
+// Waiting for response credit must not suspend the upload deadline. Charge
+// the interim response to the same grace period as the first body bytes.
+async fn write_continue<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    deadline: &BodyReadDeadline,
+) -> Result<()> {
+    tokio::time::timeout_at(
+        deadline.at(0),
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n"),
+    )
+    .await
+    .context("timed out writing HTTP 100 Continue")??;
+    Ok(())
+}
+
 async fn read_chunked_request_body<S>(
     stream: &mut S,
     raw: &mut Vec<u8>,
@@ -967,7 +1020,7 @@ where
             return Ok(decoder.into_body());
         }
         if !sent_continue && parsed.expects_continue {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;
@@ -999,7 +1052,7 @@ where
     let mut sent_continue = false;
     while raw.len() < body_end {
         if !sent_continue && parsed.expects_continue && content_length > 0 {
-            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").await?;
+            write_continue(stream, deadline).await?;
             sent_continue = true;
         }
         read_body_more(stream, raw, deadline.at(raw.len() - header_end)).await?;
@@ -1553,24 +1606,21 @@ pub(crate) fn internal_model_for_public_id(
     models: &[String],
     descriptors: &[mesh::ServedModelDescriptor],
 ) -> Option<String> {
-    let (requested_base, requested_profile) =
+    let (_, requested_profile) =
         crate::network::openai::ingress::parse_model_with_profile(requested);
 
-    models.iter().find_map(|model| {
-        let (model_base, model_profile) =
-            crate::network::openai::ingress::parse_model_with_profile(model);
-        let descriptor = descriptor_for_model(descriptors, model_base);
-        let public_id = public_model_id(model_base, descriptor, model_profile);
-        if public_id == requested {
-            return Some(model.clone());
+    let candidates = models.iter().map(|model| {
+        let (base, profile) = crate::network::openai::ingress::parse_model_with_profile(model);
+        let descriptor = descriptor_for_model(descriptors, base);
+        let mut id = public_model_id(base, descriptor, profile);
+        if requested_profile.is_empty()
+            && let Some(index) = id.rfind('#')
+        {
+            id.truncate(index);
         }
-        let (public_base, _public_profile) =
-            crate::network::openai::ingress::parse_model_with_profile(&public_id);
-        if public_base == requested_base && requested_profile.is_empty() {
-            return Some(model.clone());
-        }
-        None
-    })
+        (model, id)
+    });
+    mesh_llm_types::mesh::model_names::resolve_public_id(requested, candidates).cloned()
 }
 
 #[cfg(test)]

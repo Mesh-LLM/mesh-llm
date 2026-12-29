@@ -10,7 +10,7 @@ pub(in crate::network::openai) enum PluginGpuHandoffError {
     Failed(&'static str),
 }
 
-pub(in crate::network::openai) struct PluginGpuHandoffLease {
+pub(crate) struct PluginGpuHandoffLease {
     _handoff: ExclusiveGpuHandoffLease,
     _active_plugin: Option<crate::plugin::ExclusiveGpuHandoffPluginGuard>,
 }
@@ -25,13 +25,7 @@ pub(in crate::network::openai) async fn acquire_for_plugin(
     plugin_name: &str,
     model_name: Option<&str>,
 ) -> Result<Option<PluginGpuHandoffLease>, PluginGpuHandoffError> {
-    if !node.plugin_exclusive_gpu_enabled(plugin_name).await {
-        return Ok(None);
-    }
-    let Some(lifecycle) = node.native_model_lifecycle.get() else {
-        return Ok(None);
-    };
-    let handoff = tokio::select! {
+    tokio::select! {
         biased;
         disconnected = tcp_stream.wait_for_response_disconnect() => {
             debug_assert!(disconnected);
@@ -40,20 +34,37 @@ pub(in crate::network::openai) async fn acquire_for_plugin(
                 model = model_name.unwrap_or(""),
                 "downstream client disconnected while waiting for exclusive_gpu handoff"
             );
-            return Err(PluginGpuHandoffError::ClientDisconnected);
+            Err(PluginGpuHandoffError::ClientDisconnected)
         }
-        result = lifecycle.acquire_exclusive_gpu_handoff() => {
-            result.map_err(|error| {
-                tracing::warn!(
-                    plugin = %plugin_name,
-                    model = model_name.unwrap_or(""),
-                    %error,
-                    "exclusive_gpu handoff failed before forwarding to plugin endpoint"
-                );
-                PluginGpuHandoffError::Failed(HANDOFF_FAILED_CODE)
-            })?
-        }
+        result = acquire_lease(node, plugin_name, model_name) => result.map_err(PluginGpuHandoffError::Failed),
+    }
+}
+
+/// Both transports hold the same lease until the response ends. Each
+/// caller races this wait against its own disconnect signal.
+pub(crate) async fn acquire_lease(
+    node: &mesh::Node,
+    plugin_name: &str,
+    model_name: Option<&str>,
+) -> Result<Option<PluginGpuHandoffLease>, &'static str> {
+    if !node.plugin_exclusive_gpu_enabled(plugin_name).await {
+        return Ok(None);
+    }
+    let Some(lifecycle) = node.native_model_lifecycle.get() else {
+        return Ok(None);
     };
+    let handoff = lifecycle
+        .acquire_exclusive_gpu_handoff()
+        .await
+        .map_err(|error| {
+            tracing::warn!(
+                plugin = %plugin_name,
+                model = model_name.unwrap_or(""),
+                %error,
+                "exclusive_gpu handoff failed before forwarding to plugin endpoint"
+            );
+            HANDOFF_FAILED_CODE
+        })?;
     let active_plugin = node
         .plugin_manager()
         .await

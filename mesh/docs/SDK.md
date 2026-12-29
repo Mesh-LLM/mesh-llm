@@ -1,10 +1,17 @@
 # Mesh LLM SDK Usage Guide
 
-Python, Rust, Swift, Kotlin, and Node.js now expose one embedded node. Select
+Python, Rust, Swift, Kotlin, and Node.js all offer an embedded node. Select
 client-only, serve-only, or combined mode when constructing it. Client mode joins
 a mesh and consumes inference without loading a serving runtime. Serve-only
 mode loads and advertises local models but rejects SDK inference requests.
 Combined mode does both.
+
+Node.js also has a [client-only package](sdk/node.md), `@mesh-llm/sdk-client`.
+It keeps the `Node` API for joining by invitation and calling remote models
+while leaving the embedded host out of the native addon. Node.js is the
+first packaging target. The path to the other four SDKs is to expose the
+shared Rust client in each language and verify it against the same real
+mesh peers. Until then, use their embedded client mode.
 
 | SDK | Guide |
 |---|---|
@@ -34,13 +41,16 @@ entire SDK lifecycle is HTTP-free.
 
 ## Native Rust discovery and inference
 
-Rust consumers can use `MeshNode::models()` to discover local and remote models
+Rust consumers can use `MeshNode::inference_models()` to discover local and remote models
 with their advertised thinking effort levels, then pass the selected model's
 provider-specific target and a `ChatCompletionRequest` to
 `MeshNode::chat_completion()`. Startup readiness and discovery use native runtime
-state; local inference runs in process and remote inference uses mesh transport.
+state. Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
 See the [complete Rust example](sdk/rust.md) for joining a mesh, waiting for model
-metadata, selecting an effort, and requesting inference without loopback HTTP.
+metadata, selecting an effort, and requesting inference.
 
 Thinking metadata contains only model-specific effort strings. Missing metadata
 is unknown, including older peers; render-probe observations are not guarantees
@@ -66,6 +76,14 @@ times out after fifteen seconds. See the
 
 Rust, Node.js, Python, Swift, and Kotlin can read the latest published local
 runtime capacity in process, without a console listener or an inference request.
+
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
 
 Use an exact local serving ID. Results contain execution lanes (including busy
 lanes), the smallest per-lane context budget, the total context pool, and the

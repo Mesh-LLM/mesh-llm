@@ -135,6 +135,27 @@ async fn stalled_request_bodies_fail_after_the_body_read_deadline() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn stalled_continue_writes_expire_for_both_body_framings() {
+    for framing in ["Content-Length: 10", "Transfer-Encoding: chunked"] {
+        let (mut client, mut server) = tokio::io::duplex(256);
+        // Exhaust only the response direction while the headers can still arrive.
+        server.write_all(&[0; 256]).await.unwrap();
+        let head = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{framing}\r\nExpect: 100-continue\r\n\r\n"
+        );
+        client.write_all(head.as_bytes()).await.unwrap();
+        let error = tokio::time::timeout(
+            HTTP_BODY_READ_GRACE * 2,
+            read_http_request_with_limits(&mut server, HTTP_READ_LIMITS, None),
+        )
+        .await
+        .expect("the interim write must time out")
+        .unwrap_err();
+        assert_eq!(error.to_string(), "timed out writing HTTP 100 Continue");
+    }
+}
+
 #[test]
 fn body_read_deadline_grows_with_the_bytes_received() {
     let started = tokio::time::Instant::now();

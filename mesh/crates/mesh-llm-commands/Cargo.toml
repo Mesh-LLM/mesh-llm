@@ -45,6 +45,7 @@ skippy-ffi = { workspace = true }
 mesh-llm-system = { path = "../mesh-llm-system", version = "0.81.0", features = ["dynamic-native-runtime"] }
 mesh-llm-skippy-adapter = { path = "../mesh-llm-skippy-adapter", version = "0.81.0" }
 mesh-llm-tui = { path = "../mesh-llm-tui", version = "0.81.0" }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0" }
 skippy-model-artifact = { workspace = true }
 skippy-model-hf = { workspace = true }
 skippy-model-ref = { workspace = true }
@@ -61,6 +62,9 @@ zeroize = { version = "1", features = ["derive"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1.11"
 
 [dev-dependencies]
 skippy-coordinator = { workspace = true }

@@ -2,6 +2,14 @@
 
 ## Read local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 For a started serving node and an exact local serving ID:
 
 ```rust,no_run
@@ -34,8 +42,12 @@ mesh-llm-sdk = { version = "0.81.0" }
 
 Native discovery returns one entry per provider and serving ID. Its
 `thinking_efforts` advertises only model-specific effort strings, preserving
-unknown (`None`) separately from an observed empty list. Local inference runs
-in process and remote inference uses mesh transport, without loopback HTTP.
+unknown (`None`) separately from an observed empty list.
+
+Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
 
 ```rust,no_run
 use mesh_llm_sdk::{MeshNode, inference::{

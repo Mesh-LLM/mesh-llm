@@ -172,11 +172,19 @@ impl RuntimeDataProducer {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn publish_plugin_endpoint(&self, summary: PluginEndpointSummary) -> bool {
         let Some(key) = self.source.plugin_endpoint_key.clone() else {
             return false;
         };
         self.collector.publish_plugin_endpoint(key, summary)
+    }
+
+    pub(crate) fn replace_plugin_endpoints(&self, endpoints: Vec<PluginEndpointSummary>) -> bool {
+        let Some(name) = self.plugin_name() else {
+            return false;
+        };
+        self.collector.replace_plugin_endpoints(&name, endpoints)
     }
 
     pub(crate) fn clear_plugin_reports(&self, plugin_name: &str) -> bool {

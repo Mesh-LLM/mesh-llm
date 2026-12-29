@@ -9,7 +9,15 @@ Rust, Node.js, Python, Swift, and Kotlin expose an embedded node with the same
 public capabilities. Names and async syntax follow each language's conventions;
 model workloads, filters, metadata, pagination and operation behavior match.
 
-## Choose a node role
+Node.js also offers [`@mesh-llm/sdk-client`](/docs/sdks/sdk-node/). Use it
+to join by invitation and call remote models without shipping the embedded
+host. The package uses the same `Node` entry point. It currently ships only
+for Node.js, where the host is part of the native addon. Extending it to
+Rust, Python, Swift and Kotlin means exposing the shared Rust client through
+each SDK and checking it against the same real-peer tests. For now, use the
+embedded client role in those SDKs.
+
+## Choose an embedded node role
 
 | Role | Rust builder | Other SDKs' mode | Behavior |
 |---|---|---|---|

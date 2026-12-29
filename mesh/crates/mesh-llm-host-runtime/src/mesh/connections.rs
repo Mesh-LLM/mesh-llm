@@ -669,9 +669,17 @@ impl Node {
                 Some(i) => i,
                 None => break,
             };
+            let Ok(permit) = self.inbound_connection_slots.clone().try_acquire_owned() else {
+                tracing::warn!(
+                    "Refusing inbound connection: reached node-wide limit ({})",
+                    super::pre_admission::MAX_INBOUND_CONNECTIONS
+                );
+                incoming.refuse();
+                continue;
+            };
             let node = self.clone();
             tokio::spawn(async move {
-                if let Err(e) = node.handle_incoming(incoming).await {
+                if let Err(e) = node.handle_incoming(incoming, permit).await {
                     tracing::warn!("Incoming connection error: {e}");
                 }
             });
@@ -713,7 +721,7 @@ impl Node {
         let mut state = self.state.lock().await;
         let was_dead = state.dead_peers.remove(&remote).is_some();
         state.departed_peers.remove(&remote);
-        let admitted = state.peers.contains_key(&remote);
+        let admitted = state.peers.get(&remote).is_some_and(PeerInfo::is_admitted);
         if was_dead {
             emit_mesh_info(format!(
                 "🔄 Previously dead peer {} reconnected",
@@ -880,7 +888,8 @@ impl Node {
             return ClosedConnectionRecovery::AlreadyReplaced;
         }
         state.connections.remove(&remote);
-        if !state.peers.contains_key(&remote) {
+        // A clean departure closes our transport while we are unloading.
+        if state.left || !state.peers.contains_key(&remote) {
             return ClosedConnectionRecovery::RemovePeer;
         }
         // The ticket comes with the removal, under the same lock, so the
@@ -1234,7 +1243,6 @@ impl Node {
                 self.spawn_route_request_stream(remote, protocol, send, recv, slot)
             }
             STREAM_PEER_DOWN => self.spawn_peer_down_stream(remote, recv),
-            STREAM_PEER_LEAVING => self.spawn_peer_leaving_stream(remote, recv),
             STREAM_DIRECT_PATH_REQUEST => self.spawn_direct_path_request_stream(remote, recv),
             STREAM_PLUGIN_CHANNEL => self.spawn_plugin_channel_stream(remote, send, recv, slot),
             STREAM_PLUGIN_BULK_TRANSFER => self.spawn_plugin_bulk_stream(remote, send, recv, slot),
@@ -1244,42 +1252,52 @@ impl Node {
         }
     }
 
-    pub(crate) fn spawn_peer_leaving_stream(
-        &self,
-        remote: EndpointId,
-        recv: iroh::endpoint::RecvStream,
-    ) {
-        let node = self.clone();
-        tokio::spawn(async move {
-            node.handle_peer_leaving_stream(remote, recv).await;
-        });
-    }
-
-    pub(crate) async fn handle_peer_leaving_stream(
+    fn spawn_peer_leaving_stream(
         &self,
         remote: EndpointId,
         mut recv: iroh::endpoint::RecvStream,
+        connection_id: usize,
     ) {
-        let Some(leaving_id) = self.decode_peer_leaving(remote, &mut recv).await else {
-            return;
-        };
-        emit_mesh_info(format!(
-            "👋 Peer {} announced clean shutdown",
-            leaving_id.fmt_short()
-        ));
-        self.cleanup_peer_leaving(leaving_id).await;
+        let node = self.clone();
+        tokio::spawn(async move {
+            if let Some(leaving_id) = node.decode_peer_leaving(remote, &mut recv).await {
+                node.cleanup_departure(leaving_id, Some(connection_id))
+                    .await;
+            }
+        });
     }
 
+    #[cfg(test)]
     pub(crate) async fn cleanup_peer_leaving(&self, leaving_id: EndpointId) {
+        self.cleanup_departure(leaving_id, None).await;
+    }
+
+    pub(crate) async fn cleanup_departure(&self, leaving_id: EndpointId, source: Option<usize>) {
         let mut state = self.state.lock().await;
+        if source.is_some_and(|id| {
+            state
+                .connections
+                .get(&leaving_id)
+                .is_none_or(|conn| conn.stable_id() != id)
+        }) {
+            return;
+        }
+
         state
             .dead_peers
             .insert(leaving_id, std::time::Instant::now());
         state
             .departed_peers
             .insert(leaving_id, std::time::Instant::now());
-        state.connections.remove(&leaving_id);
+        let conn = state.connections.remove(&leaving_id);
         drop(state);
+        emit_mesh_info(format!(
+            "👋 Peer {} announced clean shutdown",
+            leaving_id.fmt_short()
+        ));
+        if let Some(conn) = conn {
+            conn.close(0u32.into(), b"peer-leaving");
+        }
         self.remove_peer(leaving_id, MeshPeerRemovalReason::CleanShutdown)
             .await;
     }

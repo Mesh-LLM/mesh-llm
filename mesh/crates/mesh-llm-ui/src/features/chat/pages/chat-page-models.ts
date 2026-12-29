@@ -13,6 +13,14 @@ export const AUTO_MODEL_OPTION: ModelSelectOption = {
   status: { label: 'Auto', tone: 'accent' }
 }
 
+// Only the host parses GGUF names. Preserve the saved pick when the listing is
+// incomplete or ambiguous, so a refresh cannot silently change the preference.
+export function resolveChatModel(saved: string, models: readonly ModelSummary[]): string {
+  if (!saved || models.some((model) => model.name === saved)) return saved
+  const matches = models.filter((model) => model.quantAlias === saved)
+  return matches.length === 1 ? matches[0].name : saved
+}
+
 export function modelStatusBadge(model: ModelSummary): ModelSelectOption['status'] {
   if (model.status === 'offline') return { label: 'Offline', tone: 'bad' }
   if (model.status === 'warming') return { label: 'Warming', tone: 'warn' }

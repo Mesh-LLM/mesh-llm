@@ -41,10 +41,12 @@ RUN --mount=type=cache,id=mesh-llm-apt-lists-debian-bookworm-${TARGETARCH},targe
 COPY scripts/install-sccache.sh /usr/local/bin/install-sccache
 RUN --mount=type=cache,id=mesh-llm-downloads-debian-bookworm-sccache-${TARGETARCH},target=/var/cache/mesh-downloads,sharing=locked \
     TARGETARCH="$TARGETARCH" SCCACHE_VERSION="$SCCACHE_VERSION" install-sccache
-RUN --mount=type=cache,id=mesh-llm-rustup-stable-debian-bookworm-${TARGETARCH},target=/root/.rustup/downloads,sharing=locked \
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
-ENV PATH="/root/.cargo/bin:$PATH"
 WORKDIR /src
+COPY rust-toolchain.toml ./
+RUN --mount=type=cache,id=mesh-llm-rustup-debian-bookworm-${TARGETARCH},target=/root/.rustup/downloads,sharing=locked \
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal && \
+    /root/.cargo/bin/rustup toolchain install --no-self-update
+ENV PATH="/root/.cargo/bin:$PATH"
 COPY Cargo.toml Cargo.lock ./
 # Copy the whole crates tree. A hand-maintained per-crate list went stale twice
 # (#1241 and later), which breaks `cargo build --locked` at deploy time.

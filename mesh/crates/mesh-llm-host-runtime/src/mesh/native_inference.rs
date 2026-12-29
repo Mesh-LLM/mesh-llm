@@ -1,4 +1,4 @@
-//! Provider-bound native inference. No loopback sockets or HTTP messages.
+//! Provider-bound native inference. Only plugin targets use an HTTP last hop.
 use super::*;
 use crate::runtime::activity_policy::{AdmissionResult, IngressType};
 use crate::sdk::native::{ChatCompletionStream, Model, ModelTarget, NativeChatRequest};
@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
+mod plugin_endpoint;
+#[cfg(test)]
+mod plugin_endpoint_tests;
 mod streaming;
 mod task;
 pub(crate) mod task_executor;
@@ -50,6 +53,7 @@ pub(crate) struct NativeInferenceState {
     slots: Arc<tokio::sync::Semaphore>,
     stream_slots: Arc<tokio::sync::Semaphore>,
     stream_idle_millis: std::sync::atomic::AtomicU64,
+    api_port: std::sync::atomic::AtomicU16,
 }
 
 impl Default for NativeInferenceState {
@@ -62,6 +66,7 @@ impl Default for NativeInferenceState {
             stream_idle_millis: std::sync::atomic::AtomicU64::new(
                 NATIVE_STREAM_IDLE.as_millis() as u64
             ),
+            api_port: Default::default(),
         }
     }
 }
@@ -114,6 +119,19 @@ impl Node {
         }
     }
 
+    pub(crate) async fn native_backend_for_port(
+        &self,
+        model: &str,
+        port: u16,
+    ) -> Option<Arc<dyn InferenceBackend>> {
+        let guard = self.native_inference.backends.read().await;
+        guard
+            .get(model)?
+            .values()
+            .find(|entry| entry.port == port)
+            .map(|entry| entry.backend.clone())
+    }
+
     pub(crate) async fn unregister_native_backend(&self, model: &str, instance: &str) {
         let mut guard = self.native_inference.backends.write().await;
         if let Some(instances) = guard.get_mut(model) {
@@ -135,13 +153,21 @@ impl Node {
 
     pub(crate) async fn native_models(&self) -> Result<Vec<Model>> {
         let mut models = Vec::new();
-        let local = self.hosted_models().await;
-        append_models(
-            &mut models,
-            self.endpoint.id(),
-            &local,
-            self.served_model_descriptors().await,
-        );
+        let mut local = self.hosted_models().await;
+        let mut descriptors = self.served_model_descriptors().await;
+        // A plugin can expose the same name through multiple task protocols.
+        // Keep exactly one chat descriptor, preferring a native model's metadata.
+        for descriptor in self.plugin_inference_descriptors().await {
+            let name = &descriptor.identity.model_name;
+            if descriptor.metadata.as_ref().and_then(|m| m.workload_class)
+                == Some(ModelWorkloadClass::CausalGeneration)
+                && !local.contains(name)
+            {
+                local.push(name.clone());
+                descriptors.push(descriptor);
+            }
+        }
+        append_models(&mut models, self.endpoint.id(), &local, descriptors);
         // Keep provider records separate. Merging by model name can advertise
         // an effort unsupported by the provider that actually receives work.
         for peer in self.routable_peers().await {
@@ -308,7 +334,10 @@ impl Node {
         )
     }
 
-    async fn execute_native_chat(&self, call: NativeChatRequest) -> Result<serde_json::Value> {
+    async fn execute_native_chat(&self, mut call: NativeChatRequest) -> Result<serde_json::Value> {
+        if let Some(plugin) = self.prepare_plugin_chat(&mut call, None).await? {
+            return plugin.complete().await;
+        }
         let mut prepared = self.prepare_native_chat(call, None).await?;
         let request = std::mem::take(&mut prepared.request);
         let response = prepared

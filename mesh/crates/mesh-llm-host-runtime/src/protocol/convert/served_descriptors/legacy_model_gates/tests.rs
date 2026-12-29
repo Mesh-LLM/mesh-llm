@@ -112,6 +112,7 @@ fn malformed_gate_lists_reject_the_announcement_instead_of_appearing_free() {
         vec![vec![0xff]],
         vec![vec![0; 4097]],
         vec![gate(String::new())],
+        vec![gate("gated#small\u{202e}".into())],
         vec![gate("x".repeat(1025))],
         vec![gate("gated".into()), gate("gated".into())],
         (0..129)

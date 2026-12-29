@@ -34,12 +34,56 @@ use crate::protocol::{
     STREAM_PLUGIN_MESH_STREAM, STREAM_ROUTE_REQUEST, read_frame,
 };
 
+/// The authenticated endpoint and its connection-specific admission clock.
+/// Receiving a stream type or queueing the stream does not count as work.
+#[derive(Debug)]
+pub(crate) struct HttpCaller {
+    pub(crate) remote: iroh::EndpointId,
+    pub(crate) activity: Option<tokio::sync::watch::Sender<usize>>,
+}
+
+impl From<iroh::EndpointId> for HttpCaller {
+    fn from(remote: iroh::EndpointId) -> Self {
+        Self {
+            remote,
+            activity: None,
+        }
+    }
+}
+
+impl HttpCaller {
+    /// Hold from accepted headers through the response. Drop covers errors and cancellation.
+    pub(crate) fn begin_request(self) -> Option<HttpRequestGuard> {
+        let activity = self.activity?;
+        activity.send_modify(|active| *active += 1);
+        Some(HttpRequestGuard(activity))
+    }
+}
+
+pub(crate) struct HttpRequestGuard(tokio::sync::watch::Sender<usize>);
+
+impl Drop for HttpRequestGuard {
+    fn drop(&mut self) {
+        self.0.send_modify(|active| *active -= 1);
+    }
+}
+
+pub(crate) type HttpTunnel = (
+    HttpCaller,
+    iroh::endpoint::SendStream,
+    iroh::endpoint::RecvStream,
+);
+
 /// Gossip and route-request handlers one connection may run at once.
 pub(crate) const MAX_PRE_ADMISSION_STREAMS_PER_CONNECTION: usize = 8;
 /// Plugin channel, bulk and mesh-stream handlers one connection may run at once.
 pub(crate) const MAX_PLUGIN_STREAMS_PER_CONNECTION: usize = 32;
 /// How long a peer has to send a gossip or route-request frame.
 pub(crate) const PRE_ADMISSION_FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+/// Maximum concurrent inbound mesh connections this node will accept.
+pub(crate) const MAX_INBOUND_CONNECTIONS: usize = 1024;
+/// How long an inbound connection may remain open without completing gossip admission.
+pub(crate) const INBOUND_ADMISSION_DEADLINE: Duration = Duration::from_secs(30);
 /// The largest gossip message that needn't wait for large ones. A node that
 /// joins on its own sends a few KiB.
 pub(crate) const MAX_SMALL_MESSAGE_BYTES: usize = 64 * 1024;
@@ -53,6 +97,11 @@ pub(crate) const MAX_NAMED_RECORDS_BYTES: usize = MAX_CONTROL_FRAME_BYTES / 2;
 const MAX_WAITING_FRAMES: usize = 64;
 /// How long a message from a peer that isn't admitted waits for its turn.
 const DECODE_TURN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Creates the node-wide permit pool bounding concurrent inbound mesh connections.
+pub(crate) fn new_inbound_connection_slots() -> Arc<Semaphore> {
+    Arc::new(Semaphore::new(MAX_INBOUND_CONNECTIONS))
+}
 
 /// The handler slots of one connection.
 pub(crate) struct PreAdmissionSlots {

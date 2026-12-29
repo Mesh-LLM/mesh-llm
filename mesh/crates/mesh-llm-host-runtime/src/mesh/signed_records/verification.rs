@@ -4,11 +4,12 @@ use super::verification_cache::VerificationCache;
 use super::{decode_cache_affinity, decode_node_record, log_malformed_record};
 use crate::mesh::Node;
 use crate::proto::node::{NodeRecord, SignedCacheAffinity, SignedNodeRecord};
-use crate::protocol::{InboundGossip, MAX_MESSAGE_MEMORY};
+use crate::protocol::InboundGossip;
 use iroh::EndpointId;
 use mesh_llm_membership::signed_record::{
     CACHE_AFFINITY_RECORD, NODE_RECORD, RecordHeader, VerifiedRecord,
 };
+use mesh_llm_protocol::decode_limit::MAX_MESSAGE_MEMORY;
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

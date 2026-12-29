@@ -1176,7 +1176,9 @@ async fn stale_bridge_mentions_do_not_keep_a_departed_admitted_peer_prunable() {
     node.insert_test_peer(peer).await;
     {
         let mut state = node.state.lock().await;
-        state.departed_peers.insert(peer_id, std::time::Instant::now());
+        state
+            .departed_peers
+            .insert(peer_id, std::time::Instant::now());
     }
 
     let (addr, ann) = stale_serving_announcement(peer_id, "GhostModel-Q4_K_M");
@@ -1424,4 +1426,229 @@ async fn reconnect_gossip_failure_removes_zombie_peer() {
         is_peer_admitted(&node.state.lock().await.peers, &peer_id2),
         "peer must remain admitted when reconnect gossip succeeds"
     );
+}
+
+#[tokio::test]
+async fn cleanup_peer_leaving_closes_tracked_quic_connection() {
+    let node_a = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_a must start");
+    let node_b = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_b must start");
+
+    node_a.start_accepting();
+    let conn_b = crate::protocol::connect_mesh(&node_b.endpoint, node_a.endpoint.addr())
+        .await
+        .expect("node_b connects to node_a");
+
+    let peer_b_id = node_b.endpoint.id();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if node_a
+                .state
+                .lock()
+                .await
+                .connections
+                .contains_key(&peer_b_id)
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("node_a tracks node_b's inbound connection");
+
+    let id = node_a.state.lock().await.connections[&peer_b_id].stable_id();
+    node_a
+        .cleanup_departure(peer_b_id, Some(id.wrapping_add(1)))
+        .await;
+    assert!(
+        node_a
+            .state
+            .lock()
+            .await
+            .connections
+            .contains_key(&peer_b_id)
+    );
+    node_a.cleanup_departure(peer_b_id, Some(id)).await;
+
+    tokio::time::timeout(std::time::Duration::from_secs(5), conn_b.closed())
+        .await
+        .expect("PeerLeaving cleanup must close the QUIC connection");
+    assert!(
+        !node_a
+            .state
+            .lock()
+            .await
+            .connections
+            .contains_key(&peer_b_id),
+        "connection must be removed from map"
+    );
+}
+
+#[tokio::test]
+async fn inbound_connection_refused_when_node_wide_slots_exhausted() {
+    let node_a = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_a must start");
+    let node_b = make_test_node(super::NodeRole::Worker)
+        .await
+        .expect("node_b must start");
+
+    let _held = node_a
+        .inbound_connection_slots
+        .acquire_many(super::pre_admission::MAX_INBOUND_CONNECTIONS as u32)
+        .await
+        .expect("acquire all inbound slots");
+
+    node_a.start_accepting();
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        crate::protocol::connect_mesh(&node_b.endpoint, node_a.endpoint.addr()),
+    )
+    .await
+    .expect("connect should not hang when refused");
+    assert!(
+        res.is_err(),
+        "inbound connection must be refused when node-wide slots are exhausted"
+    );
+}
+
+#[tokio::test]
+async fn idle_stage_and_transitive_peers_expire_but_passive_http_survives() -> Result<()> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let server = make_configured_test_node(
+        super::NodeRole::Worker,
+        crate::MeshRequirements::unrestricted(),
+        |node| {
+            node.tunnel_http_tx = tx;
+            node.test_admission_deadline = Some(std::time::Duration::from_secs(3));
+        },
+    )
+    .await?;
+    server.start_accepting();
+    let passive = make_test_node(super::NodeRole::Client).await?;
+    let idle = make_test_node(super::NodeRole::Worker).await?;
+    let mut transitive = make_test_peer_info(idle.id());
+    transitive.admitted = false;
+    server
+        .state
+        .lock()
+        .await
+        .peers
+        .insert(idle.id(), transitive);
+    let http = crate::protocol::connect_mesh(&passive.endpoint, server.endpoint.addr()).await?;
+    let (mut send, mut recv) = http.open_bi().await?;
+    send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
+    let (caller, mut reply, _request) =
+        tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
+            .await?
+            .expect("HTTP tunnel");
+    let serving = caller
+        .begin_request()
+        .expect("inbound HTTP admission clock");
+    let control = crate::protocol::connect_mesh(&idle.endpoint, server.endpoint.addr()).await?;
+    let stage = idle
+        .endpoint
+        .connect(server.endpoint.addr(), skippy_protocol::STAGE_ALPN_V2)
+        .await?;
+    let limit = server.test_admission_deadline.unwrap();
+    // Keep the permitted passive session busy beyond the admission window.
+    tokio::time::timeout(limit + std::time::Duration::from_secs(15), async {
+        let expiry = async { tokio::join!(control.closed(), stage.closed()) };
+        tokio::pin!(expiry);
+        loop {
+            tokio::select! {
+                (control,stage) = &mut expiry => {
+                    assert!(control.to_string().contains("admission-timeout"),"{control}");
+                    assert!(stage.to_string().contains("admission-timeout"),"{stage}");
+                    break;
+                },
+                () = tokio::time::sleep(std::time::Duration::from_secs(2)) => {
+                    reply.write_all(b"a").await.unwrap();
+                    recv.read_exact(&mut [0]).await.unwrap();
+                }
+            }
+        }
+    })
+    .await?;
+    reply.write_all(b"z").await?;
+    recv.read_exact(&mut [0]).await?;
+    drop(serving);
+    let closed = tokio::time::timeout(limit * 3, http.closed()).await?;
+    assert!(closed.to_string().contains("admission-timeout"), "{closed}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_tunnel_marker_alone_does_not_extend_admission() -> Result<()> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let server = make_configured_test_node(
+        super::NodeRole::Worker,
+        crate::MeshRequirements::unrestricted(),
+        |node| {
+            node.tunnel_http_tx = tx;
+            node.test_admission_deadline = Some(std::time::Duration::from_secs(1));
+        },
+    )
+    .await?;
+    server.start_accepting();
+    let peer = make_test_node(super::NodeRole::Client).await?;
+    let http = crate::protocol::connect_mesh(&peer.endpoint, server.endpoint.addr()).await?;
+    let (mut send, _recv) = http.open_bi().await?;
+    send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
+    let _queued = tokio::time::timeout(std::time::Duration::from_secs(5), rx.recv())
+        .await?
+        .expect("HTTP handed to the ingress queue");
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), http.closed()).await?;
+    assert!(closed.to_string().contains("admission-timeout"), "{closed}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn requests_started_while_expiry_waits_for_membership_keep_the_connection() -> Result<()> {
+    let (tx, mut rx) = tokio::sync::mpsc::channel(2);
+    let limit = std::time::Duration::from_secs(1);
+    let server = make_configured_test_node(
+        super::NodeRole::Worker,
+        crate::MeshRequirements::unrestricted(),
+        |node| {
+            node.tunnel_http_tx = tx;
+            node.test_admission_deadline = Some(limit);
+        },
+    )
+    .await?;
+    server.start_accepting();
+    let peer = make_test_node(super::NodeRole::Client).await?;
+    let http = crate::protocol::connect_mesh(&peer.endpoint, server.endpoint.addr()).await?;
+    let mut serving = Vec::new();
+    for _ in 0..2 {
+        let (mut send, recv) = http.open_bi().await?;
+        send.write_all(&[STREAM_TUNNEL_HTTP]).await?;
+        let (caller, reply, request) = tokio::time::timeout(limit * 5, rx.recv())
+            .await?
+            .expect("inbound stream");
+        serving.push((caller, send, recv, reply, request));
+    }
+    let state = server.state.lock().await;
+    tokio::time::sleep(limit * 2).await;
+    let mut active = serving
+        .into_iter()
+        .map(|(caller, send, recv, reply, request)| {
+            (caller.begin_request().unwrap(), send, recv, reply, request)
+        })
+        .collect::<Vec<_>>();
+    drop(state);
+    drop(active.pop());
+    assert!(
+        tokio::time::timeout(limit * 2, http.closed())
+            .await
+            .is_err()
+    );
+    drop(active);
+    let closed = tokio::time::timeout(limit * 5, http.closed()).await?;
+    assert!(closed.to_string().contains("admission-timeout"), "{closed}");
+    Ok(())
 }
