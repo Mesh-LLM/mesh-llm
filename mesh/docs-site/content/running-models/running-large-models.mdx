@@ -87,4 +87,6 @@ In an earlier comparison on a laptop and desktop, switching from memory-based pl
 
 Mesh measures GPU speed at startup with CUDA, ROCm, and Metal. A worker without a measurement can still help fit the model. Mesh first tries the nodes with usable measurements, then falls back to capacity and network information if the coordinator lacks a measurement or the measured nodes cannot meet the workload or network target. The first launch can split the model before measurement ends. Restart after the benchmark finishes to use the measured speeds for a new initial placement.
 
+When splitting a GGUF file directly, update all nodes to the same Skippy native ABI. Workers check the ABI as part of the package identity before loading their layers.
+
 Live rebalancing needs enough free memory on the coordinator to load its new stage while the current one is still resident. If both stages would exceed the budget, Mesh keeps the running split.

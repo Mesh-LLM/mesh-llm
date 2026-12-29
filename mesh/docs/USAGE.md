@@ -1111,6 +1111,10 @@ measured workers cannot fit the workload, or another plan can meet a missed
 network target at the same workload. A late benchmark does not interrupt
 an active request.
 
+For a split loaded directly from GGUF, use the same Skippy native ABI on
+every node. The ABI version is part of the planning manifest's package ID.
+A worker rejects a different ID even when the GGUF files are identical.
+
 Check the topology log for `placement_objective`, `closed_loop`,
 `auto_balance_applied` and `placement_fallback`. An initial cut override
 suppresses predicted times for the replaced cut. A topology lock follows
