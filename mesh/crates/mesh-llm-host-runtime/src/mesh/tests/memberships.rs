@@ -51,6 +51,9 @@ async fn named_membership_of(node: &Node, name: &str, trusted: &[&OwnerKeypair])
     let entry = super::super::MembershipEntry {
         node: membership.clone(),
         api_port: 0,
+        api_listener: crate::network::local_listener::LocalListener::bind(0, false)
+            .await?
+            .into(),
         key_path: std::path::PathBuf::from(format!("{name}.key")),
         config: crate::runtime::MeshMembershipConfig {
             name: name.into(),
@@ -86,6 +89,7 @@ async fn gossip_verification_work_is_isolated_between_memberships() -> Result<()
         .signed_records
         .remove(0);
     let frame = |records| InboundGossip {
+        peer_index: None,
         announcements: Vec::new(),
         signed_records: records,
         signed_cache_affinity: Vec::new(),
@@ -400,6 +404,7 @@ async fn membership_keeps_startup_dns_fallback_after_config_apply() -> Result<()
             port: None,
         },
         max_vram_gb: None,
+        stage_device: None,
         enumerate_host: false,
         owner_config: None,
         config_path: Some(&config_path),

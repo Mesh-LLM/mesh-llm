@@ -110,6 +110,27 @@ List models and pass one explicitly:
 mesh-llm goose
 ```
 
+## A second machine doesn't join the split
+
+On the machine that waits for the other one, ask what is missing. Give the same
+`--model` as in its `serve` command:
+
+```sh
+mesh-llm doctor split --model <model>
+```
+
+The report lists each node it leaves out and why:
+
+- **No other node is listed**: the two machines don't see each other. Check that
+  the second one uses this machine's current invite token, or the same
+  `--discover` name. `mesh-llm doctor network` shows how this machine can be
+  reached.
+- **`missing_model_interest`**: the second machine serves another model or none.
+  Start it with the same `--model`. For a local GGUF, both machines need the same
+  file.
+- **`missing_vram`**: it offers no memory. Without a GPU, start it with
+  `--max-vram <GB>`.
+
 ## Public mesh connection issues
 
 For first-run testing, follow the [Quickstart](/docs/getting-started/). To use named public discovery:

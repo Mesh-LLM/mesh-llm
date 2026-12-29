@@ -227,6 +227,7 @@ async fn answer_virtual_model(
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        request.client_nonce.clone(),
         crate::network::openai::routing_scope::is_peer_caller(&request.raw),
         announced,
     )

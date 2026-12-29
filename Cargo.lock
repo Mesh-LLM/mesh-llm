@@ -2294,9 +2294,9 @@ checksum = "1d674e81391d1e1ab681a28d99df07927c6d4aa5b027d7da16ba32d1d21ecd99"
 
 [[package]]
 name = "flate2"
-version = "1.1.10"
+version = "1.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
+checksum = "626d4928326b646e70f65ed36fc7cf9f206bdb68a0019ee7c6b4709da4e084c4"
 dependencies = [
  "crc32fast",
  "miniz_oxide 0.9.1",
@@ -3438,6 +3438,7 @@ dependencies = [
  "rustls-cert-file-reader",
  "rustls-cert-reloadable-resolver",
  "rustls-pki-types",
+ "rustls-platform-verifier",
  "serde",
  "serde_bytes",
  "serde_json",
@@ -4258,6 +4259,7 @@ dependencies = [
  "opentelemetry 0.32.0",
  "opentelemetry-otlp",
  "opentelemetry_sdk 0.32.1",
+ "process-wrap",
  "prost",
  "rand 0.10.2",
  "regex-lite",
@@ -4406,10 +4408,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mesh-llm-payments"
-version = "0.81.0"
-
-[[package]]
 name = "mesh-llm-plugin"
 version = "0.81.0"
 dependencies = [
@@ -4451,6 +4449,7 @@ dependencies = [
  "hex",
  "libc",
  "mesh-llm-build-info",
+ "mesh-llm-config",
  "mesh-llm-skills",
  "mesh-llm-system",
  "reqwest",
@@ -4530,7 +4529,6 @@ dependencies = [
  "futures-util",
  "mesh-llm-console-server",
  "mesh-llm-embedded-runtime",
- "mesh-llm-host-runtime",
  "mesh-llm-identity",
  "mesh-llm-plugin-manager",
  "reqwest",
@@ -4540,6 +4538,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "skippy-runtime-install",
+ "tempfile",
  "tokio",
  "tokio-tungstenite 0.29.0",
 ]
@@ -4632,6 +4631,7 @@ dependencies = [
  "iroh",
  "tokio",
  "tracing",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -4668,10 +4668,6 @@ version = "0.81.0"
 dependencies = [
  "include_dir",
 ]
-
-[[package]]
-name = "mesh-llm-wallet"
-version = "0.81.0"
 
 [[package]]
 name = "mesh-native-serving-plugin-api"
@@ -9153,9 +9149,9 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.53.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "71d4ce14c2e8c1c0030c05cb4e6f068ba986ae02b4aeb1734df3495471da2154"
 dependencies = [
  "bytes",
  "libc",
@@ -9272,6 +9268,7 @@ dependencies = [
  "futures-util",
  "log",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",

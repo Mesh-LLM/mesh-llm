@@ -1,8 +1,10 @@
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
+use crate::network::openai::client_nonce::ClientNonce;
 use crate::network::openai::client_stream::ClientStream;
 use crate::network::openai::context_budget::preferred_context_budget;
 use crate::network::openai::transport as proxy;
+use crate::plugin::nested_exchanges::ParentTurn;
 use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult, proto};
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_plugin::{HostInferenceRequest, HostInferenceResponse};
@@ -45,13 +47,13 @@ impl InferenceRpcBridge {
         self.infer_under(plugin_name, params_json, None).await
     }
 
-    /// Run a plugin's nested inference call. `parent_exchange_id` is the
-    /// exchange of the virtual-model turn that made it, when known.
+    /// Run a plugin's nested inference call. `parent` is the virtual-model
+    /// turn that made it, when known.
     async fn infer_under(
         &self,
         plugin_name: &str,
         params_json: &str,
-        parent_exchange_id: Option<String>,
+        parent: Option<ParentTurn>,
     ) -> Result<RpcResult, proto::ErrorResponse> {
         let mut request: HostInferenceRequest = serde_json::from_str(params_json)
             .map_err(|error| invalid_params(format!("invalid inference request: {error}")))?;
@@ -102,10 +104,10 @@ impl InferenceRpcBridge {
             .as_ref()
             .map(super::nested_inference::SingleModelCapability::request_id)
             .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id));
-        let parent_exchange = parent_exchange_id.map(|exchange_id| {
+        let parent_exchange = parent.map(|turn| {
             let id = host_request_id
                 .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
-            super::nested_inference::ParentExchange::new(id, exchange_id)
+            super::nested_inference::ParentExchange::new(id, turn)
         });
         let mut request_builder = self
             .client
@@ -350,6 +352,7 @@ pub(crate) async fn route_virtual_model_or_passthrough(
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        request.client_nonce.clone(),
         crate::network::openai::routing_scope::is_peer_caller(&request.raw),
         // This proxy publishes no exchange events for any route.
         None,
@@ -424,7 +427,7 @@ fn invoke_in_scope<'a>(
     plugins: &'a PluginManager,
     route: &'a crate::plugin::VirtualModelRoute,
     input_json: &'a str,
-    nested_under: Option<&str>,
+    parent: ParentTurn,
 ) -> impl std::future::Future<Output = anyhow::Result<mesh_llm_plugin::VirtualModelResponse>> + 'a {
     let private_turn = mesh::current_private_scope()
         .map(|scope| plugins.begin_private_invocation(&route.plugin_name, Some(scope)));
@@ -433,12 +436,8 @@ fn invoke_in_scope<'a>(
         &route.plugin_name,
         mesh::request_tier::current_request_tier(),
     );
-    // Its nested calls name the exchange it answers.
-    let linked_turn = nested_under.map(|exchange_id| {
-        plugins
-            .nested_exchanges()
-            .begin(&route.plugin_name, exchange_id)
-    });
+    // Its nested calls name the exchange it answers and carry its nonce.
+    let linked_turn = plugins.nested_exchanges().begin(&route.plugin_name, parent);
     let (manager, owned_route, input_json) =
         (plugins.clone(), route.clone(), input_json.to_string());
     // A private or lowered turn runs to the plugin's reply even if the
@@ -454,10 +453,7 @@ fn invoke_in_scope<'a>(
                 &input_json,
                 Some(std::time::Duration::from_secs(300)),
             );
-            match linked_turn {
-                Some(turn) => turn.scope(call).await,
-                None => call.await,
-            }
+            linked_turn.scope(call).await
         },
     ));
     async move {
@@ -484,6 +480,7 @@ pub(crate) async fn try_handle_virtual_model(
     observation_id: Option<&str>,
     exchange_id: String,
     request_id: String,
+    client_nonce: ClientNonce,
     caller_is_peer: bool,
     announced: Option<&ReplyDigestSink>,
 ) -> proxy::RouteDispatchOutcome {
@@ -519,7 +516,10 @@ pub(crate) async fn try_handle_virtual_model(
                 return response_outcome(500, result);
             }
         };
-    let nested_under = announced.map(|_| exchange_id.clone());
+    let parent = ParentTurn {
+        exchange_id: announced.map(|_| exchange_id.clone()),
+        client_nonce,
+    };
     let tcp_stream = match exchange_admission::admit_invocation(
         node,
         tcp_stream,
@@ -543,7 +543,7 @@ pub(crate) async fn try_handle_virtual_model(
         Ok(stream) => stream,
         Err(outcome) => return *outcome,
     };
-    let invocation = invoke_in_scope(plugins, route, &input_json, nested_under.as_deref());
+    let invocation = invoke_in_scope(plugins, route, &input_json, parent);
     let invocation = async move {
         let response = invocation.await;
         if let (Some(sink), Ok(response)) = (announced, &response) {

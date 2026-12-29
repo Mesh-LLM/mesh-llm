@@ -4,7 +4,7 @@
 //! metadata store and the independently fail-open artifact capture facade,
 //! but it does not start workers or instrument request producers.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,9 +14,9 @@ use std::time::Duration;
 use mesh_llm_events::logging::identifiers::EventId;
 use mesh_llm_log_store::{
     ARTIFACT_CAPTURE_DISABLED_PRIVACY_UNAVAILABLE, ArtifactContent, ArtifactRecord,
-    ArtifactRedactor, AuditEntryDetail, AuditEntryFilters, AuditEntryRow, Clock as StoreClock,
-    EventRecord, FailOpenArtifactCapture, LogStore, LogStoreError, Page, PageQuery, ProxyQuery,
-    ProxyRecord, QueryPage, RealClock, RequestQuery, RequestRecord, RequestRecordWithCaller,
+    ArtifactRedactor, AuditEntryDetail, AuditEntryFilters, Clock as StoreClock, EventRecord,
+    FailOpenArtifactCapture, LogStore, LogStoreError, Page, PageQuery, ProxyQuery, ProxyRecord,
+    QueryPage, RealClock, RequestQuery, RequestRecordWithCaller,
 };
 #[cfg(test)]
 use mesh_llm_log_store::{ArtifactCaptureDisabledReason, ArtifactCaptureOutcome};

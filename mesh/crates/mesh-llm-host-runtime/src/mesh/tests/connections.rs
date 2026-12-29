@@ -266,7 +266,7 @@ fn endpoint_addr_filter_for_lan_only_bind_ip_strips_public_candidates() {
     );
 }
 
-fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
+pub(super) fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     crate::inference::skippy::StageLoadRequest {
         topology_id: "topology-a".to_string(),
         run_id: "run-a".to_string(),
@@ -325,7 +325,7 @@ fn stage_load_request() -> crate::inference::skippy::StageLoadRequest {
     }
 }
 
-async fn make_test_node(role: super::NodeRole) -> Result<Node> {
+pub(super) async fn make_test_node(role: super::NodeRole) -> Result<Node> {
     make_test_node_with_requirements(role, crate::MeshRequirements::unrestricted()).await
 }
 
@@ -499,6 +499,7 @@ async fn make_configured_test_node(
         drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
         drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
         peer_stage_source_fetch: Default::default(),
+        stage_device: None,
         runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
         runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
         owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),

@@ -354,7 +354,12 @@ async fn a_load_without_its_files_leaves_the_older_stage_running() {
 
         let (reply, _waiting) = oneshot::channel();
         let error = state
-            .start_stage(replacement, StageSourceFetch::LocalOnly, &reply)
+            .start_stage(
+                replacement,
+                coordinator_id(),
+                StageSourceFetch::LocalOnly,
+                &reply,
+            )
             .await
             .expect_err("a stage without its files must not start");
 

@@ -278,6 +278,17 @@ fn sleeping_test_command() -> Command {
     command
 }
 
+/// A process that ends at once with `code`.
+pub(crate) fn exiting_test_command(code: i32) -> Command {
+    #[cfg(unix)]
+    let (shell, flag) = ("sh", "-c");
+    #[cfg(windows)]
+    let (shell, flag) = ("cmd", "/C");
+    let mut command = Command::new(shell);
+    command.arg(flag).arg(format!("exit {code}"));
+    command
+}
+
 pub(super) async fn mark_plugin_running(plugin: &ExternalPlugin, generation: u64) {
     let child = sleeping_test_command()
         .kill_on_drop(true)
@@ -293,7 +304,7 @@ pub(super) async fn mark_plugin_running(plugin: &ExternalPlugin, generation: u64
         initialized_lifecycle: None,
         status_declaration: StatusDeclaration::Pending,
         declares_inference_observation: false,
-        _child: Some(child),
+        _child: Some(Box::new(child)),
         connection_task: tokio::spawn(std::future::pending::<()>()),
         outbound_tx,
         pending: Arc::new(Mutex::new(HashMap::new())),
@@ -742,6 +753,12 @@ async fn malformed_initialize_metadata_rolls_back_remote_runtime() {
         .expect_err("malformed initialize metadata must fail startup");
 
     assert!(error.to_string().contains("invalid server_info_json"));
+    let status = plugin.summary().await.error.unwrap_or_default();
+    assert!(status.contains("invalid server_info_json"), "{status}");
+    assert!(
+        status.contains(" at line 1 column "),
+        "the parser's reason is part of the status: {status}"
+    );
     server.await.expect("remote server task");
 }
 
@@ -898,7 +915,7 @@ async fn try_send_channel_message_does_not_block_on_a_full_outbound_queue() {
         initialized_lifecycle: None,
         status_declaration: StatusDeclaration::Pending,
         declares_inference_observation: false,
-        _child: Some(child),
+        _child: Some(Box::new(child)),
         connection_task: tokio::spawn(std::future::pending::<()>()),
         outbound_tx: outbound_tx.clone(),
         pending: Arc::new(Mutex::new(HashMap::new())),

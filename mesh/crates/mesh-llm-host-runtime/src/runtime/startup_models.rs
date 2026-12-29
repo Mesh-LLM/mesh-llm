@@ -14,7 +14,7 @@ use crate::plugin;
 use crate::system::{backend, hardware};
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
-use skippy_protocol::FlashAttentionType;
+use skippy_protocol::{FlashAttentionType, StageDevice};
 use std::io::{IsTerminal, Read};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
@@ -1655,6 +1655,73 @@ pub(super) fn startup_device_override(requested_device: Option<&str>) -> Option<
     requested_device
         .filter(|device| is_cpu_startup_device(Some(device)))
         .map(|_| "CPU".to_string())
+}
+
+/// What `serve --device` leaves this node to offer to a split another node coordinates.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct NodeDevice {
+    /// Where the stages it is asked to load go. Its status reaches the
+    /// coordinator, so it carries the backend name and nothing else.
+    pub(super) stage: Option<StageDevice>,
+    /// The memory of the chosen GPU, when it is less than the node's.
+    vram_bytes: Option<u64>,
+}
+
+impl NodeDevice {
+    pub(super) fn detect(options: &RuntimeOptions) -> Self {
+        let Some(device) = effective_startup_gpu_id(options, None).filter(|_| !options.client)
+        else {
+            return Self::default();
+        };
+        if let Some(cpu) = startup_device_override(Some(&device)) {
+            return Self {
+                stage: Some(named_stage_device(cpu)),
+                vram_bytes: None,
+            };
+        }
+        let mut survey = hardware::query(pinned_startup_preflight_metrics());
+        apply_backend_devices_for_flavor(&mut survey.gpus, options.llama_flavor);
+        Self::among(&device, &survey.gpus).unwrap_or_else(|error| {
+            // Startup models report it too, but this node may have none.
+            let _ = emit_event(OutputEvent::Warning {
+                message: format!(
+                    "{error:#}. For the splits of other nodes, this node uses its default device."
+                ),
+                context: Some(format!("--device {device}")),
+            });
+            Self::default()
+        })
+    }
+
+    pub(super) fn among(device: &str, gpus: &[hardware::GpuFacts]) -> Result<Self> {
+        let gpu = resolve_requested_startup_device(Some(device), gpus, true)?;
+        let allocatable = |gpu: &hardware::GpuFacts| {
+            mesh_llm_system::vram::allocatable_bytes(gpu.vram_bytes, gpu.reserved_bytes)
+        };
+        let node_bytes: u64 = hardware::memory_bearing_gpus(gpus).map(allocatable).sum();
+        Ok(Self {
+            stage: gpu.backend_device.clone().map(named_stage_device),
+            vram_bytes: Some(allocatable(gpu)).filter(|bytes| *bytes < node_bytes),
+        })
+    }
+
+    /// `--max-vram`, lowered to the memory of the chosen GPU.
+    pub(super) fn max_vram_gb(&self, max_vram_gb: Option<f64>) -> Option<f64> {
+        let device_gb = self.vram_bytes.map(|bytes| bytes as f64 / 1e9);
+        match (max_vram_gb, device_gb) {
+            (Some(max), Some(device)) => Some(max.min(device)),
+            (max, device) => max.or(device),
+        }
+    }
+}
+
+fn named_stage_device(backend_device: String) -> StageDevice {
+    StageDevice {
+        backend_device,
+        stable_id: None,
+        index: None,
+        vram_bytes: None,
+    }
 }
 
 fn resolve_startup_backend_device_by_name<'a>(

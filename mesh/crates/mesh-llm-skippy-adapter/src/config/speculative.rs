@@ -454,13 +454,11 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
     let ngram_min = pick_optional_u32(
         input.model_config.and_then(|config| config.ngram_min),
         input.global_config.and_then(|config| config.ngram_min),
-    )
-    .unwrap_or_default();
+    );
     let ngram_max = pick_optional_u32(
         input.model_config.and_then(|config| config.ngram_max),
         input.global_config.and_then(|config| config.ngram_max),
-    )
-    .unwrap_or_default();
+    );
     let ngram_max_proposal_tokens = pick_optional_u32(
         input
             .model_config
@@ -477,6 +475,11 @@ fn resolve_decode_config(input: DecodeResolutionInput<'_>) -> Result<Speculative
                 .global_config
                 .and_then(|config| config.ngram_proposer.clone())
         });
+    if config.ngram.is_none() && ngram_min.is_none() && ngram_max.is_none() {
+        config.ngram = default_suffix_proposal(input.requested_strategy, ngram_proposer.as_deref());
+    }
+    let ngram_min = ngram_min.unwrap_or_default();
+    let ngram_max = ngram_max.unwrap_or_default();
     // An explicitly requested standalone N-gram strategy must build a proposer
     // even when both bounds are omitted, so resolution fails loudly instead of
     // succeeding with no proposer.
@@ -871,6 +874,19 @@ fn ngram_proposer_config(
         min_ngram: min_ngram as usize,
         max_ngram: max_ngram as usize,
         max_proposal_tokens: max_proposal_tokens as usize,
+    })
+}
+
+/// The proposer of `ngram-suffix` when neither the settings nor the package
+/// give its bounds, as with `--strategy interactive` alone. These are the values
+/// the documentation uses. The cache proposer has no default: its match window
+/// is too short for these.
+fn default_suffix_proposal(strategy: &str, proposer: Option<&str>) -> Option<NgramProposalConfig> {
+    (strategy == "ngram-suffix" && proposer != Some("cache")).then_some(NgramProposalConfig {
+        kind: NgramProposerKind::Suffix,
+        min_ngram: 5,
+        max_ngram: 32,
+        max_proposal_tokens: 48,
     })
 }
 

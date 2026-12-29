@@ -10,8 +10,8 @@
 use super::{Node, PeerAnnouncement};
 use crate::mesh::requirements::current_time_unix_ms;
 use crate::proto::node::{
-    CacheAffinityAdvertisement as WireCacheAffinity, NodeRecord, SignedCacheAffinity,
-    SignedNodeRecord,
+    CacheAffinityAdvertisement as WireCacheAffinity, LatencySource, MeshSubprotocol, NodeRecord,
+    SignedCacheAffinity, SignedNodeRecord,
 };
 use crate::protocol::node_record::{
     hop_observation_from_ann, node_record_from_wire_ann, node_record_to_local,
@@ -21,66 +21,85 @@ use crate::protocol::{
     proto_cache_affinity_to_local, sanitize_cache_affinity_for_ann,
 };
 use iroh::{EndpointAddr, EndpointId};
+use mesh_llm_membership::peer_index::PeerEntry;
 use mesh_llm_membership::signed_record::{
     HeldRecords, RecordAdmission, RecordError, RecordSkip, VerifiedRecord,
 };
+use mesh_llm_protocol::COMPACT_GOSSIP_SUBPROTOCOL;
 use mesh_llm_routing::cache_inventory::CacheAffinityAdvertisement;
 use prost::Message;
 use std::collections::HashMap;
 
 type Announcement = (EndpointAddr, PeerAnnouncement);
 
+mod detail;
+mod named;
 mod verification;
 mod verification_cache;
+pub(super) use detail::Detail;
+use detail::HeldCache;
+pub(super) use named::{NamedRecords, describe_copies};
 pub(crate) use verification::VerificationGate;
 
 impl Node {
     pub(super) async fn collect_outbound_gossip(&self) -> OutboundGossip {
+        self.collect_gossip(self.collect_announcements().await, Detail::Full)
+            .await
+    }
+
+    /// Gossip for one peer, which knows its own state better than this node.
+    pub(super) async fn collect_gossip_for(
+        &self,
+        remote: EndpointId,
+        detail: Detail<'_>,
+    ) -> OutboundGossip {
         let mut announcements = self.collect_announcements().await;
-        let (signed_records, signed_cache_affinity) =
-            self.collect_signed_records(&mut announcements).await;
+        announcements.retain(|ann| ann.addr.id != remote);
+        self.collect_gossip(announcements, detail).await
+    }
+
+    async fn collect_gossip(
+        &self,
+        announcements: Vec<PeerAnnouncement>,
+        detail: Detail<'_>,
+    ) -> OutboundGossip {
+        let mut outbound = self.collect_signed_records(announcements, detail).await;
         if self.requires_signed_gossip().await {
             // The direct entry retains merged demand, admission proof and
             // plugin keys. Third-party descriptions travel only as signed bytes.
-            announcements.retain(|ann| ann.addr.id == self.id());
+            outbound
+                .announcements
+                .retain(|ann| ann.addr.id == self.id());
         }
-        OutboundGossip {
-            announcements,
-            signed_records,
-            signed_cache_affinity,
-        }
+        outbound
     }
 
     /// Gossip describing only this node: its own announcement and signed
     /// records, with no rebroadcast of other peers.
     pub(super) async fn collect_own_outbound_gossip(&self) -> OutboundGossip {
         let local = self.snapshot_local_announcement_data().await;
-        let mut announcements = vec![self.build_local_announcement(local)];
-        let (signed_records, signed_cache_affinity) =
-            self.collect_signed_records(&mut announcements).await;
-        OutboundGossip {
-            announcements,
-            signed_records,
-            signed_cache_affinity,
-        }
+        let announcements = vec![self.build_local_announcement(local)];
+        self.collect_signed_records(announcements, Detail::Full)
+            .await
     }
 
-    /// This node's own records plus every held record for a peer we are
-    /// rebroadcasting. Each relayed node record carries our latency view of
-    /// that peer as unsigned hop data. While a verifier is loaded, a provider
-    /// is rebroadcast only once its evidence is accepted, so an unverified
-    /// provider reaches only its direct peers.
+    /// This node's own records plus the held records `detail` asks for, of the
+    /// peers we are rebroadcasting. Each relayed node record carries our latency
+    /// view of that peer as unsigned hop data. While a verifier is loaded, a
+    /// provider is rebroadcast only once its evidence is accepted, so an
+    /// unverified provider reaches only its direct peers.
     async fn collect_signed_records(
         &self,
-        announcements: &mut Vec<PeerAnnouncement>,
-    ) -> (Vec<SignedNodeRecord>, Vec<SignedCacheAffinity>) {
+        mut announcements: Vec<PeerAnnouncement>,
+        detail: Detail<'_>,
+    ) -> OutboundGossip {
         let gate = self.evidence_gate().await;
         let manager = self.plugin_manager().await;
         let local_id = self.endpoint.id();
         let now = current_time_unix_ms();
         let local_wire = announcements
             .iter()
-            .find(|ann| ann.addr.id == local_id)
+            .find(|ann| ann.addr.id == local_id && detail.opens_exchange())
             .map(|ann| (local_ann_to_proto_ann(ann), &ann.addr));
         let node_record = local_wire
             .as_ref()
@@ -98,7 +117,12 @@ impl Node {
             if let Some(manager) = &manager {
                 record.peer_evidence = manager.peer_evidence().publications();
             }
-            record.encode_to_vec()
+            record.subprotocols.push(MeshSubprotocol {
+                name: COMPACT_GOSSIP_SUBPROTOCOL.into(),
+                major: 1,
+                ..Default::default()
+            });
+            body_to_sign(state.node_records.local(), record, now)
         });
         if let Some(gate) = &gate {
             // Judged on the records relayed below, under the same lock, so a
@@ -122,18 +146,47 @@ impl Node {
                 .refresh_local(&signing_key, &body, now);
             cache_records.push(cache_affinity_wire(own));
         }
-        for ann in announcements.iter().filter(|ann| ann.addr.id != local_id) {
-            if let Some(record) = state.node_records.fresh(&ann.addr.id, now) {
+        let mut listed = Vec::new();
+        announcements.retain(|ann| {
+            if ann.addr.id == local_id {
+                return detail.opens_exchange();
+            }
+            let cache = state.cache_affinity_records.fresh(&ann.addr.id, now);
+            let Some(record) = state.node_records.fresh(&ann.addr.id, now) else {
+                if detail.opens_exchange() {
+                    cache_records.extend(cache.map(cache_affinity_wire));
+                }
+                return detail.opens_exchange();
+            };
+            let held_cache = cache.map(|record| HeldCache {
+                seq: record.header().seq,
+                has_entries: ann
+                    .cache_affinity
+                    .as_ref()
+                    .is_some_and(|cache| !cache.entries.is_empty()),
+            });
+            let entry = PeerEntry::new(record, listed_cache_seq(held_cache), direct_latency(ann));
+            let copies = detail.copies(&entry, held_cache);
+            if copies.signed {
                 node_records.push(node_record_wire(
                     record,
                     Some(hop_observation_from_ann(ann)),
                 ));
             }
-            if let Some(record) = state.cache_affinity_records.fresh(&ann.addr.id, now) {
-                cache_records.push(cache_affinity_wire(record));
+            if copies.cache {
+                cache_records.extend(cache.map(cache_affinity_wire));
             }
+            if copies.listed {
+                listed.push(entry);
+            }
+            copies.unsigned
+        });
+        OutboundGossip {
+            announcements,
+            signed_records: node_records,
+            signed_cache_affinity: cache_records,
+            peer_index: detail.index_of(listed),
         }
-        (node_records, cache_records)
     }
 
     pub(super) async fn requires_signed_gossip(&self) -> bool {
@@ -143,23 +196,32 @@ impl Node {
         )
     }
 
-    /// Verify off the membership lock and commit against the current sequence.
     /// Strict meshes, and nodes that verify peer evidence, accept unsigned data
     /// only from the authenticated origin.
+    pub(super) async fn accepts_only_signed_gossip(&self) -> bool {
+        self.requires_signed_gossip().await || self.has_peer_evidence_verifier().await
+    }
+
+    /// Verify off the membership lock and commit against the current sequence.
+    /// The records that the index names are for `apply_named_records`.
     pub(super) async fn resolve_inbound_gossip(
         &self,
         remote: EndpointId,
         mut inbound: InboundGossip,
-    ) -> Vec<Announcement> {
+    ) -> (Vec<Announcement>, NamedRecords) {
         let strict_mesh = self.requires_signed_gossip().await;
-        let strict = strict_mesh || self.has_peer_evidence_verifier().await;
+        let strict = self.accepts_only_signed_gossip().await;
+        let describes_sender = inbound
+            .announcements
+            .iter()
+            .any(|(addr, _)| addr.id == remote);
         let record_count = inbound.signed_records.len();
         let cache_count = inbound.signed_cache_affinity.len();
         let prepared = self.prepare_gossip_records(remote, &mut inbound).await;
         let verification_completed = prepared.is_some();
         let prepared = prepared.unwrap_or_default();
         let local_id = self.endpoint.id();
-        let (mut node_records, cache_affinity) = {
+        let (mut node_records, cache_affinity, named, named_ids) = {
             let mut state = self.state.lock().await;
             let now = current_time_unix_ms();
             let node_records = admit_node_records(
@@ -179,15 +241,33 @@ impl Node {
             // A sender that no longer signs its own records (for example, it
             // was downgraded) is described only by its unsigned entry, so
             // stop relaying the records we hold for it.
-            if !strict_mesh && verification_completed && !prepared.sender_node_record_present {
+            let may_forget = !strict_mesh && verification_completed && describes_sender;
+            if may_forget && !prepared.sender_node_record_present {
                 state.node_records.remove(&remote);
             }
-            if !strict_mesh && verification_completed && !prepared.sender_cache_record_present {
+            if may_forget && !prepared.sender_cache_record_present {
                 state.cache_affinity_records.remove(&remote);
             }
-            (node_records, cache_affinity)
+            let named = inbound.peer_index.take().map(|index| {
+                let unsigned = inbound.announcements.iter().map(|(addr, _)| addr.id);
+                let unsigned = unsigned.filter(|_| !strict).collect();
+                NamedRecords::find(remote, &index, &unsigned, &state.node_records, now)
+            });
+            let mut named = named.unwrap_or_default();
+            let named_ids = named.settle(
+                |id| node_records.replacements.contains_key(id),
+                |id| {
+                    let held = state.cache_affinity_records.fresh(id, now);
+                    held.filter(|_| cache_affinity.advertisements.contains_key(id))
+                        .map_or(0, |record| record.signed_bytes().len())
+                },
+            );
+            (node_records, cache_affinity, named, named_ids)
         };
         let unsigned_received = inbound.announcements.len();
+        inbound
+            .announcements
+            .retain(|(addr, _)| !named_ids.contains(&addr.id));
         let mut announcements = merge_unsigned(
             remote,
             strict,
@@ -201,6 +281,7 @@ impl Node {
         tracing::debug!(
             sender = %remote.fmt_short(),
             records = record_count,
+            records_named = named.len(),
             relayed_records_applied,
             cache_affinity_records = cache_count,
             cache_affinity_applied = cache_affinity.advertisements.len(),
@@ -208,8 +289,41 @@ impl Node {
             unsigned_applied,
             "gossip: resolved signed records"
         );
-        announcements
+        (announcements, named)
     }
+}
+
+fn listed_cache_seq(cache: Option<HeldCache>) -> u64 {
+    cache
+        .filter(|cache| cache.has_entries)
+        .map_or(0, |cache| cache.seq)
+}
+
+/// This node's own measurement of a peer, never one it was told.
+fn direct_latency(ann: &PeerAnnouncement) -> Option<(u32, u32)> {
+    let age = u32::try_from(ann.latency_age_ms?).unwrap_or(u32::MAX);
+    (ann.latency_source? == LatencySource::Direct).then_some((ann.latency_ms?, age))
+}
+
+/// Throughput changes with every request a node serves. A change to nothing
+/// else waits until the last signature is a minute old, so that the relays'
+/// copies stay equal. Direct peers read it from the unsigned entry at once.
+const THROUGHPUT_SIGNING_INTERVAL_MS: u64 = 60_000;
+
+fn body_to_sign(held: Option<&VerifiedRecord>, record: NodeRecord, now: u64) -> Vec<u8> {
+    if let Some(held) = held
+        // Receivers refuse a record from the future, so that one can't stay.
+        && now
+            .checked_sub(held.header().issued_at_unix_ms)
+            .is_some_and(|age| age < THROUGHPUT_SIGNING_INTERVAL_MS)
+        && let Ok(mut signed) = NodeRecord::decode(held.body())
+    {
+        signed.throughput.clone_from(&record.throughput);
+        if signed == record {
+            return held.body().to_vec();
+        }
+    }
+    record.encode_to_vec()
 }
 
 fn node_record_wire(

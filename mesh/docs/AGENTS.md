@@ -42,6 +42,8 @@ mesh-llm goose --model MiniMax-M2.5-Q4_K_M
 ```
 
 This writes or updates `custom_providers/mesh.json` in Goose's config directory and launches Goose.
+On macOS it opens `Goose.app` when it is installed. On Windows it runs the `goose`
+command, or opens the Goose desktop app when there is no such command.
 
 Manual OpenAI-provider setup, if you do not want to use the launcher:
 

@@ -113,6 +113,7 @@ pub mod requirements;
 mod signed_records;
 mod stage_artifacts;
 mod stage_proto;
+pub(crate) mod stage_sessions;
 mod stage_transport;
 mod stage_transport_bridge;
 pub(crate) mod state_owner;
