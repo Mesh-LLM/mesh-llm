@@ -303,8 +303,8 @@ fn port_in_use_message(port: u16, label: &str, flag: &str, holder: Option<&PortH
 }
 
 // On Windows the service's supervisor restarts a node ended on its own, so
-// the service itself has to be ended. A console process has no window to
-// close, so taskkill only ends it with -F. Dashes, not slashes: schtasks and
+// the service itself has to be ended. A process without a window, such as an
+// older node, ends with taskkill -F only. Dashes, not slashes: schtasks and
 // taskkill take both, and the console's path redaction would turn `/End`
 // and `/TN` into `[REDACTED_PATH]`.
 #[cfg(windows)]

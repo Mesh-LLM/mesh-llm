@@ -117,16 +117,17 @@ async fn return_standby_gives_up(
         && standby_gives_up(stage_assigned_by(node, model_ref, Some(coordinator)).await)
 }
 
-/// The error that ends a return to the split standing by since `standby`'s
-/// instant for `standby`'s coordinator, once it gives up.
-pub(super) async fn standby_limit_reached(
+/// End standby if the coordinator did not assign a stage before the deadline.
+pub(super) async fn check_standby_limit(
     node: &mesh::Node,
     model_ref: &str,
     restore_local_on_failure: bool,
     standby: Option<(Instant, iroh::EndpointId)>,
-) -> Option<anyhow::Error> {
-    let (since, coordinator) = standby?;
-    return_standby_gives_up(
+) -> anyhow::Result<()> {
+    let Some((since, coordinator)) = standby else {
+        return Ok(());
+    };
+    if return_standby_gives_up(
         node,
         model_ref,
         restore_local_on_failure,
@@ -134,7 +135,10 @@ pub(super) async fn standby_limit_reached(
         coordinator,
     )
     .await
-    .then(|| standby_limit_error(coordinator))
+    {
+        return Err(standby_limit_error(coordinator));
+    }
+    Ok(())
 }
 
 fn standby_limit_error(coordinator: iroh::EndpointId) -> anyhow::Error {

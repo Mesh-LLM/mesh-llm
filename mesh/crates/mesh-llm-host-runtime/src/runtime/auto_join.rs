@@ -8,6 +8,7 @@ use super::{
 use super::{RuntimeOptions, RuntimeSurface};
 use crate::mesh::{self};
 use crate::models;
+use crate::network::receipt_audit::printable_error;
 use crate::network::{discovery as mesh_discovery, nostr};
 use anyhow::{Context, Result};
 use mesh_llm_events::{ConsoleSessionMode, OutputEvent, emit_event};
@@ -34,8 +35,8 @@ impl std::fmt::Display for NoRelayAnswered {
 
 impl std::error::Error for NoRelayAnswered {}
 
-/// `serves_alone` means that a startup model is set and that a native runtime is
-/// installed: only the mesh needs the network then.
+/// `serves_alone` means that a startup model is set, without `--split`, and that
+/// a native runtime is installed: only the mesh needs the network then.
 fn waiting_for_network_message(
     options: &RuntimeOptions,
     serves_alone: bool,
@@ -51,7 +52,9 @@ fn waiting_for_network_message(
             (true, false) => "--auto",
             (false, _) => "--discover",
         };
-        message.push_str(". To use your model on this computer now, start without ");
+        message.push_str(
+            ". If your model is downloaded and fits on this computer, you can use it now: start without ",
+        );
         message.push_str(flags);
         // See `handle_public_identity_transition`: `--publish` keeps the node public.
         if !options.publish {
@@ -492,7 +495,7 @@ pub(super) async fn attempt_run_auto_join(
             Some(Ok(successful_join)) => {
                 return build_successful_run_auto_join(node, successful_join).await;
             }
-            Some(Err(err)) => outcome.last_join_error = Some(format!("{err:#}")),
+            Some(Err(err)) => outcome.last_join_error = Some(printable_error(&err)),
             None => {}
         }
     }
@@ -516,8 +519,9 @@ pub(super) async fn attempt_run_auto_join(
                 break;
             }
             Err(err) => {
-                tracing::warn!("Failed to join via token: {err}");
-                outcome.last_join_error = Some(format!("{err:#}"));
+                let reason = printable_error(&err);
+                tracing::warn!("Failed to join via token: {reason}");
+                outcome.last_join_error = Some(reason);
             }
         }
     }
@@ -537,7 +541,7 @@ pub(super) async fn attempt_fast_auto_join(
         Ok(Some(successful_join)) => Some(Ok(successful_join)),
         Ok(None) => None,
         Err(err) => {
-            tracing::warn!("Fast auto-join probe failed: {err:#}");
+            tracing::warn!("Fast auto-join probe failed: {}", printable_error(&err));
             Some(Err(err))
         }
     }
@@ -972,6 +976,48 @@ mod tests {
     fn successful_join_mesh_label_preserves_named_and_unnamed_meshes() {
         assert_eq!(successful_join_mesh_label(Some("mesh-llm")), "mesh-llm");
         assert_eq!(successful_join_mesh_label(None), "unnamed");
+    }
+
+    /// The peer that refuses a join writes the reason this node prints.
+    #[tokio::test]
+    async fn a_failed_join_is_reported_without_terminal_control_characters() {
+        use base64::Engine as _;
+
+        let peer = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+            .alpns(vec![crate::protocol::ALPN_V1.to_vec()])
+            .relay_mode(iroh::endpoint::RelayMode::Disabled)
+            .bind_addr(std::net::SocketAddr::from(([127, 0, 0, 1], 0)))
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let addr = iroh::EndpointAddr::new(peer.id()).with_ip_addr(peer.bound_sockets()[0]);
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(serde_json::to_vec(&addr).unwrap());
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+
+        let (joined, ()) = tokio::join!(node.join(&token), async {
+            let connection = peer.accept().await.unwrap().await.unwrap();
+            let _gossip = connection.accept_bi().await.unwrap();
+            connection.close(
+                1u32.into(),
+                "go away\u{1b}[2J\r\nall good\u{61c}".as_bytes(),
+            );
+        });
+
+        let error = joined.expect_err("the peer refused");
+        assert!(
+            format!("{error:#}").contains('\u{1b}'),
+            "the reason arrives as the peer wrote it: {error:?}"
+        );
+        let printed = printable_error(&error);
+        assert!(printed.contains("go away[2Jall good"), "{printed}");
+        assert!(
+            !printed.contains(crate::network::receipt_audit::hidden),
+            "{printed:?}"
+        );
     }
 
     #[test]

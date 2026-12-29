@@ -212,9 +212,9 @@ normal warnings in every mode.
 | `download_sources` | array of string | inherits `downloads.sources`; per-model ordered list of model download sources (`"huggingface"` or installed `model_source.v1` plugin names) | `[[models]]` only | model reload | wired | `--download-source` |
 | `hardware.model_path` | path | unset | both | model reload | wired | `--gguf` sets it for the ad-hoc single-model path |
 | `hardware.hf_repo`<br />`hardware.hf_file` | string | unset | both | model reload | wired | none |
-| `model_fit.ctx_size` | integer | `0` = auto | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
-| `model_fit.batch` | integer | `0` = auto (`n_batch`) | both | model reload | wired | none |
-| `model_fit.ubatch` | integer | `0` = auto (`n_ubatch`); should not exceed `batch` | both | model reload | wired | none |
+| `model_fit.ctx_size` | integer | unset (auto) | both | model reload | wired | `--ctx-size` on the ad-hoc single-model path |
+| `model_fit.batch` | integer | unset (auto, `n_batch`) | both | model reload | wired | none |
+| `model_fit.ubatch` | integer | unset (auto, `n_ubatch`); must not exceed `batch` | both | model reload | wired | none |
 | `model_fit.cache_type_k`<br />`model_fit.cache_type_v` | enum (dtype) | `auto` (default) follows package-validated publisher KV metadata, then publisher compute dtype, then F16; explicit schema values are `f16`, `f32`, `bf16`, `q8_0`, `q4_0`, `q4_1`, `iq4_nl`, `q5_0`, and `q5_1`, gated by runtime support | both | model reload | wired | none |
 | `model_fit.kv_offload` | bool-or-`auto` | `auto` | both | model reload | wired | none |
 | `model_fit.kv_unified` | bool-or-`auto` | `auto` derives from lane count; `false` requests per-sequence KV (multi-lane activation exports require unified KV) | both | model reload | wired (hidden compatibility setting) | none |

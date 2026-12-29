@@ -1017,6 +1017,14 @@ pub(super) async fn start_runtime_local_model(
         });
     }
 
+    if start_result.is_ok() {
+        // The model runs here now, so an earlier split start of it that
+        // stopped is no longer the state to report.
+        super::split_start_diagnostics::clear_ended_split_start_failures(runtime_model_name);
+        if policy_model_id != runtime_model_name {
+            super::split_start_diagnostics::clear_ended_split_start_failures(policy_model_id);
+        }
+    }
     start_result
 }
 
@@ -1179,13 +1187,13 @@ async fn start_local_native_model(
             "the default DFlash draft does not fit beside the minimum context; serving without speculation"
         );
     }
-    anyhow::ensure!(
-        !plan
-            .breakdown
-            .as_ref()
-            .is_some_and(super::context_planning::measured_rejection),
-        "measured native buffers leave no capacity for the minimum context under the current model configuration"
-    );
+    if let Some(breakdown) = plan
+        .breakdown
+        .as_ref()
+        .filter(|breakdown| super::context_planning::measured_rejection(breakdown))
+    {
+        anyhow::bail!("{}", lane_fallback::measured_rejection_message(breakdown));
+    }
 
     if let Some(package) = package {
         start_local_package_v2_model(

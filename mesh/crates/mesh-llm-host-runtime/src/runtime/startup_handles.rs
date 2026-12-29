@@ -1,4 +1,7 @@
 use super::model_lifecycle::runtime_model_audit_context;
+use super::split_start_diagnostics::{
+    StandbyStallTracker, clear_split_start_warnings, report_split_start_failed,
+};
 use super::startup_retry::is_retryable_split_start_failure;
 use super::status::current_time_unix_ms;
 use super::status::single_quote_shell_arg;
@@ -42,8 +45,7 @@ mod return_to_split;
 mod stage_release;
 mod startup_loop;
 use return_to_split::{
-    PendingSplitReturn, split_retry_wait, stage_assigned_by, standby_gives_up,
-    standby_limit_reached,
+    PendingSplitReturn, check_standby_limit, split_retry_wait, stage_assigned_by, standby_gives_up,
 };
 use stage_release::release_split_stage;
 pub(super) use startup_loop::*;
@@ -125,6 +127,7 @@ where
     G: Fn() -> survey::SurveyModelSpec<'a> + Copy,
 {
     make_start_spec: F,
+    instance_id: &'a str,
     model_ref: &'a str,
     model_name: &'a str,
     local_capacity: u64,
@@ -243,6 +246,7 @@ where
 {
     let StartupSplitRuntimeLoopParams {
         make_start_spec,
+        instance_id,
         model_ref,
         model_name,
         local_capacity,
@@ -282,24 +286,24 @@ where
     let mut peer_rx = node.peer_change_rx.clone();
     let mut standby_since = None;
     let mut standby_coordinator = None;
+    // Dropped on every return below, which clears a raised stall warning.
+    let mut standby_stall = StandbyStallTracker::new(instance_id, model_ref, model_name);
     loop {
         // The wait below wakes at the standby deadline: give up before
         // another attempt (and its election delay) runs past it.
-        if let Some(err) = standby_limit_reached(
+        check_standby_limit(
             node,
             model_ref,
             restore_local_on_failure,
             standby_since.zip(standby_coordinator),
         )
-        .await
-        {
-            return Err(err);
-        }
+        .await?;
         let startup_load_guard = startup_load_gate.lock().await;
         let launch_started = Instant::now();
         match start_runtime_split_model(make_start_spec(), model_ref).await {
             Ok(SplitRuntimeStart::Started(loaded)) => {
                 drop(startup_load_guard);
+                clear_split_start_warnings(instance_id, model_ref);
                 let mut loaded = *loaded;
                 return Ok(Some((
                     StartupLaunchHandles {
@@ -324,18 +328,16 @@ where
                     console_state,
                 )
                 .await;
+                standby_stall.record_round(node, coordinator).await;
                 standby_since.get_or_insert(Instant::now());
                 standby_coordinator = Some(coordinator);
-                if let Some(err) = standby_limit_reached(
+                check_standby_limit(
                     node,
                     model_ref,
                     restore_local_on_failure,
                     standby_since.zip(standby_coordinator),
                 )
-                .await
-                {
-                    return Err(err);
-                }
+                .await?;
             }
             Err(err) if restore_local_on_failure => {
                 drop(startup_load_guard);
@@ -352,6 +354,7 @@ where
                     ),
                     context: Some(format!("error={err:#}")),
                 });
+                standby_stall.lose_coordinator();
             }
             Err(err) => {
                 drop(startup_load_guard);
@@ -364,12 +367,20 @@ where
                 };
                 match split_start_retry_decision(node, err, &fallback).await {
                     SplitStartRetry::Wait(err_msg) => {
+                        standby_stall.lose_coordinator();
                         let _ = emit_event(OutputEvent::Info {
                             message: format!("Split waiting to retry: {err_msg}"),
                             context: Some(format!("model={model_name}")),
                         });
                     }
                     SplitStartRetry::Stop(err) => {
+                        let config_model_id = make_start_spec().config_model_id;
+                        report_split_start_failed(
+                            instance_id,
+                            model_ref,
+                            &[model_name, config_model_id.unwrap_or_default()],
+                            &format!("{err:#}"),
+                        );
                         startup_emit_launch_failure(
                             survey_telemetry,
                             make_survey_spec(),
@@ -386,31 +397,30 @@ where
             }
         }
 
-        tokio::select! {
-            result = peer_rx.changed() => {
-                if result.is_err() {
-                    return Ok(None);
-                }
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
-                    result = stop_rx.changed() => {
-                        if result.is_err() || *stop_rx.borrow() {
-                            return Ok(None);
-                        }
-                    }
-                }
+        let delay = split_retry_wait(restore_local_on_failure, standby_since, Instant::now());
+        if !wait_for_split_retry(&mut peer_rx, stop_rx, delay).await {
+            return Ok(None);
+        }
+    }
+}
+
+async fn wait_for_split_retry(
+    peer_rx: &mut tokio::sync::watch::Receiver<usize>,
+    stop_rx: &mut tokio::sync::watch::Receiver<bool>,
+    delay: Duration,
+) -> bool {
+    tokio::select! {
+        result = peer_rx.changed() => {
+            if result.is_err() {
+                return false;
             }
-            _ = tokio::time::sleep(split_retry_wait(
-                restore_local_on_failure,
-                standby_since,
-                Instant::now(),
-            )) => {}
-            result = stop_rx.changed() => {
-                if result.is_err() || *stop_rx.borrow() {
-                    return Ok(None);
-                }
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => true,
+                result = stop_rx.changed() => result.is_ok() && !*stop_rx.borrow(),
             }
         }
+        _ = tokio::time::sleep(delay) => true,
+        result = stop_rx.changed() => result.is_ok() && !*stop_rx.borrow(),
     }
 }
 
@@ -1024,6 +1034,7 @@ pub(super) async fn startup_launch_runtime(
             let stop_watch = stop_rx.clone();
             let split = startup_start_split_runtime_loop(StartupSplitRuntimeLoopParams {
                 make_start_spec: &make_start_spec,
+                instance_id,
                 model_ref,
                 model_name,
                 local_capacity,

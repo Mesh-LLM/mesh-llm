@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
 mod activation_codec;
+mod cache_types;
 mod capacity_budget;
 mod content_attestation;
 mod coordinator_takeover;

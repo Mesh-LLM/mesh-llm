@@ -488,6 +488,7 @@ async fn with_test_runtime<T>(
     let options = RuntimeOptions::default();
     let mut state = initialize_run_auto_runtime_state(&options);
     let target_tx = Arc::new(watch::channel(election::ModelTargets::default()).0);
+    let control_tx = mpsc::unbounded_channel().0;
     let runtime_event_tx = mpsc::unbounded_channel().0;
     let startup_ready_reporter = StartupReadyReporter::new(&[], String::new(), None, 0, None);
     let mut ctx = RunAutoRuntimeLoopContext {
@@ -496,6 +497,7 @@ async fn with_test_runtime<T>(
         node,
         primary_model_name: "",
         target_tx: &target_tx,
+        control_tx: &control_tx,
         runtime_models: &mut state.runtime_models,
         runtime_survey_models: &mut state.runtime_survey_models,
         managed_models: &mut state.managed_models,
@@ -512,6 +514,7 @@ async fn with_test_runtime<T>(
         openai_guardrail_policy: &state.openai_guardrail_policy,
         model_target_reconciliation_policy: model_target_reconciliation_policy(config),
         model_target_reconciliation_state: ModelTargetReconciliationState::default(),
+        waiting_startup_models: Default::default(),
     };
     test(&mut ctx).await
 }

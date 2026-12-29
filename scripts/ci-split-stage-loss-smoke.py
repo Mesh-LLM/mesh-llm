@@ -14,10 +14,9 @@ killed. The smoke passes when:
 - the killed node starts again and joins the coordinator, and within --return-within
   seconds the model serves from both nodes and answers a request.
 
-The limits are wide on purpose: they hold on main today and can tighten as stage
-loss detection gets faster (Mesh-LLM/mesh-llm#3351). It prints one JSON line with
-the measurements. Both nodes run in throwaway homes with keys of their own and no
-owner key.
+The default limits are wide, for slow machines; CI passes a tighter
+--recover-within. It prints one JSON line with the measurements. Both nodes run
+in throwaway homes with persistent test keys and no owner key.
 """
 
 from __future__ import annotations

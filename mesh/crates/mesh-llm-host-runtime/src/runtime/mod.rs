@@ -74,6 +74,7 @@ mod shutdown_signal;
 mod shutdown_steps;
 mod split_participant_settle;
 mod split_planning;
+mod split_start_diagnostics;
 mod split_topology_lock;
 pub(crate) mod stage_admission;
 mod startup_handles;
@@ -82,10 +83,13 @@ mod startup_models;
 mod startup_retry;
 pub(crate) mod startup_update_check;
 mod status;
+#[cfg(windows)]
+mod stop_window;
 pub(crate) mod survey;
 #[cfg(test)]
 mod tests;
 mod tracing_writer;
+mod waiting_startup_models;
 pub(crate) mod wakeable;
 
 pub(crate) use self::capacity::runtime_model_required_bytes;

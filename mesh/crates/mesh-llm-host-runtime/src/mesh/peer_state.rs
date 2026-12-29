@@ -1105,11 +1105,12 @@ impl Node {
         dead_id: EndpointId,
         report: PeerDownReport,
     ) {
+        let probed = report.conn_opt.as_ref().map(Connection::stable_id);
         let should_remove = self
             .peer_down_probe_should_remove(dead_id, report.conn_opt, report.peer_addr)
             .await;
         if let Some(id) = resolve_peer_down(self.endpoint.id(), dead_id, should_remove) {
-            self.remove_confirmed_peer_down(remote, id).await;
+            self.remove_confirmed_peer_down(remote, id, probed).await;
         } else if dead_id != self.endpoint.id() {
             emit_mesh_info(format!(
                 "ℹ️  Peer {} reported dead by {} but still reachable, ignoring",
@@ -1127,10 +1128,16 @@ impl Node {
         peer_addr: Option<EndpointAddr>,
     ) -> bool {
         if let Some(conn) = conn_opt {
-            return !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(5), conn.open_bi()).await,
-                Ok(Ok(_))
-            );
+            // Opening a stream only asks the local QUIC state, and dropping it
+            // unused sends the peer an empty stream. Gossip instead, as a
+            // heartbeat does: an answer also counts as direct proof of life.
+            // One slow exchange is not a death while the connection is open;
+            // QUIC closes it on its own when the peer is really gone.
+            let health = self
+                .gossip_existing_heartbeat_connection(dead_id, conn.clone())
+                .await;
+            return health == super::heartbeat::GossipHealth::Failed
+                && conn.close_reason().is_some();
         }
         let Some(addr) = peer_addr else {
             return true;
@@ -1163,6 +1170,10 @@ impl Node {
         if state.connections.contains_key(&dead_id) {
             return;
         }
+        // Another report's probe may have just marked the peer dead. It is not,
+        // and a record left behind would block the next redial.
+        state.dead_peers.remove(&dead_id);
+        state.departed_peers.remove(&dead_id);
         state.connections.insert(dead_id, new_conn.clone());
         state
             .redial_backoff
@@ -1174,13 +1185,35 @@ impl Node {
         });
     }
 
-    pub(crate) async fn remove_confirmed_peer_down(&self, remote: EndpointId, id: EndpointId) {
+    /// Removes a peer whose probe failed. `probed` is the connection the probe
+    /// started from: a peer that connected again meanwhile is alive, and what
+    /// the probe found says nothing about its new connection.
+    pub(crate) async fn remove_confirmed_peer_down(
+        &self,
+        remote: EndpointId,
+        id: EndpointId,
+        probed: Option<usize>,
+    ) {
+        let mut state = self.state.lock().await;
+        let connected_again = state
+            .connections
+            .get(&id)
+            .is_some_and(|current| Some(current.stable_id()) != probed);
+        if connected_again {
+            drop(state);
+            emit_mesh_info(format!(
+                "ℹ️  Peer {} reported dead by {} but connected again, keeping",
+                id.fmt_short(),
+                remote.fmt_short()
+            ));
+            self.record_peer_down_rejection(remote, id).await;
+            return;
+        }
         emit_mesh_warning(format!(
             "⚠️  Peer {} reported dead by {}, confirmed, removing",
             id.fmt_short(),
             remote.fmt_short()
         ));
-        let mut state = self.state.lock().await;
         state.dead_peers.insert(id, std::time::Instant::now());
         state.departed_peers.insert(id, std::time::Instant::now());
         state.connections.remove(&id);

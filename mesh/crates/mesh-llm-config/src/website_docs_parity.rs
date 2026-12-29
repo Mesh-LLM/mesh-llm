@@ -286,4 +286,111 @@ mod tests {
             }
         }
     }
+
+    /// The `toml` blocks of a page, each with the line its first row is on.
+    fn toml_examples(page: &str) -> Vec<(usize, String)> {
+        let mut examples = Vec::new();
+        let mut open: Option<(usize, String)> = None;
+        for (index, line) in page.lines().enumerate() {
+            match open.as_mut() {
+                Some(_) if line.trim() == "```" => examples.extend(open.take()),
+                Some((_, body)) => {
+                    body.push_str(line);
+                    body.push('\n');
+                }
+                None if line.trim() == "```toml" => open = Some((index + 2, String::new())),
+                None => {}
+            }
+        }
+        examples
+    }
+
+    /// Why a node would refuse to start on `raw`. A plugin the example names
+    /// is not installed here, so its missing settings schema is left out.
+    fn example_errors(raw: &str) -> Vec<String> {
+        let config = match crate::parse_config_toml_structural(raw) {
+            Ok(config) => config,
+            Err(error) => return vec![format!("{error:#}")],
+        };
+        crate::validate_config_diagnostics_with_plugin_schemas(&config, Some(raw), |_| {
+            crate::PluginSchemaAvailability::NotInstalled
+        })
+        .into_iter()
+        .filter(|diagnostic| {
+            diagnostic.severity == crate::ConfigDiagnosticSeverity::Error
+                && diagnostic.code != crate::ConfigDiagnosticCode::SchemaUnavailable
+        })
+        .map(|diagnostic| diagnostic.message)
+        .collect()
+    }
+
+    /// Readers copy these examples into `config.toml`, and a node does not
+    /// start on a config that fails validation.
+    #[test]
+    fn website_config_examples_pass_validation() {
+        let mut refused = Vec::new();
+        for (page, content) in [
+            ("index.mdx", CONFIG_TOML_MD),
+            ("config-defaults.mdx", CONFIG_DEFAULTS_MD),
+            ("config-models.mdx", CONFIG_MODELS_MD),
+            ("config-reference.mdx", CONFIG_REFERENCE_MD),
+        ] {
+            for (line, raw) in toml_examples(content) {
+                for error in example_errors(&raw) {
+                    refused.push(format!("{page}:{line}: {error}"));
+                }
+            }
+        }
+        assert!(refused.is_empty(), "examples a node refuses: {refused:#?}");
+    }
+
+    #[test]
+    fn an_example_with_a_misplaced_plugin_setting_is_refused() {
+        let example = |table| {
+            format!(
+                "[[plugin]]\nname = \"openai-endpoint\"\n{table}url = \"http://127.0.0.1:8000/v1\"\n"
+            )
+        };
+
+        assert_eq!(
+            example_errors(&example("[plugin.settings]\n")),
+            Vec::<String>::new()
+        );
+        for misplaced in ["", "[plugin.startup]\n"] {
+            assert_eq!(
+                example_errors(&example(misplaced)).len(),
+                1,
+                "{misplaced:?}"
+            );
+        }
+    }
+
+    /// The commented lines of the defaults page show values to copy, so they
+    /// have to be accepted too. `chat_template` and `mmproj` go first when a
+    /// key has an alternative it excludes.
+    #[test]
+    fn website_config_defaults_sample_values_pass_validation() {
+        let examples = toml_examples(CONFIG_DEFAULTS_MD);
+        let [(_, example)] = examples.as_slice() else {
+            panic!("the defaults page has one example");
+        };
+        let excluded = ["chat_template_file", "json_schema", "mmproj_url"];
+        let mut raw = String::from("[gpu]\nassignment = \"pinned\"\n");
+        for line in example.lines() {
+            let sample = line.strip_prefix("# ").filter(|sample| {
+                sample.starts_with('[')
+                    || sample
+                        .split_once('=')
+                        .is_some_and(|(key, _)| !key.trim().contains(' '))
+            });
+            let line = sample.unwrap_or(line);
+            let key = line.split('=').next().unwrap_or_default().trim();
+            if !excluded.contains(&key) {
+                raw.push_str(line);
+                raw.push('\n');
+            }
+        }
+        assert!(raw.contains("\ntemperature "), "no sample was uncommented");
+        assert_eq!(example_errors(&raw), Vec::<String>::new());
+    }
 }

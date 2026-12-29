@@ -24,6 +24,7 @@ use mesh_llm_membership::peer_health::{
 use prost::Message;
 
 mod gossip_health;
+mod stage_peers;
 pub(crate) use gossip_health::GossipHealth;
 
 const DIRECT_RESCUE_CONNECT_TIMEOUT_SECS: u64 = 10;
@@ -962,7 +963,8 @@ impl Node {
     pub async fn broadcast_leaving(&self) {
         let my_id_bytes = self.endpoint.id().as_bytes().to_vec();
         let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
+            let mut state = self.state.lock().await;
+            state.left = true;
             state
                 .connections
                 .iter()
