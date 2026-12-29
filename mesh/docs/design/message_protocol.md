@@ -49,6 +49,13 @@ Maximum frame size: 8 MiB (`MAX_CONTROL_FRAME_BYTES`). Frames exceeding this
 limit are rejected before allocation on read and before a prefix or body is
 written on send.
 
+A tunnel map, stage control request or reply, or owner-control request may take
+at most 256 MiB once decoded, with all lists, their spare room, and all text. The
+receiver adds this up before decoding and treats a message over it like one that
+doesn't decode: owner control answers `BAD_REQUEST`, a node that asked for a
+stage gets an error, and the other two streams end without an answer. Gossip has
+its own limits, see [Signed records](#signed-records).
+
 Config and inventory mutation are exclusive to `mesh-llm-control/2`. The former mesh-plane config stream IDs `0x0b` and `0x0c` remain reserved for wire compatibility bookkeeping, but `mesh-llm/1` no longer dispatches protobuf request/response handlers for them. Skippy layer-package artifact transfer is not a mesh-owned schema. Gossip advertises `skippy-stage/2` feature support through `PeerAnnouncement.subprotocols`; mesh stream `0x0d` opens the advertised subprotocol, and the request/response schema plus artifact byte framing remain owned by `skippy-protocol`.
 
 ## Native chat inference (`0x0f`)
@@ -80,7 +87,10 @@ payload binds the exact provider and serving ID to an OpenAI-shaped chat request
 
 The provider must be the receiving node. An empty `request.model` is filled
 with the selected serving ID; a different nonempty model is rejected. Incoming
-native chat executes a locally loaded backend and never routes to another peer.
+native chat executes a locally loaded backend or posts to a registered plugin's
+OpenAI-compatible HTTP endpoint on the selected provider. The built-in backend
+takes precedence. Plugin calls cannot use the Mesh API listener or follow
+redirects. The provider never routes the request to another peer.
 Mesh admission, activity policy, runtime drain admission, request capacity, and
 the current instance's effort observations apply before execution. Remote native
 chat does not implement paid inference: a provider requiring payment rejects the
@@ -128,7 +138,7 @@ catalog entries even when their serving IDs match.
 
 Older peers ignore the optional metadata addition. An older peer may advertise
 a model without understanding `NATIVE_CHAT`; attempting native inference then
-returns an explicit stream/support error. Native callers never fall back to HTTP
+returns an explicit stream/support error. Native callers never switch to HTTP for peer transport
 or silently select another provider.
 
 ## Private owner-control (`mesh-llm-control/2`)
@@ -306,6 +316,8 @@ A newly connected peer is quarantined until it sends a valid `GossipFrame` with 
 
 A peer is admitted when its `GossipFrame` decodes successfully and passes validation checks.
 
+A decoded `GossipFrame` can take many times its size in memory, so a node limits how much gossip from peers that aren't admitted it has decoded at once, over all connections and memberships: 2 MiB of frames up to 64 KiB, 8 MiB of larger frames that peers send on their own, and 8 MiB of larger answers to gossip this node asked for. 8 MiB is one frame of the largest size. Others wait for up to 10 seconds and are then refused. A node never waits for a peer while it holds a decoded frame. Admitted peers don't wait. With shared serving, each attached mesh has its own limit.
+
 ## Stream 0x01 — Gossip (`GossipFrame`)
 
 Carries peer announcements. Both sides send a `GossipFrame` and read the other's frame.
@@ -317,6 +329,7 @@ message GossipFrame {
   bytes sender_id = 3;                 // exactly 32 bytes; must match QUIC peer identity
   repeated SignedNodeRecord signed_records = 4; // records signed by the node they describe
   repeated SignedCacheAffinity signed_cache_affinity = 5; // signed cache-affinity evidence
+  optional bytes peer_index = 6;       // which signed records the sender holds; see "Compact exchange"
 }
 ```
 
@@ -391,7 +404,7 @@ refusal, and the owner, genesis-policy and release attestations. It leaves out:
 - data that only goes to direct peers (`demand`, `claimed_log_head`,
   `direct_admission_proof`), which stays on the sender's own unsigned entry.
 
-`NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes and a value of at most 1,024 bytes. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
+`NodeRecord.peer_evidence` (protobuf field 27) carries up to eight opaque evidence references, each with a nonempty namespace of at most 64 bytes. Receivers accept values up to 2,048 bytes. Mesh hosts publish values up to 1,024 bytes during the rollout so older peers can still accept their signed records. The origin signature covers these references together with provider claims; local verifier plugins decide eligibility.
 
 Receivers apply these rules to every kind:
 
@@ -407,13 +420,113 @@ Receivers apply these rules to every kind:
    connection is still accepted when expired (for example after a restart
    with a slower clock). Every receiver drops records issued further in the
    future than the kind's skew, even from the node itself. Nodes re-sign a
-   record whenever its body changes; an unchanged node record is re-signed
-   every 15 minutes, and cache affinity is re-signed every gossip round
-   because its advertisement time changes.
+   record whenever its body changes, but a node record in which only
+   `throughput` changed at most once a minute. An unchanged node record is
+   re-signed every 15 minutes, and cache affinity is re-signed every gossip
+   round because its advertisement time changes.
 4. In compatibility mode, an accepted node record replaces the frame's unsigned
    entry for the same node, and accepted cache affinity replaces the unsigned copy.
    The sender's own unsigned entry is always applied, because the connection
    authenticates it and it carries the direct-only data.
+
+### Compact exchange
+
+Two nodes that know `peer_index` exchange 64 bytes per peer instead of full
+copies of peers that both already hold. The index is one flag byte followed by
+entries in strictly ascending id order. Integers are big endian.
+
+| Bytes | Field | Meaning |
+|---|---|---|
+| 32 | `id` | The peer's endpoint id |
+| 8 | `seq` | Sequence of the signed node record the sender holds |
+| 8 | `tag` | Bytes 32 to 39 of that record's signature |
+| 8 | `cache_seq` | Sequence of its held cache-affinity record, or 0 if that has no entries |
+| 4 | `rtt_ms` | The sender's own direct measurement, or `0xffffffff` |
+| 4 | `rtt_age_ms` | Age of that measurement |
+
+Flag bit 0 means **complete**: the sender relays no peer with a signed record
+that isn't listed, except the receiver itself. Receivers ignore the other bits.
+A malformed index (an empty field, another length, or ids out of order or
+repeated) counts as no index and doesn't affect the rest of the frame.
+
+A node that sends an index understands it. A node also puts the subprotocol
+`compact-gossip`, major 1, in its own signed node record, so that a node that
+holds the record can start with an index.
+
+1. **First frame.** If the initiator holds a fresh record of the responder with
+   that subprotocol: its own entry and records, a complete index, unsigned
+   entries of peers without a signed record, and no other copies. The stream
+   stays open. Otherwise: every copy and an empty, incomplete index. Where peers
+   are screened, a responder that isn't admitted yet gets only the initiator's
+   own entry and records, with an empty, incomplete index.
+2. **Reply.** Without an index in the first frame: every copy and no index, as
+   older nodes do. With one: the responder's own entry and records, its complete
+   index, the copies the initiator lacks, and unsigned entries of peers without
+   a signed record. A full first frame shows what the initiator holds through
+   the records it carries.
+3. The responder applies the first frame without waiting for a push: while the
+   reply goes out, or before the reply if the mesh screens peers and has yet to
+   admit the initiator.
+4. **Push.** If the first frame had only the index and the reply's index is
+   complete, the initiator sends the copies the responder lacks. The push has no
+   entry about its sender, and a receiver ignores one. The responder waits for
+   it for up to 10 seconds. A lost push doesn't fail the exchange.
+5. If a reply to a first frame with only the index has no index, the initiator
+   repeats the exchange with every copy.
+
+An entry counts as a repeated record **only if** the receiver holds a fresh
+record with the same `seq` and `tag`. It then processes its own held copy, with
+the entry's latency. Any other entry does nothing by itself.
+
+Entries count only from an admitted sender. The receiver applies them after the
+rest of the frame, which may have admitted it, and drops them otherwise.
+
+An entry of 64 bytes makes the receiver process a whole record, which no limit
+on the frames of a peer covers. The records that an index names therefore count
+like the same records in a frame, together with the cache-affinity records that
+the frame brings for these peers: at most 4 MiB per frame, which is a random
+selection if more are named. At once, a node processes at most 4 MiB from first
+frames and pushes and 4 MiB from replies, for all peers together, or 256 MiB
+decoded. The rest of the exchange never waits for this. A frame whose records
+don't get their turn within 10 seconds mentions nobody by its index, nor does one
+that comes while 64 others wait.
+
+In one case, an entry changes how an unsigned copy counts. If the entry lists a
+lower `seq` than the receiver's own record, and that record was issued less
+than 180 seconds from now, the sender has yet to hear the news. The copy then
+counts as a mention, and the content stays that of the newer record. After 180
+seconds, the copy applies as usual, because a peer that restarted with an
+earlier clock signs newer content with a lower `seq`. An older entry without a
+copy does nothing, as an older signed record does.
+
+Where only signed descriptions of third parties count, there are no such
+copies, and an older entry does nothing. Its sender gets the newer record in the
+same exchange, and mentions the peer once it lists that record.
+
+The copies sent for a peer depend on the other side's index:
+
+| Other side lists | Compatibility mode | Signed gossip required |
+|---|---|---|
+| The same `seq` and `tag` | None | None |
+| No entry, or a lower `seq` | Signed and unsigned | Signed |
+| A higher `seq`, or another `tag` | Unsigned | None |
+
+The unsigned copy stays because a receiver may refuse a signed record that the
+sender accepted, for example while one of the clocks is wrong. A cache-affinity
+record alone is sent when the other side's is at least 30 seconds older and one
+of the two has entries.
+
+The limit on full replies per remote covers entries too. Past it, the responder
+ignores the entries and replies with its own entry and an empty, complete index,
+so that the initiator pushes every copy. The responder thus learns as much as
+from a full first frame. If the initiator isn't admitted, the index in the reply
+is empty and incomplete, and the initiator pushes nothing. A receiver ignores a
+push if its sender is no longer admitted.
+
+A node with more than 32,768 relayed peers sends full frames with an empty,
+incomplete index. It gets no push then, so it learns of new peers from the
+exchanges that it starts itself. A push carries at most 2,048 signed records,
+and what doesn't fit follows in later exchanges.
 
 ### Signed-gossip enforcement and migration
 
@@ -480,6 +593,27 @@ with a warning so other origins can progress. If the sender's own entries cannot
 fit, heartbeats still treat the local error as deferred, neither a peer failure
 nor proof of recovery. Malformed or oversized inbound frames remain protocol
 errors. Frames already within both limits preserve their existing encoding.
+
+A small entry can decode into a large one, because an empty repeated message
+takes 2 or 3 bytes on the wire. Before decoding, a receiver adds up what the
+messages in each frame entry and in the body of each signed record would take.
+None may take more than 32 times its size. This limit covers the messages, not
+the spare room of the lists that hold them: up to four slots for one message, and
+up to twice the messages in a long list.
+
+The entries of one frame may also take at most 256 MiB together, and so may the
+bodies of its signed node records. This total counts all lists with their spare
+room, and all text. A record that turns out to be invalid gives its share back.
+The receiver converts the entries to its own form, and that copy comes on top of
+the total.
+
+A receiver ignores a peer entry about another node that goes over a limit, and a
+signed record whose body does. The rest of the frame still applies, so an honest
+relay is not cut off for passing such an entry on. Any other entry over a limit
+makes the whole frame invalid: ignoring it would hide a second entry of the
+sender, or how many signed records arrived. Nodes list themselves after the peers
+they relay, so relayed peers can use only three quarters of the total, and the
+rest is kept for the sender's own entry and the signed records.
 
 ### PeerAnnouncement
 

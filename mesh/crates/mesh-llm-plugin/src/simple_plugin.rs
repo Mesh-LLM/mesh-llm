@@ -37,6 +37,8 @@ pub struct SimplePlugin {
     operation_router: Option<ToolRouter>,
     openai_exchange_handler: Option<crate::openai_exchange::OpenAiExchangeHandler>,
     request_transform_handler: Option<crate::request_transform::RequestTransformHandler>,
+    stage_session_handler: Option<crate::stage_session::StageSessionHandler>,
+    model_source_handler: Option<crate::model_source::ModelSourceHandler>,
     virtual_model_router: Option<VirtualModelRouter>,
     prompt_router: Option<PromptRouter>,
     resource_router: Option<ResourceRouter>,
@@ -64,6 +66,8 @@ impl SimplePlugin {
             operation_router: None,
             openai_exchange_handler: None,
             request_transform_handler: None,
+            stage_session_handler: None,
+            model_source_handler: None,
             virtual_model_router: None,
             prompt_router: None,
             resource_router: None,
@@ -115,6 +119,22 @@ impl SimplePlugin {
         self
     }
 
+    /// Handle authorization and terminal reports for split inference.
+    /// The manifest must also declare [`crate::stage_session::stage_session`].
+    pub fn with_stage_session<F>(mut self, handler: F) -> Self
+    where
+        F: for<'a, 'ctx> Fn(
+                crate::stage_session::StageSessionEvent,
+                &'a mut PluginContext<'ctx>,
+            ) -> crate::stage_session::StageSessionFuture<'a>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.stage_session_handler = Some(Arc::new(handler));
+        self
+    }
+
     /// Rewrite inference requests at ingress. The manifest must also declare
     /// [`crate::request_transform::request_transform`].
     pub fn with_request_transform<F>(mut self, handler: F) -> Self
@@ -128,6 +148,22 @@ impl SimplePlugin {
             + 'static,
     {
         self.request_transform_handler = Some(Arc::new(handler));
+        self
+    }
+
+    /// Handle host model-source operations (`model_source.v1`). The manifest
+    /// must also declare [`crate::model_source::model_source`].
+    pub fn with_model_source<F>(mut self, handler: F) -> Self
+    where
+        F: for<'a, 'ctx> Fn(
+                crate::model_source::ModelSourceRequest,
+                &'a mut PluginContext<'ctx>,
+            ) -> crate::model_source::ModelSourceFuture<'a>
+            + Send
+            + Sync
+            + 'static,
+    {
+        self.model_source_handler = Some(Arc::new(handler));
         self
     }
 
@@ -439,12 +475,34 @@ impl Plugin for SimplePlugin {
         }))
     }
 
+    async fn stage_session(
+        &mut self,
+        event: crate::stage_session::StageSessionEvent,
+        context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::stage_session::StageSessionDecision>> {
+        match &self.stage_session_handler {
+            Some(handler) => Ok(Some(handler(event, context).await?)),
+            None => Ok(None),
+        }
+    }
+
     async fn transform_request(
         &mut self,
         input: crate::request_transform::RequestTransformInput,
         context: &mut PluginContext<'_>,
     ) -> PluginResult<Option<crate::request_transform::RequestTransformOutput>> {
         match &self.request_transform_handler {
+            Some(handler) => Ok(Some(handler(input, context).await?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn handle_model_source(
+        &mut self,
+        input: crate::model_source::ModelSourceRequest,
+        context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::model_source::ModelSourceResponse>> {
+        match &self.model_source_handler {
             Some(handler) => Ok(Some(handler(input, context).await?)),
             None => Ok(None),
         }

@@ -86,6 +86,8 @@ const MODEL_ROUTE_RETRY_DELAY_MS = 500
 // and adds a safety margin. Keep the compacted retry below 3.5K prompt tokens
 // so it can fit Apple's 4K context window with that margin.
 const CONTEXT_COMPACTION_RETRY_BODY_BYTES = 14_000
+/** The node closes the connection without an answer when a request body is larger. */
+const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024
 
 /**
  * A failed chat request keeps the node's own reason as its message: the
@@ -137,6 +139,17 @@ async function compactResponsesInput(
   }
 
   return undefined
+}
+
+/** The node releases uploads once it has the request; until then only this or their 15-minute expiry does. */
+async function releaseUploads(requestId: string, uploads: AttachmentUploadCache) {
+  if (uploads.size === 0) return
+  await Promise.allSettled(uploads.values())
+  await fetch(`${env.managementApiUrl}/api/objects/abort`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ request_id: requestId })
+  }).catch(() => undefined)
 }
 
 async function waitForModelRouteRetry(abortSignal?: AbortSignal): Promise<boolean> {
@@ -265,8 +278,9 @@ async function* runConnect(
   yield { type: EventType.RUN_STARTED, threadId: requestId, runId: requestId }
 
   let response: Response
+  let posted = false
+  const attachmentUploadCache: AttachmentUploadCache = new Map()
   try {
-    const attachmentUploadCache: AttachmentUploadCache = new Map()
     let requestBody = await buildResponsesInput(
       messages,
       model,
@@ -276,10 +290,17 @@ async function* runConnect(
       attachmentUploadCache
     )
     for (let attempt = 0; ; attempt += 1) {
+      const body = JSON.stringify(requestBody)
+      if (new TextEncoder().encode(body).length > MAX_REQUEST_BODY_BYTES) {
+        throw new Error(
+          'This chat and its files are too large to send. The limit is 8 MB, and files take a third more when sent. Remove a file or start a new chat.'
+        )
+      }
+      posted = !abortSignal?.aborted
       response = await fetch(`${env.managementApiUrl}/api/responses`, {
         method: 'POST',
         headers: chatRequestHeaders(target),
-        body: JSON.stringify(requestBody),
+        body,
         signal: abortSignal
       })
 
@@ -315,6 +336,7 @@ async function* runConnect(
       throw chatRequestError(response, errorBody)
     }
   } catch (err) {
+    if (!posted) void releaseUploads(requestId, attachmentUploadCache)
     if (err instanceof Error && err.name === 'AbortError') return
     throw err
   }
@@ -370,7 +392,7 @@ async function* runConnect(
       continue
     }
 
-    if (event.type === 'response.completed') {
+    if (event.type === 'response.completed' || event.type === 'response.incomplete') {
       const completedAt = nowMs()
       const fallbackTimings = {
         decode_time_ms: firstDeltaAt == null ? undefined : Math.max(0, completedAt - firstDeltaAt),
@@ -388,6 +410,7 @@ async function* runConnect(
           total_time_ms: event.response.timings?.total_time_ms ?? fallbackTimings.total_time_ms
         },
         servedBy: event.response.served_by,
+        incompleteReason: event.response.incomplete_details?.reason,
         ...clientNonce
       })
     }

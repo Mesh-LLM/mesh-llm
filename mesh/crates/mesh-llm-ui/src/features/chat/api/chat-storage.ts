@@ -20,6 +20,9 @@ type StoredChatStateEnvelope = {
 
 type StoredChatStateRecord = ChatState | StoredChatStateEnvelope
 
+/** Contents of the documents attached to one message, in the order of its `documents`. */
+type StoredFiles = string[]
+
 type ResolvedStoredChatState = {
   savedAt: number
   isRecovery: boolean
@@ -29,7 +32,7 @@ type ResolvedStoredChatState = {
 interface ChatDB extends DBSchema {
   state: {
     key: string
-    value: StoredChatStateRecord
+    value: StoredChatStateRecord | StoredFiles
   }
 }
 
@@ -40,6 +43,11 @@ const STORE_NAME = 'state'
 const STATE_KEYS: Record<ChatStorageScope, string> = {
   harness: 'chat-state:harness',
   live: 'chat-state:live'
+}
+/** Then the size and message id. Files don't fit in localStorage, and every save rewrites the chats' record. */
+const FILE_KEY_PREFIXES: Record<ChatStorageScope, string> = {
+  harness: 'chat-files:harness:',
+  live: 'chat-files:live:'
 }
 const LOCAL_STORAGE_KEYS: Record<ChatStorageScope, string> = {
   harness: 'mesh-llm.chat-state.harness',
@@ -54,6 +62,8 @@ const V1_STATE_KEY = 'chat-state'
 export const MAX_CHAT_CONVERSATIONS = 80
 export const MAX_CHAT_THREAD_MESSAGES = 120
 export const MAX_CHAT_MESSAGE_BODY_CHARS = 20_000
+/** About four requests of the largest size the node accepts. */
+const MAX_STORED_DOCUMENT_CHARS = 32 * 1024 * 1024
 const TRUNCATED_MESSAGE_SUFFIX = '\n\n[Message truncated in local history to keep the browser responsive.]'
 const LOCAL_STORAGE_RECOVERY_CONVERSATION_LIMIT = 80
 const LOCAL_STORAGE_RECOVERY_THREAD_MESSAGES = 40
@@ -64,6 +74,11 @@ const saveQueues: Record<ChatStorageScope, Promise<void>> = {
   live: Promise.resolve()
 }
 let lastSavedAt = 0
+/** A streaming reply saves every two seconds, too often to offer a full store the same files each time. */
+const FILE_RETRY_MS = 60_000
+let failedFileWrites = 0
+let nextFileWriteAt = 0
+const fileRetryTimers: Partial<Record<ChatStorageScope, ReturnType<typeof setTimeout>>> = {}
 
 function trimConversations(conversations: ChatConversation[]): ChatConversation[] {
   return conversations.length > MAX_CHAT_CONVERSATIONS ? conversations.slice(0, MAX_CHAT_CONVERSATIONS) : conversations
@@ -137,6 +152,42 @@ function prepareChatStateForStorage(state: ChatState): ChatState {
     conversationGroups: pruneConversationGroups(state.conversationGroups, retainedConversationIds),
     threads: pruneThreads(state.threads, retainedConversationIds),
     activeConversationId: normalizeActiveConversationId(state.activeConversationId, conversations)
+  }
+}
+
+function mapThreadMessages(state: ChatState, map: (message: ThreadMessage) => ThreadMessage): ChatState {
+  return {
+    ...state,
+    threads: Object.fromEntries(Object.entries(state.threads).map(([id, messages]) => [id, messages.map(map)]))
+  }
+}
+
+/** Files by message id, those of the newest chats first. */
+function collectFiles(state: ChatState): Map<string, StoredFiles> {
+  const messages = state.conversations.flatMap(({ id }) => state.threads[id] ?? [])
+  return new Map(
+    messages.flatMap(({ id, documents }) => (documents ? [[id, documents.map(({ value }) => value)] as const] : []))
+  )
+}
+
+/** Stored files by message id. The size is in the key, so a file that can't be read still counts towards the limit. */
+function findStoredFiles(scope: ChatStorageScope, keys: string[]): Map<string, { key: string; size: number }> {
+  const prefix = FILE_KEY_PREFIXES[scope]
+  return new Map(
+    keys
+      .filter((key) => key.startsWith(prefix))
+      .map((key) => {
+        const [size = ''] = key.slice(prefix.length).split(':', 1)
+        return [key.slice(prefix.length + size.length + 1), { key, size: Number(size) }]
+      })
+  )
+}
+
+function withDocumentContents(message: ThreadMessage, contents: StoredFiles = []): ThreadMessage {
+  if (!message.documents) return message
+  return {
+    ...message,
+    documents: message.documents.map((document, index) => ({ ...document, value: contents[index] ?? '' }))
   }
 }
 
@@ -490,58 +541,129 @@ export async function loadChatState(scope: ChatStorageScope): Promise<ChatState 
       })
     }
 
-    return selectedState?.state
+    return selectedState && (await restoreFiles(db, scope, selectedState.state))
   } catch {
     return localState?.state
   }
 }
 
-async function writeChatState(scope: ChatStorageScope, envelope: StoredChatStateEnvelope): Promise<void> {
-  try {
-    const db = await openChatDB()
-    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
-  } catch (_) {
-    void _
-  }
+/** A file that is gone or can't be read leaves its document empty, so a later load can still find it. */
+async function restoreFiles(db: IDBPDatabase<ChatDB>, scope: ChatStorageScope, state: ChatState): Promise<ChatState> {
+  const files = new Map<string, StoredFiles>()
+  const storedFiles = findStoredFiles(scope, await db.getAllKeys(STORE_NAME).catch(() => []))
+  await Promise.allSettled(
+    [...storedFiles].map(async ([messageId, { key }]) => {
+      const contents = await db.get(STORE_NAME, key)
+      if (Array.isArray(contents)) files.set(messageId, contents)
+    })
+  )
+  return mapThreadMessages(state, (message) => withDocumentContents(message, files.get(message.id)))
 }
 
-async function writeChatStateIfNewer(scope: ChatStorageScope, envelope: StoredChatStateEnvelope): Promise<void> {
-  try {
-    const db = await openChatDB()
-    const currentState = resolveStoredChatState(await db.get(STORE_NAME, STATE_KEYS[scope]))
-    if (currentState && currentState.savedAt > envelope.savedAt) return
-    await db.put(STORE_NAME, envelope, STATE_KEYS[scope])
-  } catch (_) {
-    void _
+type ChatStateWrite = {
+  scope: ChatStorageScope
+  envelope: StoredChatStateEnvelope
+  files: Map<string, StoredFiles>
+  onlyIfNewer?: boolean
+  isRetry?: boolean
+}
+
+/** Saves the chats and their files in one transaction, so that neither is ever stored or deleted alone. */
+async function commitChatState(
+  { scope, envelope, files, onlyIfNewer, isRetry }: ChatStateWrite,
+  fileChanges: 'add' | 'keep' | 'drop'
+): Promise<void> {
+  const db = await openChatDB()
+  const tx = db.transaction(STORE_NAME, 'readwrite')
+  if (onlyIfNewer) {
+    const currentState = resolveStoredChatState(await tx.store.get(STATE_KEYS[scope]))
+    // No record means that the chats were cleared, maybe in another tab. A retry must not bring them back.
+    if (currentState ? currentState.savedAt > envelope.savedAt : isRetry) return
   }
+
+  const storedFiles = findStoredFiles(scope, await tx.store.getAllKeys())
+  const staleKeys = new Set([...storedFiles.values()].map(({ key }) => key))
+  const newFiles: [string, StoredFiles][] = []
+  let room = MAX_STORED_DOCUMENT_CHARS
+  for (const [messageId, contents] of fileChanges === 'drop' ? [] : files) {
+    const stored = storedFiles.get(messageId)
+    if (!stored && (fileChanges === 'keep' || !contents.every(Boolean))) continue
+    const size = stored?.size ?? contents.reduce((total, content) => total + content.length, 0)
+    if (size > room) continue
+    room -= size
+    if (stored) staleKeys.delete(stored.key)
+    else newFiles.push([`${FILE_KEY_PREFIXES[scope]}${size}:${messageId}`, contents])
+  }
+  await Promise.all([
+    ...[...staleKeys].map((key) => tx.store.delete(key)),
+    ...newFiles.map(([key, contents]) => tx.store.put(contents, key)),
+    tx.store.put(envelope, STATE_KEYS[scope]),
+    tx.done
+  ])
+}
+
+/** Saves the chats with new files. If that fails, an idle chat tries again too, not only the next save. */
+async function addFiles(write: ChatStateWrite): Promise<boolean> {
+  clearTimeout(fileRetryTimers[write.scope])
+  if (performance.now() >= nextFileWriteAt) {
+    try {
+      await commitChatState(write, 'add')
+      failedFileWrites = 0
+      nextFileWriteAt = 0
+      return true
+    } catch {
+      failedFileWrites += 1
+      if (failedFileWrites > 1) nextFileWriteAt = performance.now() + FILE_RETRY_MS
+    }
+  }
+  fileRetryTimers[write.scope] = setTimeout(
+    () => queueWrite(write.scope, () => addFiles({ ...write, onlyIfNewer: true, isRetry: true })),
+    FILE_RETRY_MS
+  )
+  return false
+}
+
+/** The chats matter more than their files: a store that is too full loses the new files first, then all of them. */
+async function writeChatState(write: ChatStateWrite): Promise<void> {
+  if (await addFiles(write)) return
+  await commitChatState(write, 'keep')
+    .catch(() => commitChatState(write, 'drop'))
+    .catch(() => undefined)
+}
+
+function queueWrite(scope: ChatStorageScope, write: () => Promise<unknown>): Promise<void> {
+  saveQueues[scope] = saveQueues[scope].then(write).then(() => undefined)
+  return saveQueues[scope]
 }
 
 function queueChatStateWrite(
   scope: ChatStorageScope,
   envelope: StoredChatStateEnvelope,
-  options: { onlyIfNewer?: boolean } = {}
+  { files = collectFiles(envelope.state), onlyIfNewer }: Partial<ChatStateWrite> = {}
 ): Promise<void> {
-  const write = saveQueues[scope].then(
-    () => (options.onlyIfNewer ? writeChatStateIfNewer(scope, envelope) : writeChatState(scope, envelope)),
-    () => (options.onlyIfNewer ? writeChatStateIfNewer(scope, envelope) : writeChatState(scope, envelope))
-  )
-  saveQueues[scope] = write.catch(() => undefined)
-  return write
+  return queueWrite(scope, () => writeChatState({ scope, envelope, files, onlyIfNewer }))
 }
 
 export function saveChatState(scope: ChatStorageScope, state: ChatState): Promise<void> {
   const persistedState = prepareChatStateForStorage(state)
-  const envelope = createStoredChatStateEnvelope(persistedState)
+  const envelope = createStoredChatStateEnvelope(
+    mapThreadMessages(persistedState, (message) => withDocumentContents(message))
+  )
   saveLocalChatState(scope, envelope)
-  return queueChatStateWrite(scope, envelope)
+  return queueChatStateWrite(scope, envelope, { files: collectFiles(persistedState) })
 }
 
-export async function clearChatState(scope: ChatStorageScope): Promise<void> {
+export function clearChatState(scope: ChatStorageScope): Promise<void> {
   clearLocalChatState(scope)
-  try {
-    const db = await openChatDB()
-    await db.delete(STORE_NAME, STATE_KEYS[scope])
-  } catch (_) {
-    void _
-  }
+  // Queued, because a save that is still running would write the chats again.
+  return queueWrite(scope, async () => {
+    try {
+      const db = await openChatDB()
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      const fileKeys = (await tx.store.getAllKeys()).filter((key) => key.startsWith(FILE_KEY_PREFIXES[scope]))
+      await Promise.all([...[STATE_KEYS[scope], ...fileKeys].map((key) => tx.store.delete(key)), tx.done])
+    } catch (_) {
+      void _
+    }
+  })
 }

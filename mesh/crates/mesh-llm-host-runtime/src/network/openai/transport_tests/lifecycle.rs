@@ -397,8 +397,9 @@ async fn retry_then_stream_cancellation_keeps_one_metadata_only_parent() {
         1,
         "only the parent persists a summary"
     );
-    assert!(
-        sink.artifact_pointers().is_empty(),
+    assert_eq!(
+        sink.artifact_captures.load(AtomicOrdering::Relaxed),
+        0,
         "metadata-only retry and stream lifecycle paths never persist raw body artifacts"
     );
     assert_eq!(records.len(), 2, "both transport attempts are durable");

@@ -23,13 +23,17 @@ workflow.
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
 | Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked` |
-| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
+| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also checks portable ZIP entry names, the tray install, that a failed install keeps the previous version, and the retry of the Skippy build after a Git Bash crash, with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` / Depot 4 vCPU | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-skippy-runtime.sh` builds the runtime from the selected Skippy source; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `scripts/ci-split-stage-loss-smoke.py` (the same split; the other stage owner is killed mid-stream and the coordinator must serve again), `just test-with-runtime --locked` |
 | CPU host smoke | `macos-15` / Depot, `windows-2022`, `windows-11-arm` | Pinned runs only: `just build backend=cpu` builds the host with its adjacent source-built CPU runtime, then `scripts/ci-cpu-host-smoke.py --adjacent-runtime` uses it with an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
+
+The Linux Test job also runs `just test-sdk-task-routing` separately from the
+workspace suite. This tests the packaged SDK's peer routing and local-only
+behavior without enabling the host's default `onnx-task-runtime` feature.
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and

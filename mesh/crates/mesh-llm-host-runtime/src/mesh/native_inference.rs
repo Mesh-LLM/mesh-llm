@@ -1,4 +1,4 @@
-//! Provider-bound native inference. No loopback sockets or HTTP messages.
+//! Provider-bound native inference. Only plugin targets use an HTTP last hop.
 use super::*;
 use crate::runtime::activity_policy::{AdmissionResult, IngressType};
 use crate::sdk::native::{ChatCompletionStream, Model, ModelTarget, NativeChatRequest};
@@ -47,24 +47,26 @@ struct NativeBackend {
 type NativeBackends = HashMap<String, BTreeMap<String, NativeBackend>>;
 
 pub(crate) struct NativeInferenceState {
+    /// Drives admitted inference independently of any caller runtime.
+    runtime: tokio::runtime::Handle,
     backends: tokio::sync::RwLock<NativeBackends>,
     slots: Arc<tokio::sync::Semaphore>,
     stream_slots: Arc<tokio::sync::Semaphore>,
     stream_idle_millis: std::sync::atomic::AtomicU64,
-    /// Lane capacity of local plugin chat models, from their endpoints.
-    plugin_capacity: std::sync::Mutex<HashMap<String, crate::sdk::capacity::LaneCapacity>>,
+    api_port: std::sync::atomic::AtomicU16,
 }
 
 impl Default for NativeInferenceState {
     fn default() -> Self {
         Self {
+            runtime: tokio::runtime::Handle::current(),
             backends: Default::default(),
             slots: Arc::new(tokio::sync::Semaphore::new(MAX_NATIVE_REQUESTS)),
             stream_slots: Arc::new(tokio::sync::Semaphore::new(MAX_NATIVE_REQUESTS)),
             stream_idle_millis: std::sync::atomic::AtomicU64::new(
                 NATIVE_STREAM_IDLE.as_millis() as u64
             ),
-            plugin_capacity: Default::default(),
+            api_port: Default::default(),
         }
     }
 }
@@ -139,17 +141,19 @@ impl Node {
     pub(crate) async fn native_models(&self) -> Result<Vec<Model>> {
         let mut models = Vec::new();
         let mut local = self.hosted_models().await;
-        // A local plugin's chat models are native targets too.
-        let plugin_models = self.plugin_chat_models().await;
-        self.refresh_plugin_capacity(&plugin_models).await;
-        crate::models::append_external_inference_models(&mut local, &plugin_models);
         let mut descriptors = self.served_model_descriptors().await;
-        descriptors.extend(
-            self.plugin_inference_descriptors()
-                .await
-                .into_iter()
-                .filter(|d| plugin_models.contains(&d.identity.model_name)),
-        );
+        // A plugin can expose the same name through multiple task protocols.
+        // Keep exactly one chat descriptor, preferring a native model's metadata.
+        for descriptor in self.plugin_inference_descriptors().await {
+            let name = &descriptor.identity.model_name;
+            if descriptor.metadata.as_ref().and_then(|m| m.workload_class)
+                == Some(ModelWorkloadClass::CausalGeneration)
+                && !local.contains(name)
+            {
+                local.push(name.clone());
+                descriptors.push(descriptor);
+            }
+        }
         append_models(&mut models, self.endpoint.id(), &local, descriptors);
         // Keep provider records separate. Merging by model name can advertise
         // an effort unsupported by the provider that actually receives work.
@@ -319,7 +323,7 @@ impl Node {
 
     async fn execute_native_chat(&self, mut call: NativeChatRequest) -> Result<serde_json::Value> {
         if let Some(plugin) = self.prepare_plugin_chat(&mut call, None).await? {
-            return plugin.complete(call.request).await;
+            return plugin.complete().await;
         }
         let mut prepared = self.prepare_native_chat(call, None).await?;
         let request = std::mem::take(&mut prepared.request);

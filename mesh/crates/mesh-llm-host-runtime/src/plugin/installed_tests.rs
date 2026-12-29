@@ -49,6 +49,7 @@ fn installed_capsules(store_root: &Path, enabled: bool) -> InstalledPluginMetada
 fn capsules_entry(command: Option<&str>) -> PluginConfigEntry {
     PluginConfigEntry {
         operation_bindings: Vec::new(),
+        approve_operations: Vec::new(),
         name: "capsules".into(),
         enabled: None,
         web_ui_enabled: None,
@@ -69,6 +70,7 @@ fn capsules_entry(command: Option<&str>) -> PluginConfigEntry {
 fn builtin_off(name: &str) -> PluginConfigEntry {
     PluginConfigEntry {
         operation_bindings: Vec::new(),
+        approve_operations: Vec::new(),
         name: name.into(),
         enabled: Some(false),
         ..capsules_entry(None)
@@ -190,6 +192,38 @@ fn settings_only_entry_runs_the_enabled_store_copy() {
             .is_some_and(|metadata| metadata.allowed_surfaces.is_none()),
         "a managed install carries no legacy surface record"
     );
+}
+
+#[test]
+#[serial_test::serial]
+fn only_an_empty_configured_grant_opts_out_of_the_installed_one() {
+    let store = tempfile::TempDir::new().unwrap();
+    let mut metadata = installed_capsules(store.path(), true);
+    let package = mesh_llm_plugin_manager::store::InstalledOpenAiExchangeAccess {
+        endpoints: vec!["chat_completions".into()],
+        phases: vec!["exchange_finished".into()],
+        ..Default::default()
+    };
+    let empty = mesh_llm_config::OpenAiExchangeGrant::default();
+
+    for (package, configured, granted, opted_out) in [
+        (package.clone(), None, true, false),
+        (package, Some(empty), false, true),
+        // A package that asks for nothing is not an operator's decision.
+        (Default::default(), None, false, false),
+    ] {
+        metadata.manifest.as_mut().unwrap().openai_exchange_hook = Some(package);
+        PluginStore::new(store.path()).save(&metadata).unwrap();
+        let mut entry = capsules_entry(None);
+        entry.openai_exchange_grant = configured;
+        let resolved = with_plugin_dir(store.path(), || configured_external_plugin_spec(&entry));
+        let Ok(ConfiguredExternalPlugin::Active(spec)) = resolved else {
+            panic!("the plugin itself must still start");
+        };
+        let kept = spec.openai_exchange_grant.as_deref();
+        assert_eq!(kept.is_some_and(|grant| !grant.is_empty()), granted);
+        assert_eq!(kept.is_some_and(|grant| grant.is_empty()), opted_out);
+    }
 }
 
 #[test]

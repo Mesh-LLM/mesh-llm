@@ -28,6 +28,9 @@ async fn spawn_upstream() -> (String, Arc<std::sync::Mutex<Vec<serde_json::Value
                 let mut buf = [0u8; 8192];
                 let (head, body) = loop {
                     let n = stream.read(&mut buf).await.unwrap();
+                    if n == 0 {
+                        return;
+                    }
                     request.extend_from_slice(&buf[..n]);
                     let text = String::from_utf8_lossy(&request).to_string();
                     let Some((head, body)) = text.split_once("\r\n\r\n") else {
@@ -168,15 +171,19 @@ async fn plugin_endpoint_model_is_a_native_target_locally_and_over_real_mesh() {
     let (address, bodies) = spawn_upstream().await;
     let provider = plugin_node(address).await;
 
+    let (handle, _) = crate::sdk::EmbeddedServeHandle::for_native_task_test(provider.clone());
+    let capacity = handle
+        .runtime_capacity(MODEL)
+        .unwrap()
+        .expect("capacity observed before discovery");
+    assert_eq!(capacity.execution_lanes, 1);
+    assert_eq!(capacity.context_tokens_per_lane, 32768);
     let models = provider.native_models().await.unwrap();
     let local = models
         .iter()
         .find(|model| model.target.serving_id == MODEL)
         .expect("plugin model is listed");
     assert_eq!(local.target.provider_node_id, provider.id().to_string());
-    let capacity = provider.plugin_capacity(MODEL).expect("capacity observed");
-    assert_eq!(capacity.execution_lanes, 1);
-    assert_eq!(capacity.context_tokens_per_lane, 32768);
 
     let response = provider
         .native_chat_completion(call(&provider, false))
@@ -187,6 +194,20 @@ async fn plugin_endpoint_model_is_a_native_target_locally_and_over_real_mesh() {
     // The request reaches the plugin under the exact serving ID.
     assert!(bodies.lock().unwrap().iter().all(|b| b["model"] == MODEL));
 
+    let client = connect(&provider).await;
+    let response = client
+        .native_chat_completion(call(&provider, false))
+        .await
+        .unwrap();
+    assert_eq!(response["choices"][0]["message"]["content"], "hello");
+    assert_eq!(streamed_text(&client, &provider).await, "hello");
+    assert_eq!(bodies.lock().unwrap().len(), 4);
+
+    client.endpoint.close().await;
+    provider.endpoint.close().await;
+}
+
+async fn connect(provider: &Node) -> Node {
     let client = Node::new_for_tests(NodeRole::Host { http_port: 9 })
         .await
         .unwrap();
@@ -199,14 +220,150 @@ async fn plugin_endpoint_model_is_a_native_target_locally_and_over_real_mesh() {
         .connect_to_peer(provider.endpoint_addr_for_advertisement())
         .await
         .unwrap();
-    let response = client
-        .native_chat_completion(call(&provider, false))
+    client
+}
+
+fn endpoint(address: String) -> crate::plugin::InferenceEndpointRoute {
+    crate::plugin::InferenceEndpointRoute {
+        plugin_name: "engine".into(),
+        endpoint_id: "upstream".into(),
+        protocol: Some("openai_compatible".into()),
+        address,
+        observe_local_inference: false,
+        models: vec![MODEL.into()],
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn policy_stops_local_and_peer_chat_before_dispatch() {
+    use crate::plugin::selected_attempt_test_support::{PolicyDeny, policy_probe};
+    let (address, bodies) = spawn_upstream().await;
+    let provider = Node::new_for_tests(NodeRole::Host { http_port: 9 })
         .await
         .unwrap();
-    assert_eq!(response["choices"][0]["message"]["content"], "hello");
-    assert_eq!(streamed_text(&client, &provider).await, "hello");
-    assert_eq!(bodies.lock().unwrap().len(), 4);
-
+    let (probe, seen) = policy_probe(
+        Some(u64::MAX),
+        false,
+        PolicyDeny {
+            status: Some(402),
+            reason: Some("private reason".into()),
+            ..Default::default()
+        },
+    )
+    .await;
+    probe
+        .manager
+        .set_test_inference_endpoints(vec![endpoint(address)])
+        .await;
+    provider.set_plugin_manager(probe.manager).await;
+    let client = connect(&provider).await;
+    for caller in [&provider, &client] {
+        let error = caller
+            .native_chat_completion(call(&provider, false))
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("policy denied"), "{error}");
+        assert!(!error.to_string().contains("private reason"));
+        if caller.id() == provider.id() {
+            assert_eq!(
+                error
+                    .downcast_ref::<skippy_inference_api::InferenceError>()
+                    .unwrap()
+                    .status()
+                    .as_u16(),
+                402
+            );
+        }
+        let mut stream = caller
+            .native_chat_completion_stream(call(&provider, true))
+            .await
+            .unwrap();
+        let error = stream.next_chunk().await.unwrap().unwrap_err();
+        assert!(error.to_string().contains("policy denied"), "{error}");
+        assert!(stream.next_chunk().await.is_none());
+    }
+    assert_eq!(seen.lock().unwrap().len(), 4);
+    assert!(bodies.lock().unwrap().is_empty());
     client.endpoint.close().await;
     provider.endpoint.close().await;
+}
+
+#[tokio::test]
+async fn refuses_the_bound_api_port_even_before_the_host_claim() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let node = Node::new_for_tests(NodeRole::Worker).await.unwrap();
+    node.record_native_api_listener(&listener, 0);
+    let manager = PluginManager::for_test_summaries(Vec::new());
+    manager
+        .set_test_inference_endpoints(vec![endpoint(format!(
+            "http://localhost:{}",
+            listener.local_addr().unwrap().port()
+        ))])
+        .await;
+    node.set_plugin_manager(manager).await;
+    let error = node
+        .native_chat_completion(call(&node, false))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("Mesh API port"));
+}
+
+#[tokio::test]
+async fn native_model_shadows_plugin_descriptor_and_capacity() {
+    let (address, _) = spawn_upstream().await;
+    let provider = plugin_node(address).await;
+    let (native, backend, _) = super::tests::serving_node(Some(vec!["high".into()])).await;
+    let manager = provider.plugin_manager().await.unwrap();
+    let mut route = endpoint("http://127.0.0.1:9".into());
+    route.models = vec!["native-test".into()];
+    manager.set_test_inference_endpoints(vec![route]).await;
+    native.set_plugin_manager(manager).await;
+    let models = native.native_models().await.unwrap();
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].thinking_efforts, Some(vec!["high".into()]));
+    let (handle, _) = crate::sdk::EmbeddedServeHandle::for_native_task_test(provider.clone());
+    assert!(handle.runtime_capacity(MODEL).unwrap().is_some());
+    let collector = provider.runtime_data_collector();
+    collector.register_runtime_instance(MODEL, "pending");
+    assert!(handle.runtime_capacity(MODEL).unwrap().is_none());
+    collector.unregister_runtime_instance("pending");
+    provider
+        .register_native_backend(MODEL, "no-observation", 9, Some(backend), None, None)
+        .await;
+    assert!(handle.runtime_capacity(MODEL).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn invocation_guards_follow_stream_until_done() {
+    use crate::mesh::request_tier::{InferenceRequestTier, with_request_tier};
+    let (address, _) = spawn_upstream().await;
+    let provider = plugin_node(address).await;
+    let manager = provider.plugin_manager().await.unwrap();
+    let mut request = call(&provider, true);
+    let scope = provider.entry_private_scope();
+    let plugin = super::super::with_private_scope(
+        Some(scope),
+        with_request_tier(
+            InferenceRequestTier::Mesh,
+            provider.prepare_plugin_chat(&mut request, None),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut chunks = plugin.stream();
+    use futures_util::StreamExt;
+    assert!(chunks.next().await.unwrap().is_ok());
+    assert_eq!(
+        manager.nested_request_tier("engine"),
+        InferenceRequestTier::Mesh
+    );
+    assert!(manager.private_nested_scope("engine").is_some());
+    assert!(chunks.next().await.unwrap().is_ok());
+    assert!(chunks.next().await.is_none());
+    assert_eq!(
+        manager.nested_request_tier("engine"),
+        InferenceRequestTier::Local
+    );
+    assert!(manager.private_nested_scope("engine").is_none());
 }

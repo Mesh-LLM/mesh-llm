@@ -1,51 +1,110 @@
-//! Native chat for a model a local plugin inference endpoint serves.
-//!
-//! A plugin model is a native target like any other: it is listed by
-//! `native_models`, admitted under the same activity policy and slots, and
-//! answered over the same in-process and QUIC paths. Only the last hop
-//! differs: the OpenAI request is forwarded to the plugin's loopback endpoint
-//! instead of an in-process backend.
+//! Native chat selected on this provider, with an HTTP last hop to the plugin.
 use super::*;
+use crate::network::openai::ingress::plugin_gpu_handoff;
+use crate::plugin::{
+    private_invocations::PrivateInvocationGuard, tiered_invocations::TieredInvocationGuard,
+};
+use crate::sdk::embedded_openai::SseDecoder;
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 
 const CHAT_PATH: &str = "/v1/chat/completions";
 
-/// An admitted plugin chat; holds its slot until the call ends.
 pub(super) struct PluginChat {
-    url: String,
+    response: reqwest::Response,
+    guards: PluginGuards,
+}
+
+struct PluginGuards {
+    tier: Option<TieredInvocationGuard>,
+    private: Option<PrivateInvocationGuard>,
+    _gpu: Option<plugin_gpu_handoff::PluginGpuHandoffLease>,
     _slot: tokio::sync::OwnedSemaphorePermit,
     _inflight: InflightRequestGuard,
 }
 
+impl PluginGuards {
+    // On cancellation or a broken connection the plugin may still be
+    // working. Drop unfinished guards so the restrictions linger.
+    fn finish(self) {
+        if let Some(guard) = self.tier {
+            guard.finish();
+        }
+        if let Some(guard) = self.private {
+            guard.finish();
+        }
+    }
+}
+
 impl Node {
-    /// The plugin endpoint that answers `call`, when no native backend serves
-    /// its model on this node and a local plugin does.
+    /// Record the actual bound port even before a plugin claims the host role.
+    pub(crate) fn record_native_api_listener(&self, listener: &tokio::net::TcpListener, port: u16) {
+        self.native_inference.api_port.store(
+            listener.local_addr().map_or(port, |addr| addr.port()),
+            Ordering::Relaxed,
+        );
+    }
+
+    pub(crate) fn plugin_capacity(
+        &self,
+        model: &str,
+    ) -> Option<crate::sdk::capacity::LaneCapacity> {
+        if self
+            .native_inference
+            .backends
+            .try_read()
+            .ok()?
+            .contains_key(model)
+        {
+            return None;
+        }
+        let manager = self.plugin_manager.try_lock().ok()?.clone()?;
+        manager.chat_capacity(model)
+    }
+
     pub(super) async fn prepare_plugin_chat(
         &self,
         call: &mut NativeChatRequest,
         requester: Option<EndpointId>,
     ) -> Result<Option<PluginChat>> {
         normalize_target(call)?;
+        let model = &call.target.serving_id;
         if call.target.provider_node_id != self.endpoint.id().to_string()
             || self
                 .native_inference
                 .backends
                 .read()
                 .await
-                .contains_key(&call.target.serving_id)
+                .contains_key(model)
         {
             return Ok(None);
         }
-        let Some(manager) = self.plugin_manager.lock().await.clone() else {
+        let Some(manager) = self.plugin_manager().await else {
             return Ok(None);
         };
         let Some(endpoint) = manager
-            .inference_endpoint_for_request(&call.target.serving_id, CHAT_PATH)
+            .inference_endpoint_for_request(model, CHAT_PATH)
             .await?
         else {
             return Ok(None);
         };
+        let url = crate::network::openai::endpoint_url(&endpoint.address, CHAT_PATH)?;
+        let port = url
+            .port_or_known_default()
+            .context("missing plugin endpoint port")?;
+        anyhow::ensure!(
+            port != self.native_inference.api_port.load(Ordering::Relaxed)
+                && !matches!(self.role().await, NodeRole::Host { http_port } if http_port == port),
+            "plugin endpoint points at the Mesh API port"
+        );
+        let scope = super::current_private_scope();
+        anyhow::ensure!(
+            scope.is_none()
+                || crate::plugin::inference_observation::plugin_endpoint::is_loopback_http_address(
+                    url.as_str()
+                ),
+            "private inference requires a local plugin endpoint"
+        );
         let ingress = if requester.is_some() {
             IngressType::RemoteQuicHttp
         } else {
@@ -62,191 +121,111 @@ impl Node {
             .clone()
             .try_acquire_owned()
             .context("native inference capacity exhausted")?;
-        Ok(Some(PluginChat {
-            url: crate::network::openai::endpoint_url(&endpoint.address, CHAT_PATH)?,
+        let inflight = self.begin_inflight_request();
+        let name = &endpoint.plugin_name;
+        // A Rust caller can populate flattened extra fields directly.
+        anyhow::ensure!(
+            !call.request.extra.contains_key("model") && !call.request.extra.contains_key("stream"),
+            "plugin request duplicates model or stream"
+        );
+        let body = serde_json::to_vec(&call.request)?;
+        crate::plugin::exchange_policy::admit_plugin_chat(&manager, name, &url, &body, requester)
+            .await?;
+        let builder = match url.scheme() {
+            "http" => mesh_llm_system::local_http::local_http_client_builder(),
+            "https" => reqwest::Client::builder()
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none()),
+            _ => anyhow::bail!("unsupported plugin endpoint scheme"),
+        };
+        let request = builder
+            .build()
+            .context("build plugin HTTP client")?
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body);
+        let gpu = Box::pin(plugin_gpu_handoff::acquire_lease(self, name, Some(model)))
+            .await
+            .map_err(anyhow::Error::msg)?;
+        let guards = PluginGuards {
+            tier: manager
+                .begin_tiered_invocation(name, super::request_tier::current_request_tier()),
+            private: scope.map(|nodes| manager.begin_private_invocation(name, Some(nodes))),
+            _gpu: gpu,
             _slot: slot,
-            _inflight: self.begin_inflight_request(),
-        }))
-    }
-}
-
-impl Node {
-    /// Refresh the lane capacity of local plugin chat models from each
-    /// endpoint's OpenAI model listing. The listing's `context_length` (or
-    /// vLLM's `max_model_len`) is the lane context; an endpoint that names no
-    /// concurrency is counted as one lane, the most it is known to serve.
-    pub(super) async fn refresh_plugin_capacity(&self, models: &[String]) {
-        let manager = self.plugin_manager.lock().await.clone();
-        let mut observed = HashMap::new();
-        if let Some(manager) = manager {
-            for model in models {
-                let Ok(Some(endpoint)) = manager
-                    .inference_endpoint_for_request(model, CHAT_PATH)
-                    .await
-                else {
-                    continue;
-                };
-                if let Some(capacity) = endpoint_capacity(&endpoint.address, model).await {
-                    observed.insert(model.clone(), capacity);
-                }
-            }
+            _inflight: inflight,
+        };
+        let response = request
+            .send()
+            .await
+            .context("plugin inference endpoint is unreachable")?;
+        let status = response.status();
+        if !status.is_success() {
+            guards.finish();
+            anyhow::bail!("plugin inference endpoint returned {status}");
         }
-        *self
-            .native_inference
-            .plugin_capacity
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = observed;
+        Ok(Some(PluginChat { response, guards }))
     }
-
-    /// The last observed capacity of a local plugin chat model.
-    pub(crate) fn plugin_capacity(
-        &self,
-        model: &str,
-    ) -> Option<crate::sdk::capacity::LaneCapacity> {
-        self.native_inference
-            .plugin_capacity
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get(model)
-            .copied()
-    }
-}
-
-async fn endpoint_capacity(
-    address: &str,
-    model: &str,
-) -> Option<crate::sdk::capacity::LaneCapacity> {
-    let url = crate::network::openai::endpoint_url(address, "/v1/models").ok()?;
-    let listing: Value = reqwest::Client::new()
-        .get(url)
-        .timeout(Duration::from_secs(2))
-        .send()
-        .await
-        .ok()?
-        .json()
-        .await
-        .ok()?;
-    capacity_from_listing(&listing, model, now_unix_ms())
-}
-
-fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_millis() as u64)
-}
-
-fn capacity_from_listing(
-    listing: &Value,
-    model: &str,
-    captured_at_unix_ms: u64,
-) -> Option<crate::sdk::capacity::LaneCapacity> {
-    let entry = listing["data"]
-        .as_array()?
-        .iter()
-        .find(|entry| entry["id"] == model)?;
-    let context = ["context_length", "max_model_len"]
-        .iter()
-        .find_map(|key| entry[key].as_u64())
-        .filter(|context| *context > 0)?;
-    let lanes = ["max_concurrent_requests", "parallel"]
-        .iter()
-        .find_map(|key| entry[key].as_u64())
-        .filter(|lanes| *lanes > 0)
-        .unwrap_or(1);
-    Some(crate::sdk::capacity::LaneCapacity {
-        execution_lanes: lanes,
-        context_tokens_per_lane: context,
-        context_pool_tokens: context.checked_mul(lanes)?,
-        captured_at_unix_ms,
-    })
 }
 
 impl PluginChat {
-    pub(super) async fn complete(&self, mut request: ChatCompletionRequest) -> Result<Value> {
-        request.stream = false;
-        let response = post(&self.url, &request).await?;
-        response.json().await.context("decode plugin chat response")
+    pub(super) async fn complete(self) -> Result<Value> {
+        let value: Value = self
+            .response
+            .json()
+            .await
+            .context("decode plugin chat response")?;
+        self.guards.finish();
+        check_response(value)
     }
 
-    /// Chunks of a streamed chat, each one `chat.completion.chunk` object.
-    pub(super) async fn stream(
-        &self,
-        mut request: ChatCompletionRequest,
-    ) -> Result<impl Stream<Item = Result<Value>> + Unpin + use<>> {
-        request.stream = true;
-        let response = post(&self.url, &request).await?;
-        Ok(Box::pin(sse_chunks(response.bytes_stream())))
+    pub(super) fn stream(self) -> impl Stream<Item = Result<Value>> + Unpin {
+        Box::pin(sse_chunks(self.response.bytes_stream(), Some(self.guards)))
     }
 }
 
-async fn post(url: &str, request: &ChatCompletionRequest) -> Result<reqwest::Response> {
-    let response = reqwest::Client::new()
-        .post(url)
-        .json(request)
-        .send()
-        .await
-        .context("plugin inference endpoint is unreachable")?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        anyhow::bail!("plugin inference endpoint returned {status}: {body}");
-    }
-    Ok(response)
+fn check_response(value: Value) -> Result<Value> {
+    anyhow::ensure!(
+        value.is_object() && value["error"].is_null(),
+        "plugin inference failed"
+    );
+    Ok(value)
 }
 
-/// Decode OpenAI server-sent events into chunk objects, ending at `[DONE]`.
 fn sse_chunks<B: AsRef<[u8]>>(
     bytes: impl Stream<Item = reqwest::Result<B>> + Unpin,
+    guards: Option<PluginGuards>,
 ) -> impl Stream<Item = Result<Value>> {
-    futures_util::stream::unfold(
-        (bytes, Vec::<u8>::new(), false),
-        |(mut bytes, mut buffer, done)| async move {
-            if done {
-                return None;
-            }
+    futures_util::stream::try_unfold(
+        (bytes, SseDecoder::default(), guards),
+        |(mut bytes, mut decoder, guards)| async move {
             loop {
-                if let Some(end) = buffer.windows(2).position(|w| w == b"\n\n") {
-                    let event: Vec<u8> = buffer.drain(..end + 2).collect();
-                    let data = String::from_utf8_lossy(&event)
-                        .lines()
-                        .filter_map(|line| line.trim_end_matches('\r').strip_prefix("data:"))
-                        .map(str::trim_start)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if data.is_empty() {
+                if let Some(event) = decoder.pop() {
+                    anyhow::ensure!(
+                        event.event_type.as_deref() != Some("error"),
+                        "plugin inference failed"
+                    );
+                    if event.data.trim() == "[DONE]" {
+                        if let Some(guards) = guards {
+                            guards.finish();
+                        }
+                        return Ok(None);
+                    }
+                    if event.data.is_empty() {
                         continue;
                     }
-                    if data == "[DONE]" {
-                        return None;
-                    }
-                    let chunk = serde_json::from_str::<Value>(&data)
-                        .context("decode plugin chat chunk")
-                        .and_then(|chunk| match chunk.get("error") {
-                            Some(error) => Err(anyhow::anyhow!("plugin inference: {error}")),
-                            None => Ok(chunk),
-                        });
-                    let failed = chunk.is_err();
-                    return Some((chunk, (bytes, buffer, failed)));
+                    let value =
+                        serde_json::from_str(&event.data).context("decode plugin chat chunk")?;
+                    return Ok(Some((check_response(value)?, (bytes, decoder, guards))));
                 }
-                match bytes.next().await {
-                    Some(Ok(part)) => {
-                        buffer.extend_from_slice(part.as_ref());
-                        // Normalise CRLF event separators.
-                        if buffer.windows(4).any(|w| w == b"\r\n\r\n") {
-                            buffer = String::from_utf8_lossy(&buffer)
-                                .replace("\r\n", "\n")
-                                .into_bytes();
-                        }
-                    }
-                    Some(Err(error)) => {
-                        let error = anyhow::Error::new(error).context("plugin chat stream failed");
-                        return Some((Err(error), (bytes, buffer, true)));
-                    }
-                    None => {
-                        let error = anyhow::anyhow!("plugin chat stream ended before [DONE]");
-                        return Some((Err(error), (bytes, buffer, true)));
-                    }
-                }
+                let part = bytes
+                    .next()
+                    .await
+                    .context("plugin chat stream ended before [DONE]")?
+                    .context("plugin chat stream failed")?;
+                decoder
+                    .push(part.as_ref())
+                    .context("invalid plugin event stream")?;
             }
         },
     )
@@ -256,60 +235,42 @@ fn sse_chunks<B: AsRef<[u8]>>(
 mod tests {
     use super::*;
 
-    fn decode(parts: &[&'static str]) -> Vec<Result<Value>> {
+    async fn decode(parts: &[&[u8]]) -> Vec<Result<Value>> {
         let stream = futures_util::stream::iter(parts.iter().map(|p| Ok::<_, reqwest::Error>(*p)));
-        tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap()
-            .block_on(sse_chunks(stream).collect())
+        sse_chunks(stream, None).collect().await
     }
 
-    #[test]
-    fn capacity_comes_from_the_endpoint_listing() {
-        let listing = serde_json::json!({"data":[
-            {"id":"other","context_length":8},
-            {"id":"m","context_length":4096,"max_concurrent_requests":4}
-        ]});
-        let capacity = capacity_from_listing(&listing, "m", 7).unwrap();
-        assert_eq!(capacity.execution_lanes, 4);
-        assert_eq!(capacity.context_tokens_per_lane, 4096);
-        assert_eq!(capacity.context_pool_tokens, 16384);
-        let vllm = serde_json::json!({"data":[{"id":"m","max_model_len":2048}]});
-        assert_eq!(
-            capacity_from_listing(&vllm, "m", 7)
-                .unwrap()
-                .execution_lanes,
-            1
-        );
-        let unknown = serde_json::json!({"data":[{"id":"m"}]});
-        assert!(capacity_from_listing(&unknown, "m", 7).is_none());
+    #[tokio::test]
+    async fn decodes_every_byte_split_including_utf8_and_done_delimiters() {
+        let data = "data: {\"a\":1}\r\n\r\ndata: {\"c\":\"é中\"}\r\n\r\n: keepalive\n\ndata: [DONE]\r\n\r\n".as_bytes();
+        for split in 0..=data.len() {
+            let chunks = decode(&[&data[..split], &data[split..]]).await;
+            let values: Vec<Value> = chunks.into_iter().map(Result::unwrap).collect();
+            assert_eq!(
+                values,
+                [serde_json::json!({"a":1}), serde_json::json!({"c":"é中"})],
+                "split {split}"
+            );
+        }
     }
 
-    #[test]
-    fn decodes_split_events_until_done() {
-        let chunks = decode(&[
-            "data: {\"a\":1}\n",
-            "\ndata: {\"a\"",
-            ":2}\r\n\r\n: keepalive\n\ndata: [DONE]\n\n",
-        ]);
-        let values: Vec<Value> = chunks.into_iter().map(Result::unwrap).collect();
-        assert_eq!(
-            values,
-            vec![serde_json::json!({"a":1}), serde_json::json!({"a":2})]
-        );
-    }
-
-    #[test]
-    fn a_stream_cut_before_done_is_an_error() {
-        let chunks = decode(&["data: {\"a\":1}\n\n"]);
+    #[tokio::test]
+    async fn a_stream_cut_before_done_is_an_error() {
+        let chunks = decode(&[b"data: {\"a\":1}\n\n"]).await;
         assert_eq!(chunks.len(), 2);
         assert!(chunks[1].is_err());
     }
 
-    #[test]
-    fn an_error_event_ends_the_stream() {
-        let chunks = decode(&["data: {\"error\":{\"message\":\"x\"}}\n\ndata: {}\n\n"]);
+    #[tokio::test]
+    async fn an_error_event_ends_the_stream_without_publishing_the_error_body() {
+        let chunks = decode(&[b"data: {\"error\":{\"message\":\"secret\"}}\n\ndata: {}\n\n"]).await;
         assert_eq!(chunks.len(), 1);
-        assert!(chunks[0].is_err());
+        assert!(
+            !chunks[0]
+                .as_ref()
+                .unwrap_err()
+                .to_string()
+                .contains("secret")
+        );
     }
 }

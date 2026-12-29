@@ -2,6 +2,14 @@
 
 ## Read local runtime capacity
 
+For a plugin chat model, the host reads capacity from the endpoint's
+`GET /v1/models` health probe at startup and about every 15 seconds.
+The first positive `context_length` or `max_model_len` gives tokens per lane.
+The first positive `max_concurrent_requests` or `parallel` gives the lane
+count, which defaults to one. Without a context size, capacity is unknown.
+You can read capacity before listing models. A registered built-in backend
+takes precedence even when its capacity is unknown.
+
 For a started serving node and an exact local serving ID:
 
 ```rust,no_run
@@ -34,8 +42,12 @@ mesh-llm-sdk = { version = "0.81.0" }
 
 Native discovery returns one entry per provider and serving ID. Its
 `thinking_efforts` advertises only model-specific effort strings, preserving
-unknown (`None`) separately from an observed empty list. Local inference runs
-in process and remote inference uses mesh transport, without loopback HTTP.
+unknown (`None`) separately from an observed empty list.
+
+Built-in models run in process. For a plugin chat model, the selected provider
+posts to the plugin's OpenAI-compatible HTTP endpoint. Peer requests reach
+that provider over native QUIC. The provider applies admission policy before
+dispatch and never retries on another provider.
 
 ```rust,no_run
 use mesh_llm_sdk::{MeshNode, inference::{
@@ -155,6 +167,35 @@ metadata and provider observations are typed. A provider's runtime context limit
 or thinking controls do not describe every replica. Missing metadata remains
 unknown. See [Mesh model discovery](../MODEL_DISCOVERY.md) for complete shapes.
 
+## Run a task on this node only
+
+`run_task` prefers a compatible local model and can select a peer. Use
+`TaskRouting::LocalOnly` to keep a typed task on the embedded node. Start the
+node with `MeshNode::builder().serve()` to load a model and enable SDK inference.
+
+```rust,no_run
+use mesh_llm_sdk::{MeshNode, task::{TaskError, TaskRequest, TaskResponse, TaskRouting}};
+
+async fn embed_here(node: &MeshNode, model: &str) -> Result<Vec<Vec<f32>>, TaskError> {
+    let request = TaskRequest::Embed { input: vec!["text to embed".into()] };
+    let response = node.run_task_with_routing(model, request, TaskRouting::LocalOnly).await?;
+    let TaskResponse::Embed { embeddings, .. } = response else {
+        return Err(TaskError::backend("expected embeddings"));
+    };
+    Ok(embeddings)
+}
+```
+
+Local models configured for on-demand loading are eligible. If this node
+cannot run the requested operation, lookup returns `TaskErrorKind::ModelUnavailable`
+with the local model's advertised operations when available. Local-only ONNX
+media requests, including OCR, return `TaskErrorKind::Unsupported` in builds
+without `onnx-task-runtime`. Runtime and request failures retain their typed errors. `run_task_with_routing_cancellable` also takes
+a future that resolves when the caller cancels the request.
+
+See [examples for all nine tasks](../../docs-site/content/sdks/sdk-rust.mdx#run-a-task-on-this-node-only)
+for request variants and result handling.
+
 ## Invoke document OCR
 
 Upload bytes to a model discovered with the `DocumentOcr` workload:
@@ -218,7 +259,10 @@ let node = config
 Configuration and owner-control revisions live in memory. The app supplies the
 desired configuration again on restart. Use `.state_dir(...)` to choose the
 base directory for application state such as the logging store. The regular builder's
-`.config_path(...)` starts a node with file-backed Mesh configuration.
+`.config_path(...)` starts a node with file-backed Mesh configuration. A file
+that does not exist yet is read as an empty config, so a new profile can start
+without one. A typo in the path does the same: the node then uses the built-in
+relays unless the builder names others.
 
 Installed plugin settings go through the plugin manifest's schema when the
 node starts. Use `mesh.upsert_plugin(name)?.set_setting(key, value)` to assign

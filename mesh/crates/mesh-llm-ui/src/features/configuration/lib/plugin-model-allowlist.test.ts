@@ -11,16 +11,12 @@ const LISTS = [['sold', 'also-sold'], ['a,b', 'c'], ['[]', 'sold'], [' padded ']
 
 describe('plugin model allowlist', () => {
   it('recognizes only the plugin entry models key', () => {
-    expect(isPluginModelAllowlist({ canonicalPath: 'plugin.demo.models' })).toBe(true)
-    expect(
-      isPluginModelAllowlist({
-        canonicalPath: 'plugin.com.example.models',
-        tomlSection: 'plugin.com.example',
-        tomlKey: 'models'
-      })
-    ).toBe(true)
-    expect(isPluginModelAllowlist({ canonicalPath: 'plugin.demo.args' })).toBe(false)
-    expect(isPluginModelAllowlist({ canonicalPath: 'plugin.demo.settings.models' })).toBe(false)
+    const demo = { pluginName: 'demo' }
+    expect(isPluginModelAllowlist({ ...demo, canonicalPath: 'plugin.demo.models' })).toBe(true)
+    expect(isPluginModelAllowlist({ pluginName: 'com.example', canonicalPath: 'plugin.com.example.models' })).toBe(true)
+    expect(isPluginModelAllowlist({ ...demo, canonicalPath: 'plugin.demo.args' })).toBe(false)
+    expect(isPluginModelAllowlist({ ...demo, canonicalPath: 'plugin.demo.settings.models' })).toBe(false)
+    expect(isPluginModelAllowlist({ ...demo, canonicalPath: 'plugin.demo.startup.models' })).toBe(false)
   })
 
   it('round-trips every list through the form value', () => {

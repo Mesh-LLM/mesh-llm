@@ -28,6 +28,7 @@ export function overlayDefaultsValues(
     settings: harnessDefaults.settings.map((setting) => ({
       ...setting,
       baselineValue: setting.baselineValue ?? setting.control.value,
+      storedValue: defaultsValues[setting.id],
       control: cloneControlValue(setting.control, defaultsValues[setting.id] ?? setting.control.value)
     }))
   }

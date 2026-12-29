@@ -3,6 +3,7 @@ pub(crate) mod default_plugin_policy;
 mod request;
 mod request_dispatch;
 
+use super::batch_file::with_its_program;
 use super::config::{ExternalPluginSpec, PluginHostMode};
 use super::plugin_manifest_overview;
 use super::support::{PluginTimeout, plugin_error, serialize_params, summarize_capabilities};
@@ -15,15 +16,18 @@ use super::{
 use crate::runtime_data::RuntimeDataProducer;
 use anyhow::{Context, Result, bail};
 use mesh_llm_plugin::{MeshVisibility, STARTUP_DISABLED_ERROR_CODE};
+use mesh_llm_system::program::launchable_program;
+use process_wrap::tokio::ChildWrapper;
 use rmcp::model::{InitializeRequestParams, ServerConfig};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use tokio::process::{Child, Command};
+use tokio::process::Command;
 use tokio::sync::{Mutex, mpsc, oneshot};
 
+mod connection_wait;
 mod exchange_request;
 #[cfg(test)]
 mod exchange_request_tests;
@@ -64,6 +68,9 @@ pub(crate) struct ExternalPlugin {
     rpc_bridge: Arc<Mutex<Option<Arc<dyn PluginRpcBridge>>>>,
     runtime_data_producer: RuntimeDataProducer,
     restart_lock: Arc<Mutex<()>>,
+    /// Keeps the mesh events in order ([`Self::send_mesh_event`]).
+    mesh_event_order: Mutex<()>,
+    pub(super) mesh_events: Arc<super::mesh_event_queue::MeshEventQueue>,
     stopping: AtomicBool,
     /// Set when a node takes this plugin's manager
     /// ([`Self::expect_mesh_snapshots`]). The node sends every plugin its
@@ -99,7 +106,7 @@ pub(crate) struct PluginRuntime {
     /// Whether this generation's manifest declares `inference_observation`;
     /// meaningful once `status_declaration` is no longer pending.
     pub(crate) declares_inference_observation: bool,
-    pub(crate) _child: Option<Child>,
+    pub(crate) _child: Option<Box<dyn ChildWrapper>>,
     connection_task: tokio::task::JoinHandle<()>,
     pub(crate) outbound_tx: mpsc::Sender<proto::Envelope>,
     pub(crate) pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<proto::Envelope>>>>>,
@@ -124,7 +131,7 @@ impl ExternalPlugin {
         self.installed_artifact_sha256.as_deref()
     }
     pub fn exchange_grant(&self) -> Option<&mesh_llm_config::OpenAiExchangeGrant> {
-        self.spec.openai_exchange_grant.as_deref()
+        self.spec.exchange_grant()
     }
 
     /// The models the operator allows this plugin's inference endpoints to
@@ -181,6 +188,8 @@ impl ExternalPlugin {
             rpc_bridge,
             runtime_data_producer,
             restart_lock: Arc::new(Mutex::new(())),
+            mesh_event_order: Mutex::new(()),
+            mesh_events: Arc::default(),
             stopping: AtomicBool::new(false),
             announce_starts: AtomicBool::new(false),
             next_request_id: AtomicU64::new(1),
@@ -277,11 +286,16 @@ impl ExternalPlugin {
     }
 
     fn configured_child_command(&self, endpoint: &str, transport: &str) -> Command {
-        let mut child = Command::new(&self.spec.command);
+        // A command with a folder is started as written, never resolved: the
+        // identity of an installed plugin depends on it.
+        let mut child = Command::new(launchable_program(&self.spec.command));
         child.args(&self.spec.args);
         child.env("MESH_LLM_PLUGIN_ENDPOINT", endpoint);
         child.env("MESH_LLM_PLUGIN_TRANSPORT", transport);
         child.env("MESH_LLM_PLUGIN_NAME", &self.spec.name);
+        // The node's own inherited console URL may name another node's console;
+        // only the spec (the generated value or the operator's) may supply it.
+        child.env_remove(super::config::CONSOLE_URL_ENV);
         for (key, value) in &self.spec.env {
             child.env(key, value);
         }
@@ -296,8 +310,12 @@ impl ExternalPlugin {
         child
     }
 
-    fn spawn_child_process(&self, endpoint: &str, transport: &str) -> Result<Child> {
-        self.configured_child_command(endpoint, transport)
+    fn spawn_child_process(
+        &self,
+        endpoint: &str,
+        transport: &str,
+    ) -> Result<Box<dyn ChildWrapper>> {
+        with_its_program(self.configured_child_command(endpoint, transport))
             .spawn()
             .with_context(|| {
                 format!(
@@ -310,26 +328,30 @@ impl ExternalPlugin {
     async fn await_plugin_connection(
         &self,
         listener: LocalListener,
-        child_pid: Option<u32>,
+        child: &mut dyn ChildWrapper,
     ) -> Result<LocalStream> {
-        let stream = tokio::time::timeout(self.spec.startup.connect_timeout(), listener.accept())
-            .await
-            .with_context(|| format!("Timed out waiting for plugin '{}'", self.spec.name))??;
+        let stream = tokio::time::timeout(
+            self.spec.startup.connect_timeout(),
+            connection_wait::connection_or_exit(&self.spec.name, listener.accept(), child),
+        )
+        .await
+        .with_context(|| format!("Timed out waiting for plugin '{}'", self.spec.name))??;
         if self.spec.openai_exchange_grant.is_some() {
-            socket_auth::authenticate(&stream, child_pid)?;
+            // Read now: a process that has ended no longer owns its ID.
+            socket_auth::authenticate(&stream, child.id())?;
         }
         Ok(stream)
     }
 
     async fn install_runtime(
         &self,
-        child: Option<Child>,
+        child: Option<Box<dyn ChildWrapper>>,
         stream: LocalStream,
     ) -> Result<(u64, mpsc::Sender<proto::Envelope>, PendingResponses)> {
         let managed_models = super::model_assets::managed_models_from_env(&self.spec.env)?;
         let authenticated_peer = socket_auth::is_authenticated(
             &stream,
-            child.as_ref().and_then(Child::id),
+            child.as_ref().and_then(|child| child.id()),
             self.in_process.is_some(),
         );
         self.authenticated_peer
@@ -394,6 +416,7 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::MODEL_REQUIREMENTS.to_string(),
                         mesh_llm_plugin::models::ASSET_CAPABILITY.to_string(),
                         mesh_llm_plugin::host_capabilities::PEER_BLOCKS.to_string(),
+                        mesh_llm_plugin::host_capabilities::OPERATION_APPROVAL.to_string(),
                         mesh_llm_plugin::host_capabilities::RECEIPT_EVIDENCE.to_string(),
                         mesh_llm_plugin::host_capabilities::OPENAI_EXCHANGE.to_string(),
                         mesh_llm_plugin::host_capabilities::PLUGIN_KEYS.to_string(),
@@ -401,6 +424,10 @@ impl ExternalPlugin {
                         mesh_llm_plugin::host_capabilities::LOCAL_INFERENCE_OBSERVATION.to_string(),
                         mesh_llm_plugin::host_capabilities::LOCAL_CHANNELS.to_string(),
                         mesh_llm_plugin::host_capabilities::REQUEST_TRANSFORM.to_string(),
+                        mesh_llm_plugin::host_capabilities::STAGE_SESSION.to_string(),
+                        mesh_llm_plugin::host_capabilities::MODEL_SOURCE.to_string(),
+                        mesh_llm_plugin::host_capabilities::VIRTUAL_MODEL_DECISIONS.to_string(),
+                        mesh_llm_plugin::host_capabilities::WELL_KNOWN.to_string(),
                         mesh_llm_plugin::peer_evidence::HOST_CAPABILITY.to_string(),
                     ],
                 }),
@@ -492,10 +519,14 @@ impl ExternalPlugin {
                 tracing::warn!(plugin = %self.spec.name,
                     "plugin requests OpenAI prompt or response body access; only explicit host grants authorize observation");
             }
-            mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
-                manifest.openai_exchange_hook.as_deref(),
-                self.spec.openai_exchange_grant.as_deref(),
-            )?;
+            let grant = self.spec.openai_exchange_grant.as_deref();
+            // The operator's empty grant turns off the hook, even a required one.
+            if grant.is_none_or(|grant| !grant.is_empty()) {
+                mesh_llm_plugin::openai_exchange::negotiate_openai_exchange(
+                    manifest.openai_exchange_hook.as_deref(),
+                    grant,
+                )?;
+            }
             status_publication::validate_declaration(&self.spec.name, manifest)?;
         }
         Ok(())
@@ -518,7 +549,7 @@ impl ExternalPlugin {
                 }
                 self.handle_runtime_failure(
                     Some(generation),
-                    format!("Plugin '{}' failed initialize: {err}", self.spec.name),
+                    format!("Plugin '{}' failed initialize: {err:#}", self.spec.name),
                 )
                 .await;
                 Err(err)
@@ -598,7 +629,23 @@ impl ExternalPlugin {
 
         self.authenticated_peer.store(false, Ordering::Release);
         self.publish_starting_summary().await;
+        match self.launch_and_connect().await {
+            Ok((generation, outbound_tx, pending)) => {
+                self.finish_startup(generation, outbound_tx, pending).await
+            }
+            Err(error) => {
+                self.handle_runtime_failure(None, format!("{error:#}"))
+                    .await;
+                Err(error)
+            }
+        }
+    }
 
+    /// Gets a connection to a new process of this plugin. Called under the
+    /// restart lock.
+    async fn launch_and_connect(
+        &self,
+    ) -> Result<(u64, mpsc::Sender<proto::Envelope>, PendingResponses)> {
         #[cfg(test)]
         if let Some(address) = self
             .spec
@@ -607,22 +654,19 @@ impl ExternalPlugin {
             .and_then(|url| url.strip_prefix("test+tcp://"))
         {
             let stream = tokio::net::TcpStream::connect(address).await?;
-            let (generation, outbound_tx, pending) =
-                self.install_runtime(None, LocalStream::Tcp(stream)).await?;
-            return self.finish_startup(generation, outbound_tx, pending).await;
+            return self.install_runtime(None, LocalStream::Tcp(stream)).await;
         }
 
         if let Some(runner) = &self.in_process {
             let stream = super::in_process::start_in_process(&self.spec.name, runner);
-            let (generation, outbound_tx, pending) = self.install_runtime(None, stream).await?;
-            return self.finish_startup(generation, outbound_tx, pending).await;
+            return self.install_runtime(None, stream).await;
         }
 
         #[cfg(test)]
         if let Some(remote_url) = self.spec.test_url.as_deref()
             && url::Url::parse(remote_url).is_ok_and(|url| url.scheme() == "tcp")
         {
-            return super::transport::reject_remote_control(remote_url);
+            super::transport::reject_remote_control(remote_url)?;
         }
 
         let listener = bind_local_listener(&self.instance_id, &self.spec.name).await?;
@@ -630,13 +674,13 @@ impl ExternalPlugin {
         let transport = listener.transport_name();
         self.log_waiting_for_connection(&listener);
 
-        let child = self.spawn_child_process(&endpoint, transport)?;
-        let pid = child.id();
-        self.summary.lock().await.pid = pid;
+        let mut child = self.spawn_child_process(&endpoint, transport)?;
+        self.summary.lock().await.pid = child.id();
 
-        let stream = self.await_plugin_connection(listener, pid).await?;
-        let (generation, outbound_tx, pending) = self.install_runtime(Some(child), stream).await?;
-        self.finish_startup(generation, outbound_tx, pending).await
+        let stream = self
+            .await_plugin_connection(listener, child.as_mut())
+            .await?;
+        self.install_runtime(Some(child), stream).await
     }
 
     async fn finish_startup(
@@ -659,7 +703,7 @@ impl ExternalPlugin {
                     Ok(())
                 }
                 Err(error) => {
-                    self.handle_runtime_failure(Some(generation), error.to_string())
+                    self.handle_runtime_failure(Some(generation), format!("{error:#}"))
                         .await;
                     Err(error)
                 }
@@ -670,7 +714,7 @@ impl ExternalPlugin {
                 }
                 self.handle_runtime_failure(
                     Some(generation),
-                    format!("Plugin '{}' failed startup: {error}", self.spec.name),
+                    format!("Plugin '{}' failed startup: {error:#}", self.spec.name),
                 )
                 .await;
                 Err(error)
@@ -734,6 +778,14 @@ impl ExternalPlugin {
 
     pub(crate) async fn manifest_snapshot(&self) -> Option<proto::PluginManifest> {
         self.manifest.lock().await.clone()
+    }
+
+    /// Makes every reader of this plugin's manifest wait until the guard drops.
+    #[cfg(test)]
+    pub(in crate::plugin) async fn hold_manifest(
+        &self,
+    ) -> tokio::sync::MutexGuard<'_, Option<proto::PluginManifest>> {
+        self.manifest.lock().await
     }
 
     /// How long one operation may take before the host gives up on it: the
@@ -886,7 +938,11 @@ impl ExternalPlugin {
         .await
     }
 
+    /// Events take turns. Senders that wait for room in the queue may fill it in
+    /// any order, and a plugin that hears last that a peer came keeps one that
+    /// is gone.
     pub(crate) async fn send_mesh_event(&self, event: proto::MeshEvent) -> Result<()> {
+        let _turn = self.mesh_event_order.lock().await;
         self.send_unsolicited(proto::envelope::Payload::MeshEvent(event), "mesh events")
             .await
     }

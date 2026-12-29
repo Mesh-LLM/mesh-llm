@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use skippy_protocol::{FlashAttentionType, StageKvCacheCodec, StageKvCacheMode};
+use skippy_protocol::{
+    CachePersistencePolicy, FlashAttentionType, StageKvCacheCodec, StageKvCacheMode,
+};
 use skippy_runtime::package::PackageGenerationInfo;
 use skippy_serving::SpeculativeDecodeConfig;
 
@@ -176,6 +178,9 @@ pub struct ResolvedStageKvCacheTemplate {
     pub min_tokens: Option<u64>,
     pub shared_prefix_stride_tokens: Option<u64>,
     pub shared_prefix_record_limit: Option<usize>,
+    /// How finished turns, deltas and shutdown flushes reach the disk tier; `None` leaves the
+    /// serving defaults.
+    pub persistence: Option<CachePersistencePolicy>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

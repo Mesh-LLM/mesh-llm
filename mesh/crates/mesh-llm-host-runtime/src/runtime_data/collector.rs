@@ -22,9 +22,8 @@ use super::producers::{RuntimeDataProducer, RuntimeDataSource};
 use super::runtime_status::{RuntimeStatusDerivationInput, derive_runtime_status};
 use super::snapshots::{
     HardwareViewInput, HardwareViewSnapshot, LocalInstancesSnapshot, ModelRouteStats,
-    ModelViewInput, ModelViewSnapshot, PluginDataKey, PluginDataSnapshot, PluginEndpointKey,
-    PluginEndpointsSnapshot, RuntimeDataSnapshots, RuntimeStatusSnapshot, StatusViewInput,
-    StatusViewSnapshot,
+    ModelViewInput, ModelViewSnapshot, PluginDataKey, PluginEndpointKey, RuntimeDataSnapshots,
+    RuntimeStatusSnapshot, StatusViewInput, StatusViewSnapshot,
 };
 use super::subscriptions::{
     RuntimeDataDirty, RuntimeDataSubscriptionState, RuntimeDataSubscriptions,
@@ -154,27 +153,30 @@ impl RuntimeDataCollector {
     }
 
     pub(crate) fn runtime_status_snapshot(&self) -> RuntimeStatusSnapshot {
-        self.snapshots().runtime_status
+        self.with_runtime_status(Clone::clone)
     }
 
     pub(crate) fn runtime_processes_snapshot(&self) -> Vec<RuntimeProcessSnapshot> {
-        self.runtime_status_snapshot().local_processes
+        self.with_runtime_status(|status| status.local_processes.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshot(&self) -> RuntimeLlamaRuntimeSnapshot {
-        self.runtime_status_snapshot().llama_runtime
+        self.with_runtime_status(|status| status.llama_runtime.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshots_by_model(
         &self,
     ) -> BTreeMap<String, RuntimeLlamaRuntimeSnapshot> {
-        self.runtime_status_snapshot().llama_runtime_by_model
+        self.with_runtime_status(|status| status.llama_runtime_by_model.clone())
     }
 
+    #[cfg(test)]
     pub(crate) fn runtime_llama_snapshots_by_instance(
         &self,
     ) -> BTreeMap<String, RuntimeLlamaRuntimeSnapshot> {
-        self.runtime_status_snapshot().llama_runtime_by_instance
+        self.with_runtime_status(|status| status.llama_runtime_by_instance.clone())
     }
 
     pub(crate) fn routing_snapshot(&self) -> RoutingCollectorSnapshot {
@@ -305,14 +307,6 @@ impl RuntimeDataCollector {
         })
     }
 
-    pub(crate) fn plugin_data_snapshot(&self) -> PluginDataSnapshot {
-        self.snapshots().plugin_data
-    }
-
-    pub(crate) fn plugin_endpoints_snapshot(&self) -> PluginEndpointsSnapshot {
-        self.snapshots().plugin_endpoints
-    }
-
     pub(crate) fn plugins_snapshot(&self) -> PluginsSnapshotView {
         let snapshots = self.snapshots();
         plugins_snapshot(&snapshots.plugin_data, &snapshots.plugin_endpoints)
@@ -343,6 +337,7 @@ impl RuntimeDataCollector {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn publish_plugin_endpoint(
         &self,
         key: PluginEndpointKey,
@@ -350,6 +345,38 @@ impl RuntimeDataCollector {
     ) -> bool {
         self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
             upsert_plugin_endpoint(&mut snapshots.plugin_endpoints, key, value)
+        })
+    }
+
+    /// Publish a complete health round in one snapshot. Routes no longer
+    /// declared by this plugin disappear in the same update.
+    pub(crate) fn replace_plugin_endpoints(
+        &self,
+        plugin: &str,
+        endpoints: Vec<PluginEndpointSummary>,
+    ) -> bool {
+        if endpoints
+            .iter()
+            .any(|endpoint| endpoint.plugin_name != plugin)
+        {
+            return false;
+        }
+        self.update_snapshots(RuntimeDataDirty::PLUGINS, |snapshots| {
+            let snapshot = &mut snapshots.plugin_endpoints;
+            let before = snapshot.entries.len();
+            snapshot.entries.retain(|key, _| {
+                key.plugin_name != plugin
+                    || endpoints.iter().any(|e| e.endpoint_id == key.endpoint_id)
+            });
+            let mut changed = before != snapshot.entries.len();
+            for endpoint in endpoints {
+                let key = PluginEndpointKey {
+                    plugin_name: endpoint.plugin_name.clone(),
+                    endpoint_id: endpoint.endpoint_id.clone(),
+                };
+                changed |= upsert_plugin_endpoint(snapshot, key, endpoint);
+            }
+            changed
         })
     }
 

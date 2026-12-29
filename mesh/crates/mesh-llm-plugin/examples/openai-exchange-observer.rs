@@ -51,6 +51,11 @@ async fn main() -> anyhow::Result<()> {
             "virtual_echo",
         ));
     }
+    if args.iter().any(|arg| arg == "--require-approval") {
+        builder = builder.item(mesh_llm_plugin::capability(
+            mesh_llm_plugin::host_capabilities::OPERATION_APPROVAL,
+        ));
+    }
     let manifest = builder.build();
     if std::env::args().any(|arg| arg == "--manifest") {
         println!("{}", mesh_llm_plugin::package_manifest_json(&manifest)?);

@@ -1,7 +1,6 @@
 use super::{
     LocalOpenAiModelStartSpec, RuntimeOptions, RuntimeResourcePlanningProfile,
-    SkippyNativeLogForwardingGuard, acquire_instance_runtime,
-    apply_runtime_cli_speculative_overrides, apply_runtime_config_options,
+    SkippyNativeLogForwardingGuard, acquire_instance_runtime, apply_runtime_config_options,
     build_startup_model_specs, cleanup_run_auto_runtime_dir, configure_run_auto_process_state,
     emit_shutdown, openai_guardrail_policy_handle, preflight_pinned_startup_models,
     resolve_local_model_only_startup_models, runtime_model_required_bytes,
@@ -19,10 +18,10 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-const OPENAI_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const OPENAI_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Result<()> {
+    super::local_synthetic::validate_safety_constraints(options)?;
     anyhow::ensure!(!options.client, "--local-model-only cannot run as a client");
     anyhow::ensure!(
         !options.auto && options.discover.is_none() && options.join.is_empty(),
@@ -73,6 +72,14 @@ pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Res
         options.plugin.is_none() && options.swarm_capture.is_none(),
         "--local-model-only does not start plugins or swarm capture"
     );
+    if let Some(download_source) = options.download_source.as_deref() {
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+        let normalized = mesh_llm_config::normalize_source_name(download_source);
+        anyhow::ensure!(
+            normalized == "auto" || normalized == mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE,
+            "--local-model-only does not start plugins; use --download-source huggingface or omit it"
+        );
+    }
     anyhow::ensure!(
         !options.auto_update,
         "--local-model-only does not perform release updates"
@@ -182,23 +189,19 @@ async fn run_local_model_only_inner(
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
     let serving_hooks_factory = native_serving_plugin_factory(&options)?;
     let mut config = plugin::load_config(options.config.as_deref())?;
-    // Composed first, so it only fills gaps: the explicit CLI overrides below
-    // run after and win, and anything already in the config file is already
-    // present and therefore left alone.
-    let strategy_plan = crate::runtime::serving_strategy::apply_serving_strategy(
-        &mut config,
-        options.strategy,
-        crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
-            auto_balance_requested: options.auto_balance,
-        },
-    );
+    let strategy_plan = super::run_auto::apply_cli_config_overrides(&mut config, &options);
     crate::runtime::serving_strategy::log_strategy_plan(&strategy_plan);
-    apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
-    super::run_auto::apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
     let host_ram_offload = config.gpu.host_ram_offload.unwrap_or(false);
     mesh_llm_system::capacity::set_process_host_ram_offload(host_ram_offload);
+    // Respect the operator's `[downloads].sources` config (never forcing
+    // Hugging Face over an explicit plugin-only configuration). Because
+    // `--local-model-only` does not start plugins, uncached plugin-only models
+    // fail closed rather than silently contacting Hugging Face.
+    crate::models::download_policy::configure_download_policy(
+        &config,
+        options.download_source.as_deref(),
+    );
     // Task 16: same OTLP-specific runtime-event telemetry consumer as the
     // mesh-serve path in `run_auto.rs`; a disabled or failed exporter
     // degrades to a no-op instance and never affects startup. Installs its
@@ -285,6 +288,7 @@ async fn run_local_model_only_inner(
         config_model_id: model.config_model_id.as_deref(),
         model_path: &model.resolved_path,
         model_bytes,
+        local_only: false,
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
@@ -401,10 +405,6 @@ async fn run_loaded_local_model(
     // fixes deferral D2) -- degrade rather than fabricate an uncorrelated
     // root.
     let (_, model, _death_rx) = start_local_openai_model(launch, model_name, None).await?;
-    if let Err(error) = wait_for_openai_ready(&model, bind_addr).await {
-        model.shutdown().await;
-        return Err(error);
-    }
 
     let ready_url = format!("http://{}:{}/v1", connect_ip(bind_addr), bind_addr.port());
     let _ = emit_event(OutputEvent::ApiReady {
@@ -437,30 +437,6 @@ async fn run_loaded_local_model(
         crate::runtime_events::driver::finalize_engine_driver(driver).await;
     }
     outcome.map(|_| ())
-}
-
-async fn wait_for_openai_ready(
-    model: &super::LocalRuntimeModelHandle,
-    bind_addr: SocketAddr,
-) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + OPENAI_STARTUP_TIMEOUT;
-    loop {
-        let status = model.openai_server_status();
-        if status.state == EmbeddedState::Failed {
-            anyhow::bail!(
-                "local OpenAI API failed during startup: {}",
-                status.last_error.as_deref().unwrap_or("unknown error")
-            );
-        }
-        if status.state == EmbeddedState::Ready && status.bind_addr == bind_addr {
-            return Ok(());
-        }
-        anyhow::ensure!(
-            tokio::time::Instant::now() < deadline,
-            "local OpenAI API did not bind {bind_addr}"
-        );
-        tokio::time::sleep(OPENAI_STATUS_POLL_INTERVAL).await;
-    }
 }
 
 async fn wait_for_openai_exit_or_shutdown(

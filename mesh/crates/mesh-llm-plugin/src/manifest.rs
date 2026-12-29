@@ -42,6 +42,7 @@ pub enum ManifestEntry {
     PeerEvidenceVerifier(proto::PeerEvidenceVerifierManifest),
     PluginStatus(proto::PluginStatusManifest),
     InferenceObservation(proto::InferenceObservationManifest),
+    ModelSource(proto::ModelSourceManifest),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -97,6 +98,18 @@ impl PluginManifestBuilder {
             ManifestEntry::PluginStatus(status) => self.manifest.plugin_status = Some(status),
             ManifestEntry::InferenceObservation(observation) => {
                 self.manifest.inference_observation = Some(observation)
+            }
+            ManifestEntry::ModelSource(model_source) => {
+                let capability = crate::model_source::MODEL_SOURCE_CAPABILITY;
+                if !self
+                    .manifest
+                    .capabilities
+                    .iter()
+                    .any(|existing| existing == capability)
+                {
+                    self.manifest.capabilities.push(capability.to_string());
+                }
+                self.manifest.model_source = Some(model_source);
             }
         }
     }

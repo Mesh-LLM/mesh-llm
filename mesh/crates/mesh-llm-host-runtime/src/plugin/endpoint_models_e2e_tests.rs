@@ -12,7 +12,7 @@ async fn spawn_upstream() -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}/v1", listener.local_addr().unwrap());
     let handle = tokio::spawn(async move {
-        let body = r#"{"data":[{"id":"sold"},{"id":"unpriced"},{"id":"also-unpriced"}]}"#;
+        let body = r#"{"data":[{"id":"sold","parameter_count_b":32},{"id":"unpriced","parameter_count_b":70},{"id":"also-unpriced"}]}"#;
         loop {
             let Ok((mut stream, _)) = listener.accept().await else {
                 return;
@@ -100,6 +100,20 @@ async fn only_allowed_endpoint_models_are_advertised_and_routed() {
     };
     assert_eq!(models_of("limited"), ["sold"]);
     assert_eq!(models_of("open"), ["sold", "unpriced", "also-unpriced"]);
+
+    // A stated size follows the allowlist: the hidden model's size stays hidden.
+    assert_eq!(
+        manager
+            .endpoint_parameter_counts_b("limited", "upstream")
+            .await,
+        BTreeMap::from([("sold".to_string(), 32.0)])
+    );
+    assert_eq!(
+        manager
+            .endpoint_parameter_counts_b("open", "upstream")
+            .await,
+        BTreeMap::from([("sold".to_string(), 32.0), ("unpriced".to_string(), 70.0)])
+    );
 
     // Asking for an excluded model by name reaches only the open plugin.
     let route = manager

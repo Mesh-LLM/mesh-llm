@@ -1,16 +1,23 @@
 use crate::logging::OpenAiRouteObserver;
 use crate::mesh;
+use crate::network::openai::client_nonce::ClientNonce;
 use crate::network::openai::client_stream::ClientStream;
+use crate::network::openai::context_budget::preferred_context_budget;
 use crate::network::openai::transport as proxy;
+use crate::plugin::nested_exchanges::ParentTurn;
 use crate::plugin::{BridgeFuture, PluginManager, PluginRpcBridge, RpcResult, proto};
 use mesh_llm_events::logging::events::TokenUsage;
-use mesh_llm_plugin::{HostInferenceRequest, HostInferenceResponse};
-use mesh_llm_plugin::{VirtualModelCandidate, VirtualModelInvocation};
+use mesh_llm_plugin::{
+    HostDecisionRequest, HostDecisionResponse, HostInferenceRequest, HostInferenceResponse,
+};
+use mesh_llm_plugin::{VirtualModelCandidate, VirtualModelInvocation, VirtualModelSpecialty};
 use std::sync::Arc;
 
 mod exchange_admission;
 mod progress;
+mod reply_digests;
 mod stream_adapters;
+pub(crate) use reply_digests::ReplyDigestSink;
 
 #[cfg(test)]
 mod private_bridge_tests;
@@ -33,10 +40,22 @@ impl InferenceRpcBridge {
         }
     }
 
+    #[cfg(test)]
     pub(crate) async fn infer(
         &self,
         plugin_name: &str,
         params_json: &str,
+    ) -> Result<RpcResult, proto::ErrorResponse> {
+        self.infer_under(plugin_name, params_json, None).await
+    }
+
+    /// Run a plugin's nested inference call. `parent` is the virtual-model
+    /// turn that made it, when known.
+    async fn infer_under(
+        &self,
+        plugin_name: &str,
+        params_json: &str,
+        parent: Option<ParentTurn>,
     ) -> Result<RpcResult, proto::ErrorResponse> {
         let mut request: HostInferenceRequest = serde_json::from_str(params_json)
             .map_err(|error| invalid_params(format!("invalid inference request: {error}")))?;
@@ -83,6 +102,15 @@ impl InferenceRpcBridge {
                     super::nested_inference::ExclusiveGpuCallerCapability::new(id),
                 )
             });
+        let host_request_id = capability
+            .as_ref()
+            .map(super::nested_inference::SingleModelCapability::request_id)
+            .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id));
+        let parent_exchange = parent.map(|turn| {
+            let id = host_request_id
+                .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
+            super::nested_inference::ParentExchange::new(id, turn)
+        });
         let mut request_builder = self
             .client
             .post(format!(
@@ -91,11 +119,11 @@ impl InferenceRpcBridge {
             ))
             .timeout(timeout)
             .json(&request.request);
-        if let Some(request_id) = capability
-            .as_ref()
-            .map(super::nested_inference::SingleModelCapability::request_id)
-            .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id))
-        {
+        if let Some(request_id) = host_request_id.or_else(|| {
+            parent_exchange
+                .as_ref()
+                .map(super::nested_inference::ParentExchange::request_id)
+        }) {
             request_builder =
                 request_builder.header("x-request-id", request_id.as_uuid().to_string());
         }
@@ -139,6 +167,120 @@ impl InferenceRpcBridge {
             result_json: serde_json::to_string(&result).map_err(internal)?,
         })
     }
+
+    /// Run a plugin's nested System One `/v1/decisions` read.
+    async fn decide_under(
+        &self,
+        plugin_name: &str,
+        params_json: &str,
+        parent: Option<ParentTurn>,
+    ) -> Result<RpcResult, proto::ErrorResponse> {
+        let mut request: HostDecisionRequest = serde_json::from_str(params_json)
+            .map_err(|error| invalid_params(format!("invalid decision request: {error}")))?;
+        let model_id = request
+            .model_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .unwrap_or(super::automatic::DIRECTIVE)
+            .to_string();
+        if !super::automatic::is_directive(&model_id)
+            && self
+                .plugins
+                .virtual_model_for_model(&model_id)
+                .await
+                .map_err(internal)?
+                .is_some()
+        {
+            return Err(invalid_params(format!(
+                "nested decision read cannot target virtual model '{model_id}'"
+            )));
+        }
+        let object = request
+            .request
+            .as_object_mut()
+            .ok_or_else(|| invalid_params("request must be a JSON object"))?;
+        object.insert("model".into(), model_id.clone().into());
+        let timeout = std::time::Duration::from_millis(
+            request.timeout_ms.unwrap_or(15_000).clamp(1, 300_000),
+        );
+        let capability = super::automatic::is_directive(&model_id)
+            .then(super::nested_inference::SingleModelCapability::new);
+        let exclusive_gpu_caller = self
+            .plugins
+            .has_active_exclusive_gpu_handoff(plugin_name)
+            .then(|| {
+                let id = capability
+                    .as_ref()
+                    .map(|cap| cap.request_id())
+                    .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
+                (
+                    id,
+                    super::nested_inference::ExclusiveGpuCallerCapability::new(id),
+                )
+            });
+        let host_request_id = capability
+            .as_ref()
+            .map(super::nested_inference::SingleModelCapability::request_id)
+            .or_else(|| exclusive_gpu_caller.as_ref().map(|(id, _)| *id));
+        let parent_exchange = parent.map(|turn| {
+            let id = host_request_id
+                .unwrap_or_else(mesh_llm_events::logging::identifiers::RequestId::new);
+            super::nested_inference::ParentExchange::new(id, turn)
+        });
+        let mut request_builder = self
+            .client
+            .post(format!("http://127.0.0.1:{}/v1/decisions", self.api_port))
+            .timeout(timeout)
+            .json(&request.request);
+        if let Some(request_id) = host_request_id.or_else(|| {
+            parent_exchange
+                .as_ref()
+                .map(super::nested_inference::ParentExchange::request_id)
+        }) {
+            request_builder =
+                request_builder.header("x-request-id", request_id.as_uuid().to_string());
+        }
+        let tier = self.plugins.nested_request_tier(plugin_name);
+        if tier != crate::mesh::request_tier::InferenceRequestTier::Local {
+            request_builder = request_builder.header(
+                crate::mesh::request_tier::REQUEST_TIER_HEADER,
+                tier.as_str(),
+            );
+        }
+        if let Some(scope) = self.plugins.private_nested_scope(plugin_name) {
+            request_builder = request_builder.header(
+                super::routing_scope::MESH_SCOPE_HEADER,
+                super::routing_scope::PRIVATE_SCOPE,
+            );
+            if let crate::plugin::private_invocations::NestedScope::Nodes(nodes) = scope {
+                request_builder = request_builder.header(
+                    super::routing_scope::MESH_SCOPE_NODES_HEADER,
+                    nodes.node_ids().join(","),
+                );
+            }
+        }
+        if let Some(target_node_id) = request.target_node_id {
+            request_builder =
+                request_builder.header(super::request_parse::MESH_TARGET_HEADER, target_node_id);
+        }
+        let response = request_builder.send().await.map_err(internal)?;
+        let status_code = response.status().as_u16();
+        let served_by = response
+            .headers()
+            .get("x-mesh-served-by")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string);
+        let body = response.json().await.map_err(internal)?;
+        let result = HostDecisionResponse {
+            status_code,
+            body,
+            served_by,
+        };
+        Ok(RpcResult {
+            result_json: serde_json::to_string(&result).map_err(internal)?,
+        })
+    }
 }
 
 impl PluginRpcBridge for InferenceRpcBridge {
@@ -148,10 +290,43 @@ impl PluginRpcBridge for InferenceRpcBridge {
         method: String,
         params_json: String,
     ) -> BridgeFuture<Result<RpcResult, proto::ErrorResponse>> {
+        self.handle_invocation_request(
+            plugin_name,
+            proto::RpcRequest {
+                method,
+                params_json,
+                invocation_id: None,
+            },
+        )
+    }
+
+    fn handle_invocation_request(
+        &self,
+        plugin_name: String,
+        request: proto::RpcRequest,
+    ) -> BridgeFuture<Result<RpcResult, proto::ErrorResponse>> {
         let this = self.clone();
         Box::pin(async move {
+            let proto::RpcRequest {
+                method,
+                params_json,
+                invocation_id,
+            } = request;
             match method.as_str() {
-                "inference/chat_completions" => this.infer(&plugin_name, &params_json).await,
+                "inference/chat_completions" => {
+                    let parent = this
+                        .plugins
+                        .nested_exchanges()
+                        .parent_of(&plugin_name, invocation_id);
+                    this.infer_under(&plugin_name, &params_json, parent).await
+                }
+                "inference/decisions" => {
+                    let parent = this
+                        .plugins
+                        .nested_exchanges()
+                        .parent_of(&plugin_name, invocation_id);
+                    this.decide_under(&plugin_name, &params_json, parent).await
+                }
                 _ => Err(proto::ErrorResponse {
                     code: -32601,
                     message: format!("Unsupported host RPC method '{method}'"),
@@ -196,11 +371,6 @@ pub(crate) async fn install_inference_bridge(plugins: &PluginManager, api_port: 
         .await;
 }
 
-pub(crate) enum VirtualModelDispatchResult {
-    NotVirtual(ClientStream),
-    Responded(proxy::RouteDispatchOutcome),
-}
-
 // `RouteDispatchOutcome` is deliberately `Copy`; its usage-plus-output-digests variant
 // (three optional 32-byte digests inline) exceeds clippy's 128-byte `Err` threshold.
 #[allow(clippy::result_large_err)]
@@ -237,15 +407,14 @@ pub(crate) async fn route_virtual_model_or_passthrough(
     let Some(plugin_manager) = node.plugin_manager().await else {
         return Ok(tcp_stream);
     };
-    if plugin_manager
+    let Some(route) = plugin_manager
         .virtual_model_for_model(&model_id)
         .await
         .ok()
         .flatten()
-        .is_none()
-    {
+    else {
         return Ok(tcp_stream);
-    }
+    };
     if let Some(rejection) = super::trust_policy::unprovable(request, "a virtual model") {
         return Err(super::trust_policy::answer(tcp_stream, rejection, route_observer).await);
     }
@@ -288,29 +457,30 @@ pub(crate) async fn route_virtual_model_or_passthrough(
             .into_iter()
             .map(|descriptor| descriptor.identity.model_name),
     );
-    match try_handle_virtual_model(
+    let required_tokens = proxy::request_context_budget(request);
+    Err(try_handle_virtual_model(
         &plugin_manager,
         node,
         tcp_stream,
         &request.path,
         &request.client_path,
+        &route,
         &model_id,
         body,
         candidates,
-        proxy::request_context_budget(request),
+        required_tokens,
         request.response_adapter,
         request.responses_turn.clone(),
         route_observer,
         request.exchange_observation_id.as_deref(),
         request.exchange_id(),
         request.request_id.as_uuid().to_string(),
+        request.client_nonce.clone(),
         crate::network::openai::routing_scope::is_peer_caller(&request.raw),
+        // This proxy publishes no exchange events for any route.
+        None,
     )
-    .await
-    {
-        VirtualModelDispatchResult::NotVirtual(stream) => Ok(stream),
-        VirtualModelDispatchResult::Responded(outcome) => Err(outcome),
-    }
+    .await)
 }
 
 fn validate_virtual_request(
@@ -380,6 +550,7 @@ fn invoke_in_scope<'a>(
     plugins: &'a PluginManager,
     route: &'a crate::plugin::VirtualModelRoute,
     input_json: &'a str,
+    parent: ParentTurn,
 ) -> impl std::future::Future<Output = anyhow::Result<mesh_llm_plugin::VirtualModelResponse>> + 'a {
     let private_turn = mesh::current_private_scope()
         .map(|scope| plugins.begin_private_invocation(&route.plugin_name, Some(scope)));
@@ -388,6 +559,8 @@ fn invoke_in_scope<'a>(
         &route.plugin_name,
         mesh::request_tier::current_request_tier(),
     );
+    // Its nested calls name the exchange it answers and carry its nonce.
+    let linked_turn = plugins.nested_exchanges().begin(&route.plugin_name, parent);
     let (manager, owned_route, input_json) =
         (plugins.clone(), route.clone(), input_json.to_string());
     // A private or lowered turn runs to the plugin's reply even if the
@@ -398,13 +571,12 @@ fn invoke_in_scope<'a>(
     let call = Box::pin(crate::plugin::private_invocations::run_to_reply(
         private_turn,
         async move {
-            manager
-                .invoke_virtual_model_service(
-                    &owned_route,
-                    &input_json,
-                    Some(std::time::Duration::from_secs(300)),
-                )
-                .await
+            let call = manager.invoke_virtual_model_service(
+                &owned_route,
+                &input_json,
+                Some(std::time::Duration::from_secs(300)),
+            );
+            linked_turn.scope(call).await
         },
     ));
     async move {
@@ -420,6 +592,7 @@ pub(crate) async fn try_handle_virtual_model(
     tcp_stream: ClientStream,
     forwarded_path: &str,
     client_path: &str,
+    route: &crate::plugin::VirtualModelRoute,
     model_id: &str,
     request_body: serde_json::Value,
     candidate_models: Vec<String>,
@@ -430,31 +603,19 @@ pub(crate) async fn try_handle_virtual_model(
     observation_id: Option<&str>,
     exchange_id: String,
     request_id: String,
+    client_nonce: ClientNonce,
     caller_is_peer: bool,
-) -> VirtualModelDispatchResult {
-    let route = match plugins.virtual_model_for_model(model_id).await {
-        Ok(Some(route)) => route,
-        Ok(None) => return VirtualModelDispatchResult::NotVirtual(tcp_stream),
-        Err(error) => {
-            let result = proxy::send_error_observed(
-                tcp_stream,
-                503,
-                &format!("virtual model registry error: {error}"),
-                route_observer,
-            )
-            .await;
-            return VirtualModelDispatchResult::Responded(response_outcome(503, result));
-        }
-    };
+    announced: Option<&ReplyDigestSink>,
+) -> proxy::RouteDispatchOutcome {
     if let Some((status, message)) = validate_virtual_request(
         forwarded_path,
         model_id,
-        &route,
+        route,
         &request_body,
         &candidate_models,
     ) {
         let result = proxy::send_error_observed(tcp_stream, status, &message, route_observer).await;
-        return VirtualModelDispatchResult::Responded(response_outcome(status, result));
+        return response_outcome(status, result);
     }
     let virtual_ids = plugins
         .virtual_models()
@@ -463,17 +624,25 @@ pub(crate) async fn try_handle_virtual_model(
         .into_iter()
         .map(|route| route.model_id)
         .collect::<std::collections::BTreeSet<_>>();
-    let candidates =
+    let mut candidates =
         virtual_model_candidates(node, candidate_models, &virtual_ids, required_tokens).await;
+    drop_instances_too_small_for_media(
+        &mut candidates,
+        preferred_context_budget(Some(&request_body), required_tokens),
+    );
     let (input_json, requests_stream) =
         match exchange_admission::prepare_invocation(request_body, candidates, response_adapter) {
             Ok(value) => value,
             Err(error) => {
                 let result =
                     proxy::send_error_observed(tcp_stream, 500, &error, route_observer).await;
-                return VirtualModelDispatchResult::Responded(response_outcome(500, result));
+                return response_outcome(500, result);
             }
         };
+    let parent = ParentTurn {
+        exchange_id: announced.map(|_| exchange_id.clone()),
+        client_nonce,
+    };
     let tcp_stream = match exchange_admission::admit_invocation(
         node,
         tcp_stream,
@@ -495,21 +664,28 @@ pub(crate) async fn try_handle_virtual_model(
     .await
     {
         Ok(stream) => stream,
-        Err(outcome) => return VirtualModelDispatchResult::Responded(*outcome),
+        Err(outcome) => return *outcome,
     };
-    let invocation = invoke_in_scope(plugins, &route, &input_json);
+    let invocation = invoke_in_scope(plugins, route, &input_json, parent);
+    let invocation = async move {
+        let response = invocation.await;
+        if let (Some(sink), Ok(response)) = (announced, &response) {
+            sink.record_usage(&response.body);
+        }
+        response
+    };
     // A virtual model answers once, so a streaming caller would otherwise wait
     // out the whole turn with nothing on the wire. When the route declares
     // progress lines the host commits the head and drips them while the turn
     // runs; see `progress` for what that commit costs.
     let plan = virtual_progress_plan(
-        &route,
+        route,
         response_adapter,
         requests_stream,
         responses_turn.is_some(),
     );
-    let (tcp_stream, response, continuation) =
-        match progress::drive(plan, tcp_stream, invocation).await {
+    let (tcp_stream, response, continuation, progress_text) =
+        match progress::drive(plan, tcp_stream, invocation, announced.is_some()).await {
             progress::Driven::Buffered { stream, response } => {
                 if !(200..=599).contains(&response.status_code) {
                     let result = proxy::send_error_observed(
@@ -522,15 +698,16 @@ pub(crate) async fn try_handle_virtual_model(
                         route_observer,
                     )
                     .await;
-                    return VirtualModelDispatchResult::Responded(response_outcome(502, result));
+                    return response_outcome(502, result);
                 }
-                (stream, response, None)
+                (stream, response, None, String::new())
             }
             progress::Driven::Committed {
                 stream,
                 response,
                 continuation,
-            } => (stream, response, Some(continuation)),
+                chat_progress,
+            } => (stream, response, Some(continuation), chat_progress),
             progress::Driven::WorkFailed { stream, error } => {
                 let result = proxy::send_error_observed(
                     stream,
@@ -539,39 +716,39 @@ pub(crate) async fn try_handle_virtual_model(
                     route_observer,
                 )
                 .await;
-                return VirtualModelDispatchResult::Responded(response_outcome(502, result));
+                return response_outcome(502, result);
             }
             progress::Driven::FailedAfterCommit { reason } => {
                 // The head is committed, so the turn's failure was already
                 // delivered in-band and only the outcome is left to record.
-                return VirtualModelDispatchResult::Responded(
-                    proxy::RouteDispatchOutcome::FailedWithStatus {
-                        status_code: 200,
-                        reason,
-                    },
-                );
+                return proxy::RouteDispatchOutcome::FailedWithStatus {
+                    status_code: 200,
+                    reason,
+                };
             }
-            progress::Driven::ClientGone => {
-                return VirtualModelDispatchResult::Responded(
-                    proxy::RouteDispatchOutcome::Dropped("virtual_model_progress_write_failed"),
-                );
+            progress::Driven::ClientGone { reason } => {
+                return proxy::RouteDispatchOutcome::Dropped(reason);
             }
         };
     let status = response.status_code;
     let headers = virtual_response_headers(&response, continuation.is_some());
-    let write = if requests_stream && (200..300).contains(&status) {
+    let streamed = requests_stream && (200..300).contains(&status);
+    let sent = if streamed {
         let header_already_sent = continuation.is_some();
+        let chat_reply = reply_digests::SentReply::Stream {
+            adapter: response_adapter,
+            progress: progress_text,
+        };
         match response_adapter {
-            proxy::ResponseAdapter::OpenAiResponsesStream => {
-                stream_adapters::send_responses_sse(
-                    tcp_stream,
-                    &response.body,
-                    &headers,
-                    continuation,
-                    responses_turn.as_deref(),
-                )
-                .await
-            }
+            proxy::ResponseAdapter::OpenAiResponsesStream => stream_adapters::send_responses_sse(
+                tcp_stream,
+                &response.body,
+                &headers,
+                continuation,
+                responses_turn.as_deref(),
+            )
+            .await
+            .map(|events| reply_digests::SentReply::ResponsesStream { events }),
             proxy::ResponseAdapter::AnthropicMessagesStream => {
                 stream_adapters::send_anthropic_messages_sse(
                     tcp_stream,
@@ -580,16 +757,16 @@ pub(crate) async fn try_handle_virtual_model(
                     header_already_sent,
                 )
                 .await
+                .map(|()| chat_reply)
             }
-            _ => {
-                stream_adapters::send_chat_sse(
-                    tcp_stream,
-                    &response.body,
-                    &headers,
-                    header_already_sent,
-                )
-                .await
-            }
+            _ => stream_adapters::send_chat_sse(
+                tcp_stream,
+                &response.body,
+                &headers,
+                header_already_sent,
+            )
+            .await
+            .map(|()| chat_reply),
         }
     } else {
         let body = match translated_json_body(
@@ -618,13 +795,17 @@ pub(crate) async fn try_handle_virtual_model(
             route_observer,
         )
         .await
+        .map(|()| reply_digests::SentReply::Json { body })
     };
-    if write.is_err() {
-        return VirtualModelDispatchResult::Responded(proxy::RouteDispatchOutcome::Dropped(
-            "virtual_model_response_write_failed",
-        ));
+    let Ok(reply) = sent else {
+        return proxy::RouteDispatchOutcome::Dropped("virtual_model_response_write_failed");
+    };
+    if let Some(sink) = announced {
+        sink.record(&response.body, &reply);
     }
-    VirtualModelDispatchResult::Responded(virtual_response_outcome(status, &response.body))
+    // A stream's head always says 200, whichever 2xx the plugin answered with.
+    let client_status = if streamed { 200 } else { status };
+    virtual_response_outcome(client_status, &response.body)
 }
 
 fn virtual_response_outcome(status: u16, body: &serde_json::Value) -> proxy::RouteDispatchOutcome {
@@ -667,14 +848,12 @@ async fn send_terminal_transform_error(
     headers: &[(&str, String)],
     route_observer: OpenAiRouteObserver<'_>,
     committed: bool,
-) -> VirtualModelDispatchResult {
+) -> proxy::RouteDispatchOutcome {
     if committed {
-        return VirtualModelDispatchResult::Responded(
-            proxy::RouteDispatchOutcome::FailedWithStatus {
-                status_code: 200,
-                reason: "responses_terminal_transform_failed_after_commit",
-            },
-        );
+        return proxy::RouteDispatchOutcome::FailedWithStatus {
+            status_code: 200,
+            reason: "responses_terminal_transform_failed_after_commit",
+        };
     }
     let status = error.status().as_u16();
     let body = serde_json::to_value(error.body()).expect("InferenceError body should serialize");
@@ -686,15 +865,14 @@ async fn send_terminal_transform_error(
         route_observer,
     )
     .await;
-    let outcome = if written.is_ok() {
+    if written.is_ok() {
         proxy::RouteDispatchOutcome::FailedWithStatus {
             status_code: status,
             reason: "responses_terminal_transform_failed",
         }
     } else {
         proxy::RouteDispatchOutcome::Dropped("virtual_model_response_write_failed")
-    };
-    VirtualModelDispatchResult::Responded(outcome)
+    }
 }
 
 /// The concrete models a virtual model may route to, with the capability and
@@ -714,16 +892,19 @@ pub(super) async fn virtual_model_candidates(
     // Serving assignments are set when a local load starts; a model only joins
     // `hosted_models` once it can answer.
     let local_assignments = node.serving_models().await;
-    let deprioritized_peers = node
-        .peers()
-        .await
-        .into_iter()
+    let peers = node.peers().await;
+    let deprioritized_peers = peers
+        .iter()
         .filter(|peer| {
             peer.inference_admission_state
                 == Some(crate::proto::node::InferenceAdmissionState::AcceptingDeprioritized)
         })
         .map(|peer| hex::encode(peer.id.as_bytes()))
         .collect::<std::collections::BTreeSet<_>>();
+    let peer_descriptors = peers
+        .into_iter()
+        .map(|peer| (peer.id, peer.served_model_descriptors))
+        .collect::<std::collections::HashMap<_, _>>();
     let mut model_ids = candidate_models
         .into_iter()
         .filter(|candidate| !virtual_ids.contains(candidate))
@@ -743,29 +924,51 @@ pub(super) async fn virtual_model_candidates(
         if !super::workload_routing::model_satisfies_request(&model_id, CHAT_PATH, &descriptors) {
             continue;
         }
-        let descriptor =
+        let fallback_descriptor =
             super::workload_routing::descriptor_for_request(&model_id, CHAT_PATH, &descriptors);
-        let candidate_from = |target_node_id: Option<String>, context_length: Option<u32>| {
-            let deprioritized = target_node_id
-                .as_ref()
-                .is_some_and(|target| deprioritized_peers.contains(target));
-            VirtualModelCandidate {
-                model_id: model_id.clone(),
-                target_node_id,
-                parameter_count_b: descriptor
+        let candidate_from =
+            |target_node_id: Option<String>,
+             context_length: Option<u32>,
+             placement_descriptor: Option<&crate::mesh::ServedModelDescriptor>| {
+                let descriptor = placement_descriptor.or(fallback_descriptor);
+                let deprioritized = target_node_id
+                    .as_ref()
+                    .is_some_and(|target| deprioritized_peers.contains(target));
+                let specialties = placement_descriptor
                     .and_then(|descriptor| descriptor.metadata.as_ref())
-                    .and_then(|metadata| metadata.parameter_count_b),
-                context_length,
-                deprioritized,
-                supports_tools: descriptor.is_some_and(|descriptor| {
-                    descriptor.capabilities.tool_use != crate::models::CapabilityLevel::None
-                }),
-                supports_vision: descriptor
-                    .is_some_and(|descriptor| descriptor.capabilities.supports_vision_runtime()),
-                supports_audio: descriptor
-                    .is_some_and(|descriptor| descriptor.capabilities.supports_audio_runtime()),
-            }
-        };
+                    .map(|metadata| {
+                        metadata
+                            .specialties
+                            .iter()
+                            .map(|spec| VirtualModelSpecialty {
+                                domain: spec.domain.clone(),
+                                scope: spec.scope.clone(),
+                                description: spec.description.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                VirtualModelCandidate {
+                    model_id: model_id.clone(),
+                    target_node_id,
+                    parameter_count_b: descriptor
+                        .and_then(|descriptor| descriptor.metadata.as_ref())
+                        .and_then(|metadata| metadata.parameter_count_b),
+                    context_length,
+                    deprioritized,
+                    supports_tools: descriptor.is_some_and(|descriptor| {
+                        descriptor.capabilities.tool_use != crate::models::CapabilityLevel::None
+                    }),
+                    supports_vision: descriptor.is_some_and(|descriptor| {
+                        descriptor.capabilities.supports_vision_runtime()
+                    }),
+                    supports_audio: descriptor
+                        .is_some_and(|descriptor| descriptor.capabilities.supports_audio_runtime()),
+                    supports_system_one: placement_descriptor
+                        .is_some_and(super::workload_routing::descriptor_supports_system_one),
+                    specialties,
+                }
+            };
         let has_local_instance = local_models.iter().any(|local| local == &model_id);
         if has_local_instance
             && super::workload_routing::model_satisfies_request(
@@ -776,9 +979,15 @@ pub(super) async fn virtual_model_candidates(
         {
             let context_length = node.local_model_context_length(&model_id).await;
             if context_can_satisfy(required_tokens, context_length) {
+                let local_desc = super::workload_routing::unambiguous_descriptor_for_request(
+                    &model_id,
+                    CHAT_PATH,
+                    &local_descriptors,
+                );
                 candidates.push(candidate_from(
                     Some(hex::encode(node.id().as_bytes())),
                     context_length,
+                    local_desc,
                 ));
             }
         }
@@ -801,9 +1010,15 @@ pub(super) async fn virtual_model_candidates(
         for host in remote_hosts {
             let context_length = node.peer_model_context_length(host, &model_id).await;
             if context_can_satisfy(required_tokens, context_length) {
+                let peer_desc = peer_descriptors.get(&host).and_then(|descs| {
+                    super::workload_routing::unambiguous_descriptor_for_request(
+                        &model_id, CHAT_PATH, descs,
+                    )
+                });
                 candidates.push(candidate_from(
                     Some(hex::encode(host.as_bytes())),
                     context_length,
+                    peer_desc,
                 ));
             }
         }
@@ -825,18 +1040,18 @@ pub(super) async fn virtual_model_candidates(
         //
         // A model still loading locally is not plugin-backed either: its
         // nested call would get 404 until the load finishes (#2674).
-        let plugin_serves_model = super::workload_routing::descriptor_for_request(
+        let plugin_desc = super::workload_routing::unambiguous_descriptor_for_request(
             &model_id,
             CHAT_PATH,
             &plugin_descriptors,
-        )
-        .is_some();
+        );
+        let plugin_serves_model = plugin_desc.is_some();
         let loading_locally = local_assignments.iter().any(|local| local == &model_id);
         if !has_local_instance
             && !loading_locally
             && (!has_discovered_remote_host || plugin_serves_model)
         {
-            candidates.push(candidate_from(None, None));
+            candidates.push(candidate_from(None, None, plugin_desc));
         }
     }
     candidates.sort_by(|left, right| {
@@ -845,6 +1060,25 @@ pub(super) async fn virtual_model_candidates(
             .then_with(|| left.target_node_id.cmp(&right.target_node_id))
     });
     candidates
+}
+
+/// A nested call is pinned to its candidate and has no fallback host. Drops an
+/// instance that might not hold the inline media when another instance of the
+/// same model can.
+fn drop_instances_too_small_for_media(
+    candidates: &mut Vec<VirtualModelCandidate>,
+    preferred_tokens: Option<u32>,
+) {
+    let has_room = |candidate: &VirtualModelCandidate| {
+        context_can_satisfy(preferred_tokens, candidate.context_length)
+    };
+    let roomy_models = candidates
+        .iter()
+        .filter(|candidate| has_room(candidate))
+        .map(|candidate| candidate.model_id.clone())
+        .collect::<std::collections::BTreeSet<_>>();
+    candidates
+        .retain(|candidate| has_room(candidate) || !roomy_models.contains(&candidate.model_id));
 }
 
 fn context_can_satisfy(required_tokens: Option<u32>, context_length: Option<u32>) -> bool {
@@ -870,6 +1104,10 @@ fn virtual_response_header_allowed(name: &str, value: &str) -> bool {
             | "trailer"
             | "transfer-encoding"
             | "upgrade"
+            // The host sets these on every response from the request.
+            | "x-capsule-client-nonce"
+            | "x-capsule-nonce-origin"
+            | "x-request-id"
     )
 }
 
@@ -921,6 +1159,13 @@ mod tests {
             "worker-a"
         ));
         assert!(!virtual_response_header_allowed("content-length", "0"));
+        for name in [
+            "X-Capsule-Client-Nonce",
+            "X-Capsule-Nonce-Origin",
+            "X-Request-Id",
+        ] {
+            assert!(!virtual_response_header_allowed(name, "forged"), "{name}");
+        }
         assert!(!virtual_response_header_allowed(
             "Transfer-Encoding",
             "chunked"
@@ -938,6 +1183,45 @@ mod tests {
         assert!(context_can_satisfy(Some(16_384), Some(32_768)));
         assert!(context_can_satisfy(Some(16_384), None));
         assert!(context_can_satisfy(None, Some(4_096)));
+    }
+
+    #[test]
+    fn a_small_instance_gives_way_only_to_a_larger_one_of_the_same_model() {
+        let candidate = |model: &str, context_length| VirtualModelCandidate {
+            model_id: model.into(),
+            target_node_id: None,
+            parameter_count_b: None,
+            context_length,
+            deprioritized: false,
+            supports_tools: false,
+            supports_vision: false,
+            supports_audio: false,
+            supports_system_one: false,
+            specialties: Vec::new(),
+        };
+        let all = [
+            candidate("replicated", Some(8_192)),
+            candidate("replicated", Some(131_072)),
+            candidate("small-only", Some(8_192)),
+            candidate("unknown", None),
+        ];
+        let kept = |preferred_tokens| {
+            let mut candidates = all.to_vec();
+            drop_instances_too_small_for_media(&mut candidates, preferred_tokens);
+            candidates
+                .into_iter()
+                .map(|candidate| (candidate.model_id, candidate.context_length))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(kept(None).len(), all.len(), "no inline media");
+        assert_eq!(
+            kept(Some(9_000)),
+            [
+                ("replicated".to_string(), Some(131_072)),
+                ("small-only".to_string(), Some(8_192)),
+                ("unknown".to_string(), None),
+            ]
+        );
     }
 
     /// A local model is assigned when its load starts and hosted once it can
@@ -996,6 +1280,124 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert_eq!(found, vec![("plugin-model", None)]);
+        node.endpoint.close().await;
+    }
+
+    #[tokio::test]
+    async fn virtual_model_candidates_expose_placement_specialties_and_decide_bridge_works() {
+        let node = crate::mesh::Node::new_for_tests(crate::mesh::NodeRole::Worker)
+            .await
+            .expect("test node must start");
+        let med = "google/medgemma-2-26b-a4b-it:UD-Q4_K_XL";
+        let dec = "ggml-org/Clef-Flash-GGUF";
+        node.set_hosted_models(vec![med.into(), dec.into()]).await;
+        node.set_served_model_descriptors(vec![
+            crate::mesh::ServedModelDescriptor {
+                identity: crate::mesh::ServedModelIdentity {
+                    model_name: med.into(),
+                    ..Default::default()
+                },
+                capabilities_known: true,
+                capabilities: crate::models::ModelCapabilities::default(),
+                metadata: Some(crate::mesh::ServedModelMetadata {
+                    workload_class: Some(crate::mesh::ModelWorkloadClass::CausalGeneration),
+                    specialties: vec![crate::mesh::ModelSpecialty {
+                        domain: "medical".into(),
+                        scope: Some("clinical".into()),
+                        description: Some("Medical reasoning".into()),
+                    }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            crate::mesh::ServedModelDescriptor {
+                identity: crate::mesh::ServedModelIdentity {
+                    model_name: dec.into(),
+                    ..Default::default()
+                },
+                capabilities_known: true,
+                capabilities: crate::models::ModelCapabilities {
+                    system_one: crate::models::CapabilityLevel::Supported,
+                    ..Default::default()
+                },
+                metadata: Some(crate::mesh::ServedModelMetadata {
+                    workload_class: Some(crate::mesh::ModelWorkloadClass::CausalGeneration),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+        ])
+        .await;
+
+        let candidates = virtual_model_candidates(
+            &node,
+            vec![med.into(), dec.into()],
+            &Default::default(),
+            None,
+        )
+        .await;
+        let med_cand = candidates
+            .iter()
+            .find(|cand| cand.model_id == med)
+            .expect("medgemma candidate");
+        assert!(!med_cand.supports_system_one);
+        assert_eq!(
+            med_cand.specialties,
+            vec![VirtualModelSpecialty {
+                domain: "medical".into(),
+                scope: Some("clinical".into()),
+                description: Some("Medical reasoning".into()),
+            }]
+        );
+        let dec_cand = candidates
+            .iter()
+            .find(|cand| cand.model_id == dec)
+            .expect("decision candidate");
+        assert!(dec_cand.supports_system_one);
+        assert!(dec_cand.specialties.is_empty());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let server = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).await.expect("read");
+            let req = String::from_utf8_lossy(&buf[..n]);
+            assert!(req.starts_with("POST /v1/decisions HTTP/1.1"));
+            let body = r#"{"object":"decisions","model":"ggml-org/Clef-Flash-GGUF","decisions":[{"name":"pick","type":"choice","choice":"specialist"}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-mesh-served-by: node-1\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            stream.write_all(resp.as_bytes()).await.expect("write");
+        });
+
+        let plugins = PluginManager::for_test_summaries(Vec::new());
+        let bridge = InferenceRpcBridge::new(port, plugins);
+        let params = serde_json::to_string(&HostDecisionRequest {
+            model_id: Some(dec.into()),
+            request: serde_json::json!({
+                "input": "A vs B",
+                "questions": [{"type": "choice", "name": "pick", "choices": [{"value": "specialist"}, {"value": "general"}]}]
+            }),
+            timeout_ms: Some(3_000),
+            target_node_id: None,
+        })
+        .expect("serialize");
+        let rpc = bridge
+            .handle_request("moa-plugin".into(), "inference/decisions".into(), params)
+            .await
+            .expect("rpc ok");
+        let decoded: HostDecisionResponse =
+            serde_json::from_str(&rpc.result_json).expect("decode response");
+        assert_eq!(decoded.status_code, 200);
+        assert_eq!(decoded.served_by.as_deref(), Some("node-1"));
+        assert_eq!(decoded.body["decisions"][0]["choice"], "specialist");
+        let _ = server.await;
         node.endpoint.close().await;
     }
 }

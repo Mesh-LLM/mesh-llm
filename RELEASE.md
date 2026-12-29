@@ -25,6 +25,16 @@ Every archive is also published under a versioned name
 
 `release.yml` validates the requested version in its first job, `release_readiness`.
 
+- **A published Skippy release.** The host downloads GPU runtimes from the
+  Skippy release named by its pinned package version. Before a release, pin a
+  commit that a Skippy release tag points at. That commit is not on Skippy's
+  `main`, so `cargo update` alone cannot select it: on every Skippy line of the
+  root `Cargo.toml`, replace `branch = "main"` with `rev = "<tagged commit>"`,
+  then run `cargo update -p skippy-ffi`. The job stops a stable release when the
+  pinned commit is not the tagged one or that release has no
+  `native-runtimes.json` a host can download from. Prereleases and canaries only
+  get a warning. If GitHub could not be reached, the job says so: rerun it.
+  Run `scripts/identify-packaging-skippy-release.sh` to check the current pin.
 - **Docker images and npm.** The December 10, 2026 rehearsal sent an authenticated
   repository dispatch from MeshLLM `main` to `mesh-packaging` using the published
   `v0.81.0-rc.2` assets and the Skippy `v0.80.11` catalog. The receiver passed

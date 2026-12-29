@@ -362,7 +362,7 @@ jobs:
           HOST: ${{ steps.bundle.outputs.host }}
         run: scripts/release-skippy-runtime.sh smoke "$PYTHON" "$HOST" smoke-model.gguf
 
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-${{ matrix.target }}
           path: dist/*
@@ -393,7 +393,7 @@ jobs:
           cp Package.swift sdk-swift/source/Package.swift
           cp mesh/sdk/swift/Sources/MeshLLM/Generated/mesh_ffi.swift sdk-swift/source/mesh_ffi.swift
           cp -R mesh/crates/mesh-llm-ui/dist sdk-swift/source/console-dist
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-swift
           path: sdk-swift
@@ -435,7 +435,7 @@ jobs:
             { echo "the native library is not at ${RELEASE_TAG#v}" >&2; exit 1; }
           mkdir sdk-kotlin
           cp "${archives[0]}" "${archives[0]}.sha256" sdk-kotlin/
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-kotlin-${{ matrix.target }}
           path: sdk-kotlin
@@ -502,7 +502,7 @@ jobs:
           archive="mesh-llm-node-sdk-addon-$version-$NODE_SDK_TARGET.tar.gz"
           tar -C stage -czf "sdk-node/$archive" "$NODE_SDK_TARGET"
           printf '%s  %s\n' "$(sha256 "sdk-node/$archive")" "$archive" > "sdk-node/$archive.sha256"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sdk-node-${{ matrix.target }}
           path: sdk-node

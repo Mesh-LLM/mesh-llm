@@ -65,11 +65,10 @@ impl Node {
         tx: &ChunkSender,
         idle: Duration,
     ) -> Result<()> {
-        if let Some(plugin) = self.prepare_plugin_chat(&mut call, None).await? {
-            let mut chunks = tokio::select! {
-                _ = tx.closed() => return Ok(()),
-                started = progress_within(idle, plugin.stream(call.request)) => started??,
-            };
+        if let Some(plugin) =
+            progress_within(idle, Box::pin(self.prepare_plugin_chat(&mut call, None))).await??
+        {
+            let mut chunks = plugin.stream();
             let mut normalization = ChatStreamNormalizationState::default();
             loop {
                 let chunk = tokio::select! {
@@ -154,8 +153,13 @@ impl Node {
     ) -> Result<()> {
         let idle = self.native_inference.stream_idle();
         let stream = call.request.stream;
-        if let Some(plugin) = self.prepare_plugin_chat(&mut call, Some(requester)).await? {
-            return serve_plugin_chat(plugin, call.request, stream, idle, send).await;
+        let plugin = tokio::select! {
+            biased;
+            _ = send.stopped() => return Ok(()),
+            prepared = progress_within(idle, Box::pin(self.prepare_plugin_chat(&mut call, Some(requester)))) => prepared??,
+        };
+        if let Some(plugin) = plugin {
+            return serve_plugin_chat(plugin, stream, idle, send).await;
         }
         let mut prepared = self.prepare_native_chat(call, Some(requester)).await?;
         let request = std::mem::take(&mut prepared.request);
@@ -201,7 +205,6 @@ impl Node {
 
 async fn serve_plugin_chat(
     plugin: super::plugin_endpoint::PluginChat,
-    request: ChatCompletionRequest,
     stream: bool,
     idle: Duration,
     send: &mut iroh::endpoint::SendStream,
@@ -209,14 +212,11 @@ async fn serve_plugin_chat(
     if !stream {
         let response = tokio::select! {
             _ = send.stopped() => return Ok(()),
-            response = plugin.complete(request) => response?,
+            response = plugin.complete() => response?,
         };
         return send_value(send, &response).await;
     }
-    let mut chunks = tokio::select! {
-        _ = send.stopped() => return Ok(()),
-        started = progress_within(idle, plugin.stream(request)) => started??,
-    };
+    let mut chunks = plugin.stream();
     let mut normalization = ChatStreamNormalizationState::default();
     loop {
         let chunk = tokio::select! {

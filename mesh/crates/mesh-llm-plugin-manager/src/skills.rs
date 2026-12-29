@@ -38,7 +38,7 @@ pub fn install_available_skills(options: &PluginSkillInstallOptions) -> Result<S
     let store = PluginStore::new(&options.store_root);
     let discovered = collect_plugin_skills(&store)?;
     let mut report = install_skills(&discovered.skills, &options.skill_options)?;
-    report.skipped = discovered.skipped;
+    report.skipped.extend(discovered.skipped);
     Ok(report)
 }
 
@@ -78,7 +78,8 @@ fn collect_plugin_skills(store: &PluginStore) -> Result<DiscoveredSkills> {
 /// reported, and the other plugins' skills still install.
 fn append_plugin_root_skill(discovered: &mut DiscoveredSkills, plugin: &InstalledPluginMetadata) {
     let source_dir = plugin.install_path.clone();
-    if !source_dir.join("SKILL.md").exists() {
+    // Not `exists()`: `install_skills` reports a broken link.
+    if source_dir.join("SKILL.md").symlink_metadata().is_err() {
         return;
     }
     if !is_valid_skill_name(&plugin.name) {
@@ -96,6 +97,7 @@ fn append_plugin_root_skill(discovered: &mut DiscoveredSkills, plugin: &Installe
         provider_name: plugin.name.clone(),
         provider_version: plugin.installed_version.clone(),
         name: plugin.name.clone(),
+        provider_root: source_dir.clone(),
         source_dir,
     });
 }
@@ -117,11 +119,10 @@ fn append_plugin_skills_dir(
     {
         let entry =
             entry.with_context(|| format!("read plugin skill entry {}", skills_dir.display()))?;
-        let file_type = entry
-            .file_type()
-            .with_context(|| format!("read file type for {}", entry.path().display()))?;
         let source_dir = entry.path();
-        if !file_type.is_dir() || !source_dir.join("SKILL.md").exists() {
+        // `install_skills` reports a broken link, so it isn't ignored here.
+        let is_broken_link = source_dir.is_symlink() && !source_dir.exists();
+        if !is_broken_link && source_dir.join("SKILL.md").symlink_metadata().is_err() {
             continue;
         }
         // A name that is not UTF-8 is reported in its escaped form, so two
@@ -145,6 +146,7 @@ fn append_plugin_skills_dir(
             provider_version: plugin.installed_version.clone(),
             name,
             source_dir,
+            provider_root: plugin.install_path.clone(),
         });
     }
     Ok(())
@@ -268,6 +270,136 @@ mod tests {
             skipped,
             [("Demo_Plugin", "Bad_Name"), ("Demo_Plugin", "Demo_Plugin")]
         );
+    }
+
+    /// Install the skills of a plugin `demo` that lives in `install_path`.
+    #[cfg(unix)]
+    fn install_demo_skills(temp: &TempDir, install_path: PathBuf) -> (SkillInstallReport, PathBuf) {
+        let store_root = temp.path().join("store");
+        PluginStore::new(&store_root)
+            .save(&metadata("demo", install_path))
+            .unwrap();
+        let home_dir = temp.path().join("home");
+        let report = install_available_skills(&PluginSkillInstallOptions {
+            store_root,
+            skill_options: SkillInstallOptions {
+                home_dir: home_dir.clone(),
+                agents: vec![SkillAgent::Global],
+                detected_only: false,
+                dry_run: false,
+                force: false,
+            },
+        })
+        .unwrap();
+        (report, home_dir.join(".agents/skills"))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_that_stay_inside_the_plugin_are_installed_as_what_they_point_to() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new().unwrap();
+        let plugin = temp.path().join("installed/demo");
+        fs::create_dir_all(plugin.join("skills/linked-files")).unwrap();
+        fs::create_dir_all(plugin.join("shared")).unwrap();
+        fs::write(plugin.join("shared/SKILL.md"), "shared skill").unwrap();
+        symlink("../shared", plugin.join("skills/linked-skill")).unwrap();
+        symlink(
+            "../../shared/SKILL.md",
+            plugin.join("skills/linked-files/SKILL.md"),
+        )
+        .unwrap();
+        symlink(
+            "../../shared",
+            plugin.join("skills/linked-files/references"),
+        )
+        .unwrap();
+
+        let (report, installed) = install_demo_skills(&temp, plugin);
+
+        assert_eq!(report.skipped, []);
+        for file in [
+            "linked-skill/SKILL.md",
+            "linked-files/SKILL.md",
+            "linked-files/references/SKILL.md",
+        ] {
+            let content = fs::read_to_string(installed.join(file));
+            assert_eq!(content.ok().as_deref(), Some("shared skill"), "{file}");
+        }
+        // Copies, not links back into the plugin, which an update replaces.
+        for copy in ["linked-skill", "linked-files/SKILL.md"] {
+            assert!(!installed.join(copy).is_symlink(), "{copy}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unusable_links_are_reported_and_only_skip_a_skill_without_its_skill_file() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new().unwrap();
+        let outside = temp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("SKILL.md"), "not the plugin's").unwrap();
+        let plugin = temp.path().join("installed/demo");
+        for name in ["good", "escaping-file", "looping", "broken", "broken-entry"] {
+            write_skill(&plugin, name);
+        }
+        let skills = plugin.join("skills");
+        symlink(&outside, skills.join("escaping-skill")).unwrap();
+        symlink(outside.join("SKILL.md"), skills.join("escaping-file/notes")).unwrap();
+        symlink(".", skills.join("looping/self")).unwrap();
+        symlink("missing", skills.join("broken/notes")).unwrap();
+        symlink("missing", skills.join("broken-skill")).unwrap();
+        fs::remove_file(skills.join("broken-entry/SKILL.md")).unwrap();
+        symlink("missing", skills.join("broken-entry/SKILL.md")).unwrap();
+
+        let (report, installed) = install_demo_skills(&temp, plugin);
+
+        let assert_reasons = |mut reported: Vec<SkippedSkill>, expected: [(&str, &str); 3]| {
+            reported.sort_by(|left, right| left.skill_name.cmp(&right.skill_name));
+            assert_eq!(reported.len(), expected.len(), "{reported:?}");
+            for (skill, (name, reason)) in reported.iter().zip(expected) {
+                assert_eq!(skill.skill_name, name);
+                assert!(skill.reason.contains(reason), "{skill:?}");
+            }
+        };
+        assert_reasons(
+            report.skipped,
+            [
+                ("broken-entry", "broken-entry/SKILL.md does not resolve"),
+                ("broken-skill", "broken-skill does not resolve"),
+                ("escaping-skill", "escaping-skill leads outside"),
+            ],
+        );
+        assert_reasons(
+            report.incomplete,
+            [
+                ("broken", "broken/notes does not resolve"),
+                ("escaping-file", "escaping-file/notes leads outside"),
+                ("looping", "looping/self leads back"),
+            ],
+        );
+        let mut installed: Vec<_> = fs::read_dir(installed)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        installed.sort();
+        assert_eq!(installed, ["broken", "escaping-file", "good", "looping"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_root_skill_link_is_skipped_and_reported() {
+        let temp = TempDir::new().unwrap();
+        let plugin = temp.path().join("installed/demo");
+        fs::create_dir_all(&plugin).unwrap();
+        std::os::unix::fs::symlink("missing", plugin.join("SKILL.md")).unwrap();
+
+        let (report, _) = install_demo_skills(&temp, plugin);
+
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].skill_name, "demo");
+        assert!(report.skipped[0].reason.contains("does not resolve"));
     }
 
     #[test]

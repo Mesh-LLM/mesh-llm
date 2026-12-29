@@ -57,7 +57,7 @@ pub(in crate::network::openai) async fn route_http_endpoint_attempt(
     let active_observation = pending_observation.map(PendingPluginExecutionObservation::start);
     let attempt_observer =
         route_observer.with_optional_inference_observation(active_observation.as_ref());
-    let require_sse_done = request_path.split('?').next() == Some("/v1/completions");
+    let require_sse_done = super::dispatch::raw_stream_ends_with_done(request_path);
     let result = route_http_endpoint_attempt_after_forward(
         tcp_stream,
         &mut upstream,
@@ -283,11 +283,11 @@ fn rewrite_external_endpoint_request(
 
 /// The URL a plugin endpoint at `base_url` serves `request_path` (`/v1/...`) on,
 /// mapped as the HTTP proxy maps it.
-pub(crate) fn endpoint_url(base_url: &str, request_path: &str) -> anyhow::Result<String> {
+pub(crate) fn endpoint_url(base_url: &str, request_path: &str) -> anyhow::Result<Url> {
     let mut url = Url::parse(base_url)?;
     let path = endpoint_forward_path(&url, request_path);
     url.set_path(&path);
-    Ok(url.to_string())
+    Ok(url)
 }
 
 fn endpoint_forward_path(base_url: &Url, request_path: &str) -> String {

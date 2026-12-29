@@ -203,11 +203,8 @@ impl ResponseCopies {
             copies: vec![Self::copy(Ok(stream), grant, "observer".into(), revision)],
         }
     }
-    pub(super) async fn open(
-        manager: &PluginManager,
-        event: &serde_json::Value,
-        outer_deadline: Instant,
-    ) -> Self {
+    pub(super) async fn open(manager: &PluginManager, event: &serde_json::Value) -> Self {
+        let started = Instant::now();
         let mut subscriptions = Vec::new();
         let mut copies = Vec::new();
         for (name, plugin) in &manager.inner.plugins {
@@ -267,17 +264,9 @@ impl ResponseCopies {
                 manifest.openai_exchange_hook.unwrap(),
             ));
         }
-        let deadline = (Instant::now()
-            + Duration::from_millis(
-                subscriptions
-                    .iter()
-                    .map(|(_, grant, _, _)| grant.deadline_ms)
-                    .min()
-                    .unwrap_or(1),
-            ))
-        .min(outer_deadline);
         let mut tasks = FuturesUnordered::new();
         for (name, grant, revision, declaration) in subscriptions {
+            let deadline = started + Duration::from_millis(grant.deadline_ms);
             tasks.push(async move {
                 let permit = ResponsePermit::acquire(manager, name, grant.max_in_flight);
                 let stream = if permit.is_some() {

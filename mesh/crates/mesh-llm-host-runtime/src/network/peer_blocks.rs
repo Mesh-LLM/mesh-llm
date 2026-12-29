@@ -918,6 +918,7 @@ mod tests {
         let mut config = crate::plugin::MeshConfig::default();
         config.plugins.push(crate::plugin::PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: name.into(),
             enabled: None,
             web_ui_enabled: None,

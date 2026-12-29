@@ -138,7 +138,7 @@ impl PendingDiscovery {
         }
     }
 
-    fn begin_next(&mut self) -> Option<EndpointId> {
+    pub(in crate::mesh) fn begin_next(&mut self) -> Option<EndpointId> {
         // Parked candidates wait behind the others until their owner finishes.
         if let Some(index) = self.candidates.iter().position(|item| !item.parked) {
             self.candidates.rotate_left(index);

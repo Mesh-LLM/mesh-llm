@@ -163,7 +163,7 @@ fn response_content_type(response: &Response<Body>) -> Option<String> {
 }
 
 #[derive(Default)]
-struct SseDecoder {
+pub(crate) struct SseDecoder {
     buffer: Vec<u8>,
     ready: VecDeque<EmbeddedSseEvent>,
     /// Bytes of `buffer[..scan_offset]` have been examined and contain no blank line.
@@ -177,11 +177,11 @@ struct SseDecoder {
 }
 
 impl SseDecoder {
-    fn pop(&mut self) -> Option<EmbeddedSseEvent> {
+    pub(crate) fn pop(&mut self) -> Option<EmbeddedSseEvent> {
         self.ready.pop_front()
     }
 
-    fn push(&mut self, input: &[u8]) -> Result<()> {
+    pub(crate) fn push(&mut self, input: &[u8]) -> Result<()> {
         self.buffer.extend_from_slice(input);
         while let Some(end) = self.next_frame_end() {
             if end > MAX_SSE_EVENT_BYTES {

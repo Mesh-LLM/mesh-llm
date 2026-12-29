@@ -61,6 +61,8 @@ export function ConfigurationPageContent({
     <ConfigurationEditorPage
       activeTab={controlledActiveTab}
       applyDefaults={applyDefaults}
+      configHash={controlConfigQuery.data?.snapshot?.config_hash}
+      configRevision={controlConfigQuery.data?.snapshot?.revision}
       data={liveData}
       enableNavigationBlocker={enableNavigationBlocker}
       initialTab={initialTab}

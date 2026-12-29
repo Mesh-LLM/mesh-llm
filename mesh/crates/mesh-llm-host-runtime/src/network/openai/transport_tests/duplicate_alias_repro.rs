@@ -18,6 +18,7 @@ pub(in crate::network::openai) fn duplicate_peer(
     model: &str,
 ) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

@@ -21,3 +21,6 @@ and status events in the host application. Primary consumers are
 `mesh-llm-commands` (the `plugins`, `setup`, and `update` command surfaces)
 and `mesh-llm-host-runtime` (installed-plugin resolution at startup).
 
+The CLI and host enable `config-validation` to check installed schemas and
+configured command manifests against [MeshLLM configuration](../mesh-llm-config/README.md).
+Installing a plugin alone does not require this feature.

@@ -160,6 +160,24 @@ pub(super) fn dashboard_context_usage_for_process(
         .find_map(|source_values| source_values.get(&source).copied())
 }
 
+fn dashboard_process_lanes(
+    collector: &crate::runtime_data::RuntimeDataCollector,
+    processes: &[api::RuntimeProcessPayload],
+) -> Vec<Option<Vec<DashboardModelLane>>> {
+    collector.with_runtime_status(|status| {
+        processes
+            .iter()
+            .map(|process| {
+                dashboard_lanes_for_process(
+                    &status.llama_runtime_by_instance,
+                    &status.llama_runtime_by_model,
+                    process,
+                )
+            })
+            .collect()
+    })
+}
+
 pub(super) fn dashboard_lanes_for_process(
     snapshots_by_instance: &BTreeMap<String, crate::runtime_data::RuntimeLlamaRuntimeSnapshot>,
     snapshots_by_model: &BTreeMap<String, crate::runtime_data::RuntimeLlamaRuntimeSnapshot>,
@@ -257,16 +275,14 @@ impl DashboardSnapshotProvider for RuntimeDashboardSnapshotProvider {
         Box::pin(async move {
             let process_rows = local_processes.lock().await.clone();
             let context_usage_by_name = local_context_usage.lock().await.clone();
-            let llama_runtime_by_model = runtime_data_collector.runtime_llama_snapshots_by_model();
-            let llama_runtime_by_instance =
-                runtime_data_collector.runtime_llama_snapshots_by_instance();
+            let lanes = dashboard_process_lanes(&runtime_data_collector, &process_rows);
             let request_metrics = node.local_request_metrics_snapshot();
             let accepted_request_counts_len = request_metrics.accepted_request_counts.len();
             let inventory_snapshot = provider.inventory_snapshot().await;
             let metadata_by_name = inventory_snapshot.metadata_by_name;
             let size_by_name = inventory_snapshot.size_by_name;
             let mut loaded_model_rows = Vec::with_capacity(process_rows.len());
-            for process in &process_rows {
+            for (process, lanes) in process_rows.iter().zip(lanes) {
                 let metadata =
                     dashboard_inventory_value_for_model(&metadata_by_name, &process.name);
                 let quantization = metadata
@@ -298,11 +314,7 @@ impl DashboardSnapshotProvider for RuntimeDashboardSnapshotProvider {
                         &context_usage_by_name,
                         process,
                     ),
-                    lanes: dashboard_lanes_for_process(
-                        &llama_runtime_by_instance,
-                        &llama_runtime_by_model,
-                        process,
-                    ),
+                    lanes,
                     file_size_gb: dashboard_inventory_value_for_model(&size_by_name, &process.name)
                         .map(|size| *size as f64 / 1e9),
                 });
@@ -641,6 +653,42 @@ mod tests {
             slots: 1,
             context_length: None,
         }
+    }
+
+    #[test]
+    fn dashboard_lanes_keep_process_order_and_fall_back_to_the_model() {
+        use crate::runtime_data::{RuntimeDataCollector, RuntimeDataDirty, RuntimeLlamaSlotItem};
+
+        let collector = RuntimeDataCollector::new();
+        collector.update_runtime_status(RuntimeDataDirty::RUNTIME, |status| {
+            let mut snapshot = crate::runtime_data::RuntimeLlamaRuntimeSnapshot::default();
+            snapshot.items.slots.push(RuntimeLlamaSlotItem {
+                index: 0,
+                id: Some(1),
+                id_task: None,
+                n_ctx: None,
+                is_processing: true,
+            });
+            status
+                .llama_runtime_by_instance
+                .insert("one".into(), snapshot.clone());
+            snapshot.items.slots[0].id = Some(2);
+            status
+                .llama_runtime_by_model
+                .insert("model".into(), snapshot);
+            true
+        });
+        let mut first = runtime_process("model", 9001, 42);
+        first.instance_id = Some("one".into());
+        let processes = [
+            first,
+            runtime_process("other", 9002, 43),
+            runtime_process("model", 9003, 44),
+        ];
+        let lanes = dashboard_process_lanes(&collector, &processes);
+        assert_eq!(lanes[0].as_ref().unwrap()[0].index, 1);
+        assert!(lanes[1].is_none());
+        assert_eq!(lanes[2].as_ref().unwrap()[0].index, 2);
     }
 
     #[test]

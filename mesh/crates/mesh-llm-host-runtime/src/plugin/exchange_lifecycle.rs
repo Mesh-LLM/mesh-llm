@@ -393,14 +393,10 @@ impl PluginManager {
         let mut result = self
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
-        result.merge(self.exchange_phase_before(event, None).await);
+        result.merge(self.exchange_phase_since(event, Instant::now()).await);
         result
     }
-    async fn exchange_phase_before(
-        &self,
-        event: Value,
-        outer_deadline: Option<Instant>,
-    ) -> PhaseResult {
+    async fn exchange_phase_since(&self, event: Value, started: Instant) -> PhaseResult {
         let endpoint = event["endpoint"].as_str().unwrap_or_default();
         let phase = event["phase"].as_str().unwrap_or_default();
         let mut subscriptions = Vec::new();
@@ -436,20 +432,10 @@ impl PluginManager {
                 subscriptions.push((name, plugin, declaration, grant, revision));
             }
         }
-        // All policies share one absolute host deadline. No serial timeout multiplication.
-        let mut deadline = Instant::now()
-            + Duration::from_millis(
-                subscriptions
-                    .iter()
-                    .map(|(_, _, _, g, _)| g.deadline_ms)
-                    .min()
-                    .unwrap_or(1),
-            );
-        if let Some(outer) = outer_deadline {
-            deadline = deadline.min(outer);
-        }
         let mut tasks = FuturesUnordered::new();
         for (name, plugin, declaration, grant, mut revision) in subscriptions {
+            // Charge every hook from the same start, but only against its own grant.
+            let deadline = started + Duration::from_millis(grant.deadline_ms);
             let projected = project_event(event.clone(), &grant, name);
             tasks.push(async move {
                 let unavailable = {
@@ -849,23 +835,6 @@ impl ExchangeSession {
     }
     pub(crate) async fn begin(manager: &PluginManager, mut event: Value) -> (Self, PhaseResult) {
         let started = Instant::now();
-        let budget = Duration::from_millis(
-            manager
-                .inner
-                .plugins
-                .keys()
-                .filter_map(|name| manager.effective_exchange_grant(name))
-                .filter(|grant| {
-                    grant
-                        .endpoints
-                        .iter()
-                        .any(|endpoint| event["endpoint"] == endpoint.as_str())
-                })
-                .map(|grant| grant.deadline_ms)
-                .min()
-                .unwrap_or(1),
-        );
-        let deadline = Instant::now() + budget;
         let tier = crate::mesh::request_tier::current_request_tier();
         let scope = crate::mesh::current_private_scope();
         let private_observers = match &scope {
@@ -881,16 +850,10 @@ impl ExchangeSession {
         let mut result = manager
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
-        result.merge(
-            manager
-                .exchange_phase_before(event.clone(), Some(deadline))
-                .await,
-        );
+        result.merge(manager.exchange_phase_since(event.clone(), started).await);
         // Response-stream negotiation has its own bounded phase budget. A slow
         // successful request hook must not exhaust a required response observer.
-        let copies =
-            super::exchange_streams::ResponseCopies::open(manager, &event, Instant::now() + budget)
-                .await;
+        let copies = super::exchange_streams::ResponseCopies::open(manager, &event).await;
         let (unavailable, required) = copies.admission_failure();
         result.incomplete |= unavailable;
         result.evidence_unavailable |= unavailable;
@@ -1185,6 +1148,10 @@ impl Drop for ExchangeSession {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "exchange_deadline_tests.rs"]
+mod deadline_tests;
 
 #[cfg(test)]
 #[path = "exchange_terminal_tests.rs"]
