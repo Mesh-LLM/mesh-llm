@@ -261,11 +261,7 @@ fn filter_rediscovery_meshes<'a>(
 }
 
 fn rediscovery_mesh_name_matches(mesh: &nostr::DiscoveredMesh, name: &str) -> bool {
-    mesh.listing
-        .name
-        .as_ref()
-        .map(|candidate| candidate.eq_ignore_ascii_case(name))
-        .unwrap_or(false)
+    mesh.listing.is_named(name)
 }
 
 fn report_no_rediscovery_meshes(
@@ -383,7 +379,7 @@ async fn try_rejoin_rediscovery_mesh(node: &mesh::Node, mesh: &nostr::Discovered
                     "Failed to re-join mesh {}",
                     mesh.listing.name.as_deref().unwrap_or("unnamed")
                 ),
-                detail: Some(err.to_string()),
+                detail: Some(crate::network::receipt_audit::printable_error(&err)),
             });
             false
         }
