@@ -82,9 +82,7 @@ use self::web_ui::{
 #[cfg(test)]
 use self::web_ui::{installed_metadata_with_web_ui, projected_existing_web_ui_state};
 
-use crate::runtime_data::{
-    PluginDataKey, PluginEndpointKey, RuntimeDataCollector, RuntimeDataSource,
-};
+use crate::runtime_data::{PluginDataKey, RuntimeDataCollector, RuntimeDataSource};
 use anyhow::{Context, Result, anyhow, bail};
 pub use mesh_llm_plugin::proto;
 use rmcp::model::ServerConfig;
@@ -625,6 +623,7 @@ impl PluginManager {
         })
     }
 
+    #[cfg(test)]
     pub(in crate::plugin) fn plugin_endpoint_producer(
         &self,
         plugin_name: &str,
@@ -633,7 +632,7 @@ impl PluginManager {
         self.inner.runtime_data.producer(RuntimeDataSource {
             scope: "plugin",
             plugin_data_key: None,
-            plugin_endpoint_key: Some(PluginEndpointKey {
+            plugin_endpoint_key: Some(crate::runtime_data::PluginEndpointKey {
                 plugin_name: plugin_name.to_string(),
                 endpoint_id: endpoint_id.to_string(),
             }),

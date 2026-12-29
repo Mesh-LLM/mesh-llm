@@ -520,8 +520,8 @@ impl TurnExecution {
             let mut request = request;
             let trust_decided =
                 Box::pin(super::trust_policy::decide(&self.node, &mut request, false)).await;
-            // Keep the large routing future off the stack when join! moves
-            // both branches into its polling state.
+            // As in HTTP ingress, keep the large dispatch future off the stack.
+            // Otherwise join! moves it inline alongside the capture future.
             let dispatch = Box::pin(handle_buffered_api_request(
                 capture_writer,
                 request,

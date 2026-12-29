@@ -110,6 +110,9 @@ pub(crate) struct PluginRuntime {
     connection_task: tokio::task::JoinHandle<()>,
     pub(crate) outbound_tx: mpsc::Sender<proto::Envelope>,
     pub(crate) pending: Arc<Mutex<HashMap<u64, oneshot::Sender<Result<proto::Envelope>>>>>,
+    /// The only sender for this generation. Keep it last so the channel
+    /// closes after the connection join, pending replies and child teardown.
+    lifetime: tokio::sync::watch::Sender<()>,
 }
 
 type PendingResponses = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<proto::Envelope>>>>>;
@@ -387,6 +390,7 @@ impl ExternalPlugin {
             connection_task,
             outbound_tx,
             pending: pending.clone(),
+            lifetime: tokio::sync::watch::Sender::new(()),
         });
         Ok((generation, outbound_tx_for_init, pending))
     }
@@ -1027,6 +1031,27 @@ impl ExternalPlugin {
         tracker: Arc<super::inference_observation::plugin_endpoint::PluginModelReadinessTracker>,
     ) {
         let _ = self.observed_models.set(tracker);
+    }
+
+    /// Check the discovered address against the live manifest while the
+    /// runtime lock pins the generation that published it.
+    pub(super) async fn chat_worker(
+        &self,
+        route: &super::InferenceEndpointRoute,
+    ) -> Option<super::inference_routing::ChatWorker> {
+        let runtime = self.runtime.lock().await;
+        let worker = runtime.as_ref().filter(|worker| worker.started)?;
+        let manifest = self.manifest.lock().await;
+        manifest.as_ref()?.endpoints.iter().find(|endpoint| {
+            endpoint.kind == proto::EndpointKind::Inference as i32
+                && endpoint.endpoint_id == route.endpoint_id
+                && endpoint.protocol == route.protocol
+                && endpoint.address.as_deref() == Some(route.address.as_str())
+        })?;
+        Some(super::inference_routing::ChatWorker {
+            generation: worker.generation,
+            stopped: worker.lifetime.subscribe(),
+        })
     }
 
     pub(crate) async fn current_generation(&self) -> Option<u64> {

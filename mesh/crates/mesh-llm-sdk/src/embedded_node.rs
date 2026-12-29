@@ -155,7 +155,7 @@ impl MeshNode {
 
     /// Discover local and peer models, including their advertised effort levels.
     /// Each entry retains its exact provider and serving ID. This query uses
-    /// in-process mesh state and makes no HTTP request.
+    /// in-process mesh state, including plugin health observations, without HTTP.
     ///
     /// `MeshNode::models()` remains the paged [`crate::models::ModelCatalog`]
     /// view over every advertised workload; this method returns the native
@@ -165,8 +165,9 @@ impl MeshNode {
     }
 
     /// Execute a non-streaming chat request against a discovered provider.
-    /// Local execution is in process; remote execution uses mesh transport.
-    /// There is no loopback HTTP request or provider substitution.
+    /// Peers use native QUIC. The selected provider runs built-in models in
+    /// process and posts plugin chat requests to the plugin's HTTP endpoint.
+    /// The selected provider never changes.
     pub async fn chat_completion(
         &self,
         target: crate::inference::ModelTarget,
