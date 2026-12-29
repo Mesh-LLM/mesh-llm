@@ -454,23 +454,26 @@ async fn dispatch_model_prepare(cmd: &Command) -> Result<()> {
 }
 
 async fn run_plugin_command(command: &mesh_llm_cli::PluginCommand, cli: &Cli) -> Result<()> {
+    let config_path = cli.config.as_deref();
     match command {
         mesh_llm_cli::PluginCommand::List => {
             let mut rows = resolved_plugin_list_rows(cli)?;
             rows.providers =
                 mesh_llm_commands::plugin::fetch_capability_providers(cli.node.console).await;
-            mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
+            mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows), config_path)
+                .await?;
         }
         mesh_llm_cli::PluginCommand::Info { name } => {
-            if !mesh_llm_commands::plugin::run_plugin_command(command, None).await? {
+            if !mesh_llm_commands::plugin::run_plugin_command(command, None, config_path).await? {
                 let rows = resolved_plugin_list_rows(cli)?;
-                mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows)).await?;
+                mesh_llm_commands::plugin::run_plugin_command(command, Some(&rows), config_path)
+                    .await?;
             }
             mesh_llm_commands::plugin_operations::print_plugin_operations(cli.node.console, name)
                 .await?;
         }
         _ => {
-            mesh_llm_commands::plugin::run_plugin_command(command, None).await?;
+            mesh_llm_commands::plugin::run_plugin_command(command, None, config_path).await?;
         }
     }
     Ok(())

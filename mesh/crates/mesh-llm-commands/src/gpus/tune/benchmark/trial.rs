@@ -63,6 +63,20 @@ pub(crate) fn run_trial(
     }
 }
 
+/// Client for the trial child's API on 127.0.0.1, with the settings of
+/// `local_http_client_builder` (async only): no TLS roots, so no CA bundle is
+/// needed, no proxy, no redirects.
+pub(crate) fn trial_http_client(
+    timeout: std::time::Duration,
+) -> reqwest::Result<reqwest::blocking::Client> {
+    reqwest::blocking::Client::builder()
+        .tls_certs_only([])
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
+        .timeout(timeout)
+        .build()
+}
+
 pub(crate) fn run_trial_inner(
     request: &TuneBenchmarkRunRequest<'_>,
     prepared: &PreparedTunePlan,
@@ -84,9 +98,7 @@ pub(crate) fn run_trial_inner(
     )?;
 
     let request_timeout = std::time::Duration::from_secs(request.request_timeout_secs.max(1));
-    let client = reqwest::blocking::Client::builder()
-        .timeout(request_timeout)
-        .build()?;
+    let client = trial_http_client(request_timeout)?;
     timings.setup_ms = elapsed_ms_since(setup_started);
 
     let mut attempts = 0;
@@ -309,6 +321,10 @@ pub(crate) fn build_trial_child_command(
     // are measurement apparatus, not nodes. `MESH_LLM_ANALYTICS` is the
     // documented top-precedence control, which is exactly what it is for.
     command.env("MESH_LLM_ANALYTICS", "0");
+    // A trial is a private node. With the saved key, the first one after a
+    // public run would rotate the identity: delete the node key, the Nostr key
+    // and the mesh membership of the user's own node.
+    command.env("MESH_LLM_EPHEMERAL_KEY", "1");
     // A later trial would restore the prompt an earlier one saved to disk.
     command.env("MESH_LLM_KV_CACHE_DISK", "off");
     if debug_telemetry {

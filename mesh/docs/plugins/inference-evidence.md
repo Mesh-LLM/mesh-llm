@@ -156,8 +156,6 @@ evidence roadmap:
   and model-serving attestation (exploration).
 - [#1332](https://github.com/Mesh-LLM/mesh-llm/issues/1332): qualifying the
   capsules plugin.
-- [#1609](https://github.com/Mesh-LLM/mesh-llm/issues/1609): the client nonce
-  lifecycle.
 - [#2264](https://github.com/Mesh-LLM/mesh-llm/issues/2264): response-commitment
   parity on routed and streamed exchanges, not yet verified.
 

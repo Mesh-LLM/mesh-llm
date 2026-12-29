@@ -369,6 +369,7 @@ fn request_with_model(path: &str, model: Option<&str>) -> BufferedHttpRequest {
         path: path.into(),
         client_path: path.into(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: Some(body),
         body_json_attempted: true,
         body_len_bytes: bytes.len(),

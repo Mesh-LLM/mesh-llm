@@ -114,21 +114,25 @@ pub(super) struct RuntimeCapacityReservation {
     reserved_bytes_excluding_self: u64,
 }
 
+impl RuntimeCapacityLedgerState {
+    fn reserved_except(&self, pool: &RuntimeCapacityPool, excluded: &str) -> u64 {
+        self.reservations
+            .iter()
+            .filter(|(instance_id, allocation)| {
+                instance_id.as_str() != excluded && allocation.pool.overlaps(pool)
+            })
+            .map(|(_, allocation)| allocation.required_bytes)
+            .fold(0_u64, u64::saturating_add)
+    }
+}
+
 impl RuntimeCapacityLedger {
     pub(super) fn reserve(
         &self,
         request: RuntimeCapacityRequest,
     ) -> Result<RuntimeCapacityReservation, RuntimeCapacityError> {
         let mut state = self.inner.lock().expect("runtime capacity ledger poisoned");
-        let reserved_bytes = state
-            .reservations
-            .iter()
-            .filter(|(instance_id, allocation)| {
-                instance_id.as_str() != request.instance_id
-                    && allocation.pool.overlaps(&request.pool)
-            })
-            .map(|(_, allocation)| allocation.required_bytes)
-            .fold(0_u64, u64::saturating_add);
+        let reserved_bytes = state.reserved_except(&request.pool, &request.instance_id);
 
         if reserved_bytes.saturating_add(request.required_bytes) > request.capacity_bytes {
             return Err(RuntimeCapacityError {
@@ -186,6 +190,25 @@ impl RuntimeCapacityLedger {
 }
 
 impl RuntimeCapacityReservation {
+    pub(super) fn covers_shortfall(&self, error: &RuntimeCapacityError) -> bool {
+        let state = self
+            .ledger
+            .inner
+            .lock()
+            .expect("runtime capacity ledger poisoned");
+        state
+            .reservations
+            .get(&self.instance_id)
+            .is_some_and(|allocation| {
+                allocation.generation == self.generation
+                    && allocation.pool.overlaps(&error.pool)
+                    && state
+                        .reserved_except(&error.pool, &self.instance_id)
+                        .checked_add(error.required_bytes)
+                        .is_some_and(|bytes| bytes <= error.capacity_bytes)
+            })
+    }
+
     pub(super) fn capacity_budget_bytes(&self) -> u64 {
         self.capacity_bytes
             .saturating_sub(self.reserved_bytes_excluding_self)
@@ -277,6 +300,28 @@ mod tests {
         assert_eq!(err.available_bytes(), 300);
         assert_eq!(err.shortfall_bytes(), 100);
         assert_eq!(ledger.used_bytes(&RuntimeCapacityPool::Node), 700);
+    }
+
+    #[test]
+    fn replacement_must_fit_beside_other_reservations_in_the_pool() {
+        let ledger = RuntimeCapacityLedger::default();
+        let old = ledger.reserve(request("old", "Small", 500)).unwrap();
+        let sibling = ledger.reserve(request("sibling", "Other", 300)).unwrap();
+        let error = ledger.reserve(request("new", "Large", 700)).unwrap_err();
+        assert!(old.covers_shortfall(&error));
+        assert!(!sibling.covers_shortfall(&error));
+
+        let pinned = pooled_request(
+            "new",
+            "Pinned",
+            RuntimeCapacityPool::PinnedGpu("gpu".into()),
+            400,
+            200,
+        );
+        let error = ledger.reserve(pinned).unwrap_err();
+        assert!(!old.covers_shortfall(&error));
+        let host = pooled_request("new", "CPU", RuntimeCapacityPool::HostRam, 400, 500);
+        assert!(!old.covers_shortfall(&ledger.reserve(host).unwrap_err()));
     }
 
     #[test]

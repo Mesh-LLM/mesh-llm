@@ -20,6 +20,20 @@ fn blocking_probe_child() {
     connection.read_exact(&mut release).unwrap();
 }
 
+/// An opted-out node and the internal plugin service have nobody to report to,
+/// so they must not start the platform tools either.
+#[tokio::test]
+async fn an_unwanted_survey_is_never_collected() {
+    for wanted in [true, false] {
+        let (collected_tx, collected_rx) = mpsc::channel();
+        let mut report = HardwareReport::start_if(wanted, move || {
+            collected_tx.send(()).unwrap();
+        });
+        report.finish_within(Duration::from_secs(30)).await.unwrap();
+        assert_eq!(collected_rx.recv().is_ok(), wanted);
+    }
+}
+
 /// #3067: the same blocking task and child runner used by the startup survey
 /// must finish before Tokio is dropped. The socket is both a readiness handshake
 /// and a failure-path release, so a broken test leaves no hanging child behind.

@@ -554,6 +554,34 @@ async fn a_shutdown_during_the_join_delay_saves_no_mesh_id() {
 }
 
 #[tokio::test]
+async fn a_late_join_brings_the_mesh_id_for_the_invite() {
+    let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+        .await
+        .expect("test node should start");
+    let wait = |node: mesh::Node| {
+        let changes = node.subscribe_mesh_id_changes();
+        let id =
+            tokio::spawn(
+                async move { super::super::auto_join::late_mesh_id(&node, changes).await },
+            );
+        async {
+            tokio::time::timeout(std::time::Duration::from_secs(5), id)
+                .await
+                .expect("the wait should end")
+                .expect("the wait should not panic")
+        }
+    };
+
+    let joined = wait(node.clone());
+    node.set_mesh_id("eeeeeeeeeeeeeeee".into()).await;
+    assert_eq!(joined.await.as_deref(), Some("eeeeeeeeeeeeeeee"));
+
+    let stopped = wait(node.clone());
+    node.endpoint.close().await;
+    assert_eq!(stopped.await, None);
+}
+
+#[tokio::test]
 #[serial_test::serial]
 async fn the_saved_rejoin_preference_follows_a_later_mesh_id_convergence() {
     const LOW: &str = "1111111111111111";

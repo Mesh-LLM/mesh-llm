@@ -1086,7 +1086,10 @@ Config precedence:
 - Explicit `--device` overrides the inherited device selector. Stable GPU IDs
   and backend names such as `CUDA0` resolve before native startup, including
   under automatic assignment. `--device CPU` selects CPU without requiring a
-  GPU inventory, while `--device auto` keeps the inherited selector.
+  GPU inventory, while `--device auto` keeps the inherited selector. The flag
+  also places the layers this node runs in a split that another node
+  coordinates, and a node with several GPUs then offers no more memory than the
+  one it names has. A GPU pinned in the config doesn't apply to those layers.
 - Explicit `--mesh-guardrails <disabled|metrics|enforce>` seeds the
   server-side mesh guardrail mode for hosted Skippy startup models and later
   runtime-loaded models.
@@ -1099,12 +1102,23 @@ Config precedence:
   reserved MiB from detected allocatable memory, and the derived target is not
   written back into TOML.
 - Changing this file affects future starts or reloads, not active sessions.
-- Plugin entries stay in the same file.
+- Plugin entries stay in the same file. An entry without a `command` names an
+  installed plugin. If that plugin is not installed (after `plugins delete`,
+  for example), the node starts without it and prints a warning that says how to
+  install it or to remove the entry. `mesh-llm config validate` still refuses
+  its `[plugin.settings]`, which nothing can check, and so does every save from
+  the console, whatever it changes, until the plugin is installed again or its
+  settings are removed. Two leftovers still stop the node: a model whose
+  `provider` is that plugin, which `plugins delete` names, and an
+  `approve_operations` name that only that plugin declared. An entry that
+  grants access to requests still stops the node, as before, unless it is
+  optional.
 - `[plugin.startup]` controls how long mesh-llm waits for an external plugin to
-  connect and initialize. `optional = true` records a missing installed plugin
-  as inactive instead of rejecting the config, and `lazy_start = true` defers
-  process launch until direct plugin use. This is useful for very slow legacy
-  hosts or emulator-assisted startup paths.
+  connect and initialize. `optional = true` lets the node start when the plugin
+  cannot, also for an entry with a `command`, and drops the warning about a
+  plugin that is not installed, unless its settings keep the console from
+  saving. `lazy_start = true` defers process launch until direct plugin use.
+  This is useful for very slow legacy hosts or emulator-assisted startup paths.
 
 ## Choosing a serving strategy
 
@@ -1121,7 +1135,7 @@ mesh-llm serve --model meshllm/Qwen3-8B-Q4_K_M-layers --split --strategy through
 | --- | --- | --- |
 | `balanced` | the default; unchanged behaviour | nothing |
 | `interactive` | single-stream and agentic coding | `ngram-suffix` speculation, a run-ahead admission budget, final-stage batching off, layers packed onto the fastest node |
-| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when `--split` is set |
+| `throughput` | fleet tokens per second | final-stage decode batching, decode-wave grouping, speculation off, and closed-loop rebalancing when the model is split |
 
 **It only fills in values nobody has stated.** An explicit `[defaults.*]` or
 `[models.*]` value survives, and an explicit flag such as
@@ -1136,7 +1150,8 @@ so a `[models.*]` block still wins. The log names the full path it wrote —
 that overrides the same key keeps its own value while the global default is
 still written for the models that do not.
 
-On a split, the two strategies also want different layer boundaries. Aggregate
+On a split, whether you passed `--split` or the model is too big for one node,
+the two strategies also want different layer boundaries. Aggregate
 throughput is paced by the slowest stage, so `throughput` levels the stages and
 keeps them level as measurement drifts — the same cut `--auto-balance` makes. A
 single request is not paced by the bottleneck: its stages run serialised per
@@ -1156,7 +1171,8 @@ Two honest limits. `throughput` buys fleet throughput and spends per-request
 latency: on the two-node lab it reached 0.84x the unsplit pair's aggregate while
 a request took about 25% longer. And `interactive` picks the N-gram proposers
 because they suit input-grounded output; on freeform prose they can be a net
-loss, so measure the real workload rather than assuming an uplift.
+loss, so measure the real workload rather than assuming an uplift. They only run
+on a split: a node that holds the whole model generates without them.
 
 ## Speculative decode configuration
 
@@ -1169,8 +1185,8 @@ defaults. The resolved plan is validated once before Skippy starts.
 Set `strategy = "auto"` to use a package recommendation, `"disabled"` for
 the no-speculation baseline, or `"mtp"` for native MTP. A package may also
 publish stable names such as `mtp-cache`; that name is valid only for the
-package that declares it. Direct GGUF serving can use `ngram-cache` or
-`ngram-suffix` when it supplies valid N-gram bounds.
+package that declares it. Direct GGUF serving can use `ngram-suffix`, or
+`ngram-cache` when it supplies valid N-gram bounds.
 
 ```toml
 [[models]]
@@ -1219,8 +1235,9 @@ verify_window_pipeline_depth = 2
 ```
 
 Suffix can also run without MTP by setting `strategy = "ngram-suffix"` and
-omitting the extension controls. Layer packages may declare `ngram-suffix` as
-a request-local proposer and standalone strategy. See
+omitting the extension controls. Without N-gram settings, it uses `ngram_min`,
+`ngram_max`, and `ngram_max_proposal_tokens` as above. Layer packages may
+declare `ngram-suffix` as a request-local proposer and standalone strategy. See
 [Suffix N-gram Proposer](https://github.com/Mesh-LLM/skippy/blob/main/docs/SUFFIX_NGRAM_PROPOSER.md) for the lookup
 contract, telemetry, and benchmark requirements.
 
@@ -1570,13 +1587,20 @@ mesh-llm runtime guardrails --mode enforce --port 3131
 Management API endpoints:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
-curl -X POST localhost:3131/api/runtime/mesh-guardrails \
+mesh_curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"enforce"}'
 curl -s localhost:3131/api/status | jq '.runtime.openai_guardrails'
@@ -1698,20 +1722,27 @@ Legacy hosts that do not implement these commands return typed
 Equivalent REST calls:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
 # Compatibility alias: retains the legacy snapshot-only response shape.
-curl -s -X POST localhost:3131/api/runtime/control/refresh-inventory \
+mesh_curl -X POST localhost:3131/api/runtime/control/refresh-inventory \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/apply-config \
+mesh_curl -X POST localhost:3131/api/runtime/control/apply-config \
   -H 'Content-Type: application/json' \
   -d '{
     "endpoint":"<control-endpoint>",
@@ -1719,19 +1750,19 @@ curl -s -X POST localhost:3131/api/runtime/control/apply-config \
     "config":{"version":1}
   }' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/unload-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/unload-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/ensure-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/ensure-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 
-curl -s -X POST localhost:3131/api/runtime/control/drain-model \
+mesh_curl -X POST localhost:3131/api/runtime/control/drain-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```

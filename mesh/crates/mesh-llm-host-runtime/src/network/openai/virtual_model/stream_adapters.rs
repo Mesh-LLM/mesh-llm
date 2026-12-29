@@ -26,7 +26,6 @@ pub(super) async fn write_sse_headers(
     for (name, value) in extra_headers {
         proxy::append_safe_header(&mut header, name, value);
     }
-    header.push_str(stream.response_headers());
     header.push_str("\r\n");
     stream.write_all(header.as_bytes()).await
 }

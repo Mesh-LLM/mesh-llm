@@ -89,14 +89,23 @@ async fn oversized_snapshots_complete_real_quic_exchanges_in_both_directions() {
         .await
         .unwrap()
         .unwrap();
-        let state = receiver.state.lock().await;
-        let received = (1..=ORIGIN_COUNT)
-            .filter(|seed| state.node_records.contains(&test_endpoint_id(*seed)))
-            .count();
-        assert!(
-            received > progress.last().copied().unwrap_or(0),
-            "every exchange must advance delivery; previous counts: {progress:?}, received: {received}"
-        );
+        // Once both nodes know each other, a page follows the reply in a push.
+        let waiting = std::time::Instant::now();
+        let received = loop {
+            let state = receiver.state.lock().await;
+            let received = (1..=ORIGIN_COUNT)
+                .filter(|seed| state.node_records.contains(&test_endpoint_id(*seed)))
+                .count();
+            drop(state);
+            if received > progress.last().copied().unwrap_or(0) {
+                break received;
+            }
+            assert!(
+                waiting.elapsed() < std::time::Duration::from_secs(60),
+                "every exchange must advance delivery; previous counts: {progress:?}, received: {received}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        };
         progress.push(received);
         if received == usize::from(ORIGIN_COUNT) {
             break;
@@ -154,14 +163,14 @@ async fn inbound_gossip_repeats_get_own_announcement_only_over_real_quic() {
     .unwrap();
     let mut replies = Vec::new();
     for _ in 0..4 {
-        let (_, (announcements, _), _) = tokio::time::timeout(
+        let (reply, _) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             sender.gossip_round_trip(&connection, receiver.id()),
         )
         .await
         .unwrap()
         .unwrap();
-        replies.push(announcements.len());
+        replies.push(reply.announcements.len());
     }
     assert!(
         replies[..3].iter().all(|count| *count > 1),

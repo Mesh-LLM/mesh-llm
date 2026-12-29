@@ -23,7 +23,19 @@ pub struct BackgroundNodeOptions<'a> {
     pub config: Option<&'a Path>,
 }
 
+/// How long the node a launcher starts has to live.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum NodeLifetime {
+    /// As long as the agent that runs in this terminal.
+    Terminal,
+    /// Past the launcher, for an agent with a window of its own.
+    BeyondTerminal,
+}
+
 /// Start the background node with [`client_args`].
+///
+/// Windows ends the programs of a console when its window closes. A node that
+/// lives beyond the terminal gets a console of its own there, without a window.
 ///
 /// Its output is discarded, so a config it would refuse is reported here. Only
 /// the node itself checks the settings of a plugin against the plugin's schema.
@@ -31,16 +43,20 @@ pub(super) fn spawn(
     port: u16,
     console_port: Option<u16>,
     options: BackgroundNodeOptions<'_>,
+    lifetime: NodeLifetime,
 ) -> Result<Child> {
     mesh_llm_config::ensure_explicit_config_exists(options.config)?;
     mesh_llm_config::load_config(options.config)?;
     let exe = std::env::current_exe().unwrap_or_else(|_| "mesh-llm".into());
-    Command::new(&exe)
-        .args(client_args(port, console_port, options))
+    let mut node = Command::new(&exe);
+    node.args(client_args(port, console_port, options))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .context("Failed to start mesh-llm node")
+        .stderr(Stdio::null());
+    if lifetime == NodeLifetime::BeyondTerminal {
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut node, 0x0800_0000); // CREATE_NO_WINDOW
+    }
+    node.spawn().context("Failed to start mesh-llm node")
 }
 
 /// The console port of a node that is started without `--console`.

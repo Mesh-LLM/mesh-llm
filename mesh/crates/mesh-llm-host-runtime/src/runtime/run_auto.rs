@@ -11,12 +11,12 @@ use super::startup_identity::{
 use super::status::mesh_guardrail_mode_to_openai;
 use super::{
     AutoRuntimeNodeSetup, DashboardContextUsage, ManagedModelController,
-    ModelTargetReconciliationPolicy, ModelTargetReconciliationState, OpenAiGuardrailPolicyHandle,
-    PreparedRuntimeStartup, RunAutoAdditionalModelsContext, RunAutoConsoleStateContext,
-    RunAutoRuntimeLifecycleContext, RunAutoServingSurface, RunAutoServingSurfaceContext,
-    RuntimeCapacityLedger, RuntimeDashboardSnapshotProvider, RuntimeEvent, RuntimeInstanceRegistry,
-    RuntimeModelHandleEntry, RuntimeOperationalEvent, RuntimeOptions,
-    RuntimeResourcePlanningProfile, RuntimeSurface, SkippyNativeLogForwardingGuard,
+    ModelTargetReconciliationPolicy, ModelTargetReconciliationState, NodeDevice,
+    OpenAiGuardrailPolicyHandle, PreparedRuntimeStartup, RunAutoAdditionalModelsContext,
+    RunAutoConsoleStateContext, RunAutoRuntimeLifecycleContext, RunAutoServingSurface,
+    RunAutoServingSurfaceContext, RuntimeCapacityLedger, RuntimeDashboardSnapshotProvider,
+    RuntimeEvent, RuntimeInstanceRegistry, RuntimeModelHandleEntry, RuntimeOperationalEvent,
+    RuntimeOptions, RuntimeResourcePlanningProfile, RuntimeSurface, SkippyNativeLogForwardingGuard,
     StartupLocalModelTask, StartupMeshCreationState, StartupModelPlan, StartupModelSpec,
     StartupReadyReporter, bridge_skippy_native_logs, build_serving_list, cli_has_explicit_models,
     configure_skippy_native_logging, configure_startup_lifecycle_log_parser,
@@ -481,7 +481,6 @@ pub(in crate::runtime) fn apply_cli_config_overrides(
         config,
         options.strategy,
         crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
             auto_balance_requested: options.auto_balance,
         },
     );
@@ -752,10 +751,11 @@ pub(super) async fn start_run_auto_node_and_plugins(
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
     let runtime_available = skippy_runtime::native_runtime_loaded()
         || super::local_synthetic::options_or_config_use_synthetic(options, config);
+    let device = NodeDevice::detect(options);
     let max_vram = if options.client || !runtime_available {
         Some(0.0)
     } else {
-        options.max_vram
+        device.max_vram_gb(options.max_vram)
     };
     let relay_auths: std::collections::HashMap<String, String> =
         options.relay_auth.iter().cloned().collect();
@@ -771,6 +771,7 @@ pub(super) async fn start_run_auto_node_and_plugins(
             port: options.bind_port,
         },
         max_vram_gb: max_vram,
+        stage_device: device.stage,
         enumerate_host: !options.no_enumerate_host,
         owner_config: Some(owner_config),
         config_path: options.config.as_deref(),
@@ -1211,7 +1212,6 @@ pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) primary_model_name: &'a str,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
-    pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
     pub(super) runtime_models: &'a mut HashMap<String, RuntimeModelHandleEntry>,
     pub(super) runtime_survey_models: &'a mut HashMap<String, survey::SurveyLoadedModel>,
     pub(super) managed_models: &'a mut HashMap<String, ManagedModelController>,
@@ -1648,6 +1648,7 @@ async fn prepare_run_auto_startup_state(
     // resolver and must not be told a default console address.
     plugin::check_approval_names(config, &[], &[])?;
     let mut resolved_plugins = resolve_plugins_from_config(config, options)?;
+    plugin::warn_about_missing_plugins(config, &resolved_plugins);
     resolved_plugins.provide_console_url(options.console);
     let swarm_capture = configure_swarm_capture(options)?;
     tracing::debug!(

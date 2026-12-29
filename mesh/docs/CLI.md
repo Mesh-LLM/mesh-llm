@@ -505,7 +505,7 @@ pins; compatible plugins keep their versions, and an attended upgrade lists
 available updates with `mesh-llm plugins update <NAME>`.
 - `--auto-update`: available on most commands; when set, mesh-llm checks for a newer bundled release before proceeding. A node whose native runtime does not load also checks before it gives up, at most once an hour, or again after 5 minutes when it could not reach GitHub.
 
-Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console.
+Without `--auto-update`, mesh-llm checks for a newer release and only shows it: as a notice at startup, and as the latest version in the web console, which checks again once a day.
 Set `updates.check = false` in `config.toml` to turn these checks off, for example when a package manager updates mesh-llm. `MESH_LLM_NO_UPDATE_CHECK=1` does the same for one process and overrides the setting (`0` turns the checks back on). Neither turns off `--auto-update`, which is an explicit request, on a normal start or on one whose native runtime does not load.
 
 
@@ -824,7 +824,14 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/mesh-guardrails \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/mesh-guardrails \
   -H 'Content-Type: application/json' \
   -d '{"mode":"metrics"}' | jq .
 ```
@@ -859,7 +866,14 @@ Switches:
 Equivalent REST call:
 
 ```bash
-curl -s -X POST localhost:3131/api/runtime/control/load-model \
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
+mesh_curl -X POST localhost:3131/api/runtime/control/load-model \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>","model":"Qwen3-8B-Q4_K_M"}' | jq .
 ```
@@ -1068,7 +1082,8 @@ Subcommands:
 - `plugins disable <NAME>`: keep an installed plugin on disk but prevent host
   startup from launching it.
 - `plugins delete <NAME>`: remove the installed archive contents and local
-  metadata.
+  metadata. The config file is not changed: when it still has a `[[plugin]]`
+  entry of that name, the command says so.
 - `plugins info <NAME>`: show source, version, target, path, and latest known
   status for an installed or configured plugin. When a node is running (on the
   global `--console` port), also list the operations the plugin publishes there.
@@ -1096,7 +1111,7 @@ Subcommands:
   ```text
   $ mesh-llm plugins list
   blobstore	kind=runtime	command=/Users/me/.local/bin/mesh-llm	args=--log-format json --plugin blobstore
-  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is external. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
+  image-tools	kind=external	state=missing	error=optional plugin not loaded: Plugin 'image-tools' is not installed. Run `mesh-llm plugins install image-tools` or set `command` to the plugin binary.
 
       Each row starts with the plugin name.
       Rows with version= and source= are packages in the plugin store; state=

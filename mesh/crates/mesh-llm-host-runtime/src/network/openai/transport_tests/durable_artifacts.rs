@@ -455,6 +455,8 @@ async fn passive_body_parse_error_persists_a_response_only_after_complete_header
     assert_eq!(content.bytes, wire[body_start..]);
 }
 
+#[path = "client_nonce.rs"]
+mod client_nonce;
 #[path = "duplicate_alias_repro.rs"]
 pub(super) mod duplicate_alias_repro;
 #[path = "media_fallback.rs"]

@@ -8,6 +8,7 @@ use super::run_auto::relay_policy_for_runtime_options;
 use crate::inference::election;
 use crate::mesh;
 use crate::network::affinity::AffinityRouter;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept::IngressListener;
 use anyhow::{Context, Result};
 use iroh::{EndpointId, SecretKey};
@@ -77,8 +78,7 @@ struct Prepared {
     key_path: PathBuf,
     /// The tokens to dial: the membership's own is left out.
     join_tokens: Vec<String>,
-    /// Bound up front when the port is not the replaced membership's own.
-    listener: Option<tokio::net::TcpListener>,
+    listener: IngressListener,
 }
 
 /// Starts a membership, replacing one of the same name. A replacement that
@@ -90,7 +90,11 @@ pub(super) async fn add_membership(
     config: MeshMembershipConfig,
 ) -> Result<MeshMembershipStatus> {
     let _changes = ctx.node.memberships.lock_changes().await;
-    let prepared = prepare(ctx, &config).await?;
+    // The replacement takes over the listener on an unchanged port, so clients
+    // are never refused there. Windows also documents that a port with a reply
+    // still open on it can't be bound again.
+    let held = ctx.node.memberships.api_listener(&config.name).await;
+    let prepared = prepare(ctx, &config, held.clone()).await?;
     let Some(previous) = ctx.node.memberships.remove(&config.name).await else {
         return start(ctx, config, prepared, None).await;
     };
@@ -101,7 +105,7 @@ pub(super) async fn add_membership(
         Ok(status) => return Ok(status),
         Err(error) => error,
     };
-    let restored = match prepare(ctx, &previous_config).await {
+    let restored = match prepare(ctx, &previous_config, held).await {
         Ok(prepared) => start(ctx, previous_config, prepared, quic_port).await,
         Err(restore_error) => Err(restore_error),
     };
@@ -161,18 +165,18 @@ async fn membership_status(
 }
 
 /// Every check that needs no endpoint, run while the membership being
-/// replaced still serves.
-async fn prepare(ctx: &MembershipContext, config: &MeshMembershipConfig) -> Result<Prepared> {
+/// replaced still serves. `held` is that membership's API port and listener.
+async fn prepare(
+    ctx: &MembershipContext,
+    config: &MeshMembershipConfig,
+    held: Option<(u16, IngressListener)>,
+) -> Result<Prepared> {
     validate(&ctx.options, config)?;
     let others = ctx
         .node
         .memberships
         .with_each(|name, entry| (name.to_owned(), entry.api_port, entry.key_path.clone()))
         .await;
-    let replaced_port = others
-        .iter()
-        .find(|(name, ..)| *name == config.name)
-        .map(|(_, port, _)| *port);
     let key_path = match &config.node_key_path {
         Some(path) => path.clone(),
         None => default_membership_key_path(ctx.node.id(), &config.name)?,
@@ -196,9 +200,9 @@ async fn prepare(ctx: &MembershipContext, config: &MeshMembershipConfig) -> Resu
     );
     let secret_key = load_or_create_key(key_path.clone()).await?;
     let join_tokens = checked_join_tokens(&ctx.node, secret_key.public(), &config.join_tokens)?;
-    let listener = match replaced_port {
-        Some(port) if port == config.api_port => None,
-        _ => Some(bind_api_port(config.api_port).await?),
+    let listener = match held {
+        Some((port, listener)) if port == config.api_port => listener,
+        _ => bind_api_port(config.api_port).await?.into(),
     };
     Ok(Prepared {
         secret_key,
@@ -231,8 +235,8 @@ fn checked_join_tokens(
     Ok(dialled)
 }
 
-async fn bind_api_port(port: u16) -> Result<tokio::net::TcpListener> {
-    tokio::net::TcpListener::bind(("127.0.0.1", port))
+async fn bind_api_port(port: u16) -> Result<LocalListener> {
+    LocalListener::bind(port, false)
         .await
         .with_context(|| format!("bind membership API port {port}"))
 }
@@ -261,19 +265,6 @@ async fn start(
             enumerate_host: config.enumerate_host,
         })
         .await?;
-    // Bound once the endpoint is up, so a local client never waits on the
-    // relay; bound earlier only when a replacement moves to a new port.
-    let listener = match prepared.listener {
-        Some(listener) => listener,
-        None => match bind_api_port(config.api_port).await {
-            Ok(listener) => listener,
-            Err(error) => {
-                node.close_endpoint().await;
-                ctx.node.local_endpoints.remove(node.id());
-                return Err(error);
-            }
-        },
-    };
     let join_error = Arc::new(Mutex::new(None));
     let affinity = AffinityRouter::for_node(&node);
     let tasks = vec![
@@ -287,7 +278,7 @@ async fn start(
             node.clone(),
             config.api_port,
             ctx.targets.clone(),
-            Some(IngressListener::from(listener)),
+            Some(prepared.listener.clone()),
             false,
             affinity,
         )),
@@ -302,6 +293,7 @@ async fn start(
     let entry = mesh::MembershipEntry {
         node: node.clone(),
         api_port: config.api_port,
+        api_listener: prepared.listener,
         key_path: prepared.key_path,
         config: config.clone(),
         join_error,
@@ -624,6 +616,29 @@ mod tests {
         assert!(remove_membership(&ctx.node, "team").await);
         assert!(!remove_membership(&ctx.node, "team").await);
         assert!(membership_statuses(&ctx.node).await.is_empty());
+        assert!(!answers(port).await);
+        ctx.node.close_endpoint().await;
+        Ok(())
+    }
+
+    /// With a connection still open, Windows may refuse to bind the port again.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_replacement_takes_over_the_listener_on_its_port() -> Result<()> {
+        let (ctx, _targets) = membership_context(election::ModelTargets::default(), true).await?;
+        let keys = tempfile::tempdir()?;
+        let port = port_of(&held_port());
+        let config = team_config(keys.path().join("team.key"), port);
+        add_membership(&ctx, config.clone()).await?;
+        let _open = tokio::net::TcpStream::connect(("127.0.0.1", port)).await?;
+        let (_, first) = ctx.node.memberships.api_listener("team").await.unwrap();
+
+        add_membership(&ctx, config).await?;
+
+        let (_, second) = ctx.node.memberships.api_listener("team").await.unwrap();
+        assert!(std::ptr::eq(first.listener.ipv4(), second.listener.ipv4()));
+        assert!(answers(port).await);
+        drop((first, second));
+        assert!(remove_membership(&ctx.node, "team").await);
         assert!(!answers(port).await);
         ctx.node.close_endpoint().await;
         Ok(())

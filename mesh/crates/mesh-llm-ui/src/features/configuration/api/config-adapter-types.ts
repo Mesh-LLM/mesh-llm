@@ -116,6 +116,7 @@ export type RuntimeConfigConstraint =
 
 export type RuntimeControlConfigSnapshot = {
   revision: number
+  config_hash?: string
   config: RuntimeControlMeshConfig
   [key: string]: unknown
 }
@@ -162,6 +163,8 @@ export type RuntimeControlApplyInput = {
   modelPlacementPaths?: ConfigurationModelPlacementPaths
   // The revision the values were edited from. The host refuses the save if its config has changed since.
   expectedRevision?: number
+  // The config_hash the draft was loaded from, checked client-side because a hand edit plus restart keeps revision unchanged.
+  expectedConfigHash?: string
 }
 
 export type ConfigurationDefaultsSchemaPathEntry = {
