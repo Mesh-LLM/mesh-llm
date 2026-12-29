@@ -298,6 +298,62 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_model_name_does_not_discard_the_peers_other_descriptors() {
+        let key = SecretKey::generate();
+        let mut message = frame(&key);
+        let entry = &mut message.peers[0];
+        entry.serving_models = vec!["good".into(), "bad\u{200e}".into(), "restricted".into()];
+        entry.hosted_models = entry.serving_models.clone();
+        entry.served_model_descriptors = entry
+            .serving_models
+            .iter()
+            .map(|name| node::ServedModelDescriptor {
+                identity: Some(node::ServedModelIdentity {
+                    model_name: name.clone(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })
+            .collect();
+        let gate = node::LegacyModelGate {
+            model: "restricted".into(),
+        }
+        .encode_to_vec();
+        entry.legacy_lightning_offers.push(gate.clone());
+
+        let (peer, descriptors) =
+            take_sender(&mut message, key.public(), &Scope::default()).unwrap();
+        assert_eq!(peer.serving_models, ["good", "restricted"]);
+        assert_eq!(peer.hosted_models, peer.serving_models);
+        assert_eq!(descriptors.len(), 2);
+        assert_eq!(descriptors[0].identity.model_name, "good");
+        assert!(descriptors[0].requires.is_empty());
+        assert_eq!(descriptors[1].identity.model_name, "restricted");
+        assert_eq!(descriptors[1].requires[0].terms, gate);
+    }
+
+    #[test]
+    fn a_descriptor_without_a_model_identity_still_rejects_the_announcement() {
+        let key = SecretKey::generate();
+        for identity in [None, Some(node::ServedModelIdentity::default())] {
+            let mut message = frame(&key);
+            let entry = &mut message.peers[0];
+            entry.serving_models.push("restricted".into());
+            entry
+                .served_model_descriptors
+                .push(node::ServedModelDescriptor {
+                    identity,
+                    requires: vec![node::ChannelRequirement {
+                        channel: "paid".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                });
+            assert!(take_sender(&mut message, key.public(), &Scope::default()).is_err());
+        }
+    }
+
+    #[test]
     fn client_matches_legacy_gates_before_removing_hidden_public_ids() {
         let key = SecretKey::generate();
         let mut message = frame(&key);

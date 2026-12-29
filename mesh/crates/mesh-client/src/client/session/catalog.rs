@@ -37,7 +37,7 @@ pub(super) fn has_available_model(peer: &Observation) -> bool {
 
 pub(super) fn advertised_descriptors(ann: &PeerAnnouncement) -> Option<Vec<ServedModelDescriptor>> {
     use mesh_llm_membership::model_descriptors::{
-        legacy_descriptor_from_identity, restore_legacy_gates,
+        can_name_a_model, legacy_descriptor_from_identity, restore_legacy_gates,
     };
     let mut descriptors: Vec<_> = if ann.served_model_descriptors.is_empty() {
         ann.served_model_identities
@@ -45,8 +45,17 @@ pub(super) fn advertised_descriptors(ann: &PeerAnnouncement) -> Option<Vec<Serve
             .filter_map(legacy_descriptor_from_identity)
             .collect()
     } else {
+        // Hidden names have already been removed from both model lists.
+        // A missing or empty identity can still hide a requirement for a
+        // listed model, so let that fail the whole announcement.
         ann.served_model_descriptors
             .iter()
+            .filter(|descriptor| {
+                descriptor
+                    .identity
+                    .as_ref()
+                    .is_none_or(|identity| can_name_a_model(&identity.model_name))
+            })
             .map(proto_descriptor_to_local)
             .collect::<Option<_>>()?
     };
