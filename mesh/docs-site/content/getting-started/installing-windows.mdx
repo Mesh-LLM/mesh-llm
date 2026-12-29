@@ -75,9 +75,12 @@ them; `schtasks /End` ends it whichever root it uses.
 If `setup` or `uninstall` is denied access to the task, an earlier setup ran in
 a PowerShell opened as administrator, and Windows then lets only administrators
 replace or delete it. For `setup`, run `mesh-llm setup --service` once in a
-PowerShell opened as administrator: it registers the task anew, and a normal
-terminal can replace or delete that one. For `uninstall`, which removes
-`mesh-llm.exe` all the same, run `schtasks /Delete /TN mesh-llm /F` there.
+PowerShell opened as administrator with your own account: it registers the task
+anew, and a normal terminal can replace or delete that one. If Windows asks for
+another account's password, run `schtasks /Delete /TN mesh-llm /F` in that
+PowerShell instead, then `mesh-llm setup --service` in your normal terminal.
+For `uninstall`, which removes `mesh-llm.exe` all the same, the `schtasks`
+command alone is enough.
 
 Windows keeps one task named `mesh-llm` for the whole PC, so only one account
 can have the background service. When another account has it, `setup` and
