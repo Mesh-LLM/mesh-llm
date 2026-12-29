@@ -39,6 +39,7 @@ pub(crate) fn render_field_name(field: TuneField) -> &'static str {
         TuneField::Mlock => "mlock",
         TuneField::CpuMoe => "cpu_moe",
         TuneField::NCpuMoe => "n_cpu_moe",
+        TuneField::Speculative => "speculative",
         TuneField::TensorSplit => "tensor_split",
         TuneField::Placement => "placement",
         TuneField::Defaults => "defaults",
@@ -68,7 +69,15 @@ pub(crate) fn render_recommended_value(value: &TuneRecommendedValue) -> String {
         TuneRecommendedValue::BoolOrAuto(TuneBoolOrAutoValue::Disabled) => "disabled".to_string(),
         TuneRecommendedValue::BoolOrAuto(TuneBoolOrAutoValue::Auto) => "auto".to_string(),
         TuneRecommendedValue::HostExpertBlocks(value) => value.to_string(),
+        TuneRecommendedValue::Speculative(value) => render_speculative_table(value),
     }
+}
+
+/// The `speculative` table of a model row that `--apply` writes for a candidate.
+fn render_speculative_table(speculative: &TuneBenchmarkSpeculativeCandidate) -> String {
+    let mut table = toml_edit::value(toml_edit::InlineTable::new());
+    write_speculative_candidate(&mut table, speculative);
+    table.to_string().trim().to_string()
 }
 
 pub(crate) fn render_benchmark_candidate(candidate: &TuneBenchmarkCandidate) -> String {
@@ -201,7 +210,10 @@ pub(crate) fn preserved_value(
         TuneField::NCpuMoe => {
             preserved_n_cpu_moe(model_entry, defaults).map(TuneRecommendedValue::HostExpertBlocks)
         }
-        TuneField::TensorSplit | TuneField::Placement | TuneField::Defaults => None,
+        TuneField::Speculative
+        | TuneField::TensorSplit
+        | TuneField::Placement
+        | TuneField::Defaults => None,
     }
 }
 
@@ -250,6 +262,7 @@ fn preserved_model_fit_u32(
         | TuneField::Mlock
         | TuneField::CpuMoe
         | TuneField::NCpuMoe
+        | TuneField::Speculative
         | TuneField::TensorSplit
         | TuneField::Placement
         | TuneField::Defaults => None,

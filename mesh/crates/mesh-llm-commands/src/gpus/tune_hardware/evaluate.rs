@@ -47,9 +47,14 @@ fn evaluate_device(
     survey: &HardwareSurvey,
 ) -> Result<EvaluatedTuneDevice, TuneDiagnostic> {
     if let Some(device_request) = &effective_hardware.device_request {
-        let gpu = resolve_requested_gpu(device_request, survey)?;
+        let target = if device_request.requested_value.eq_ignore_ascii_case("cpu") {
+            TuneDeviceTarget::Cpu
+        } else {
+            let gpu = resolve_requested_gpu(device_request, survey)?;
+            TuneDeviceTarget::Gpu(to_gpu_target(gpu))
+        };
         return Ok(EvaluatedTuneDevice {
-            target: TuneDeviceTarget::Gpu(to_gpu_target(gpu)),
+            target,
             source: TuneDeviceSelectionSource::from(device_request.source),
             report_only_main_gpu: effective_hardware.report_only_main_gpu,
         });
@@ -84,12 +89,24 @@ fn evaluate_memory_budget(
 ) -> TuneMemoryBudget {
     match &evaluated_device.target {
         TuneDeviceTarget::Gpu(gpu) => gpu_memory_budget(gpu.index, survey),
-        TuneDeviceTarget::Cpu => TuneMemoryBudget {
-            source: TuneMemorySource::SystemRamFallback,
-            total_bytes: survey.vram_bytes,
-            reserved_bytes: None,
-            allocatable_bytes: survey.vram_bytes,
-        },
+        TuneDeviceTarget::Cpu => {
+            let ram_bytes = cpu_budget_bytes(survey);
+            TuneMemoryBudget {
+                source: TuneMemorySource::SystemRamFallback,
+                total_bytes: ram_bytes,
+                reserved_bytes: None,
+                allocatable_bytes: ram_bytes,
+            }
+        }
+    }
+}
+
+/// Without a GPU, `vram_bytes` is already a share of the system RAM. With one it
+/// counts the GPU memory, so take the same 75% share from the RAM itself.
+fn cpu_budget_bytes(survey: &HardwareSurvey) -> u64 {
+    match survey.system_ram_bytes {
+        Some(ram_bytes) if !survey.gpus.is_empty() => ram_bytes / 4 * 3,
+        _ => survey.vram_bytes,
     }
 }
 

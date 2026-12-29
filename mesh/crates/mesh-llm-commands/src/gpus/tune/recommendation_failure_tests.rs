@@ -2,6 +2,30 @@ use mesh_llm_config::MeshConfig;
 use mesh_llm_system::hardware::HardwareSurvey;
 
 use super::*;
+use crate::gpus::tune_hardware::types::{TuneDeviceTarget, TuneMemorySource};
+
+#[test]
+fn gpu_tune_fits_a_cpu_device_to_system_ram_only() {
+    let plan_with_ram = |ram_bytes| {
+        let mut hardware = gpu_hardware(ram_bytes);
+        hardware.evaluated_device.target = TuneDeviceTarget::Cpu;
+        hardware.memory.source = TuneMemorySource::SystemRamFallback;
+        build_tune_plan(TuneRecommendationInput {
+            apply_mode: TuneApplyMode::ApplyMissing,
+            config: &MeshConfig::default(),
+            target: &recommendation_target(false),
+            metadata: &sample_metadata(8 * gib(), 32, 65_536, 0),
+            hardware: &hardware,
+            survey: &survey_with_gpu(24 * gib(), 64 * gib()),
+        })
+    };
+
+    assert_applied_gpu_layers(&plan_with_ram(24 * gib()), TuneGpuLayersValue::Count(0));
+    assert!(matches!(
+        status_for(&plan_with_ram(6 * gib()), TuneField::GpuLayers),
+        TuneFieldStatus::Error { .. }
+    ));
+}
 
 #[test]
 fn gpu_tune_fails_when_context_cannot_fit_even_with_quantized_kv() {

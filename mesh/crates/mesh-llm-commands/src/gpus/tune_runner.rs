@@ -111,10 +111,65 @@ fn run_tune_request_with_writer(
         );
     }
 
-    handle_apply_mode(writer, output_context, config_path)?;
+    finish_tune_request(writer, output_context, config_path)
+}
 
-    emit_runner_output_for(writer, output_context, &[])?;
-    Ok(())
+/// Turn the trial results into the final plans, then write and report them.
+fn finish_tune_request(
+    writer: &mut impl Write,
+    context: RunnerOutputContext<'_>,
+    config_path: Option<&Path>,
+) -> Result<()> {
+    let mut target_failures = context.target_failures.to_vec();
+    let prepared = use_benchmark_results(context, &mut target_failures);
+    handle_apply_mode(
+        writer,
+        RunnerOutputContext {
+            prepared: &prepared,
+            target_failures: &target_failures,
+            ..context
+        },
+        config_path,
+    )
+}
+
+/// Give each plan the settings of its recommended trial. A target without a
+/// successful trial has nothing to write or launch, so it fails instead of
+/// falling back to the estimates.
+fn use_benchmark_results(
+    context: RunnerOutputContext<'_>,
+    target_failures: &mut Vec<tune::TuneTargetFailure>,
+) -> Vec<tune_apply::PreparedTunePlan> {
+    let mut prepared = Vec::with_capacity(context.prepared.len());
+    for mut target in context.prepared.iter().cloned() {
+        let requested = &target.target.requested_input;
+        let report = context
+            .benchmark_reports
+            .iter()
+            .find(|report| report.requested == *requested);
+        if let Some(report) = report {
+            if let Some(best) = &report.best {
+                tune::use_measured_settings(
+                    &mut target.plan,
+                    tune::matched_model_entry(context.config, &target.target),
+                    context.config.defaults.as_ref(),
+                    report,
+                    &best.candidate,
+                );
+            } else if context.apply_mode != TuneApplyMode::Review {
+                target_failures.push(tune::TuneTargetFailure {
+                    requested_input: requested.clone(),
+                    reason: format!(
+                        "model `{requested}`: none of the {} benchmark trials succeeded, so there are no measured settings to use",
+                        report.trials.len(),
+                    ),
+                });
+                continue;
+            }
+        }
+        prepared.push(target);
+    }
+    prepared
 }
 
 fn bail_on_global_safety_errors(
@@ -146,37 +201,10 @@ fn handle_apply_mode(
         context.apply_mode,
         TuneApplyMode::ApplyMissing | TuneApplyMode::ReplaceExisting
     ) {
-        let store = match config_path {
-            Some(path) => ConfigStore::open(path),
-            None => ConfigStore::default_path()?,
-        };
-        emit_runner_output_for(writer, context, &[])?;
-        let written =
-            tune_apply::apply_prepared_tune_plans(&store, context.config, context.prepared)?;
-        if written == 0 {
-            let mut apply_failures: Vec<String> = context
-                .target_failures
-                .iter()
-                .map(|failure| failure.reason.clone())
-                .collect();
-            apply_failures.extend(context.prepared.iter().filter_map(apply_failure_reason));
-            if apply_failures.is_empty() {
-                apply_failures.push(
-                    "resolved targets produced no writable tune edits for apply mode".to_string(),
-                );
-            }
-            let detail = apply_failures
-                .iter()
-                .map(|problem| format!("  - {problem}"))
-                .collect::<Vec<_>>()
-                .join("\n");
-            bail!(
-                "{} could not produce any safe config edits:\n{detail}",
-                command_label(context.command)
-            );
-        }
-    } else if context.prepared.is_empty() && !context.target_failures.is_empty() {
-        emit_runner_output_for(writer, context, &[])?;
+        return write_config_and_report(writer, context, config_path);
+    }
+    emit_runner_output_for(writer, context, &[])?;
+    if context.prepared.is_empty() && !context.target_failures.is_empty() {
         let detail = context
             .target_failures
             .iter()
@@ -189,6 +217,70 @@ fn handle_apply_mode(
         );
     }
     Ok(())
+}
+
+fn write_config_and_report(
+    writer: &mut impl Write,
+    context: RunnerOutputContext<'_>,
+    config_path: Option<&Path>,
+) -> Result<()> {
+    let store = match config_path {
+        Some(path) => ConfigStore::open(path),
+        None => ConfigStore::default_path()?,
+    };
+    let written =
+        match tune_apply::apply_prepared_tune_plans(&store, context.config, context.prepared) {
+            Ok(written) => written,
+            Err(error) => {
+                report_unwritten_plans(writer, context, &error)?;
+                return Err(error);
+            }
+        };
+    emit_runner_output_for(writer, context, &[])?;
+    if written == 0 {
+        let mut apply_failures: Vec<String> = context
+            .target_failures
+            .iter()
+            .map(|failure| failure.reason.clone())
+            .collect();
+        apply_failures.extend(context.prepared.iter().filter_map(apply_failure_reason));
+        if apply_failures.is_empty() {
+            apply_failures.push(
+                "resolved targets produced no writable tune edits for apply mode".to_string(),
+            );
+        }
+        let detail = apply_failures
+            .iter()
+            .map(|problem| format!("  - {problem}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        bail!(
+            "{} could not produce any safe config edits:\n{detail}",
+            command_label(context.command)
+        );
+    }
+    Ok(())
+}
+
+/// Report the measurements after a failed write, with the edits shown as a
+/// review because none of them reached the config.
+fn report_unwritten_plans(
+    writer: &mut impl Write,
+    context: RunnerOutputContext<'_>,
+    error: &anyhow::Error,
+) -> Result<()> {
+    let mut unwritten = context.prepared.to_vec();
+    for prepared in &mut unwritten {
+        prepared.plan.apply_mode = TuneApplyMode::Review;
+    }
+    emit_runner_output_for(
+        writer,
+        RunnerOutputContext {
+            prepared: &unwritten,
+            ..context
+        },
+        &[format!("config was not written: {error:#}")],
+    )
 }
 
 fn prepare_tune_plans(

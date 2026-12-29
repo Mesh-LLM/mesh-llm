@@ -201,6 +201,46 @@ fn gpu_tune_reports_missing_configured_gpu() {
 }
 
 #[test]
+fn gpu_tune_accepts_cpu_as_the_configured_device() {
+    let target = sample_target(true);
+    let survey = mesh_llm_system::hardware::HardwareSurvey {
+        system_ram_bytes: Some(32 * 1024 * 1024 * 1024),
+        ..survey_with_gpus(vec![sample_gpu(0, "pci:0000:00:00.0", Some("CUDA0"))])
+    };
+
+    for device in ["cpu", "CPU"] {
+        let config = config_with_model(ModelConfigEntry {
+            hardware: Some(HardwareConfig {
+                device: Some(device.to_string()),
+                ..HardwareConfig::default()
+            }),
+            ..ModelConfigEntry::default()
+        });
+
+        let evaluation = evaluate_with_probe(
+            &config,
+            &target,
+            &survey,
+            TuneMlockProbe::Supported {
+                limit: TuneMlockLimit::Unlimited,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(
+            evaluation.evaluated_device.source,
+            TuneDeviceSelectionSource::ModelHardwareDevice
+        );
+        assert_eq!(evaluation.evaluated_device.target, TuneDeviceTarget::Cpu);
+        assert_eq!(
+            evaluation.memory.source,
+            TuneMemorySource::SystemRamFallback
+        );
+        assert_eq!(evaluation.memory.allocatable_bytes, 24 * 1024 * 1024 * 1024);
+    }
+}
+
+#[test]
 fn gpu_tune_falls_back_to_backend_device_for_non_pinnable_hardware_default() {
     let config = config_with_defaults_and_model(
         HardwareConfig {

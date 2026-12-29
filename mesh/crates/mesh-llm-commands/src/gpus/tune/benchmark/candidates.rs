@@ -4,7 +4,7 @@ use super::{TuneBenchmarkCandidate, TuneBenchmarkRunRequest, TuneBenchmarkSpecul
 
 use crate::gpus::tune::{
     TuneBoolOrAutoValue, TuneField, TuneFieldStatus, TuneFlashAttentionValue, TuneKvCacheType,
-    TunePlan, TuneRecommendedValue,
+    TunePlan, TuneRecommendedValue, preserved_value,
 };
 
 /// Generate benchmark candidates for a target.
@@ -24,14 +24,16 @@ pub(crate) fn benchmark_candidates(
         unique_positive(request.batch_sizes)
     };
     let ubatches = if request.ubatch_sizes.is_empty() {
-        vec![default_model_fit_u32(request, prepared, TuneField::Ubatch).unwrap_or(128)]
+        let ubatch = default_model_fit_u32(request, prepared, TuneField::Ubatch).unwrap_or(128);
+        // The planned value can exceed a batch the config already sets.
+        vec![ubatch.min(batches.iter().copied().max().unwrap_or(ubatch))]
     } else {
         unique_positive(request.ubatch_sizes)
     };
-    let cache_type_k = recommended_cache_type(&prepared.plan, TuneField::CacheTypeK)
+    let cache_type_k = default_cache_type(request, prepared, TuneField::CacheTypeK)
         .unwrap_or(TuneKvCacheType::Q8_0);
     let cache_type_v =
-        recommended_cache_type(&prepared.plan, TuneField::CacheTypeV).unwrap_or(cache_type_k);
+        default_cache_type(request, prepared, TuneField::CacheTypeV).unwrap_or(cache_type_k);
     let mmap_values = benchmark_mmap_values(request.mmap_values, &prepared.plan);
     let mlock_values = benchmark_mlock_values(request.mlock_values, &prepared.plan);
     let speculative_values = benchmark_speculative_values(request, prepared);
@@ -80,6 +82,24 @@ pub(crate) fn default_model_fit_u32(
             request.config.defaults.as_ref(),
             field,
         )
+    })
+}
+
+fn default_cache_type(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+    field: TuneField,
+) -> Option<TuneKvCacheType> {
+    recommended_cache_type(&prepared.plan, field).or_else(|| {
+        let configured = preserved_value(
+            field,
+            benchmark_model_entry(request.config, prepared),
+            request.config.defaults.as_ref(),
+        );
+        match configured {
+            Some(TuneRecommendedValue::KvCacheType(value)) => Some(value),
+            _ => None,
+        }
     })
 }
 

@@ -11,6 +11,8 @@ use crate::gpus::tune_resolver::{
     ConfigModelMatch, LocalTargetSource, ResolvedTuneTarget, TuneTargetSelection,
 };
 
+mod base_config;
+
 #[test]
 fn trial_config_renders_string_paths_and_hardware_edits() {
     let prepared = prepared_plan_fixture(
