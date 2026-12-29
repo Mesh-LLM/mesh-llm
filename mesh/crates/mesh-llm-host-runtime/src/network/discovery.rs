@@ -990,14 +990,14 @@ fn encode_whole_endpoint_addr_b64(addr: &iroh::EndpointAddr) -> Option<String> {
 
 /// Add the addresses mDNS resolved the advert with. They belong to the interface
 /// it was heard on, so they are the ones that work from here. The mesh port is
-/// the same on every IPv4 address; the port in the advert is the API's.
+/// the same on every LAN address, but a forwarded public address can have
+/// another one; the port in the advert is the API's.
 fn with_resolved_ipv4(
     addr: iroh::EndpointAddr,
     resolved: impl IntoIterator<Item = std::net::Ipv4Addr>,
 ) -> iroh::EndpointAddr {
-    let Some(port) = addr
-        .ip_addrs()
-        .find(|socket| socket.is_ipv4())
+    let Some(port) = mesh_llm_membership::lan_ipv4_candidates(&addr)
+        .first()
         .map(|socket| socket.port())
     else {
         return addr;
@@ -1323,13 +1323,18 @@ mod tests {
     #[test]
     fn resolved_address_is_added_with_the_mesh_port() {
         let id = iroh::SecretKey::from_bytes(&[7u8; 32]).public();
-        let advertised =
-            iroh::EndpointAddr::new(id).with_ip_addr("172.26.16.1:55555".parse().unwrap());
+        // The router forwards the public address from another port.
+        let advertised = iroh::EndpointAddr::new(id)
+            .with_ip_addr("9.1.2.3:60000".parse().unwrap())
+            .with_ip_addr("172.26.16.1:55555".parse().unwrap());
 
         let addr = with_resolved_ipv4(advertised, ["192.168.1.50".parse().unwrap()]);
 
         let sockets: Vec<String> = addr.ip_addrs().map(ToString::to_string).collect();
-        assert_eq!(sockets, ["172.26.16.1:55555", "192.168.1.50:55555"]);
+        assert_eq!(
+            sockets,
+            ["9.1.2.3:60000", "172.26.16.1:55555", "192.168.1.50:55555"]
+        );
     }
 
     #[test]
