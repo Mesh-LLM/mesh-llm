@@ -130,3 +130,26 @@ test('saves and reopens a new live chat without a localStorage backup', async ({
   await page.reload()
   expect(await loadLive(page)).toEqual(state)
 })
+
+test('an open failure before upgrade protects unread chats until a successful retry', async ({ page }) => {
+  expect(await readDatabase(page, legacy)).toEqual(v1)
+  const result = await page.evaluate(async (path) => {
+    const { loadChatState, saveChatState } = await import(path)
+    const original = IDBFactory.prototype.open
+    IDBFactory.prototype.open = () => {
+      IDBFactory.prototype.open = original
+      throw new DOMException('Transient open failure', 'UnknownError')
+    }
+    const loaded = await loadChatState('live')
+    await saveChatState('live', { conversations: [], conversationGroups: [], threads: {}, activeConversationId: '' })
+    return { loaded, local: localStorage.getItem('mesh-llm.chat-state.live') }
+  }, storageModule)
+  expect(result.loaded).toBeUndefined()
+  expect(result.local).toBeNull()
+  expect(await readDatabase(page)).toEqual(v1)
+  expect(await loadLive(page)).toEqual(state)
+  const edited = { ...state, conversations: [{ ...state.conversations[0], title: 'Edited after open retry' }] }
+  await saveWithoutBackup(page, edited)
+  await page.reload()
+  expect(await loadLive(page)).toEqual(edited)
+})

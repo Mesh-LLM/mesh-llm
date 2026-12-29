@@ -492,7 +492,11 @@ export function loadChatState(scope: ChatStorageScope): Promise<ChatState | unde
 async function readChatState(scope: ChatStorageScope): Promise<ChatState | undefined> {
   const localState = loadLocalChatState(scope)
   const db = await openChatDB().catch(() => undefined)
-  if (!db) return localState?.state
+  if (!db) {
+    // Opening can fail before the upgrade transaction even starts.
+    unreadScopes.add(scope)
+    return localState?.state
+  }
 
   try {
     const tx = db.transaction(STORE_NAME, 'readonly')
