@@ -540,6 +540,19 @@ fn test_expand_gpu_names_identical_summary() {
 }
 
 #[test]
+fn expand_gpu_names_stops_at_the_most_a_node_can_list() {
+    for (summary, expected_count) in [
+        ("100000× A", 0),
+        ("100000× A", 100_000),
+        ("200× A, 200× B", 0),
+        ("A", 100_000),
+    ] {
+        let names = expand_gpu_names(Some(summary), expected_count);
+        assert_eq!(names.len(), MAX_NODE_GPUS, "{summary}");
+    }
+}
+
+#[test]
 fn test_expand_gpu_names_mixed_summary() {
     assert_eq!(
         expand_gpu_names(Some("NVIDIA A100, NVIDIA RTX 4090"), 2),

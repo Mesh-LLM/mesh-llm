@@ -257,10 +257,14 @@ pub fn summarize_gpu_name(names: &[String]) -> Option<String> {
     }
 }
 
+/// The most GPUs listed for one node, well above what a machine holds.
+pub const MAX_NODE_GPUS: usize = 256;
+
 /// Expand a summarized GPU name string into per-device names.
 /// - Splits comma-separated mixed GPU names.
 /// - Expands summarized forms like `2× NVIDIA A100`.
 /// - Falls back to repeating the raw summary to match `expected_count`.
+/// - Stops at [`MAX_NODE_GPUS`] names, whatever the summary says.
 pub fn expand_gpu_names(summary: Option<&str>, expected_count: usize) -> Vec<String> {
     let Some(raw) = summary.map(str::trim) else {
         return Vec::new();
@@ -269,8 +273,13 @@ pub fn expand_gpu_names(summary: Option<&str>, expected_count: usize) -> Vec<Str
         return Vec::new();
     }
 
+    let expected_count = expected_count.min(MAX_NODE_GPUS);
     let mut names = Vec::new();
     for part in raw.split(',') {
+        let room = MAX_NODE_GPUS - names.len();
+        if room == 0 {
+            break;
+        }
         let part = part.trim();
         if part.is_empty() {
             continue;
@@ -287,9 +296,7 @@ pub fn expand_gpu_names(summary: Option<&str>, expected_count: usize) -> Vec<Str
                 .map(|count| (count, name))
         });
         if let Some((count, name)) = counted_name {
-            for _ in 0..count {
-                names.push(name.to_string());
-            }
+            names.extend(std::iter::repeat_n(name.to_string(), count.min(room)));
             continue;
         }
         names.push(part.to_string());
