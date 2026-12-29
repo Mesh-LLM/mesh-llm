@@ -662,6 +662,63 @@ fn benchmark_candidates_default_to_preserved_config_model_fit() {
     );
 }
 
+/// The batch pairs tried with these requested sizes next to `model_fit`.
+fn batch_pairs(
+    apply_mode: TuneApplyMode,
+    model_fit: &str,
+    batch_sizes: &[u32],
+    ubatch_sizes: &[u32],
+) -> Vec<(u32, u32)> {
+    let mut prepared = prepared_plan_fixture("/tmp/model.gguf", Vec::new(), Vec::new());
+    prepared.plan.apply_mode = apply_mode;
+    let prepared = [prepared];
+    let config = mesh_llm_config::parse_config_toml(&format!(
+        "version = 1\n\n[defaults.model_fit]\n{model_fit}\n"
+    ))
+    .expect("fixture config should parse");
+    let request = TuneBenchmarkRunRequest {
+        ctx_sizes: &[4096],
+        batch_sizes,
+        ubatch_sizes,
+        mmap_values: &[mesh_llm_cli::benchmark::BenchmarkBoolOrAuto::Disabled],
+        mlock_values: &[mesh_llm_cli::benchmark::BenchmarkBool::Disabled],
+        no_speculative_tune: true,
+        ..benchmark_request_fixture(&config, &prepared)
+    };
+    benchmark_candidates(&request, &prepared[0])
+        .iter()
+        .map(|candidate| (candidate.batch, candidate.ubatch))
+        .collect()
+}
+
+#[test]
+fn benchmark_candidates_fit_the_batch_sizes_apply_keeps() {
+    use TuneApplyMode::{ApplyMissing, ReplaceExisting, Review};
+
+    // `--apply` would leave the configured batch next to the measured micro-batch.
+    let pairs = batch_pairs(ApplyMissing, "batch = 128", &[1024], &[64, 256]);
+    assert_eq!(pairs, [(1024, 64)]);
+    assert!(batch_pairs(ApplyMissing, "batch = 128", &[1024], &[256]).is_empty());
+    assert_eq!(
+        batch_pairs(ApplyMissing, "batch = 64", &[1024], &[]),
+        [(1024, 64)]
+    );
+
+    // The same goes for a configured micro-batch next to the measured batch.
+    let pairs = batch_pairs(ApplyMissing, "ubatch = 512", &[256, 1024], &[128]);
+    assert_eq!(pairs, [(1024, 128)]);
+    assert_eq!(
+        batch_pairs(ApplyMissing, "ubatch = 1024", &[], &[256]),
+        [(1024, 256)]
+    );
+
+    // Nothing is kept when the config is replaced or left alone.
+    for apply_mode in [ReplaceExisting, Review] {
+        let pairs = batch_pairs(apply_mode, "batch = 128", &[1024], &[256, 2048]);
+        assert_eq!(pairs, [(1024, 256)]);
+    }
+}
+
 #[test]
 fn benchmark_candidates_auto_prioritizes_native_mtp_for_mtp_targets() {
     let prepared = prepared_plan_fixture("/tmp/Qwen3.6-27B-MTP-GGUF.gguf", Vec::new(), Vec::new());

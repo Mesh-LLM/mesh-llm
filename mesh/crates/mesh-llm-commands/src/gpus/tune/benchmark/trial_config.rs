@@ -167,7 +167,7 @@ pub(crate) fn apply_candidate_overrides(
 
 /// The speculative settings that only make sense together with a strategy.
 /// A candidate replaces all of them, so none is left over from another one.
-const CANDIDATE_SPECULATIVE_KEYS: &[&str] = &[
+pub(crate) const CANDIDATE_SPECULATIVE_KEYS: &[&str] = &[
     "strategy",
     "mode",
     "draft_model",
@@ -282,6 +282,8 @@ pub(crate) fn write_speculative_candidate(
             spec_table["mode"] = toml_edit::value("auto");
             spec_table["ngram_min"] = toml_edit::value(i64::from(*ngram_min));
             spec_table["ngram_max"] = toml_edit::value(i64::from(*ngram_max));
+            // Without it, the written row would take the proposer of the defaults.
+            spec_table["ngram_proposer"] = toml_edit::value("cache");
         }
     }
 }

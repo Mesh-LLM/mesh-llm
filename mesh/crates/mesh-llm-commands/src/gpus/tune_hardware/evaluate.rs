@@ -101,13 +101,12 @@ fn evaluate_memory_budget(
     }
 }
 
-/// Without a GPU, `vram_bytes` is already a share of the system RAM. With one it
-/// counts the GPU memory, so take the same 75% share from the RAM itself.
+/// 75% of the system RAM. `vram_bytes` counts the GPU memory when there is one,
+/// and otherwise a share of the RAM that depends on how the survey was taken.
 fn cpu_budget_bytes(survey: &HardwareSurvey) -> u64 {
-    match survey.system_ram_bytes {
-        Some(ram_bytes) if !survey.gpus.is_empty() => ram_bytes / 4 * 3,
-        _ => survey.vram_bytes,
-    }
+    survey
+        .system_ram_bytes
+        .map_or(survey.vram_bytes, |ram_bytes| ram_bytes / 4 * 3)
 }
 
 fn gpu_memory_budget(index: usize, survey: &HardwareSurvey) -> TuneMemoryBudget {

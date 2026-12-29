@@ -21,7 +21,8 @@ use trial::{
     trial_startup_failure_from_log_line,
 };
 pub(crate) use trial_config::{
-    apply_speculative_overrides, base_config_parallel, trial_config, write_speculative_candidate,
+    CANDIDATE_SPECULATIVE_KEYS, apply_speculative_overrides, base_config_parallel, trial_config,
+    write_speculative_candidate,
 };
 
 // Re-export types from sibling modules that benchmark consumers need.
@@ -86,6 +87,12 @@ fn run_target_benchmarks(
     prepared: &crate::gpus::tune_apply::PreparedTunePlan,
 ) -> anyhow::Result<TuneBenchmarkTargetReport> {
     let candidates = benchmark_candidates(request, prepared);
+    if candidates.is_empty() {
+        anyhow::bail!(
+            "benchmark tune: target `{}` has no trial to run, because every requested batch and micro-batch pair conflicts with a size the config already sets; pass `--replace-existing` to replace it",
+            prepared.target.requested_input,
+        );
+    }
     if candidates.len() > MAX_BENCHMARK_TRIALS_PER_TARGET {
         anyhow::bail!(
             "benchmark tune: target `{}` produced {} trial candidates, exceeding the hard cap of {}",

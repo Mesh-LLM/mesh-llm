@@ -1,4 +1,4 @@
-use mesh_llm_config::{ModelConfigDefaults, ModelConfigEntry};
+use mesh_llm_config::{ModelConfigDefaults, ModelConfigEntry, SpeculativeConfig};
 
 use super::*;
 
@@ -122,25 +122,11 @@ fn preserved_speculative_reason(
     best: &TuneBenchmarkCandidate,
 ) -> Option<String> {
     let defaults = defaults.and_then(|defaults| defaults.speculative.as_ref());
-    let names_draft_model = matches!(
-        best.speculative,
-        TuneBenchmarkSpeculativeCandidate::Draft { .. }
-            | TuneBenchmarkSpeculativeCandidate::Mtp {
-                draft_model: Some(_),
-                ..
-            }
-    );
-    // The model row would still inherit this draft model, and `serve` rejects
-    // one next to `mode = "disabled"`.
-    if !names_draft_model
-        && defaults.is_some_and(|speculative| {
-            speculative.draft_model.is_some() || speculative.draft_hf_repo.is_some()
-        })
+    if let Some(key) = defaults.and_then(|defaults| inherited_setting(defaults, &best.speculative))
     {
-        return Some(
-            "defaults.speculative names a draft model, which a model row cannot turn off"
-                .to_string(),
-        );
+        return Some(format!(
+            "defaults.speculative sets `{key}`, which the trial ran without and a model row cannot turn off"
+        ));
     }
     if matches!(
         apply_mode,
@@ -154,4 +140,38 @@ fn preserved_speculative_reason(
         defaults.map(|_| ExistingValueSource::Defaults)?
     };
     Some(preserve_reason(source, TuneField::Speculative))
+}
+
+const DRAFT_MODEL_KEYS: &[&str] = &[
+    "draft_model",
+    "draft_model_path",
+    "draft_hf_repo",
+    "draft_hf_file",
+];
+
+/// A setting the model row would still inherit from the defaults next to this
+/// candidate. The trials ran without it.
+fn inherited_setting(
+    defaults: &SpeculativeConfig,
+    speculative: &TuneBenchmarkSpeculativeCandidate,
+) -> Option<&'static str> {
+    let configured = serde_json::to_value(defaults).ok()?;
+    let mut written = toml_edit::table();
+    write_speculative_candidate(&mut written, speculative);
+    let names_draft_model = DRAFT_MODEL_KEYS
+        .iter()
+        .any(|key| written.get(key).is_some());
+    let disabled = *speculative == TuneBenchmarkSpeculativeCandidate::Disabled;
+    CANDIDATE_SPECULATIVE_KEYS.iter().copied().find(|key| {
+        let matters = if DRAFT_MODEL_KEYS.contains(key) {
+            !names_draft_model
+        } else {
+            // Only a draft model still counts once speculation is disabled:
+            // `serve` rejects the two together.
+            !disabled
+        };
+        matters
+            && written.get(key).is_none()
+            && configured.get(key).is_some_and(|value| !value.is_null())
+    })
 }

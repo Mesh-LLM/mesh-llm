@@ -529,32 +529,56 @@ fn benchmark_tune_replace_existing_writes_the_recommended_speculation() {
 
 #[test]
 fn benchmark_tune_replace_existing_drops_the_ngram_proposer_of_the_old_strategy() {
+    for table in ["models", "defaults"] {
+        let run = measured_tune(
+            TuneApplyMode::ReplaceExisting,
+            &format!(
+                "\n[{table}.speculative]\nngram_proposer = \"suffix\"\nngram_min = 3\nngram_max = 8\n"
+            ),
+        );
+
+        let (result, _) = run.finish(
+            false,
+            &run.report(vec![
+                measured_trial(Some(20.0), NO_SPECULATION),
+                measured_trial(
+                    Some(40.0),
+                    tune::TuneBenchmarkSpeculativeCandidate::MtpNgram {
+                        ngram_min: 2,
+                        ngram_max: 4,
+                    },
+                ),
+            ]),
+        );
+
+        result.expect("the suffix proposer, which needs 3 or more, should be gone");
+        let speculative = run
+            .written_model()
+            .speculative
+            .expect("speculation should be written");
+        assert_eq!(speculative.ngram_proposer.as_deref(), Some("cache"));
+        assert_eq!(speculative.ngram_min, Some(2));
+    }
+}
+
+#[test]
+fn benchmark_tune_does_not_write_speculation_next_to_an_unmeasured_default() {
     let run = measured_tune(
         TuneApplyMode::ReplaceExisting,
-        "\n[models.speculative]\nngram_proposer = \"suffix\"\nngram_min = 3\nngram_max = 8\n",
+        "\n[defaults.speculative]\ndraft_acceptance_threshold = 0.5\n",
     );
 
-    let (result, _) = run.finish(
+    let (result, output) = run.finish(
         false,
         &run.report(vec![
             measured_trial(Some(20.0), NO_SPECULATION),
-            measured_trial(
-                Some(40.0),
-                tune::TuneBenchmarkSpeculativeCandidate::MtpNgram {
-                    ngram_min: 2,
-                    ngram_max: 4,
-                },
-            ),
+            measured_trial(Some(40.0), mtp_candidate()),
         ]),
     );
 
-    result.expect("the suffix proposer, which needs 3 or more, should be gone");
-    let speculative = run
-        .written_model()
-        .speculative
-        .expect("speculation should be written");
-    assert_eq!(speculative.ngram_proposer, None);
-    assert_eq!(speculative.ngram_min, Some(2));
+    result.expect("the other settings should be written");
+    assert_eq!(run.written_model().speculative, None);
+    assert!(output.contains("draft_acceptance_threshold"), "{output}");
 }
 
 #[test]

@@ -386,3 +386,28 @@ fn gpu_tune_falls_back_to_cpu_system_ram_when_no_selectable_gpu() {
     );
     assert_eq!(evaluation.memory.allocatable_bytes, 14 * 1024 * 1024 * 1024);
 }
+
+#[test]
+fn cpu_tune_budget_does_not_depend_on_how_the_survey_was_taken() {
+    let gib = 1024 * 1024 * 1024;
+    // Without the native runtime, a CPU-only survey reports 90% of the RAM.
+    for vram_bytes in [48 * gib, 64 * gib / 10 * 9] {
+        let survey = mesh_llm_system::hardware::HardwareSurvey {
+            vram_bytes,
+            system_ram_bytes: Some(64 * gib),
+            ..mesh_llm_system::hardware::HardwareSurvey::default()
+        };
+
+        let evaluation = evaluate_with_probe(
+            &MeshConfig::default(),
+            &sample_target(false),
+            &survey,
+            TuneMlockProbe::Supported {
+                limit: TuneMlockLimit::Unlimited,
+            },
+        )
+        .unwrap();
+
+        assert_eq!(evaluation.memory.allocatable_bytes, 48 * gib);
+    }
+}

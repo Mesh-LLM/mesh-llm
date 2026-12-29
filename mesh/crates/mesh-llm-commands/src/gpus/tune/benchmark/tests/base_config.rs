@@ -205,7 +205,7 @@ speculative = { ngram_proposer = "suffix", ngram_min = 3, ngram_max = 8 }
         .speculative
         .as_ref()
         .expect("model speculation");
-    assert_eq!(speculative.ngram_proposer, None);
+    assert_eq!(speculative.ngram_proposer.as_deref(), Some("cache"));
     assert_eq!(speculative.ngram_min, Some(2));
 }
 
