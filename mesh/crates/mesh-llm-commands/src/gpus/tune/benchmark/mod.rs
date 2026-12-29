@@ -89,8 +89,9 @@ fn run_target_benchmarks(
     let candidates = benchmark_candidates(request, prepared);
     if candidates.is_empty() {
         anyhow::bail!(
-            "benchmark tune: target `{}` has no trial to run, because every requested batch and micro-batch pair conflicts with a size the config already sets; pass `--replace-existing` to replace it",
+            "benchmark tune: target `{}` has no trial to run: {}",
             prepared.target.requested_input,
+            no_candidate_reason(request, prepared),
         );
     }
     if candidates.len() > MAX_BENCHMARK_TRIALS_PER_TARGET {

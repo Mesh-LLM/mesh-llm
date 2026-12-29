@@ -720,6 +720,37 @@ fn benchmark_candidates_fit_the_batch_sizes_apply_keeps() {
 }
 
 #[test]
+fn an_empty_benchmark_names_the_option_to_change() {
+    let target_dir = tempfile::tempdir().expect("target tempdir");
+    let target_path = target_dir.path().join("qwen-target.gguf");
+    let prepared =
+        prepared_plan_fixture(&target_path.display().to_string(), Vec::new(), Vec::new());
+    let prepared = [prepared];
+    let config = mesh_llm_config::MeshConfig::default();
+    let error = |request: TuneBenchmarkRunRequest<'_>| {
+        run_target_benchmarks(&request, &prepared[0])
+            .unwrap_err()
+            .to_string()
+    };
+
+    let no_draft_model = error(TuneBenchmarkRunRequest {
+        speculative_types: &[mesh_llm_cli::benchmark::BenchmarkSpeculativeType::Draft],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(
+        no_draft_model.contains("--spec-draft-models"),
+        "{no_draft_model}"
+    );
+
+    let no_batch_pair = error(TuneBenchmarkRunRequest {
+        batch_sizes: &[128],
+        ubatch_sizes: &[256],
+        ..benchmark_request_fixture(&config, &prepared)
+    });
+    assert!(no_batch_pair.contains("micro-batch"), "{no_batch_pair}");
+}
+
+#[test]
 fn benchmark_candidates_auto_prioritizes_native_mtp_for_mtp_targets() {
     let prepared = prepared_plan_fixture("/tmp/Qwen3.6-27B-MTP-GGUF.gguf", Vec::new(), Vec::new());
     let prepared = [prepared];

@@ -608,7 +608,7 @@ Switches:
 - `--json`: machine-readable benchmark tune report.
 - `--apply`: persist the recommended settings to the local config file (`~/.mesh-llm/config.toml`).
 - `--replace-existing`: when persisting, overwrite existing writable recommendation fields instead of preserving current values.
-- `--launch-args`: run the same trials, then print a `mesh-llm serve` command for the recommended model, context size and device instead of the report. The other settings have no argument, so they follow as comments to copy into the config. Writes nothing, so it cannot be combined with `--apply`.
+- `--launch-args`: run the same trials, then print a `mesh-llm serve` command for the recommended model, context size and device instead of the report. The other settings have no argument, so they follow as comments: a summary to carry over into the model's entry in the config, not lines to uncomment. Writes nothing, so it cannot be combined with `--apply`.
 - `--ctx-sizes <TOKENS>`: comma-separated context sizes to benchmark. If omitted, tune derives a small context ladder up to the planned context.
 - `--batch-sizes <VALUES>` / `--ubatch-sizes <VALUES>`: comma-separated batch and micro-batch values to benchmark. Candidates where `ubatch > batch` are skipped.
 - `--mmap-values <VALUES>`: comma-separated mmap values to benchmark independently: `auto`, `enabled`/`true`, or `disabled`/`false`. If omitted, benchmark tune tries all three.

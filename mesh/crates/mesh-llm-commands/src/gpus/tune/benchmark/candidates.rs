@@ -55,6 +55,20 @@ pub(crate) fn benchmark_candidates(
     candidates
 }
 
+/// Why a target has nothing to try.
+pub(crate) fn no_candidate_reason(
+    request: &TuneBenchmarkRunRequest<'_>,
+    prepared: &crate::gpus::tune_apply::PreparedTunePlan,
+) -> &'static str {
+    if benchmark_batch_pairs(request, prepared).is_empty() {
+        "no micro-batch size fits a batch size, among those given and those the config already sets; `--replace-existing` replaces the ones in the config"
+    } else if benchmark_speculative_values(request, prepared).is_empty() {
+        "the speculative options leave nothing to try; `draft` needs a draft model, which `--spec-draft-models` names"
+    } else {
+        "the values given leave no combination"
+    }
+}
+
 /// The batch and micro-batch sizes to try together. A micro-batch cannot exceed
 /// its batch, neither in the trial nor in the config `--apply` leaves behind,
 /// where a size the config already sets stays next to the measured one.
