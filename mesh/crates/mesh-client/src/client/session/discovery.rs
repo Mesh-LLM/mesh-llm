@@ -46,8 +46,8 @@ impl ClientSession {
                 let snapshot = directory.clone();
                 tokio::spawn(async move {
                     let _writer = writer;
-                    // A failed optional probe must leave the last usable routes intact.
-                    if let Err(error) = snapshot.publish(&endpoint, &shared).await {
+                    if let Err(error) = snapshot.publish(&endpoint, &shared, false, |_| true).await
+                    {
                         tracing::debug!(%error, "background mesh discovery failed");
                     }
                 });
@@ -70,34 +70,11 @@ impl ClientSession {
         if fresh && (directory.untried.is_empty() || ready(&directory)) {
             return Ok(());
         }
-        let mut snapshot = directory.clone();
+        let snapshot = directory.clone();
         drop(directory);
-        let deadline = Instant::now() + DISCOVERY_TIMEOUT;
-        if !fresh {
-            snapshot.refresh(&self.endpoint, DISCOVERY_TIMEOUT).await?;
-        }
-        while !snapshot.untried.is_empty() && Instant::now() < deadline && !ready(&snapshot) {
-            let mut found = Discovery {
-                has_provider: snapshot
-                    .peers
-                    .values()
-                    .any(|p| super::catalog::has_available_model(p)),
-                ..Default::default()
-            };
-            let batch = snapshot.next_batch();
-            snapshot
-                .probe(
-                    &self.endpoint,
-                    batch,
-                    &mut found,
-                    deadline,
-                    Probe::Candidate,
-                )
-                .await;
-            snapshot.peers.extend(found.peers);
-        }
-        *self.directory.lock().await = snapshot;
-        Ok(())
+        snapshot
+            .publish(&self.endpoint, &self.directory, fresh, ready)
+            .await
     }
 }
 
@@ -106,9 +83,39 @@ impl Directory {
         mut self,
         endpoint: &Endpoint,
         shared: &tokio::sync::Mutex<Self>,
+        fresh: bool,
+        ready: impl Fn(&Directory) -> bool,
     ) -> Result<()> {
-        self.refresh(endpoint, DISCOVERY_TIMEOUT).await?;
+        // Publish evictions even if discovery lost its last provider. Otherwise
+        // the next request can reuse a rejected peer over a still-open link.
+        let result = self.discover(endpoint, fresh, ready).await;
         *shared.lock().await = self;
+        result
+    }
+
+    async fn discover(
+        &mut self,
+        endpoint: &Endpoint,
+        fresh: bool,
+        ready: impl Fn(&Directory) -> bool,
+    ) -> Result<()> {
+        let deadline = Instant::now() + DISCOVERY_TIMEOUT;
+        if !fresh {
+            self.refresh(endpoint, DISCOVERY_TIMEOUT).await?;
+        }
+        while !self.untried.is_empty() && Instant::now() < deadline && !ready(self) {
+            let mut found = Discovery {
+                has_provider: self
+                    .peers
+                    .values()
+                    .any(|p| super::catalog::has_available_model(p)),
+                ..Default::default()
+            };
+            let batch = self.next_batch();
+            self.probe(endpoint, batch, &mut found, deadline, Probe::Candidate)
+                .await;
+            self.peers.extend(found.peers);
+        }
         Ok(())
     }
 
@@ -181,12 +188,13 @@ impl Directory {
         self.probe(endpoint, hints, &mut found, deadline, Probe::Candidate)
             .await;
         self.hint_offset = self.hint_offset.wrapping_add(MAX_HINTS);
-        if found.peers.is_empty() && !self.seeds.is_empty() {
+        self.peers = found.peers;
+        if self.peers.is_empty() && !self.seeds.is_empty() {
+            self.refreshed = None;
             return Err(found
                 .failure
                 .unwrap_or_else(|| anyhow!("no mesh peer answered discovery")));
         }
-        self.peers = found.peers;
         self.refreshed = Some(Instant::now());
         Ok(())
     }

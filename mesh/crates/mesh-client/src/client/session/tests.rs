@@ -513,3 +513,62 @@ fn selected_artifact_routes_to_the_providers_own_runtime_name() {
     announcement.served_model_identities[0].model_name = "instruct".into();
     assert_eq!(wire_id(&announcement), requested);
 }
+
+#[tokio::test]
+async fn rejected_last_provider_is_evicted_even_when_its_connection_stays_open() {
+    for background in [false, true] {
+        let server = endpoint().await;
+        let serve = async {
+            let connection = server.accept().await.unwrap().await.unwrap();
+            // Admit the provider, then reject both its linked probe and seed retry.
+            for mesh in ["test-mesh", "other-mesh", "other-mesh"] {
+                let (mut send, mut recv) = connection.accept_bi().await.unwrap();
+                let mut kind = [0];
+                recv.read_exact(&mut kind).await.unwrap();
+                assert_eq!(kind, [STREAM_GOSSIP]);
+                read_len_prefixed(&mut recv).await.unwrap();
+                let mut frame = gossip_frame(&server, &[], &["tiny"]);
+                frame.peers[0].mesh_id = Some(mesh.into());
+                write_len_prefixed(&mut send, &frame.encode_to_vec())
+                    .await
+                    .unwrap();
+                send.finish().unwrap();
+            }
+            connection
+        };
+        let refresh = async {
+            let client = join(vec![server.addr()]).await;
+            let link = client.directory.lock().await.link(server.id()).unwrap();
+            let request = super::dispatch::Request::new(
+                "/v1/chat/completions",
+                r#"{"model":"tiny","messages":[]}"#,
+                false,
+            )
+            .unwrap();
+            if background {
+                assert!(!client.replicas(&request).await.unwrap().is_empty());
+                // The background task acquires the writer before it is spawned.
+                drop(client.writer.lock().await);
+            } else {
+                let error = client.get("tiny").await.unwrap_err();
+                assert!(error.to_string().contains("different mesh"), "{error:#}");
+            }
+            let directory = client.directory.lock().await;
+            assert!(link.connection.close_reason().is_none());
+            assert!(
+                request
+                    .replicas(client.endpoint.id(), &directory, true)
+                    .is_empty()
+            );
+            assert!(directory.refreshed.is_none());
+            assert!(directory.seeds.contains_key(&server.id()));
+            drop(directory);
+            client.close().await;
+        };
+        tokio::time::timeout(Duration::from_secs(10), async {
+            tokio::join!(serve, refresh)
+        })
+        .await
+        .unwrap();
+    }
+}
