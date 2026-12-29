@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react'
+import { startTransition, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   type ColumnFiltersState,
   type ColumnVisibilityState,
@@ -191,6 +191,4 @@ export function DataTable<TData extends RowData>({
 }
 
 export type DataTableSortingState = SortingState
-export type DataTableColumnVisibility = ColumnVisibilityState
-export type DataTableFlexRenderProps = ComponentPropsWithoutRef<'th'> & { colSpan?: number }
 export type { ColumnDef, DataTableColumn, TanStackTable } from '@/components/ui/data-table-features'

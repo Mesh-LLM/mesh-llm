@@ -5,11 +5,16 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpStream;
+use tokio::sync::watch;
 
+#[path = "response_identity.rs"]
+mod response_identity;
 #[path = "response_metadata.rs"]
 mod response_metadata;
 #[path = "response_wire_bytes.rs"]
 pub(crate) mod response_wire_bytes;
+use super::response::is_disconnect_kind;
+use response_identity::ResponseIdentity;
 use response_metadata::ResponseMetadata;
 use response_wire_bytes::HttpResponseByteTap;
 use skippy_inference_api::wire_bytes::{WireBytesIncomplete, WireBytesObserver};
@@ -55,10 +60,26 @@ pub(crate) enum ClientStream {
     Tcp {
         stream: TcpStream,
         anthropic: bool,
+        identity: Box<ResponseIdentity>,
     },
     Quic {
         stream: QuicBiStream,
         anthropic: bool,
+        identity: Box<ResponseIdentity>,
+        prefix: std::io::Cursor<Vec<u8>>,
+        admitted: bool,
+    },
+    /// Bounded in-process response capture used by persistent ingress
+    /// adapters. Dropping the reader signals the ordinary downstream
+    /// disconnect path so local and remote generation are cancelled.
+    Capture {
+        stream: tokio::io::DuplexStream,
+        disconnected: watch::Receiver<bool>,
+    },
+    /// Bytes consumed while parsing an upgraded HTTP head, replayed before
+    /// reads resume from the underlying stream.
+    Prefixed {
+        stream: Box<ClientStream>,
         prefix: std::io::Cursor<Vec<u8>>,
     },
     /// Discards every byte written and reports immediate EOF on read, with no
@@ -68,16 +89,75 @@ pub(crate) enum ClientStream {
     Null,
 }
 
+/// Who sent the request on a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RequestSender {
+    /// Anyone, over TCP.
+    Client,
+    /// Anyone who can reach this node's mesh endpoint. Unless an owner policy
+    /// is enforced, the HTTP tunnel serves callers that never joined.
+    MeshCaller,
+    /// A node this one admitted to the mesh.
+    AdmittedPeer,
+}
+
+pub(crate) struct CapturedResponseStream {
+    stream: tokio::io::DuplexStream,
+    disconnected: watch::Sender<bool>,
+}
+
+impl Drop for CapturedResponseStream {
+    fn drop(&mut self) {
+        let _ = self.disconnected.send(true);
+    }
+}
+
+impl AsyncRead for CapturedResponseStream {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_read(cx, buf)
+    }
+}
+
 impl From<TcpStream> for ClientStream {
     fn from(stream: TcpStream) -> Self {
         Self::Tcp {
             stream,
             anthropic: false,
+            identity: Box::default(),
         }
     }
 }
 
 impl ClientStream {
+    pub(crate) fn capture_pair(capacity: usize) -> (Self, CapturedResponseStream) {
+        let (writer, reader) = tokio::io::duplex(capacity.max(1));
+        let (disconnect_tx, disconnect_rx) = watch::channel(false);
+        (
+            Self::Capture {
+                stream: writer,
+                disconnected: disconnect_rx,
+            },
+            CapturedResponseStream {
+                stream: reader,
+                disconnected: disconnect_tx,
+            },
+        )
+    }
+
+    pub(crate) fn with_read_prefix(self, prefix: Vec<u8>) -> Self {
+        if prefix.is_empty() {
+            return self;
+        }
+        Self::Prefixed {
+            stream: Box::new(self),
+            prefix: std::io::Cursor::new(prefix),
+        }
+    }
+
     pub(crate) fn add_response_metadata(
         &mut self,
         headers: Vec<(String, String)>,
@@ -91,6 +171,23 @@ impl ClientStream {
         let original = std::mem::replace(self, Self::Null);
         *self = original.with_response_metadata(headers);
         Ok(())
+    }
+    /// Headers the host itself writes on this response, over any upstream's.
+    pub(crate) fn set_host_response_headers(
+        &mut self,
+        headers: Vec<(&'static str, String)>,
+    ) -> bool {
+        if !matches!(self, Self::Metadata { .. }) {
+            let original = std::mem::replace(self, Self::Null);
+            *self = Self::Metadata {
+                stream: Box::new(original),
+                metadata: Box::new(ResponseMetadata::new(Vec::new())),
+            };
+        }
+        match self {
+            Self::Metadata { metadata, .. } => metadata.set_host(headers),
+            _ => false,
+        }
     }
     pub(crate) fn with_response_metadata(self, headers: Vec<(String, String)>) -> Self {
         if headers.is_empty() {
@@ -144,7 +241,9 @@ impl ClientStream {
                 tap.finish(Some(incomplete));
                 stream.finish_wire_bytes(incomplete);
             }
-            Self::Metadata { stream, .. } => stream.finish_wire_bytes(incomplete),
+            Self::Metadata { stream, .. } | Self::Prefixed { stream, .. } => {
+                stream.finish_wire_bytes(incomplete);
+            }
             _ => {}
         }
     }
@@ -157,23 +256,40 @@ impl ClientStream {
                 tap.execution_outcome(outcome);
                 stream.record_exchange_outcome(outcome);
             }
-            Self::Metadata { stream, .. } => stream.record_exchange_outcome(outcome),
+            Self::Metadata { stream, .. } | Self::Prefixed { stream, .. } => {
+                stream.record_exchange_outcome(outcome);
+            }
             _ => {}
         }
     }
 
-    pub(crate) fn set_client_path(&mut self, path: &str) {
+    /// Keep what the client's request decides about its response: the dialect
+    /// of one this node builds itself, and the header lines that every one of
+    /// them, relayed or not, carries.
+    pub(crate) fn set_client_request(&mut self, path: &str, request_lines: String) {
         let messages = matches!(
             path.split('?').next(),
             Some("/v1/messages" | "/v1/messages/count_tokens")
         );
         match self {
-            Self::Metadata { stream, .. } => stream.set_client_path(path),
-            Self::Observed { stream, .. } => stream.set_client_path(path),
-            Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic = messages,
-            // The discard sink answers no client, so it has no response
-            // dialect to switch.
-            Self::Null => {}
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.set_client_request(path, request_lines),
+            Self::Tcp {
+                anthropic,
+                identity,
+                ..
+            }
+            | Self::Quic {
+                anthropic,
+                identity,
+                ..
+            } => {
+                *anthropic = messages;
+                **identity = ResponseIdentity::holding(request_lines);
+            }
+            // Neither answers a client over HTTP.
+            Self::Capture { .. } | Self::Null => {}
         }
     }
 
@@ -181,19 +297,26 @@ impl ClientStream {
         match self {
             Self::Metadata { stream, .. } => stream.is_anthropic(),
             Self::Observed { stream, .. } => stream.is_anthropic(),
+            Self::Prefixed { stream, .. } => stream.is_anthropic(),
             Self::Tcp { anthropic, .. } | Self::Quic { anthropic, .. } => *anthropic,
-            Self::Null => false,
+            Self::Capture { .. } | Self::Null => false,
         }
     }
 
     /// Whether a mesh peer sent this request over its authenticated QUIC
     /// tunnel, rather than a local client over TCP.
     pub(crate) fn is_mesh_peer(&self) -> bool {
+        self.sender() != RequestSender::Client
+    }
+
+    pub(crate) fn sender(&self) -> RequestSender {
         match self {
-            Self::Metadata { stream, .. } => stream.is_mesh_peer(),
-            Self::Observed { stream, .. } => stream.is_mesh_peer(),
-            Self::Quic { .. } => true,
-            Self::Tcp { .. } | Self::Null => false,
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.sender(),
+            Self::Quic { admitted: true, .. } => RequestSender::AdmittedPeer,
+            Self::Quic { .. } => RequestSender::MeshCaller,
+            Self::Tcp { .. } | Self::Capture { .. } | Self::Null => RequestSender::Client,
         }
     }
 
@@ -205,8 +328,18 @@ impl ClientStream {
         Self::Quic {
             stream: tokio::io::join(recv, send),
             anthropic: false,
+            identity: Box::default(),
             prefix: std::io::Cursor::new(prefix),
+            admitted: false,
         }
+    }
+
+    /// Say whether the tunnel's authenticated remote is an admitted peer.
+    pub(crate) fn with_admitted_peer(mut self, is_one: bool) -> Self {
+        if let Self::Quic { admitted, .. } = &mut self {
+            *admitted = is_one;
+        }
+        self
     }
 
     pub(crate) async fn connect<A: tokio::net::ToSocketAddrs>(addr: A) -> std::io::Result<Self> {
@@ -223,8 +356,9 @@ impl ClientStream {
         match self {
             Self::Metadata { stream, .. } => stream.set_nodelay(nodelay),
             Self::Observed { stream, .. } => stream.set_nodelay(nodelay),
+            Self::Prefixed { stream, .. } => stream.set_nodelay(nodelay),
             Self::Tcp { stream, .. } => stream.set_nodelay(nodelay),
-            Self::Quic { .. } => Ok(()),
+            Self::Quic { .. } | Self::Capture { .. } => Ok(()),
             Self::Null => Ok(()),
         }
     }
@@ -239,6 +373,7 @@ impl ClientStream {
         match self {
             Self::Metadata { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
             Self::Observed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
+            Self::Prefixed { stream, .. } => Box::pin(stream.wait_for_response_disconnect()).await,
             Self::Tcp { stream, .. } => match wait_for_tcp_disconnect(stream).await {
                 TcpDisconnectWatch::Disconnected => true,
                 TcpDisconnectWatch::PipelinedBytes => std::future::pending::<bool>().await,
@@ -247,6 +382,16 @@ impl ClientStream {
                 Ok(Some(_)) | Err(_) => true,
                 Ok(None) => std::future::pending::<bool>().await,
             },
+            Self::Capture { disconnected, .. } => {
+                let mut disconnected = disconnected.clone();
+                if *disconnected.borrow() {
+                    return true;
+                }
+                match disconnected.changed().await {
+                    Ok(()) => *disconnected.borrow(),
+                    Err(_) => true,
+                }
+            }
             // No real client to disconnect -- never report one, so a relay
             // into the discard sink always runs to its own natural completion
             // instead of racing a phantom cancellation.
@@ -254,14 +399,36 @@ impl ClientStream {
         }
     }
 
+    /// A separately owned disconnect signal for response relays that already
+    /// hold `&mut self` while waiting on an upstream body.
+    ///
+    /// Socket transports discover disconnects through their own read/write
+    /// operations. In-process capture has an independent reader whose drop is
+    /// the downstream cancellation signal, so its receiver can be cloned and
+    /// raced against a blocked upstream read without borrowing this stream.
+    pub(crate) fn captured_response_disconnect(&self) -> Option<watch::Receiver<bool>> {
+        match self {
+            Self::Metadata { stream, .. }
+            | Self::Observed { stream, .. }
+            | Self::Prefixed { stream, .. } => stream.captured_response_disconnect(),
+            Self::Capture { disconnected, .. } => Some(disconnected.clone()),
+            Self::Tcp { .. } | Self::Quic { .. } | Self::Null => None,
+        }
+    }
+
     pub(crate) fn peer_addr(&self) -> std::io::Result<SocketAddr> {
         match self {
             Self::Metadata { stream, .. } => stream.peer_addr(),
             Self::Observed { stream, .. } => stream.peer_addr(),
+            Self::Prefixed { stream, .. } => stream.peer_addr(),
             Self::Tcp { stream, .. } => stream.peer_addr(),
             Self::Quic { .. } => Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
                 "QUIC ingress does not expose a socket address",
+            )),
+            Self::Capture { .. } => Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "in-process response capture has no socket address",
             )),
             Self::Null => Err(std::io::Error::new(
                 std::io::ErrorKind::Unsupported,
@@ -280,6 +447,18 @@ impl AsyncRead for ClientStream {
         match self.get_mut() {
             Self::Metadata { stream, .. } => Pin::new(stream.as_mut()).poll_read(cx, buf),
             Self::Observed { stream, .. } => Pin::new(stream.as_mut()).poll_read(cx, buf),
+            Self::Prefixed { stream, prefix } => {
+                let position = prefix.position() as usize;
+                let bytes = prefix.get_ref();
+                if position < bytes.len() {
+                    let count = buf.remaining().min(bytes.len() - position);
+                    buf.put_slice(&bytes[position..position + count]);
+                    prefix.set_position((position + count) as u64);
+                    Poll::Ready(Ok(()))
+                } else {
+                    Pin::new(stream.as_mut()).poll_read(cx, buf)
+                }
+            }
             Self::Tcp { stream, .. } => Pin::new(stream).poll_read(cx, buf),
             Self::Quic { stream, prefix, .. } => {
                 let position = prefix.position() as usize;
@@ -293,11 +472,20 @@ impl AsyncRead for ClientStream {
                     Pin::new(stream).poll_read(cx, buf)
                 }
             }
+            Self::Capture { stream, .. } => Pin::new(stream).poll_read(cx, buf),
             // Immediate EOF -- 0 bytes filled, buf untouched -- rather than
             // pending forever, so nothing that unexpectedly tries to read a
             // request body back off this sink can hang.
             Self::Null => Poll::Ready(Ok(())),
         }
+    }
+}
+
+fn write_failure(error: &std::io::Error) -> WireBytesIncomplete {
+    if is_disconnect_kind(error.kind()) {
+        WireBytesIncomplete::Cancelled
+    } else {
+        WireBytesIncomplete::TransportError
     }
 }
 
@@ -313,13 +501,19 @@ impl AsyncWrite for ClientStream {
                 let result = Pin::new(stream.as_mut()).poll_write(cx, buf);
                 match &result {
                     Poll::Ready(Ok(count)) => tap.update(&buf[..*count]),
-                    Poll::Ready(Err(_)) => tap.finish(Some(WireBytesIncomplete::TransportError)),
+                    Poll::Ready(Err(error)) => tap.finish(Some(write_failure(error))),
                     Poll::Pending => {}
                 }
                 result
             }
-            Self::Tcp { stream, .. } => Pin::new(stream).poll_write(cx, buf),
-            Self::Quic { stream, .. } => Pin::new(stream).poll_write(cx, buf),
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_write(cx, buf),
+            Self::Tcp {
+                stream, identity, ..
+            } => identity.poll_write(stream, cx, buf),
+            Self::Quic {
+                stream, identity, ..
+            } => identity.poll_write(stream, cx, buf),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_write(cx, buf),
             // Discard -- claim the whole buffer was written, same as writing
             // to `/dev/null`, so callers see no backpressure and no error.
             Self::Null => Poll::Ready(Ok(buf.len())),
@@ -334,13 +528,19 @@ impl AsyncWrite for ClientStream {
             }
             Self::Observed { stream, tap } => {
                 let result = Pin::new(stream.as_mut()).poll_flush(cx);
-                if matches!(result, Poll::Ready(Err(_))) {
-                    tap.finish(Some(WireBytesIncomplete::TransportError));
+                if let Poll::Ready(Err(error)) = &result {
+                    tap.finish(Some(write_failure(error)));
                 }
                 result
             }
-            Self::Tcp { stream, .. } => Pin::new(stream).poll_flush(cx),
-            Self::Quic { stream, .. } => Pin::new(stream).poll_flush(cx),
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_flush(cx),
+            Self::Tcp {
+                stream, identity, ..
+            } => identity.poll_flush(stream, cx),
+            Self::Quic {
+                stream, identity, ..
+            } => identity.poll_flush(stream, cx),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_flush(cx),
             Self::Null => Poll::Ready(Ok(())),
         }
     }
@@ -352,13 +552,19 @@ impl AsyncWrite for ClientStream {
                 let result = Pin::new(stream.as_mut()).poll_shutdown(cx);
                 match &result {
                     Poll::Ready(Ok(())) => tap.finish(None),
-                    Poll::Ready(Err(_)) => tap.finish(Some(WireBytesIncomplete::TransportError)),
+                    Poll::Ready(Err(error)) => tap.finish(Some(write_failure(error))),
                     Poll::Pending => {}
                 }
                 result
             }
-            Self::Tcp { stream, .. } => Pin::new(stream).poll_shutdown(cx),
-            Self::Quic { stream, .. } => Pin::new(stream).poll_shutdown(cx),
+            Self::Prefixed { stream, .. } => Pin::new(stream.as_mut()).poll_shutdown(cx),
+            Self::Tcp {
+                stream, identity, ..
+            } => identity.poll_shutdown(stream, cx),
+            Self::Quic {
+                stream, identity, ..
+            } => identity.poll_shutdown(stream, cx),
+            Self::Capture { stream, .. } => Pin::new(stream).poll_shutdown(cx),
             Self::Null => Poll::Ready(Ok(())),
         }
     }

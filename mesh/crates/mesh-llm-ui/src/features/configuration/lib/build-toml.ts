@@ -1,10 +1,15 @@
 import { CFG_CATALOG } from '@/features/app-tabs/data'
 import { isUnifiedMemoryNode } from '@/features/configuration/lib/config-math'
+import { isPluginModelAllowlist, parsePluginModelAllowlist } from '@/features/configuration/lib/plugin-model-allowlist'
+import { parsePluginCanonicalPath } from '@/features/configuration/lib/plugin-setting-path'
 import { objectArrayItemSchema, parseSchemaObjectArrayValue } from '@/features/configuration/lib/schema-object-array'
 import {
   evaluateSettingControlState,
-  getSettingBaselineValue,
-  getSettingValue
+  getPreviewedSettingValue,
+  isKeptStoredValue,
+  isSettingDisabled,
+  isUnwrittenBaselineValue,
+  shownNumbersToWrite
 } from '@/features/configuration/lib/settings-utils'
 import type {
   ConfigAssign,
@@ -80,6 +85,7 @@ function tomlInlineValue(value: unknown): string {
 }
 
 function arrayTomlScalar(setting: ConfigurationDefaultsSetting, value: string): string {
+  if (isPluginModelAllowlist(setting)) return tomlInlineValue(parsePluginModelAllowlist(value))
   if (objectArrayItemSchema(setting.valueSchema)) {
     const parsed = parseSchemaObjectArrayValue(value)
     return parsed ? tomlInlineValue(parsed) : tomlString(value)
@@ -128,8 +134,14 @@ function isBooleanToggleChoice(setting: ConfigurationDefaultsSetting): boolean {
     setting.control.kind === 'choice' &&
     setting.control.presentation === 'toggle' &&
     setting.control.options.length === 2 &&
-    setting.control.options.every((option) => option.value === 'on' || option.value === 'off')
+    setting.control.options.every((option) => option.value === 'on' || option.value === 'off') &&
+    !isStringEnumSchema(setting.valueSchema)
   )
+}
+
+// A plugin may declare a plain string enum such as ["on", "off"]; the backend rejects booleans for it.
+function isStringEnumSchema(schema: ConfigurationSettingValueSchema | undefined): boolean {
+  return hasSchemaKind(schema, 'enum') && !hasSchemaKind(schema, 'boolean')
 }
 
 const boolOrAutoSettingNames = new Set([
@@ -151,6 +163,7 @@ function isBooleanChoiceValue(setting: ConfigurationDefaultsSetting, value: stri
   if (value !== 'on' && value !== 'off') return false
   const optionValues = new Set(setting.control.options.map((option) => option.value))
   if (!optionValues.has('on') || !optionValues.has('off')) return false
+  if (isStringEnumSchema(setting.valueSchema)) return false
   if (hasSchemaKind(setting.valueSchema, 'boolean')) return true
   return 'name' in setting.control && boolOrAutoSettingNames.has(setting.control.name)
 }
@@ -181,6 +194,8 @@ function numericSchemaTomlScalar(setting: ConfigurationDefaultsSetting, value: s
 export function defaultSettingTomlScalar(setting: ConfigurationDefaultsSetting, value: string): string {
   if (isBooleanToggleChoice(setting)) return value === 'on' ? 'true' : 'false'
   if (isBooleanChoiceValue(setting, value)) return value === 'on' ? 'true' : 'false'
+  // A string enum value stays a string, even when it looks like a number ("123").
+  if (setting.control.kind === 'choice' && isStringEnumSchema(setting.valueSchema)) return tomlString(value)
   if (
     setting.canonicalPath?.endsWith('.gpu_layers') ||
     ('name' in setting.control && setting.control.name === 'gpu_layers')
@@ -271,37 +286,13 @@ export function shouldOmitSettingFromGeneratedToml(
 
   const pendingValue = values[setting.id]
   if (pendingValue === undefined) return false
-  return pendingValue !== setting.control.value
+  if (pendingValue !== setting.control.value) return true
+  // Unchanged, but disabled by an edit of another setting: a save then deletes the stored value of a plugin setting.
+  return parsePluginCanonicalPath(setting) !== undefined && !isSettingDisabled(setting, allSettings, {})
 }
 
 function tomlKey(value: string): string {
   return value.replaceAll('-', '_')
-}
-
-function pluginPathParts(setting: ConfigurationDefaultsSetting): { pluginName: string; path: string[] } | undefined {
-  const canonicalPath = setting.canonicalPath
-  const sectionSegments = setting.tomlSection?.split('.').filter(Boolean) ?? []
-  if (canonicalPath?.startsWith('plugin.') && sectionSegments[0] === 'plugin') {
-    const hasSettingsSection = sectionSegments.at(-1) === 'settings'
-    const pluginName = sectionSegments.slice(1, hasSettingsSection ? -1 : undefined).join('.')
-    const prefix = hasSettingsSection ? `plugin.${pluginName}.settings.` : `plugin.${pluginName}.`
-    if (!pluginName || !canonicalPath.startsWith(prefix)) return undefined
-
-    const suffix = canonicalPath.slice(prefix.length).split('.').filter(Boolean)
-    return { pluginName, path: hasSettingsSection ? ['settings', ...suffix] : suffix }
-  }
-
-  const match = canonicalPath?.match(/^plugin\.([^.]+)\.(.+)$/)
-  if (!match) return undefined
-  return {
-    pluginName: match[1],
-    path: match[2].split('.').filter(Boolean)
-  }
-}
-
-function pluginTomlKey(setting: ConfigurationDefaultsSetting, path: readonly string[]): string {
-  if (setting.tomlKey) return setting.tomlKey
-  return path.at(-1) ?? ('name' in setting.control ? setting.control.name : setting.id)
 }
 
 function modelPlacementSectionAndKey(path: string): { section?: string; key: string } {
@@ -577,26 +568,26 @@ export function buildTOML(
 
   if (options.defaults) {
     const sectionSettings = new Map<string, SectionSettingLine[]>()
-    const pluginSettings = new Map<
-      string,
-      { host: ConfigurationDefaultsSetting[]; custom: ConfigurationDefaultsSetting[] }
-    >()
+    // The lines of each `[[plugin]]` entry by nested table, with the entry's own keys under ''.
+    const pluginTables = new Map<string, Map<string, string[]>>()
     const defaultsValues = options.defaultsValues ?? {}
     const categoryById = new Map(options.defaults.categories.map((category) => [category.id, category] as const))
+    const shownNumbers = shownNumbersToWrite(options.defaults.settings, defaultsValues)
 
     for (const setting of options.defaults.settings) {
       if (shouldOmitSettingFromGeneratedToml(setting, options.defaults.settings, defaultsValues)) continue
 
-      const value = getSettingValue(setting, defaultsValues)
-      if (value === getSettingBaselineValue(setting)) continue
-      if (shouldOmitDefaultSettingValue(setting, value)) continue
+      const value = getPreviewedSettingValue(setting, options.defaults.settings, defaultsValues)
+      if (isUnwrittenBaselineValue(setting, value) && !shownNumbers.has(setting.id)) continue
+      if (shouldOmitDefaultSettingValue(setting, value) && !isKeptStoredValue(setting, value)) continue
 
-      const pluginPath = pluginPathParts(setting)
+      const pluginPath = parsePluginCanonicalPath(setting)
       if (pluginPath) {
-        const group = pluginSettings.get(pluginPath.pluginName) ?? { host: [], custom: [] }
-        if (pluginPath.path[0] === 'settings') group.custom.push(setting)
-        else if (pluginPath.path[0] !== 'name') group.host.push(setting)
-        pluginSettings.set(pluginPath.pluginName, group)
+        const tables = pluginTables.get(pluginPath.pluginName) ?? new Map<string, string[]>([['', []]])
+        const table = pluginPath.path.slice(0, -1).join('.')
+        const line = `${tomlInlineKey(pluginPath.path.at(-1) ?? '')} = ${defaultSettingTomlScalar(setting, value)}`
+        tables.set(table, [...(tables.get(table) ?? []), line])
+        pluginTables.set(pluginPath.pluginName, tables)
         continue
       }
 
@@ -626,33 +617,18 @@ export function buildTOML(
       if (emittedDefaultsSectionCount > 0) lines.push('')
       lines.push(`[${sectionPath}]`)
       for (const { setting, key } of settings) {
-        const value = getSettingValue(setting, defaultsValues)
+        const value = getPreviewedSettingValue(setting, options.defaults.settings, defaultsValues)
         lines.push(`${tomlKey(key)} = ${defaultSettingTomlScalar(setting, value)}`)
       }
       emittedDefaultsSectionCount += 1
     }
 
-    for (const [pluginName, settings] of pluginSettings) {
+    for (const [pluginName, tables] of pluginTables) {
       if (lines[lines.length - 1] !== '') lines.push('')
       lines.push('[[plugin]]', `name = ${tomlString(pluginName)}`)
-      for (const setting of settings.host) {
-        const pluginPath = pluginPathParts(setting)
-        if (!pluginPath) continue
-        const value = getSettingValue(setting, defaultsValues)
-        lines.push(
-          `${tomlInlineKey(pluginTomlKey(setting, pluginPath.path))} = ${defaultSettingTomlScalar(setting, value)}`
-        )
-      }
-      if (settings.custom.length > 0) {
-        lines.push('', '[plugin.settings]')
-        for (const setting of settings.custom) {
-          const pluginPath = pluginPathParts(setting)
-          if (!pluginPath) continue
-          const value = getSettingValue(setting, defaultsValues)
-          lines.push(
-            `${tomlInlineKey(pluginTomlKey(setting, pluginPath.path.slice(1)))} = ${defaultSettingTomlScalar(setting, value)}`
-          )
-        }
+      for (const [table, tableLines] of tables) {
+        if (table) lines.push('', `[plugin.${table}]`)
+        lines.push(...tableLines)
       }
     }
     lines.push('')

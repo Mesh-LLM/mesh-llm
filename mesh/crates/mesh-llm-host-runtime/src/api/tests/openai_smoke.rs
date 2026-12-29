@@ -377,3 +377,26 @@ async fn browser_chat_relay_sandboxes_upstream_responses() {
     handle.await.unwrap().unwrap();
     upstream_handle.await.unwrap();
 }
+
+/// The console reads a request before the OpenAI port does, as this upstream
+/// does too. A nonce minted on the way must not end up as the client's.
+#[tokio::test]
+async fn browser_chat_keeps_the_origin_of_the_nonce() {
+    let nonce = "x-capsule-client-nonce: 11111111-1111-4111-8111-111111111111\r\n";
+    let marker = "x-capsule-nonce-origin: frontend\r\n";
+    let forged = format!("{nonce}{marker}");
+    for (sent, minted) in [("", true), (nonce, false), (&forged, false)] {
+        let (upstream_port, upstream_rx, _upstream) = spawn_capturing_upstream("{}").await;
+        let state = build_test_mesh_api_with_api_port(upstream_port).await;
+        let (addr, _server) = spawn_management_test_server(state).await;
+        let request = format!(
+            "POST /api/chat HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n{sent}Content-Length: 2\r\n\r\n{{}}"
+        );
+        send_management_request(addr, request).await;
+        let request = String::from_utf8(upstream_rx.await.unwrap()).unwrap();
+        assert_eq!(request.contains(marker), minted, "{request}");
+        assert_eq!(request.contains(nonce), !minted, "{request}");
+        assert_eq!(request.matches("x-capsule-client-nonce").count(), 1);
+        assert!(request.ends_with("\r\n\r\n{}"), "{request}");
+    }
+}

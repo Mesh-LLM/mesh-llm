@@ -164,10 +164,3 @@ export function modelFamilyColorKey(
   for (const character of family) hash = (hash * 31 + character.charCodeAt(0)) % MODEL_FAMILY_COLOR_KEYS.length
   return MODEL_FAMILY_COLOR_KEYS[hash] ?? MODEL_FAMILY_COLOR_FALLBACK
 }
-export function modelColor(modelId: string, models: ConfigModel[] = CFG_CATALOG): string {
-  const colorKey = modelFamilyColorKey(findModel(modelId, models))
-  return `var(--model-family-color-${colorKey}, var(--model-family-color-fallback))`
-}
-export function modelTextColor(): string {
-  return 'var(--model-family-text)'
-}

@@ -10,7 +10,7 @@ use hf_hub::progress::{FileProgress, FileStatus};
 use mesh_llm_events::terminal_progress::{
     SpinnerHandle, clear_stderr_line, ratio_complete_u64, render_inline_progress_bar, start_spinner,
 };
-use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event, interactive_tui_active};
+use mesh_llm_events::{ModelProgressStatus, OutputEvent, emit_event};
 #[cfg(test)]
 use std::collections::HashMap;
 use std::io::Write;
@@ -280,7 +280,8 @@ async fn download_hf_assets(
             });
         }
     }
-    download_hf_assets_async(&label, assets, progress).await
+    let api = super::build_hf_tokio_api(false)?;
+    download_hf_assets_async(&api, &label, assets, progress).await
 }
 
 #[derive(Debug)]
@@ -332,7 +333,7 @@ struct MeshDownloadProgress {
 impl MeshDownloadProgress {
     fn new(filename: String) -> Self {
         let spinner_message = format!("Preparing download {}", filename);
-        let preflight_spinner = if interactive_tui_active() {
+        let preflight_spinner = if mesh_llm_events::console_err().is_suppressed() {
             None
         } else {
             Some(start_spinner(&spinner_message))
@@ -364,7 +365,7 @@ impl MeshDownloadProgress {
             return;
         }
         state.last_draw = Some(now);
-        if interactive_tui_active() {
+        if err.is_suppressed() {
             emit_model_progress(
                 &state.filename,
                 Some(&state.filename),
@@ -497,7 +498,7 @@ impl Drop for MeshDownloadProgress {
         if let Ok(mut spinner) = self.preflight_spinner.lock() {
             spinner.take();
         }
-        if !interactive_tui_active()
+        if !mesh_llm_events::console_err().is_suppressed()
             && self
                 .state
                 .lock()
@@ -549,13 +550,26 @@ fn emit_or_print_model_progress(
 }
 
 async fn download_hf_assets_async(
+    api: &hf_hub::HFClient,
     label: &str,
     assets: Vec<HfAsset>,
     progress: bool,
 ) -> Result<HfAssetsDownload> {
     let mut console = mesh_llm_events::console_err();
-    let api = super::build_hf_tokio_api(false)?;
-    let download_plan = download_plan_for_assets(&api, assets).await?;
+    let download_plan = download_plan_for_assets(api, assets).await?;
+    let required = download_plan.iter().filter(|(required, _)| *required);
+    super::download_room::ensure_room(
+        api,
+        label,
+        required.map(|(_, asset)| {
+            (
+                asset.repo.as_str(),
+                asset.revision.as_str(),
+                asset.file.as_str(),
+            )
+        }),
+    )
+    .await?;
     if progress {
         emit_or_print_model_progress(
             label,
@@ -614,7 +628,7 @@ async fn download_hf_assets_async(
         let multipart_controls_terminal = progress
             && multipart_progress.is_multipart()
             && is_required_primary_asset(required, &asset)
-            && !interactive_tui_active();
+            && !console.is_suppressed();
         if should_emit_required_asset_ensuring(progress, required, multipart_controls_terminal) {
             emit_or_print_model_progress(
                 label,
@@ -723,9 +737,9 @@ fn emit_completed_asset_progress(
     visible_tracker: Option<&Arc<MeshDownloadProgress>>,
 ) {
     let mut err = mesh_llm_events::console_err();
-    if required && interactive_tui_active() {
+    if required && err.is_suppressed() {
         emit_required_asset_ready_progress(label, asset_file, path, visible_tracker);
-    } else if interactive_tui_active() {
+    } else if err.is_suppressed() {
         emit_or_print_model_progress(
             label,
             Some(asset_file),
@@ -810,7 +824,7 @@ fn emit_multipart_progress(
     let completed = u64::try_from(completed).unwrap_or(u64::MAX);
     let total = u64::try_from(total).unwrap_or(u64::MAX);
     let label = multipart_progress_label(progress.label());
-    if interactive_tui_active() {
+    if mesh_llm_events::console_err().is_suppressed() {
         emit_model_progress(&label, None, Some(completed), Some(total), status);
     } else {
         print_multipart_terminal_progress(progress, terminal_frame_mode);
@@ -904,14 +918,14 @@ fn initial_download_plan_for_assets(
     }
 
     for (repo, revision) in config_repos {
-        download_plan.insert((
-            false,
-            HfAsset {
-                repo,
-                revision,
-                file: "config.json".to_string(),
-            },
-        ));
+        let config = HfAsset {
+            repo,
+            revision,
+            file: "config.json".to_string(),
+        };
+        if !download_plan.contains(&(true, config.clone())) {
+            download_plan.insert((false, config));
+        }
     }
 
     Ok(download_plan)
@@ -957,6 +971,35 @@ pub async fn download_hf_repo_file_with_progress_label(
 }
 
 async fn fetch_hf_repo_file(
+    repo: &str,
+    revision: Option<&str>,
+    file: &str,
+    label: &str,
+    progress: bool,
+) -> Result<HfDownload> {
+    let revision_name = revision.unwrap_or("main").to_string();
+    let asset = HfAsset {
+        repo: repo.to_string(),
+        revision: revision_name,
+        file: file.to_string(),
+    };
+    let required_files = initial_download_plan_for_assets(vec![asset])?
+        .into_iter()
+        .filter(|(required, _)| *required)
+        .map(|(_, item)| item.file)
+        .collect::<Vec<_>>();
+    super::resolve::source_chain::fetch_hf_repo_file_across_sources(
+        repo,
+        revision,
+        file,
+        label,
+        required_files,
+        || fetch_hf_repo_file_from_huggingface(repo, revision, file, label, progress),
+    )
+    .await
+}
+
+async fn fetch_hf_repo_file_from_huggingface(
     repo: &str,
     revision: Option<&str>,
     file: &str,
@@ -1081,6 +1124,91 @@ fn path_suffix_matches_ignore_case(path: &Path, expected: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serial_test::serial;
+
+    #[tokio::test]
+    async fn required_config_download_stops_when_hub_retry_after_exceeds_budget() {
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let requests = Arc::new(AtomicUsize::new(0));
+        let hub_requests = Arc::clone(&requests);
+        let app = axum::Router::new().route(
+            "/owner/model/resolve/main/config.json",
+            axum::routing::head(move || {
+                let count = hub_requests.fetch_add(1, Ordering::Relaxed);
+                async move {
+                    if count == 0 {
+                        (
+                            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                            [(axum::http::header::RETRY_AFTER, "3600")],
+                        )
+                            .into_response()
+                    } else {
+                        axum::http::StatusCode::NOT_FOUND.into_response()
+                    }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let cache = tempfile::tempdir().unwrap();
+        const TEST_USER_AGENT: &str = "mesh-llm-catalog-test";
+        let client = hf_hub::HFClient::builder()
+            .endpoint(endpoint)
+            .token("")
+            .user_agent(TEST_USER_AGENT)
+            .client_builder(|| {
+                mesh_llm_system::local_http::local_http_client_builder().user_agent(TEST_USER_AGENT)
+            })
+            .cache_dir(cache.path())
+            .retry_max_attempts(1)
+            .retry_base_delay(std::time::Duration::from_millis(1))
+            .build()
+            .unwrap();
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "config.json".into(),
+        };
+
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(10),
+            download_hf_assets_async(&client, "required-config", vec![asset], false),
+        )
+        .await;
+        server.abort();
+
+        let error = result.unwrap().unwrap_err();
+        assert!(
+            matches!(error.downcast_ref::<hf_hub::HFError>(),
+                Some(hf_hub::HFError::Http { context }) if context.status.as_u16() == 503),
+            "{error:#}"
+        );
+        assert_eq!(requests.load(Ordering::Relaxed), 1);
+        assert_eq!(std::fs::read_dir(cache.path()).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_download_larger_than_the_disk_is_refused_before_any_file_request() {
+        let hub = super::super::download_room::tests::Hub::start(1 << 60).await;
+        let asset = HfAsset {
+            repo: "owner/model".into(),
+            revision: "main".into(),
+            file: "model.gguf".into(),
+        };
+
+        let error = download_hf_assets_async(&hub.client, "owner/model", vec![asset], false)
+            .await
+            .unwrap_err();
+
+        assert!(
+            error.to_string().contains("not enough disk space"),
+            "{error:#}"
+        );
+        assert_eq!(hub.file_requests(), 0);
+    }
 
     #[test]
     fn test_split_gguf_detection() {
@@ -1186,15 +1314,12 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_matches_cache_file_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-case-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("qwen2.5-coder-7b-instruct-q4_k_m.gguf");
-        std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
         std::fs::write(&cached_file, b"gguf").unwrap();
 
         {
@@ -1236,13 +1361,11 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_matches_nested_cache_path_case_insensitively() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cached_file = std::env::temp_dir()
-            .join(format!("mesh-llm-hf-nested-repo-{unique}"))
+        let cache_dir = tempfile::tempdir().unwrap();
+        let cached_file = cache_dir
+            .path()
             .join("nested")
             .join("Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf");
         std::fs::create_dir_all(cached_file.parent().unwrap()).unwrap();
@@ -1551,16 +1674,12 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_returns_all_split_primary_paths() {
-        let unique = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let cache_dir = std::env::temp_dir().join(format!("mesh-llm-hf-split-repo-{unique}"));
-        let shard_one = cache_dir.join("model-00001-of-00003.gguf");
-        let shard_two = cache_dir.join("model-00002-of-00003.gguf");
-        let shard_three = cache_dir.join("model-00003-of-00003.gguf");
-        std::fs::create_dir_all(&cache_dir).unwrap();
+        let cache_dir = tempfile::tempdir().unwrap();
+        let shard_one = cache_dir.path().join("model-00001-of-00003.gguf");
+        let shard_two = cache_dir.path().join("model-00002-of-00003.gguf");
+        let shard_three = cache_dir.path().join("model-00003-of-00003.gguf");
         std::fs::write(&shard_one, b"gguf").unwrap();
         std::fs::write(&shard_two, b"gguf").unwrap();
         std::fs::write(&shard_three, b"gguf").unwrap();
@@ -1598,6 +1717,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_retries_dangling_snapshot_symlink_once() {
         use std::os::unix::fs::symlink;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1667,6 +1787,7 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_removes_second_dangling_snapshot_symlink() {
         use std::os::unix::fs::symlink;
         use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1717,6 +1838,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn a_failed_download_plan_is_not_marked_as_a_download_failure() {
         let label = "catalog-download-plan-failure".to_string();
         let _guard = DownloadHfAssetsOverrideGuard::set(
@@ -1758,6 +1880,7 @@ mod tests {
     /// download: it keeps its io error, so a refused permission there is
     /// reported as one.
     #[tokio::test]
+    #[serial]
     async fn a_returned_file_that_cannot_be_resolved_is_not_marked_as_a_download_failure() {
         let cache = tempfile::tempdir().unwrap();
         let missing = cache.path().join("model.gguf");
@@ -1796,6 +1919,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[serial]
     async fn download_hf_repo_file_does_not_retry_missing_non_symlink_path() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 

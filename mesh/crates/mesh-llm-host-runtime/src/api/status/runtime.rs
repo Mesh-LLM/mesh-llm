@@ -7,7 +7,6 @@ impl From<crate::runtime::IntentSource> for IntentSourceLabel {
     fn from(source: crate::runtime::IntentSource) -> Self {
         match source {
             crate::runtime::IntentSource::StartupConfig => IntentSourceLabel::StartupConfig,
-            crate::runtime::IntentSource::LocalCli => IntentSourceLabel::Cli,
             crate::runtime::IntentSource::ApiLoad | crate::runtime::IntentSource::ApiUnload => {
                 IntentSourceLabel::ApiRequest
             }

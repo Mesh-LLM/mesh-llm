@@ -1,0 +1,63 @@
+name: Depot rehearsal
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: depot-rehearsal-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    name: Depot rehearsal / Swift SDK
+    if: >-
+      github.repository == 'Mesh-LLM/mesh-llm' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.DEPOT_RUNNERS_ENABLED == 'true'
+    runs-on: depot-macos-15
+    timeout-minutes: 120
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/prepare-swift-release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: depot-rehearsal-swift
+          path: |
+            dist/MeshLLMFFI.xcframework.zip
+            Package.swift
+          retention-days: 3
+          if-no-files-found: error
+
+  runners:
+    name: Depot rehearsal / ${{ matrix.runner }}
+    if: >-
+      github.repository == 'Mesh-LLM/mesh-llm' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.DEPOT_RUNNERS_ENABLED == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - depot-ubuntu-24.04-4
+          - depot-ubuntu-24.04-8
+          - depot-ubuntu-24.04-arm-4
+          - depot-windows-2022-8
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Check the pinned Skippy dependencies
+        shell: bash
+        run: scripts/tests/skippy-pin-test.sh

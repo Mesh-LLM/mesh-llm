@@ -28,11 +28,10 @@ pub struct MeshFilter {
 
 impl MeshFilter {
     pub fn matches(&self, mesh: &DiscoveredMesh) -> bool {
-        if let Some(ref name) = self.name {
-            match &mesh.listing.name {
-                Some(n) if n.eq_ignore_ascii_case(name) => {}
-                _ => return false,
-            }
+        if let Some(ref name) = self.name
+            && !mesh.listing.is_named(name)
+        {
+            return false;
         }
         if let Some(ref model) = self.model {
             let model_lower = model.to_lowercase();
@@ -61,11 +60,10 @@ impl MeshFilter {
                 return false;
             }
         }
-        if let Some(ref region) = self.region {
-            match &mesh.listing.region {
-                Some(r) if r.eq_ignore_ascii_case(region) => {}
-                _ => return false,
-            }
+        if let Some(ref region) = self.region
+            && !mesh.listing.is_in_region(region)
+        {
+            return false;
         }
         true
     }
@@ -269,7 +267,7 @@ async fn discover_round(
     if relays.is_empty() {
         anyhow::bail!("Could not connect to any Nostr relay (tried 0)");
     }
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    super::install_default_tls_provider();
     let deadline = tokio::time::Instant::now() + deadline;
     let rounds = futures_util::future::join_all(
         relays
@@ -454,7 +452,7 @@ fn parse_discovered_mesh(event: &Event, now: u64) -> Option<DiscoveredMesh> {
     }
 
     Some(DiscoveredMesh {
-        listing,
+        listing: listing.with_printable_text(),
         publisher_npub: event.pubkey.to_bech32().unwrap_or_default(),
         published_at: event.created_at.as_secs(),
         expires_at,
@@ -530,6 +528,64 @@ mod listing_identity_tests {
             validate_listing_invite(&listing).expect("matching mesh id is accepted"),
             Some(mesh_id.as_str())
         );
+    }
+
+    #[test]
+    fn a_discovered_listing_holds_no_terminal_control_characters() {
+        let mut listing = signed_listing(None).0;
+        listing.name = Some("lab\u{1b}[2J\r\nfake line".to_string());
+        listing.region = Some("EU\u{202e}".to_string());
+        listing.serving = vec!["Qwen\u{7}3-8B".to_string(), "Qwen3-4B".to_string()];
+        listing.wanted = vec!["a\u{9b}31mb".to_string()];
+        listing.on_disk = vec!["模型\u{2028}-Q4".to_string(), "模型-Q8".to_string()];
+        let event = EventBuilder::new(
+            Kind::Custom(MESH_SERVICE_KIND),
+            serde_json::to_string(&listing).expect("serialize listing"),
+        )
+        .finalize(&nostr_sdk::prelude::Keys::generate())
+        .expect("sign");
+
+        let mesh = parse_discovered_mesh(&event, 0).expect("the listing is still discovered");
+
+        assert_eq!(mesh.listing.name.as_deref(), Some("lab[2Jfake line"));
+        assert_eq!(mesh.listing.region.as_deref(), Some("EU"));
+        assert_eq!(mesh.listing.mesh_id, listing.mesh_id);
+        assert_eq!(mesh.listing.serving, ["Qwen3-4B"]);
+        assert!(mesh.listing.wanted.is_empty());
+        assert_eq!(mesh.listing.on_disk, ["模型-Q8"]);
+        assert_eq!(mesh.listing.invite_token, listing.invite_token);
+        assert!(!mesh.to_string().contains(char::is_control));
+
+        // A signed token accepts only its own id. Without one, an id with a
+        // hidden character is left out.
+        listing.mesh_id = Some("a\nb".to_string());
+        assert_eq!(listing.with_printable_text().mesh_id, None);
+    }
+
+    #[test]
+    fn a_discovered_listing_has_a_short_name_and_region() {
+        let mut listing = signed_listing(None).0;
+        listing.name = Some("n".repeat(10_000));
+        listing.region = Some("r".repeat(10_000));
+        let event = EventBuilder::new(
+            Kind::Custom(MESH_SERVICE_KIND),
+            serde_json::to_string(&listing).expect("serialize listing"),
+        )
+        .finalize(&nostr_sdk::prelude::Keys::generate())
+        .expect("sign");
+
+        let mesh = parse_discovered_mesh(&event, 0).expect("the listing is still discovered");
+
+        assert_eq!(mesh.listing.name.as_deref(), Some(&*"n".repeat(240)));
+        assert_eq!(mesh.listing.region.as_deref(), Some(&*"r".repeat(240)));
+        let asked = |name: usize, region: usize| MeshFilter {
+            name: Some("N".repeat(name)),
+            region: Some("R".repeat(region)),
+            ..Default::default()
+        };
+        assert!(asked(10_000, 10_000).matches(&mesh), "asked as published");
+        assert!(!asked(239, 10_000).matches(&mesh));
+        assert!(!asked(10_000, 239).matches(&mesh));
     }
 
     #[test]

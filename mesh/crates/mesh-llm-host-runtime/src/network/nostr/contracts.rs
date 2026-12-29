@@ -1,5 +1,6 @@
 //! Shared Nostr listing contracts.
 
+use crate::network::receipt_audit::{hidden, printable_label};
 use serde::{Deserialize, Serialize};
 
 /// NIP-89 "Application Handler" kind — used for service advertisements.
@@ -8,7 +9,6 @@ pub const MESH_SERVICE_KIND: u16 = 31990;
 /// Default public relays.
 pub const DEFAULT_RELAYS: &[&str] = &[
     "wss://relay.damus.io",
-    "wss://nos.lol",
     "wss://relay.ditto.pub",
     "wss://relay.primal.net",
     "wss://relay.nostr.net",
@@ -56,6 +56,39 @@ pub struct MeshListing {
     /// that predate the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publisher_serves: Option<bool>,
+}
+
+impl MeshListing {
+    /// The listing with only printable text: `discover` and the text output of
+    /// `serve` print it, and anyone can publish one. A mesh id or a model with a
+    /// hidden character is left out: without the character, it would be another
+    /// one. The invite token is left alone: it is decoded before this.
+    pub(crate) fn with_printable_text(mut self) -> Self {
+        for label in [&mut self.name, &mut self.region].into_iter().flatten() {
+            *label = printable_label(label);
+        }
+        self.mesh_id = self.mesh_id.filter(|id| !id.contains(hidden));
+        for models in [&mut self.serving, &mut self.wanted, &mut self.on_disk] {
+            models.retain(|model| !model.contains(hidden));
+        }
+        self
+    }
+
+    /// Whether this is the mesh asked for by name, whatever the case.
+    pub(crate) fn is_named(&self, asked: &str) -> bool {
+        is_label(self.name.as_deref(), asked)
+    }
+
+    /// Whether this mesh is in the region asked for, whatever the case.
+    pub(crate) fn is_in_region(&self, asked: &str) -> bool {
+        is_label(self.region.as_deref(), asked)
+    }
+}
+
+/// Compares a listed label with the one asked for, made printable the same way:
+/// a long one was cut when the listing was read.
+fn is_label(listed: Option<&str>, asked: &str) -> bool {
+    listed.is_some_and(|listed| listed.eq_ignore_ascii_case(&printable_label(asked)))
 }
 
 /// Discovered mesh from Nostr.

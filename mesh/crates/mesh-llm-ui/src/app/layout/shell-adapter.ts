@@ -1,11 +1,17 @@
 import { SHELL_HARNESS } from '@/features/app-tabs/data'
-import type { LinkItem, ShellHarnessData, TopNavJoinCommand } from '@/features/app-tabs/types'
+import type { LinkItem, ShellHarnessData, TopNavApiAccess, TopNavJoinCommand } from '@/features/app-tabs/types'
 import type { StatusPayload } from '@/lib/api/types'
 import { env } from '@/lib/env'
-import { isPublicMesh } from '@/lib/api/mesh-visibility'
+import {
+  isCommunityPublicMesh,
+  publicMeshJoinFlag,
+  publicMeshServeCommand,
+  resolveInviteToken
+} from '@/lib/api/mesh-visibility'
 
 export type TopNavShellData = {
   apiUrl: string
+  apiAccess: TopNavApiAccess
   topNavApiAccessLinks: LinkItem[]
   topNavJoinCommands: TopNavJoinCommand[]
   topNavJoinLinks: LinkItem[]
@@ -22,9 +28,18 @@ export function isLocalConsole() {
   return typeof window !== 'undefined' && LOCAL_API_HOSTS.has(window.location.hostname)
 }
 
-export function resolveOpenAIBaseUrl(status?: StatusPayload) {
+type ResolvedOpenAIBaseUrl = {
+  url: string
+  /** False when the URL is only the loopback fallback for a remote Console. */
+  reachableFromConsole: boolean
+}
+
+function resolveOpenAIEndpoint(status?: StatusPayload): ResolvedOpenAIBaseUrl {
   if (isLocalConsole()) {
-    return normalizeOpenAIBaseUrl(`http://127.0.0.1:${status?.api_port ?? 9337}`)
+    return {
+      url: normalizeOpenAIBaseUrl(`http://127.0.0.1:${status?.api_port ?? 9337}`),
+      reachableFromConsole: true
+    }
   }
 
   if (
@@ -33,14 +48,22 @@ export function resolveOpenAIBaseUrl(status?: StatusPayload) {
     typeof window !== 'undefined' &&
     window.location.protocol === 'http:'
   ) {
-    return normalizeOpenAIBaseUrl(`http://${window.location.hostname}:${status.api_port ?? 9337}`)
+    return {
+      url: normalizeOpenAIBaseUrl(`http://${window.location.hostname}:${status.api_port ?? 9337}`),
+      reachableFromConsole: true
+    }
   }
 
-  return normalizeOpenAIBaseUrl(env.apiUrl)
+  return { url: normalizeOpenAIBaseUrl(env.apiUrl), reachableFromConsole: env.apiUrlConfigured }
 }
 
-function resolveInviteToken(status?: StatusPayload) {
-  return status?.token?.trim() || null
+export function resolveOpenAIBaseUrl(status?: StatusPayload) {
+  return resolveOpenAIEndpoint(status).url
+}
+
+export function resolveTopNavApiAccess(status?: StatusPayload): TopNavApiAccess {
+  if (resolveOpenAIEndpoint(status).reachableFromConsole) return 'endpoint'
+  return status && isCommunityPublicMesh(status) ? 'connect-public-mesh' : 'none'
 }
 
 function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
@@ -61,11 +84,11 @@ function buildAvailableJoinCommands(inviteToken: string): TopNavJoinCommand[] {
   ]
 }
 
-function buildPublicJoinCommands(): TopNavJoinCommand[] {
+function buildPublicJoinCommands(joinFlag: string): TopNavJoinCommand[] {
   return [
     {
       label: 'Public mesh command',
-      value: 'mesh-llm --auto',
+      value: publicMeshServeCommand(joinFlag),
       prefix: '$',
       hint: 'Join public discovery, auto-select a model, and serve the local API.'
     }
@@ -101,6 +124,7 @@ function buildUnavailableJoinCommands(): TopNavJoinCommand[] {
 export function resolveHarnessTopNavData(data: ShellHarnessData): TopNavShellData {
   return {
     apiUrl: env.apiUrl,
+    apiAccess: 'endpoint',
     topNavApiAccessLinks: data.topNavApiAccessLinks,
     topNavJoinCommands: data.topNavJoinCommands,
     topNavJoinLinks: data.topNavJoinLinks
@@ -109,15 +133,16 @@ export function resolveHarnessTopNavData(data: ShellHarnessData): TopNavShellDat
 
 export function resolveLiveTopNavData(status?: StatusPayload): TopNavShellData {
   const inviteToken = resolveInviteToken(status)
-  const topNavJoinCommands =
-    status && isPublicMesh(status)
-      ? buildPublicJoinCommands()
-      : inviteToken
-        ? buildAvailableJoinCommands(inviteToken)
-        : buildUnavailableJoinCommands()
+  const joinFlag = status ? publicMeshJoinFlag(status) : null
+  const topNavJoinCommands = joinFlag
+    ? buildPublicJoinCommands(joinFlag)
+    : inviteToken
+      ? buildAvailableJoinCommands(inviteToken)
+      : buildUnavailableJoinCommands()
 
   return {
     apiUrl: resolveOpenAIBaseUrl(status),
+    apiAccess: resolveTopNavApiAccess(status),
     topNavApiAccessLinks: SHELL_HARNESS.topNavApiAccessLinks,
     topNavJoinCommands,
     topNavJoinLinks: SHELL_HARNESS.topNavJoinLinks

@@ -13,7 +13,7 @@ host = []
 
 [dependencies]
 anyhow.workspace = true
-mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.1" }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0" }
 skippy-model-artifact = { workspace = true }
 skippy-model-hf = { workspace = true }
 skippy-model-ref = { workspace = true }

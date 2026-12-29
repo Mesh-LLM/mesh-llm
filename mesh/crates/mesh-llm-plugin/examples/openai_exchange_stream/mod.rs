@@ -51,13 +51,7 @@ impl StreamEvidence {
             .or(request.correlation_id.as_deref())
             .ok_or_else(|| PluginError::invalid_request("missing exchange correlation"))?
             .to_owned();
-        // macOS temp directories are long; keep the negotiated socket pathname
-        // below sockaddr_un limits. Correlation still uses the full UUID.
-        let socket_id = uuid::Uuid::parse_str(&request.stream_id)
-            .map_err(|e| PluginError::invalid_request(e.to_string()))?
-            .simple()
-            .to_string();
-        let listener = bind_side_stream("oe", &socket_id[..16])
+        let listener = bind_side_stream("oe", &request.stream_id)
             .await
             .map_err(|e| PluginError::invalid_request(e.to_string()))?;
         #[cfg(unix)]

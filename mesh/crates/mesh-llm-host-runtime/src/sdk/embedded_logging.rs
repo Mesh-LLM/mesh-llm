@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tempfile::NamedTempFile;
 
 /// Validate an embedded configuration and retain the exact validated image.
@@ -42,10 +42,6 @@ pub(crate) fn snapshot_validated_config(config_path: Option<&Path>) -> Result<Na
         .context("write embedded config snapshot")?;
     snapshot.flush().context("flush embedded config snapshot")?;
     Ok(snapshot)
-}
-
-pub(crate) fn snapshot_path(snapshot: &NamedTempFile) -> PathBuf {
-    snapshot.path().to_path_buf()
 }
 
 /// Install the host-owned logging foundation for an embedded runtime.

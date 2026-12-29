@@ -8,7 +8,7 @@ Agressively use TODO lists to track the work you need to do. After each item is 
 
 ## Project setup
 
-Requires Node >= 24.
+Requires Node >= 24 and pnpm >= 10. Install with `pnpm install --frozen-lockfile`.
 
 From repo root:
 
@@ -19,11 +19,11 @@ From repo root:
 
 Package-local scripts:
 
-- `npm run dev`
-- `npm run typecheck`
-- `npm run build`
-- `npm run test`
-- `npm run test:watch`
+- `pnpm run dev`
+- `pnpm run typecheck`
+- `pnpm run build`
+- `pnpm run test`
+- `pnpm exec vitest`
 
 ## Stack
 
@@ -104,12 +104,4 @@ Good tests should:
 - Keep tests deterministic; avoid relying on real timers unless using fake timers.
 - Add regression tests for any bug fix before changing behavior.
 
-Before finishing UI changes, run:
-
-- `npm run typecheck`
-- `npm run test`
-- `npm run build`
-
-Or from repo root:
-
-- `just ui-test`
+Before finishing UI changes, run `just test-ui` and `just build` from the repository root.

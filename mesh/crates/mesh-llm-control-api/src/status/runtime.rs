@@ -157,7 +157,6 @@ pub struct LifecycleInstancePayload {
 #[serde(rename_all = "snake_case")]
 pub enum IntentSourceLabel {
     StartupConfig,
-    Cli,
     ApiRequest,
     OwnerLifecycle,
     MeshDemand,

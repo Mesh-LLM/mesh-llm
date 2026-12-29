@@ -13,6 +13,10 @@ pub(crate) struct NodeHardwareSnapshot {
     /// Independent safe system-RAM budget for CPU-default models when global
     /// host-RAM offload is disabled.
     pub(crate) host_ram_capacity_bytes: u64,
+    /// Budget a CPU-only task runtime admits against: the capped host-RAM
+    /// share, independent of the offload setting; zero where the local fit
+    /// budget already answers for it.
+    pub(crate) cpu_onnx_capacity_bytes: u64,
     /// What `gpu.host_ram_offload = true` would add to that budget; zero when
     /// it is already on or cannot change anything on this host.
     pub(crate) host_ram_offload_gain_bytes: u64,
@@ -27,6 +31,7 @@ pub(crate) struct NodeHardwareSnapshot {
 
 pub(crate) struct OwnerRuntimeInit {
     pub(crate) trust_store: TrustStore,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     pub(crate) owner_attestation: Option<SignedNodeOwnership>,
 }
@@ -117,6 +122,8 @@ impl RelayPolicy {
     }
 }
 
+/// The address to bind mesh QUIC to, or `None` to keep iroh's default wildcard
+/// sockets, so peers can reach the node directly on every platform.
 pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
     if let Some(ip) = bind.ip {
         return Some(SocketAddr::new(
@@ -125,22 +132,7 @@ pub(crate) fn quic_bind_addr(bind: QuicBindSelection) -> Option<SocketAddr> {
         ));
     }
 
-    if let Some(port) = bind.port {
-        return Some(SocketAddr::from(([0, 0, 0, 0], port)));
-    }
-
-    #[cfg(target_os = "windows")]
-    {
-        Some(std::net::SocketAddr::from((
-            [127, 0, 0, 1],
-            EPHEMERAL_QUIC_PORT,
-        )))
-    }
-
-    #[cfg(not(target_os = "windows"))]
-    {
-        None
-    }
+    bind.port.map(|port| SocketAddr::from(([0, 0, 0, 0], port)))
 }
 
 pub(crate) fn default_control_bind_addr() -> std::net::SocketAddr {
@@ -728,6 +720,7 @@ impl Node {
                 remote.fmt_short()
             ));
         }
+        state.forget_dead_peers_if_offline();
         let replaced = state.connections.insert(remote, conn.clone());
         state
             .redial_backoff
@@ -1226,6 +1219,7 @@ impl Node {
     ) {
         match stream_type {
             STREAM_NATIVE_CHAT => self.spawn_native_chat_stream(remote, send, recv),
+            STREAM_NATIVE_TASK => self.spawn_native_task_stream(remote, send, recv),
             STREAM_GOSSIP => self.spawn_gossip_stream(remote, protocol, send, recv, slot),
             STREAM_TUNNEL_MAP => self.spawn_tunnel_map_stream(remote, protocol, recv),
             STREAM_ROUTE_REQUEST => {

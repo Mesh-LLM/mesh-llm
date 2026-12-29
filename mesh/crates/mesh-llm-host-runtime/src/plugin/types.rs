@@ -13,6 +13,7 @@ pub enum PluginMeshEvent {
         plugin_id: String,
         generation: u64,
         request: mesh_llm_plugin::operation_binding::BoundOperationRequest,
+        context: super::BoundCallContext,
         response_tx: oneshot::Sender<mesh_llm_plugin::operation_binding::BoundOperationResponse>,
     },
     /// Host-private identity services use the authenticated connection name.
@@ -48,6 +49,13 @@ pub enum PluginMeshEvent {
         plugin_id: String,
         request: proto::PeerBlockRequest,
         response_tx: oneshot::Sender<Result<proto::PeerBlockResponse, proto::ErrorResponse>>,
+    },
+    /// `plugin_id` is the host's name for the plugin connection, never an id
+    /// the plugin claimed in its envelope.
+    ReceiptEvidence {
+        plugin_id: String,
+        request: proto::ReceiptEvidenceRequest,
+        response_tx: oneshot::Sender<Result<proto::ReceiptEvidenceResponse, proto::ErrorResponse>>,
     },
     /// `plugin_id` is the host's name for the plugin connection, never an id
     /// the plugin claimed in its envelope.

@@ -8,6 +8,7 @@ use super::local_memory_plan::{
     MemoryPlanMeasurementKey, MemoryPlanStartPath, context_planning_budget_bytes,
     emit_measured_memory_reconciliation, emit_memory_plan_resolved, measured_buffers_footprint,
 };
+use super::model_lifecycle::reconciliation::{RecoverySources, SourceVersion};
 use super::split_planning::format_gb;
 use crate::api;
 use crate::inference::{election, skippy};
@@ -21,6 +22,7 @@ use crate::runtime_data::{
 };
 use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
+use mesh_llm_skippy_adapter::local_gguf::is_content_ref;
 use skippy_inference_api::InferenceHookPolicy;
 use skippy_protocol::{FlashAttentionType, LoadMode};
 use skippy_serving::serving_hooks::SharedModelServingHooksFactory;
@@ -36,7 +38,10 @@ use super::operational_logging::{
 mod lane_fallback;
 mod model_loaded_analytics;
 mod native_runtime_events;
+mod readiness;
+pub(super) use readiness::start_local_openai_model;
 pub(super) mod receipts;
+mod reserve_plan;
 
 pub(super) use model_loaded_analytics::{
     LoadedModel, ModelLoadSource, report_loaded_model_analytics, report_model_loaded_analytics,
@@ -45,7 +50,7 @@ pub(super) use model_loaded_analytics::{
 
 pub(super) use super::local_package::{
     RuntimeModelSizing, SPLIT_DEFAULT_MIN_PARTICIPANTS, SplitParticipant,
-    SplitParticipantExclusion, runtime_model_sizing, scan_layer_package_metadata,
+    SplitParticipantExclusion, runtime_model_sizing,
 };
 pub(super) use super::local_split::{
     SplitCoordinatorAck, SplitCoordinatorDrainEvent, SplitCoordinatorEvent,
@@ -84,11 +89,6 @@ pub(super) enum RuntimeEvent {
         model: String,
         port: u16,
     },
-    ModelTargetReconciliationLoadFinished {
-        model_ref: String,
-        profile: String,
-        result: std::result::Result<api::RuntimeLoadResponse, String>,
-    },
     StartupModelLoadFinished {
         model_ref: String,
         profile: String,
@@ -98,6 +98,7 @@ pub(super) enum RuntimeEvent {
 
 pub(super) enum LocalRuntimeBackendHandle {
     Skippy {
+        projector: Option<Box<SourceVersion>>,
         model: Box<skippy::SkippyModelHandle>,
         http: skippy::SkippyHttpHandle,
         _death_tx: tokio::sync::oneshot::Sender<()>,
@@ -115,8 +116,19 @@ pub(super) enum LocalRuntimeBackendHandle {
 /// The native model behind a dedicated backend. Its HTTP server holds
 /// another reference; the model is freed once both are dropped.
 pub(super) enum DedicatedModel {
+    Clef(Arc<skippy_runtime::ClefModel>),
     Laya(Arc<skippy_runtime::LayaModel>),
     Speech(Arc<skippy_runtime::SpeechRecognitionModel>),
+    /// An ONNX task model, held by the Skippy managed-model registry that also
+    /// backs its HTTP router. Absent in builds without the ONNX runtime.
+    #[cfg(feature = "onnx-task-runtime")]
+    Onnx {
+        models: skippy_api::serving::managed::ManagedModels,
+        id: String,
+    },
+    /// A compile-gated synthetic verification model. Absent in release builds.
+    #[cfg(feature = "synthetic-runtime")]
+    Synthetic(super::local_synthetic::SyntheticModelGuard),
 }
 
 pub(super) struct LocalRuntimeModelHandle {
@@ -126,6 +138,8 @@ pub(super) struct LocalRuntimeModelHandle {
     pub(super) slots: usize,
     pub(super) capabilities: models::ModelCapabilities,
     pub(super) workload_class: mesh::ModelWorkloadClass,
+    /// Discovery facts copied from Skippy's served-model API when available.
+    pub(super) discovery_metadata: Option<skippy_inference_api::ModelMetadata>,
     /// Render-only reasoning-control observations Skippy produced for this model.
     pub(super) thinking: Option<skippy_inference_api::thinking::ThinkingControls>,
     /// The runtime issues inference receipts, which the node advertises.
@@ -134,12 +148,36 @@ pub(super) struct LocalRuntimeModelHandle {
 }
 
 impl LocalRuntimeModelHandle {
+    pub(super) fn projector_version(&self) -> Option<&SourceVersion> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { projector, .. } => projector.as_deref(),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
+    pub(super) fn runtime_metrics(&self) -> Option<skippy_serving::RuntimeMetricsSnapshot> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.runtime_metrics()),
+            LocalRuntimeBackendHandle::Dedicated { .. } => None,
+        }
+    }
+
     pub(super) fn inference_backend(
         &self,
     ) -> Option<Arc<dyn skippy_inference_api::InferenceBackend>> {
         match &self.inner {
             LocalRuntimeBackendHandle::Skippy { model, .. } => Some(model.backend()),
             LocalRuntimeBackendHandle::Dedicated { http, .. } => http.native_backend(),
+        }
+    }
+
+    /// The task families this model runs outside the backend trait.
+    pub(super) fn task_executor(
+        &self,
+    ) -> Option<Arc<dyn crate::mesh::native_inference::task_executor::NativeTaskExecutor>> {
+        match &self.inner {
+            LocalRuntimeBackendHandle::Skippy { .. } => None,
+            LocalRuntimeBackendHandle::Dedicated { http, .. } => http.task_executor(),
         }
     }
 
@@ -240,12 +278,25 @@ impl LocalRuntimeModelHandle {
                 model.shutdown();
             }
             LocalRuntimeBackendHandle::Dedicated { model, http, .. } => {
+                #[cfg(feature = "onnx-task-runtime")]
+                if let DedicatedModel::Onnx { models, id } = &model
+                    && let Err(error) = models
+                        .drain(id, None, std::time::Duration::from_secs(30))
+                        .await
+                {
+                    tracing::warn!(model = id, %error, "ONNX model drain failed");
+                }
                 // Stop serving first so no request still holds the model,
                 // then release this handle's reference.
                 let _ = http.shutdown().await;
                 match model {
+                    DedicatedModel::Clef(model) => drop(model),
                     DedicatedModel::Laya(model) => drop(model),
                     DedicatedModel::Speech(model) => drop(model),
+                    #[cfg(feature = "onnx-task-runtime")]
+                    DedicatedModel::Onnx { .. } => {}
+                    #[cfg(feature = "synthetic-runtime")]
+                    DedicatedModel::Synthetic(guard) => drop(guard),
                 }
             }
         }
@@ -261,7 +312,7 @@ pub(super) fn current_time_unix_ms() -> u64 {
 
 /// Convert a unix-nanosecond capture time to unix milliseconds. `None` for a
 /// non-positive input, meaning "never captured" rather than the epoch.
-fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
+pub(crate) fn unix_nanos_to_unix_ms(unix_nanos: i64) -> Option<u64> {
     u64::try_from(unix_nanos)
         .ok()
         .filter(|nanos| *nanos > 0)
@@ -282,9 +333,12 @@ pub(super) struct LocalRuntimeModelStartSpec<'a> {
     pub(super) mesh_config: &'a plugin::MeshConfig,
     pub(super) config_model_id: Option<&'a str>,
     pub(super) runtime_profile: &'a str,
+    pub(super) source_version: Option<&'a SourceVersion>,
+    pub(super) recovery: Option<&'a RecoverySources>,
     pub(super) model_path: &'a Path,
     pub(super) preindexed_split_package: Option<&'a skippy::SkippyPackageIdentity>,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -310,6 +364,7 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
     pub(super) config_model_id: Option<&'a str>,
     pub(super) model_path: &'a Path,
     pub(super) model_bytes: u64,
+    pub(super) local_only: bool,
     pub(super) mmproj_override: Option<&'a Path>,
     pub(super) ctx_size_override: Option<u32>,
     pub(super) pinned_gpu: Option<&'a crate::runtime::StartupPinnedGpuTarget>,
@@ -339,6 +394,9 @@ pub(super) struct LocalOpenAiModelStartSpec<'a> {
 }
 
 pub(super) fn resolved_model_name(path: &Path) -> String {
+    if let Some(name) = super::local_synthetic::display_name(path) {
+        return name;
+    }
     let stem = path
         .file_stem()
         .unwrap_or_default()
@@ -347,9 +405,14 @@ pub(super) fn resolved_model_name(path: &Path) -> String {
     router::strip_split_suffix_owned(&stem)
 }
 
-pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
-    let model_path = models::find_model_path(model_name);
-    models::find_mmproj_path(model_name, &model_path)
+/// The projector to load with `model_path`, the file opened for `model_name`.
+pub(super) fn mmproj_path_for_model(model_name: &str, model_path: &Path) -> Option<PathBuf> {
+    // A config entry can give a content name to another file than the one opened here.
+    if is_content_ref(model_name) {
+        return models::find_mmproj_path(model_name, model_path);
+    }
+    // A cached Hugging Face file is opened as a blob, and its projector is in the snapshot.
+    models::find_mmproj_path(model_name, &models::find_model_path(model_name))
 }
 
 /// Device bytes the multimodal projector will hold, as far as plan time can tell.
@@ -371,7 +434,7 @@ pub(super) fn mmproj_path_for_model(model_name: &str) -> Option<PathBuf> {
 fn planned_projector_bytes(spec: &LocalOpenAiModelStartSpec<'_>, model_name: &str) -> u64 {
     spec.mmproj_override
         .map(PathBuf::from)
-        .or_else(|| mmproj_path_for_model(model_name).filter(|path| path.exists()))
+        .or_else(|| mmproj_path_for_model(model_name, spec.model_path).filter(|path| path.exists()))
         .and_then(|path| std::fs::metadata(path).ok())
         .map(|metadata| metadata.len())
         .unwrap_or(0)
@@ -457,6 +520,12 @@ pub(super) fn resolve_local_openai_skippy_config(
     } else if resolved.hardware.projector_path.is_none() {
         resolved.hardware.projector_path = fallback_projector_path;
     }
+    anyhow::ensure!(
+        !spec.local_only
+            || resolved.multimodal.projector_url.is_none()
+            || resolved.hardware.projector_path.is_some(),
+        "reconciliation requires a local projector for {model_name}"
+    );
     if let Some(gpu) = spec.pinned_gpu {
         resolved.hardware.device = Some(gpu.backend_device.clone());
     }
@@ -669,6 +738,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) {
     node.update_served_model_descriptor(model_name, |existing| {
         runtime_verified_served_model_descriptor(
@@ -677,6 +747,7 @@ pub(super) async fn set_runtime_verified_served_model_capabilities(
             model_name,
             capabilities,
             workload_class,
+            discovery_metadata,
         )
     })
     .await;
@@ -690,6 +761,7 @@ pub(super) fn runtime_verified_served_model_descriptor(
     model_name: &str,
     capabilities: models::ModelCapabilities,
     workload_class: mesh::ModelWorkloadClass,
+    discovery_metadata: Option<&skippy_inference_api::ModelMetadata>,
 ) -> mesh::ServedModelDescriptor {
     let mut descriptor = existing.unwrap_or_else(|| mesh::ServedModelDescriptor {
         receipts: false,
@@ -710,10 +782,18 @@ pub(super) fn runtime_verified_served_model_descriptor(
     descriptor.identity.is_primary = model_name == primary_model_name;
     descriptor.capabilities_known = true;
     descriptor.capabilities = capabilities;
-    descriptor
-        .metadata
-        .get_or_insert_with(Default::default)
-        .workload_class = Some(workload_class);
+    let metadata = descriptor.metadata.get_or_insert_with(Default::default);
+    metadata.workload_class = Some(workload_class);
+    if let Some(source) = discovery_metadata {
+        metadata.artifact_format.clone_from(&source.artifact_format);
+        metadata.operations.clone_from(&source.operations);
+        metadata
+            .input_modalities
+            .clone_from(&source.input_modalities);
+        metadata
+            .output_modalities
+            .clone_from(&source.output_modalities);
+    }
     descriptor
 }
 
@@ -738,7 +818,19 @@ pub(super) async fn start_runtime_local_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    let policy_model_id = spec.config_model_id.unwrap_or(runtime_model_name);
+    let is_synthetic = super::local_synthetic::is_synthetic_path(spec.model_path);
+    anyhow::ensure!(
+        !(is_synthetic && spec.node.public_mesh),
+        "synthetic models cannot be served on a public or publishing mesh node"
+    );
+    let is_onnx = !is_synthetic && super::local_onnx::bundle(spec.model_path)?.is_some();
+    let policy_model_id = if is_onnx {
+        // ONNX has no split package to index. Use the same public ID the
+        // runtime lifecycle releases on launch failure or unload.
+        runtime_model_name
+    } else {
+        spec.config_model_id.unwrap_or(runtime_model_name)
+    };
     // Register the effective policy before the first await. Hashing a large
     // strict-local GGUF can take minutes; an inbound legacy stage request must
     // fail closed throughout that indexing window, not only after it.
@@ -747,7 +839,7 @@ pub(super) async fn start_runtime_local_model(
         spec.runtime_profile,
         spec.local_source_required,
     );
-    if spec.local_source_required {
+    if spec.local_source_required && !is_onnx && !is_synthetic {
         // Locally-fit strict models are still eligible workers for another
         // node's split topology. Index their complete GGUF before advertising
         // the runtime so inventory can resolve the same content identity.
@@ -772,14 +864,21 @@ pub(super) async fn start_runtime_local_model(
     // for this exact file state costs nothing on a later restart. A
     // layer-package reference or any other non-file path fails the stat and
     // yields `None` -- honest absence, never a fabricated digest.
-    let model_path_for_digest = spec.model_path.to_path_buf();
-    let weights_digest_before_state =
-        tokio::task::spawn_blocking(move || mesh::file_fingerprint(&model_path_for_digest))
-            .await
-            .unwrap_or(None);
-    let model_path_for_digest = spec.model_path.to_path_buf();
-    let weights_digest_handle = tokio::spawn(async move {
-        tokio::task::spawn_blocking(move || mesh::weights_digest_for_file(&model_path_for_digest))
+    // A primary ONNX graph is only one file in the bundle.
+    let skip_file_digest = is_onnx || is_synthetic;
+    let (weights_digest_before_state, weights_digest_handle) = if skip_file_digest {
+        (None, None)
+    } else {
+        let model_path_for_digest = spec.model_path.to_path_buf();
+        let before =
+            tokio::task::spawn_blocking(move || mesh::file_fingerprint(&model_path_for_digest))
+                .await
+                .unwrap_or(None);
+        let model_path_for_digest = spec.model_path.to_path_buf();
+        let handle = tokio::spawn(async move {
+            tokio::task::spawn_blocking(move || {
+                mesh::weights_digest_for_file(&model_path_for_digest)
+            })
             .await
             .unwrap_or_else(|join_err| {
                 tracing::warn!(
@@ -788,7 +887,9 @@ pub(super) async fn start_runtime_local_model(
                 );
                 None
             })
-    });
+        });
+        (before, Some(handle))
+    };
 
     let local_capacity_bytes = spec
         .capacity_budget_bytes
@@ -805,6 +906,7 @@ pub(super) async fn start_runtime_local_model(
             config_model_id: spec.config_model_id,
             model_path: spec.model_path,
             model_bytes: spec.model_bytes,
+            local_only: spec.local_only,
             mmproj_override: spec.mmproj_override,
             ctx_size_override: spec.ctx_size_override,
             pinned_gpu: spec.pinned_gpu,
@@ -832,6 +934,8 @@ pub(super) async fn start_runtime_local_model(
     )
     .await;
 
+    let start_result =
+        readiness::verify_sources(start_result, spec.source_version, spec.recovery).await;
     // Commit the weights digest onto the served-model descriptor only after
     // local startup has actually succeeded. `gossip.rs` includes
     // served_model_descriptors in every announcement, so upserting this
@@ -848,6 +952,9 @@ pub(super) async fn start_runtime_local_model(
         spec.node
             .bind_served_model_generation_to_port(runtime_model_name, generation, http_port)
             .await;
+        let Some(weights_digest_handle) = weights_digest_handle else {
+            return start_result;
+        };
         let node = spec.node.clone();
         let runtime_model_name = runtime_model_name.to_string();
         let model_path_for_recheck = spec.model_path.to_path_buf();
@@ -910,7 +1017,7 @@ pub(super) async fn start_runtime_local_model(
     start_result
 }
 
-pub(super) async fn start_local_openai_model(
+async fn start_local_native_model(
     spec: LocalOpenAiModelStartSpec<'_>,
     runtime_model_name: &str,
     progress_ingress: Option<crate::runtime_events::engine::ScopedIngress>,
@@ -919,8 +1026,8 @@ pub(super) async fn start_local_openai_model(
     LocalRuntimeModelHandle,
     tokio::sync::oneshot::Receiver<()>,
 )> {
-    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let model_name = runtime_model_name.to_string();
+    crate::system::native_runtime_requirement::ensure_native_runtime_available()?;
     let package_ref = spec.model_path.to_string_lossy().to_string();
     let package = if skippy::is_layer_package_ref(&package_ref) {
         let package_ref_for_identity = package_ref.clone();
@@ -988,38 +1095,16 @@ pub(super) async fn start_local_openai_model(
     // comes from the shared metadata file inside the package. Runs on a blocking
     // thread because the underlying calls do filesystem I/O (stat, open, read
     // GGUF headers).
-    let compact_meta = {
-        let package_clone = package.clone();
-        let model_path = spec.model_path.to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            if let Some(ref package) = package_clone {
-                scan_layer_package_metadata(package)
-            } else {
-                models::gguf::scan_gguf_compact_meta(&model_path)
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-    };
+    let compact_meta =
+        super::local_package::local_gguf_metadata(spec.model_path, package.as_ref()).await;
 
-    if let Some(meta) = compact_meta
+    if let Some(decision) = compact_meta
         .as_ref()
-        .filter(|meta| super::local_laya::is_laya(Some(meta)))
+        .and_then(super::local_decision::LocalDecision::from_metadata)
     {
-        // Laya has no stages, sessions, or KV cache for a layer package to
-        // carry; it opens from one GGUF file.
-        anyhow::ensure!(
-            package.is_none(),
-            "Laya models must be served from a GGUF file, not a layer package"
-        );
-        return super::local_laya::start_local_laya_model(
-            spec,
-            model_name,
-            total_model_bytes,
-            meta,
-        )
-        .await;
+        return decision
+            .start(spec, model_name, total_model_bytes, package.is_some())
+            .await;
     }
 
     let kv_cache = skippy::KvCachePolicy::from_publisher_defaults(
@@ -1072,8 +1157,6 @@ pub(super) async fn start_local_openai_model(
         planning_profile: spec.planning_profile,
         measured_buffers: measured_buffers_footprint(&measurement_key),
     };
-    // Choose from the published DFlash pairing index once it is cached.
-    crate::inference::skippy::refresh_dflash_pairing_index();
     // Only a direct GGUF load keeps a DFlash draft (package loads are staged).
     let default_dflash_draft = package
         .is_none()
@@ -1085,7 +1168,7 @@ pub(super) async fn start_local_openai_model(
     let plan = if default_dflash_planned {
         plan
     } else {
-        lane_fallback::fewer_lanes_for_measured_fit(plan_input, plan)
+        reserve_plan::plan_beside_reserve(plan_input, plan, my_vram)
     };
     if default_dflash_draft.is_some() && !default_dflash_planned {
         tracing::warn!(
@@ -1097,7 +1180,7 @@ pub(super) async fn start_local_openai_model(
         !plan
             .breakdown
             .as_ref()
-            .is_some_and(|breakdown| breakdown.measured_fit == Some(false)),
+            .is_some_and(super::context_planning::measured_rejection),
         "measured native buffers leave no capacity for the minimum context under the current model configuration"
     );
 
@@ -1145,7 +1228,8 @@ async fn start_local_skippy_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::Direct,
     );
-    let fallback_projector_path = mmproj_path_for_model(&model_name).filter(|path| path.exists());
+    let fallback_projector_path =
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists());
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,
@@ -1161,6 +1245,7 @@ async fn start_local_skippy_model(
         resolved.speculative.drop_default_dflash();
     }
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     crate::inference::skippy::materialize_default_dflash_draft(&mut resolved).await;
     tracing::info!(
         model = model_name,
@@ -1172,14 +1257,7 @@ async fn start_local_skippy_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let live_defaults_generation =
         spec.live_request_defaults
@@ -1250,9 +1328,11 @@ async fn start_local_skippy_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: skippy_model.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(skippy_model),
                 http,
                 _death_tx: death_tx,
@@ -1387,8 +1467,9 @@ async fn start_local_package_v2_model(
         plan.breakdown.as_ref(),
         MemoryPlanStartPath::PackageV2,
     );
-    let fallback_projector_path = package_projector_path
-        .or_else(|| mmproj_path_for_model(&model_name).filter(|path| path.exists()));
+    let fallback_projector_path = package_projector_path.or_else(|| {
+        mmproj_path_for_model(&model_name, spec.model_path).filter(|path| path.exists())
+    });
     let mut resolved = resolve_local_openai_skippy_config(
         &spec,
         &model_name,
@@ -1401,6 +1482,7 @@ async fn start_local_package_v2_model(
     // Package loads are staged and never attach the default DFlash draft.
     resolved.speculative.drop_default_dflash();
     crate::inference::skippy::materialize_projector_url(&mut resolved).await?;
+    let projector = SourceVersion::projector(resolved.hardware.projector_path.as_deref())?;
     tracing::info!(
         model = model_name,
         "KV cache: {} K + {} V, {}K context",
@@ -1411,14 +1493,7 @@ async fn start_local_package_v2_model(
     let mut capabilities = models::runtime_verified_model_capabilities(
         &model_name,
         spec.model_path,
-        models::runtime_media_capability_evidence(
-            resolved
-                .hardware
-                .projector_path
-                .as_deref()
-                .map(PathBuf::from),
-        )
-        .await,
+        models::runtime_media_capability_evidence(resolved.hardware.projector_path.clone()).await,
     );
     let run_id = format!("mesh-skippy-{}", now_unix_nanos());
     let mut embedded_openai = resolved.to_embedded_openai_args(0, true)?;
@@ -1541,9 +1616,11 @@ async fn start_local_package_v2_model(
             slots: plan.slots,
             capabilities,
             workload_class,
+            discovery_metadata: None,
             thinking: handle.thinking().cloned(),
             receipts,
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector,
                 model: Box::new(handle),
                 http,
                 _death_tx: death_tx,
@@ -1610,15 +1687,8 @@ mod descriptor_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        LocalRuntimeModelStartSpec, RuntimeResourcePlanningProfile, openai_guardrail_policy_handle,
-        unix_nanos_to_unix_ms,
-    };
-    use crate::inference::skippy;
+    use super::unix_nanos_to_unix_ms;
     use crate::mesh;
-    use crate::plugin;
-    use crate::runtime::survey;
-    use skippy_protocol::FlashAttentionType;
 
     #[test]
     fn unix_nanos_to_unix_ms_converts_a_real_capture_time() {
@@ -1861,75 +1931,8 @@ mod tests {
             None
         ));
     }
-
-    /// A failed `start_runtime_local_model` must not leave behind a
-    /// served-model descriptor advertising a weights digest -- `gossip.rs`
-    /// includes `served_model_descriptors` in every announcement, so a
-    /// descriptor committed before the model actually started serving would
-    /// let a failed launch advertise a digest for a model no one is serving.
-    /// The capacity budget is set far below the real on-disk file size so
-    /// `start_local_openai_model`'s own vram-fit check fails fast, exercising
-    /// the full function without needing a real skippy/native model load.
-    #[tokio::test]
-    async fn failed_local_model_start_leaves_no_served_model_descriptor() {
-        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
-            .await
-            .unwrap();
-        let model_name = "test-model-failed-start";
-
-        let dir = std::env::temp_dir().join(format!(
-            "weights-digest-start-fail-test-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(&dir).expect("mk temp dir");
-        let model_path = dir.join("oversized.gguf");
-        std::fs::write(&model_path, vec![0_u8; 10_000_000]).expect("write temp model file");
-
-        let mesh_config = plugin::MeshConfig::default();
-        let spec = LocalRuntimeModelStartSpec {
-            node: &node,
-            mesh_config: &mesh_config,
-            config_model_id: None,
-            runtime_profile: "",
-            model_path: &model_path,
-            preindexed_split_package: None,
-            model_bytes: 10_000_000,
-            mmproj_override: None,
-            ctx_size_override: None,
-            pinned_gpu: None,
-            device_override: None,
-            capacity_budget_bytes: Some(1),
-            cache_type_k_override: None,
-            cache_type_v_override: None,
-            n_batch_override: None,
-            n_ubatch_override: None,
-            flash_attention_override: FlashAttentionType::Auto,
-            parallel_override: None,
-            local_source_required: false,
-            split_topology_lock: None,
-            placement: Default::default(),
-            planning_profile: RuntimeResourcePlanningProfile::DedicatedLocal,
-            openai_guardrail_policy: openai_guardrail_policy_handle(
-                skippy_inference_api::GuardrailMode::Disabled,
-            ),
-            skippy_telemetry: skippy::SkippyTelemetryOptions::off(),
-            survey_telemetry: survey::SurveyTelemetry::disabled(),
-        };
-
-        let result = super::start_runtime_local_model(spec, model_name, None).await;
-        assert!(
-            result.is_err(),
-            "test setup: an undersized capacity budget must fail the start"
-        );
-
-        let descriptors = node.served_model_descriptors().await;
-        assert!(
-            descriptors
-                .iter()
-                .all(|descriptor| descriptor.identity.model_name != model_name),
-            "a failed local model start must not leave a served-model descriptor behind"
-        );
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
+
+#[cfg(test)]
+#[path = "local_start_tests.rs"]
+mod local_start_tests;

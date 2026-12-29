@@ -765,7 +765,7 @@ impl<'de> serde::Deserialize<'de> for OrderedArgs {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::api::MeshApi;
     use crate::mesh::{Node, NodeRole};
@@ -951,7 +951,9 @@ mod tests {
         (client, server)
     }
 
-    async fn build_test_api_with_plugin_manager(plugin_manager: plugin::PluginManager) -> MeshApi {
+    pub(in super::super) async fn build_test_api_with_plugin_manager(
+        plugin_manager: plugin::PluginManager,
+    ) -> MeshApi {
         let config_dir = tempfile::tempdir().unwrap();
         build_test_api_with_plugin_manager_and_config_path(
             plugin_manager,
@@ -1022,6 +1024,10 @@ mod tests {
             downloaded_asset_name: format!("{name}.tar.gz"),
             install_path,
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
+
             manifest: Some(InstalledPluginManifestMetadata {
                 openai_exchange_hook: None,
                 config_schema: Some(InstalledPluginConfigSchema {

@@ -63,7 +63,7 @@ There is no separate top-level `services` section in the preferred DSL.
 
 ### 1. Plugins Are Explicit
 
-MeshLLM ships no bundled plugins: a plugin reaches a node only when its operator installs it with `mesh-llm plugins install`.
+MeshLLM ships no bundled plugins: a plugin reaches a node only when its operator installs it with `mesh-llm plugins install`. The one exception is the short default list that `mesh-llm setup` installs unless the operator passes `--skip-plugin-install`. The list is compiled into mesh-llm, and the plugin catalog supplies only each plugin's pinned version and checksums.
 
 What is not acceptable is embedding one plugin's runtime behavior directly into core mesh logic. Core mesh transport and state should stay generic.
 

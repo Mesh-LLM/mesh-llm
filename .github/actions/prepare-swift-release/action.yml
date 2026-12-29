@@ -1,0 +1,30 @@
+name: Prepare Swift SDK artifact
+description: Build the complete Swift XCFramework and verify the release manifest.
+
+inputs:
+  tag:
+    description: Release tag. Rehearsals use the checked-out package version.
+    required: false
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      with:
+        version: 10.34.5
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      with:
+        node-version: 24.20.0
+        package-manager-cache: false
+    - name: Build the Swift package
+      shell: bash
+      env:
+        RELEASE_TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        tag="${RELEASE_TAG:-$(node -p "'v' + require('./mesh/sdk/node/package.json').version")}"
+        scripts/release-version.sh "$tag"
+        scripts/prepare-swift-package-release.sh "$tag"
+    - name: Check that all four Apple targets are in the artifact
+      shell: bash
+      run: scripts/verify-swift-release-artifact.sh dist/MeshLLMFFI.xcframework.zip full

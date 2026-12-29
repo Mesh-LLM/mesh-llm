@@ -126,6 +126,8 @@ export interface PeerInfo {
   hosted_models?: string[]
   hosted_models_known?: boolean
   models?: string[]
+  available_models?: string[]
+  requested_models?: string[]
   my_vram_gb?: number
   vram_gb?: number
   memory?: MemoryBreakdown
@@ -191,13 +193,18 @@ export interface LoggingStatus {
 
 export interface StatusPayload {
   node_id: string
+  mesh_name?: string | null
   node_state: 'client' | 'standby' | 'loading' | 'serving'
   is_client?: boolean
   model_name: string
   llama_ready?: boolean
   runtime?: RuntimeInfo
   peers: PeerInfo[]
-  models: MeshModelRaw[]
+  models: string[]
+  available_models?: string[]
+  requested_models?: string[]
+  wanted_model_refs?: string[]
+  hosted_models?: string[]
   my_vram_gb: number
   my_is_soc?: boolean
   my_memory?: MemoryBreakdown
@@ -310,9 +317,10 @@ export interface ResponsesInputAudioBlock {
 
 export interface ResponsesInputFileBlock {
   type: 'input_file'
-  url: string
+  file_data?: string
+  file_url?: string
   mime_type?: string
-  file_name?: string
+  filename?: string
 }
 
 export type ResponsesInputContentBlock =
@@ -341,7 +349,7 @@ export interface ChatSSEDeltaEvent {
 }
 
 export interface ChatSSEReasoningDeltaEvent {
-  type: 'response.reasoning_text.delta'
+  type: 'response.reasoning.delta' | 'response.reasoning_text.delta'
   delta: string
   response_id?: string
   output_index?: number
@@ -361,13 +369,15 @@ export interface ChatTimings {
 }
 
 export interface ChatSSECompletedEvent {
-  type: 'response.completed'
+  // `response.incomplete` ends an answer that was cut, e.g. by the output limit
+  type: 'response.completed' | 'response.incomplete'
   response: {
     id?: string
     model?: string
     usage: ChatUsage
     timings?: ChatTimings
     served_by?: string
+    incomplete_details?: { reason?: string } | null
   }
 }
 

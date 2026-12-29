@@ -1,6 +1,8 @@
-// Published binary releases, checked 2026-11-12 against the linked GitHub tags.
+// Published binary releases, checked 2026-12-28 against the linked GitHub tags.
 // Keep the directory and installation guide on the same curated list. Platform
 // labels describe release archives, not live qualification on every machine.
+// `repository` is either a repository name under Mesh-LLM or `owner/repository`
+// for a community-hosted plugin.
 const groups = [
   {
     id: "inference",
@@ -11,7 +13,7 @@ const groups = [
         name: "openai-endpoint",
         title: "OpenAI endpoint",
         repository: "openai-endpoint-plugin",
-        version: "v0.2.0",
+        version: "v0.3.1",
         summary: "Share an already-running Ollama, vLLM, LM Studio, TGI or Lemonade server through Mesh.",
         platforms: "macOS arm64 · Linux x86_64 · Windows x86_64",
         note: "The adapter connects to your server; it does not install or start the inference engine.",
@@ -20,7 +22,7 @@ const groups = [
         name: "ds4-plugin",
         title: "DwarfStar (ds4)",
         repository: "ds4-plugin",
-        version: "v0.2.0",
+        version: "v0.2.1",
         summary: "Run DwarfStar models, including DeepSeek V4 Flash, on Apple Silicon with a bundled engine.",
         platforms: "macOS arm64",
         note: "Early access. The selected model downloads on first start and must fit your Mac. This is a single-node backend, not a Mesh split.",
@@ -30,7 +32,7 @@ const groups = [
         name: "eredu-plugin",
         title: "Eredu / MLX",
         repository: "eredu-plugin",
-        version: "v0.1.9",
+        version: "v0.1.16",
         summary: "Serve a local MLX model through Mesh's OpenAI-compatible API, with streaming and checkpoint-native tool calls.",
         platforms: "macOS arm64",
         note: "Early access. Supply a local MLX model directory; tool support depends on the checkpoint's registered template.",
@@ -39,7 +41,7 @@ const groups = [
         name: "uzu-runtime-plugin",
         title: "Uzu",
         repository: "uzu-runtime-plugin",
-        version: "v0.1.1",
+        version: "v0.1.2",
         summary: "Use the Metal-native Uzu inference engine on Apple Silicon through Mesh.",
         platforms: "macOS arm64 · macOS 26.4+",
         note: "Experimental. Requires Uzu-converted models; GGUF and Skippy split execution are not supported.",
@@ -59,10 +61,19 @@ const groups = [
         name: "flash-moe",
         title: "Flash-MoE",
         repository: "flash-moe-plugin",
-        version: "v0.1.1",
+        version: "v0.1.2",
         summary: "Connect a Flash-MoE OpenAI-compatible endpoint, or let the plugin supervise a local Flash-MoE process.",
         platforms: "macOS arm64 · Linux x86_64 · Windows x86_64",
         note: "These are adapter platforms. Install the Flash-MoE engine separately and follow its hardware requirements.",
+      },
+      {
+        name: "layerstream",
+        title: "Layerstream",
+        repository: "kleinbem/layerstream-plugin",
+        version: "v0.6.5",
+        summary: "Run oversized dense and sparse MoE GGUF models by streaming layers and active experts from SSD, with stock llama.cpp and zero GPU memory while idle.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64",
+        note: "Community plugin (requires Mesh 0.80+). Streams weights from fast SSD with auto-sized partial VRAM residency and optional draft-model speculation; separate CUDA 13 archives are on the release page.",
       },
     ],
   },
@@ -71,6 +82,15 @@ const groups = [
     title: "Agent tools, evidence and observability",
     description: "Coordinate agents and add console views without building those integrations into the core runtime.",
     plugins: [
+      {
+        name: "mesh-moa",
+        title: "Mixture of Models",
+        repository: "moa-plugin",
+        version: "v0.1.0",
+        summary: "Answer model \"mesh\" requests with a committee of models on the mesh, combined into one reply.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        note: "Needs at least two model placements on the mesh (replicas of one model count), with at least one model of 10B or more; otherwise it answers from a single model. Text chat only; streamed requests get the finished answer in one go, not token by token.",
+      },
       {
         name: "blackboard",
         title: "Blackboard",
@@ -92,9 +112,9 @@ const groups = [
         name: "capsules",
         title: "Capsules",
         repository: "capsules-plugin",
-        version: "v0.1.18",
+        version: "v0.1.31",
         summary: "Keep signed, hash-chained records of exchanges on the node's disk and inspect them in an Evidence console page.",
-        platforms: "macOS arm64 · Linux x86_64 / arm64",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
         note: "Peer confirmation requires both nodes to enable record sharing. A signed record is evidence of an exchange, not proof that an answer is correct.",
       },
       {
@@ -160,11 +180,36 @@ const groups = [
       },
     ],
   },
+  {
+    id: "compute",
+    title: "Compute and learning",
+    description: "Experimental and community workloads beyond serving: use idle or pooled GPUs on the mesh for post-training distillation and distributed rendering. Not included in the recommended setup set.",
+    plugins: [
+      {
+        name: "mesh-distill",
+        title: "MoA Distillation",
+        repository: "kleinbem/mesh-distill-plugin",
+        version: "v0.8.0",
+        summary: "Distill captured Mixture-of-Agents turns into verified small local GGUF models with LoRA and DPO on idle GPUs, preempting immediately when local inference starts.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        note: "Community plugin. Needs allow_inference_observation = true for automatic preemption and mesh-distill setup-worker to install the isolated CUDA or Apple Silicon MLX training environment.",
+      },
+      {
+        name: "blender-mesh",
+        title: "Blender Mesh",
+        repository: "blender-plugin",
+        version: "v0.1.0",
+        summary: "Split Blender animation renders across GPUs on a private mesh, with a Render jobs console page and automatic MP4 assembly.",
+        platforms: "macOS arm64 · Linux x86_64 / arm64 · Windows x86_64 / arm64",
+        note: "Experimental. Install matching Blender versions on participating worker nodes (opt in with worker = true) and ffmpeg on the node that starts renders.",
+      },
+    ],
+  },
 ];
 
 export default {
-  checkedOn: "2026-11-12",
-  hostVersion: "0.79.0",
+  checkedOn: "2026-12-28",
+  hostVersion: "0.81.0",
   count: groups.reduce((count, group) => count + group.plugins.length, 0),
   groups,
 };

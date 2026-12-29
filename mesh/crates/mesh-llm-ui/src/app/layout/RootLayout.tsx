@@ -220,6 +220,7 @@ export function RootLayout({ data = SHELL_HARNESS }: RootLayoutProps = {}) {
           tabHrefs={tabHrefs}
           onTabChange={onTabChange}
           apiUrl={topNavData.apiUrl}
+          apiAccess={topNavData.apiAccess}
           apiTargetLiveness={apiTargetLiveness}
           version={displayVersion}
           theme={theme}

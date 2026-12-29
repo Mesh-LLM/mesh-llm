@@ -8,7 +8,7 @@ use super::json_adaptation::{
     relay_translated_responses_json,
 };
 use super::probe::{ResponseProbe, try_parse_response_headers};
-use super::raw_stream_inspector::{ChunkedFramingStatus, ChunkedFramingTracker, RawSseInspector};
+use super::raw_stream_inspector::{BodyFraming, RawSseInspector};
 use super::relay::{relay_error_response, relay_success_response_with_sse_done};
 use super::stream_translation::{
     relay_normalized_chat_completion_stream, relay_translated_responses_stream,
@@ -29,62 +29,127 @@ pub(super) fn is_event_stream_content_type(content_type: Option<&str>) -> bool {
     })
 }
 
+/// Whether a raw SSE answer on `request_path` is whole only after `[DONE]`.
+/// Every supported backend ends a `/v1/completions` stream with it. Other raw
+/// streams (speech, transcription) don't, so only their HTTP framing counts.
+pub(super) fn raw_stream_ends_with_done(request_path: &str) -> bool {
+    request_path.split('?').next() == Some("/v1/completions")
+}
+
 #[derive(Debug, Default)]
 pub(super) struct UnboundedBodyCopyOutcome {
-    pub(super) copied_bytes: u64,
     pub(super) usage: Option<TokenUsage>,
+    /// Response digest folded from a completions SSE stream (all-`None` for
+    /// any other body).
+    pub(super) output_digests: crate::plugin::openai_exchange::ExchangeOutputDigests,
     pub(super) saw_error: bool,
     pub(super) saw_done: bool,
-    pub(super) chunked_framing_complete: bool,
+    pub(super) body_cut: bool,
+    /// The collected non-SSE body, for the caller to evaluate with
+    /// [`JsonErrorEnvelopeProbe::finish`] once the client has been shut down:
+    /// a close-delimited response is only complete for the client at EOF, so
+    /// the parse must not run before it.
+    pub(super) json_probe: Option<JsonErrorEnvelopeProbe>,
+}
+
+/// Whether a response's `Content-Type` allows a JSON body: absent, or a JSON
+/// media type (`application/json`, `application/problem+json`, ...).
+fn content_type_may_be_json(content_type: Option<&str>) -> bool {
+    content_type.is_none_or(|value| {
+        value
+            .split(';')
+            .next()
+            .is_some_and(|media| media.trim().to_ascii_lowercase().contains("json"))
+    })
+}
+
+/// Largest unbuffered non-SSE body inspected for an error envelope. A larger
+/// body is relayed untouched and not classed, as before.
+const MAX_ERROR_ENVELOPE_INSPECT_BYTES: usize = 1024 * 1024;
+
+/// Collects the entity of an unbuffered JSON body, up to
+/// [`MAX_ERROR_ENVELOPE_INSPECT_BYTES`], so the relay can tell afterwards
+/// whether it was an error envelope. It only copies bytes the relay has
+/// already written; it never delays or alters the stream.
+#[derive(Debug, Default)]
+pub(super) struct JsonErrorEnvelopeProbe {
+    body: Vec<u8>,
+    overflowed: bool,
+}
+
+impl JsonErrorEnvelopeProbe {
+    fn feed(&mut self, entity: &[u8]) {
+        if self.overflowed {
+            return;
+        }
+        if self.body.len().saturating_add(entity.len()) > MAX_ERROR_ENVELOPE_INSPECT_BYTES {
+            self.overflowed = true;
+            self.body = Vec::new();
+            return;
+        }
+        self.body.extend_from_slice(entity);
+    }
+
+    /// Same predicate as the buffered relays, so both paths classify a body
+    /// the same way.
+    pub(super) fn finish(self) -> bool {
+        !self.overflowed
+            && crate::plugin::openai_exchange::ExchangeOutputDigests::default()
+                .with_client_visible_error(&self.body)
+                .error_body
+    }
 }
 
 fn feed_raw_stream_inspectors(
     bytes: &[u8],
-    chunk_tracker: &mut Option<ChunkedFramingTracker>,
+    framing: &mut BodyFraming,
     sse_inspector: &mut Option<RawSseInspector>,
+    json_probe: &mut Option<JsonErrorEnvelopeProbe>,
     route_observer: OpenAiRouteObserver<'_>,
 ) {
-    if let Some(tracker) = chunk_tracker.as_mut() {
-        tracker.feed(bytes, |entity| {
-            if let Some(inspector) = sse_inspector.as_mut() {
-                inspector.feed(entity, || {
-                    route_observer.inference_observation_first_output();
-                });
-            }
-        });
-    } else if let Some(inspector) = sse_inspector.as_mut() {
-        inspector.feed(bytes, || {
-            route_observer.inference_observation_first_output();
-        });
-    }
+    framing.feed(bytes, |entity| {
+        if let Some(inspector) = sse_inspector.as_mut() {
+            inspector.feed(entity, || {
+                route_observer.inference_observation_first_output();
+            });
+        }
+        if let Some(probe) = json_probe.as_mut() {
+            probe.feed(entity);
+        }
+    });
 }
 
 pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
     reader: &mut R,
     tcp_stream: &mut ClientStream,
     content_type: Option<&str>,
-    chunked: bool,
+    mut framing: BodyFraming,
     initial_body: &[u8],
     route_observer: OpenAiRouteObserver<'_>,
 ) -> std::result::Result<UnboundedBodyCopyOutcome, RelayIoError> {
-    let mut chunk_tracker = chunked.then(ChunkedFramingTracker::default);
     let mut sse_inspector =
         is_event_stream_content_type(content_type).then(RawSseInspector::default);
+    // Only a body that can be an error envelope is copied for inspection: a
+    // binary body (audio, an image) is relayed without retaining anything.
+    let mut json_probe = (sse_inspector.is_none() && content_type_may_be_json(content_type))
+        .then(JsonErrorEnvelopeProbe::default);
     if !initial_body.is_empty() {
         feed_raw_stream_inspectors(
             initial_body,
-            &mut chunk_tracker,
+            &mut framing,
             &mut sse_inspector,
+            &mut json_probe,
             route_observer,
         );
     }
-    let mut copied_bytes = 0u64;
     let mut buf = [0u8; 8192];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .await
-            .map_err(RelayIoError::UpstreamRead)?;
+        let n = match reader.read(&mut buf).await {
+            Ok(n) => n,
+            // The body had already reached the end that its framing announced.
+            Err(_) if !framing.is_cut(true) => break,
+            Err(err) => return Err(RelayIoError::UpstreamRead(err)),
+        };
         if n == 0 {
             break;
         }
@@ -94,24 +159,22 @@ pub(super) async fn copy_unbounded_response_body<R: AsyncRead + Unpin>(
             .map_err(RelayIoError::DownstreamWrite)?;
         feed_raw_stream_inspectors(
             &buf[..n],
-            &mut chunk_tracker,
+            &mut framing,
             &mut sse_inspector,
+            &mut json_probe,
             route_observer,
         );
-        copied_bytes += n as u64;
     }
-    let chunked_framing_complete = chunk_tracker
-        .as_ref()
-        .is_none_or(|tracker| tracker.finish() == ChunkedFramingStatus::Complete);
     let sse_outcome = sse_inspector
         .map(RawSseInspector::finish)
         .unwrap_or_default();
     Ok(UnboundedBodyCopyOutcome {
-        copied_bytes,
         usage: sse_outcome.usage,
+        output_digests: sse_outcome.output_digests,
         saw_error: sse_outcome.saw_error,
         saw_done: sse_outcome.saw_done,
-        chunked_framing_complete,
+        body_cut: framing.is_cut(false),
+        json_probe,
     })
 }
 
@@ -122,6 +185,8 @@ pub(in crate::network::openai::response) struct RelayAttemptContext<'a> {
     pub(in crate::network::openai::response) served_by: Option<&'a str>,
     pub(in crate::network::openai::response) route_observer: OpenAiRouteObserver<'a>,
     pub(in crate::network::openai::response) require_sse_done: bool,
+    pub(in crate::network::openai::response) responses_turn:
+        Option<&'a std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 }
 
 /// Relay one probed upstream response through the adapter, error, or success path.
@@ -136,6 +201,7 @@ pub(in crate::network::openai::response) async fn relay_probed_response<R: Async
     served_by: Option<&str>,
     route_observer: OpenAiRouteObserver<'_>,
     require_sse_done: bool,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 ) -> Result<RouteAttemptResult> {
     if let Some(result) = relay_adapted_response(
         tcp_stream,
@@ -146,6 +212,7 @@ pub(in crate::network::openai::response) async fn relay_probed_response<R: Async
         response_adapter,
         served_by,
         route_observer,
+        responses_turn,
     )
     .await?
     {
@@ -205,6 +272,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
     response_adapter: ResponseAdapter,
     served_by: Option<&str>,
     route_observer: OpenAiRouteObserver<'_>,
+    responses_turn: Option<&std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 ) -> Result<Option<RouteAttemptResult>> {
     match response_adapter {
         ResponseAdapter::AnthropicMessagesJson => Ok(Some(
@@ -264,6 +332,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
                 served_by,
                 route_observer,
                 request_id,
+                responses_turn.map(std::sync::Arc::as_ref),
             )
             .await?,
         )),
@@ -276,6 +345,7 @@ async fn relay_adapted_response<R: AsyncRead + Unpin>(
                 served_by,
                 route_observer,
                 request_id,
+                responses_turn.cloned(),
             )
             .await?,
         )),
@@ -302,11 +372,22 @@ pub(in crate::network::openai::response) async fn relay_attempted_response<R: As
         context.served_by,
         context.route_observer,
         context.require_sse_done,
+        context.responses_turn,
     )
     .await
     {
         Ok(result) => result,
-        Err(err) => map_relay_attempt_error(status_code, &context, response_adapter, err),
+        Err(err) => {
+            let result = map_relay_attempt_error(status_code, &context, response_adapter, err);
+            if matches!(result, RouteAttemptResult::CommittedStreamFailure { .. }) {
+                // Dropped unfinished, the stream would read as cancelled by the client.
+                tcp_stream.record_exchange_outcome("transport_error");
+                tcp_stream.finish_wire_bytes(
+                    skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
+                );
+            }
+            result
+        }
     }
 }
 
@@ -328,6 +409,15 @@ fn map_relay_attempt_error(
         return RouteAttemptResult::ClientDisconnected;
     }
     tracing::debug!("{}: {err}", context.commit_message);
+    // Buffered adapters validate and translate the whole body before writing
+    // a response head, so a failure before the client write is safe to retry
+    // and cannot be called delivered. A failed client write may have sent the
+    // head already: that attempt is committed.
+    if is_buffered_response_adapter(response_adapter)
+        && !super::common::is_downstream_write_error(&err)
+    {
+        return RouteAttemptResult::RetryableUnavailable;
+    }
     RouteAttemptResult::CommittedStreamFailure {
         status_code: if is_streaming_response_adapter(response_adapter) {
             200
@@ -336,6 +426,15 @@ fn map_relay_attempt_error(
         },
         cause: CommittedStreamFailureCause::Truncated,
     }
+}
+
+const fn is_buffered_response_adapter(response_adapter: ResponseAdapter) -> bool {
+    matches!(
+        response_adapter,
+        ResponseAdapter::OpenAiChatCompletionsJson
+            | ResponseAdapter::OpenAiResponsesJson
+            | ResponseAdapter::AnthropicMessagesJson
+    )
 }
 
 const fn is_streaming_response_adapter(response_adapter: ResponseAdapter) -> bool {
@@ -355,6 +454,44 @@ mod tests {
     use mesh_llm_plugin::proto::inference_observation_event::Kind;
     use std::sync::Arc;
     use tokio::net::{TcpListener, TcpStream};
+
+    #[test]
+    fn only_json_or_untyped_bodies_are_inspected() {
+        for json in [
+            None,
+            Some("application/json"),
+            Some("application/json; charset=utf-8"),
+            Some("application/problem+json"),
+            Some("Application/JSON"),
+        ] {
+            assert!(content_type_may_be_json(json), "{json:?}");
+        }
+        for other in [
+            Some("audio/mpeg"),
+            Some("image/png"),
+            Some("application/octet-stream"),
+            Some("text/plain"),
+        ] {
+            assert!(!content_type_may_be_json(other), "{other:?}");
+        }
+    }
+
+    #[test]
+    fn json_error_envelope_probe_skips_a_body_over_the_bound() {
+        let mut probe = JsonErrorEnvelopeProbe::default();
+        probe.feed(br#"{"error":"failed","pad":""#);
+        probe.feed(&vec![b'x'; MAX_ERROR_ENVELOPE_INSPECT_BYTES]);
+        probe.feed(br#""}"#);
+        assert!(
+            !probe.finish(),
+            "an over-bound body is relayed, not classed"
+        );
+
+        let mut probe = JsonErrorEnvelopeProbe::default();
+        probe.feed(br#"{"error":"fai"#);
+        probe.feed(br#"led"}"#);
+        assert!(probe.finish(), "an error envelope split across chunks");
+    }
 
     async fn run_copy_case(
         content_type: Option<&str>,
@@ -389,13 +526,12 @@ mod tests {
             &mut cursor,
             &mut client_stream,
             content_type,
-            false,
+            BodyFraming::new(false, None),
             initial_body,
             observer,
         )
         .await
         .unwrap();
-        assert_eq!(outcome.copied_bytes, remaining.len() as u64);
         let _ = client_stream.shutdown().await;
         drop(client_stream);
         obs.complete(outcome.usage.as_ref());
@@ -513,6 +649,7 @@ mod tests {
                     served_by: None,
                     route_observer: observer,
                     require_sse_done: false,
+                    responses_turn: None,
                 },
                 ResponseRetryPolicy::next_target_available(false),
                 adapter,
@@ -542,6 +679,110 @@ mod tests {
                 ended,
                 Some(mesh_llm_plugin::proto::InferenceExecutionOutcome::Failed),
                 "upstream reset on {adapter:?} must end observation as Failed"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_buffered_responses_json_is_retryable_not_delivered() {
+        let header =
+            b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1\r\n\r\n";
+        let mut buffered = header.to_vec();
+        buffered.push(b'{');
+        let mut client = ClientStream::null();
+        let mut reader = std::io::Cursor::new(Vec::<u8>::new());
+        let result = relay_attempted_response(
+            &mut client,
+            &mut reader,
+            ResponseProbe {
+                buffered,
+                header_end: header.len(),
+                status_code: 200,
+                retryable_context_overflow: false,
+            },
+            RelayAttemptContext {
+                request_id: RequestId::new(),
+                disconnect_message: "test disconnect",
+                commit_message: "test failure",
+                served_by: None,
+                route_observer: OpenAiRouteObserver::default(),
+                require_sse_done: false,
+                responses_turn: None,
+            },
+            ResponseRetryPolicy::next_target_available(false),
+            ResponseAdapter::OpenAiResponsesJson,
+        )
+        .await;
+        assert!(matches!(result, RouteAttemptResult::RetryableUnavailable));
+    }
+
+    #[tokio::test]
+    async fn invalid_buffered_compaction_is_retryable_before_commit_not_delivered() {
+        let body = br#"{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}"#;
+        let header = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        );
+        let mut request = serde_json::json!({"model":"m","input":"remember"});
+        let turn = std::sync::Arc::new(
+            skippy_inference_api::responses::ResponsesTurn::prepare_compact(
+                &mut request,
+                skippy_inference_api::responses::ResponseContinuation::disabled(),
+            )
+            .unwrap(),
+        );
+        let mut client = ClientStream::null();
+        let mut reader = std::io::Cursor::new(body.to_vec());
+        let result = relay_attempted_response(
+            &mut client,
+            &mut reader,
+            ResponseProbe {
+                buffered: header.as_bytes().to_vec(),
+                header_end: header.len(),
+                status_code: 200,
+                retryable_context_overflow: false,
+            },
+            RelayAttemptContext {
+                request_id: RequestId::new(),
+                disconnect_message: "test disconnect",
+                commit_message: "test failure",
+                served_by: None,
+                route_observer: OpenAiRouteObserver::default(),
+                require_sse_done: false,
+                responses_turn: Some(&turn),
+            },
+            ResponseRetryPolicy::next_target_available(false),
+            ResponseAdapter::OpenAiResponsesJson,
+        )
+        .await;
+        assert!(matches!(result, RouteAttemptResult::RetryableUnavailable));
+    }
+
+    #[test]
+    fn a_failed_client_write_on_a_buffered_adapter_is_committed_not_retried() {
+        let context = RelayAttemptContext {
+            request_id: RequestId::new(),
+            disconnect_message: "test disconnect",
+            commit_message: "test failure",
+            served_by: None,
+            route_observer: OpenAiRouteObserver::default(),
+            require_sse_done: false,
+            responses_turn: None,
+        };
+        let write_failed = || {
+            anyhow::Error::new(super::super::common::RelayIoError::DownstreamWrite(
+                std::io::Error::from(std::io::ErrorKind::TimedOut),
+            ))
+        };
+        for adapter in [
+            ResponseAdapter::OpenAiChatCompletionsJson,
+            ResponseAdapter::OpenAiResponsesJson,
+            ResponseAdapter::AnthropicMessagesJson,
+        ] {
+            let result = map_relay_attempt_error(200, &context, adapter, write_failed());
+            assert!(
+                matches!(result, RouteAttemptResult::CommittedStreamFailure { .. }),
+                "{adapter:?}"
             );
         }
     }

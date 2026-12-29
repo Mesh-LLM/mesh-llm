@@ -207,40 +207,43 @@ describe('createMeshConnectionAdapter', () => {
     expect(headersOf(1)).not.toHaveProperty('x-mesh-target')
   })
 
-  it('emits first-class reasoning deltas before visible text', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          createSSEStream([
-            'data: {"type":"response.reasoning_text.delta","delta":"Checked facts."}\n',
-            'data: {"type":"response.output_text.delta","delta":" Final answer."}\n',
-            'data: [DONE]\n'
-          ]),
-          { status: 200 }
+  it.each(['response.reasoning.delta', 'response.reasoning_text.delta'])(
+    'emits first-class reasoning deltas (%s) before visible text',
+    async (reasoningEvent) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            createSSEStream([
+              `data: {"type":"${reasoningEvent}","delta":"Checked facts."}\n`,
+              'data: {"type":"response.output_text.delta","delta":" Final answer."}\n',
+              'data: [DONE]\n'
+            ]),
+            { status: 200 }
+          )
         )
-      )
-    vi.stubGlobal('fetch', fetchMock)
+      vi.stubGlobal('fetch', fetchMock)
 
-    const adapter = createMeshConnectionAdapter('model-a')
+      const adapter = createMeshConnectionAdapter('model-a')
 
-    const chunks: StreamChunk[] = []
-    for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
-      chunks.push(chunk)
+      const chunks: StreamChunk[] = []
+      for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
+        chunks.push(chunk)
+      }
+
+      const reasoningDelta = chunks.find((chunk) => chunk.type === EventType.REASONING_MESSAGE_CONTENT)
+      const contentDeltas = chunks
+        .filter((chunk) => chunk.type === EventType.TEXT_MESSAGE_CONTENT)
+        .map((chunk) => (chunk.type === EventType.TEXT_MESSAGE_CONTENT ? chunk.delta : ''))
+
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_START)
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_START)
+      expect(reasoningDelta).toMatchObject({ type: EventType.REASONING_MESSAGE_CONTENT, delta: 'Checked facts.' })
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_END)
+      expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_END)
+      expect(contentDeltas).toEqual([' Final answer.'])
     }
-
-    const reasoningDelta = chunks.find((chunk) => chunk.type === EventType.REASONING_MESSAGE_CONTENT)
-    const contentDeltas = chunks
-      .filter((chunk) => chunk.type === EventType.TEXT_MESSAGE_CONTENT)
-      .map((chunk) => (chunk.type === EventType.TEXT_MESSAGE_CONTENT ? chunk.delta : ''))
-
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_START)
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_START)
-    expect(reasoningDelta).toMatchObject({ type: EventType.REASONING_MESSAGE_CONTENT, delta: 'Checked facts.' })
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_MESSAGE_END)
-    expect(chunks.map((chunk) => chunk.type)).toContain(EventType.REASONING_END)
-    expect(contentDeltas).toEqual([' Final answer.'])
-  })
+  )
 
   it('keeps each distinct mesh progress phase once for expandable details', async () => {
     const fetchMock = vi
@@ -345,6 +348,39 @@ describe('createMeshConnectionAdapter', () => {
         servedBy: 'lemony-28'
       }
     ])
+  })
+
+  it('passes the metadata of an answer that was cut by the output limit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            createSSEStream([
+              'data: {"type":"response.output_text.delta","delta":"Hello"}\n',
+              'data: {"type":"response.incomplete","response":{"id":"resp-1","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"model":"backend-model","usage":{"input_tokens":8,"output_tokens":8192},"served_by":"lemony-28"}}\n',
+              'data: [DONE]\n'
+            ]),
+            { status: 200 }
+          )
+        )
+    )
+    const metadata: ChatResponseMetadata[] = []
+    const adapter = createMeshConnectionAdapter('model-a', (nextMetadata) => metadata.push(nextMetadata))
+
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.connect(createMessages(), undefined, undefined)) {
+      chunks.push(chunk)
+    }
+
+    expect(chunks.at(-1)?.type).toBe(EventType.RUN_FINISHED)
+    expect(metadata).toHaveLength(1)
+    expect(metadata[0]).toMatchObject({
+      usage: { output_tokens: 8192 },
+      servedBy: 'lemony-28',
+      incompleteReason: 'max_output_tokens'
+    })
   })
 
   it('carries the client nonce the frontend echoed', async () => {
@@ -894,5 +930,78 @@ describe('createMeshConnectionAdapter', () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/objects')
+  })
+
+  it('says that a chat is too large instead of sending what the node would cut off', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(createSSEStream([])))
+    vi.stubGlobal('fetch', fetchMock)
+    const messages = [
+      {
+        id: 'user-1',
+        role: 'user' as const,
+        parts: [
+          {
+            type: 'document' as const,
+            source: { type: 'data' as const, value: 'A'.repeat(8 * 1024 * 1024), mimeType: 'application/msword' },
+            metadata: { fileName: 'slides.doc' }
+          }
+        ],
+        createdAt: new Date('2026-05-06T00:00:00.000Z')
+      }
+    ]
+
+    const adapter = createMeshConnectionAdapter('model-a')
+    const iterator = adapter.connect(messages, undefined, undefined)[Symbol.asyncIterator]()
+
+    expect((await iterator.next()).value).toMatchObject({ type: EventType.RUN_STARTED })
+    await expect(iterator.next()).rejects.toThrow('This chat and its files are too large to send')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('releases uploaded audio when the turn is stopped during the upload', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async (url: string, _init: { body: string }) => {
+      if (url === '/api/responses') throw createAbortError()
+      controller.abort()
+      return new Response(JSON.stringify({ token: 'uploaded' }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const adapter = createMeshConnectionAdapter('model-a')
+    for await (const _chunk of adapter.connect(createAudioUploadMessage(), undefined, controller.signal)) void _chunk
+
+    await vi.waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/objects/abort'))
+  })
+
+  it.each([
+    ['the chat is too large to send', { type: 'document' as const, value: 'A'.repeat(8 * 1024 * 1024) }],
+    ['another upload fails', { type: 'audio' as const, value: 'ZmFpbHM=' }]
+  ])('releases uploaded audio when %s', async (_reason, { type, value }) => {
+    const [message] = createAudioUploadMessage()
+    const messages = [
+      {
+        ...message!,
+        parts: [
+          ...message!.parts,
+          { type, source: { type: 'data' as const, value, mimeType: 'application/octet-stream' } }
+        ]
+      }
+    ]
+    const fetchMock = vi.fn(async (_url: string, init: { body: string }) =>
+      init.body.includes('ZmFpbHM=')
+        ? new Response('', { status: 503 })
+        : new Response(JSON.stringify({ token: 'uploaded' }), { status: 200 })
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const iterator = createMeshConnectionAdapter('model-a')
+      .connect(messages, undefined, undefined)
+      [Symbol.asyncIterator]()
+    await iterator.next()
+    await expect(iterator.next()).rejects.toThrow()
+
+    const uploaded = JSON.parse(fetchMock.mock.calls[0]![1].body) as { request_id: string }
+    await vi.waitFor(() => expect(fetchMock.mock.calls.at(-1)?.[0]).toBe('/api/objects/abort'))
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1].body)).toEqual({ request_id: uploaded.request_id })
   })
 })

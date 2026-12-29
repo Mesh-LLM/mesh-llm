@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).parents[1] / "src"))
-from meshllm import _binding
+from meshllm import Node, _binding
 
 
 class BindingAdmissionTests(unittest.TestCase):
@@ -52,6 +52,19 @@ class BindingAdmissionTests(unittest.TestCase):
         with self.assertRaises(module.FfiError.BuildFailed) as caught:
             module.create_node(mode, [], [], False, None, 0, 0)
         self.assertEqual(caught.exception[0], "unknown node mode: " + mode)
+
+    def test_actual_in_memory_configuration_and_field_errors(self) -> None:
+        default_node = Node.from_config()
+        self.assertEqual(default_node._handle.status().mode, "combined")
+        node = Node.from_config({
+            "mode": "client",
+            "mesh": {"plugin": [{"name": "telemetry", "enabled": False}]},
+        })
+        self.assertEqual(node._handle.status().mode, "client")
+        self.assertFalse(node._handle.status().running)
+        module = _binding.native()
+        with self.assertRaisesRegex(module.FfiError.BuildFailed, r"http\.api_port"):
+            Node.from_config({"http": {"api_port": "invalid"}})
 
     def test_actual_runtime_capacity_refuses_stopped_node(self) -> None:
         _binding._set_native_for_testing(None)

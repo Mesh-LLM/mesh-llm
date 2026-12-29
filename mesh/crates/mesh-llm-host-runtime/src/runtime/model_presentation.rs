@@ -31,7 +31,36 @@ fn sanitized_model_url(source: &str) -> Option<String> {
     Some(url.into())
 }
 
-pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[StartupModelPlan]) {
+/// Publish a loadable ONNX ID derived from the selected Hub artifact.
+pub(super) fn onnx_model_id(source: &str, path: &Path) -> String {
+    let Some(url) = sanitized_model_url(source) else {
+        return source.to_owned();
+    };
+    let Some(source_ref) = crate::models::resolve::parse_onnx_model_ref(&url) else {
+        return source.to_owned();
+    };
+    if !source_ref.repo.contains('/') {
+        return url;
+    }
+    crate::models::huggingface_identity_for_path(path)
+        .filter(|identity| identity.repo_id.eq_ignore_ascii_case(&source_ref.repo))
+        .map_or_else(
+            || source_ref.display_id(),
+            |identity| {
+                skippy_model_ref::format_model_ref(
+                    &identity.repo_id,
+                    Some(&identity.revision),
+                    Some(&identity.file),
+                )
+            },
+        )
+}
+
+pub(super) async fn advertise_startup_sources(
+    node: &mesh::Node,
+    models: &[StartupModelPlan],
+    first_is_primary: bool,
+) {
     for (index, model) in models.iter().enumerate() {
         let descriptors = mesh::infer_served_model_descriptors(
             &model.declared_ref,
@@ -40,7 +69,7 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
             Some(&model.resolved_path),
         );
         for mut descriptor in descriptors {
-            descriptor.identity.is_primary = index == 0;
+            descriptor.identity.is_primary = first_is_primary && index == 0;
             // The upsert replaces the whole descriptor, so a `None` here used
             // to wipe the GGUF-derived metadata (size, arch, quant) and leave
             // the node advertising only the runtime's workload class.
@@ -52,6 +81,16 @@ pub(super) async fn advertise_startup_sources(node: &mesh::Node, models: &[Start
             }
             node.upsert_served_model_descriptor(descriptor).await;
         }
+    }
+}
+
+/// List the files on disk again under the names known by now. The first scan of a
+/// start runs before any model is hashed or named. A client, or a node without a
+/// native runtime, lists none and must not start to.
+pub(super) async fn relist_available_models(node: &mesh::Node) {
+    if !node.available_models().await.is_empty() {
+        node.set_available_models(crate::models::scan_local_models())
+            .await;
     }
 }
 
@@ -78,6 +117,33 @@ mod tests {
                 "https://user:password@example.com/private/model.gguf?token=secret#download"
             )),
             "https://example.com/private/model.gguf"
+        );
+    }
+
+    #[test]
+    fn onnx_url_ids_use_the_resolved_artifact_without_url_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir
+            .path()
+            .join("models--example--encoder/snapshots/0123456789abcdef/onnx/model.onnx");
+        for source in [
+            "https://huggingface.co/example/encoder/resolve/main/onnx/model.onnx?token=fixture#download",
+            "https://user:fixture@huggingface.co/example/encoder/resolve/main/onnx/model.onnx?token=fixture#download",
+        ] {
+            let published = onnx_model_id(source, &path);
+            assert_eq!(
+                published,
+                "example/encoder@0123456789abcdef:onnx/model.onnx"
+            );
+            assert!(crate::models::is_onnx_ref(&published));
+        }
+        assert_eq!(
+            onnx_model_id("example/encoder@main:onnx", &path),
+            "example/encoder@main:onnx"
+        );
+        assert_eq!(
+            onnx_model_id("my-configured-alias", &path),
+            "my-configured-alias"
         );
     }
 }
@@ -120,7 +186,7 @@ mod advertisement_tests {
         ];
         let names: Vec<_> = plans.iter().map(|plan| plan.declared_ref.clone()).collect();
         node.set_serving_models(names.clone()).await;
-        advertise_startup_sources(&node, &plans).await;
+        advertise_startup_sources(&node, &plans, true).await;
         node.set_serving_models(names).await;
         let descriptors = node.served_model_descriptors().await;
         assert_eq!(

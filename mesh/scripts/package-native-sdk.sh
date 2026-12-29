@@ -210,7 +210,7 @@ if [[ -z "$TARGET_TRIPLE" ]]; then
 fi
 
 if [[ "$BUILD" == "1" ]]; then
-    cargo_args=(build -p mesh-llm-ffi --no-default-features --features "embedded-runtime")
+    cargo_args=(build -p mesh-llm-ffi --no-default-features)
     if [[ "$PROFILE" == "release" ]]; then
         cargo_args+=(--release)
     fi

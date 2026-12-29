@@ -3,6 +3,7 @@
 // decode-only throughput without changing the historical `decode_tok_s`
 // definition or its `request_ms` timing.
 
+use super::TuneBenchmarkPrefillStats;
 use std::io::{BufRead, Read};
 use std::time::{Duration, Instant};
 
@@ -16,12 +17,14 @@ pub(crate) const DECODE_ONLY_TOK_S_EPSILON_SECS: f64 = 1e-6;
 pub(crate) struct TrialChatOutcome {
     pub(crate) completion_tokens: u64,
     pub(crate) ttft_ms: Option<f64>,
+    pub(crate) prefill: Option<TuneBenchmarkPrefillStats>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct StreamingChatOutcome {
     completion_tokens: u64,
     ttft: Option<Duration>,
+    prefill: Option<TuneBenchmarkPrefillStats>,
 }
 
 // `completion_tokens / max(total_request_elapsed - ttft, epsilon)`. Null
@@ -69,6 +72,7 @@ pub(crate) fn send_chat_request(
     Ok(TrialChatOutcome {
         completion_tokens: outcome.completion_tokens,
         ttft_ms: outcome.ttft.map(|duration| duration.as_secs_f64() * 1000.0),
+        prefill: outcome.prefill,
     })
 }
 
@@ -85,6 +89,7 @@ fn parse_streaming_chat_response<R: Read>(
     let mut buffered = std::io::BufReader::new(reader);
     let mut ttft: Option<Duration> = None;
     let mut completion_tokens: Option<u64> = None;
+    let mut prefill = None;
     let mut line = String::new();
     loop {
         line.clear();
@@ -109,6 +114,7 @@ fn parse_streaming_chat_response<R: Read>(
         }
         if let Some(tokens) = terminal_usage_completion_tokens(&value) {
             completion_tokens = Some(tokens);
+            prefill = prefill_stats(&value);
         }
     }
     let completion_tokens = completion_tokens
@@ -116,6 +122,7 @@ fn parse_streaming_chat_response<R: Read>(
     Ok(StreamingChatOutcome {
         completion_tokens,
         ttft,
+        prefill,
     })
 }
 
@@ -139,6 +146,19 @@ fn first_choice_delta_content(value: &serde_json::Value) -> Option<&str> {
 
 fn terminal_usage_completion_tokens(value: &serde_json::Value) -> Option<u64> {
     value.get("usage")?.get("completion_tokens")?.as_u64()
+}
+
+fn prefill_stats(value: &serde_json::Value) -> Option<TuneBenchmarkPrefillStats> {
+    let timings = value.get("timings")?;
+    let prompt_ms = timings.get("prompt_ms")?.as_f64()?;
+    let restore_ms = timings.get("cache_restore_ms")?.as_f64()?;
+    Some(TuneBenchmarkPrefillStats {
+        cached_tokens: value
+            .pointer("/usage/prompt_tokens_details/cached_tokens")?
+            .as_u64()?,
+        uncached_tokens: timings.get("suffix_prefill_n")?.as_u64()?,
+        uncached_ms: (prompt_ms - restore_ms).max(0.0),
+    })
 }
 
 #[cfg(test)]
@@ -239,6 +259,29 @@ mod tests {
         )
         .expect("valid stream parses");
         assert_eq!(outcome.completion_tokens, 7);
+    }
+
+    #[test]
+    fn prefill_counts_separate_restored_from_computed_prompt_tokens() {
+        // The counts of issue #2194: 1920 of 2147 input tokens were restored.
+        let usage = r#"data: {"choices":[],"usage":{"prompt_tokens":2147,"completion_tokens":256,"total_tokens":2403,"prompt_tokens_details":{"cached_tokens":1920}},"timings":{"prompt_n":2147,"prompt_ms":312.5,"cache_restore_ms":12.5,"suffix_prefill_n":227}}"#;
+        let outcome = parse_streaming_chat_response(usage.as_bytes(), Instant::now())
+            .expect("valid stream parses");
+        assert_eq!(
+            outcome.prefill,
+            Some(TuneBenchmarkPrefillStats {
+                cached_tokens: 1920,
+                uncached_tokens: 227,
+                uncached_ms: 300.0,
+            })
+        );
+    }
+
+    #[test]
+    fn missing_prefill_counts_are_unknown_not_uncached() {
+        let outcome = parse_streaming_chat_response(usage_chunk(2).as_bytes(), Instant::now())
+            .expect("valid stream parses");
+        assert_eq!(outcome.prefill, None);
     }
 
     #[test]

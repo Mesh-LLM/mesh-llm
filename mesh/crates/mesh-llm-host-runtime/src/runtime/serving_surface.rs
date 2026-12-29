@@ -9,9 +9,11 @@ use super::{
 use crate::api;
 use crate::inference::{election, skippy};
 use crate::mesh;
+use crate::network::local_listener::LocalListener;
 use crate::network::openai::accept::IngressListener;
 use crate::network::{affinity, discovery as mesh_discovery, nostr};
 use crate::plugin;
+use crate::runtime::console_reservation::ConsoleReservation;
 use crate::runtime::embedded_readiness::{EmbeddedReadinessTx, EmbeddedRuntimeReadiness};
 use crate::runtime::interactive;
 use crate::runtime::survey;
@@ -933,6 +935,7 @@ pub(super) struct RunAutoServingSurfaceContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) api_port: u16,
     pub(super) console_port: Option<u16>,
+    pub(super) console_reservation: Option<ConsoleReservation>,
     pub(super) is_client: bool,
     pub(super) target_rx: &'a tokio::sync::watch::Receiver<election::ModelTargets>,
     pub(super) control_tx: &'a tokio::sync::mpsc::UnboundedSender<api::RuntimeControlRequest>,
@@ -1068,7 +1071,7 @@ pub(super) async fn spawn_run_auto_nostr_publisher(
     node: &mesh::Node,
     console_state: Option<&api::MeshApi>,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    match nostr::load_or_create_keys() {
+    match nostr::node_keys(node) {
         Ok(nostr_keys) => {
             let relays = nostr_relays(&options.nostr_relay);
             let pub_node = node.clone();
@@ -1160,7 +1163,9 @@ pub(super) fn spawn_run_auto_nostr_watchdog(
     })
 }
 
-pub(super) async fn spawn_run_auto_additional_model_tasks(ctx: RunAutoAdditionalModelsContext<'_>) {
+pub(super) async fn spawn_run_auto_additional_model_tasks(
+    mut ctx: RunAutoAdditionalModelsContext<'_>,
+) {
     if ctx.startup_models.len() <= 1 {
         return;
     }
@@ -1177,81 +1182,97 @@ pub(super) async fn spawn_run_auto_additional_model_tasks(ctx: RunAutoAdditional
     ctx.node.set_models(all_names).await;
     ctx.node.regossip().await;
 
-    for (readiness_index, extra_model) in ctx.startup_models.iter().enumerate().skip(1) {
-        let extra_name = extra_model.declared_ref.clone();
-        let (extra_stop_tx, extra_stop_rx) = tokio::sync::watch::channel(false);
-        let extra_instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
-        let extra_lifecycle = Arc::new(tokio::sync::Mutex::new(InstanceLifecycleRecord::new(
-            InstanceLifecycleState::Planned,
-            32,
-        )));
-        let extra_lifecycle_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
-        let extra_task = tokio::spawn(Box::pin(startup_local_model_loop(StartupLocalModelTask {
-            node: ctx.node.clone(),
-            config: ctx.config.clone(),
-            target_tx: ctx.target_tx.clone(),
-            model_path: extra_model.resolved_path.clone(),
-            model_ref: extra_model.declared_ref.clone(),
-            preindexed_split_package: extra_model.preindexed_split_package.clone(),
-            config_model_id: extra_model.config_model_id.clone(),
+    let startup_models = ctx.startup_models;
+    for (readiness_index, extra_model) in startup_models.iter().enumerate().skip(1) {
+        spawn_additional_model_task(
+            &mut ctx,
             readiness_index,
-            profile: extra_model.profile.clone(),
-            model_name: extra_name.clone(),
-            instance_id: extra_instance_id.clone(),
-            primary_model_name: ctx.primary_model_name.to_string(),
-            mmproj_path: extra_model.mmproj_path.clone(),
-            ctx_size: extra_model.ctx_size,
-            pinned_gpu: extra_model.pinned_gpu.clone(),
-            device_override: super::startup_models::startup_device_override(
-                extra_model.gpu_id.as_deref(),
-            ),
-            runtime_capacity_ledger: ctx.runtime_capacity_ledger.clone(),
-            cache_type_k: extra_model.cache_type_k.clone(),
-            cache_type_v: extra_model.cache_type_v.clone(),
-            n_batch: extra_model.n_batch,
-            n_ubatch: extra_model.n_ubatch,
-            flash_attention: extra_model.flash_attention,
-            parallel_override: super::startup_models::resolve_model_parallel_override(
-                extra_model.parallel,
-                &ctx.config.gpu,
-            ),
-            local_source_required: extra_model.local_source_required,
-            split_topology_lock: ctx.options.split_topology_lock.clone(),
-            placement: super::placement_policy_for(ctx.options),
-            resource_planning_profile: runtime_resource_planning_profile(ctx.options),
-            openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),
-            split: ctx.options.split,
-            skippy_telemetry: ctx.skippy_telemetry.clone(),
-            survey_telemetry: ctx.survey_telemetry.clone(),
-            survey_launch_kind: survey::SurveyLaunchKind::MultiModel,
-            stop_rx: extra_stop_rx,
-            dashboard_processes: ctx.dashboard_processes.clone(),
-            dashboard_context_usage: ctx.dashboard_context_usage.clone(),
-            runtime_instance_registry: ctx.runtime_instance_registry.clone(),
-            console_state: ctx.console_state.cloned(),
-            api_port: ctx.options.port,
-            startup_ready_reporter: ctx.startup_ready_reporter.clone(),
-            runtime_event_tx: ctx.runtime_event_tx.clone(),
-            startup_load_gate: ctx.startup_load_gate.clone(),
-            input_handler_enabled: false,
-            interactive_started: Arc::new(AtomicBool::new(true)),
-            interactive_control_tx: ctx.control_tx.clone(),
-            interactive_console_state: None,
-            lifecycle: extra_lifecycle.clone(),
-            lifecycle_port: extra_lifecycle_port.clone(),
-        })));
-        ctx.managed_models.insert(
-            extra_instance_id,
-            ManagedModelController {
-                model_name: extra_name,
-                profile: extra_model.profile.clone(),
-                stop_tx: extra_stop_tx,
-                task: extra_task,
-                lifecycle: extra_lifecycle,
-                port: extra_lifecycle_port,
-            },
+            extra_model,
+            survey::SurveyLaunchKind::MultiModel,
         );
     }
+}
+
+/// Load `extra_model` in its own task, next to the models that already run.
+pub(super) fn spawn_additional_model_task(
+    ctx: &mut RunAutoAdditionalModelsContext<'_>,
+    readiness_index: usize,
+    extra_model: &StartupModelPlan,
+    launch_kind: survey::SurveyLaunchKind,
+) {
+    let extra_name = extra_model.declared_ref.clone();
+    let (extra_stop_tx, extra_stop_rx) = tokio::sync::watch::channel(false);
+    let extra_instance_id = next_runtime_instance_id(ctx.next_runtime_instance_sequence);
+    let extra_lifecycle = Arc::new(tokio::sync::Mutex::new(InstanceLifecycleRecord::new(
+        InstanceLifecycleState::Planned,
+        32,
+    )));
+    let extra_lifecycle_port = Arc::new(std::sync::atomic::AtomicU16::new(0));
+    let extra_task = tokio::spawn(Box::pin(startup_local_model_loop(StartupLocalModelTask {
+        node: ctx.node.clone(),
+        config: ctx.config.clone(),
+        target_tx: ctx.target_tx.clone(),
+        model_path: extra_model.resolved_path.clone(),
+        model_ref: extra_model.declared_ref.clone(),
+        preindexed_split_package: extra_model.preindexed_split_package.clone(),
+        config_model_id: extra_model.config_model_id.clone(),
+        readiness_index,
+        profile: extra_model.profile.clone(),
+        model_name: extra_name.clone(),
+        instance_id: extra_instance_id.clone(),
+        primary_model_name: ctx.primary_model_name.to_string(),
+        mmproj_path: extra_model.mmproj_path.clone(),
+        ctx_size: extra_model.ctx_size,
+        pinned_gpu: extra_model.pinned_gpu.clone(),
+        device_override: super::startup_models::startup_device_override(
+            extra_model.gpu_id.as_deref(),
+        ),
+        runtime_capacity_ledger: ctx.runtime_capacity_ledger.clone(),
+        cache_type_k: extra_model.cache_type_k.clone(),
+        cache_type_v: extra_model.cache_type_v.clone(),
+        n_batch: extra_model.n_batch,
+        n_ubatch: extra_model.n_ubatch,
+        flash_attention: extra_model.flash_attention,
+        parallel_override: super::startup_models::resolve_model_parallel_override(
+            extra_model.parallel,
+            &ctx.config.gpu,
+        ),
+        local_source_required: extra_model.local_source_required,
+        split_topology_lock: ctx.options.split_topology_lock.clone(),
+        placement: super::placement_policy_for(ctx.options),
+        resource_planning_profile: runtime_resource_planning_profile(ctx.options),
+        openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),
+        split: ctx.options.split,
+        skippy_telemetry: ctx.skippy_telemetry.clone(),
+        survey_telemetry: ctx.survey_telemetry.clone(),
+        survey_launch_kind: launch_kind,
+        stop_rx: extra_stop_rx,
+        dashboard_processes: ctx.dashboard_processes.clone(),
+        dashboard_context_usage: ctx.dashboard_context_usage.clone(),
+        runtime_instance_registry: ctx.runtime_instance_registry.clone(),
+        console_state: ctx.console_state.cloned(),
+        api_port: ctx.options.port,
+        startup_ready_reporter: ctx.startup_ready_reporter.clone(),
+        runtime_event_tx: ctx.runtime_event_tx.clone(),
+        startup_load_gate: ctx.startup_load_gate.clone(),
+        input_handler_enabled: false,
+        interactive_started: Arc::new(AtomicBool::new(true)),
+        interactive_control_tx: ctx.control_tx.clone(),
+        interactive_console_state: None,
+        lifecycle: extra_lifecycle.clone(),
+        lifecycle_port: extra_lifecycle_port.clone(),
+    })));
+    ctx.managed_models.insert(
+        extra_instance_id,
+        ManagedModelController {
+            model_name: extra_name,
+            profile: extra_model.profile.clone(),
+            stop_tx: extra_stop_tx,
+            task: extra_task,
+            lifecycle: extra_lifecycle,
+            port: extra_lifecycle_port,
+        },
+    );
 }
 
 pub(super) async fn setup_run_auto_serving_surface(
@@ -1260,10 +1281,15 @@ pub(super) async fn setup_run_auto_serving_surface(
     wait_for_run_auto_first_paint(&ctx).await;
     let api_listener =
         run_auto_api_listener(ctx.options, ctx.api_port, ctx.bootstrap_listener_tx).await?;
-    let console_listener =
-        run_auto_console_listener(ctx.options, ctx.console_port, ctx.console_state).await?;
+    let console_listener = run_auto_console_listener(
+        ctx.options,
+        ctx.console_port,
+        ctx.console_reservation,
+        ctx.console_state,
+    )
+    .await?;
     let (api_ready_url, ready_api_port) = listener_http_endpoint(
-        &api_listener.listener,
+        api_listener.listener.ipv4(),
         ctx.api_port,
         "OpenAI-compatible API",
     );
@@ -1336,31 +1362,38 @@ pub(super) async fn run_auto_api_listener(
             .await
             .context("bootstrap API listener handoff was cancelled");
     }
-    bind_runtime_tcp_listener(api_port, options.listen_all, "OpenAI-compatible API")
+    LocalListener::bind(api_port, options.listen_all)
         .await
         .map(IngressListener::from)
+        .with_context(|| format!("Failed to bind OpenAI-compatible API to port {api_port}"))
 }
 
 pub(super) async fn run_auto_console_listener(
     options: &RuntimeOptions,
     console_port: Option<u16>,
+    reservation: Option<ConsoleReservation>,
     console_state: Option<&api::MeshApi>,
-) -> Result<Option<(u16, tokio::net::TcpListener)>> {
-    match (console_port, console_state) {
-        (Some(cport), Some(_)) => Ok(Some((
+) -> Result<Option<(u16, Vec<tokio::net::TcpListener>)>> {
+    match (console_port, console_state, reservation) {
+        (Some(_), Some(_), Some(reservation)) => Ok(Some(reservation.hand_over().await?)),
+        // Port 0 has no reservation: it gets its port here.
+        (Some(cport), Some(_), None) => Ok(Some((
             cport,
-            bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?,
+            api::with_ipv6_loopback(
+                bind_runtime_tcp_listener(cport, options.listen_all, "Web console").await?,
+            )
+            .await,
         ))),
         _ => Ok(None),
     }
 }
 
 pub(super) fn run_auto_ready_console_endpoint(
-    console_listener: &Option<(u16, tokio::net::TcpListener)>,
+    console_listener: &Option<(u16, Vec<tokio::net::TcpListener>)>,
 ) -> (Option<String>, Option<u16>) {
     let ready_console_endpoint = console_listener
         .as_ref()
-        .map(|(port, listener)| listener_http_endpoint(listener, *port, "Web console"));
+        .map(|(port, listeners)| listener_http_endpoint(&listeners[0], *port, "Web console"));
     (
         ready_console_endpoint.as_ref().map(|(url, _)| url.clone()),
         ready_console_endpoint.map(|(_, port)| port),
@@ -1402,11 +1435,11 @@ pub(super) fn spawn_run_auto_api_proxy(
 pub(super) fn spawn_run_auto_console_server(
     options: &RuntimeOptions,
     target_rx: &tokio::sync::watch::Receiver<election::ModelTargets>,
-    console_listener: Option<(u16, tokio::net::TcpListener)>,
+    console_listener: Option<(u16, Vec<tokio::net::TcpListener>)>,
     console_state: Option<&api::MeshApi>,
     model_name_for_console: &str,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    let ((cport, listener), cs) = (console_listener?, console_state.cloned()?);
+    let ((cport, listeners), cs) = (console_listener?, console_state.cloned()?);
     let cs2 = cs.clone();
     let console_rx = target_rx.clone();
     let mn = model_name_for_console.to_string();
@@ -1425,8 +1458,7 @@ pub(super) fn spawn_run_auto_console_server(
                 }
             }
         });
-        api::start_with_listener(cport, cs2, adapted_rx, listen_all, headless, Some(listener))
-            .await;
+        api::start_with_listener(cport, cs2, adapted_rx, listen_all, headless, listeners).await;
     }))
 }
 

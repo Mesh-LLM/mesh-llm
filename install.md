@@ -201,6 +201,29 @@ Run machine setup if it has not completed:
 mesh-llm setup
 ```
 
+Setup also offers the plugin catalog's recommended set (today `capsules`,
+which keeps a signed record of each exchange on the node's own disk and
+contacts no witness until the operator names one, and `openai-endpoint`, which
+routes inference to an external OpenAI-compatible server). In an interactive
+terminal setup lists the set and shows a picker: space toggles one entry, Enter
+installs the checked ones, Esc keeps none. With `--yes`,
+`--no-interactive`, or no terminal there is nobody to ask, so setup prints the
+same list (its header names the opt-out) and installs the set without a picker
+when this plugin store has had no earlier offer or set install (each user has their own; later runs only retry failed installs and announce
+new plugins, so a plugin you remove stays removed; `mesh-llm plugins sets
+install recommended` puts it back); `--skip-plugin-install` turns the optional
+step off.
+
+Tell the user about the set before running setup, and use the flag that matches
+what they chose — `--plugin-set recommended` to take it without a prompt,
+`--skip-plugin-install` to install none (that flag skips the plugin step only;
+the background-service question still runs). A release whose `mesh-llm setup
+--help` lists neither flag has no plugin sets, so run its setup without them.
+`install.sh` and `install.ps1` run `mesh-llm setup` themselves after an
+interactive install; pass `--skip-plugin-install` to `install.sh`
+(`-SkipPluginInstall` to `install.ps1`) to forward the flag when the installed
+release has it, or `--no-setup` (`-NoSetup`) to run setup yourself.
+
 For an assistant-controlled, temporary experiment, prefer explicit
 non-service setup after approval:
 
@@ -334,6 +357,15 @@ direct access to it. Generate one copy/paste block containing install, setup,
 and join. Substitute the exact invite and a unique node name. Quote values for
 the target shell and never use placeholders in the final block.
 
+The setup line in each block may add the catalog's recommended plugin set
+(`capsules` and `openai-endpoint`) on that machine. Because the block runs
+`setup --yes`, setup prints the set and installs it without a prompt when that plugin store has had no earlier offer or set install (each user has their own; a later run does not put back a plugin the user removed;
+`mesh-llm plugins sets install recommended` does): add
+`--skip-plugin-install` to the setup line if that release's `mesh-llm setup
+--help` lists it and the user wants the optional step off. A release whose
+`setup --help` lists neither plugin flag has no plugin sets; leave the line as
+it is.
+
 For macOS or Linux:
 
 ```sh
@@ -393,9 +425,26 @@ systemctl --user restart mesh-llm.service
 ```
 
 On Windows, `setup --service` registers a per-user scheduled task named
-`mesh-llm` that runs a bare `serve` through `mesh-llm service-host`. There is
-no `service.env`: write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
-the default location. A node that started without any token starts its own
+`mesh-llm` that runs `serve` through `mesh-llm service-host`, which reads
+`%APPDATA%\mesh-llm\service.env` when the task starts. Its `KEY=value` lines
+are taken literally (no `%VAR%` expansion, no escapes: a `%` that is not a
+`%NAME%` pair passes through) and go into the environment of `serve`. A value
+that starts with a quote keeps what sits inside its matching close, quotes of
+the other kind included; a value without a leading quote is taken as written.
+A line such as `MESH_LLM_SERVE_ARGS=--auto` adds flags to `serve`
+(Windows only: on Linux and macOS, flags go in the generated unit or runner).
+Those flags are split at spaces, so put an argument that has spaces in double
+or single quotes, backslashes as they are:
+`MESH_LLM_SERVE_ARGS=--auto --model "C:\Program Files\models\model.gguf"`.
+A quote left open stops the service, with the line number in its log.
+For a private mesh, write the token to `%USERPROFILE%\.mesh-llm\invite.token`,
+the default location. If `service.env` also sets `MESH_LLM_CONFIG`, the
+default invite file moves beside that config instead, and an explicit
+`MESH_LLM_JOIN_FILE` variable or `--join-file` flag in `MESH_LLM_SERVE_ARGS`
+wins over any default, so set the token only where the governing source
+reads it. After the restart below, check the service log (or the console's
+status) that the node joined the intended mesh before trusting it. A node
+that started without any token starts its own
 mesh and does not look for one later, so after writing the first token restart
 the task: `schtasks /End /TN mesh-llm`, then `schtasks /Run /TN mesh-llm`. From
 then on the file is re-read on every rejoin. The task's output goes to

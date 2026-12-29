@@ -13,7 +13,8 @@
 //! Sessions draw on their own bounded budget and end after a quiet spell, so
 //! parked websockets cannot starve ordinary requests. Exchange-admission
 //! plugins (policy, metering) see request/response exchanges only, so a node
-//! that runs them refuses live sessions rather than bypassing them.
+//! that runs them refuses live sessions rather than bypassing them. A plugin
+//! that only observes does not see the session and does not stop it.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -123,7 +124,6 @@ pub(super) async fn relay(
             targets = node.targets_in_current_private_scope(targets).await;
         }
     }
-    let _residency = residency;
     let (model, target) = match choose_host(node, request, &targets, requested_by.is_some()).await {
         Ok(chosen) => chosen,
         Err(message) => {
@@ -131,7 +131,14 @@ pub(super) async fn relay(
             return;
         }
     };
-    run_session(node, client, &request.raw, &model, target).await;
+    let lease = matches!(target, InferenceTarget::Local(_))
+        .then_some(residency)
+        .flatten();
+    crate::runtime::native_model_lifecycle::with_request_lease(
+        lease,
+        Box::pin(run_session(node, client, &request.raw, &model, target)),
+    )
+    .await;
 }
 
 /// Relays an admitted session to its host and logs how it ended.
@@ -142,14 +149,44 @@ async fn run_session(
     model: &str,
     target: InferenceTarget,
 ) {
+    let mut target = target;
+    let mut _reacquired_lease = None;
     let _instance = if let InferenceTarget::Local(port) = target {
+        let managed_model = node
+            .native_model_lifecycle
+            .get()
+            .and_then(|service| service.managed_model_for(port, Some(model)));
         match node.begin_runtime_instance_request(port).await {
-            Ok(guard) => guard,
-            Err(_) => {
-                let _ =
-                    crate::network::openai::send_503(client, "local realtime instance is draining")
+            Ok(Some(guard)) => Some(guard),
+            Ok(None) if managed_model.is_none() => None,
+            Ok(None) | Err(_) => {
+                let reacquired = if let (Some(service), Some(managed_model)) =
+                    (node.native_model_lifecycle.get(), managed_model)
+                {
+                    Box::pin(reacquire_managed_realtime_port(
+                        node,
+                        service,
+                        &managed_model,
+                    ))
+                    .await
+                } else {
+                    None
+                };
+                match reacquired {
+                    Some((refreshed_port, lease, guard)) => {
+                        target = InferenceTarget::Local(refreshed_port);
+                        _reacquired_lease = Some(lease);
+                        guard
+                    }
+                    None => {
+                        let _ = crate::network::openai::send_503(
+                            client,
+                            "local realtime instance is draining",
+                        )
                         .await;
-                return;
+                        return;
+                    }
+                }
             }
         }
     } else {
@@ -164,6 +201,25 @@ async fn run_session(
         InferenceTarget::None => Err(anyhow::anyhow!("no target")),
     };
     log_session_end(model, started.elapsed().as_secs(), result);
+}
+
+async fn reacquire_managed_realtime_port(
+    node: &mesh::Node,
+    service: &std::sync::Arc<crate::runtime::native_model_lifecycle::NativeModelLifecycle>,
+    managed_model: &str,
+) -> Option<(
+    u16,
+    crate::runtime::native_model_lifecycle::RequestLease,
+    Option<crate::runtime::InstanceRequestGuard>,
+)> {
+    let reacquired = crate::network::openai::managed_reacquire::reacquire_managed_instance(
+        node,
+        service,
+        managed_model,
+    )
+    .await
+    .ok()?;
+    Some((reacquired.port, reacquired.lease, reacquired.instance))
 }
 
 fn log_session_end(model: &str, seconds: u64, result: anyhow::Result<SessionEnd>) {
@@ -191,7 +247,7 @@ async fn admit(node: &mesh::Node, ingress_type: crate::runtime::IngressType) -> 
         return Err(format!("inference paused: {reason}"));
     }
     if let Some(manager) = node.plugin_manager().await
-        && manager.has_exchange_hooks().await
+        && manager.has_admission_hooks().await
     {
         return Err(
             "live transcription is unavailable on a node with exchange admission plugins".into(),
@@ -519,11 +575,81 @@ fn percent_encode(value: &str) -> String {
 }
 
 #[cfg(test)]
+mod lifecycle_tests;
+#[cfg(test)]
 mod quic_tests;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Both the relayed and the embedded session refuse next to a plugin that
+    /// could have stopped an exchange, and run next to one that only observes.
+    #[tokio::test]
+    async fn only_plugins_that_can_stop_an_exchange_refuse_live_sessions() {
+        use crate::plugin::selected_attempt_test_support::{
+            declared_hooks_manager, full_hook_grant,
+        };
+
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        // Both run. The grants below withhold metadata, endpoints and phases
+        // that each declares; only `policy` declares them as required.
+        let manager = declared_hooks_manager(&[
+            ("observer", false, None),
+            ("policy", true, Some(full_hook_grant())),
+        ])
+        .await
+        .unwrap();
+        node.set_plugin_manager(manager.clone()).await;
+        let cases = [
+            ("observer", false, "best_effort", false),
+            ("observer", true, "best_effort", true),
+            ("observer", false, "required", true),
+            // Its declaration requires the admission this grant withholds, so
+            // every exchange fails closed.
+            ("policy", false, "best_effort", true),
+        ];
+        let mut refusals = Vec::new();
+        for (name, admission, failure_policy, _) in cases {
+            let plugin = serde_json::from_value(serde_json::json!({
+                "name": name,
+                "openai_exchange_grant": {
+                    "endpoints": ["chat_completions"],
+                    "phases": ["request_received"],
+                    "admission": admission,
+                    "failure_policy": failure_policy,
+                    "deadline_ms": 1000,
+                    "max_body_bytes": 1024,
+                    "max_queue_bytes": 1024,
+                    "max_in_flight": 1,
+                },
+            }))
+            .unwrap();
+            let config = crate::plugin::MeshConfig {
+                plugins: vec![plugin],
+                ..Default::default()
+            };
+            manager.apply_exchange_grants(&config).await;
+            let relayed = admit(&node, crate::runtime::IngressType::LocalOpenAi).await;
+            // Past the plugin check, a node without models still has no session.
+            let embedded = node
+                .native_live_transcription(
+                    crate::sdk::native::transcription::RealtimeTranscriptionConfig::new("none"),
+                )
+                .await
+                .err()
+                .unwrap()
+                .to_string();
+            refusals.push((
+                relayed.is_err(),
+                embedded.contains("exchange admission plugins"),
+            ));
+        }
+        assert_eq!(refusals, cases.map(|(.., refused)| (refused, refused)));
+        manager.shutdown().await;
+    }
 
     #[test]
     fn query_models_are_percent_decoded() {

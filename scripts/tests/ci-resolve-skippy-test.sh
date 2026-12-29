@@ -2,16 +2,21 @@
 # Tests for scripts/ci-resolve-skippy.sh against a local Git repository.
 set -euo pipefail
 
-resolve="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/ci-resolve-skippy.sh"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # Resolve refs in a fixture so CI's temporary Git manifest cannot invalidate
-# the registry-pin precondition of the resolver.
+# the committed branch-pin precondition of the resolver.
 mkdir -p "$work/mesh/scripts"
-cp "$resolve" "$(dirname "$resolve")/skippy-pin.sh" "$work/mesh/scripts/"
-cp "$(dirname "$resolve")/../Cargo.toml" "$work/mesh/Cargo.toml"
-if grep -q '^skippy-ffi = .*git =' "$work/mesh/Cargo.toml"; then
-    git -C "$(dirname "$resolve")" show HEAD:Cargo.toml >"$work/mesh/Cargo.toml"
+cp "$root/scripts/ci-resolve-skippy.sh" "$root/scripts/skippy-pin.sh" "$work/mesh/scripts/"
+cp "$root/Cargo.toml" "$work/mesh/Cargo.toml"
+if grep -q '^skippy-ffi = .*rev =' "$work/mesh/Cargo.toml"; then
+    git -C "$root" show HEAD:Cargo.toml >"$work/mesh/Cargo.toml"
+    git -C "$root" show HEAD:Cargo.lock >"$work/mesh/Cargo.lock"
+elif [[ -f "$root/.cargo/skippy-local.toml" && -f "$root/.cargo/skippy-pinned.lock" ]]; then
+    cp "$root/.cargo/skippy-pinned.lock" "$work/mesh/Cargo.lock"
+else
+    cp "$root/Cargo.lock" "$work/mesh/Cargo.lock"
 fi
 resolve="$work/mesh/scripts/ci-resolve-skippy.sh"
 repo="$work/skippy"

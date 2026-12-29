@@ -1,14 +1,12 @@
 use super::{
     LocalOpenAiModelStartSpec, RuntimeOptions, RuntimeResourcePlanningProfile,
-    SkippyNativeLogForwardingGuard, acquire_instance_runtime,
-    apply_runtime_cli_speculative_overrides, apply_runtime_config_options,
+    SkippyNativeLogForwardingGuard, acquire_instance_runtime, apply_runtime_config_options,
     build_startup_model_specs, cleanup_run_auto_runtime_dir, configure_run_auto_process_state,
     emit_shutdown, openai_guardrail_policy_handle, preflight_pinned_startup_models,
     resolve_local_model_only_startup_models, runtime_model_required_bytes,
     skippy_telemetry_options, start_local_openai_model, startup_device_override,
     wait_for_shutdown_signal,
 };
-use crate::inference::election;
 use crate::plugin;
 use crate::runtime::survey;
 use crate::system::hardware;
@@ -20,10 +18,10 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-const OPENAI_STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const OPENAI_STATUS_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Result<()> {
+    super::local_synthetic::validate_safety_constraints(options)?;
     anyhow::ensure!(!options.client, "--local-model-only cannot run as a client");
     anyhow::ensure!(
         !options.auto && options.discover.is_none() && options.join.is_empty(),
@@ -74,6 +72,14 @@ pub(super) fn validate_local_model_only_options(options: &RuntimeOptions) -> Res
         options.plugin.is_none() && options.swarm_capture.is_none(),
         "--local-model-only does not start plugins or swarm capture"
     );
+    if let Some(download_source) = options.download_source.as_deref() {
+        mesh_llm_config::validate_cli_download_source(download_source)?;
+        let normalized = mesh_llm_config::normalize_source_name(download_source);
+        anyhow::ensure!(
+            normalized == "auto" || normalized == mesh_llm_config::BUILTIN_HUGGINGFACE_SOURCE,
+            "--local-model-only does not start plugins; use --download-source huggingface or omit it"
+        );
+    }
     anyhow::ensure!(
         !options.auto_update,
         "--local-model-only does not perform release updates"
@@ -183,23 +189,19 @@ async fn run_local_model_only_inner(
     crate::system::native_runtime_requirement::emit_unused_gpu_warnings();
     let serving_hooks_factory = native_serving_plugin_factory(&options)?;
     let mut config = plugin::load_config(options.config.as_deref())?;
-    // Composed first, so it only fills gaps: the explicit CLI overrides below
-    // run after and win, and anything already in the config file is already
-    // present and therefore left alone.
-    let strategy_plan = crate::runtime::serving_strategy::apply_serving_strategy(
-        &mut config,
-        options.strategy,
-        crate::runtime::serving_strategy::StrategyContext {
-            split: options.split,
-            auto_balance_requested: options.auto_balance,
-        },
-    );
+    let strategy_plan = super::run_auto::apply_cli_config_overrides(&mut config, &options);
     crate::runtime::serving_strategy::log_strategy_plan(&strategy_plan);
-    apply_runtime_cli_speculative_overrides(&mut config, options.speculative_overrides.as_ref());
-    super::run_auto::apply_runtime_cli_parallel_override(&mut config, options.parallel);
     apply_runtime_config_options(&mut options, &config);
     let host_ram_offload = config.gpu.host_ram_offload.unwrap_or(false);
     mesh_llm_system::capacity::set_process_host_ram_offload(host_ram_offload);
+    // Respect the operator's `[downloads].sources` config (never forcing
+    // Hugging Face over an explicit plugin-only configuration). Because
+    // `--local-model-only` does not start plugins, uncached plugin-only models
+    // fail closed rather than silently contacting Hugging Face.
+    crate::models::download_policy::configure_download_policy(
+        &config,
+        options.download_source.as_deref(),
+    );
     // Task 16: same OTLP-specific runtime-event telemetry consumer as the
     // mesh-serve path in `run_auto.rs`; a disabled or failed exporter
     // degrades to a no-op instance and never affects startup. Installs its
@@ -225,23 +227,33 @@ async fn run_local_model_only_inner(
     let model = startup_models
         .pop()
         .context("local model resolution produced no startup model")?;
-    anyhow::ensure!(
-        model.resolved_path.is_file(),
-        "--local-model-only requires one complete local model file: {}",
-        model.resolved_path.display()
-    );
-
-    let model_bytes = election::total_model_bytes(&model.resolved_path);
+    let sizing = super::local_package::runtime_model_sizing(&model.resolved_path)?
+        .with_clef_context(model.ctx_size)?;
+    let model_bytes = sizing.model_bytes;
     anyhow::ensure!(
         model_bytes > 0,
         "could not determine local model size: {}",
         model.resolved_path.display()
     );
+    let device_override = startup_device_override(model.gpu_id.as_deref());
+    let cpu_onnx = if sizing.is_onnx {
+        let selection = super::local_onnx::device_selection(
+            device_override.as_deref(),
+            model.pinned_gpu.as_ref(),
+        )?;
+        super::local_onnx::is_cpu_execution(selection)?
+    } else {
+        false
+    };
+    let cpu_clef =
+        super::local_clef::uses_cpu(sizing.compact_meta.as_ref(), device_override.as_deref());
+    let hardware_survey = hardware::survey();
     let local_capacity_bytes = local_capacity_bytes(
         options.max_vram,
         model.pinned_gpu.as_ref(),
-        &hardware::survey(),
+        &hardware_survey,
         host_ram_offload,
+        cpu_onnx || cpu_clef,
     );
     let required_bytes = runtime_model_required_bytes(model_bytes);
     anyhow::ensure!(
@@ -257,7 +269,6 @@ async fn run_local_model_only_inner(
     let _native_log_forwarding = SkippyNativeLogForwardingGuard;
 
     let model_name = model.declared_ref.clone();
-    let hardware_survey = hardware::survey();
     let unified_memory = hardware_survey.is_soc;
     let survey_telemetry = survey::SurveyTelemetry::start(
         &config,
@@ -277,10 +288,11 @@ async fn run_local_model_only_inner(
         config_model_id: model.config_model_id.as_deref(),
         model_path: &model.resolved_path,
         model_bytes,
+        local_only: false,
         mmproj_override: model.mmproj_path.as_deref(),
         ctx_size_override: model.ctx_size,
         pinned_gpu: model.pinned_gpu.as_ref(),
-        device_override: startup_device_override(model.gpu_id.as_deref()),
+        device_override,
         capacity_budget_bytes: local_capacity_bytes,
         unified_memory,
         cache_type_k_override: model.cache_type_k.as_deref(),
@@ -344,22 +356,34 @@ fn native_serving_plugin_factory(
 /// The budget `--local-model-only` admits its model against: the same local
 /// fit budget as a mesh node, so system RAM only counts once the owner opted
 /// into `gpu.host_ram_offload`. A pinned GPU adds the node's RAM-backed share
-/// to its own device memory, which is zero unless opted in.
+/// to its own device memory, which is zero unless opted in. `--max-vram`
+/// caps the device memory in both cases; the RAM-backed share is added on
+/// top of the capped device memory, as it is for a mesh node. A CPU-only
+/// ONNX or Clef runtime uses the host's RAM-backed budget, bounded by the cap.
 fn local_capacity_bytes(
     max_vram_gb: Option<f64>,
     pinned_gpu: Option<&super::StartupPinnedGpuTarget>,
     hw: &hardware::HardwareSurvey,
     host_ram_offload: bool,
+    cpu_only: bool,
 ) -> u64 {
-    let detected = match pinned_gpu {
-        Some(gpu) => gpu.allocatable_vram_bytes().saturating_add(
-            mesh_llm_system::capacity::local_ram_share_bytes(hw, None, host_ram_offload),
-        ),
-        None => mesh_llm_system::capacity::local_fit_capacity_bytes(hw, None, host_ram_offload),
-    };
-    max_vram_gb
-        .map(|gb| (gb * 1e9) as u64)
-        .map_or(detected, |cap| detected.min(cap))
+    if cpu_only && !hw.is_soc {
+        return mesh_llm_system::capacity::capped_capacity_bytes(hw.ram_offload_bytes, max_vram_gb);
+    }
+    match pinned_gpu {
+        Some(gpu) => mesh_llm_system::capacity::capped_capacity_bytes(
+            gpu.allocatable_vram_bytes(),
+            max_vram_gb,
+        )
+        .saturating_add(mesh_llm_system::capacity::local_ram_share_bytes(
+            hw,
+            None,
+            host_ram_offload,
+        )),
+        None => {
+            mesh_llm_system::capacity::local_fit_capacity_bytes(hw, max_vram_gb, host_ram_offload)
+        }
+    }
 }
 
 fn local_openai_bind_addr(options: &RuntimeOptions) -> SocketAddr {
@@ -381,10 +405,6 @@ async fn run_loaded_local_model(
     // fixes deferral D2) -- degrade rather than fabricate an uncorrelated
     // root.
     let (_, model, _death_rx) = start_local_openai_model(launch, model_name, None).await?;
-    if let Err(error) = wait_for_openai_ready(&model, bind_addr).await {
-        model.shutdown().await;
-        return Err(error);
-    }
 
     let ready_url = format!("http://{}:{}/v1", connect_ip(bind_addr), bind_addr.port());
     let _ = emit_event(OutputEvent::ApiReady {
@@ -417,30 +437,6 @@ async fn run_loaded_local_model(
         crate::runtime_events::driver::finalize_engine_driver(driver).await;
     }
     outcome.map(|_| ())
-}
-
-async fn wait_for_openai_ready(
-    model: &super::LocalRuntimeModelHandle,
-    bind_addr: SocketAddr,
-) -> Result<()> {
-    let deadline = tokio::time::Instant::now() + OPENAI_STARTUP_TIMEOUT;
-    loop {
-        let status = model.openai_server_status();
-        if status.state == EmbeddedState::Failed {
-            anyhow::bail!(
-                "local OpenAI API failed during startup: {}",
-                status.last_error.as_deref().unwrap_or("unknown error")
-            );
-        }
-        if status.state == EmbeddedState::Ready && status.bind_addr == bind_addr {
-            return Ok(());
-        }
-        anyhow::ensure!(
-            tokio::time::Instant::now() < deadline,
-            "local OpenAI API did not bind {bind_addr}"
-        );
-        tokio::time::sleep(OPENAI_STATUS_POLL_INTERVAL).await;
-    }
 }
 
 async fn wait_for_openai_exit_or_shutdown(
@@ -560,8 +556,10 @@ mod tests {
             min_tokens: 8,
             shared_prefix_stride_tokens: 8,
             shared_prefix_record_limit: 2,
+            l1_checkpoint_max_bytes: None,
             prefill_admission: Default::default(),
             retention: Default::default(),
+            persistence: None,
         }));
 
         let handle = SkippyModelHandle::load(options).expect("load kv-disabled local model");
@@ -721,8 +719,14 @@ mod local_capacity_tests {
     #[test]
     fn local_model_only_admits_against_the_opt_in_local_budget() {
         let hw = windows_4070_ti();
-        assert_eq!(local_capacity_bytes(None, None, &hw, false), 12_878_610_432);
-        assert_eq!(local_capacity_bytes(None, None, &hw, true), 31_427_447_193);
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, false),
+            12_878_610_432
+        );
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, true, false),
+            31_427_447_193
+        );
 
         let pinned = StartupPinnedGpuTarget {
             unified_memory: false,
@@ -733,12 +737,83 @@ mod local_capacity_tests {
             reserved_bytes: None,
         };
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, false),
+            local_capacity_bytes(None, Some(&pinned), &hw, false, false),
             12_878_610_432
         );
         assert_eq!(
-            local_capacity_bytes(None, Some(&pinned), &hw, true),
+            local_capacity_bytes(None, Some(&pinned), &hw, true, false),
             31_427_447_193
+        );
+        assert_eq!(
+            local_capacity_bytes(None, Some(&pinned), &hw, false, true),
+            18_548_836_761,
+            "CPU ONNX uses host RAM even when the model has a GPU pin"
+        );
+    }
+
+    #[test]
+    fn max_vram_caps_the_device_and_keeps_the_ram_credit_on_top() {
+        // --max-vram 6 on the 12.9 GB card: 6 GB of device memory, plus the
+        // 18.5 GB RAM credit once host-RAM offload is on (#3179).
+        let hw = windows_4070_ti();
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), None, &hw, false, false),
+            6_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), None, &hw, true, false),
+            24_548_836_761
+        );
+
+        let pinned = StartupPinnedGpuTarget {
+            unified_memory: false,
+            index: 0,
+            stable_id: "pci:0000:01:00.0".to_string(),
+            backend_device: "CUDA0".to_string(),
+            vram_bytes: 12_878_610_432,
+            reserved_bytes: None,
+        };
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, false, false),
+            6_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, false),
+            24_548_836_761
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(6.0), Some(&pinned), &hw, true, true),
+            6_000_000_000,
+            "the cap bounds a CPU ONNX runtime's RAM-only budget"
+        );
+    }
+
+    #[test]
+    fn cpu_clef_fits_against_host_memory_with_offload_disabled() {
+        let hw = crate::system::hardware::HardwareSurvey {
+            vram_bytes: 40_000_000_000,
+            gpu_count: 1,
+            gpu_vram: vec![8_000_000_000],
+            ram_offload_bytes: 32_000_000_000,
+            ..Default::default()
+        };
+        let clef = crate::models::gguf::GgufCompactMeta {
+            architecture: super::super::local_clef::CLEF_ARCHITECTURE.into(),
+            ..Default::default()
+        };
+        let cpu = super::super::local_clef::uses_cpu(Some(&clef), Some("CPU"));
+        let accelerator = super::super::local_clef::uses_cpu(Some(&clef), None);
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, cpu),
+            32_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(Some(16.0), None, &hw, false, cpu),
+            16_000_000_000
+        );
+        assert_eq!(
+            local_capacity_bytes(None, None, &hw, false, accelerator),
+            8_000_000_000
         );
     }
 }

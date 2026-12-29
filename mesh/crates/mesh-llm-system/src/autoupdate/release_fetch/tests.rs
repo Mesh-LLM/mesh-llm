@@ -524,7 +524,8 @@ fn test_replace_bundle_files_installs_and_backs_up_runtime_tree() {
         .unwrap(),
         b"old-runtime"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[cfg(not(windows))]
@@ -620,7 +621,8 @@ fn test_replace_bundle_files_restores_previous_runtime_tree() {
             .exists(),
         "the failed update's runtime files must not survive rollback"
     );
-    let _ = std::fs::remove_dir_all(dir);
+    remove_update_workspace(&dir);
+    assert!(!dir.exists());
 }
 
 #[test]
@@ -659,6 +661,30 @@ fn test_collect_bundle_files_rejects_product_v2_without_manifest() {
 
     let err = collect_bundle_files(&dir, backend::BinaryFlavor::Cpu).unwrap_err();
     assert!(err.to_string().contains(PRODUCT_MANIFEST_NAME));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn test_collect_bundle_files_preserves_plugins_for_the_older_host() {
+    // An explicit downgrade must retain the archives the selected host needs.
+    // This only stages its bundle; it does not install a plugin into the store.
+    let dir = temp_dir("self-update-legacy-plugins-dir");
+    std::fs::create_dir_all(dir.join("native-runtimes").join("runtime")).unwrap();
+    std::fs::create_dir_all(dir.join("plugins")).unwrap();
+    std::fs::write(dir.join(mesh_binary_name()), b"binary").unwrap();
+    std::fs::write(dir.join(PRODUCT_MANIFEST_NAME), b"{}").unwrap();
+    std::fs::write(
+        dir.join("plugins").join("capsules-0.1.4.tar.gz"),
+        b"archive",
+    )
+    .unwrap();
+
+    let staged = collect_bundle_files(&dir, backend::BinaryFlavor::Cpu).unwrap();
+    assert!(
+        staged.iter().any(|name| name == "plugins"),
+        "the selected older host needs its bundled archives: {staged:?}"
+    );
+    assert_eq!(staged.first(), Some(&mesh_binary_name()));
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -835,11 +861,20 @@ fn commands_run_after_update(release: &ReleaseInfo, install_succeeds: bool) -> V
     )
     .unwrap();
     std::fs::set_permissions(&host, std::fs::Permissions::from_mode(0o755)).unwrap();
+    // The updater only logs a failed start. Once the script has started here,
+    // it can't be "Text file busy" for the updater any more.
+    crate::text_file_busy::retry(|| Ok(std::process::Command::new(&host).status()?)).unwrap();
+    std::fs::remove_file(&log).unwrap();
 
     tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap()
-        .block_on(install_native_runtime_after_update(&dir, release, &dir));
+        .block_on(install_native_runtime_after_update(
+            &dir,
+            release,
+            &dir,
+            || Ok(None),
+        ));
 
     let commands = std::fs::read_to_string(&log)
         .unwrap_or_default()

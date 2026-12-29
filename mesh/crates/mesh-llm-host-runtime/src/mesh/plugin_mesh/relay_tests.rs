@@ -37,6 +37,34 @@ async fn receive_frame(connection: Connection) -> (u8, Vec<u8>) {
     (kind[0], bytes)
 }
 
+/// A plugin may be answering, or sending a file, while its node shuts down.
+#[tokio::test]
+async fn a_node_that_left_still_delivers_what_its_plugins_send() {
+    let node = Node::new_for_tests(NodeRole::Client).await.unwrap();
+    let (_peer, connection) = connect_recipient(&node, true).await;
+    node.broadcast_leaving().await;
+
+    let channel = crate::plugin::proto::MeshChannelFrame {
+        plugin_id: "test".into(),
+        message_id: "last-words".into(),
+        ..Default::default()
+    };
+    node.broadcast_plugin_channel_frame(&channel, None)
+        .await
+        .unwrap();
+
+    let kinds = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        [
+            receive_frame(connection.clone()).await.0,
+            receive_frame(connection.clone()).await.0,
+        ]
+    })
+    .await
+    .unwrap();
+    assert!(kinds.contains(&crate::protocol::STREAM_PEER_LEAVING));
+    assert!(kinds.contains(&STREAM_PLUGIN_CHANNEL));
+}
+
 #[tokio::test]
 async fn signed_broadcasts_select_capable_relays_and_deliver_direct_targets() {
     let (node, secret) = Node::new_for_tests_with_secret(NodeRole::Client)

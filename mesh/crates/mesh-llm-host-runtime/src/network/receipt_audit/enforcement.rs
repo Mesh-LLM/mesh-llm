@@ -19,6 +19,7 @@ use iroh::EndpointId;
 
 use super::auditability::{Auditability, DEMOTION};
 use super::evidence_store::{EvidenceStore, KeptEvidence};
+use super::outcome_detail::PeerAction;
 use super::peer_text::Shown;
 use super::strikes::{Count, STRIKE_LIMIT, STRIKE_WINDOW, Strike, Strikes};
 use super::verdict::{Proof, Verdict};
@@ -73,6 +74,7 @@ pub(super) struct Concluded {
     pub(super) blocked: Option<RoutingChoice>,
     pub(super) escalated_to_strike: bool,
     pub(super) evidence_digest: Option<String>,
+    pub(super) peer_action: Option<PeerAction>,
 }
 
 /// What [`conclude_for`] reports back to the turn's caller.
@@ -80,6 +82,7 @@ pub(super) struct Concluded {
 pub(super) struct EnforcementOutcome {
     pub(super) escalated_to_strike: bool,
     pub(super) evidence_digest: Option<String>,
+    pub(super) peer_action: Option<PeerAction>,
 }
 
 impl Concluded {
@@ -113,17 +116,17 @@ impl Enforcement<'_> {
         let turn = subject.turn();
         match verdict {
             Verdict::Passed => out.say(Level::Info, format!("{turn}: audit passed")),
-            Verdict::NoAudit(reason) | Verdict::Unsettled(reason) => {
+            Verdict::NoAudit(_, reason) | Verdict::Unsettled(_, reason) => {
                 out.say(Level::Info, format!("{turn}: no audit: {reason}"));
             }
             Verdict::NotDrawn => out.say(
                 Level::Info,
                 format!("{turn}: no audit: the VRF did not draw the turn"),
             ),
-            Verdict::Unauditable { reason, model } => {
+            Verdict::Unauditable { reason, model, .. } => {
                 self.unauditable(subject, &reason, &model, now_ms, &mut out);
             }
-            Verdict::AnotherModel(reason) => {
+            Verdict::AnotherModel(_, reason) => {
                 out.say(Level::Info, format!("{turn}: no audit: {reason}"));
                 if let Some(duration) = self.demote(subject.host, now_ms) {
                     self.say_demoted(subject, &reason, duration, &mut out);
@@ -216,6 +219,7 @@ impl Enforcement<'_> {
                 subject.turn()
             ),
         );
+        out.peer_action = Some(PeerAction::Strike);
         let Some(strikes) = blocking else {
             return;
         };
@@ -282,7 +286,7 @@ impl Enforcement<'_> {
             out.say(
                 Level::Warn,
                 format!(
-                    "{}: evidence not kept: this node has no state directory of its own",
+                    "{}: evidence not kept: this node has no usable state directory",
                     subject.turn()
                 ),
             );
@@ -331,9 +335,15 @@ impl Enforcement<'_> {
                     Level::Warn,
                     format!("blocked peer {host} for seven days: {why}"),
                 );
+                out.peer_action = Some(PeerAction::Blocked {
+                    until_ms: choice.until_ms,
+                });
                 out.blocked = Some(choice);
             }
-            Err(error) => out.say(Level::Warn, format!("peer {host} not blocked: {error}")),
+            Err(error) => {
+                out.peer_action = Some(PeerAction::NotBlocked);
+                out.say(Level::Warn, format!("peer {host} not blocked: {error}"));
+            }
         }
     }
 }
@@ -347,11 +357,11 @@ pub(super) fn format_demotion_duration(duration: Duration) -> String {
     }
 }
 
-/// Where `node` keeps evidence: under its own identity state directory.
-/// Ephemeral nodes with `identity_state_dir == None` do not fall back to a
-/// process-global home directory.
+/// Where `node` keeps evidence: under the directory it resolved at
+/// construction (`Node::receipt_evidence_dir`), the same one the plugin
+/// fetch reads. An isolated node has none and keeps nothing.
 fn evidence_store(node: &mesh::Node) -> Option<EvidenceStore> {
-    EvidenceStore::under(node.identity_state_dir.as_deref())
+    EvidenceStore::under(node.receipt_evidence_dir.as_deref())
 }
 
 /// Acts on `verdict` about a peer of `node`, logs it, and tells plugins of
@@ -382,5 +392,6 @@ pub(super) fn conclude_for(
     EnforcementOutcome {
         escalated_to_strike: concluded.escalated_to_strike,
         evidence_digest: concluded.evidence_digest,
+        peer_action: concluded.peer_action,
     }
 }

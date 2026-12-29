@@ -138,6 +138,7 @@ pub(super) fn split_test_peer(
 ) -> mesh::PeerInfo {
     let id = make_id(seed);
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id,
         addr: iroh::EndpointAddr {
             id,
@@ -1083,6 +1084,7 @@ max_tokens = 222
         config_model_id: Some("configured/model-ref"),
         model_path: &model_path,
         model_bytes,
+        local_only: false,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,
@@ -1138,6 +1140,7 @@ max_tokens = 222
         config_model_id: None,
         model_path: &cli_model_path,
         model_bytes: cli_model_bytes,
+        local_only: false,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,
@@ -1207,6 +1210,7 @@ fn runtime_verified_served_model_descriptor_preserves_identity_and_updates_capab
         "Qwen3VL-2B-Instruct-Q4_K_M",
         capabilities,
         mesh::ModelWorkloadClass::CausalGeneration,
+        None,
     );
 
     assert_eq!(
@@ -1238,6 +1242,7 @@ fn runtime_verified_served_model_descriptor_builds_fallback_identity() {
         "Runtime",
         models::ModelCapabilities::default(),
         mesh::ModelWorkloadClass::Embedding,
+        None,
     );
 
     assert_eq!(descriptor.identity.model_name, "Runtime");

@@ -16,7 +16,6 @@ use crate::crypto::{
     OwnerKeychainLoadError, keystore_metadata, load_keystore, load_owner_keypair_from_keychain,
 };
 use crate::plugin::validate_config_diagnostics_with_installed_plugin_schemas;
-use futures_util::{FutureExt, StreamExt, stream};
 use mesh_client::{
     ClientBuilder, ControlPlaneBootstrapOptions, ControlPlaneClientError, ControlPlaneConnection,
     InviteToken, OwnerControlRemoteError, client::control_plane::OwnerControlScanRefreshResult,
@@ -37,8 +36,6 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 
-const CONTROL_KV_CACHE_MAX_ENDPOINTS: usize = 256;
-const CONTROL_KV_CACHE_CONCURRENCY: usize = 8;
 const CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS: u64 = 45;
 /// A route future that is already on the heap.
 ///
@@ -668,7 +665,7 @@ async fn handle_control_kv_cache(
         )
         .await;
     }
-    if request.endpoints.len() > CONTROL_KV_CACHE_MAX_ENDPOINTS {
+    if request.endpoints.len() > super::batch_runner::MAX_TARGETS {
         return respond_error(
             stream,
             400,
@@ -682,11 +679,11 @@ async fn handle_control_kv_cache(
         "clear" => mesh_client::proto::node::OwnerControlKvCacheOperation::Clear,
         _ => return respond_error(stream, 400, "unknown kv-cache operation").await,
     };
-    let endpoints = request.endpoints;
-    let timeout_endpoints = endpoints.clone();
     let operation_label = request.operation.clone();
-    let mut operations = stream::iter(endpoints.into_iter().enumerate())
-        .map(|(index, endpoint)| {
+    let results = super::batch_runner::run(
+        request.endpoints,
+        std::time::Duration::from_secs(CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS),
+        |endpoint| {
             execute_control_kv_cache_target(
                 state,
                 endpoint,
@@ -695,57 +692,24 @@ async fn handle_control_kv_cache(
                 request.target_bytes,
                 request.model_identity.clone(),
             )
-            .map(move |result| (index, result))
-        })
-        .buffer_unordered(CONTROL_KV_CACHE_CONCURRENCY);
-    let deadline = tokio::time::Instant::now()
-        + std::time::Duration::from_secs(CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS);
-    let mut indexed_results = Vec::with_capacity(timeout_endpoints.len());
-    loop {
-        match tokio::time::timeout_at(deadline, operations.next()).await {
-            Ok(Some(result)) => indexed_results.push(result),
-            Ok(None) => break,
-            Err(_) => break,
-        }
-    }
-    drop(operations);
-    if indexed_results.len() < timeout_endpoints.len() {
-        let completed = indexed_results
-            .iter()
-            .map(|(index, _)| *index)
-            .collect::<std::collections::HashSet<_>>();
-        indexed_results.extend(
-            timeout_endpoints
-                .into_iter()
-                .enumerate()
-                .filter(|(index, _)| !completed.contains(index))
-                .map(|(index, endpoint)| {
-                    (
-                        index,
-                        LocalControlKvCacheResult {
-                            endpoint,
-                            target_node_id: None,
-                            operation: operation_label.clone(),
-                            freed_bytes: None,
-                            status: None,
-                            error: Some(LocalControlErrorPayload {
-                                code: "control_timeout".to_string(),
-                                message: format!(
-                                    "kv-cache batch exceeded its {CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS}-second deadline before a receipt was returned"
-                                ),
-                                legacy_retry_allowed: false,
-                                current_revision: None,
-                            }),
-                        },
-                    )
-                }),
-        );
-    }
-    indexed_results.sort_by_key(|(index, _)| *index);
-    let results = indexed_results
-        .into_iter()
-        .map(|(_, result)| result)
-        .collect();
+        },
+        |endpoint| LocalControlKvCacheResult {
+            endpoint,
+            target_node_id: None,
+            operation: operation_label.clone(),
+            freed_bytes: None,
+            status: None,
+            error: Some(LocalControlErrorPayload {
+                code: "control_timeout".to_string(),
+                message: format!(
+                    "kv-cache batch exceeded its {CONTROL_KV_CACHE_BATCH_TIMEOUT_SECS}-second deadline before a receipt was returned"
+                ),
+                legacy_retry_allowed: false,
+                current_revision: None,
+            }),
+        },
+    )
+    .await;
     respond_json(stream, 200, &LocalControlKvCachePayload { results }).await
 }
 

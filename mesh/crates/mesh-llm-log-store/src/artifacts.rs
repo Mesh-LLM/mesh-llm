@@ -62,9 +62,7 @@ pub enum ArtifactStatus {
 
 /// File-backed store paired with a LogStore for transactional pointer rows.
 pub struct ArtifactFileStore {
-    root: PathBuf, // canonicalised at open time
-    #[allow(dead_code)]
-    clock: Arc<dyn Clock>, // reserved for stored_at timestamps in future work
+    root: PathBuf,        // canonicalised at open time
     store: Arc<LogStore>, // shared DB connection (guarded by Mutex inside)
     redact: ArtifactRedactor,
     privacy: Arc<dyn ArtifactPrivacy>,
@@ -232,12 +230,12 @@ impl ArtifactFileStore {
     #[cfg(test)]
     pub fn open(
         artifact_root: PathBuf,
-        clock: Arc<dyn Clock>,
+        _clock: Arc<dyn Clock>,
         store: LogStore,
     ) -> Result<Self, LogStoreError> {
         Self::open_with_privacy_and_shared_store(
             artifact_root,
-            clock,
+            _clock,
             Arc::new(store),
             Arc::new(|content| content.to_vec()),
             Arc::new(PlatformArtifactPrivacy),
@@ -245,15 +243,21 @@ impl ArtifactFileStore {
     }
 
     /// Open with a redaction hook applied before every write.
+    ///
+    /// The clock parameter is kept although the store no longer holds one:
+    /// the `stored_at` column exists in the schema but no write populates it
+    /// yet, and the clock is the input for that wiring; dropping it would
+    /// break this crate's public signature in a change that is otherwise a
+    /// deletion.
     pub fn open_with_redactor(
         artifact_root: PathBuf,
-        clock: Arc<dyn Clock>,
+        _clock: Arc<dyn Clock>,
         store: LogStore,
         redact_fn: ArtifactRedactor,
     ) -> Result<Self, LogStoreError> {
         Self::open_with_privacy_and_shared_store(
             artifact_root,
-            clock,
+            _clock,
             Arc::new(store),
             redact_fn,
             Arc::new(PlatformArtifactPrivacy),
@@ -262,7 +266,7 @@ impl ArtifactFileStore {
 
     pub(crate) fn open_with_privacy_and_shared_store(
         artifact_root: PathBuf,
-        clock: Arc<dyn Clock>,
+        _clock: Arc<dyn Clock>,
         store: Arc<LogStore>,
         redact: ArtifactRedactor,
         privacy: Arc<dyn ArtifactPrivacy>,
@@ -275,7 +279,6 @@ impl ArtifactFileStore {
 
         let s = Self {
             root: canonical,
-            clock,
             store,
             redact,
             privacy,
@@ -290,13 +293,13 @@ impl ArtifactFileStore {
     #[cfg(test)]
     pub(crate) fn open_with_privacy_for_test(
         artifact_root: PathBuf,
-        clock: Arc<dyn Clock>,
+        _clock: Arc<dyn Clock>,
         store: LogStore,
         privacy: Arc<dyn ArtifactPrivacy>,
     ) -> Result<Self, LogStoreError> {
         Self::open_with_privacy_and_shared_store(
             artifact_root,
-            clock,
+            _clock,
             Arc::new(store),
             Arc::new(|content| content.to_vec()),
             privacy,
@@ -773,6 +776,18 @@ impl ArtifactFileStore {
         &self,
         pointers: &[CascadeArtifactPointer],
     ) -> Result<(), LogStoreError> {
+        self.remove_artifact_files(pointers)?;
+
+        // Also check request dirs are empty after deletion.
+        self.cleanup_empty_request_dirs()
+    }
+
+    /// [`Self::delete_artifact_files`] without the sweep of the whole root,
+    /// for a caller that deletes in many batches and sweeps once.
+    pub(crate) fn remove_artifact_files(
+        &self,
+        pointers: &[CascadeArtifactPointer],
+    ) -> Result<(), LogStoreError> {
         for pointer in pointers {
             let path = artifact_path(&self.root, &pointer.request_id, &pointer.artifact_id)?;
             match safe_metadata(&path)? {
@@ -789,8 +804,7 @@ impl ArtifactFileStore {
             }
         }
 
-        // Also check request dirs are empty after deletion.
-        self.cleanup_empty_request_dirs()
+        Ok(())
     }
 
     /// Remove transaction-selected files and return one typed outcome per

@@ -502,6 +502,34 @@ function Ensure-MsvcArm64Toolchain {
     }
 }
 
+# `ort-sys` writes its dynamic library beside its own build-script output and
+# into `examples`/`deps` at that level, and fails when one is missing. The Bash
+# counterpart is scripts/prepare-ort-build-dirs.sh; this script resolves the
+# target directory itself, so it creates the directories itself.
+function Ensure-OrtBuildDirectories {
+    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $repoRoot "target" }
+    if (-not [System.IO.Path]::IsPathRooted($targetDir)) {
+        $targetDir = Join-Path $repoRoot $targetDir
+    }
+    $profileDir = if ($cargoTarget) { Join-Path $targetDir "$cargoTarget\$outputProfile" } else { Join-Path $targetDir $outputProfile }
+    # `ort-sys` writes next to its own build-script output, which Cargo's current
+    # layout places under `<profile>/build`, and into `examples/` and `deps/`
+    # beneath that. The profile directory itself covers the older layout.
+    $buildDir = Join-Path $profileDir "build"
+    foreach ($directory in @(
+            $profileDir,
+            (Join-Path $profileDir "examples"),
+            (Join-Path $profileDir "deps"),
+            (Join-Path $buildDir "examples"),
+            (Join-Path $buildDir "deps"))) {
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    }
+    # Keep the ONNX Runtime download cache on the build volume.
+    if ($env:RUNNER_TEMP) {
+        $env:ORT_CACHE_DIR = Join-Path $env:RUNNER_TEMP "ort-cache"
+    }
+}
+
 # The ring crate compiles its aarch64 assembly with clang.
 function Ensure-ClangForArm64 {
     if (Resolve-CommandPath "clang") {
@@ -560,7 +588,10 @@ Invoke-InRepo {
     }
 
     Set-BuildVersionStamp
-    $hostArgs = @("build", "--locked", "-p", "mesh-llm", "--bin", "mesh-llm", "--no-default-features", "--features", "web-ui,dynamic-native-runtime")
+    Ensure-OrtBuildDirectories
+    # `--no-default-features` drops `onnx-task-runtime`, so name it again: the
+    # shipped host serves ONNX task models from a local CPU runtime.
+    $hostArgs = @("build", "--locked", "-p", "mesh-llm", "--bin", "mesh-llm", "--no-default-features", "--features", "web-ui,dynamic-native-runtime,onnx-task-runtime")
     if ($buildProfile -eq "release") {
         $hostArgs += "--release"
     }

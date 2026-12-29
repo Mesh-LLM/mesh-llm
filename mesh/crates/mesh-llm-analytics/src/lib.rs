@@ -33,7 +33,6 @@ mod event;
 mod install_id;
 mod notice;
 mod properties;
-mod serving_hardware;
 mod version_state;
 
 pub use consent::{
@@ -44,10 +43,7 @@ pub use consent::{
 pub use event::{Event, Label, Properties, Value, bucket_count, bucket_duration_secs, gigabytes};
 pub use install_id::{INSTALL_ID_FILE, InstallId, load, load_or_create, state_dir};
 pub use notice::{NOTICE, NOTICE_MARKER_FILE};
-pub use properties::{BuildChannel, LIB_NAME, base_properties, exec_env};
-pub use serving_hardware::{
-    ServingHardware, backend_of_device, serving_hardware, set_serving_hardware,
-};
+pub use properties::{BuildChannel, LIB_NAME, base_properties, exec_env, is_internal_run};
 pub use version_state::{PendingVersion, VERSION_FILE, VersionTransition};
 
 /// Environment variable the self-updater sets on the binary it `exec`s.
@@ -115,6 +111,12 @@ struct Reporter {
 impl Reporter {
     fn sender(&self) -> Option<mpsc::Sender<Envelope>> {
         self.sender.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// Whether events can still be queued. [`shutdown`] ends that, and so does
+    /// a flush loop that could not start.
+    fn is_open(&self) -> bool {
+        self.sender().is_some_and(|sender| !sender.is_closed())
     }
 }
 
@@ -304,6 +306,15 @@ fn update_trigger() -> &'static str {
     } else {
         "external"
     }
+}
+
+/// Whether [`capture`] can still queue anything: reporting resolved on and
+/// has not shut down. Check it before collecting something expensive.
+pub fn is_reporting() -> bool {
+    REPORTER
+        .get()
+        .and_then(Option::as_ref)
+        .is_some_and(Reporter::is_open)
 }
 
 /// Queue one event. Never blocks; drops the event if the queue is full.

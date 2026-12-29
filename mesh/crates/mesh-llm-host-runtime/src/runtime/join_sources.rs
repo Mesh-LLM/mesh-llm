@@ -207,11 +207,13 @@ pub(crate) fn resolve_invite_tokens(
     literals: &[String],
     join_files: &[PathBuf],
     config_override: Option<&Path>,
+    use_default_join_token_file: bool,
 ) -> ResolvedJoinTokens {
     let inline_env = std::env::var(MESH_LLM_JOIN_ENV).ok();
     let mut environment_files = environment_join_token_files();
-    if let Some(default) =
-        default_join_token_file_candidate(config_override, join_files, &environment_files)
+    if use_default_join_token_file
+        && let Some(default) =
+            default_join_token_file_candidate(config_override, join_files, &environment_files)
     {
         environment_files.push(default);
     }
@@ -234,6 +236,7 @@ pub(crate) fn file_backed_join_tokens(options: &RuntimeOptions) -> Vec<String> {
         &options.join,
         &options.join_files,
         options.config.as_deref(),
+        options.use_default_join_token_file,
     )
     .file_tokens
 }
@@ -254,6 +257,7 @@ pub(crate) fn validate_join_token_sources(options: &RuntimeOptions) -> Result<()
         &options.join,
         &options.join_files,
         options.config.as_deref(),
+        options.use_default_join_token_file,
     );
     if let Some(first) = resolved.errors.first() {
         bail!("{first}");
@@ -398,7 +402,7 @@ mod tests {
         let config = temp.path().join("config.toml");
         token_file(temp.path(), DEFAULT_JOIN_TOKEN_FILE_NAME, "default-token\n");
 
-        let resolved = resolve_invite_tokens(&[], &[], Some(&config));
+        let resolved = resolve_invite_tokens(&[], &[], Some(&config), true);
 
         assert!(resolved.errors.is_empty(), "{:?}", resolved.errors);
         assert_eq!(resolved.tokens, ["default-token"]);
@@ -407,6 +411,10 @@ mod tests {
             ["default-token"],
             "the default file is file-backed, so its token must stay rotatable"
         );
+
+        let in_memory = resolve_invite_tokens(&["app-token".into()], &[], Some(&config), false);
+        assert_eq!(in_memory.tokens, ["app-token"]);
+        assert!(in_memory.file_tokens.is_empty());
     }
 
     #[test]
@@ -414,7 +422,7 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let config = temp.path().join("config.toml");
 
-        let resolved = resolve_invite_tokens(&[], &[], Some(&config));
+        let resolved = resolve_invite_tokens(&[], &[], Some(&config), true);
 
         assert!(
             resolved.tokens.is_empty(),
@@ -434,7 +442,7 @@ mod tests {
         let config = temp.path().join("config.toml");
         token_file(temp.path(), DEFAULT_JOIN_TOKEN_FILE_NAME, "   \n");
 
-        let resolved = resolve_invite_tokens(&[], &[], Some(&config));
+        let resolved = resolve_invite_tokens(&[], &[], Some(&config), true);
 
         assert!(
             resolved.tokens.is_empty(),
@@ -456,7 +464,8 @@ mod tests {
         let explicit = token_file(temp.path(), "explicit.token", "explicit-token\n");
         token_file(temp.path(), DEFAULT_JOIN_TOKEN_FILE_NAME, "default-token\n");
 
-        let resolved = resolve_invite_tokens(&[], std::slice::from_ref(&explicit), Some(&config));
+        let resolved =
+            resolve_invite_tokens(&[], std::slice::from_ref(&explicit), Some(&config), true);
 
         assert!(resolved.errors.is_empty(), "{:?}", resolved.errors);
         assert_eq!(resolved.tokens, ["explicit-token"]);

@@ -39,12 +39,26 @@ Illustrative page:
     "workload_class": "document_ocr",
     "availability": "available",
     "operations": ["document_ocr"],
+    "metadata": {
+      "workload_class": "document_ocr",
+      "artifact_format": "onnx",
+      "operations": ["document_ocr"],
+      "input_modalities": ["image"],
+      "output_modalities": ["text"]
+    },
     "providers": [{
       "provider_id": "node-a",
       "local": false,
       "workload_class": "document_ocr",
       "available": true,
-      "operations": ["document_ocr"]
+      "operations": ["document_ocr"],
+      "metadata": {
+        "workload_class": "document_ocr",
+        "artifact_format": "onnx",
+        "operations": ["document_ocr"],
+        "input_modalities": ["image"],
+        "output_modalities": ["text"]
+      }
     }]
   }],
   "next_cursor": null
@@ -57,7 +71,7 @@ returns `503`. Filters combine with AND:
 
 | Parameter | Values |
 |---|---|
-| `workload_class` | `causal_generation`, `embedding`, `rerank`, `encoder_decoder`, `speech_synthesis`, `decision`, `speech_recognition`, `document_ocr`, `unknown` |
+| `workload_class` | `causal_generation`, `embedding`, `rerank`, `encoder_decoder`, `speech_synthesis`, `decision`, `speech_recognition`, `document_ocr`, `image_text_similarity`, `depth_estimation`, `image_classification`, `transcription`, `unknown` |
 | `kind` | `llm`, `model`, `virtual` |
 | `available` | `true` or `false` |
 | `limit` | 1–500; default 100 |
@@ -87,6 +101,13 @@ list describes what at least one provider advertises, not every replica.
 Each provider retains its own optional `workload_class`, `capabilities`,
 `metadata`, `runtime`, `thinking` and `requires`, plus plugin/endpoint identifiers
 where available. Missing facts mean unknown. In particular:
+
+- Skippy's served-model metadata is the source for ONNX `artifact_format`,
+  `operations`, and input/output modalities. Mesh preserves those values in the
+  provider metadata, gossips them to peers, and exposes common values on the
+  model entry when every provider agrees. For example, a MiniLM ONNX embedder
+  reports `artifact_format: "onnx"`, `operations: ["embedding"]`,
+  `input_modalities: ["text"]`, and `output_modalities: ["embedding"]`.
 
 - `runtime.context_length` is the provider's serving limit; native capacity is
   not a guarantee of that serving limit.

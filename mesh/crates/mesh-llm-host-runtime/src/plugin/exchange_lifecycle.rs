@@ -13,6 +13,7 @@ use skippy_inference_api::wire_bytes::{WireBytesCommitment, WireBytesObserver, c
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
+use super::exchange_denial::DenySource;
 use super::{PluginManager, proto};
 #[path = "exchange_metadata.rs"]
 mod exchange_metadata;
@@ -39,9 +40,10 @@ pub(super) struct ExchangeHealth {
 #[derive(Debug, Default)]
 pub(crate) struct PhaseResult {
     pub denied: bool,
-    /// The denying plugin's status when it asked for one other than 403.
-    /// Validated to `402` by [`valid_decision`]; a 403 deny leaves it unset.
-    pub deny_status: Option<u16>,
+    /// The deny that answers the caller: its status and its reason.
+    pub deny_source: Option<DenySource>,
+    /// The request came from a mesh peer, as its session was told.
+    pub peer_caller: bool,
     pub required_failure: bool,
     pub incomplete: bool,
     pub evidence_unavailable: bool,
@@ -52,11 +54,9 @@ pub(crate) struct PhaseResult {
 
 impl PhaseResult {
     fn merge(&mut self, other: Self) {
-        self.deny_status = merged_deny_status(
-            self.denied.then_some(self.deny_status),
-            other.denied.then_some(other.deny_status),
-        );
         self.denied |= other.denied;
+        self.deny_source = DenySource::merge(self.deny_source.take(), other.deny_source);
+        self.peer_caller |= other.peer_caller;
         self.required_failure |= other.required_failure;
         self.incomplete |= other.incomplete;
         self.evidence_unavailable |= other.evidence_unavailable;
@@ -74,26 +74,28 @@ impl PhaseResult {
     pub(crate) fn is_candidate_deny(&self) -> bool {
         self.denied && !self.required_failure
     }
+    /// The text a denied caller reads: the denying plugin's reason on this
+    /// node's own callers, `fallback` for a mesh peer or a plugin that gave
+    /// none.
+    pub(crate) fn deny_message<'a>(&'a self, caller_is_peer: bool, fallback: &'a str) -> &'a str {
+        self.deny_source
+            .as_ref()
+            .filter(|_| !caller_is_peer)
+            .and_then(|source| source.reason.as_deref())
+            .unwrap_or(fallback)
+    }
     pub(crate) fn error_status(&self) -> Option<u16> {
         if self.denied {
-            Some(self.deny_status.unwrap_or(403))
+            Some(
+                self.deny_source
+                    .as_ref()
+                    .map_or(403, |source| source.status),
+            )
         } else if self.required_failure {
             Some(503)
         } else {
             None
         }
-    }
-}
-
-/// Each side is `None` when that plugin did not deny, `Some(None)` for a
-/// plain 403 deny and `Some(Some(402))` for a satisfiable one. A hard 403
-/// from any plugin outranks a satisfiable 402 from another: the caller
-/// cannot buy its way past the stricter gate.
-fn merged_deny_status(mine: Option<Option<u16>>, theirs: Option<Option<u16>>) -> Option<u16> {
-    match (mine, theirs) {
-        (Some(None), _) | (_, Some(None)) | (None, None) => None,
-        (Some(Some(a)), Some(Some(b))) => Some(a.min(b)),
-        (Some(Some(status)), None) | (None, Some(Some(status))) => Some(status),
     }
 }
 
@@ -260,7 +262,7 @@ impl PluginManager {
                 ..Default::default()
             };
         };
-        let tier = {
+        let (tier, peer_caller) = {
             let state = state.lock().unwrap();
             // A dispatch names its own exchange (a model re-pick is a new
             // exchange of the same session); only an event that carries no id
@@ -274,7 +276,7 @@ impl PluginManager {
             if !state.request_id.is_empty() {
                 event["request_id"] = json!(state.request_id);
             }
-            state.tier
+            (state.tier, state.peer_caller)
         };
         event["observation_id"] = json!(observation_id);
         if let Some(id) = event["backend_exchange_id"].as_str() {
@@ -301,6 +303,7 @@ impl PluginManager {
             crate::mesh::request_tier::with_request_tier(tier, self.exchange_phase(event.clone()))
                 .await,
         );
+        result.peer_caller = peer_caller;
         let mut state = state.lock().unwrap();
         let skipped = more_candidates && result.is_candidate_deny();
         // A hook that failed to observe the skipped attempt still leaves the
@@ -390,14 +393,10 @@ impl PluginManager {
         let mut result = self
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
-        result.merge(self.exchange_phase_before(event, None).await);
+        result.merge(self.exchange_phase_since(event, Instant::now()).await);
         result
     }
-    async fn exchange_phase_before(
-        &self,
-        event: Value,
-        outer_deadline: Option<Instant>,
-    ) -> PhaseResult {
+    async fn exchange_phase_since(&self, event: Value, started: Instant) -> PhaseResult {
         let endpoint = event["endpoint"].as_str().unwrap_or_default();
         let phase = event["phase"].as_str().unwrap_or_default();
         let mut subscriptions = Vec::new();
@@ -433,20 +432,10 @@ impl PluginManager {
                 subscriptions.push((name, plugin, declaration, grant, revision));
             }
         }
-        // All policies share one absolute host deadline. No serial timeout multiplication.
-        let mut deadline = Instant::now()
-            + Duration::from_millis(
-                subscriptions
-                    .iter()
-                    .map(|(_, _, _, g, _)| g.deadline_ms)
-                    .min()
-                    .unwrap_or(1),
-            );
-        if let Some(outer) = outer_deadline {
-            deadline = deadline.min(outer);
-        }
         let mut tasks = FuturesUnordered::new();
         for (name, plugin, declaration, grant, mut revision) in subscriptions {
+            // Charge every hook from the same start, but only against its own grant.
+            let deadline = started + Duration::from_millis(grant.deadline_ms);
             let projected = project_event(event.clone(), &grant, name);
             tasks.push(async move {
                 let unavailable = {
@@ -690,9 +679,10 @@ fn valid_decision(
 
 fn phase_result(name: &str, decision: OpenAiExchangeDecision) -> PhaseResult {
     let prefix = annotation_prefix(name);
+    let denied = decision.decision == OpenAiAdmissionDecision::Deny;
     PhaseResult {
-        denied: decision.decision == OpenAiAdmissionDecision::Deny,
-        deny_status: decision.status.filter(|status| *status != 403),
+        denied,
+        deny_source: denied.then(|| DenySource::new(name, decision.status, decision.reason)),
         headers: decision.response_headers,
         annotations: decision
             .annotations
@@ -745,6 +735,9 @@ struct EmissionState {
     /// The exchange's request tier: a phase reached from the backend runs on
     /// the backend's task, not the request's.
     tier: crate::mesh::request_tier::InferenceRequestTier,
+    /// A mesh peer sent the request, so a later phase's deny keeps its
+    /// plugin's reason from the caller.
+    peer_caller: bool,
 }
 
 const MAX_DEFERRED_AUDIT_TERMINALS: usize = 256;
@@ -836,25 +829,12 @@ impl ExchangeSession {
             _ => "backend_error",
         }
     }
+    /// Record that a mesh peer sent this exchange's request.
+    pub(crate) fn mark_peer_caller(&self) {
+        self.emission.lock().unwrap().peer_caller = true;
+    }
     pub(crate) async fn begin(manager: &PluginManager, mut event: Value) -> (Self, PhaseResult) {
         let started = Instant::now();
-        let budget = Duration::from_millis(
-            manager
-                .inner
-                .plugins
-                .keys()
-                .filter_map(|name| manager.effective_exchange_grant(name))
-                .filter(|grant| {
-                    grant
-                        .endpoints
-                        .iter()
-                        .any(|endpoint| event["endpoint"] == endpoint.as_str())
-                })
-                .map(|grant| grant.deadline_ms)
-                .min()
-                .unwrap_or(1),
-        );
-        let deadline = Instant::now() + budget;
         let tier = crate::mesh::request_tier::current_request_tier();
         let scope = crate::mesh::current_private_scope();
         let private_observers = match &scope {
@@ -870,16 +850,10 @@ impl ExchangeSession {
         let mut result = manager
             .exchange_permissions_preflight(event["endpoint"].as_str().unwrap_or_default())
             .await;
-        result.merge(
-            manager
-                .exchange_phase_before(event.clone(), Some(deadline))
-                .await,
-        );
+        result.merge(manager.exchange_phase_since(event.clone(), started).await);
         // Response-stream negotiation has its own bounded phase budget. A slow
         // successful request hook must not exhaust a required response observer.
-        let copies =
-            super::exchange_streams::ResponseCopies::open(manager, &event, Instant::now() + budget)
-                .await;
+        let copies = super::exchange_streams::ResponseCopies::open(manager, &event).await;
         let (unavailable, required) = copies.admission_failure();
         result.incomplete |= unavailable;
         result.evidence_unavailable |= unavailable;
@@ -898,6 +872,7 @@ impl ExchangeSession {
             evidence_unavailable: result.evidence_unavailable,
             internal_hook_failure: result.internal_hook_failure,
             tier,
+            peer_caller: false,
             ..Default::default()
         }));
         manager
@@ -1031,6 +1006,7 @@ impl ExchangeSession {
                 {
                     audit.outcome().await
                 }
+                // No verdict was read, so nothing gives a no-audit reason.
                 _ => crate::network::receipt_audit::ReceiptAuditOutcome::status_only(
                     ReceiptAuditStatus::Unverified,
                 ),
@@ -1044,6 +1020,15 @@ impl ExchangeSession {
             }
             if let Some(evidence_digest) = outcome.receipt_evidence_digest {
                 event["receipt_evidence_digest"] = json!(evidence_digest);
+            }
+            if let Some(reason) = outcome.no_audit_reason {
+                event["receipt_no_audit_reason"] = json!(reason.code());
+            }
+            if let Some(action) = outcome.peer_action {
+                event["receipt_peer_action"] = json!(action.code());
+                if let Some(until_ms) = action.blocked_until_ms() {
+                    event["receipt_block_until_ms"] = json!(until_ms);
+                }
             }
         }
         event
@@ -1163,6 +1148,10 @@ impl Drop for ExchangeSession {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "exchange_deadline_tests.rs"]
+mod deadline_tests;
 
 #[cfg(test)]
 #[path = "exchange_terminal_tests.rs"]

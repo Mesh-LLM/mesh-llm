@@ -225,4 +225,3 @@ export class LogAuditCursor {
 }
 
 export type LogReplayChannel = 'requests' | 'operations' | 'system'
-export type LogAuditChannel = 'audit'

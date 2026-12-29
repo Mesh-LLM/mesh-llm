@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use mesh_llm_events::{OutputEvent, emit_event};
 
 use super::capacity::runtime_model_required_bytes;
-use super::context_planning::{RuntimeResourcePlanBreakdown, RuntimeResourcePlanSource};
+use super::context_planning::RuntimeResourcePlanBreakdown;
 use super::local::{
     LocalOpenAiModelStartSpec, LocalRuntimeBackendHandle, LocalRuntimeModelHandle, ModelLoadSource,
     report_model_loaded_analytics,
@@ -186,8 +186,17 @@ pub(super) async fn start_local_laya_model(
             planned_kv_bytes: 0,
             kv_bytes_per_token: 0,
             compute_charge_bytes: reserve,
-            planning_source: RuntimeResourcePlanSource::StaticEstimate,
-            measured_fit: None,
+            usable_post_weight_budget_bytes: (spec.capacity_budget_bytes)
+                .saturating_sub(weight_bytes),
+            recurrent_bytes: 0,
+            cost_authority: super::context_planning::CostAuthority::StaticEstimate,
+            fit: super::context_planning::direct_load_fit(
+                spec.capacity_budget_bytes,
+                weight_bytes,
+                (weight_bytes).saturating_add(reserve),
+                1,
+                max_len,
+            ),
             slots: 1,
             context_length: max_len,
             slots_auto: false,
@@ -247,6 +256,7 @@ pub(super) async fn start_local_laya_model(
             slots: 1,
             capabilities,
             workload_class: mesh::ModelWorkloadClass::Decision,
+            discovery_metadata: None,
             thinking: None,
             receipts: false,
             inner: LocalRuntimeBackendHandle::Dedicated {
@@ -275,18 +285,23 @@ mod tests {
 
     #[test]
     fn accelerator_opt_in_resolves_before_capacity_pool_selection() {
+        use crate::runtime::runtime_registry::{RuntimeCapacityTarget, runtime_capacity_for_model};
+
         let device = resolve_laya_device_with_env(None, None, Some("true"));
         let metadata = meta(1024, 768, 12);
 
         assert_eq!(device.as_deref(), Some("auto"));
         assert_eq!(
-            super::super::runtime_registry::runtime_capacity_pool_for_model(
-                Some(&metadata),
-                None,
-                device.as_deref(),
-                2_000,
-            ),
-            crate::runtime::RuntimeCapacityPool::Node
+            runtime_capacity_for_model(RuntimeCapacityTarget {
+                compact_meta: Some(&metadata),
+                pinned_gpu: None,
+                device_override: device.as_deref(),
+                cpu_onnx: false,
+                node_capacity_bytes: 3_000,
+                host_ram_capacity_bytes: 2_000,
+                cpu_onnx_capacity_bytes: 0,
+            }),
+            (crate::runtime::RuntimeCapacityPool::Node, 3_000)
         );
     }
 

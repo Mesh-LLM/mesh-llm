@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Download the Skippy native runtime published for the Skippy release pinned
-# in Cargo.toml, check it against the release's checksums, and unpack it.
+# Download the Skippy native runtime when the Skippy commit pinned in
+# Cargo.lock is a published release, check it against the release's checksums,
+# and unpack it.
 #
 #   scripts/fetch-skippy-runtime.sh <out-dir> [backend] [windows-target]
 #
@@ -9,9 +10,10 @@
 # <out-dir> ends up as a directory of packaged runtimes, the same shape a
 # source build writes.
 #
-# Exit 3 means there is nothing to download: the pin is not a Skippy release,
-# or that release has no package for this machine and backend. The caller can
-# then build from source. Any other failure is a real error.
+# Mesh tracks Skippy main, so most pins are not a release. Exit 3 means there
+# is nothing to download: the pinned commit is not a Skippy release, or that
+# release has no package for this machine and backend. The caller can then
+# build from source. Any other failure is a real error.
 set -euo pipefail
 
 (($# >= 1 && $# <= 3)) || { sed -n '2,14s/^# \{0,1\}//p' "${BASH_SOURCE[0]}" >&2; exit 2; }

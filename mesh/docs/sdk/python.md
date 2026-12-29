@@ -27,6 +27,19 @@ native runtime. Set `owner_key_path` to a Mesh LLM owner keystore path when
 owner identity is required. The old in-memory keypair hex constructor and
 `Client` class have been removed.
 
+With a matching native bridge, `Node.from_config()` starts from SDK defaults.
+Pass a mapping to configure startup options and the full `mesh` settings,
+including models and plugins. See the
+[in-memory configuration reference](../SDK.md#in-memory-node-configuration).
+
+```python
+async with Node.from_config({
+    "mode": "client",
+    "mesh": {"plugin": [{"name": "telemetry", "enabled": False}]},
+}) as node:
+    models = await node.inference.list_models()
+```
+
 Streaming is available through `node.inference.stream_chat_completions(...)`
 and `stream_responses(...)`; each event carries the original SSE data and raw
 frame. See [native runtime guidance](../SDK.md#native-runtime-artifacts).

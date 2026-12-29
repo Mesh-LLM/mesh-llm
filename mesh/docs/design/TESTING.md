@@ -40,6 +40,23 @@ mesh-llm gpus detect --json | jq .
 - In the shipped Skippy-enabled binary, platform tools alone are not enough: if the embedded backend does not enumerate a GPU, the node should report CPU-only rather than advertising probe-visible GPU capacity
 - `--json` emits machine-readable inventory and benchmark payloads suitable for automation
 
+### 0-sim. Synthetic runtime and virtual hardware personas (no Skippy / weights required)
+
+For fast local verification of hardware tiers, capacity budgets, multi-node QUIC routing, OpenAI tool-calling/streaming, and fault injection without compiling a Skippy native runtime or downloading model weights:
+
+```bash
+just build-sim
+just test-sim
+```
+
+- Hardware personas (`MESH_LLM_SIM_HARDWARE`): `cpu-only-16gb`, `8gb-rtx4060`, `24gb-rtx4090`, `2x24gb-3090`, `mac-64gb-unified`, `mac-128gb-unified`, `rocm-gfx1151`, `mi300x-192gb`, inline JSON, or `@path.json`.
+- Virtual models (`--model sim://...`): `sim://small-1b`, `sim://qwen3-8b`, `sim://vision-7b`, `sim://coder-32b`, `sim://llama-70b`, `sim://moe-120b`, `sim://embed-small`, or parameterized `sim://name?size_gb=12&ctx=16384&vision=true&reasoning=true`.
+- Interactive isolated clusters: `just sim-cluster --preset hetero-2node --hold` (presets: `single`, `host-client`, `hetero-2node`, `failover-2host`, or custom `--node name=...,role=serve|client,persona=...,model=sim://...,join=...`).
+- Live fault injection (loopback management API, `Content-Type: application/json`):
+  - `GET http://127.0.0.1:<console>/api/sim/state`
+  - `POST http://127.0.0.1:<console>/api/sim/fault` (`fail_load_error`, `fail_next_requests`, `fail_error_kind`, `fail_mid_stream_after_tokens`, `stall_after_tokens`, `stall_ms`, `ttft_ms`, `token_delay_ms`, `override_reply`, `force_tool_call`, `reset`).
+- Safety guardrails: compiled only under `--features synthetic-runtime` (never in default or release builds) and hard-refuses `--publish`, `--auto`, and `--discover`.
+
 ### 0a. Startup config smoke
 
 Create `~/.mesh-llm/config.toml`:
@@ -508,13 +525,18 @@ mesh-llm serve \
 - A short `/v1/chat/completions` request should return an OpenAI-shaped
   response from the layer-package model.
 
-> **CI coverage:** no CI job runs this split today. The two-node split smoke
-> (`scripts/ci-two-node-split-smoke.sh`), `.github/workflows/smoke.yml` and
-> `scripts/skippy-ci-smoke.sh` left this repository with the in-tree Skippy
-> crates (#3193). The nearest remaining job is
-> `scripts/ci-two-node-client-serving-smoke.sh`: two nodes, but it only tests
-> `client` -> `serve` routing, with the model held entirely on one node. Run
-> the steps above by hand before trusting a change to split serving.
+> **CI coverage:** the `Inference smoke (CPU)` job in `.github/workflows/ci.yml`
+> runs this split with `scripts/ci-two-node-split-smoke.py` (#3261): a seed
+> with `--split` and a worker that joins it, on CPU, in throwaway homes with
+> ephemeral keys. It passes only when the coordinator places stages on two
+> distinct nodes and a chat completion to this layer package comes back. GPU
+> backends and splits over more than two nodes are not covered; run the steps
+> above by hand before trusting a change there. The steps above start and
+> check exactly two stage owners, so they work as a GPU starting point; for a
+> larger split, add workers and, before sending the request, check that the
+> topology lists the expected number of distinct stage owners and that every
+> stage of that topology reports `"state": "ready"` in `statuses`: a topology
+> is listed as soon as it is recorded, while its stages may still be starting.
 >
 > Use real flags only: `--split`, `--max-vram`, `--join`, `--bind-port`,
 > `--port`, `--console`. There is no `--layer-range` flag — layer placement
@@ -633,6 +655,13 @@ mesh-llm unload GLM-4.7-Flash-Q4_K_M
 ### 9a. Local runtime load/unload and local status view
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 # Running node
 mesh-llm serve --model Qwen2.5-0.5B-Instruct-Q4_K_M --console 3131
 
@@ -644,10 +673,10 @@ mesh-llm unload Llama-3.2-1B-Instruct-Q4_K_M
 # REST surface
 curl localhost:3131/api/runtime
 curl localhost:3131/api/runtime/processes
-curl -X POST localhost:3131/api/runtime/models \
+mesh_curl -X POST localhost:3131/api/runtime/models \
   -H 'Content-Type: application/json' \
   -d '{"model":"Llama-3.2-1B-Instruct-Q4_K_M"}'
-curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
+mesh_curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 ```
 
 - `mesh-llm status` shows the local models currently backed by running inference processes, including PID when present
@@ -665,15 +694,15 @@ curl -X DELETE localhost:3131/api/runtime/models/Llama-3.2-1B-Instruct-Q4_K_M
 
 ```bash
 cd mesh/crates/mesh-llm-ui/
-npm run test:run
-npm run typecheck
+pnpm test
+pnpm run typecheck
 just build
 ```
 
 - Live badges show only `Client`, `Standby`, `Loading`, and `Serving`
 - Wakeable capacity renders in a separate section from topology peers and live nodes
 - Wakeable entries do not appear in the topology peer list
-- Validation uses `npm run test:run`, `npm run typecheck`, and `just build`
+- Validation uses `pnpm test`, `pnpm run typecheck`, and `just build`
 - `just build` must leave `target/debug/mesh-llm` with exactly one adjacent
   `target/debug/native-runtimes/<runtime-id>/` tree. Validate it with
   `./target/debug/mesh-llm --log-format json runtime list`; CI also starts the
@@ -751,7 +780,7 @@ mesh-llm serve --model Qwen2.5-3B
 mesh-llm
 ```
 
-- Prints the same usage/help text as `mesh-llm --help`
+- Prints the compact usage summary (the same text as `mesh-llm -h`); the full help is `mesh-llm --help`
 - No ports are bound
 - `curl localhost:3131/api/status` fails to connect
 
@@ -802,6 +831,24 @@ curl localhost:3131/api/discover # Nostr meshes (current mesh marked by mesh_id)
 - Verify only the first request reaches the selected upstream.
 - Verify the proxy closes the routed connection after the first response.
 - Verify the upstream-observed request includes `Connection: close`.
+
+### 24a. Responses WebSocket ingress contract
+
+- Upgrade `GET /v1/responses` on the full local Mesh API and run the seven
+  official cases: basic, sequential, same-socket `store:false` continuation,
+  reconnect recovery, missing previous response, failed-continuation eviction,
+  and a compacted new chain.
+- Send the first masked frame in the same write as the HTTP upgrade and verify
+  it is processed.
+- Change the target snapshot between two turns and verify the second turn uses
+  the refreshed route while the connection-local continuation remains at the
+  original ingress.
+- Close the client during active work and verify the existing downstream
+  disconnect path cancels local or remote generation.
+- Through a real authenticated peer QUIC HTTP tunnel, verify the same upgrade
+  is rejected rather than forwarded or re-routed.
+- The deterministic crate fixture uses loopback listeners and a fake model
+  backend; it requires no external network or model download.
 
 ### 25. OpenAI guardrail corpus smoke
 
@@ -862,6 +909,8 @@ implementation gate.
 - Kill a node, restart it with `--join <token>`
 - Rejoin loop (60s) reconnects to bootstrap if connection drops
 - Inbound reconnection clears dead_peers entry
+- The first connection back after losing all of them, in either direction, clears
+  every dead_peers entry, so a node that was itself offline finds the whole mesh again
 - Model goes warm again, cross-model routing resumes
 
 ### 13. Gossip stability
@@ -984,14 +1033,21 @@ Expected checks:
 Manual spot checks if the harness fails:
 
 ```bash
+# POST and DELETE here need the token that the node writes when it starts.
+mesh_curl() {
+  printf 'Authorization: Bearer %s' \
+    "$(cat "${MESH_LLM_OWNER_CONTROL_TOKEN_FILE:-$HOME/.mesh-llm/owner-control-token-v2}")" |
+    curl -sS --noproxy localhost -H @- "$@"
+}
+
 mesh-llm runtime bootstrap --port 3131 --json
 mesh-llm runtime get-config --port 3131 --endpoint '<control-endpoint>' --json
 mesh-llm runtime scan-refresh --port 3131 --endpoint '<control-endpoint>' --json
 curl -s localhost:3131/api/runtime/control-bootstrap | jq .
-curl -s -X POST localhost:3131/api/runtime/control/get-config \
+mesh_curl -X POST localhost:3131/api/runtime/control/get-config \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
-curl -s -X POST localhost:3131/api/runtime/control/scan-refresh \
+mesh_curl -X POST localhost:3131/api/runtime/control/scan-refresh \
   -H 'Content-Type: application/json' \
   -d '{"endpoint":"<control-endpoint>"}' | jq .
 ```

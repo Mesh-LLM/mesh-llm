@@ -13,12 +13,15 @@ fn external_plugin_startup_policy_is_resolved() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "metrics".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: Some("mesh-llm-plugin-metrics".into()),
             args: Vec::new(),
@@ -54,12 +57,15 @@ fn optional_missing_installed_plugin_becomes_inactive_summary() {
     let config = MeshConfig {
         plugins: vec![PluginConfigEntry {
             operation_bindings: Vec::new(),
+            approve_operations: Vec::new(),
             name: "missing-optional".into(),
             enabled: Some(true),
             web_ui_enabled: None,
             web_ui_primary_tab: None,
             allow_peer_blocks: None,
             allow_inference_observation: None,
+            allow_receipt_evidence: None,
+            exclusive_gpu: None,
             openai_exchange_grant: None,
             command: None,
             args: Vec::new(),
@@ -275,6 +281,72 @@ async fn optional_plugin_load_failure_becomes_inactive_summary() {
     assert!(!summaries[0].error.as_deref().unwrap_or_default().is_empty());
 }
 
+/// The host waits for a plugin's process only while that can still connect.
+#[tokio::test]
+async fn a_plugin_that_exits_with_an_error_is_reported_at_once_with_its_code() {
+    let command = super::runtime::tests::exiting_test_command(3);
+    let command = command.as_std();
+    let specs = ResolvedPlugins {
+        externals: vec![ExternalPluginSpec {
+            operation_bindings: Vec::new(),
+            openai_exchange_grant: None,
+            name: "dead".into(),
+            command: command.get_program().to_string_lossy().into_owned(),
+            args: command
+                .get_args()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect(),
+            #[cfg(test)]
+            test_url: None,
+            env: BTreeMap::new(),
+            settings: Default::default(),
+            startup: PluginStartupOptions {
+                optional: true,
+                connect_timeout: std::time::Duration::from_secs(600),
+                ..PluginStartupOptions::default()
+            },
+            web_ui_enabled: None,
+            web_ui_primary_tab: None,
+            endpoint_models: None,
+            installed_metadata: None,
+        }],
+        inactive: Vec::new(),
+    };
+    let (mesh_tx, _mesh_rx) = mpsc::channel(1);
+
+    let manager = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        PluginManager::start(&specs, private_host_mode(), mesh_tx),
+    )
+    .await
+    .expect("the start must not wait for a process that is gone")
+    .expect("optional plugin failure must not stop manager startup");
+    let summaries = manager.list().await;
+    manager.shutdown().await;
+
+    assert_eq!(summaries[0].status, "error");
+    let error = summaries[0].error.as_deref().unwrap_or_default();
+    assert!(
+        error.contains("'dead' exited before it connected") && error.ends_with(": 3)"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_load_failure_tells_the_whole_story_without_url_secrets() {
+    let error = anyhow::Error::new(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        .context("GET https://example.com/a?token=hunter2")
+        .context("Failed to launch plugin 'demo'");
+    let spec = in_process_builtin_spec("demo");
+
+    let summary = PluginManager::plugin_load_failure_summary(&spec, &error);
+
+    let text = summary.error.expect("the failure is reported");
+    assert!(text.contains("Failed to launch plugin 'demo'"), "{text}");
+    assert!(text.contains("permission denied"), "{text}");
+    assert!(!text.contains("hunter2"), "{text}");
+}
+
 #[tokio::test]
 async fn remote_connect_failures_honor_required_and_optional_policy() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("reserve address");
@@ -379,107 +451,5 @@ async fn lazy_start_plugin_does_not_block_manager_startup() {
             .as_deref()
             .unwrap_or_default()
             .contains("lazy")
-    );
-}
-
-fn builtin_toggle_entry(name: &str, enabled: Option<bool>) -> PluginConfigEntry {
-    PluginConfigEntry {
-        operation_bindings: Vec::new(),
-        name: name.into(),
-        enabled,
-        web_ui_enabled: None,
-        web_ui_primary_tab: None,
-        allow_peer_blocks: None,
-        allow_inference_observation: None,
-        openai_exchange_grant: None,
-        command: None,
-        args: Vec::new(),
-        models: None,
-        settings: Default::default(),
-        startup: PluginStartupConfig::default(),
-    }
-}
-
-fn resolves_moa(config: &MeshConfig) -> bool {
-    resolve_plugins(config, private_host_mode())
-        .unwrap()
-        .externals
-        .iter()
-        .any(|spec| spec.name == MOA_PLUGIN_ID)
-}
-
-#[test]
-#[serial_test::serial]
-fn builtin_moa_plugin_is_off_unless_configured() {
-    let default_config = MeshConfig::default();
-    assert!(
-        !resolves_moa(&default_config),
-        "mesh stays a single-model directive without a `mesh-moa` entry"
-    );
-
-    let listed = MeshConfig {
-        plugins: vec![builtin_toggle_entry(MOA_PLUGIN_ID, None)],
-        ..MeshConfig::default()
-    };
-    assert!(
-        resolves_moa(&listed),
-        "listing the entry enables the committee"
-    );
-    let resolved = resolve_plugins(&listed, private_host_mode()).unwrap();
-    let spec = resolved
-        .externals
-        .iter()
-        .find(|spec| spec.name == MOA_PLUGIN_ID)
-        .unwrap();
-    assert!(spec.command.is_empty(), "served in-process, not as a child");
-    assert!(!spec.startup.optional);
-
-    let disabled = MeshConfig {
-        plugins: vec![builtin_toggle_entry(MOA_PLUGIN_ID, Some(false))],
-        ..MeshConfig::default()
-    };
-    assert!(!resolves_moa(&disabled));
-
-    let mut misconfigured = builtin_toggle_entry(MOA_PLUGIN_ID, None);
-    misconfigured.command = Some("mesh-llm-plugin-moa".into());
-    let error = resolve_plugins(
-        &MeshConfig {
-            plugins: vec![misconfigured],
-            ..MeshConfig::default()
-        },
-        private_host_mode(),
-    )
-    .unwrap_err();
-    assert!(
-        error.to_string().contains("only `enabled` may be set"),
-        "unexpected error: {error}"
-    );
-}
-
-#[test]
-#[serial_test::serial]
-fn builtin_moa_plugin_refuses_operation_bindings() {
-    let mut entry = builtin_toggle_entry(MOA_PLUGIN_ID, None);
-    entry.operation_bindings = vec![mesh_llm_config::PluginOperationBinding {
-        name: "storage".into(),
-        provider: "blobstore".into(),
-        capability: None,
-        setup_directory: false,
-        profile: String::new(),
-        setup_operation: String::new(),
-        setup_input_json: String::new(),
-        operations: vec!["get".into()],
-    }];
-    let error = resolve_plugins(
-        &MeshConfig {
-            plugins: vec![entry],
-            ..MeshConfig::default()
-        },
-        private_host_mode(),
-    )
-    .unwrap_err();
-    assert!(
-        error.to_string().contains("only `enabled` may be set"),
-        "unexpected error: {error}"
     );
 }

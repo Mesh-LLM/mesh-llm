@@ -465,7 +465,10 @@ fn parse_hf_package_ref(package_ref: &str) -> Result<HfPackageRef> {
         .split_once('@')
         .context("artifact transfer requires an explicit immutable hf://namespace/repo@revision")?;
     anyhow::ensure!(
-        repo.split('/').count() == 2 && repo.split('/').all(is_safe_hf_repo_component),
+        repo.split('/').count() == 2
+            && repo
+                .split('/')
+                .all(crate::models::local::is_safe_hf_repo_component),
         "HF package repo id must look like namespace/repo"
     );
     let revision = revision.trim();
@@ -478,19 +481,6 @@ fn parse_hf_package_ref(package_ref: &str) -> Result<HfPackageRef> {
         repo: repo.to_string(),
         revision: revision.to_string(),
     })
-}
-
-/// HF repo id components are restricted to `[A-Za-z0-9._-]` and may not be
-/// `.`/`..`; anything else (notably `\\`, which `PathBuf::join` treats as a
-/// separator on Windows) could alias a different cache directory once the
-/// component is joined into the HF cache folder name.
-fn is_safe_hf_repo_component(component: &str) -> bool {
-    !component.is_empty()
-        && component != "."
-        && component != ".."
-        && component
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
 fn is_immutable_revision_hint(revision: &str) -> bool {

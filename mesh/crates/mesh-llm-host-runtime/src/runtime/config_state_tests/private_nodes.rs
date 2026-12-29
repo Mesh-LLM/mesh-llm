@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn a_private_node_list_change_applies_live_and_is_written() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     let mut state = ConfigState::load(&path).expect("load");
     let mut config = state.config().clone();
     config.private.nodes = vec!["ab".repeat(32)];
@@ -16,14 +16,12 @@ fn a_private_node_list_change_applies_live_and_is_written() {
     }
     let written = mesh_llm_config::load_config(Some(&path)).expect("written config");
     assert_eq!(written.private.nodes, vec!["ab".repeat(32)]);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn an_apply_from_a_stale_snapshot_keeps_the_files_private_list() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
         format!("[private]\nnodes = [\"{}\"]\n", "ab".repeat(32)),
@@ -44,14 +42,12 @@ fn an_apply_from_a_stale_snapshot_keeps_the_files_private_list() {
     let written = mesh_llm_config::load_config(Some(&path)).expect("written config");
     assert!(written.private.nodes.is_empty(), "{:?}", written.private);
     assert_eq!(written.gpu.assignment, GpuAssignment::Pinned);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_cli_edit_waits_for_a_pending_apply_and_is_kept() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
         format!("[private]\nnodes = [\"{}\"]\n", "ab".repeat(32)),
@@ -94,14 +90,12 @@ fn a_cli_edit_waits_for_a_pending_apply_and_is_kept() {
     let written = mesh_llm_config::load_config(Some(&path)).expect("written config");
     assert!(written.private.nodes.is_empty(), "{:?}", written.private);
     assert_eq!(written.gpu.assignment, GpuAssignment::Pinned);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn an_apply_is_refused_when_the_file_cannot_be_read() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
         format!("[private]\nnodes = [\"{}\"]\n", "ab".repeat(32)),
@@ -124,14 +118,12 @@ fn an_apply_is_refused_when_the_file_cannot_be_read() {
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
     assert_eq!(state.revision(), 0);
-
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 #[test]
 fn a_hand_edit_made_while_an_apply_is_pending_is_not_written_over() {
     let dir = test_dir();
-    let path = dir.join("config.toml");
+    let path = dir.path().join("config.toml");
     std::fs::write(
         &path,
         format!("[private]\nnodes = [\"{}\"]\n", "ab".repeat(32)),
@@ -158,6 +150,4 @@ fn a_hand_edit_made_while_an_apply_is_pending_is_not_written_over() {
     }
     assert_eq!(std::fs::read_to_string(&path).unwrap(), hand_edit);
     assert_eq!(state.revision(), 0);
-
-    std::fs::remove_dir_all(&dir).ok();
 }

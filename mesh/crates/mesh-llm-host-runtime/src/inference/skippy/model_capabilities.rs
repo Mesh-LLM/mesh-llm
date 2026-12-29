@@ -6,15 +6,16 @@ use skippy_inference_api::thinking::ThinkingControls;
 impl SkippyModelHandle {
     /// Reuse buffer measurements only when the native workload preserves requested lanes.
     pub(crate) fn permits_memory_measurement_reuse(&self) -> bool {
-        workload_preserves_memory_lanes(self.runtime.workload_info().ok())
+        workload_preserves_memory_lanes(self.loaded.runtime.workload_info().ok())
     }
 
     /// Classify the loaded native runtime, including speech-capable projectors.
     pub(crate) fn workload_class(&self) -> Result<crate::mesh::ModelWorkloadClass> {
-        if self.runtime.supports_speech_synthesis() {
+        if self.loaded.runtime.supports_speech_synthesis() {
             return Ok(crate::mesh::ModelWorkloadClass::SpeechSynthesis);
         }
         let workload = self
+            .loaded
             .runtime
             .workload_info()
             .context("read loaded model workload contract")?;
@@ -32,7 +33,7 @@ impl SkippyModelHandle {
 
     /// Advertise System One only when this exact runtime can execute the endpoint.
     pub(crate) fn supports_system_one(&self) -> bool {
-        self.runtime.supports_system_one()
+        self.loaded.runtime.supports_system_one()
     }
 
     /// Render-only reasoning-control observations Skippy produced for this model.

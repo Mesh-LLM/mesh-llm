@@ -2,7 +2,7 @@
 
 ## Repository and instruction scope
 
-This repository is MeshLLM. Its product tree is `mesh/`, and product guidance is in `mesh/AGENTS.md`. Skippy, the inference runtime, lives in its own repository and is built, tested and released there. MeshLLM depends on exact Skippy crates.io versions pinned in the root `Cargo.toml` and `Cargo.lock`; `scripts/skippy-pin.sh` names the matching source commit for runtime fallback builds. MeshLLM loads a packaged Skippy runtime at run time. Do not add Skippy source, llama.cpp patches, GPU runtime builds or Skippy tests here.
+This repository is MeshLLM. Its product tree is `mesh/`, and product guidance is in `mesh/AGENTS.md`. Skippy, the inference runtime, lives in its own repository and is built, tested and released there. MeshLLM depends on the Skippy crates from Skippy's `main` branch, with the resolved commit and package version pinned in the root `Cargo.toml` and `Cargo.lock`; `scripts/skippy-pin.sh` reads that pin for runtime builds. MeshLLM loads a packaged Skippy runtime at run time. Do not add Skippy source, llama.cpp patches, GPU runtime builds or Skippy tests here.
 
 Root `Cargo.toml`, `Cargo.lock`, `.cargo/`, `just/`, `scripts/` and `.github/` are shared infrastructure. There is no `shared/` product tree. Some root scripts forward to `mesh/scripts/`. Build outputs remain at root `target/`, and CI checks Skippy out under `.deps/skippy`. The generated website output is root `docs/`; do not hand-edit it.
 
@@ -21,11 +21,11 @@ The canonical repo-local skills live under `.agents/skills/`; the selectable rel
 
 ## Building
 
-Always use `just`. Never build manually. Bare `just` (or `just build`) downloads the runtime published by the pinned Skippy release (into `target/debug/native-runtimes`), then the MeshLLM host and its console; `just mesh` builds the host alone. The runtime is built from source instead when the pinned release has no package for the machine and backend, when another Skippy source is selected, or with `MESH_LLM_RUNTIME_FROM_SOURCE=1`. `just release-build` builds the release host and no runtime.
+Always use `just`. Never build manually. Bare `just` (or `just build`) builds the Skippy runtime from source at the commit pinned in `Cargo.lock` into `target/debug/native-runtimes` (or downloads a published release runtime when that commit is a release), then the MeshLLM host and its console; `just mesh` builds the host alone. Another Skippy source is selected with `scripts/skippy-source.sh`, and `MESH_LLM_RUNTIME_FROM_SOURCE=1` forces a source build. `just release-build` builds the release host and no runtime. For fast local verification without building Skippy or downloading models, `just build-sim` builds the debug host with `--features synthetic-runtime` (never enabled in default or release builds).
 
 `cargo check` and `cargo build` do not count as complete product builds: they skip the console, and `cargo check` produces no binary. See `mesh/AGENTS.md` for packaging commands and `CONTRIBUTING.md` for the full workflow.
 
-To build against a local Skippy checkout instead of the pinned release, run `scripts/skippy-source.sh <checkout>`, or `scripts/skippy-source.sh --ref <branch|tag|commit|pull/N> [repository-url]` to have it fetched; `scripts/skippy-source.sh --pinned` goes back. The override is `.cargo/skippy-local.toml`, which is not committed. A checkout at another version temporarily changes `Cargo.toml`; do not commit it or the `Cargo.lock` it produces.
+To build against a local Skippy checkout instead of the committed pin, run `scripts/skippy-source.sh <checkout>`, or `scripts/skippy-source.sh --ref <branch|tag|commit|pull/N> [repository-url]` to have it fetched; `scripts/skippy-source.sh --pinned` goes back. The override is `.cargo/skippy-local.toml`, which is not committed; it patches the git source and temporarily rewrites `Cargo.lock` to the checkout. Do not commit either the override or the rewritten lock; `--pinned` restores `Cargo.lock`.
 
 For CI cross-repository testing, put `Skippy-Ref: <branch|tag|full-SHA|pull/N>` in the PR description. All Rust checks use that revision, but it is **test-only**: required merge checks stay red until the directive is removed and fresh CI passes against the committed pin. See `.agents/skills/manage-ci/SKILL.md` before using or changing this flow.
 
@@ -37,6 +37,7 @@ Packagers build MeshLLM from source in a clean environment and install them as s
 - The code compiles with the newer compilers distributions ship, not only with CI's: include what you use.
 - Build steps work with read-only inputs, and installed files stay read-only: keep state under the user's or service's directories. Replacing the binary in place is for release-bundle installs only.
 - Every connection to an outside service a packaged node doesn't need (the update check, release and model catalogs, analytics) can be turned off by a setting, and local features work without a CA bundle.
+- A package that ships the native runtimes builds with `MESH_LLM_BUILD_NO_RUNTIME_DOWNLOAD=1`: startup then downloads no runtime unless `runtime.native_runtime.download = true` or `MESH_LLM_NO_RUNTIME_DOWNLOAD=0` says so (the variable wins over the setting). A test must not assume either default.
 - A distribution build can keep the runpaths of native libraries, and compatibility is checked against the libraries the process actually loads.
 - Prefer platform APIs to spawning system tools (`ps`, `sysctl`, `hostname`); a minimal system may not have them.
 - An empty path or endpoint variable counts as unset: service units and environment files produce them. Validated overrides keep rejecting an empty value (`MESH_LLM_NO_RUNTIME_DOWNLOAD=` fails closed), and presence flags keep their meaning.
@@ -121,7 +122,7 @@ Run Cargo commands serially. Do not run multiple Cargo commands in parallel: thi
 - `just test-all` runs what a pull request must pass except the inference smoke: `just lint`, `just test-rust` and `just test-ui`. Use it for a broad change, and when you change a `just` recipe or a script that CI calls.
 - `--lib` skips the integration-test binaries and the doc tests, and CI runs both, so a `--lib`-only run can be green while CI is red.
 - `cargo clippy --all-targets` type-checks test code but never executes it, so a green Clippy run is not a test run either. Treat a failure caught locally as cheap and a failure caught by pushed CI as expensive.
-- CI's inference smoke (`just smoke <runtime-dir> <model.gguf>`, Unix only) needs a packaged Skippy CPU runtime and a GGUF model. `scripts/fetch-skippy-runtime.sh <dir> cpu` downloads the one the pinned Skippy release published, which is what CI does; `scripts/ci-skippy-runtime.sh` builds it from a Skippy checkout, which CI does only for a named `Skippy-Ref`.
+- CI's inference smoke (`just smoke <runtime-dir> <model.gguf>`, Unix only) needs a packaged Skippy CPU runtime and a GGUF model. `scripts/ci-skippy-runtime.sh` builds it from the selected Skippy checkout at the pinned or overridden commit; `scripts/fetch-skippy-runtime.sh <dir> cpu` downloads a published release only when the pinned commit is a release.
 - For broad refactors, fall back to `cargo check --workspace` (serially).
 - Follow the owning product's additional test and compatibility guidance.
 - When CI fails on a PR, first confirm the failing run belongs to the current head commit and
@@ -131,6 +132,22 @@ Run Cargo commands serially. Do not run multiple Cargo commands in parallel: thi
   keeps stale results from superseded runs.
 
 Repository automation is plain `just` recipes and scripts under `scripts/`, with their tests under `scripts/tests/`. The `tools/xtask` crate and its `cargo xtool` and `cargo xtask` commands were removed with the in-tree Skippy build; do not call them or bring them back. Put logic in a script that can run locally, not in workflow YAML, and wire a new script test into `just lint`.
+
+### Synthetic runtime and virtual hardware personas
+
+When verifying changes to multi-node QUIC routing, gossip, capacity/VRAM math, hardware tiers, `--max-vram`, pinned GPUs, OpenAI streaming/tool-calling, guardrails, request logging, error handling, or the live web console, prefer the compile-gated `synthetic-runtime` build instead of waiting for Skippy builds or multi-GB GGUF downloads:
+
+```bash
+just build-sim                                 # debug binary with --features synthetic-runtime (pass ui=1 to rebuild console)
+just test-sim                                  # unit tests + 2-node live persona, routing, tool-call, and fault smoke
+just sim-cluster --preset hetero-2node --hold  # isolated cluster on ephemeral ports; prints JSON manifest, cleans up on exit
+```
+
+- **Presets (`--preset`)**: `single`, `host-client`, `hetero-2node` (`8gb-rtx4060` + `mac-64gb-unified`), `failover-2host`, or custom topologies via repeatable `--node name=ID,role=serve|client,persona=NAME,model=sim://...,join=PEER`.
+- **Virtual hardware personas (`MESH_LLM_SIM_HARDWARE`)**: `cpu-only-16gb`, `8gb-rtx4060`, `24gb-rtx4090`, `2x24gb-3090`, `mac-64gb-unified`, `mac-128gb-unified`, `rocm-gfx1151`, `mi300x-192gb`, inline JSON, or `@path.json`. Personas flow through the production `hardware::survey()` and VRAM/RAM-offload formulas, including `mesh-llm gpus --json`.
+- **Virtual zero-weight models (`--model sim://...`)**: `sim://small-1b`, `sim://qwen3-8b`, `sim://vision-7b`, `sim://coder-32b`, `sim://llama-70b`, `sim://moe-120b`, `sim://embed-small`, or custom parameterized refs like `sim://custom?size_gb=12&ctx=16384&vision=true&reasoning=true&tools=true`.
+- **Live fault injection & counters** (trusted loopback management API, `Content-Type: application/json`): `GET /api/sim/state` and `POST /api/sim/fault` (`fail_load_error`, `fail_next_requests`, `fail_error_kind`, `fail_mid_stream_after_tokens`, `stall_after_tokens`/`stall_ms`, `ttft_ms`, `token_delay_ms`, `override_reply`, `force_tool_call`, `reset`).
+- **Guardrails**: `synthetic-runtime` is never enabled in default or release builds, and active synthetic nodes hard-refuse `--publish`, `--auto`, and `--discover`. When editing synthetic-runtime code, run Clippy with both default features and `--features synthetic-runtime`. See `mesh/docs/design/TESTING.md` for full details.
 
 ### Tests in clean build environments
 
@@ -172,7 +189,7 @@ Do not rerun otherwise unchanged validation solely because a commit is about to 
 - After Rust changes, run `cargo check` and `cargo clippy --all-targets -- -D warnings` for each touched crate (`-p <crate>`). Follow the owning product's additional validation rules.
 - If a change is reachable from the shipped MeshLLM binary, also run `cargo check -p mesh-llm` and `cargo clippy -p mesh-llm --all-targets -- -D warnings`.
 - Treat Clippy as a required local gate, not a CI-only cleanup step. `cargo check`, `just build`, and formatter success do not catch lints such as `clippy::collapsible-if`; run the warning-denying Clippy command before opening or updating a PR.
-- If you touched tests, public APIs, routing, inference, gossip, plugin protocol, or CLI behavior, run the relevant tests before committing.
+- If you touched tests, public APIs, routing, inference, gossip, plugin API or protocol, or CLI behavior, run the relevant tests before committing.
 - Do not report a build or test step as complete until the command has actually exited with code `0`.
 - Run Rust validation serially. Do not run multiple `cargo` commands at the same time.
 
@@ -234,7 +251,7 @@ Pull request titles and descriptions should be user-focused by default.
 - Start the description with what the user can now do, see, or understand after the change.
 - Keep architectural refactors, internal state reshaping, and code-organization notes out of the opening summary unless they directly change user behavior.
 - If there are important architectural changes, add a separate `## Architecture` section.
-- If there are protocol or compatibility implications, add a separate `## Protocol` section that clearly calls out compatibility, migration, or breaking-change impact.
+- If there are protocol, plugin API, or compatibility implications, add a separate `## Protocol` or `## Plugin API` section that clearly calls out compatibility, migration, or breaking-change impact. Follow `mesh/AGENTS.md` for the plugin API compatibility rules.
 - If the PR changes CLI behavior or touches user-facing CLI flows, include example commands and representative output in the PR description.
 - If the PR changes the UI, include at least one screenshot in the PR description.
 - Validation and screenshots should stay separate from the user-facing summary.

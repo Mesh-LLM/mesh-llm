@@ -16,8 +16,8 @@ hex = "0.4.3"
 libc = "0.2.183"
 libloading = "0.9"
 mesh-llm-build-info.workspace = true
-mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0-rc.1" }
-mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0-rc.1" }
+mesh-llm-events = { path = "../mesh-llm-events", version = "0.81.0" }
+mesh-llm-types = { path = "../mesh-llm-types", version = "0.81.0" }
 skippy-gpu-bench = { workspace = true }
 skippy-native-runtime = { workspace = true }
 skippy-hardware-profile = { workspace = true }
@@ -37,6 +37,9 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 [features]
 skippy-devices = ["dep:skippy-runtime"]
 dynamic-native-runtime = ["skippy-devices", "skippy-runtime/dynamic-native-runtime"]
+# Compile-gated virtual hardware personas for local agent/integration verification.
+# Never enabled in default or release builds.
+synthetic-runtime = []
 # rerun_without_bundle_env! for the tests that discover runtimes.
 test-support = ["skippy-runtime-install/test-support"]
 
@@ -45,8 +48,13 @@ windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_JobObjects",
+    "Win32_System_Performance",
+    "Win32_System_RemoteDesktop",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
@@ -54,3 +62,7 @@ serial_test = "4"
 skippy-runtime = { workspace = true, features = ["test-support"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+# Registering a window class in the process lifetime tests.
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Gdi"] }

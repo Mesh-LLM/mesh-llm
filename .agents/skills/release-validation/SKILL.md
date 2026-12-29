@@ -141,10 +141,11 @@ in for multiple materially different claims.
      just release-bundle <candidate-version> <output-directory>
    ```
 
-   MeshLLM no longer builds a runtime, so `just release-runtime-build` is gone.
-   The runtime is the packaged one from the Skippy release the candidate pins.
-   Record its release, id, ABI and manifest SHA-256. If it is not available,
-   report a blocker.
+   MeshLLM still does not compile a runtime into the host; `just`
+   `scripts/build-skippy-runtime.sh` builds the packaged runtime from the Skippy
+   commit the candidate pins (or downloads a published release when that commit
+   is a release). Record its release, id, ABI and manifest SHA-256. If it is not
+   available, report a blocker.
 4. Record commands, exit codes, duration, output archive names and SHA-256,
    the `host-imports.json` written by `scripts/check-host-imports.sh`,
    product/runtime manifests, ABI/version metadata, binary version, and archive

@@ -128,3 +128,30 @@ fn malformed_gate_lists_reject_the_announcement_instead_of_appearing_free() {
         .collect();
     assert!(proto_ann_to_local(&source).is_some());
 }
+
+/// The id is left out because it would act on the terminal, but only once its
+/// gate is on the model: here and on the nodes this one relays to.
+#[test]
+fn a_gate_stays_on_a_model_whose_public_id_is_left_out() {
+    let id = "acme/gated\u{202e}";
+    let mut source = source();
+    source.served_model_descriptors = vec![node::ServedModelDescriptor {
+        identity: Some(node::ServedModelIdentity {
+            model_name: "gated".into(),
+            source_kind: node::ModelSourceKind::HuggingFace as i32,
+            repository: Some(id.into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }];
+    source.legacy_lightning_offers[0] = LegacyModelGate { model: id.into() }.encode_to_vec();
+
+    let (_, local) = proto_ann_to_local(&source).unwrap();
+
+    let [descriptor] = &local.served_model_descriptors[..] else {
+        panic!("one model is served");
+    };
+    assert_eq!(descriptor.identity.repository, None);
+    assert_eq!(descriptor.requires[0].channel, LEGACY_LIGHTNING_CHANNEL);
+    assert_eq!(relay(&local), source.legacy_lightning_offers);
+}

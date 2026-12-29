@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot};
 
 mod model_assets;
+mod receipt_evidence;
 
 use crate::{
     PROTOCOL_VERSION,
@@ -812,6 +813,149 @@ mod tests {
             .unwrap();
         assert_eq!(response.choice_json, "{}");
         host.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn receipt_evidence_from_an_older_host_fails_at_once() {
+        let (context, mut outbound_rx, pending) = context(&[]);
+        let mut out = Vec::new();
+        let error = context
+            .request_receipt_evidence(&"a".repeat(64), &mut out)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("unsupported by this host"),
+            "{error}"
+        );
+        assert!(outbound_rx.try_recv().is_err(), "nothing was sent");
+        assert!(pending.lock().unwrap().is_empty());
+    }
+
+    /// A host that connects to the named side stream, writes `bytes` and
+    /// answers with `size`, or with an error when `size` is `None`.
+    #[cfg(unix)]
+    fn evidence_host(
+        mut outbound_rx: mpsc::Receiver<proto::Envelope>,
+        pending: PendingHostResponses,
+        bytes: &'static [u8],
+        size: Option<u64>,
+    ) -> tokio::task::JoinHandle<String> {
+        tokio::spawn(async move {
+            use tokio::io::AsyncWriteExt;
+            let request = outbound_rx.recv().await.unwrap();
+            let Some(proto::envelope::Payload::ReceiptEvidenceRequest(asked)) = request.payload
+            else {
+                panic!("expected a receipt evidence request");
+            };
+            if size.is_some() {
+                let stream = crate::io::connect_side_stream(&asked.endpoint, asked.transport_kind)
+                    .await
+                    .unwrap();
+                let (_read, mut write) = stream.into_split();
+                write.write_all(bytes).await.unwrap();
+                write.shutdown().await.unwrap();
+            }
+            let payload = match size {
+                Some(size_bytes) => proto::envelope::Payload::ReceiptEvidenceResponse(
+                    proto::ReceiptEvidenceResponse { size_bytes },
+                ),
+                None => proto::envelope::Payload::ErrorResponse(proto::ErrorResponse {
+                    code: -32602,
+                    message: "receipt evidence not found".into(),
+                    data_json: String::new(),
+                }),
+            };
+            let sender = remove_pending_host_response(&pending, request.request_id).unwrap();
+            sender
+                .send(Ok(proto::Envelope {
+                    request_id: request.request_id,
+                    payload: Some(payload),
+                    ..Default::default()
+                }))
+                .unwrap();
+            asked.endpoint
+        })
+    }
+
+    #[cfg(unix)]
+    fn sha256_hex(bytes: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn receipt_evidence_is_returned_when_it_hashes_to_the_digest() {
+        let (context, outbound_rx, pending) =
+            context(&[crate::host_capabilities::RECEIPT_EVIDENCE]);
+        let bytes: &'static [u8] = br#"{"opening":"abc"}"#;
+        let host = evidence_host(outbound_rx, pending, bytes, Some(bytes.len() as u64));
+        let mut out = Vec::new();
+        let total = context
+            .request_receipt_evidence(&sha256_hex(bytes), &mut out)
+            .await
+            .unwrap();
+        host.await.unwrap();
+        assert_eq!(total, bytes.len() as u64);
+        assert_eq!(out, bytes);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn receipt_evidence_that_does_not_hash_to_the_digest_is_an_error() {
+        let (context, outbound_rx, pending) =
+            context(&[crate::host_capabilities::RECEIPT_EVIDENCE]);
+        let bytes: &'static [u8] = b"tampered";
+        let host = evidence_host(outbound_rx, pending, bytes, Some(bytes.len() as u64));
+        let mut out = Vec::new();
+        let error = context
+            .request_receipt_evidence(&"a".repeat(64), &mut out)
+            .await
+            .unwrap_err();
+        host.await.unwrap();
+        assert!(
+            error.to_string().contains("not the requested digest"),
+            "{error}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn receipt_evidence_cut_short_is_an_error() {
+        let (context, outbound_rx, pending) =
+            context(&[crate::host_capabilities::RECEIPT_EVIDENCE]);
+        let bytes: &'static [u8] = b"short";
+        let host = evidence_host(outbound_rx, pending, bytes, Some(99));
+        let mut out = Vec::new();
+        let error = context
+            .request_receipt_evidence(&sha256_hex(bytes), &mut out)
+            .await
+            .unwrap_err();
+        host.await.unwrap();
+        assert!(error.to_string().contains("received 5 bytes"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_host_refusal_of_receipt_evidence_is_the_error() {
+        let (context, outbound_rx, pending) =
+            context(&[crate::host_capabilities::RECEIPT_EVIDENCE]);
+        let host = evidence_host(outbound_rx, pending, b"", None);
+        let mut out = Vec::new();
+        let error = context
+            .request_receipt_evidence(&"a".repeat(64), &mut out)
+            .await
+            .unwrap_err();
+        let endpoint = host.await.unwrap();
+        assert!(error.to_string().contains("not found"), "{error}");
+        assert!(out.is_empty());
+        assert!(
+            !std::path::Path::new(&endpoint).exists(),
+            "the SDK left its socket file behind: {endpoint}"
+        );
     }
 
     #[tokio::test]

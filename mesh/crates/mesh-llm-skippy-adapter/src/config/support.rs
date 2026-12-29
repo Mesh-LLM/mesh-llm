@@ -1,9 +1,11 @@
-use anyhow::{Result, bail};
-use skippy_protocol::StageKvCacheMode;
+use anyhow::{Context, Result, bail};
+use skippy_protocol::{CachePersistencePolicy, LowWaterPercent, ModelDiskBudget, StageKvCacheMode};
+use std::num::NonZeroU64;
 
 use super::types::{ResolvedStageKvCache, ResolvedStageKvCacheTemplate};
 use mesh_llm_config::{
-    BoolOrAuto, HardwareConfig, IntegerOrString, ModelConfigDefaults, ModelFitConfig, SkippyConfig,
+    BoolOrAuto, HardwareConfig, IntegerOrString, ModelConfigDefaults, ModelFitConfig,
+    PrefixCacheConfig, PrefixCacheRecordFormat, PrefixCacheTurnPersistence, SkippyConfig,
     StringOrStringList,
 };
 
@@ -151,8 +153,89 @@ pub(super) fn resolve_prefix_cache(
             shared_prefix_record_limit: prefix_cache
                 .shared_record_limit
                 .map(|value| value as usize),
+            persistence: resolve_persistence(prefix_cache)?,
         },
     ))
+}
+
+/// The serving defaults for a policy the config states only in part: what a node with the disk
+/// tier on does when it states none of it, so setting one setting changes only that one.
+const DEFAULT_FLUSH_BUDGET_BYTES: u64 = 1 << 30;
+const DEFAULT_FLUSH_TIMEOUT_MS: u64 = 5_000;
+
+/// The persistence policy a prefix cache's settings describe, or `None` when none is set. A
+/// setting left out takes Skippy's protocol default, so each setting changes only itself.
+pub(super) fn resolve_persistence(
+    cache: &PrefixCacheConfig,
+) -> Result<Option<CachePersistencePolicy>> {
+    use skippy_protocol::{L3RecordFormat, ShutdownFlushPolicy, TurnPersistenceTrigger};
+    let stated = cache.turn_persistence.is_some()
+        || cache.record_format.is_some()
+        || cache.shutdown_flush.is_some()
+        || cache.shutdown_flush_budget_bytes.is_some()
+        || cache.shutdown_flush_timeout_ms.is_some()
+        || cache.model_disk_budget_bytes.is_some()
+        || cache.model_disk_low_water_percent.is_some();
+    if !stated {
+        return Ok(None);
+    }
+    let mut policy = CachePersistencePolicy {
+        record_format: cache
+            .record_format
+            .map(|format| match format {
+                PrefixCacheRecordFormat::FullSnapshot => L3RecordFormat::FullSnapshot,
+                PrefixCacheRecordFormat::AppendOnlyDelta => L3RecordFormat::AppendOnlyDelta,
+            })
+            .unwrap_or_default(),
+        turn_persistence: cache
+            .turn_persistence
+            .map(|trigger| match trigger {
+                PrefixCacheTurnPersistence::Off => TurnPersistenceTrigger::Off,
+                PrefixCacheTurnPersistence::IdleOnly => TurnPersistenceTrigger::IdleOnly,
+                PrefixCacheTurnPersistence::TurnEnd => TurnPersistenceTrigger::TurnEnd,
+            })
+            .unwrap_or_default(),
+        model_disk_budget: None,
+        shutdown_flush: ShutdownFlushPolicy::Disabled,
+    };
+    // The flush is off unless asked for. Skippy's own CLI turns it on by default; an embedded
+    // node has no such layer, so `Some(false)` and leaving it out both leave it off.
+    let flush_asked = cache.shutdown_flush == Some(true)
+        || cache.shutdown_flush_budget_bytes.is_some()
+        || cache.shutdown_flush_timeout_ms.is_some();
+    if flush_asked && cache.shutdown_flush != Some(false) {
+        policy.shutdown_flush = ShutdownFlushPolicy::Bounded {
+            budget_bytes: NonZeroU64::new(
+                cache
+                    .shutdown_flush_budget_bytes
+                    .unwrap_or(DEFAULT_FLUSH_BUDGET_BYTES),
+            )
+            .context("prefix_cache.shutdown_flush_budget_bytes must be greater than zero")?,
+            timeout_ms: NonZeroU64::new(
+                cache
+                    .shutdown_flush_timeout_ms
+                    .unwrap_or(DEFAULT_FLUSH_TIMEOUT_MS),
+            )
+            .context("prefix_cache.shutdown_flush_timeout_ms must be greater than zero")?,
+        };
+    }
+    if let Some(budget_bytes) = cache.model_disk_budget_bytes {
+        let budget_bytes = NonZeroU64::new(budget_bytes)
+            .context("prefix_cache.model_disk_budget_bytes must be greater than zero")?;
+        let percent = u8::try_from(cache.model_disk_low_water_percent.unwrap_or(75))
+            .ok()
+            .and_then(LowWaterPercent::new)
+            .context("prefix_cache.model_disk_low_water_percent must be 1 to 99")?;
+        policy.model_disk_budget = Some(ModelDiskBudget {
+            budget_bytes,
+            low_water: percent,
+        });
+    } else if cache.model_disk_low_water_percent.is_some() {
+        bail!(
+            "prefix_cache.model_disk_low_water_percent requires prefix_cache.model_disk_budget_bytes"
+        );
+    }
+    Ok(Some(policy))
 }
 
 pub(super) fn resolve_field_value<T: Copy>(

@@ -39,6 +39,70 @@ class Model:
 
 
 @dataclass(frozen=True, slots=True)
+class MeshModelRuntime:
+    """One serving runtime's observation of a provider's local replica.
+
+    ``context_length`` is absent when the task runtime has no text limit.
+    """
+
+    model_name: str
+    ready: bool
+    identity_hash: str | None = None
+    context_length: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeshModelProvider:
+    """Facts observed together for one provider and, for plugins, one endpoint.
+
+    Runtime limits, capabilities, and thinking or channel requirements describe
+    this provider only; another replica of the same model may differ. Values the
+    SDK does not interpret are preserved as decoded JSON.
+    """
+
+    provider_id: str
+    local: bool
+    available: bool
+    operations: tuple[str, ...]
+    endpoint_id: str | None = None
+    plugin: str | None = None
+    workload_class: str | None = None
+    capabilities: dict[str, Any] | None = None
+    metadata: dict[str, Any] | None = None
+    runtime: MeshModelRuntime | None = None
+    thinking: Any = None
+    requires: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeshModel:
+    """One public serving identity, retaining each provider's own observations.
+
+    ``kind``, ``availability``, and ``workload_class`` stay plain strings so an
+    advertisement from a newer peer survives; unrecognized workloads arrive as
+    ``"unknown"``.
+    """
+
+    id: str
+    display_name: str
+    kind: str
+    availability: str
+    operations: tuple[str, ...]
+    providers: tuple[MeshModelProvider, ...]
+    workload_class: str | None = None
+    metadata: dict[str, Any] | None = None
+    virtual_model: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class MeshModelPage:
+    """One bounded discovery result; pass ``next_cursor`` back unchanged."""
+
+    data: tuple[MeshModel, ...]
+    next_cursor: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class LaneCapacity:
     """Complete local capacity for one exact serving ID. This does not reserve lanes."""
 
@@ -49,6 +113,42 @@ class LaneCapacity:
     context_pool_tokens: int
     #: Oldest observation in Unix milliseconds; the caller chooses its freshness policy.
     captured_at_unix_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class SharedKvPool:
+    """Cell occupancy and capacity of one shared native attention pool."""
+
+    used_cells: int
+    total_cells: int
+    captured_at_unix_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class CacheTier:
+    """Usage and cumulative activity for one cache tier."""
+
+    used_bytes: int | None
+    budget_bytes: int
+    hits: int
+    misses: int
+    bytes_read: int | None
+    bytes_written: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeMetrics:
+    """Latest gauges from one local serving instance."""
+
+    instance_id: str
+    captured_at_unix_ms: int
+    shared_kv_pool: SharedKvPool | None
+    active_requests: int | None
+    waiting_requests: int | None
+    decode_tokens_per_second: float | None
+    decode_captured_at_unix_ms: int | None = None
+    l2: CacheTier | None = None
+    l3: CacheTier | None = None
 
 
 @dataclass(frozen=True, slots=True)

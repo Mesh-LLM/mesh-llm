@@ -102,7 +102,7 @@ pub(super) async fn send_chat_sse(
 /// Text and tool calls can coexist in a single assistant message, every tool
 /// call carries its stream position, and the terminal chunk preserves both
 /// the backend finish reason and usage accounting.
-fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
+pub(super) fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
     let message = response
         .pointer("/choices/0/message")
         .cloned()
@@ -163,19 +163,24 @@ fn chat_sse_chunks(response: &Value, id: &str, model: &str) -> Vec<Value> {
     vec![first, terminal]
 }
 
+/// Returns the events it wrote. They can differ from `response`: the turn
+/// rejects an answer the request did not allow and fails the stream instead.
 pub(super) async fn send_responses_sse(
     mut stream: ClientStream,
     response: &serde_json::Value,
     extra_headers: &[(&str, String)],
     continuation: Option<ProgressContinuation>,
-) -> std::io::Result<()> {
+    turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
+) -> std::io::Result<Vec<Value>> {
     if continuation.is_none() {
         write_sse_headers(&mut stream, extra_headers).await?;
     }
-    for event in responses_stream_events(response, continuation) {
-        write_named_sse_event(&mut stream, &event).await?;
+    let events = responses_stream_events(response, continuation, turn);
+    for event in &events {
+        write_named_sse_event(&mut stream, event).await?;
     }
-    finish_sse(&mut stream).await
+    finish_sse(&mut stream).await?;
+    Ok(events)
 }
 
 /// Serve an Anthropic Messages stream from a buffered chat-shaped body.
@@ -216,23 +221,32 @@ pub(super) async fn send_anthropic_messages_sse(
 fn responses_stream_events(
     response: &serde_json::Value,
     continuation: Option<ProgressContinuation>,
+    turn: Option<&skippy_inference_api::responses::ResponsesTurn>,
 ) -> Vec<Value> {
-    let responses = chat_completion_to_responses_json(response);
-    let mut events = skippy_inference_api::responses_stream_events_for_response(&responses);
-    let Some(continuation) = continuation else {
-        return events;
-    };
-    events.retain(|event| {
-        event.get("type").and_then(serde_json::Value::as_str) != Some("response.created")
-    });
-    let mut next = continuation.next_sequence_number;
-    for event in events.iter_mut() {
-        if let Some(object) = event.as_object_mut() {
-            object.insert("sequence_number".into(), json!(next));
+    match (turn, continuation) {
+        (Some(turn), Some(continuation)) => {
+            skippy_inference_api::responses::responses_stream_events_for_chat_completion_after_progress(
+                turn,
+                response,
+                continuation.next_sequence_number as u64,
+            )
         }
-        next = next.saturating_add(1);
+        (Some(turn), None) => {
+            skippy_inference_api::responses_stream_events_for_chat_completion(turn, response)
+        }
+        (None, continuation) => {
+            let responses = chat_completion_to_responses_json(response);
+            match continuation {
+                Some(continuation) => {
+                    skippy_inference_api::responses::responses_stream_events_for_response_after_progress(
+                        &responses,
+                        continuation.next_sequence_number as u64,
+                    )
+                }
+                None => skippy_inference_api::responses_stream_events_for_response(&responses),
+            }
+        }
     }
-    events
 }
 
 pub(super) fn chat_completion_to_responses_json(chat: &serde_json::Value) -> serde_json::Value {
@@ -256,7 +270,7 @@ pub(super) fn chat_completion_to_messages_json(
     chat: &serde_json::Value,
     failed: bool,
 ) -> serde_json::Value {
-    let source = if failed && chat.get("error").is_none() {
+    let source = if failed && chat["error"].is_null() {
         json!({"error": {"message": "virtual model turn failed"}})
     } else {
         chat.clone()
@@ -313,6 +327,18 @@ mod tests {
     }
 
     #[test]
+    fn messages_json_words_an_error_for_a_failed_turn_with_a_null_error() {
+        let mut answered = chat_completion();
+        answered["error"] = Value::Null;
+        for failed in [answered, json!({"error": null})] {
+            let translated = chat_completion_to_messages_json(&failed, true);
+
+            assert_eq!(translated["type"], "error", "{translated}");
+            assert_eq!(translated["error"]["message"], "virtual model turn failed");
+        }
+    }
+
+    #[test]
     fn messages_json_keeps_a_plugin_error_envelope() {
         let rejected = json!({"error": {
             "message": "no concrete model satisfies the request capabilities",
@@ -330,7 +356,7 @@ mod tests {
 
     #[test]
     fn responses_stream_starts_with_created_without_a_continuation() {
-        let events = responses_stream_events(&chat_completion(), None);
+        let events = responses_stream_events(&chat_completion(), None, None);
 
         assert_eq!(events[0]["type"], "response.created");
         assert_eq!(events[0]["sequence_number"], 0);
@@ -343,6 +369,12 @@ mod tests {
                 .all(|pair| pair[1] > pair[0]),
             "sequence numbers must increase: {events:?}"
         );
+        let delta = events
+            .iter()
+            .find(|event| event["type"] == "response.output_text.delta")
+            .expect("buffered virtual response emits a text delta");
+        assert!(delta["obfuscation"].as_str().is_some());
+        assert_eq!(serde_json::to_vec(delta).unwrap().len() % 256, 0);
     }
 
     #[test]
@@ -353,6 +385,7 @@ mod tests {
                 created_at: 1_600_000_000,
                 next_sequence_number: 4,
             }),
+            None,
         );
 
         assert!(
@@ -371,6 +404,37 @@ mod tests {
             (4..4 + numbers.len() as i64).collect::<Vec<_>>(),
             "the replay must continue the progress sequence without gaps"
         );
+        let delta = events
+            .iter()
+            .find(|event| event["type"] == "response.output_text.delta")
+            .expect("continued buffered response emits a text delta");
+        assert_eq!(serde_json::to_vec(delta).unwrap().len() % 256, 0);
+    }
+
+    #[test]
+    fn buffered_virtual_response_honors_the_original_disabled_policy() {
+        let mut request = json!({
+            "model":"mesh",
+            "input":"hi",
+            "stream":true,
+            "stream_options":{"include_obfuscation":false},
+        });
+        let turn = skippy_inference_api::responses::ResponsesTurn::prepare(
+            &mut request,
+            skippy_inference_api::responses::ResponseContinuation::disabled(),
+        )
+        .unwrap();
+        turn.normalize_backend_request("/v1/responses", &mut request)
+            .unwrap();
+        request["stream_options"]["include_obfuscation"] = json!(true);
+
+        let events = responses_stream_events(&chat_completion(), None, Some(&turn));
+        let delta = events
+            .iter()
+            .find(|event| event["type"] == "response.output_text.delta")
+            .expect("buffered virtual response emits a text delta");
+        assert_eq!(delta["delta"], "committee answer");
+        assert!(delta.get("obfuscation").is_none());
     }
 
     #[test]
@@ -387,6 +451,7 @@ mod tests {
                 created_at: 42,
                 next_sequence_number: 1,
             }),
+            None,
         );
 
         let item_id = events

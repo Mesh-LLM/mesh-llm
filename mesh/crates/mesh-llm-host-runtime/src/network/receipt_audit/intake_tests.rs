@@ -5,6 +5,7 @@ use skippy_receipts::turn::BindingRequest;
 use skippy_receipts::vrf;
 
 use super::*;
+use crate::network::receipt_audit::outcome_detail::{NoAuditReason, PeerAction};
 use crate::network::receipt_audit::test_support::{
     ASKED_ID, COMMIT, REQUEST_ID, TOY_MODEL, asked, client_key, no_catalog, peer, toy_turn,
     toy_turn_with,
@@ -28,7 +29,7 @@ fn strike(sorted: Sorted) -> String {
 
 fn no_audit(sorted: Sorted) -> String {
     match sorted {
-        Sorted::Settled(Verdict::NoAudit(why)) => why.to_string(),
+        Sorted::Settled(Verdict::NoAudit(_, why)) => why.to_string(),
         Sorted::Settled(other) => panic!("not no audit: {other:?}"),
         Sorted::Drawn { .. } => panic!("not no audit: the turn goes to an audit"),
     }
@@ -37,7 +38,7 @@ fn no_audit(sorted: Sorted) -> String {
 /// No audit for a reason in the receipt itself, of the requested model.
 fn unauditable(sorted: Sorted) -> String {
     match sorted {
-        Sorted::Settled(Verdict::Unauditable { reason, model }) => {
+        Sorted::Settled(Verdict::Unauditable { reason, model, .. }) => {
             assert_eq!(model, asked().model);
             reason.to_string()
         }
@@ -333,28 +334,50 @@ async fn a_peer_earns_sampling_and_loses_it_with_a_drawn_turn_that_does_not_pass
     assert_eq!(audits.draw_rate(&peer(77), TOY_MODEL, 1.0, true), 1.0);
     // turns that were not drawn, or that no plugin waits on, change nothing
     note(false, true, Verdict::NotDrawn);
-    note(false, true, Verdict::no_audit("no usable name"));
+    note(
+        false,
+        true,
+        Verdict::no_audit(NoAuditReason::ModelNameNotAuditable, "no usable name"),
+    );
     note(
         true,
         false,
-        Verdict::unsettled("every audit worker is busy"),
+        Verdict::unsettled(NoAuditReason::WorkersBusy, "every audit worker is busy"),
     );
     assert!(audits.proven(&host, TOY_MODEL, rate));
     // a drawn turn that did not pass, whoever caused that
     note(
         true,
         true,
-        Verdict::no_audit("Hugging Face is out of reach"),
+        Verdict::no_audit(
+            NoAuditReason::ClaimedModelNotOpened,
+            "Hugging Face is out of reach",
+        ),
     );
     assert!(!audits.proven(&host, TOY_MODEL, rate));
     assert!(!audits.demoted(&host, now_ms()), "this node's own trouble");
     // turns that ended without a verdict for a reason a peer can cause
     note(true, true, Verdict::Passed);
-    note(true, true, Verdict::unsettled("the node no longer held it"));
-    note(true, true, Verdict::unsettled("every audit worker is busy"));
+    note(
+        true,
+        true,
+        Verdict::unsettled(
+            NoAuditReason::TurnNoLongerHeld,
+            "the node no longer held it",
+        ),
+    );
+    note(
+        true,
+        true,
+        Verdict::unsettled(NoAuditReason::WorkersBusy, "every audit worker is busy"),
+    );
     assert!(!audits.proven(&host, TOY_MODEL, rate));
     assert!(!audits.demoted(&host, now_ms()), "two are not three");
-    note(true, true, Verdict::unsettled("a commit past the budget"));
+    note(
+        true,
+        true,
+        Verdict::unsettled(NoAuditReason::CommitBudgetSpent, "a commit past the budget"),
+    );
     assert!(audits.demoted(&host, now_ms()));
 }
 
@@ -517,7 +540,9 @@ fn a_reason_holds_no_raw_peer_text() {
     ];
     for sorted in sorted {
         let Sorted::Settled(
-            Verdict::Strike(why) | Verdict::NoAudit(why) | Verdict::Unauditable { reason: why, .. },
+            Verdict::Strike(why)
+            | Verdict::NoAudit(_, why)
+            | Verdict::Unauditable { reason: why, .. },
         ) = sorted
         else {
             panic!("a forged receipt is audited");
@@ -556,20 +581,21 @@ fn a_receipt_is_for_the_attempts_id_or_an_older_peers_request_id() {
 fn a_receipt_that_states_what_no_audit_covers_is_unauditable() {
     let key = client_key();
     let quantized = toy_turn_with(&key, |r| r.stages[0].cache_types = vec!["q8_0".into()]);
-    let metal = toy_turn_with(&key, |r| r.stages[0].backend = "Metal".into());
-    for (turn, reason) in [(quantized, "q8_0"), (metal, "Metal")] {
+    let vulkan = toy_turn_with(&key, |r| r.stages[0].backend = "Vulkan0".into());
+    for (turn, reason) in [(quantized, "q8_0"), (vulkan, "Vulkan0")] {
         for rate in [ALWAYS, NEVER] {
             let why = unauditable(sort(&asked(), &no_catalog, carried(&turn), false, rate));
             assert!(why.contains(reason), "{why}");
         }
     }
-    // the cache types an audit covers, and a numbered CUDA device
-    let covered = toy_turn_with(&key, |r| {
-        r.stages[0].cache_types = vec!["f16".into(), "f32".into()];
-        r.stages[0].backend = "CUDA1".into();
-    });
-    let sorted = sort(&asked(), &no_catalog, carried(&covered), false, ALWAYS);
-    assert!(matches!(sorted, Sorted::Drawn { .. }));
+    for backend in ["CUDA1", "Metal", "MTL0"] {
+        let covered = toy_turn_with(&key, |r| {
+            r.stages[0].cache_types = vec!["f16".into(), "f32".into()];
+            r.stages[0].backend = backend.into();
+        });
+        let sorted = sort(&asked(), &no_catalog, carried(&covered), false, ALWAYS);
+        assert!(matches!(sorted, Sorted::Drawn { .. }), "{backend}");
+    }
 }
 
 /// A name that pins no bytes may stand for another repo's file on the
@@ -600,7 +626,7 @@ fn another_model_by_a_name_that_pins_nothing_is_no_strike() {
             false,
             rate,
         );
-        let Sorted::Settled(Verdict::AnotherModel(why)) = sorted else {
+        let Sorted::Settled(Verdict::AnotherModel(_, why)) = sorted else {
             panic!("under the tier, another repo does not demote the peer");
         };
         assert!(why.to_string().contains("evil/repo"), "{why}");
@@ -751,6 +777,11 @@ async fn a_peer_that_turns_unauditable_loses_the_tier_and_after_an_audit_is_stru
         "escalated unauditable strike reports Failed"
     );
     assert_eq!(escalated.receipt_version, Some(6));
+    assert_eq!(
+        escalated.no_audit_reason, None,
+        "a failed turn gives no no-audit reason"
+    );
+    assert_eq!(escalated.peer_action, Some(PeerAction::Strike));
     assert!(escalated.receipt_digest.is_some());
     // an error in a 200 answer owes its receipt
     let errored = Collected::Reply(Reply {

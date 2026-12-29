@@ -19,9 +19,9 @@
 //! consuming the ONE shared publish window first.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use super::config::HEALTH_PUBLISH_MIN_INTERVAL;
+use super::config::{HEALTH_LOG_LINE_MIN_INTERVAL, HEALTH_PUBLISH_MIN_INTERVAL};
 
 /// Point-in-time counters, safe to clone and hand to a consumer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -399,12 +399,30 @@ impl NativeLossCursor {
     }
 }
 
+fn log_line_interval() -> Duration {
+    #[cfg(test)]
+    if let Some(interval) = LOG_LINE_INTERVAL_OVERRIDE.get() {
+        return interval;
+    }
+    HEALTH_LOG_LINE_MIN_INTERVAL
+}
+
+// Lets a test of a consumer loop, on its current-thread runtime, observe a
+// second log line without waiting out the log interval.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static LOG_LINE_INTERVAL_OVERRIDE: std::cell::Cell<Option<Duration>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Per-consumer cadence gate (task 8, replacing the removed engine-global
 /// `EngineHealth::publish_at`): each independent health consumer owns its
 /// OWN instance rather than sharing the engine's single gate, so one
 /// consumer's cadence can never starve another's.
 #[derive(Debug, Default)]
 pub struct HealthDeliveryGate {
+    /// Slower than the publish cadence when set.
+    min_interval: Option<Duration>,
     last_delivered_version: Option<u64>,
     last_delivered_at: Option<Instant>,
 }
@@ -425,8 +443,19 @@ impl HealthDeliveryGate {
     #[must_use]
     pub fn seeded(version: u64, at: Instant) -> Self {
         Self {
+            min_interval: None,
             last_delivered_version: Some(version),
             last_delivered_at: Some(at),
+        }
+    }
+
+    /// A gate for the health log line: the first delivery is immediate, later
+    /// ones are [`HEALTH_LOG_LINE_MIN_INTERVAL`] apart.
+    #[must_use]
+    pub fn for_log_line() -> Self {
+        Self {
+            min_interval: Some(log_line_interval()),
+            ..Self::default()
         }
     }
 
@@ -439,7 +468,10 @@ impl HealthDeliveryGate {
         let changed = self.last_delivered_version != Some(snapshot.version);
         let elapsed_ok = match self.last_delivered_at {
             None => true,
-            Some(previous) => now.duration_since(previous) >= HEALTH_PUBLISH_MIN_INTERVAL,
+            Some(previous) => {
+                now.duration_since(previous)
+                    >= self.min_interval.unwrap_or(HEALTH_PUBLISH_MIN_INTERVAL)
+            }
         };
         if !(changed && elapsed_ok) {
             return false;
@@ -455,6 +487,19 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn log_line_gate_delivers_first_then_only_after_the_log_interval() {
+        let health = EngineHealth::default();
+        let mut gate = HealthDeliveryGate::for_log_line();
+        let now = Instant::now();
+
+        assert!(gate.should_deliver(&health.snapshot(), now));
+        health.bump_reservation_exhausted();
+        let changed = health.snapshot();
+        assert!(!gate.should_deliver(&changed, now + HEALTH_PUBLISH_MIN_INTERVAL));
+        assert!(gate.should_deliver(&changed, now + HEALTH_LOG_LINE_MIN_INTERVAL));
+    }
 
     #[test]
     fn health_version_bumps_on_every_counter_mutation() {

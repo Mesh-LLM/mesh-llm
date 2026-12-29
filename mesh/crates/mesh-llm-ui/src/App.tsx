@@ -9,13 +9,3 @@ export function App() {
     </AppProviders>
   )
 }
-
-/* eslint-disable react-refresh/only-export-components */
-// Re-exports for backward compatibility with tests
-export {
-  attachmentForMessage,
-  ChatPage,
-  describeImageAttachmentForPrompt,
-  describeRenderedPagesAsText
-} from '@/lib/chatExports'
-/* eslint-enable react-refresh/only-export-components */

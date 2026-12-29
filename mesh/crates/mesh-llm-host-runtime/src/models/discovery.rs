@@ -57,7 +57,8 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     let descriptors = node.served_model_descriptors().await;
     let runtimes = node.model_runtime_descriptors.lock().await.clone();
     let hosted = node.hosted_models().await;
-    let endpoints = match node.plugin_manager().await {
+    let plugin_manager = node.plugin_manager().await;
+    let endpoints = match &plugin_manager {
         Some(manager) => manager.inference_endpoints().await?,
         None => Vec::new(),
     };
@@ -108,23 +109,23 @@ async fn collect_local(node: &mesh::Node, catalog: &mut BTreeMap<String, MeshMod
     }
     {
         for endpoint in endpoints {
-            let class = if endpoint.protocol.as_deref() == Some("document_ocr_v1") {
-                ModelWorkloadClass::DocumentOcr
-            } else {
-                ModelWorkloadClass::CausalGeneration
+            // The sizes the endpoint states, as gossip advertises them.
+            let parameter_counts_b = match &plugin_manager {
+                Some(manager) => {
+                    manager
+                        .endpoint_parameter_counts_b(&endpoint.plugin_name, &endpoint.endpoint_id)
+                        .await
+                }
+                None => BTreeMap::new(),
             };
             for name in endpoint.models {
-                let descriptor = ServedModelDescriptor {
-                    identity: mesh::ServedModelIdentity {
-                        model_name: name.clone(),
-                        ..Default::default()
-                    },
-                    metadata: Some(mesh::ServedModelMetadata {
-                        workload_class: Some(class),
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                };
+                // The descriptor gossip and routing use, so the catalog can't
+                // describe an endpoint's models differently.
+                let descriptor = crate::plugin::inference_routing::plugin_inference_descriptor(
+                    &name,
+                    endpoint.protocol.as_deref(),
+                    parameter_counts_b.get(&name).copied(),
+                );
                 insert_observations(
                     catalog,
                     &name,
@@ -452,20 +453,30 @@ fn operations(class: Option<ModelWorkloadClass>) -> Vec<String> {
         Some(ModelWorkloadClass::DocumentOcr) => &["document_ocr"],
         Some(ModelWorkloadClass::ImageTextSimilarity) => &["image_text_similarity"],
         Some(ModelWorkloadClass::DepthEstimation) => &["depth_estimation"],
-        Some(ModelWorkloadClass::Decision) => &[],
+        Some(ModelWorkloadClass::ImageClassification) => &["image_classification"],
+        Some(ModelWorkloadClass::Transcription | ModelWorkloadClass::Decision) => &[],
         Some(ModelWorkloadClass::EncoderDecoder | ModelWorkloadClass::Unknown) | None => &[],
     };
     names.iter().map(|name| (*name).to_string()).collect()
 }
 
-fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
-    let class = descriptor
-        .and_then(|descriptor| descriptor.metadata.as_ref())
-        .and_then(|metadata| metadata.workload_class);
-    let mut names = operations(class);
+pub(crate) fn descriptor_operations(descriptor: Option<&ServedModelDescriptor>) -> Vec<String> {
+    let metadata = descriptor.and_then(|descriptor| descriptor.metadata.as_ref());
+    let class = metadata.and_then(|metadata| metadata.workload_class);
+    let mut names = metadata
+        .filter(|metadata| !metadata.operations.is_empty())
+        .map(|metadata| metadata.operations.clone())
+        .unwrap_or_else(|| operations(class));
     if let Some(descriptor) = descriptor {
-        if crate::network::openai::workload_routing::descriptor_supports_audio_upload(descriptor) {
-            names.extend(["transcription".to_string(), "translation".to_string()]);
+        for (path, operation) in [
+            ("/v1/audio/transcriptions", "transcription"),
+            ("/v1/audio/translations", "translation"),
+        ] {
+            if crate::network::openai::workload_routing::descriptor_supports_audio_upload(
+                descriptor, path,
+            ) {
+                names.push(operation.to_string());
+            }
         }
         if crate::network::openai::workload_routing::descriptor_supports_system_one(descriptor) {
             names.push("system_one".to_string());

@@ -117,6 +117,7 @@ fn request_with_body(model: Option<&str>, body: &serde_json::Value) -> proxy::Bu
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -126,9 +127,11 @@ fn request_with_body(model: Option<&str>, body: &serde_json::Value) -> proxy::Bu
         model_name: model.map(str::to_owned),
         request_object_request_ids: Vec::new(),
         response_adapter: proxy::ResponseAdapter::OpenAiChatCompletionsJson,
+        responses_turn: None,
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -685,6 +688,7 @@ async fn model_less_request_resolves_to_a_single_model() {
 /// A peer advertising one model, with the capabilities in `descriptor`.
 fn peer_serving(peer_id: iroh::EndpointId, model: &str, vision: bool) -> mesh::PeerInfo {
     mesh::PeerInfo {
+        peer_rtt_ms: Default::default(),
         id: peer_id,
         addr: iroh::EndpointAddr {
             id: peer_id,

@@ -4,8 +4,8 @@ use super::common::{
     parse_token_usage_from_json_body,
 };
 use super::probe::{
-    ResponseProbe, append_capsule_nonce_headers, append_mesh_request_id_header,
-    append_mesh_served_by_header, response_is_event_stream, try_parse_response_headers,
+    ResponseProbe, append_mesh_request_id_header, append_mesh_served_by_header,
+    response_is_event_stream, try_parse_response_headers,
 };
 use super::relay::{relay_error_response, relay_success_response};
 use crate::logging::{OpenAiRouteObserver, OpenAiStreamArtifactCapture};
@@ -14,6 +14,7 @@ use crate::network::openai::response::common::sse_data_frame_is_openai_error;
 use crate::network::openai::response_adapter;
 use crate::plugin::openai_exchange::ExchangeOutputDigests;
 use anyhow::{Context, Result, anyhow};
+#[cfg(test)]
 use mesh_llm_events::logging::events::TokenUsage;
 use mesh_llm_events::logging::identifiers::RequestId;
 use skippy_inference_api::chat::identifiers::ChatStreamNormalizationState;
@@ -22,14 +23,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 mod normalized_chat_stream;
 #[path = "normalized_stream_completion.rs"]
 mod normalized_stream_completion;
+#[cfg(test)]
 #[path = "responses_function_calls.rs"]
 mod responses_function_calls;
-
-use responses_function_calls::{
-    TranslatedFunctionCall, announce_and_stream_function_call, at_output_index,
-    emit_translated_function_call_deltas, finish_translated_function_calls,
-    note_translated_finish_reason, translated_terminal_event,
-};
 
 /// One tool call's deltas folded across `chat.completion.chunk` frames,
 /// keyed by the `index` OpenAI streaming clients use to tell concurrent tool
@@ -51,7 +47,13 @@ struct AssembledStreamToolCall {
 /// content/tool_calls/reasoning folded across every chunk actually sent to
 /// the client.
 #[derive(Debug, Default)]
-struct StreamedChatAssembly {
+pub(in crate::network::openai) struct StreamedChatAssembly {
+    /// Bytes of delta text retained so far (content, reasoning, tool-call
+    /// names and arguments), against [`MAX_ASSEMBLED_STREAM_BYTES`].
+    retained_bytes: usize,
+    /// The stream outgrew the bound: no digest is published, never a partial
+    /// one, and nothing more is retained.
+    overflowed: bool,
     content: String,
     saw_content: bool,
     reasoning_content: String,
@@ -64,18 +66,78 @@ struct StreamedChatAssembly {
     /// omit every later choice: a *wrong* digest, which is worse than an
     /// absent one. No digest is published for such a stream at all.
     multi_choice: bool,
+    /// Set once `choices[0]` carried a `finish_reason`: the caller was told
+    /// the answer is over.
+    finished: bool,
 }
 
+/// Most delta text a streamed chat response may accumulate for its digest. A
+/// longer stream gives up its digest rather than hold the whole body in
+/// memory until the stream ends.
+const MAX_ASSEMBLED_STREAM_BYTES: usize = 4 * 1024 * 1024;
+
+/// Bytes charged for each distinct tool-call entry, on top of its strings.
+const TOOL_CALL_ENTRY_OVERHEAD_BYTES: usize = 128;
+
 impl StreamedChatAssembly {
+    /// The assembly of a stream that continues one the caller already
+    /// received `delivered` from, so its digest covers the whole answer.
+    pub(super) fn continuing(delivered: &str) -> Self {
+        let mut assembly = Self {
+            content: delivered.to_string(),
+            saw_content: !delivered.is_empty(),
+            ..Self::default()
+        };
+        assembly.retain(delivered.len());
+        assembly
+    }
+
+    /// The content the caller received so far.
+    fn content(&self) -> &str {
+        &self.content
+    }
+
+    /// Whether another target can continue this stream from its content
+    /// alone: one choice, no reasoning or tool call already streamed, and
+    /// no finish frame already sent.
+    pub(super) fn resumable(&self) -> bool {
+        !self.saw_reasoning && self.tool_calls.is_empty() && !self.multi_choice && !self.finished
+    }
+
+    /// Account for `len` more retained bytes; `false` once the bound is
+    /// exceeded, after which the retained text is freed.
+    fn retain(&mut self, len: usize) -> bool {
+        if self.overflowed {
+            return false;
+        }
+        self.retained_bytes = self.retained_bytes.saturating_add(len);
+        if self.retained_bytes > MAX_ASSEMBLED_STREAM_BYTES {
+            self.overflowed = true;
+            self.content = String::new();
+            self.reasoning_content = String::new();
+            self.tool_calls.clear();
+            return false;
+        }
+        true
+    }
+
     /// Fold one (already client-facing, i.e. post-normalization) SSE data
     /// frame's `choices[0].delta` into the running assembly. A frame that
     /// isn't a recognizable chat-completion chunk, or carries no delta (an
     /// error frame, a bare `[DONE]`), is silently skipped — best-effort over
     /// whatever the client actually saw, never a guess.
-    fn ingest_chunk(&mut self, data: &str) {
+    pub(in crate::network::openai) fn ingest_chunk(&mut self, data: &str) {
+        if self.overflowed {
+            return;
+        }
         let Ok(value) = serde_json::from_str::<serde_json::Value>(data) else {
             return;
         };
+        self.ingest_value(&value);
+    }
+
+    /// [`Self::ingest_chunk`] for a frame the caller already parsed.
+    pub(super) fn ingest_value(&mut self, value: &serde_json::Value) {
         let Some(choices) = value.get("choices").and_then(|choices| choices.as_array()) else {
             return;
         };
@@ -89,14 +151,25 @@ impl StreamedChatAssembly {
         {
             self.multi_choice = true;
         }
+        if choices
+            .first()
+            .and_then(|choice| choice.get("finish_reason"))
+            .is_some_and(|reason| !reason.is_null())
+        {
+            self.finished = true;
+        }
         let Some(delta) = choices.first().and_then(|choice| choice.get("delta")) else {
             return;
         };
-        if let Some(content) = delta.get("content").and_then(|c| c.as_str()) {
+        if let Some(content) = delta.get("content").and_then(|c| c.as_str())
+            && self.retain(content.len())
+        {
             self.content.push_str(content);
             self.saw_content = true;
         }
-        if let Some(reasoning) = delta.get("reasoning_content").and_then(|r| r.as_str()) {
+        if let Some(reasoning) = delta.get("reasoning_content").and_then(|r| r.as_str())
+            && self.retain(reasoning.len())
+        {
             self.reasoning_content.push_str(reasoning);
             self.saw_reasoning = true;
         }
@@ -108,20 +181,44 @@ impl StreamedChatAssembly {
                 .get("index")
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(position as u64);
+            let function = tool_call.get("function");
+            let id = tool_call.get("id").and_then(serde_json::Value::as_str);
+            let kind = tool_call.get("type").and_then(serde_json::Value::as_str);
+            let name = function
+                .and_then(|f| f.get("name"))
+                .and_then(serde_json::Value::as_str);
+            let arguments = function
+                .and_then(|f| f.get("arguments"))
+                .and_then(serde_json::Value::as_str);
+            // Every string the entry can hold counts, and so does the entry
+            // itself, so a stream of argument-free calls is bounded too. Name,
+            // id and type replace rather than append; counting them each time
+            // only makes the bound stricter.
+            let entry_cost = if self.tool_calls.contains_key(&index) {
+                0
+            } else {
+                TOOL_CALL_ENTRY_OVERHEAD_BYTES
+            };
+            let cost = entry_cost
+                + [id, kind, name, arguments]
+                    .into_iter()
+                    .flatten()
+                    .map(str::len)
+                    .sum::<usize>();
+            if !self.retain(cost) {
+                return;
+            }
             let entry = self.tool_calls.entry(index).or_default();
-            if let Some(id) = tool_call.get("id").and_then(|v| v.as_str()) {
+            if let Some(id) = id {
                 entry.id = Some(id.to_string());
             }
-            if let Some(kind) = tool_call.get("type").and_then(|v| v.as_str()) {
+            if let Some(kind) = kind {
                 entry.kind = Some(kind.to_string());
             }
-            let Some(function) = tool_call.get("function") else {
-                continue;
-            };
-            if let Some(name) = function.get("name").and_then(|v| v.as_str()) {
+            if let Some(name) = name {
                 entry.name = Some(name.to_string());
             }
-            if let Some(arguments) = function.get("arguments").and_then(|v| v.as_str()) {
+            if let Some(arguments) = arguments {
                 entry.arguments.push_str(arguments);
             }
         }
@@ -168,8 +265,8 @@ impl StreamedChatAssembly {
     /// result, or an all-`None` bundle when nothing was assembled — or when
     /// the stream carried more than one choice, which this fold cannot
     /// honestly cover (see [`Self::multi_choice`]).
-    fn output_digests(&self) -> ExchangeOutputDigests {
-        if self.multi_choice {
+    pub(in crate::network::openai) fn output_digests(&self) -> ExchangeOutputDigests {
+        if self.multi_choice || self.overflowed {
             return ExchangeOutputDigests::default();
         }
         self.assembled_response()
@@ -192,78 +289,6 @@ pub(super) async fn write_captured_sse_event(
         .map_err(|err| anyhow::Error::new(super::common::RelayIoError::DownstreamWrite(err)))
 }
 
-struct ResponsesStreamRelayState {
-    created_at: i64,
-    response_id: String,
-    item_id: String,
-    model: String,
-    output_text: String,
-    usage: Option<serde_json::Value>,
-    observed_usage: Option<TokenUsage>,
-    observed_cache_cost: Option<CacheCostObservation>,
-    sequence_number: i32,
-    created_emitted: bool,
-    output_item_emitted: bool,
-    /// Output position of the assistant message, claimed by its first
-    /// reasoning or text delta.
-    message_output_index: Option<i32>,
-    /// Output positions are handed out in the order items first appear.
-    next_output_index: i32,
-    /// Function calls folded from `delta.tool_calls`, keyed by the chunk
-    /// `index` that tells concurrent calls apart.
-    function_calls: std::collections::BTreeMap<u64, TranslatedFunctionCall>,
-    /// The upstream stopped at its token limit (`finish_reason: "length"`).
-    cut_by_length: bool,
-}
-
-impl ResponsesStreamRelayState {
-    fn new() -> Self {
-        let created_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_secs() as i64)
-            .unwrap_or(0);
-        Self {
-            created_at,
-            response_id: format!("resp_{created_at}"),
-            item_id: format!("msg_{created_at}"),
-            model: String::new(),
-            output_text: String::new(),
-            usage: None,
-            observed_usage: None,
-            observed_cache_cost: None,
-            sequence_number: 0,
-            created_emitted: false,
-            output_item_emitted: false,
-            message_output_index: None,
-            next_output_index: 0,
-            function_calls: std::collections::BTreeMap::new(),
-            cut_by_length: false,
-        }
-    }
-
-    fn next_sequence_number(&mut self) -> i32 {
-        self.sequence_number = self.sequence_number.saturating_add(1);
-        self.sequence_number
-    }
-
-    fn claim_output_index(&mut self) -> i32 {
-        let index = self.next_output_index;
-        self.next_output_index = self.next_output_index.saturating_add(1);
-        index
-    }
-
-    /// Reasoning streams under the message's item id, so the message takes
-    /// its position at the first reasoning or text delta, whichever is first.
-    fn claim_message_output_index(&mut self) -> i32 {
-        if let Some(index) = self.message_output_index {
-            return index;
-        }
-        let index = self.claim_output_index();
-        self.message_output_index = Some(index);
-        index
-    }
-}
-
 pub(super) use normalized_chat_stream::relay_normalized_chat_completion_stream;
 
 fn normalized_stream_is_truncated(done_seen: bool, upstream_error_seen: bool) -> bool {
@@ -271,6 +296,9 @@ fn normalized_stream_is_truncated(done_seen: bool, upstream_error_seen: bool) ->
 }
 
 /// Relay a streaming chat-completions upstream response translated into Responses-API SSE.
+// Keep this wrapper's transport arguments aligned with the sibling protocol
+// relays; the final argument is the ingress-owned Responses state.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::network::openai::response) async fn relay_translated_responses_stream<
     R: AsyncRead + Unpin,
 >(
@@ -281,516 +309,20 @@ pub(in crate::network::openai::response) async fn relay_translated_responses_str
     served_by: Option<&str>,
     route_observer: OpenAiRouteObserver<'_>,
     request_id: RequestId,
+    responses_turn: Option<std::sync::Arc<skippy_inference_api::responses::ResponsesTurn>>,
 ) -> Result<RouteAttemptResult> {
-    fn should_parse_stream_chunk(data: &str, model_missing: bool, usage_missing: bool) -> bool {
-        model_missing
-            || usage_missing
-            || data.contains("\"delta\"")
-            || data.contains("\"content\"")
-            || data.contains("\"logprobs\"")
-            || data.contains("\"usage\"")
-    }
-
-    #[derive(Debug, Default)]
-    struct TranslatedStreamProgress {
-        done_seen: bool,
-        first_chunk_seen: bool,
-        upstream_error_seen: bool,
-    }
-
-    async fn relay_translated_frame(
-        tcp_stream: &mut ClientStream,
-        response_capture: &mut Option<OpenAiStreamArtifactCapture>,
-        state: &mut ResponsesStreamRelayState,
-        progress: &mut TranslatedStreamProgress,
-        assembly: &mut StreamedChatAssembly,
-        route_observer: &OpenAiRouteObserver<'_>,
-        data: &str,
-    ) -> Result<()> {
-        if data == "[DONE]" {
-            progress.done_seen = true;
-            return Ok(());
-        }
-        if sse_data_frame_is_openai_error(data) {
-            // The upstream backend framed a mid-stream failure. Relay the
-            // frame as-is so the client still sees the error body, but do
-            // not treat it as stream progress or terminal success.
-            write_captured_sse_event(tcp_stream, response_capture, Some("error"), data).await?;
-            progress.upstream_error_seen = true;
-            return Ok(());
-        }
-        // The upstream frames are chat-completions chunks: fold every one, as
-        // the chat-completions stream relay does, before the parse filter
-        // below skips any, so the digest covers the whole served message.
-        assembly.ingest_chunk(data);
-        if !should_parse_stream_chunk(data, state.model.is_empty(), state.usage.is_none()) {
-            return Ok(());
-        }
-        state.observed_cache_cost = state
-            .observed_cache_cost
-            .or_else(|| parse_cache_cost_from_json_body(data.as_bytes()));
-        process_translated_responses_frame(tcp_stream, response_capture, state, data).await?;
-        if progress.first_chunk_seen {
-            route_observer.stream_chunk();
-        } else {
-            route_observer.stream_first_token();
-            progress.first_chunk_seen = true;
-        }
-        Ok(())
-    }
-
-    if let Some(result) = super::common::retry_before_relay(&probe, retry_policy) {
-        return Ok(result);
-    }
-
-    if !(200..300).contains(&probe.status_code) {
-        route_observer.stream_error("upstream_status");
-        return relay_error_response(
-            tcp_stream,
-            reader,
-            probe,
-            served_by,
-            route_observer,
-            request_id,
-        )
-        .await;
-    }
-
-    let parsed = try_parse_response_headers(&probe.buffered)?
-        .ok_or_else(|| anyhow!("incomplete HTTP response"))?;
-    let mut carry = String::from_utf8_lossy(&probe.buffered[parsed.header_end..]).to_string();
-    let mut state = ResponsesStreamRelayState::new();
-    let mut header = String::from(
-        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\nCache-Control: no-cache\r\n",
-    );
-    append_capsule_nonce_headers(
-        &mut header,
-        parsed.client_nonce.as_deref(),
-        parsed.nonce_origin.as_deref(),
-    );
-    parsed.served_model.append_to(&mut header);
-    append_mesh_served_by_header(&mut header, served_by);
-    append_mesh_request_id_header(&mut header, request_id);
-    header.push_str("Connection: close\r\n\r\n");
-    tcp_stream
-        .write_all(header.as_bytes())
-        .await
-        .map_err(super::common::RelayIoError::DownstreamWrite)?;
-    let mut response_capture = route_observer.begin_stream_response_capture();
-    route_observer.stream_started(None);
-
-    let mut progress = TranslatedStreamProgress::default();
-    let mut assembly = StreamedChatAssembly::default();
-    loop {
-        let mut processed = 0usize;
-        while let Some(frame_end_rel) = carry[processed..].find("\n\n") {
-            let frame_end = processed + frame_end_rel;
-            let frame = &carry[processed..frame_end];
-            processed = frame_end + 2;
-            let data_lines = frame
-                .lines()
-                .filter_map(|line| line.strip_prefix("data:"))
-                .map(str::trim_start)
-                .collect::<Vec<_>>();
-            if data_lines.is_empty() {
-                continue;
-            }
-            let data = data_lines.join("\n");
-            relay_translated_frame(
-                tcp_stream,
-                &mut response_capture,
-                &mut state,
-                &mut progress,
-                &mut assembly,
-                &route_observer,
-                &data,
-            )
-            .await?;
-            if progress.done_seen {
-                break;
-            }
-        }
-        if processed > 0 {
-            carry = carry[processed..].to_string();
-        }
-
-        if progress.done_seen {
-            break;
-        }
-
-        let mut chunk = [0u8; 8192];
-        let n = reader
-            .read(&mut chunk)
-            .await
-            .map_err(super::common::RelayIoError::UpstreamRead)?;
-        if n == 0 {
-            break;
-        }
-        let new_data = String::from_utf8_lossy(&chunk[..n]);
-        carry.push_str(&new_data);
-        // Normalize CRLF so frame parsing works for both LF and CRLF upstreams
-        if carry.contains('\r') {
-            carry = carry.replace("\r\n", "\n");
-        }
-    }
-
-    if progress.upstream_error_seen {
-        tcp_stream.record_exchange_outcome("backend_error");
-        write_captured_sse_event(tcp_stream, &mut response_capture, Some("done"), "[DONE]").await?;
-        let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
-        let _ = tcp_stream.shutdown().await;
-        route_observer.stream_error("upstream_stream_error");
-        return Ok(RouteAttemptResult::CommittedStreamFailure {
-            status_code: 200,
-            cause: CommittedStreamFailureCause::BackendError,
-        });
-    }
-    if !progress.done_seen {
-        tcp_stream.finish_wire_bytes(
-            skippy_inference_api::wire_bytes::WireBytesIncomplete::TransportError,
-        );
-        route_observer.stream_error("upstream_stream_incomplete");
-        return Err(anyhow!("upstream Responses stream ended before [DONE]"));
-    }
-    finish_translated_responses_stream(tcp_stream, &mut response_capture, &mut state).await?;
-    write_captured_sse_event(tcp_stream, &mut response_capture, Some("done"), "[DONE]").await?;
-    let _ = tcp_stream.write_all(b"0\r\n\r\n").await;
-    let _ = tcp_stream.shutdown().await;
-    route_observer.complete_stream_response_capture(response_capture);
-    route_observer.stream_completed(state.observed_usage);
-    Ok(RouteAttemptResult::Delivered {
-        status_code: 200,
-        usage: state.observed_usage,
-        cache_cost: state.observed_cache_cost,
-        // The assembly folded every upstream chat chunk before translation.
-        // Publish its digest only after a complete [DONE] frame.
-        output_digests: assembly.output_digests(),
-    })
-}
-
-async fn process_translated_responses_frame(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-    data: &str,
-) -> Result<()> {
-    let chunk = skippy_inference_api::parse_chat_stream_chunk(data)
-        .context("parse typed upstream chat stream chunk")?;
-    update_translated_responses_model(state, &chunk);
-    emit_translated_response_created(tcp_stream, capture, state).await?;
-    emit_translated_reasoning_delta(tcp_stream, capture, state, &chunk).await?;
-    emit_translated_output_delta(tcp_stream, capture, state, &chunk).await?;
-    emit_translated_function_call_deltas(tcp_stream, capture, state, &chunk).await?;
-    update_translated_responses_usage(state, &chunk);
-    note_translated_finish_reason(state, &chunk);
-    Ok(())
-}
-
-fn update_translated_responses_model(
-    state: &mut ResponsesStreamRelayState,
-    chunk: &skippy_inference_api::responses::ChatCompletionStreamChunk,
-) {
-    if let Some(chunk_model) = chunk.model.as_deref().filter(|_| state.model.is_empty()) {
-        state.model = chunk_model.to_string();
-    }
-}
-
-async fn emit_translated_response_created(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-) -> Result<()> {
-    if state.created_emitted || state.model.is_empty() {
-        return Ok(());
-    }
-    let sequence_number = state.next_sequence_number();
-    let created = serde_json::to_string(
-        &response_adapter::responses_stream_created_event_with_sequence(
-            &state.model,
-            state.created_at,
-            sequence_number,
-        ),
-    )
-    .context("serialize response.created stream event")?;
-    write_captured_sse_event(tcp_stream, capture, Some("response.created"), &created).await?;
-    state.created_emitted = true;
-    Ok(())
-}
-
-async fn emit_translated_reasoning_delta(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-    chunk: &skippy_inference_api::responses::ChatCompletionStreamChunk,
-) -> Result<()> {
-    let Some(delta) = chunk
-        .choices
-        .first()
-        .and_then(|choice| choice.delta.as_ref())
-        .and_then(|delta| delta.reasoning_content.as_deref())
-    else {
-        return Ok(());
-    };
-    // Reasoning streams under the message's item, so the message is announced
-    // first, keeping item-added events in output order.
-    emit_translated_output_item_prelude(tcp_stream, capture, state).await?;
-    let output_index = state.message_output_index.unwrap_or_default();
-    let sequence_number = state.next_sequence_number();
-    let event = serde_json::to_string(&at_output_index(
-        response_adapter::responses_stream_reasoning_delta_event_with_sequence(
-            &state.item_id,
-            delta,
-            sequence_number,
-        ),
-        output_index,
+    let turn = responses_turn.context("Responses stream requires a prepared request")?;
+    Box::pin(super::shared_responses_stream::relay(
+        tcp_stream,
+        reader,
+        probe,
+        retry_policy,
+        served_by,
+        route_observer,
+        request_id,
+        turn,
     ))
-    .context("serialize response.reasoning_text.delta event")?;
-    write_captured_sse_event(
-        tcp_stream,
-        capture,
-        Some("response.reasoning_text.delta"),
-        &event,
-    )
-    .await?;
-    Ok(())
-}
-
-async fn emit_translated_output_delta(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-    chunk: &skippy_inference_api::responses::ChatCompletionStreamChunk,
-) -> Result<()> {
-    let Some(delta) = chunk
-        .choices
-        .first()
-        .and_then(|choice| choice.delta.as_ref())
-        .and_then(|delta| delta.content.as_deref())
-    else {
-        return Ok(());
-    };
-    emit_translated_output_item_prelude(tcp_stream, capture, state).await?;
-    let logprobs = chunk
-        .choices
-        .first()
-        .and_then(|choice| choice.logprobs.clone());
-    state.output_text.push_str(delta);
-    let sequence_number = state.next_sequence_number();
-    let event = serde_json::to_string(&at_output_index(
-        response_adapter::responses_stream_delta_event_with_logprobs_and_sequence(
-            &state.item_id,
-            delta,
-            logprobs,
-            sequence_number,
-        ),
-        state.message_output_index.unwrap_or_default(),
-    ))
-    .context("serialize response.output_text.delta event")?;
-    write_captured_sse_event(
-        tcp_stream,
-        capture,
-        Some("response.output_text.delta"),
-        &event,
-    )
-    .await?;
-    Ok(())
-}
-
-async fn emit_translated_output_item_prelude(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-) -> Result<()> {
-    if state.output_item_emitted {
-        return Ok(());
-    }
-    let output_index = state.claim_message_output_index();
-    let item_added_sequence_number = state.next_sequence_number();
-    let item_added = serde_json::to_string(&at_output_index(
-        response_adapter::responses_stream_output_item_added_event(
-            &state.item_id,
-            item_added_sequence_number,
-        ),
-        output_index,
-    ))
-    .context("serialize response.output_item.added event")?;
-    write_captured_sse_event(
-        tcp_stream,
-        capture,
-        Some("response.output_item.added"),
-        &item_added,
-    )
-    .await?;
-    let part_added_sequence_number = state.next_sequence_number();
-    let part_added = serde_json::to_string(&at_output_index(
-        response_adapter::responses_stream_content_part_added_event(
-            &state.item_id,
-            part_added_sequence_number,
-        ),
-        output_index,
-    ))
-    .context("serialize response.content_part.added event")?;
-    write_captured_sse_event(
-        tcp_stream,
-        capture,
-        Some("response.content_part.added"),
-        &part_added,
-    )
-    .await?;
-    state.output_item_emitted = true;
-    Ok(())
-}
-
-fn update_translated_responses_usage(
-    state: &mut ResponsesStreamRelayState,
-    chunk: &skippy_inference_api::responses::ChatCompletionStreamChunk,
-) {
-    if let Some(usage) = chunk.usage.as_ref() {
-        state.usage = Some(response_adapter::stream_usage_to_responses_usage(usage));
-        if let Some(authoritative) = TokenUsage::from_counts(
-            usage.prompt_tokens,
-            usage.completion_tokens,
-            usage.total_tokens,
-        ) {
-            state.observed_usage = Some(
-                authoritative.with_cached_prompt_tokens(
-                    usage
-                        .prompt_tokens_details
-                        .as_ref()
-                        .and_then(|details| details.cached_tokens),
-                ),
-            );
-        }
-    }
-}
-
-async fn finish_translated_responses_stream(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-) -> Result<()> {
-    emit_translated_fallback_created(tcp_stream, capture, state).await?;
-    // A call whose name never arrived is still announced, under the
-    // non-streamed translation's fallback name.
-    let unannounced = state
-        .function_calls
-        .iter()
-        .filter(|(_, call)| call.output_index.is_none())
-        .map(|(index, _)| *index)
-        .collect::<Vec<_>>();
-    for index in unannounced {
-        if let Some(call) = state.function_calls.get_mut(&index)
-            && call.name.is_empty()
-        {
-            call.name = "tool".to_string();
-        }
-        announce_and_stream_function_call(tcp_stream, capture, state, index).await?;
-    }
-    // A reply without function calls keeps its message item even when it is
-    // empty; next to function calls the message appears only if text or
-    // reasoning streamed under it.
-    if state.function_calls.is_empty() || state.message_output_index.is_some() {
-        finish_translated_message(tcp_stream, capture, state).await?;
-    }
-    // Clients run a function call as soon as its item is done, so calls cut
-    // by the token limit are never closed: the response ends incomplete.
-    let calls_cut = state.cut_by_length && !state.function_calls.is_empty();
-    let finished = finish_translated_function_calls(tcp_stream, capture, state, calls_cut).await?;
-    let (kind, terminal) = translated_terminal_event(state, finished, calls_cut);
-    let terminal = serde_json::to_string(&terminal).context("serialize the terminal event")?;
-    write_captured_sse_event(tcp_stream, capture, Some(kind), &terminal).await?;
-    Ok(())
-}
-
-/// Closes the assistant message item: its text, content part and item.
-async fn finish_translated_message(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-) -> Result<()> {
-    emit_translated_output_item_prelude(tcp_stream, capture, state).await?;
-    let output_index = state.message_output_index.unwrap_or_default();
-    let text_done_sequence_number = state.next_sequence_number();
-    emit_translated_stream_done_event(
-        tcp_stream,
-        capture,
-        Some("response.output_text.done"),
-        serde_json::to_string(&at_output_index(
-            response_adapter::responses_stream_text_done_event_with_sequence(
-                &state.item_id,
-                &state.output_text,
-                text_done_sequence_number,
-            ),
-            output_index,
-        ))
-        .context("serialize response.output_text.done event")?,
-    )
-    .await?;
-    let content_part_done_sequence_number = state.next_sequence_number();
-    emit_translated_stream_done_event(
-        tcp_stream,
-        capture,
-        Some("response.content_part.done"),
-        serde_json::to_string(&at_output_index(
-            response_adapter::responses_stream_content_part_done_event(
-                &state.item_id,
-                &state.output_text,
-                content_part_done_sequence_number,
-            ),
-            output_index,
-        ))
-        .context("serialize response.content_part.done event")?,
-    )
-    .await?;
-    let output_item_done_sequence_number = state.next_sequence_number();
-    emit_translated_stream_done_event(
-        tcp_stream,
-        capture,
-        Some("response.output_item.done"),
-        serde_json::to_string(&at_output_index(
-            response_adapter::responses_stream_output_item_done_event(
-                &state.item_id,
-                &state.output_text,
-                output_item_done_sequence_number,
-            ),
-            output_index,
-        ))
-        .context("serialize response.output_item.done event")?,
-    )
-    .await?;
-    Ok(())
-}
-
-async fn emit_translated_fallback_created(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    state: &mut ResponsesStreamRelayState,
-) -> Result<()> {
-    if state.created_emitted {
-        return Ok(());
-    }
-    let sequence_number = state.next_sequence_number();
-    let created = serde_json::to_string(
-        &response_adapter::responses_stream_created_event_with_sequence(
-            &state.model,
-            state.created_at,
-            sequence_number,
-        ),
-    )
-    .context("serialize response.created stream event")?;
-    write_captured_sse_event(tcp_stream, capture, Some("response.created"), &created).await?;
-    state.created_emitted = true;
-    Ok(())
-}
-
-async fn emit_translated_stream_done_event(
-    tcp_stream: &mut ClientStream,
-    capture: &mut Option<OpenAiStreamArtifactCapture>,
-    event_name: Option<&str>,
-    payload: String,
-) -> Result<()> {
-    write_captured_sse_event(tcp_stream, capture, event_name, &payload).await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]
@@ -838,6 +370,22 @@ mod tests {
         }
     }
 
+    fn test_turn() -> std::sync::Arc<skippy_inference_api::responses::ResponsesTurn> {
+        test_turn_with(skippy_inference_api::responses::ResponseContinuation::disabled())
+    }
+
+    fn test_turn_with(
+        continuation: skippy_inference_api::responses::ResponseContinuation,
+    ) -> std::sync::Arc<skippy_inference_api::responses::ResponsesTurn> {
+        use skippy_inference_api::responses::ResponsesTurn;
+        let mut request = serde_json::json!({
+            "model":"qwen", "input":"test", "stream_options":{"include_obfuscation":false},
+            "tools":[{"type":"function","name":"read"},{"type":"function","name":"write"},
+                     {"type":"function","name":"list"},{"type":"function","name":"now"}]
+        });
+        std::sync::Arc::new(ResponsesTurn::prepare(&mut request, continuation).unwrap())
+    }
+
     #[tokio::test]
     async fn relay_translated_responses_stream_emits_one_delta_per_upstream_chunk() {
         use tokio::io::AsyncWriteExt;
@@ -865,6 +413,7 @@ mod tests {
                 None,
                 OpenAiRouteObserver::default(),
                 RequestId::new(),
+                Some(test_turn()),
             )
             .await
             .expect("relay")
@@ -1044,58 +593,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn relay_normalized_chat_completion_stream_echoes_capsule_nonce_headers() {
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-        let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nx-capsule-client-nonce: nonce-under-test\r\nx-capsule-nonce-origin: frontend\r\n\r\n";
-        let server_task = tokio::spawn(async move {
-            let (client_socket, _) = listener.accept().await.unwrap();
-            let mut client_socket: ClientStream = client_socket.into();
-            let probe = ResponseProbe {
-                buffered: header.to_vec(),
-                header_end: header.len(),
-                status_code: 200,
-                retryable_context_overflow: false,
-            };
-            relay_normalized_chat_completion_stream(
-                &mut client_socket,
-                &mut upstream_reader,
-                probe,
-                ResponseRetryPolicy::next_target_available(false),
-                None,
-                OpenAiRouteObserver::default(),
-                RequestId::new(),
-            )
-            .await
-            .expect("relay")
-        });
-
-        upstream_writer
-            .write_all(b"data: {\"id\":\"chatcmpl-y\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"qwen\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
-            .await
-            .unwrap();
-        upstream_writer.shutdown().await.unwrap();
-
-        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
-        let mut output = Vec::new();
-        client.read_to_end(&mut output).await.unwrap();
-        server_task.await.expect("server task");
-
-        let output_text = String::from_utf8_lossy(&output);
-        assert!(
-            output_text.contains("x-capsule-client-nonce: nonce-under-test\r\n"),
-            "public-proxy SSE response must echo the client nonce header: {output_text}"
-        );
-        assert!(
-            output_text.contains("x-capsule-nonce-origin: frontend\r\n"),
-            "public-proxy SSE response must echo the nonce origin marker: {output_text}"
-        );
-    }
-
-    #[tokio::test]
     async fn incomplete_normalized_stream_is_an_error_without_synthesized_done() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -1124,6 +621,7 @@ mod tests {
                     served_by: None,
                     route_observer: OpenAiRouteObserver::default(),
                     require_sse_done: false,
+                    responses_turn: None,
                 },
                 ResponseRetryPolicy::next_target_available(false),
                 crate::network::openai::request_normalize::ResponseAdapter::OpenAiChatCompletionsStream,
@@ -1157,12 +655,29 @@ mod tests {
     pub(super) async fn relay_translated_over(
         upstream: &'static [u8],
     ) -> (Result<RouteAttemptResult>, String) {
+        relay_translated_with_header(
+            upstream,
+            b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+        )
+        .await
+    }
+
+    async fn relay_translated_with_header(
+        upstream: &[u8],
+        header: &'static [u8],
+    ) -> (Result<RouteAttemptResult>, String) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
         let (mut upstream_writer, mut upstream_reader) = tokio::io::duplex(64 * 1024);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let header = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        use skippy_inference_api::responses::{CallerScope, ResponseContinuation, ResponseStore};
+        let store = std::sync::Arc::new(ResponseStore::default());
+        let turn = test_turn_with(ResponseContinuation::new(
+            Some(store.clone()),
+            Some(CallerScope::LocalHost),
+        ));
+        let response_id = turn.id().to_string();
         let server_task = tokio::spawn(async move {
             let (client_socket, _) = listener.accept().await.unwrap();
             let mut client_socket: ClientStream = client_socket.into();
@@ -1180,6 +695,7 @@ mod tests {
                 None,
                 OpenAiRouteObserver::default(),
                 RequestId::new(),
+                Some(turn),
             )
             .await
         });
@@ -1188,10 +704,50 @@ mod tests {
         let mut client = ClientStream::connect(addr).await.unwrap();
         let mut output = Vec::new();
         client.read_to_end(&mut output).await.unwrap();
-        (
-            server_task.await.expect("server task"),
-            String::from_utf8_lossy(&output).to_string(),
-        )
+        let result = server_task.await.expect("server task");
+        let wire = String::from_utf8_lossy(&output).to_string();
+        if wire.contains("event: response.failed") || wire.contains("event: response.incomplete") {
+            assert!(
+                store.get(&CallerScope::LocalHost, &response_id).is_err(),
+                "failed and incomplete turns must not be retained"
+            );
+        }
+        (result, wire)
+    }
+
+    #[tokio::test]
+    async fn damaged_http_framing_cannot_complete_a_translated_response() {
+        let payload =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n";
+        let truncated_chunk = format!("{:x}\r\n{payload}\r\n", payload.len());
+        for (body, header) in [
+            (
+                payload.as_bytes(),
+                &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"[..],
+            ),
+            (
+                truncated_chunk.as_bytes(),
+                &b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"[..],
+            ),
+            (
+                payload.as_bytes(),
+                &b"HTTP/1.1 200 OK\r\nContent-Length: 10000\r\n\r\n"[..],
+            ),
+        ] {
+            let (result, wire) = relay_translated_with_header(body, header).await;
+            assert!(
+                matches!(
+                    result,
+                    Ok(RouteAttemptResult::CommittedStreamFailure {
+                        cause: CommittedStreamFailureCause::Truncated,
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
+            assert!(wire.contains("response.failed"));
+            assert!(!wire.contains("response.completed"));
+        }
     }
 
     /// Streamed /v1/responses requests use this translated path. A completed
@@ -1273,6 +829,7 @@ data: [DONE]\n\n",
                 None,
                 OpenAiRouteObserver::default(),
                 RequestId::new(),
+                Some(test_turn()),
             )
             .await
         });
@@ -1289,9 +846,15 @@ data: [DONE]\n\n",
         let route_result = server_task.await.expect("server task");
         let body = String::from_utf8_lossy(&output);
 
-        assert!(route_result.is_err());
+        assert!(matches!(
+            route_result,
+            Ok(RouteAttemptResult::CommittedStreamFailure {
+                cause: CommittedStreamFailureCause::Truncated,
+                ..
+            })
+        ));
+        assert!(body.contains("response.failed"));
         assert!(!body.contains("response.completed"));
-        assert!(!body.contains("data: [DONE]"));
     }
 
     #[tokio::test]
@@ -1436,6 +999,7 @@ data: [DONE]\n\n",
                 None,
                 OpenAiRouteObserver::default(),
                 RequestId::new(),
+                Some(test_turn()),
             )
             .await
             .expect("relay")
@@ -1510,6 +1074,45 @@ data: [DONE]\n\n",
     /// response digest that silently omits every later choice — wrong, not
     /// merely incomplete. Such a stream publishes no digest at all, and the
     /// single-choice stream the host normally serves still does.
+    #[test]
+    fn a_stream_past_the_retention_bound_publishes_no_digest() {
+        let mut assembly = StreamedChatAssembly::default();
+        let piece = "x".repeat(256 * 1024);
+        let frame =
+            serde_json::json!({"choices":[{"index":0,"delta":{"content":piece}}]}).to_string();
+        for _ in 0..(MAX_ASSEMBLED_STREAM_BYTES / piece.len() + 2) {
+            assembly.ingest_chunk(&frame);
+        }
+        assert_eq!(assembly.output_digests(), ExchangeOutputDigests::default());
+        assert!(assembly.content.is_empty(), "retained text is freed");
+
+        let mut assembly = StreamedChatAssembly::default();
+        assembly.ingest_chunk(r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#);
+        assert!(assembly.output_digests().response.is_some());
+    }
+
+    #[test]
+    fn many_argument_free_tool_calls_are_bounded_and_stop_ingestion() {
+        let mut assembly = StreamedChatAssembly::default();
+        let count = MAX_ASSEMBLED_STREAM_BYTES / TOOL_CALL_ENTRY_OVERHEAD_BYTES + 10;
+        for index in 0..count {
+            assembly.ingest_chunk(
+                &serde_json::json!({"choices":[{"index":0,"delta":{"tool_calls":[
+                    {"index": index, "id": "call", "type": "function", "function": {"name": "f"}}
+                ]}}]})
+                .to_string(),
+            );
+        }
+        assert!(assembly.overflowed);
+        assert!(assembly.tool_calls.is_empty(), "entries are freed");
+        // Later frames neither re-add entries nor revive the digest.
+        assembly.ingest_chunk(
+            r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"g"}}]}}]}"#,
+        );
+        assert!(assembly.tool_calls.is_empty());
+        assert_eq!(assembly.output_digests(), ExchangeOutputDigests::default());
+    }
+
     #[test]
     fn multi_choice_streams_publish_no_digest() {
         let single = r#"{"choices":[{"index":0,"delta":{"content":"hi"}}]}"#;
@@ -1709,6 +1312,7 @@ data: [DONE]\n\n";
                 None,
                 OpenAiRouteObserver::default(),
                 request_id,
+                Some(test_turn()),
             )
             .await
             .expect("relay")

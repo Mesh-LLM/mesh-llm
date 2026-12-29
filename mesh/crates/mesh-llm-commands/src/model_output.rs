@@ -12,5 +12,6 @@ pub fn model_output_context() -> skippy_commands::models::ModelCommandContext {
         console_out: || Box::new(mesh_llm_events::console_out()),
         console_err: || Box::new(mesh_llm_events::console_err()),
         machine_out: || Box::new(mesh_llm_events::machine_out()),
+        pager: skippy_commands::console::page_model_table,
     }
 }

@@ -11,39 +11,55 @@ Use this page to install a plugin. If you are writing one, start with [Developin
 
 ## Released plugins
 
-The [Extending Mesh directory](/plugins/) describes 15 plugins with published native binaries: alternative inference engines, agent tools, evidence, observability and Lightning payments. It lists each release's platforms, prerequisites and preview limits. Mesh 0.79.0 does not bundle plugins; install the integrations you need separately.
+The [Extending Mesh directory](/plugins/) describes 19 plugins with published native binaries: alternative inference engines, agent tools, evidence, observability, Lightning payments, post-training distillation and distributed GPU compute. It lists each release's platforms, prerequisites and preview limits. Mesh 0.81.0 does not bundle plugins; install the integrations you need separately.
 
-These are the release references checked on 2026-11-12. Pass a GitHub reference to `mesh-llm plugins install`; use the downloaded-archive instructions where indicated. The installed identifier can differ from the repository name.
+These are the release references checked on 2026-12-28. Pass a GitHub reference to `mesh-llm plugins install`; use the downloaded-archive instructions where indicated. The installed identifier can differ from the repository name.
 
 {/* Generated from data/plugins.js by scripts/sync-public.mjs — do not edit. */}
 {/* PLUGINS:RELEASES:START */}
 
 | Installed identifier / release | Pinned GitHub reference |
 | --- | --- |
-| [`openai-endpoint`](https://github.com/Mesh-LLM/openai-endpoint-plugin#readme)<br />[v0.2.0](https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.2.0) | `Mesh-LLM/openai-endpoint-plugin@v0.2.0` |
-| [`ds4-plugin`](https://github.com/Mesh-LLM/ds4-plugin#readme)<br />[v0.2.0](https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.0) | [Download archive](#install-a-downloaded-archive) |
-| [`eredu-plugin`](https://github.com/Mesh-LLM/eredu-plugin#readme)<br />[v0.1.9](https://github.com/Mesh-LLM/eredu-plugin/releases/tag/v0.1.9) | `Mesh-LLM/eredu-plugin@v0.1.9` |
-| [`uzu-runtime-plugin`](https://github.com/Mesh-LLM/uzu-runtime-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.1) | [Download archive](#install-a-downloaded-archive) |
+| [`openai-endpoint`](https://github.com/Mesh-LLM/openai-endpoint-plugin#readme)<br />[v0.3.1](https://github.com/Mesh-LLM/openai-endpoint-plugin/releases/tag/v0.3.1) | `Mesh-LLM/openai-endpoint-plugin@v0.3.1` |
+| [`ds4-plugin`](https://github.com/Mesh-LLM/ds4-plugin#readme)<br />[v0.2.1](https://github.com/Mesh-LLM/ds4-plugin/releases/tag/v0.2.1) | [Download archive](#install-a-downloaded-archive) |
+| [`eredu-plugin`](https://github.com/Mesh-LLM/eredu-plugin#readme)<br />[v0.1.16](https://github.com/Mesh-LLM/eredu-plugin/releases/tag/v0.1.16) | `Mesh-LLM/eredu-plugin@v0.1.16` |
+| [`uzu-runtime-plugin`](https://github.com/Mesh-LLM/uzu-runtime-plugin#readme)<br />[v0.1.2](https://github.com/Mesh-LLM/uzu-runtime-plugin/releases/tag/v0.1.2) | [Download archive](#install-a-downloaded-archive) |
 | [`slotstream-plugin`](https://github.com/Mesh-LLM/slotstream-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/slotstream-plugin/releases/tag/v0.1.1) | [Download archive](#install-a-downloaded-archive) |
-| [`flash-moe`](https://github.com/Mesh-LLM/flash-moe-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/flash-moe-plugin/releases/tag/v0.1.1) | `Mesh-LLM/flash-moe-plugin@v0.1.1` |
+| [`flash-moe`](https://github.com/Mesh-LLM/flash-moe-plugin#readme)<br />[v0.1.2](https://github.com/Mesh-LLM/flash-moe-plugin/releases/tag/v0.1.2) | `Mesh-LLM/flash-moe-plugin@v0.1.2` |
+| [`layerstream`](https://github.com/kleinbem/layerstream-plugin#readme)<br />[v0.6.5](https://github.com/kleinbem/layerstream-plugin/releases/tag/v0.6.5) | `kleinbem/layerstream-plugin@v0.6.5` |
+| [`mesh-moa`](https://github.com/Mesh-LLM/moa-plugin#readme)<br />[v0.1.0](https://github.com/Mesh-LLM/moa-plugin/releases/tag/v0.1.0) | `Mesh-LLM/moa-plugin@v0.1.0` |
 | [`blackboard`](https://github.com/Mesh-LLM/blackboard-plugin#readme)<br />[v0.1.4](https://github.com/Mesh-LLM/blackboard-plugin/releases/tag/v0.1.4) | `Mesh-LLM/blackboard-plugin@v0.1.4` |
 | [`agents`](https://github.com/Mesh-LLM/agents-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/agents-plugin/releases/tag/v0.1.1) | `Mesh-LLM/agents-plugin@v0.1.1` |
-| [`capsules`](https://github.com/Mesh-LLM/capsules-plugin#readme)<br />[v0.1.18](https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.18) | `Mesh-LLM/capsules-plugin@v0.1.18` |
+| [`capsules`](https://github.com/Mesh-LLM/capsules-plugin#readme)<br />[v0.1.31](https://github.com/Mesh-LLM/capsules-plugin/releases/tag/v0.1.31) | `Mesh-LLM/capsules-plugin@v0.1.31` |
 | [`powermetrics-plugin`](https://github.com/Mesh-LLM/powermetrics-plugin#readme)<br />[v0.2.1](https://github.com/Mesh-LLM/powermetrics-plugin/releases/tag/v0.2.1) | `Mesh-LLM/powermetrics-plugin@v0.2.1` |
 | [`model-prices`](https://github.com/Mesh-LLM/model-price-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/model-price-plugin/releases/tag/v0.1.1) | `Mesh-LLM/model-price-plugin@v0.1.1` |
 | [`metrics`](https://github.com/Mesh-LLM/metrics-plugin#readme)<br />[v0.1.1](https://github.com/Mesh-LLM/metrics-plugin/releases/tag/v0.1.1) | `Mesh-LLM/metrics-plugin@v0.1.1` |
 | [`pay-lightning`](https://github.com/Mesh-LLM/ln-payments-plugin#readme)<br />[v0.1.2](https://github.com/Mesh-LLM/ln-payments-plugin/releases/tag/v0.1.2) | `Mesh-LLM/ln-payments-plugin@v0.1.2` |
 | [`lexe-wallet`](https://github.com/Mesh-LLM/lexe-wallet-plugin#readme)<br />[v0.1.0](https://github.com/Mesh-LLM/lexe-wallet-plugin/releases/tag/v0.1.0) | `Mesh-LLM/lexe-wallet-plugin@v0.1.0` |
 | [`nwc-wallet`](https://github.com/Mesh-LLM/nwc-wallet-plugin#readme)<br />[v0.1.0](https://github.com/Mesh-LLM/nwc-wallet-plugin/releases/tag/v0.1.0) | `Mesh-LLM/nwc-wallet-plugin@v0.1.0` |
+| [`mesh-distill`](https://github.com/kleinbem/mesh-distill-plugin#readme)<br />[v0.8.0](https://github.com/kleinbem/mesh-distill-plugin/releases/tag/v0.8.0) | `kleinbem/mesh-distill-plugin@v0.8.0` |
+| [`blender-mesh`](https://github.com/Mesh-LLM/blender-plugin#readme)<br />[v0.1.0](https://github.com/Mesh-LLM/blender-plugin/releases/tag/v0.1.0) | `Mesh-LLM/blender-plugin@v0.1.0` |
 
 {/* PLUGINS:RELEASES:END */}
 
-The catalog is a separate discovery source and may contain fewer entries or pin a different release. Search it before installing an unfamiliar integration:
+The catalog is a separate discovery source: it names plugins and recommended
+plugin sets, and each install takes the release and archive the catalog pins.
+Search it before installing an unfamiliar integration:
 
 ```bash
 mesh-llm plugins search
 mesh-llm plugins search database
 ```
+
+`mesh-llm setup` offers the catalog's `recommended` set: an interactive terminal
+shows a check-list and installs what you keep, while a non-interactive run
+(`--yes`, `--no-interactive`, or no terminal) installs the whole set when this plugin store has had no earlier offer or set install (each user has their own; later runs only retry failed installs and announce new plugins),
+unless you pass `--skip-plugin-install` (a later run does not put back a plugin
+you removed; `mesh-llm plugins sets install recommended` does). List the sets with
+`mesh-llm plugins sets list`; [Plugin sets](/docs/plugins/plugin-sets/) covers
+the whole flow, including upgrades. The catalog holds metadata only — archives
+come from GitHub. To add a plugin or a set to it, see
+[Publish a plugin or a plugin set](/docs/plugins/publishing-plugins/).
 
 Read the repository, release notes and required permissions before installing. Plugins are trusted native code, **not sandboxed extensions**. An available archive is not a host/plugin compatibility guarantee.
 
@@ -72,7 +88,7 @@ Download the archive for your OS and CPU from the linked release page and check 
 
 ```bash
 mesh-llm plugins install --archive ./ds4-plugin-aarch64-apple-darwin.tar.gz \
-  --name ds4-plugin --version v0.2.0
+  --name ds4-plugin --version v0.2.1
 ```
 
 On Mesh 0.79.0, use this route for the DwarfStar, Uzu and Slotstream releases in the table. Their stable archive filenames retain the `-plugin` suffix that the GitHub installer strips from a repository name; those releases do not provide versioned filenames for its fallback matching.
@@ -146,13 +162,15 @@ For Flash-MoE, see the [Flash-MoE repository](https://github.com/Mesh-LLM/flash-
 | `web_ui_primary_tab` | Place a declared plugin web UI in the primary tab when the operator enables it. Defaults to `false` when omitted. |
 | `allow_peer_blocks` | Let the plugin ask this node to stop (or resume) routing to a peer. Defaults to `false` when omitted, and requests are refused. |
 | `allow_inference_observation` | Let the plugin follow what this node executes (requests, timing and token counts, never prompts or answers). Defaults to `false` when omitted, and its subscription is refused. Read when the plugin subscribes. |
+| `allow_receipt_evidence` | Let the plugin fetch, by digest, the kept evidence of a failed receipt audit (the audited turn's prompt token ids and activations). Defaults to `false` when omitted, and requests are refused. Never granted by installing a plugin. Read on each request and during a transfer. |
+| `exclusive_gpu` | Unload locally loaded managed on-demand native models and block on-demand native reloads while forwarding inference requests to this plugin (models loaded at startup or by an owner command stay loaded and are not gated). While a handoff is held, requests to any `exclusive_gpu` plugin on this node wait behind it (on nodes with on-demand native models) and return HTTP 503 (`plugin_gpu_handoff_failed`) if the 300s handoff timeout expires. Defaults to `false` when omitted. |
 | `command` | Explicit executable path or command. Useful for locally built plugins. |
 | `args` | Arguments passed to the plugin process. |
 | `models` | Model IDs this plugin's inference endpoints may share. Mesh does not advertise or route the other models the endpoint lists. Omit it to share every listed model. |
 | `settings` | Plugin-specific settings declared by the installed plugin. Use `[plugin.settings]` in TOML. |
 | `[plugin.startup]` | Startup and failure behavior. |
 
-Startup options include `connect_timeout_secs`, `init_timeout_secs`, `optional`, and `lazy_start`. Mark an integration `optional = true` when mesh-llm should continue starting if that plugin is unavailable. Use `lazy_start = true` for plugins that should start only when directly used.
+Startup options include `connect_timeout_secs`, `init_timeout_secs`, `optional`, and `lazy_start`. An entry without a `command` names an installed plugin; if that plugin is not installed, mesh-llm starts without it and warns, unless a model has it as its `provider`, only that plugin declared a name in `approve_operations`, or the entry grants access to requests. For an entry with a `command`, set `optional = true` when mesh-llm should continue starting if that plugin is unavailable. Use `lazy_start = true` for plugins that should start only when directly used.
 
 Plugin settings are validated against the schema exposed by the installed plugin. For example:
 
@@ -215,7 +233,7 @@ mesh-llm plugins disable blackboard
 mesh-llm plugins delete blackboard
 ```
 
-Disabling keeps the extracted files and metadata on disk but prevents startup. Deleting removes the extracted files and local metadata. Restart mesh-llm after changing a plugin's configuration unless the plugin's own documentation says that it can be reloaded dynamically.
+Disabling keeps the extracted files and metadata on disk but prevents startup. Deleting removes the extracted files and local metadata, and leaves `config.toml` alone: remove the `[[plugin]]` entry yourself if you do not plan to install the plugin again. Restart mesh-llm after changing a plugin's configuration unless the plugin's own documentation says that it can be reloaded dynamically.
 
 ## Troubleshoot startup
 
@@ -231,7 +249,7 @@ Then check the following:
 - `url` includes the correct `/v1` path for OpenAI-compatible endpoints.
 - The plugin is enabled and has a compatible release for the local target.
 - The endpoint is reachable from the mesh node, not only from your laptop.
-- A plugin with required settings is installed before those settings are added to `config.toml`.
+- A plugin with required settings is installed before those settings are added to `config.toml`. Until then a node starts without the plugin, and `mesh-llm config validate` reports the settings.
 - An endpoint can be unhealthy while its plugin process is healthy; check the endpoint itself before reinstalling the plugin.
 
 For the protocol and host/plugin boundary, read [Plugin Architecture](/docs/plugins/plugin-architecture/). For the author API and release contract, read [Developing Plugins](/docs/plugins/developing-plugins/).

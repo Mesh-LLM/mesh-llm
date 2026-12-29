@@ -9,20 +9,28 @@ use crate::mesh::PeerAnnouncement;
 pub(crate) mod config_diagnostic;
 pub(crate) mod config_redaction;
 pub(crate) mod convert;
+mod decode_limit;
 pub(crate) mod node_record;
 use anyhow::Result;
 pub(crate) use convert::*;
+pub(crate) use decode_limit::{
+    MAX_MESSAGE_MEMORY, cache_affinity_fits, decode_owner_control, decode_stage_request,
+    decode_stage_response, decode_tunnel_map, node_record_memory,
+};
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, EndpointId};
+use mesh_llm_membership::peer_index::PeerIndex;
 pub use mesh_llm_protocol::protocol::STREAM_TUNNEL_HTTP;
 pub(crate) use mesh_llm_protocol::protocol::{
     ControlFrameError, MAX_CONTROL_FRAME_BYTES, STREAM_DIRECT_PATH_REQUEST, STREAM_GOSSIP,
-    STREAM_NATIVE_CHAT, STREAM_PEER_DOWN, STREAM_PEER_LEAVING, STREAM_PLUGIN_BULK_TRANSFER,
-    STREAM_PLUGIN_CHANNEL, STREAM_PLUGIN_MESH_STREAM, STREAM_ROUTE_REQUEST, STREAM_SUBPROTOCOL,
-    STREAM_TUNNEL, STREAM_TUNNEL_MAP, ValidateControlFrame, read_len_prefixed,
+    STREAM_NATIVE_CHAT, STREAM_NATIVE_TASK, STREAM_PEER_DOWN, STREAM_PEER_LEAVING,
+    STREAM_PLUGIN_BULK_TRANSFER, STREAM_PLUGIN_CHANNEL, STREAM_PLUGIN_MESH_STREAM,
+    STREAM_ROUTE_REQUEST, STREAM_SUBPROTOCOL, STREAM_TUNNEL, STREAM_TUNNEL_MAP,
+    ValidateControlFrame, read_len_prefixed,
 };
 #[cfg(test)]
 pub(crate) use mesh_llm_protocol::protocol::{STREAM_CONFIG_PUSH, STREAM_CONFIG_SUBSCRIBE};
+#[cfg(test)]
 use prost::Message;
 
 #[cfg(test)]
@@ -101,6 +109,23 @@ pub(crate) struct OutboundGossip {
     pub(crate) announcements: Vec<PeerAnnouncement>,
     pub(crate) signed_records: Vec<crate::proto::node::SignedNodeRecord>,
     pub(crate) signed_cache_affinity: Vec<crate::proto::node::SignedCacheAffinity>,
+    pub(crate) peer_index: Option<PeerIndex>,
+}
+
+impl OutboundGossip {
+    pub(crate) fn with_index(self, index: PeerIndex) -> Self {
+        Self {
+            peer_index: Some(index),
+            ..self
+        }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.announcements.is_empty()
+            && self.signed_records.is_empty()
+            && self.signed_cache_affinity.is_empty()
+            && self.peer_index.as_ref().is_none_or(PeerIndex::is_empty)
+    }
 }
 
 mod gossip_budget;
@@ -112,6 +137,8 @@ pub(crate) struct InboundGossip {
     pub(crate) announcements: Vec<(EndpointAddr, PeerAnnouncement)>,
     pub(crate) signed_records: Vec<crate::proto::node::SignedNodeRecord>,
     pub(crate) signed_cache_affinity: Vec<crate::proto::node::SignedCacheAffinity>,
+    /// `None` if the sender doesn't know the index or sent a malformed one.
+    pub(crate) peer_index: Option<PeerIndex>,
 }
 
 pub(crate) async fn write_gossip_payload(
@@ -124,6 +151,17 @@ pub(crate) async fn write_gossip_payload(
     remote: EndpointId,
 ) -> Result<()> {
     let _ = protocol;
+    let payload = encode_gossip_payload(outbound, sender_id, own_plugin_keys, encoder, remote)?;
+    write_len_prefixed(send, &payload).await
+}
+
+pub(crate) fn encode_gossip_payload(
+    outbound: &OutboundGossip,
+    sender_id: EndpointId,
+    own_plugin_keys: &crate::mesh::plugin_keys::Announced,
+    encoder: &GossipFrameEncoder,
+    remote: EndpointId,
+) -> Result<Vec<u8>> {
     let mut frame = build_gossip_frame(&outbound.announcements, sender_id);
     attach_own_plugin_keys(
         &mut frame,
@@ -135,8 +173,8 @@ pub(crate) async fn write_gossip_payload(
     );
     frame.signed_records = outbound.signed_records.clone();
     frame.signed_cache_affinity = outbound.signed_cache_affinity.clone();
-    write_len_prefixed(send, &encoder.encode(frame, remote)?).await?;
-    Ok(())
+    frame.peer_index = outbound.peer_index.as_ref().map(PeerIndex::encode);
+    encoder.encode(frame, remote)
 }
 
 /// This node's own plugin keys go on its own entry only (the one whose
@@ -171,13 +209,6 @@ pub(crate) fn attach_own_plugin_key_withdrawals(
     }
 }
 
-/// A gossip exchange's announcements, and the sender's verified plugin keys
-/// and withdrawals.
-pub(crate) type GossipWithPluginKeys = (
-    Vec<(EndpointAddr, PeerAnnouncement)>,
-    crate::mesh::plugin_keys::Announced,
-);
-
 /// [`decode_gossip_frame`], plus the plugin keys on the sender's own entry
 /// whose binding verifies against the sender's node key.
 pub(crate) fn decode_gossip_frame_and_plugin_keys(
@@ -187,7 +218,7 @@ pub(crate) fn decode_gossip_frame_and_plugin_keys(
 ) -> Result<(InboundGossip, crate::mesh::plugin_keys::Announced)> {
     let inbound = decode_gossip_frame(protocol, remote, buf)?;
     // The frame decoded and validated above; read the sender's own entry again.
-    let frame = crate::proto::node::GossipFrame::decode(buf)
+    let frame = decode_limit::decode_gossip(remote.as_bytes(), buf)
         .map_err(|e| anyhow::anyhow!("gossip decode from {}: {e}", remote.fmt_short()))?;
     let announced = frame
         .peers
@@ -210,7 +241,7 @@ pub(crate) fn decode_gossip_frame(
     buf: &[u8],
 ) -> Result<InboundGossip> {
     let _ = protocol;
-    let frame = crate::proto::node::GossipFrame::decode(buf)
+    let frame = decode_limit::decode_gossip(remote.as_bytes(), buf)
         .map_err(|e| anyhow::anyhow!("gossip decode from {}: {e}", remote.fmt_short()))?;
     frame
         .validate_frame()
@@ -229,6 +260,7 @@ pub(crate) fn decode_gossip_frame(
             .collect::<Vec<_>>(),
         signed_records: frame.signed_records,
         signed_cache_affinity: frame.signed_cache_affinity,
+        peer_index: frame.peer_index.as_deref().and_then(PeerIndex::decode),
     })
 }
 

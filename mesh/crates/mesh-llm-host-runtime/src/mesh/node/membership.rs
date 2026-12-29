@@ -69,6 +69,8 @@ impl LocalEndpoints {
 pub(crate) struct MembershipEntry {
     pub(crate) node: Node,
     pub(crate) api_port: u16,
+    /// What the API port accepts on, for a replacement to take over.
+    pub(crate) api_listener: crate::network::openai::accept::IngressListener,
     pub(crate) key_path: std::path::PathBuf,
     pub(crate) config: crate::runtime::MeshMembershipConfig,
     /// The last join failure, if the latest round of joins had one.
@@ -89,7 +91,8 @@ impl MembershipEntry {
     /// Stops the membership's tasks, and with them the streams it is
     /// serving, tells its peers it is leaving, and closes its endpoint. The
     /// node it belongs to keeps serving. Returns once the tasks are gone, so
-    /// the membership's API port is free again.
+    /// the membership's API port is free again, unless a replacement holds
+    /// `api_listener`.
     pub(crate) async fn close(self) {
         for task in &self.tasks {
             task.abort();
@@ -97,6 +100,7 @@ impl MembershipEntry {
         for task in self.tasks {
             let _ = task.await;
         }
+        drop(self.api_listener);
         self.node.broadcast_leaving().await;
         self.node.close_endpoint().await;
         self.node.local_endpoints.remove(self.node.id());
@@ -130,6 +134,16 @@ impl MeshMemberships {
         }
         entries.insert(name, entry);
         Ok(())
+    }
+
+    /// The API port of a membership, and what it accepts on.
+    pub(crate) async fn api_listener(
+        &self,
+        name: &str,
+    ) -> Option<(u16, crate::network::openai::accept::IngressListener)> {
+        let entries = self.entries.lock().await;
+        let entry = entries.get(name)?;
+        Some((entry.api_port, entry.api_listener.clone()))
     }
 
     pub(crate) async fn remove(&self, name: &str) -> Option<MembershipEntry> {
@@ -328,6 +342,7 @@ impl Node {
             // This membership's mesh: peers, demand, and mesh identity.
             state: Arc::new(Mutex::new(MembershipState::default())),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: self.unadmitted_decodes.clone(),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -343,6 +358,8 @@ impl Node {
             requirement_mesh_state: Arc::new(Mutex::new(None)),
             adopted_membership_file: None,
             identity_state_dir: None,
+            state_owner: self.state_owner,
+            receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
             mesh_id_changed: Arc::new(tokio::sync::watch::channel(()).0),
@@ -391,6 +408,8 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             owner_summary: Arc::new(Mutex::new(owner_summary)),
             trust_store: Arc::new(Mutex::new(trust_store)),
+            // Refreshed with the node's own store.
+            trust_store_source: None,
             trust_policy: TrustPolicy::Allowlist,
             private_nodes: self.private_nodes.clone(),
             request_tier_owners: self.request_tier_owners.clone(),
@@ -416,6 +435,7 @@ impl Node {
             vram_bytes: self.vram_bytes,
             local_runtime_capacity_bytes: self.local_runtime_capacity_bytes,
             host_ram_capacity_bytes: self.host_ram_capacity_bytes,
+            cpu_onnx_capacity_bytes: self.cpu_onnx_capacity_bytes,
             host_ram_offload_gain_bytes: self.host_ram_offload_gain_bytes,
             inflight_requests: self.inflight_requests.clone(),
             inflight_change_tx: self.inflight_change_tx.clone(),
@@ -445,6 +465,7 @@ impl Node {
             drain_timeout_secs: self.drain_timeout_secs,
             drain_timeout_max_secs: self.drain_timeout_max_secs,
             peer_stage_source_fetch: self.peer_stage_source_fetch,
+            stage_device: self.stage_device.clone(),
             runtime_intents: self.runtime_intents.clone(),
             runtime_instance_lifecycles: self.runtime_instance_lifecycles.clone(),
         };
@@ -506,6 +527,19 @@ impl Node {
             ..TrustStore::default()
         }
         .merged_with_trusted_owners(trusted_owners)
+    }
+
+    /// Gives every membership this node's current revocations.
+    pub(in crate::mesh) async fn refresh_membership_trust(&self) {
+        let memberships = self
+            .memberships
+            .with_each(|_, entry| (entry.node.clone(), entry.config.trusted_owners.clone()))
+            .await;
+        for (node, trusted_owners) in memberships {
+            let trust_store = self.membership_trust_store(&trusted_owners).await;
+            node.replace_trust_store(trust_store).await;
+            node.cut_off_refused_peers().await;
+        }
     }
 
     /// Binds the membership's endpoint on its previous UDP port when it can.

@@ -94,7 +94,7 @@ public final class Node: @unchecked Sendable {
 
     /// Construct using the full Rust config schema and its native defaults.
     /// Keys remain snake_case and unknown fields are rejected by the core.
-    public static func fromConfig(_ config: [String: ModelJSONValue]) throws -> Node {
+    public static func fromConfig(_ config: [String: ModelJSONValue] = [:]) throws -> Node {
         try fromConfig(config, create: { try createNodeConfigJson(configJson: $0) })
     }
 
@@ -188,6 +188,12 @@ public final class Node: @unchecked Sendable {
     public func runtimeCapacity(_ model: String) async throws -> LaneCapacity? {
         let handle = self.handle
         return try await runBlocking { try handle.runtimeCapacity(model: model) }.map(LaneCapacity.init)
+    }
+
+    /// Latest local observations for every instance of an exact serving ID.
+    public func runtimeMetrics(_ model: String) async throws -> [RuntimeMetrics] {
+        let handle = self.handle
+        return try await runBlocking { try handle.runtimeMetrics(model: model) }.map(RuntimeMetrics.init)
     }
 
     public func joinToken(_ token: String) async throws {

@@ -64,6 +64,8 @@ jobs:
         run: npm ci
 
       - name: Build public website
+        env:
+          MESH_WEBSITE_RETAIN_FROM: https://meshllm.cloud/
         # The Nextra static export under mesh/docs-site/out is the complete
         # site: the static marketing homepage, catalog, plugins directory,
         # CLI explorer, crate landing, /docs/** documentation routes, legacy

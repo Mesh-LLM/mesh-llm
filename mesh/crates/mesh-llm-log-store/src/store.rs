@@ -193,6 +193,58 @@ impl LogStore {
         })
     }
 
+    /// Return free pages to the filesystem when they are a large share of the
+    /// file, by rewriting only the live pages with `VACUUM`.
+    ///
+    /// Meant to run after a retention catch-up, when little live data is left.
+    /// It works for legacy `auto_vacuum=NONE` stores, which incremental
+    /// vacuum cannot shrink. Returns whether the file was rewritten.
+    ///
+    /// `VACUUM` holds the write lock while it copies, so a file with more than
+    /// `max_live_bytes` of live pages is left alone rather than stalling
+    /// request persistence.
+    pub fn reclaim_free_space(
+        &self,
+        min_free_bytes: u64,
+        max_live_bytes: u64,
+    ) -> Result<bool, LogStoreError> {
+        let conn = self.conn();
+        let pragma = |name: &str| -> Result<i64, LogStoreError> {
+            conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0))
+                .map_err(LogStoreError::Sqlite)
+        };
+        let page_count = u64::try_from(pragma("page_count")?).unwrap_or_default();
+        let free_pages = u64::try_from(pragma("freelist_count")?).unwrap_or_default();
+        let page_size = u64::try_from(pragma("page_size")?).unwrap_or_default();
+        let free_bytes = free_pages.saturating_mul(page_size);
+        let live_bytes = page_count
+            .saturating_sub(free_pages)
+            .saturating_mul(page_size);
+        if free_pages == 0
+            || live_bytes > max_live_bytes
+            || free_bytes < min_free_bytes
+            || free_pages.saturating_mul(4) <= page_count
+        {
+            return Ok(false);
+        }
+        conn.execute_batch("VACUUM;")
+            .map_err(LogStoreError::Sqlite)?;
+        drop(conn);
+        self.prepare_private_database_files()?;
+        Ok(true)
+    }
+
+    /// Copy the write-ahead log into the database and truncate it. Returns
+    /// `false` when a reader or writer kept it from completing, which SQLite
+    /// reports in the result row rather than as an error.
+    pub fn truncate_write_ahead_log(&self) -> Result<bool, LogStoreError> {
+        let busy: i64 = self
+            .conn()
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+            .map_err(LogStoreError::Sqlite)?;
+        Ok(busy == 0)
+    }
+
     fn prepare_private_database_files(&self) -> Result<(), LogStoreError> {
         prepare_private_database_files(&self.db_path)
     }

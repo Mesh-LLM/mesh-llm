@@ -28,6 +28,20 @@ function getApiStatusPill() {
 }
 
 describe('ConnectBlock', () => {
+  it('shows an unavailable message without a copy action when no join command exists', () => {
+    render(
+      <ConnectBlock
+        installHref="https://meshllm.cloud/#install"
+        apiUrl="http://127.0.0.1:9337/v1"
+        apiStatus="configured target"
+        runCommand={null}
+        description="join the mesh"
+      />
+    )
+    expect(screen.getByText('Invite token unavailable. Ask a mesh operator for an invite.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+  })
+
   it('renders the configured API target dot as warning state', () => {
     renderConnectBlock('configured')
 

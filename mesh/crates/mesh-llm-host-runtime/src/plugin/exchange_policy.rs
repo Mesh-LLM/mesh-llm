@@ -70,12 +70,21 @@ impl NodeExchangePolicy {
                     event.as_object_mut().unwrap().remove("exchange_id");
                     manager.selected_exchange_phase(&id, event).await
                 }
-                None => manager.exchange_phase(event).await,
+                // No HTTP exchange says who is calling (a mesh peer's native
+                // chat comes this way), so the plugin's reason is not given.
+                None => {
+                    let mut result = manager.exchange_phase(event).await;
+                    result.peer_caller = true;
+                    result
+                }
             };
         match result.error_status() {
             Some(status @ (402 | 403)) => Err(policy_denial(
                 status,
-                "OpenAI plugin policy denied the selected backend",
+                result.deny_message(
+                    result.peer_caller,
+                    "OpenAI plugin policy denied the selected backend",
+                ),
             )),
             Some(_) => Err(hook_unavailable(
                 "required OpenAI plugin admission unavailable",
@@ -258,8 +267,16 @@ impl HttpExchangePolicy for NodeExchangePolicy {
             ),
         )
         .await;
+        let caller_is_peer =
+            crate::network::openai::routing_scope::is_peer_caller_in_headers(headers);
+        if caller_is_peer {
+            session.mark_peer_caller();
+        }
         let denial = result.error_status().map(|status| match status {
-            402 | 403 => policy_denial(status, "OpenAI plugin policy denied the exchange"),
+            402 | 403 => policy_denial(
+                status,
+                result.deny_message(caller_is_peer, "OpenAI plugin policy denied the exchange"),
+            ),
             _ => hook_unavailable("required OpenAI plugin admission unavailable"),
         });
         HttpExchangeAdmission {

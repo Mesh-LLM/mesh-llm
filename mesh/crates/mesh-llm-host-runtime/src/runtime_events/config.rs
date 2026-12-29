@@ -103,6 +103,15 @@ pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
 /// Health publish cadence: coalesced, at most one frame per second.
 pub const HEALTH_PUBLISH_MIN_INTERVAL: Duration = Duration::from_secs(1);
 
+/// Cadence of the `event_system_health` log line. It is far slower than the
+/// health frames: under load the counters change continuously, and one line a
+/// second from each consumer fills a redirected stdout by gigabytes a month.
+pub const HEALTH_LOG_LINE_MIN_INTERVAL: Duration = Duration::from_secs(300);
+
+/// How often a launchd service checks the size of its log files.
+#[cfg(target_os = "macos")]
+pub const SERVICE_LOG_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+
 /// Progress presentation/export interval.
 pub const PROGRESS_EXPORT_INTERVAL: Duration = Duration::from_millis(100);
 

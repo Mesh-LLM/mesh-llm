@@ -93,7 +93,7 @@ class OpenAIStreamException(
 class Node internal constructor(private val handle: MeshNodeHandleInterface) {
     companion object {
         /** Pass the complete snake_case Rust config to native defaults/validation. */
-        fun fromConfig(config: JsonObject): Node = fromConfig(config, ::createNodeConfigJson)
+        fun fromConfig(config: JsonObject = JsonObject(emptyMap())): Node = fromConfig(config, ::createNodeConfigJson)
 
         internal fun fromConfig(config: JsonObject, create: (String) -> MeshNodeHandleInterface): Node =
             Node(create(config.toString()))
@@ -128,6 +128,23 @@ class Node internal constructor(private val handle: MeshNodeHandleInterface) {
     suspend fun runtimeCapacity(model: String): LaneCapacity? = withContext(Dispatchers.IO) {
         handle.runtimeCapacity(model)?.let {
             LaneCapacity(it.executionLanes, it.contextTokensPerLane, it.contextPoolTokens, it.capturedAtUnixMs)
+        }
+    }
+
+    /** Latest observations for local instances of an exact serving ID with available metrics. */
+    suspend fun runtimeMetrics(model: String): List<RuntimeMetrics> = withContext(Dispatchers.IO) {
+        handle.runtimeMetrics(model).map { value ->
+            RuntimeMetrics(
+                value.instanceId,
+                value.capturedAtUnixMs,
+                value.sharedKvPool?.let { SharedKvPool(it.usedCells, it.totalCells, it.capturedAtUnixMs) },
+                value.activeRequests,
+                value.waitingRequests,
+                value.decodeTokensPerSecond,
+                value.decodeCapturedAtUnixMs,
+                value.l2?.let(::CacheTier),
+                value.l3?.let(::CacheTier),
+            )
         }
     }
 

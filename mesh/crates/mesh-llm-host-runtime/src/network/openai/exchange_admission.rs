@@ -92,7 +92,14 @@ pub(super) async fn admit_selected_candidate(
         Err(error) => {
             tracing::warn!(%error, "cannot observe effective OpenAI request entity");
             stream.record_exchange_outcome("internal_hook_failure");
-            return SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, 503).await);
+            return SelectedRouteAdmission::Rejected(
+                deny_selected_route(
+                    stream,
+                    503,
+                    "OpenAI plugin admission rejected the selected route",
+                )
+                .await,
+            );
         }
     };
     if event.get("target_peer_id").is_some()
@@ -175,16 +182,40 @@ async fn apply_selected_route_policy(
     if more_candidates && result.is_candidate_deny() {
         return SelectedRouteAdmission::NextCandidate;
     }
-    if let Err(error) = stream.add_response_metadata(result.headers.clone()) {
-        tracing::warn!(%error, "plugin response metadata arrived after headers committed");
-    }
+    add_selected_route_metadata(stream, result.headers.clone());
+    set_exchange_headers(
+        stream,
+        &request.request_id.as_uuid().to_string(),
+        &request.exchange_id(),
+    );
     match result.error_status() {
         Some(status) => {
-            SelectedRouteAdmission::Rejected(send_selected_route_denial(stream, status).await)
+            let message = result.deny_message(
+                crate::network::openai::routing_scope::is_peer_caller(&request.raw),
+                "OpenAI plugin admission rejected the selected route",
+            );
+            SelectedRouteAdmission::Rejected(deny_selected_route(stream, status, message).await)
         }
         None => SelectedRouteAdmission::Proceed {
             receipt_audit_attempt_id,
         },
+    }
+}
+
+/// Names the exchange a response belongs to, to the caller and in the request
+/// log, so the id the caller holds finds its request.
+pub(in crate::network::openai) fn set_exchange_headers(
+    stream: &mut ClientStream,
+    request_id: &str,
+    exchange_id: &str,
+) {
+    // A continuation's head has already been sent.
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return;
+    }
+    let named = stream.set_host_response_headers(vec![("X-Exchange-Id", exchange_id.to_owned())]);
+    if named && let Some(state) = crate::logging_runtime_state() {
+        state.record_sent_exchange_id(request_id, exchange_id);
     }
 }
 
@@ -246,12 +277,43 @@ fn selected_route_event(
     Ok(Some(event))
 }
 
+/// Add the plugin's response headers. A continuation writes SSE frames under
+/// a head the caller already has: a metadata wrapper would read them as a
+/// head to complete and hold them back, so it gets none.
+fn add_selected_route_metadata(stream: &mut ClientStream, headers: Vec<(String, String)>) {
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return;
+    }
+    if let Err(error) = stream.add_response_metadata(headers) {
+        tracing::warn!(%error, "plugin response metadata arrived after headers committed");
+    }
+}
+
+/// Refuse the selected route. A continuation writes into a stream whose
+/// 200 head the caller already has, so a second head would corrupt it: the
+/// refusal writes nothing and reports the stream incomplete, and the route
+/// loop ends that stream.
+async fn deny_selected_route(
+    stream: &mut ClientStream,
+    status: u16,
+    message: &str,
+) -> transport::RouteDispatchOutcome {
+    if crate::network::openai::response::stream_resume::continuation().is_some() {
+        return transport::RouteDispatchOutcome::FailedWithStatus {
+            status_code: 200,
+            reason: "upstream_stream_incomplete",
+        };
+    }
+    send_selected_route_denial(stream, status, message).await
+}
+
 async fn send_selected_route_denial(
     stream: &mut ClientStream,
     status: u16,
+    message: &str,
 ) -> transport::RouteDispatchOutcome {
     let denied = matches!(status, 402 | 403);
-    let body = json!({"error":{"message":"OpenAI plugin admission rejected the selected route",
+    let body = json!({"error":{"message":message,
         "type": if denied { "permission_error" } else { "service_unavailable" },
         "code": if denied { "plugin_policy_denied" } else { "plugin_hook_unavailable" }}})
     .to_string();
@@ -297,6 +359,7 @@ fn exchange_endpoint(path: &str) -> Option<&'static str> {
         Some("/v1/chat/completions") => Some("chat_completions"),
         Some("/v1/completions") => Some("completions"),
         Some("/v1/responses") => Some("responses"),
+        Some("/v1/responses/compact") => Some("responses_compact"),
         _ => None,
     }
 }
@@ -304,6 +367,145 @@ fn exchange_endpoint(path: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A connected pair: the route's client stream and the caller's end.
+    async fn client_pair() -> (ClientStream, tokio::net::TcpStream) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let caller = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        (ClientStream::from(server), caller)
+    }
+
+    async fn caller_bytes(stream: ClientStream, mut caller: tokio::net::TcpStream) -> Vec<u8> {
+        use tokio::io::AsyncReadExt;
+        drop(stream);
+        let mut bytes = Vec::new();
+        caller.read_to_end(&mut bytes).await.unwrap();
+        bytes
+    }
+
+    fn begin_continuation() {
+        use crate::network::openai::response::stream_resume;
+        stream_resume::begin_continuation(stream_resume::StreamContinuation {
+            id: None,
+            created: None,
+            model: None,
+            prior_completion_tokens: 2,
+            delivered_content: "1\n".into(),
+        });
+    }
+
+    #[tokio::test]
+    async fn the_last_route_names_the_exchange() {
+        let head = b"HTTP/1.1 200 OK\r\nx-exchange-id: upstream\r\nContent-Length: 0\r\n\r\n";
+        let (mut stream, caller) = client_pair().await;
+        set_exchange_headers(&mut stream, "request", "one");
+        set_exchange_headers(&mut stream, "request", "two");
+        stream.write_all(head).await.unwrap();
+        // The head is committed: a later route renames nothing.
+        set_exchange_headers(&mut stream, "request", "three");
+        stream.flush().await.unwrap();
+        let sent = String::from_utf8(caller_bytes(stream, caller).await).unwrap();
+        assert!(sent.contains("X-Exchange-Id: two\r\n"), "{sent}");
+        assert!(!sent.contains("upstream"), "{sent}");
+        assert!(!sent.contains("one") && !sent.contains("three"), "{sent}");
+    }
+
+    #[tokio::test]
+    async fn a_head_is_sent_before_any_body_byte() {
+        use tokio::io::AsyncReadExt;
+
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n";
+        let (mut stream, mut caller) = client_pair().await;
+        set_exchange_headers(&mut stream, "request", "one");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        // No flush and no body: the caller already has the whole head.
+        let mut sent = Vec::new();
+        let wait = std::time::Duration::from_secs(20);
+        while !sent.ends_with(b"\r\n\r\n") {
+            let mut chunk = [0; 4096];
+            let read = tokio::time::timeout(wait, caller.read(&mut chunk));
+            let count = read.await.expect("a head").unwrap();
+            assert_ne!(count, 0);
+            sent.extend_from_slice(&chunk[..count]);
+        }
+        assert!(
+            String::from_utf8(sent)
+                .unwrap()
+                .contains("X-Exchange-Id: one\r\n")
+        );
+        stream.write_all(b"ok").await.unwrap();
+        assert_eq!(caller_bytes(stream, caller).await, b"ok");
+    }
+
+    #[tokio::test]
+    async fn a_head_at_the_limit_is_delivered_without_the_exchange_id() {
+        // Just inside the limit, then as the relay's own headers leave one
+        // that was.
+        for size in [64 * 1024 - 16, 64 * 1024 + 52] {
+            let start = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Pad: ";
+            let head = format!("{start}{}\r\n\r\n", "p".repeat(size - start.len() - 4));
+            let (mut stream, caller) = client_pair().await;
+            set_exchange_headers(&mut stream, "request", "one");
+            let read = tokio::spawn(async move {
+                let mut caller = caller;
+                let mut sent = Vec::new();
+                tokio::io::AsyncReadExt::read_to_end(&mut caller, &mut sent)
+                    .await
+                    .unwrap();
+                sent
+            });
+            stream.write_all(head.as_bytes()).await.unwrap();
+            drop(stream);
+            assert_eq!(read.await.unwrap(), head.as_bytes(), "{size}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_continuation_frame_passes_admission_metadata_untouched() {
+        use crate::network::openai::response::stream_resume;
+        let frame = b"data: {\"choices\":[]}\n\n";
+        let (mut stream, caller) = client_pair().await;
+        stream_resume::with_stream_resume(async {
+            begin_continuation();
+            add_selected_route_metadata(&mut stream, vec![("x-plugin".into(), "1".into())]);
+            set_exchange_headers(&mut stream, "request", "one");
+            stream.write_all(frame).await.unwrap();
+            stream.flush().await.unwrap();
+        })
+        .await;
+        assert_eq!(caller_bytes(stream, caller).await, frame);
+    }
+
+    #[tokio::test]
+    async fn a_refused_continuation_writes_no_second_response_head() {
+        use crate::network::openai::response::stream_resume;
+        let (mut stream, caller) = client_pair().await;
+        let outcome = stream_resume::with_stream_resume(async {
+            begin_continuation();
+            deny_selected_route(&mut stream, 403, "denied").await
+        })
+        .await;
+        assert_eq!(
+            outcome,
+            transport::RouteDispatchOutcome::FailedWithStatus {
+                status_code: 200,
+                reason: "upstream_stream_incomplete",
+            }
+        );
+        assert!(caller_bytes(stream, caller).await.is_empty());
+
+        // Outside a continuation the caller still gets the refusal.
+        let (mut stream, caller) = client_pair().await;
+        deny_selected_route(&mut stream, 403, "denied").await;
+        assert!(
+            caller_bytes(stream, caller)
+                .await
+                .starts_with(b"HTTP/1.1 403")
+        );
+    }
 
     #[tokio::test]
     async fn receipt_audit_selection_needs_a_host_owned_watch() {

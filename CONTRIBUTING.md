@@ -54,7 +54,7 @@ the ARM64 MSVC tools (`Microsoft.VisualStudio.Component.VC.Tools.ARM64`) and the
 C++ Clang compiler (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`), which
 builds the `ring` crate for ARM64. The host lands in
 `target\aarch64-pc-windows-msvc\debug`. It runs a Skippy CPU runtime for
-Windows ARM64 from the pinned Skippy release. To build
+Windows ARM64 built from the pinned Skippy commit. To build
 an x64 host on Windows on ARM, install `x86_64-pc-windows-msvc` with Rustup
 and pass `-TargetArch x64`. The host lands in
 `target\x86_64-pc-windows-msvc\debug`.
@@ -72,21 +72,22 @@ On native Windows ARM64, both the host and `native-runtimes` are under
 `target/aarch64-pc-windows-msvc/debug`. `just build` is the same thing, and
 `just build-dev` is a faster build for local iteration.
 
-`just build` also gets the inference runtime. It downloads the native runtime
-that the Skippy release pinned in `Cargo.toml` published for this machine,
-checks it against the release's checksums, and puts it in the
-`native-runtimes` directory beside the host executable.
-It builds the runtime from source instead (the commit in `scripts/skippy-pin.sh`, fetched into
-`.deps/skippy`) when the release has no package for this machine and backend
-(including Vulkan), when you select another Skippy source (below), or when
-you ask: `MESH_LLM_RUNTIME_FROM_SOURCE=1 just build`. The backend is detected (Metal on
-macOS; CUDA, ROCm or Vulkan on Linux and Windows when their tools are installed; otherwise
-CPU), or name it: `just build backend=cuda cuda_arch='120;86'`. Naming
-`cuda_arch` or `rocm_arch` builds from source. A runtime
-already there for the same pin and backend is reused. `just mesh` rebuilds the
-host alone, and `just runtime` the runtime alone. On Windows the runtime step
-needs Git Bash, and the release catalog download needs `jq`. ARM64 selects
-the published CPU runtime by default.
+`just build` also gets the inference runtime. Since Mesh tracks Skippy's
+`main` branch, the pinned commit in `Cargo.lock` normally has no published
+release: the runtime is built from source at that commit (fetched into
+`.deps/skippy`) and put in the `native-runtimes` directory beside the host
+executable. When the pinned commit is a published Skippy release with a package
+for this machine and backend, that release runtime is downloaded and checked
+against the release's checksums instead. It also builds from source when you
+select another Skippy source (below) or ask:
+`MESH_LLM_RUNTIME_FROM_SOURCE=1 just build`. The backend is detected (Metal on
+macOS; CUDA, ROCm or Vulkan on Linux and Windows when their tools are
+installed; otherwise CPU), or name it: `just build backend=cuda
+cuda_arch='120;86'`. Naming `cuda_arch` or `rocm_arch` builds from source. A
+runtime already there for the same pin and backend is reused. `just mesh`
+rebuilds the host alone, and `just runtime` the runtime alone. On Windows the
+runtime step needs Git Bash, and the release catalog download needs `jq`.
+ARM64 builds the CPU runtime from source by default.
 
 MeshLLM itself never links llama.cpp: it loads that packaged runtime at run
 time, or one it downloads from a Skippy release.
@@ -99,7 +100,7 @@ scripts/skippy-source.sh ../skippy     # build against that checkout
 scripts/skippy-source.sh --ref main    # or fetch a branch, tag, commit or pull/<number>
 scripts/skippy-source.sh --ref my-branch https://github.com/me/skippy   # from a fork
 scripts/skippy-source.sh               # show what the build uses
-scripts/skippy-source.sh --pinned      # back to the pinned crates.io release
+scripts/skippy-source.sh --pinned      # back to the committed Skippy pin
 ```
 
 Do not commit the `Cargo.toml` or `Cargo.lock` changes that a local override produces.
@@ -287,10 +288,10 @@ Pull requests run [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 | Console | `just test-ui` |
 | Inference smoke (CPU) | `just smoke <runtime-dir> <model.gguf>`, then `just test-with-runtime <runtime-dir>` |
 
-`just test-all` runs the first three. The smoke job downloads the CPU runtime
-from the pinned Skippy release, builds MeshLLM, and requires a real completion.
-With `Skippy-Ref` it builds the runtime and MeshLLM against that source instead.
-It does not cover GPU runtimes, macOS, or Windows.
+`just test-all` runs the first three. The smoke job builds the CPU runtime from
+the selected Skippy source, builds MeshLLM, and requires a real completion.
+With `Skippy-Ref` it builds against that source instead of the committed pin.
+It does not cover GPU runtimes or Windows inference.
 
 Run `just lint` after changing a shell script or a workflow; it includes
 ShellCheck and the script tests under `scripts/tests/`.

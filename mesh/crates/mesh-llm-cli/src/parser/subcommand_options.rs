@@ -116,6 +116,24 @@ pub struct SetupArgs {
     /// Run without prompting for interactive input.
     #[arg(long = "no-interactive")]
     pub no_interactive: bool,
+    /// Explicitly install this catalog plugin set instead of the recommended
+    /// one. Suppresses the plugin-set prompt.
+    #[arg(
+        long = "plugin-set",
+        value_name = "NAME",
+        conflicts_with_all = ["skip_plugin_install", "no_default_plugins"]
+    )]
+    pub plugin_set: Option<String>,
+    /// Skip optional plugin installation and its prompt. Without it, an
+    /// unattended setup (--yes, --no-interactive, no terminal) installs the
+    /// recommended plugin set when this plugin store has had no earlier offer or set install (each user has their own); a later run does not
+    /// put back a plugin you removed (`mesh-llm plugins sets install` does).
+    #[arg(long = "skip-plugin-install")]
+    pub skip_plugin_install: bool,
+    /// Deprecated alias for --skip-plugin-install. Bundled default
+    /// plugins were replaced by catalog plugin sets.
+    #[arg(long, hide = true, conflicts_with = "plugin_set")]
+    pub no_default_plugins: bool,
     /// Install and enable the mesh-llm service.
     #[arg(long, conflicts_with = "no_service")]
     pub service: bool,
@@ -147,7 +165,10 @@ pub struct DiscoverArgs {
     /// Print the invite token of the best match (for piping to --join)
     #[arg(long)]
     pub auto: bool,
-    /// Nostr relay URLs (default: see DEFAULT_RELAYS)
+    /// Nostr relay URLs. Without this flag, discover reads
+    /// `network.nostr_relays` from the config (the built-in relays when the
+    /// list is empty) and stops if the config does not load or if a config
+    /// named with --config or MESH_LLM_CONFIG does not exist.
     #[arg(long)]
     pub relay: Vec<String>,
     /// Discovery provider for this command, defaulting to the top-level value (nostr).

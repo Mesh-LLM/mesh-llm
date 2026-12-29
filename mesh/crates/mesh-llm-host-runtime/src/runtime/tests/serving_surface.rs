@@ -161,6 +161,7 @@ fn bare_auto_runtime_uses_the_same_dashboard_as_explicit_serve() {
 async fn build_run_auto_console_state(
     options: &RuntimeOptions,
     role: mesh::NodeRole,
+    owner_dir: &Path,
 ) -> api::MeshApi {
     let node = mesh::Node::new_for_tests(role).await.expect("test node");
     let resolved_plugins = plugin::ResolvedPlugins {
@@ -191,7 +192,8 @@ async fn build_run_auto_console_state(
             plugin_manager: &plugin_manager,
             affinity_router: &affinity_router,
             control_tx: &control_tx,
-            owner_key_path: &None,
+            // The owner-control token is persisted beside the keystore.
+            owner_key_path: &Some(owner_dir.join("owner-keystore.json")),
             update_check: true,
         },
     )
@@ -210,7 +212,9 @@ async fn run_auto_console_state_reports_client_mode_for_client_nodes() {
         client: true,
         ..Default::default()
     };
-    let state = build_run_auto_console_state(&options, mesh::NodeRole::Client).await;
+    let owner_dir = tempfile::tempdir().unwrap();
+    let state =
+        build_run_auto_console_state(&options, mesh::NodeRole::Client, owner_dir.path()).await;
     let status = console_status_json(&state).await;
 
     assert_eq!(status["is_client"], serde_json::Value::Bool(true));
@@ -220,7 +224,9 @@ async fn run_auto_console_state_reports_client_mode_for_client_nodes() {
 #[tokio::test]
 async fn run_auto_console_state_keeps_worker_nodes_out_of_client_mode() {
     let options = RuntimeOptions::default();
-    let state = build_run_auto_console_state(&options, mesh::NodeRole::Worker).await;
+    let owner_dir = tempfile::tempdir().unwrap();
+    let state =
+        build_run_auto_console_state(&options, mesh::NodeRole::Worker, owner_dir.path()).await;
     let status = console_status_json(&state).await;
 
     assert_eq!(status["is_client"], serde_json::Value::Bool(false));

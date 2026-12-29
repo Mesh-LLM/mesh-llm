@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# CI-only: replace the Skippy registry pin in a disposable checkout. Resolve and
-# share the resulting Cargo.lock before running checks; never commit either file.
+# CI-only: replace the Skippy branch pin in a disposable checkout with an exact
+# commit. Resolve and share the resulting Cargo.lock before running checks; never
+# commit either file.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sha="${1:-}"
@@ -15,10 +16,14 @@ tmp="$(mktemp "$root/Cargo.toml.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 awk -v url="$url" -v sha="$sha" '
     /^(hf_hub|skippy-[a-z-]+) = \{/ {
-        # The exact Git SHA replaces the release constraint, including when
-        # an unreleased branch declares an older package version.
+        # The exact Git SHA replaces the branch or release constraint,
+        # including when an unreleased branch declares an older package version.
         if (index($0, "git =")) {
-            if (!sub(/rev = "[^"]*"/, "rev = \"" sha "\"")) exit 1
+            if (index($0, "rev =")) {
+                if (!sub(/rev = "[^"]*"/, "rev = \"" sha "\"")) exit 1
+            } else if (index($0, "branch =")) {
+                if (!sub(/branch = "[^"]*"/, "rev = \"" sha "\"")) exit 1
+            } else exit 1
             gsub(/, version = "[^"]*"/, "")
         } else if (!sub(/version = "[^"]*"/, "git = \"" url "\", rev = \"" sha "\"")) exit 1
         count++

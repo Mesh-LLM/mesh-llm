@@ -7,8 +7,11 @@ cd "$root/mesh/docs-site"
 npm ci
 npm run test:website-data
 npm run test:catalog-filters
+npm run test:static-assets
 npm run build
 [[ -s "$root/mesh/docs-site/out/index.html" && -s "$root/mesh/docs-site/out/docs/index.html" ]] || {
     echo "website build did not produce the home page and docs index" >&2
     exit 1
 }
+
+npm run check:static-assets

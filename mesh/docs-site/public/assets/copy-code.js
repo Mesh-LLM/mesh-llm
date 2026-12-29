@@ -289,11 +289,36 @@
           });
 
           display.innerHTML = template.innerHTML;
+
+          const isPowerShell = method === "powershell";
+          terminal.querySelectorAll("[data-install-shell]").forEach((line) => {
+            line.hidden = (line.dataset.installShell === "powershell") !== isPowerShell;
+          });
+          terminal.querySelectorAll(".prompt").forEach((prompt) => {
+            prompt.textContent = isPowerShell ? ">" : "$";
+          });
           copyButton.dataset.copyText = tab.dataset.installCopy || "";
           copyButton.classList.remove("copied", "failed");
           copyButton.setAttribute("aria-label", `Copy ${method} install command`);
         });
       });
+    });
+  }
+
+  // The page ships the macOS and Linux command. Windows visitors get the
+  // PowerShell one: install.sh does not support Windows.
+  function showWindowsInstallCommand() {
+    if (!navigator.userAgent.includes("Windows")) {
+      return;
+    }
+
+    document.querySelectorAll('[data-install-method="powershell"]').forEach((tab) => tab.click());
+
+    document.querySelectorAll("[data-hero-install]").forEach((hero) => {
+      const template = hero.querySelector("template[data-hero-install-windows]");
+      const button = hero.querySelector("[data-windows-copy-text]");
+      hero.querySelector("code").innerHTML = template.innerHTML;
+      button.dataset.copyText = button.dataset.windowsCopyText;
     });
   }
 
@@ -303,6 +328,7 @@
       addCopyButton(code.parentElement, code);
     });
     addCtaInstallSwitcher();
+    showWindowsInstallCommand();
     addInlineCopyButtons();
   });
 })();

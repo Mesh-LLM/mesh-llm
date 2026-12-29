@@ -6,6 +6,7 @@ import {
   createConfigurationModelSettingsFromSchema,
   mergeConfigurationDefaultsIntoMeshConfig
 } from '@/features/configuration/api/config-adapter'
+import { defaultSettingTomlScalar } from '@/features/configuration/lib/build-toml'
 import { SCHEMA_REFERENCE, schemaSetting } from './config-adapter-test-support'
 import type { RuntimeConfigSchemaReference, RuntimeControlMeshConfig } from './config-adapter-types'
 
@@ -90,6 +91,98 @@ describe('runtime-control configuration merges', () => {
         }
       ]
     })
+  })
+
+  it('keeps plugin string enums with on and off values as strings', () => {
+    const schema: RuntimeConfigSchemaReference = {
+      ...SCHEMA_REFERENCE,
+      settings: [
+        ...SCHEMA_REFERENCE.settings,
+        {
+          canonical_path: 'plugin.blackboard.settings.share_history',
+          owner: 'plugin',
+          source: { kind: 'plugin', plugin_name: 'blackboard', allow_unvalidated_config: false },
+          value_schema: { kind: 'enum', values: ['on', 'off'] },
+          support: 'supported',
+          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          apply_mode: 'dynamic_apply',
+          restart_scope: 'process_restart',
+          visibility: 'user',
+          presentation: {
+            label: 'Share history',
+            category_id: 'history',
+            category_label: 'History',
+            category_summary: 'History settings'
+          }
+        }
+      ]
+    }
+
+    const values = createConfigurationDefaultsValuesFromMeshConfig(
+      { plugin: [{ name: 'blackboard', enabled: true, settings: { share_history: 'off' } }] },
+      schema
+    )
+    expect(values['plugin.blackboard.settings.share_history']).toBe('off')
+
+    const merged = mergeConfigurationDefaultsIntoMeshConfig(
+      { version: 1, plugin: [{ name: 'blackboard', enabled: true }] },
+      { ...values, 'plugin.blackboard.settings.share_history': 'on' },
+      schema
+    )
+    expect(merged.plugin?.[0]?.settings?.share_history).toBe('on')
+
+    const setting = createConfigurationIntegrationsFromSchema(schema)?.settings.find(
+      (candidate) => candidate.id === 'plugin.blackboard.settings.share_history'
+    )
+    expect(setting).toBeDefined()
+    expect(defaultSettingTomlScalar(setting!, 'on')).toBe('"on"')
+    expect(defaultSettingTomlScalar(setting!, 'off')).toBe('"off"')
+  })
+
+  it('keeps plugin on and off string enums as strings when the name matches a built-in bool setting', () => {
+    const schema: RuntimeConfigSchemaReference = {
+      ...SCHEMA_REFERENCE,
+      settings: [
+        ...SCHEMA_REFERENCE.settings,
+        {
+          canonical_path: 'plugin.blackboard.settings.mmap',
+          owner: 'plugin',
+          source: { kind: 'plugin', plugin_name: 'blackboard', allow_unvalidated_config: false },
+          value_schema: { kind: 'enum', values: ['on', 'off'] },
+          support: 'supported',
+          control_surfaces: ['config_file', 'owner_control', 'plugin_manifest'],
+          apply_mode: 'dynamic_apply',
+          restart_scope: 'process_restart',
+          visibility: 'user',
+          presentation: {
+            label: 'Memory map',
+            category_id: 'memory',
+            category_label: 'Memory',
+            category_summary: 'Memory settings'
+          }
+        }
+      ]
+    }
+
+    const values = createConfigurationDefaultsValuesFromMeshConfig(
+      { plugin: [{ name: 'blackboard', enabled: true, settings: { mmap: 'off' } }] },
+      schema
+    )
+    expect(values['plugin.blackboard.settings.mmap']).toBe('off')
+
+    const merged = mergeConfigurationDefaultsIntoMeshConfig(
+      { version: 1, plugin: [{ name: 'blackboard', enabled: true }] },
+      { ...values, 'plugin.blackboard.settings.mmap': 'on' },
+      schema
+    )
+    expect(merged.plugin?.[0]?.settings?.mmap).toBe('on')
+
+    const setting = createConfigurationIntegrationsFromSchema(schema)?.settings.find(
+      (candidate) => candidate.id === 'plugin.blackboard.settings.mmap'
+    )
+    expect(setting).toBeDefined()
+    expect(defaultSettingTomlScalar(setting!, 'on')).toBe('"on"')
+    expect(defaultSettingTomlScalar(setting!, 'off')).toBe('"off"')
   })
 
   it('hydrates empty telemetry headers as an empty editable object value', () => {

@@ -1,5 +1,7 @@
 //! Authenticated, bounded forwarding for local provider requests.
 use super::*;
+use crate::plugin::{BoundCallContext, CALL_DEADLINE};
+use mesh_llm_plugin::operation_approval::{self, BoundOperationRequestV2};
 use mesh_llm_plugin::operation_binding::{BoundOperationRequest, BoundOperationResponse};
 
 pub(super) fn forward(
@@ -67,7 +69,9 @@ async fn dispatch(
     if request.params_json.len() > 131_072 {
         return denied("binding request exceeds bound");
     }
-    let Ok(request) = serde_json::from_str::<BoundOperationRequest>(&request.params_json) else {
+    // The deadline starts before the request is queued, so a late dispatch
+    // cannot outlive this caller's wait below.
+    let Some((request, context)) = parse(&request) else {
         return denied("invalid binding request");
     };
     let (response_tx, response_rx) = oneshot::channel();
@@ -77,16 +81,59 @@ async fn dispatch(
             plugin_id: caller.into(),
             generation: peer.generation,
             request,
+            context,
             response_tx,
         })
         .is_err()
     {
         return denied("host queue unavailable");
     }
-    match tokio::time::timeout(Duration::from_secs(32), response_rx).await {
+    // Longer than the host's own deadline, so this side gives up second.
+    match tokio::time::timeout(CALL_DEADLINE + Duration::from_secs(2), response_rx).await {
         Ok(Ok(response)) => response,
         _ => BoundOperationResponse::Uncertain {
             reason: "host response unavailable".into(),
         },
+    }
+}
+
+/// The bound call and what it carries, from either method.
+fn parse(request: &proto::RpcRequest) -> Option<(BoundOperationRequest, BoundCallContext)> {
+    let mut context = BoundCallContext::starting_now();
+    if request.method != operation_approval::METHOD {
+        return Some((serde_json::from_str(&request.params_json).ok()?, context));
+    }
+    let wrapped: BoundOperationRequestV2 = serde_json::from_str(&request.params_json).ok()?;
+    context.request_id = wrapped.request_id;
+    context.exchange_id = wrapped.exchange_id;
+    Some((wrapped.request, context))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_method_reads_only_its_own_shape() {
+        let plain = r#"{"binding":"wallet","handle":null}"#;
+        let wrapped = r#"{"request":{"binding":"wallet","handle":null},"request_id":"r1","exchange_id":"x1"}"#;
+        let call = |method: &str, params: &str| {
+            parse(&proto::RpcRequest {
+                method: method.into(),
+                params_json: params.into(),
+                invocation_id: None,
+            })
+        };
+        let v1 = mesh_llm_plugin::operation_binding::METHOD;
+        let (request, context) = call(v1, plain).unwrap();
+        assert_eq!(request.binding, "wallet");
+        assert_eq!((context.request_id, context.exchange_id), (None, None));
+        let (request, context) = call(operation_approval::METHOD, wrapped).unwrap();
+        assert_eq!(request.binding, "wallet");
+        assert_eq!(context.request_id.as_deref(), Some("r1"));
+        assert_eq!(context.exchange_id.as_deref(), Some("x1"));
+        assert!(!context.expired());
+        assert!(call(v1, wrapped).is_none());
+        assert!(call(operation_approval::METHOD, plain).is_none());
     }
 }

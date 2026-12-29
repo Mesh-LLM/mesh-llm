@@ -50,10 +50,10 @@ pub struct LoggingOptions {
 #[derive(Args, Debug)]
 pub struct JoiningOptions {
     /// Join a mesh via invite token (can repeat).
-    ///
-    /// The value is a credential: the legacy-surface warning must never
-    /// echo it. `parser::suggestion_redaction` redacts every spelling, and
-    /// its staleness guards turn red on a rename or a new alias.
+    // The value is a credential: the legacy-surface warning must never echo
+    // it. `parser::suggestion_redaction` redacts every spelling, and its
+    // staleness guards turn red on a rename or a new alias — a maintainer
+    // invariant, so it stays out of the rendered help text.
     #[arg(long, short)]
     pub join: Vec<String>,
 
@@ -101,7 +101,7 @@ pub struct ServingOptions {
     #[arg(long, hide = true)]
     pub mmproj: Option<PathBuf>,
 
-    /// API port (default: 9337).
+    /// API port.
     #[arg(long, default_value = "9337")]
     pub port: u16,
 
@@ -147,7 +147,7 @@ pub struct NodeModeOptions {
     #[arg(long)]
     pub client: bool,
 
-    /// Web console port (default: 3131).
+    /// Web console port.
     #[arg(long, default_value = "3131")]
     pub console: u16,
 
@@ -315,11 +315,13 @@ pub struct PlacementOptions {
     pub ctx_size: Option<u32>,
 
     /// Parallel lanes (concurrent sequences) for served models. Overrides `[gpu].parallel`
-    /// from the config file. Default: planned, currently 4.
+    /// from the config file and pins the count. Default: planned, currently 4, or fewer on an
+    /// integrated GPU outside macOS to keep context.
     #[arg(long, hide = true)]
     pub parallel: Option<std::num::NonZeroUsize>,
 
     /// Cap VRAM used for planning, local-fit decisions, and mesh advertisement (GB).
+    /// With `gpu.host_ram_offload`, the RAM-backed budget comes on top of it.
     #[arg(long)]
     pub max_vram: Option<f64>,
 
@@ -359,11 +361,11 @@ pub struct NetworkOptions {
     ///
     /// Splits on the first `=` only, so tokens may contain `=` (base64
     /// padding, JWTs, etc.).
-    ///
-    /// The value is a credential: the legacy-surface warning must never
-    /// echo the token portion. `parser::suggestion_redaction` keeps the
-    /// URL and redacts the token in every spelling, and its staleness
-    /// guards turn red on a rename or a new alias.
+    // The value is a credential: the legacy-surface warning must never echo
+    // the token portion. `parser::suggestion_redaction` keeps the URL and
+    // redacts the token in every spelling, and its staleness guards turn
+    // red on a rename or a new alias — a maintainer invariant, so it stays
+    // out of the rendered help text.
     #[arg(long = "relay-auth", value_parser = parse_relay_auth_pair, hide = true)]
     pub relay_auth: Vec<(String, String)>,
 

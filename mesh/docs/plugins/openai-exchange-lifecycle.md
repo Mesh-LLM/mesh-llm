@@ -38,8 +38,12 @@ grant itself access; access comes from one of two operator decisions:
   landing instead of being widened quietly.
 - **Configuration grant.** A `[plugin.openai_exchange_grant]` table on the
   plugin's `[[plugin]]` entry replaces the installed request: it can narrow
-  it, widen it, or (an empty grant) remove it. Only this entry can grant access
-  to a plugin that is configured without being installed from a package.
+  it, widen it, or remove it. An empty table, the header with no settings
+  below it, removes it: the plugin runs without lifecycle access and no longer
+  checks requests, even if it declares its hook as required. A table with any
+  setting must be a complete grant; one that only spells out defaults, such as
+  `admission = false`, is refused. Only this entry can grant access to a plugin
+  that is configured without being installed from a package.
 
 Revocation is either `plugins disable`/`plugins delete`, or a configuration
 grant narrower than the installed request. A plugin that is installed but has
@@ -59,6 +63,13 @@ serving node's `request_received` and terminal events use for
 `requested_by_node_id`. It is absent for a local or URL backend.
 When the selected model descriptor is unambiguous, `required_model_channels`
 lists the Mesh channel names that its backend requires.
+
+Live transcription (`/v1/realtime` and the embedded SDK session) is not an
+exchange, so no plugin receives events for it, observers included. A node
+refuses new live sessions while a plugin can stop an exchange: its grant has
+`admission` or `failure_policy = "required"`, or withholds a permission that the
+plugin declares as required. Grants are checked when a session starts; a later
+change does not end a running session.
 
 When a mesh route has several candidates, a `deny` at the selected phase rules
 out that candidate only: the host asks about the next one, with the next
@@ -111,10 +122,11 @@ range limits are rejected during validation.
 
 Events include `exchange_id`, `phase`, `endpoint`, `observation_point`, method,
 path, optional model, sanitized headers, and permissioned parsed body data.
-They also carry original/effective request byte commitments and, at termination,
-a response byte commitment. A local observation ID distinguishes observations
-of the same exchange. IDs asserted by a peer provide correlation; they are not
-proof of a global execution claim.
+They also carry original/effective request byte commitments and, on
+`exchange_finished`, a response byte commitment, `response_wire_commitment`. A
+local observation ID distinguishes observations of the same exchange. IDs
+asserted by a peer provide correlation; they are not proof of a global execution
+claim.
 
 Rust authors can call `OpenAiExchangeEvent::parse(&event)` inside the existing
 raw JSON callback. The typed view preserves `request_id` (the request's own id,
@@ -130,7 +142,14 @@ field is retained for SDK source compatibility but is not emitted by v1 hosts.
 
 On the typed frontend the `X-Exchange-Id` response header and the request log
 carry the same `exchange_id` as these events, so a receipt keyed by the
-channel's id finds the matching request.
+channel's id finds the matching request. A response the node relays or
+serves through admission carries `X-Exchange-Id` too: the id of the dispatch
+that served, which after a model re-pick is `served_exchange_id`. It replaces
+an upstream value, and the request log records the same id. When a re-pick ends
+in an error no dispatch served, so `served_exchange_id` is null and the caller's
+id, that of the last admitted dispatch, is in `attempt_history`.
+With `MESH_LLM_STREAM_RESUME=1` the headers are already
+sent when a second peer finishes an answer.
 The raw payload remains available for additive fields outside the typed view.
 
 ### Receipt audit evidence
@@ -166,7 +185,28 @@ reference the exact artifact for third-party rechecking (e.g., with
 | --- | --- |
 | `receipt_digest` | Lowercase hex SHA-256 of the signed receipt JSON bytes as received from the peer |
 | `receipt_version` | Wire version stated by the received receipt (for example, `7`) |
-| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept beside `peer_blocks_receipts.json`, when evidence was persisted |
+| `receipt_evidence_digest` | On `failed`, lowercase hex SHA-256 of the evidence JSON file kept under `receipt-evidence/` in the node's state directory, when evidence was persisted. A plugin the operator granted `allow_receipt_evidence` can fetch the file by this digest ([Receipt evidence](README.md#receipt-evidence)) |
+
+`exchange_finished` also says why a turn was not audited, or what this node
+did to the peer on a failure, in optional, additive fields:
+
+| Field | Meaning |
+| --- | --- |
+| `receipt_no_audit_reason` | On `not_audited` and `unverified`, this node's code for the reason, as listed under "No audit" in [RECEIPTS.md](../RECEIPTS.md#read-the-verdicts). A string, so a newer host can add codes |
+| `receipt_peer_action` | On `failed`, what this node did to the peer: `strike` (a strike was counted and no block was due), `blocked` (this audit blocked the peer) or `not_blocked` (a block was due and this audit applied none, because it was refused or not saved; an earlier block can still hold). It is this node's own local action, not a judgement of the peer |
+| `receipt_block_until_ms` | With `blocked`, when this node's block ends, in Unix milliseconds |
+
+`receipt_no_audit_reason` is absent on `passed`, `not_drawn` and `failed`, and
+when the host read no audit verdict: the selected attempt had no audit, the
+response did not complete with a 2xx status, the deferred-terminal queue was
+full, or no verdict arrived in time.
+
+A block made by an audit is also published once, best effort, on the
+[`routing.choice.v1` channel](README.md#peer-routing-blocks), with `until_ms`
+and a reason. That notice names no exchange or audit attempt, a strike that
+does not block publishes nothing, a long reason is cut, and the evidence path
+and digest are in it only for a failure that blocked directly and whose
+evidence was kept. Use the fields above to tie a result to its exchange.
 
 Plugins that do not read these fields ignore them; none of them alter the
 `receipt_audit` statuses or payment semantics.
@@ -221,9 +261,27 @@ There is no request rewrite field. Allow and abstain do not override core
 validation or another policy's denial. Admission permission is required for a
 denial before dispatch. A terminal response cannot deny completed inference.
 
-Host fan-out shares one absolute deadline across plugins. Deny wins over allow;
-a required unavailable policy produces a stable OpenAI 503 hook error, while a
-policy denial produces 403. Best-effort observer faults mark evidence incomplete
+A denied caller reads the reason as the OpenAI error `message`, with `code:
+plugin_policy_denied`, on a request that entered this node from its own client:
+any client of this node's API, remote ones included when `listen_all` is on.
+A request a mesh peer sent keeps the host's fixed text, so a reason written for
+the operator does not reach another node. So does a backend call that did not
+arrive over HTTP, such as native chat. A deny with no reason keeps the fixed
+text too. When several plugins deny, the answer takes the status and reason of
+one of them: a 403 before a 402, then a deny with a reason, then the plugin name.
+A candidate that was skipped contributes nothing to the answer.
+A reason is shown to a caller, so put no secrets or internal detail in it.
+
+The host runs hooks concurrently from a common phase start. Each hook gets
+the smaller of its declared and granted `deadline_ms`. A short deadline
+cannot cut another hook's time. Opening response streams starts a new phase
+with the same per-plugin limits. Dispatch waits for every subscribed stream
+to open or time out, including best-effort observers. A stalled observer
+with a 30-second effective deadline can delay dispatch by up to 30 seconds.
+
+Deny wins over allow. An unavailable required policy produces a stable OpenAI
+503 hook error. A denial returns 403, or 402 at the plugin's request if the caller can
+satisfy its gate and retry. Best-effort observer faults mark evidence incomplete
 without converting successful inference into a backend failure. Circuit and
 in-flight limits bound repeated failures. Backend deadlines and hook deadlines
 are different causes and must remain distinguishable. Lifecycle RPCs send once;
@@ -250,25 +308,122 @@ emission.
 ### Why an exchange did not complete (`failure_class`)
 
 On the `openai.exchange.v1` channel, the `terminal` envelope that the
-raw-proxy (`raw_proxy`) and mesh-routed (`remote_mesh`) paths publish carries an
-additive `failure_class` when the exchange did not complete:
+raw-proxy (`raw_proxy`), mesh-routed (`remote_mesh`) and virtual-model
+(`virtual_model`) paths publish carries an additive `failure_class` when the
+exchange did not complete:
 `payment_required` (a 402, including a peer's relayed one), `refused` (a
 policy denial, a failed required hook, another 4xx), `upstream_error` (a 5xx,
 a transport failure, a stream that ended before its body), `timeout` (a 408 or
 504) or `dropped`. `status` cannot say this alone: a stream
-cut after its 200 headers terminates with status 200.
+cut after its 200 headers terminates with status 200, and so does a backend
+that answers HTTP 200 with an OpenAI error envelope (a top-level non-null
+`error` member), which is classed `upstream_error` while the client still
+receives the body unchanged. The host inspects a body it holds whole and each
+SSE data frame of a chat completion stream, so a 200 stream that carries an
+error frame is classed `upstream_error` too. A JSON body relayed without
+buffering (chunked, or no `Content-Length`) is inspected as it passes: the host
+keeps a copy of at most 1 MiB of it and applies the same top-level non-null
+`error` check after the relay has finished, so it never delays the client. On
+this passthrough path a body over 1 MiB is not inspected (a response the host
+reshapes, such as a Responses or Anthropic translation, is inspected up to its
+larger reshape limit); an SSE stream is checked for `error` data frames and
+`event: error` events only, not for an error object elsewhere in it.
 
-On a `raw_proxy` terminal that carries a `failure_class`, `requested_by_node_id`
-names the asking mesh node (lowercase hex, the encoding
-`serving_provenance.requested_by_node_id` uses), so a plugin can tell who was
-refused or failed; a failed exchange has no serving provenance to carry it. It
-is absent for a request that did not come over the mesh.
+On a `raw_proxy` terminal that carries a `failure_class`, or that a plugin
+endpoint served, `requested_by_node_id` names the asking mesh node (lowercase
+hex, the encoding `serving_provenance.requested_by_node_id` uses), so a plugin
+can tell who was refused, failed or served; neither has serving provenance to
+carry it. It is absent for a request that did not come over the mesh, and for a
+host-served success, which states it inside `serving_provenance`.
 
-On those two paths an absent `failure_class` means the exchange completed. The
+On a `raw_proxy` terminal for an exchange that a plugin endpoint served with a 2xx
+response (an openai-endpoint backend such as Ollama, vLLM or LM Studio, or
+any other plugin-served model), the optional `served_by_plugin` names the
+plugin whose inference endpoint served it, so an evidence plugin can skip its
+own by name and seal every other plugin-served model. An exchange the host
+classed as failed never carries it. It is attribution, not proof of inference: it
+names the endpoint the host routed the exchange to and saw end in a 2xx it did
+not class as failed, and the host does not inspect every body (see above). A
+consumer that must assert successful inference validates completion itself. The
+response digests identify the response content and let it bind that validation
+to this exchange, but they do not establish completion: a buffered body that
+parses as JSON, `{"error":null}` included, gets a digest, unless it holds an
+integer outside the safe range (magnitude above 2^53 - 1), which the canonicalization
+refuses, so such a body gets none. Floats are stringified before hashing, so
+`{"v":0.7}` and `{"v":"0.7"}` share a digest: a match does not prove identical
+JSON types. It is additive:
+older plugins ignore the key, and a host that predates it omits it, so its
+absence says nothing about who served. The terminal carries no
+`serving_provenance` on this path (the model is the provider's statement, not
+checked by the host), and
+`usage` is attached only when the backend reported it, never as zeros.
+
+On those three paths an absent `failure_class` means the host saw no failure
+(a failure it does not inspect for, such as the unbuffered error body above, is
+not reported). The
 `typed_frontend` path does not set the field, so there its absence says
 nothing; the lifecycle service's `exchange_finished` callbacks do not carry
 it. Other phases never carry it, so existing consumers read what they read
 before.
+
+### Virtual models and the calls they make (`parent_exchange_id`)
+
+A request for a plugin's virtual model is one exchange on the
+`openai.exchange.v1` channel, with `dispatch_path` `virtual_model`: one
+`effective_request` when the host hands it to the plugin, and one `terminal`
+when the client has its reply or has gone (`failure_class` `dropped`). A
+request the host refuses at this step, such as one with an `x-mesh-target`
+header, has both events too; one refused earlier, by admission control or a
+request hook, has neither. `model` is the virtual
+model's id. The terminal carries `status`, `failure_class`, `request_digest`,
+the digests of the reply the client received, and `usage` when the plugin
+reported it, also for a turn that failed. It carries no `serving_provenance`: no model ran in this exchange.
+Its `usage` is the plugin's own figure, and the nested terminals carry theirs, so
+adding up every terminal's `usage` counts the same tokens twice.
+
+The digests follow the rules of any other exchange. A buffered reply digests
+the chat completion the plugin answered with, and a streamed one the message
+assembled from the chat chunks, whichever API the client called. The progress
+lines a chat client receives as `reasoning_content` are part of that message.
+The answer's own `reasoning_content` counts in a Responses or Messages stream,
+and not in a chat stream, which does not send it.
+A Responses stream is digested from the events the client received, put in the
+same chat form. A reply the host wrote itself has no digest. That includes the
+error a Responses client gets, streamed or not, in place of an answer its request
+did not allow, such as a call to a tool outside `allowed_tools`: the terminal then
+says `upstream_error`. `status` is the one the client received, so it is 200 for
+any stream, also when the plugin answered with another 2xx.
+
+Each model call the plugin makes through the host to answer the request is an
+exchange of its own, with its own `exchange_id` and the events any client's call
+would have. A call the host refuses before it picks a route (no capacity, an
+unknown model, a pinned peer that has left) has no events. Both envelopes of a
+nested exchange also carry `parent_exchange_id`, the `exchange_id` of the
+virtual-model exchange, so a plugin can join an answer to the calls behind it.
+Delivery on the channel is best effort, for the parent's events too: a
+subscriber can receive a `parent_exchange_id` whose own events it never got,
+and the host does not replay them.
+
+The host looks up the plugin's route once, when it takes the request.
+Withdrawing a virtual model affects later requests; one already taken may still
+reach the plugin.
+
+The host sets the parent from its own record of the running turn, and no
+header or body field can set it. The plugin's callback echoes the invocation id
+the host gave the turn, which keeps two turns running at once apart. These have
+no parent:
+
+- a call from a plugin whose SDK does not echo the id
+  (`invocation_callbacks.v1`); the host does not guess;
+- a call made more than five minutes after the host stopped waiting for the turn;
+- `typed_frontend` envelopes, which have their own `exchange_id`;
+- a call whose turn began while no plugin was subscribed to the channel;
+- a call the plugin timed out before the host had read it;
+- any call from a turn the passive or bootstrap proxy answered, which publishes
+  no exchange events.
+
+A host that predates this publishes no event for the virtual-model request, and
+its nested calls look like any client's.
 
 ### Which dispatch served
 
@@ -283,6 +438,64 @@ reaching the client; otherwise the three fields are `null`. They do not depend o
 the `attempt_history` cap. A model re-pick has its own `exchange_id`, which
 `served_exchange_id` names. `attempt` is 1-based on mesh routes and `0` on the
 typed frontend.
+
+### Client nonce
+
+`x-capsule-client-nonce` names one logical request. When the node reads the
+request headers, it keeps the nonce if it received exactly one valid UUIDv4.
+Otherwise it mints a nonce and adds `x-capsule-nonce-origin: frontend`. The node
+also preserves a valid origin marker from an admitted peer. The nonce and its
+origin travel with the request from then on, without another header lookup.
+
+A plugin with permission to read these headers finds them in the top-level
+`headers` map of each lifecycle callback, including `exchange_finished`.
+The separate `openai.exchange.v1` channel envelope omits request headers.
+
+**Trusting the origin.** The marker says that a node minted the nonce. A node
+believes it only from a peer that it admitted to the mesh, on a request that came
+over the mesh connection, which proves which node sent it. The marker counts if
+it appears once, says `frontend`, and comes with one valid nonce. Any other
+marker is dropped: a client's, and one from a caller that reached the mesh
+endpoint without joining. The marker is what that peer reports, not proof that it
+is true.
+
+What each path does, and the test that shows it. The node puts the headers on at
+the client's own connection, so a path without a row, such as a URL backend's
+response, gets them the same way.
+
+| Path | Nonce | Test |
+|---|---|---|
+| Response this node builds itself: `/v1/models`, an invalid request, an unknown model, a plugin's refusal, an oversized backend error, a virtual model's answer, a WebSocket upgrade | On the response | `every_locally_built_response_repeats_the_clients_nonce_and_request_id` |
+| Response relayed from a backend: chat, completions, Responses, and Messages, whole or streamed, and errors, with or without a body | On the response, whatever the backend sent or left out | `every_relayed_response_carries_the_clients_nonce_whatever_the_backend_says` |
+| Response whose backend dies while it answers, or gives an answer that can't be used | On the response, and in the final callback, which a `/v1/messages` request doesn't have | `a_response_that_ends_early_keeps_the_requests_nonce` |
+| No usable nonce from the client | Minted, and marked on the response | `a_nonce_this_node_minted_comes_back_marked_as_minted`, `a_nonce_that_is_not_one_uuidv4_is_replaced_and_never_repeated` |
+| Retry on another target or peer | The same nonce on every attempt | `a_retry_on_another_target_sends_the_same_nonce`, `a_paid_exchange_keeps_its_nonce_on_every_host_it_tries` |
+| Request rewritten for its backend | The same nonce | `a_rewritten_request_keeps_the_nonce_it_came_with` |
+| Request a peer serves | The same nonce and origin in both nodes' callbacks, `exchange_finished` included | `a_free_exchange_has_one_nonce_on_both_nodes_and_for_the_client` |
+| Request a payment plugin refuses or lets through | The same nonce in both nodes' callbacks | `a_paid_exchange_keeps_its_nonce_on_every_host_it_tries` |
+| Forged, repeated, or malformed origin marker, or one from a caller that never joined | Ignored | `a_peers_marker_counts_only_when_it_is_unambiguous` |
+| Client that leaves during a stream | The same nonce in both nodes' final callbacks | `a_free_exchange_has_one_nonce_on_both_nodes_and_for_the_client` |
+| Model call a virtual model makes, such as mixture of agents | The outer request's nonce and origin | `every_nested_call_carries_the_outer_requests_nonce` |
+| `/v1/realtime` WebSocket upgrade after a 103 Early Hints response | The 101 response carries the same nonce and origin | `realtime_upgrade_keeps_the_nonce_after_early_hints` |
+| Turn on a `/v1/responses` WebSocket | The nonce and origin of the handshake | `every_turn_sends_the_handshakes_nonce_and_origin` |
+| Console chat (`/api/chat`) | The browser's nonce, or one the OpenAI port mints | `browser_chat_keeps_the_origin_of_the_nonce` |
+
+These have no nonce, or one of their own:
+
+- a connection refused before its head is read, or whose head can't be parsed:
+  the response has none;
+- an error the console's own server answers `/api/chat` with, for example because
+  it can't reach the OpenAI port: the response has none;
+- a virtual model's call that names no running turn, because the plugin's SDK
+  doesn't echo the invocation id (`invocation_callbacks.v1`), or because it came
+  more than five minutes after the turn ended: it gets its own;
+- a request in which a model asks a peer for help with an image caption, a
+  transcript, or a second opinion: the peer mints its own, so its plugins can't
+  link the call to the client's request.
+
+A v0.81.0 node already forwards the marker, so its requests keep their origin
+here. It drops the marker on requests it receives, and reports a nonce that
+another node minted as the client's. The nonce itself is the same on both nodes.
 
 ### Client-marked pairs (`x-mesh-twin-bracket`)
 

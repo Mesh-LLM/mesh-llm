@@ -97,7 +97,7 @@ public nodes, is built. It uses the same policy, and its design is in
 | `trusted` | Trust in an owner you chose | Trust in that owner | Any |
 | `measured` | Running config proven; not secret from physical attackers | Measured binary checks weight bytes | Linux with TPM 2.0 |
 | `tee` (later) | Strongest available | Covered by attestation | Confidential-computing CPU and GPU |
-| `receipts` | None | A sampled audit by the routing node: about one turn in ten, at a few layers and positions | A serving stage on the CPU or CUDA |
+| `receipts` | None | A sampled audit by the routing node: about one turn in ten, at a few layers and positions | A serving stage on the CPU, CUDA, ROCm or Metal |
 
 ### `trusted`
 
@@ -189,7 +189,7 @@ A node sets the `receipts` flag only when all of these are true:
 
 - The loaded runtime issues receipts.
 - The backend of the runtime has a rounding-profile family. Today these
-  are the CPU and CUDA. A runtime on Vulkan, Metal or ROCm issues no
+  are the CPU, CUDA, ROCm and Metal. A runtime on Vulkan issues no
   receipts.
 - The model serves chat completions.
 - Every instance of the model issues receipts.
@@ -209,8 +209,8 @@ A node sets the `receipts` flag only when all of these are true:
 - All peers, when the routing node sets `[receipts] offline = true`. A
   receipt that nobody checks proves nothing, so only the node's own runtime
   qualifies then.
-- A runtime on a backend without a rounding-profile family: Vulkan, Metal
-  or ROCm. No auditor can check its receipts, so its recorder does not
+- A runtime on a backend without a rounding-profile family, such as
+  Vulkan. No auditor can check its receipts, so its recorder does not
   start and the node does not advertise the flag for it.
 - A model that the node serves from a local path. Its receipts name
   `local-gguf/sha256-...`, which no client can fetch, so every audit of it
@@ -489,9 +489,8 @@ not compared against published values.
   more.
 - **Macs.** macOS offers no third-party remote attestation of boot state, so
   Macs cannot be `measured`. Is that acceptable, or should Mac serving be
-  limited to `trusted` and `receipts`? Today `receipts` does not cover a Mac
-  that serves on Metal: Metal has no rounding profile, so such a runtime does
-  not advertise the `receipts` flag.
+  limited to `trusted` and `receipts`? `receipts` covers a Mac that serves on
+  Metal, which has a rounding-profile family.
 - **fTPM vs discrete TPM.** Should `measured` require a firmware TPM by
   default, given discrete-TPM interposer attacks? That excludes some
   workstation boards. An alternative is to expose the TPM type and let the

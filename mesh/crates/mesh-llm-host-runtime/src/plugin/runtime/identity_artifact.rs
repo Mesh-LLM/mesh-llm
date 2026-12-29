@@ -8,8 +8,9 @@ use super::super::config::ExternalPluginSpec;
 
 pub(super) fn installed_executable(spec: &ExternalPluginSpec) -> Option<PathBuf> {
     let installed = spec.installed_metadata.as_ref()?.executable_path();
-    // Command::new receives this immutable spec.command literally. Do not
-    // resolve wrappers, PATH aliases, or executable names supplied as arguments.
+    // Command::new receives a spec.command with a folder, such as this one,
+    // literally. Do not resolve wrappers, PATH aliases, or executable names
+    // supplied as arguments.
     (Path::new(&spec.command) == installed).then_some(installed)
 }
 
@@ -45,6 +46,10 @@ mod tests {
             downloaded_asset_name: "observer.tar.gz".into(),
             install_path: root.into(),
             enabled: true,
+            default_managed: false,
+            host_compatibility: None,
+            allowed_surfaces: None,
+
             manifest: None,
             last_protocol_version: None,
             last_status: None,
