@@ -6,7 +6,7 @@
 //! latency-sensitive `skippy-stage/2` ALPN.
 
 pub use mesh_llm_types::mesh::{
-    ModelDemand, ModelRuntimeDescriptor, ModelSourceKind, ModelWorkloadClass,
+    ModelDemand, ModelRuntimeDescriptor, ModelSourceKind, ModelSpecialty, ModelWorkloadClass,
     ServedModelDescriptor, ServedModelIdentity, ServedModelMetadata,
     infer_available_model_descriptors, infer_local_served_model_descriptor,
     infer_served_model_descriptors,
@@ -99,6 +99,7 @@ mod owner_control;
 mod owner_control_response;
 mod owner_lifecycle_cache;
 pub(crate) mod peer_evidence;
+pub(crate) mod peer_models;
 mod peer_state;
 mod plugin_config;
 mod plugin_events;
@@ -130,6 +131,7 @@ use model_identity::*;
 pub(crate) use private_scope::{PrivateScope, current_private_scope, with_private_scope};
 // Main's openai::model_names calls this through the mesh:: path; keep the
 // pub(crate) surface stable across the model_identity move.
+#[cfg(test)]
 pub(crate) use model_identity::public_model_id_from_identity;
 pub(crate) use model_requirements::model_requires_unsupported_channel;
 use node_identity::*;
@@ -188,10 +190,14 @@ pub(crate) use node::{
     MembershipEntry, MembershipNodeConfig, PeerDownReport, StartupResolution,
     membership_token_endpoint, peer_down_endpoint_id,
 };
+use peer_models::advertised_context_length;
+pub(crate) use peer_models::{
+    http_routable_models, public_model_id_for_routable_model, routable_models, routes_http_model,
+    routes_model,
+};
 pub(crate) use peer_state::{
-    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS, http_routable_models,
-    peer_has_observed_liveness, public_model_id_for_routable_model, resolve_peer_leaving,
-    routable_models, routes_http_model, routes_model,
+    ClaimedLogHead, ControlListenerLifecycle, DEAD_PEER_TTL, PEER_STALE_SECS,
+    peer_has_observed_liveness, resolve_peer_leaving,
 };
 #[expect(
     unused_imports,

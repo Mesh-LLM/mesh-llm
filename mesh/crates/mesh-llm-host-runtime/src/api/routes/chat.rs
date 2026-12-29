@@ -73,6 +73,23 @@ pub(super) async fn handle(
             };
             let rewritten = String::from_utf8_lossy(req).replacen(path_only, upstream_path, 1);
             let rewritten = without_minted_nonce(rewritten);
+            // The upstream loopback connection is ours. Keep remote callers
+            // untrusted via the socket registry, not the browser's authority.
+            let rewritten = if !stream.peer_addr()?.ip().to_canonical().is_loopback()
+                && let Some((head, body)) = rewritten.split_once("\r\n\r\n")
+            {
+                let kept = head
+                    .split("\r\n")
+                    .filter(|line| {
+                        !line.split_once(':').is_some_and(|(name, _)| {
+                            name.eq_ignore_ascii_case("host") || name.eq_ignore_ascii_case("origin")
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                format!("{}\r\nHost: {target}\r\n\r\n{body}", kept.join("\r\n"))
+            } else {
+                rewritten
+            };
             upstream.write_all(rewritten.as_bytes()).await?;
             relay_upstream_response(stream, &mut upstream).await?;
         }

@@ -289,12 +289,14 @@ pub(super) async fn run_runtime_cli(
     if !native_available {
         options.max_vram = Some(0.0);
     }
+    let serves_split = options.split;
     let discovery = super::auto_join::discover_join_candidates_once_online(
         &mut options,
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
-        has_startup_models && native_available,
+        // With `--split`, the node waits for peers even without `--auto`.
+        has_startup_models && native_available && !serves_split,
         super::auto_join::OFFLINE_DISCOVERY_RETRY,
         async {
             super::shutdown_signal::wait_for_shutdown_signal().await;
@@ -1142,7 +1144,7 @@ pub(super) async fn advertise_run_auto_models(
     node.set_serving_models(all_declared.clone()).await;
     node.set_hosted_models(Vec::new()).await;
     node.set_models(all_declared).await;
-    super::model_presentation::advertise_startup_sources(node, startup_models).await;
+    super::model_presentation::advertise_startup_sources(node, startup_models, true).await;
     node.regossip().await;
 }
 
@@ -1229,6 +1231,7 @@ pub(super) struct RunAutoRuntimeLoopContext<'a> {
     pub(super) openai_guardrail_policy: &'a OpenAiGuardrailPolicyHandle,
     pub(super) model_target_reconciliation_policy: ModelTargetReconciliationPolicy,
     pub(super) model_target_reconciliation_state: ModelTargetReconciliationState,
+    pub(super) waiting_startup_models: super::waiting_startup_models::WaitingStartupModels,
 }
 
 pub(super) struct RunAutoRuntimeState {
@@ -1273,6 +1276,7 @@ pub(super) struct RunAutoStartupTasksContext<'a> {
     pub(super) skippy_telemetry: &'a skippy::SkippyTelemetryOptions,
     pub(super) api_port: u16,
     pub(super) interactive_started: Arc<AtomicBool>,
+    pub(super) startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
 }
 
 pub(super) fn initialize_run_auto_runtime_state(options: &RuntimeOptions) -> RunAutoRuntimeState {
@@ -1334,9 +1338,9 @@ pub(super) async fn spawn_run_auto_startup_model_tasks(ctx: RunAutoStartupTasksC
         skippy_telemetry,
         api_port,
         interactive_started,
+        startup_load_gate,
     } = ctx;
 
-    let startup_load_gate = Arc::new(tokio::sync::Mutex::new(()));
     let primary_parallel_override = super::startup_models::resolve_model_parallel_override(
         primary_startup_model.and_then(|m| m.parallel),
         &config.gpu,
@@ -1450,7 +1454,7 @@ pub(super) async fn spawn_run_auto_startup_model_tasks(ctx: RunAutoStartupTasksC
         runtime_capacity_ledger,
         console_state,
         startup_ready_reporter,
-        startup_load_gate: &startup_load_gate,
+        startup_load_gate,
         control_tx,
         runtime_event_tx,
         survey_telemetry,

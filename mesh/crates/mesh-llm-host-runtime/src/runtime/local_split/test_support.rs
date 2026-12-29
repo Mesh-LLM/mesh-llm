@@ -36,7 +36,7 @@ pub(super) fn package(layer_count: u32) -> skippy::SkippyPackageIdentity {
     }
 }
 
-pub(super) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadRequest {
+pub(in crate::runtime) fn stage_load_request(load_mode: LoadMode) -> skippy::StageLoadRequest {
     skippy::StageLoadRequest {
         topology_id: "topology-a".to_string(),
         run_id: "run-a".to_string(),
@@ -434,7 +434,7 @@ ctx_size = 2048
 batch = 768
 ubatch = 192
 cache_type_k = "q4_0"
-cache_type_v = "q5_0"
+cache_type_v = "q8_0"
 
 [models.hardware]
 model_path = {model_path}
@@ -546,7 +546,7 @@ stop = ["END"]
         Some("CUDA0")
     );
     assert_eq!(settings.runtime_options.config.cache_type_k, "q4_0");
-    assert_eq!(settings.runtime_options.config.cache_type_v, "q5_0");
+    assert_eq!(settings.runtime_options.config.cache_type_v, "q8_0");
     assert_eq!(
         settings.runtime_options.config.projector_path.as_deref(),
         Some(projector_path.to_string_lossy().as_ref())
@@ -1084,6 +1084,7 @@ max_tokens = 222
         config_model_id: Some("configured/model-ref"),
         model_path: &model_path,
         model_bytes,
+        local_only: false,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,
@@ -1139,6 +1140,7 @@ max_tokens = 222
         config_model_id: None,
         model_path: &cli_model_path,
         model_bytes: cli_model_bytes,
+        local_only: false,
         mmproj_override: None,
         ctx_size_override: None,
         pinned_gpu: None,
@@ -1260,7 +1262,7 @@ fn runtime_verified_served_model_descriptor_builds_fallback_identity() {
     assert!(descriptor.capabilities_known);
 }
 
-pub(super) fn test_stage_status_from_load(
+pub(in crate::runtime) fn test_stage_status_from_load(
     load: &skippy::StageLoadRequest,
     state: skippy::StageRuntimeState,
 ) -> skippy::StageStatusSnapshot {

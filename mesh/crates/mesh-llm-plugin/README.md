@@ -86,6 +86,15 @@ for sends `operation_approval::METHOD` with a `BoundOperationRequestV2` when the
 host lists that capability. The rules are in the
 [plugin guide](../../docs/plugins/README.md#approving-bound-operations).
 
+## Virtual model decisions and candidate specialties
+
+Hosts listing `host_capabilities::VIRTUAL_MODEL_DECISIONS`
+(`"virtual_model_decisions.v1"`) populate per-placement `supports_system_one`
+and `specialties` (`Vec<VirtualModelSpecialty>`) on `VirtualModelCandidate`
+snapshots and accept `PluginContext::decide(HostDecisionRequest)` over the
+`"inference/decisions"` control RPC. Both additions are backwards-compatible at
+`PROTOCOL_VERSION` 3; see [`mesh/docs/plugins/virtual-models.md`](../../docs/plugins/virtual-models.md).
+
 ## Peer evidence verification
 
 A plugin declares `peer_evidence::peer_evidence_verifier(namespace, handler)` alongside its operation handler. Contract version 1 uses `PeerEvidenceVerificationRequest` and `PeerEvidenceVerificationResult` over the existing operation transport. Hosts reject unsupported versions, empty or oversized namespaces/handlers and undeclared handlers, and run at most one verifier. A host treats a provider that published no evidence as ineligible without calling the verifier. Plugins that require this contract must check the `peer_evidence.v1` host capability during initialization.

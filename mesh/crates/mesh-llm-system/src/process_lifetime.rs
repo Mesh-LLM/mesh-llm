@@ -25,8 +25,15 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetProcessShutdownParameters,
+    WaitForSingleObject,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+};
+
+/// The class of the window that a node opens to be asked to stop.
+pub const STOP_WINDOW_CLASS: windows_sys::core::PCWSTR = windows_sys::w!("MeshLlmStop");
 
 /// Puts the current process in a kill-on-close job, so its children, which
 /// inherit the job, end when it does, however it ends.
@@ -44,6 +51,19 @@ pub fn end_children_with_current_process() -> io::Result<()> {
     }
     // Left to the process exit to close, as documented above.
     let _ = job.into_raw_handle();
+    Ok(())
+}
+
+/// Has Windows end this process after its children when it shuts down, restarts
+/// or signs the user out. A child that is asked to stop then still has the
+/// process whose job it is in.
+pub fn end_after_children_at_session_end() -> io::Result<()> {
+    // Every process starts at 0x280, whatever its parent is at, and the highest
+    // go first. 0x200 is in the range that Windows leaves to applications.
+    // SAFETY: the call only takes plain values.
+    if unsafe { SetProcessShutdownParameters(0x200, 0) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
     Ok(())
 }
 
@@ -98,6 +118,32 @@ impl ChildJob {
             return Err(io::Error::last_os_error());
         }
         Ok((held != 0).then_some(LeftProcess(process)))
+    }
+
+    /// Asks the node that this job holds to stop. False when nothing here
+    /// listens for that, as with an older node: it can only be ended.
+    ///
+    /// Straight to its window: `taskkill` would be one more console program,
+    /// and Windows starts none while it shuts down.
+    pub fn ask_to_stop(&self) -> bool {
+        let none = std::ptr::null_mut();
+        let mut asked = false;
+        let mut window = none;
+        loop {
+            // SAFETY: null means "none" for the parent and the title, and the
+            // class name is static.
+            window = unsafe { FindWindowExW(none, window, STOP_WINDOW_CLASS, std::ptr::null()) };
+            if window.is_null() {
+                return asked;
+            }
+            let mut owner = 0;
+            // SAFETY: `owner` outlives the call, which allows a closed window.
+            unsafe { GetWindowThreadProcessId(window, &mut owner) };
+            if matches!(self.open(owner), Ok(Some(_))) {
+                // SAFETY: the message carries plain values.
+                asked |= unsafe { PostMessageW(window, WM_CLOSE, 0, 0) } != 0;
+            }
+        }
     }
 }
 
@@ -282,6 +328,59 @@ mod tests {
             .expect("the test runner's parent is running");
 
         assert!(!parent.gone_within(Duration::ZERO));
+    }
+
+    // The child is this test again, with a window that Windows closes, and the
+    // process with it, on request.
+    #[test]
+    fn only_what_the_job_holds_is_asked_to_stop() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, IsWindow, MSG,
+            RegisterClassW, WNDCLASSW,
+        };
+        const OPENED: &str = "MESH_LLM_PROCESS_LIFETIME_WINDOW_FILE";
+        if let Some(opened) = std::env::var_os(OPENED) {
+            let (class, none) = (STOP_WINDOW_CLASS, std::ptr::null_mut());
+            let no_data = std::ptr::null();
+            // SAFETY: the class name is static, null means "none", and the
+            // message is a plain structure that Windows fills in.
+            unsafe {
+                let mut kind: WNDCLASSW = std::mem::zeroed();
+                kind.lpfnWndProc = Some(DefWindowProcW);
+                kind.lpszClassName = class;
+                RegisterClassW(&kind);
+                let window =
+                    CreateWindowExW(0, class, class, 0, 0, 0, 0, 0, none, none, none, no_data);
+                std::fs::write(opened, "").expect("say that the window is open");
+                let mut message: MSG = std::mem::zeroed();
+                while IsWindow(window) != 0 && GetMessageW(&mut message, none, 0, 0) > 0 {
+                    DispatchMessageW(&message);
+                }
+            }
+            return;
+        }
+        let temp = tempfile::tempdir().expect("tempdir");
+        let opened = temp.path().join("opened");
+        let mut child = Command::new(std::env::current_exe().expect("test binary"))
+            .args([
+                "--exact",
+                "process_lifetime::tests::only_what_the_job_holds_is_asked_to_stop",
+            ])
+            .env(OPENED, &opened)
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("run this test in a child process");
+        while !opened.exists() {
+            assert_eq!(child.try_wait().expect("child status"), None);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let job = ChildJob::new().expect("create a job");
+
+        assert!(!job.ask_to_stop(), "the job does not hold it yet");
+        job.add(&mut child).expect("add the child to the job");
+        assert!(job.ask_to_stop());
+        assert!(child.wait().expect("wait for the child").success());
+        assert!(!job.ask_to_stop(), "nothing is left to ask");
     }
 
     // A child process puts itself in the job and starts a long grandchild;

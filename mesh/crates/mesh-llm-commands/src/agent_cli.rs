@@ -135,6 +135,33 @@ struct OpenCodeTarget {
     local_port: Option<u16>,
 }
 
+impl OpenCodeTarget {
+    /// A plain-HTTP loopback target is the node's own API, which needs no CA
+    /// bundle; every other target keeps reqwest's default client.
+    fn http_client(&self) -> Result<reqwest::Client> {
+        let builder = if is_loopback_http_url(&self.api_base_url) {
+            mesh_llm_system::local_http::local_http_client_builder()
+        } else {
+            reqwest::Client::builder()
+        };
+        Ok(builder.timeout(std::time::Duration::from_secs(5)).build()?)
+    }
+}
+
+/// Checks the parsed host, so `[::1]` counts too: the host string keeps its
+/// brackets, which `is_loopback_or_localhost` doesn't parse as an address.
+fn is_loopback_http_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| {
+        url.scheme() == "http"
+            && match url.host() {
+                Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+                Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+                None => false,
+            }
+    })
+}
+
 fn mesh_mcp_opencode_config(mcp_url: &str) -> serde_json::Value {
     serde_json::json!({
         "type": "remote",
@@ -572,6 +599,14 @@ async fn check_mesh_for(
             node_options,
             lifetime,
         )?);
+    } else {
+        let unused = node_options.flags_for_a_new_node().join(", ");
+        if !unused.is_empty() {
+            writeln!(
+                err,
+                "ℹ️ mesh-llm already runs on port {port} and keeps its own settings; ignored: {unused}"
+            )?;
+        }
     }
 
     let models_url = format!("http://127.0.0.1:{port}/v1/models");
@@ -605,8 +640,11 @@ fn choose_requested_or_agent_model(
     mesh_child: &mut Option<std::process::Child>,
 ) -> Result<String> {
     if let Some(model) = requested_model {
-        if models.iter().any(|name| name == model) {
-            return Ok(model.clone());
+        if let Some(listed) = mesh_llm_types::mesh::model_names::resolve_public_id(
+            model,
+            models.iter().map(|name| (name, name.as_str())),
+        ) {
+            return Ok(listed.clone());
         }
         if let Some(mut child) = mesh_child.take() {
             let _ = child.kill();
@@ -662,20 +700,7 @@ async fn fetch_mesh_models(
     model_inventory::enrich_from_mesh(client, models_url, &mut models).await;
     models.report_fallbacks();
 
-    let chosen = if let Some(model) = requested_model {
-        if !models.names.iter().any(|name| name == model) {
-            anyhow::bail!(
-                "Model '{}' not available. Available: {}",
-                model,
-                models.names.join(", ")
-            );
-        }
-        model.clone()
-    } else {
-        // Pre-startup path: no live routing metrics yet, so candidates
-        // are scored as cold (uniform weight).
-        choose_agent_model(&models.names)
-    };
+    let chosen = choose_requested_or_agent_model(&models.names, requested_model, &mut None)?;
 
     let mut err = mesh_llm_events::console_err();
     writeln!(err, "   Models: {}", models.names.join(", "))?;
@@ -1090,10 +1115,8 @@ pub async fn run_pi(
     write: bool,
     node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()?;
     let target = normalize_mesh_host(host)?;
+    let client = target.http_client()?;
 
     let (models, chosen, mut mesh_child) = if target.auto_start_local_mesh {
         let port = target
@@ -1160,10 +1183,8 @@ pub async fn run_opencode(
     write: bool,
     node_options: BackgroundNodeOptions<'_>,
 ) -> Result<()> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(5))
-        .build()?;
     let target = normalize_opencode_host(host)?;
+    let client = target.http_client()?;
 
     let (models, chosen, mut mesh_child) = if target.auto_start_local_mesh {
         let port = target

@@ -318,6 +318,11 @@ pub(super) fn pick_owned<T>(model_value: Option<T>, global_value: Option<T>) -> 
     model_value.or(global_value)
 }
 
+/// The value a string setting chooses, where `auto` chooses none.
+pub(super) fn non_auto_string(value: Option<&str>) -> Option<&str> {
+    value.filter(|item| !item.eq_ignore_ascii_case("auto"))
+}
+
 pub(super) fn pick_string<'a>(
     model_value: Option<&'a str>,
     global_value: Option<&'a str>,

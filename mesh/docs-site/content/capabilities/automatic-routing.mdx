@@ -42,6 +42,67 @@ fails with `422` rather than quietly answering the text part of your question.
 Once a streamed response has started, it cannot be retried elsewhere — if that
 machine disappears mid-answer, the response is cut short.
 
+## Domain-specialist routing
+
+When a mesh hosts both generalist models and domain-specialized models (for
+example, clinical `MedGemma` or legal `Saul-Instruct`), `model: "mesh"` keeps
+the generalist as the default baseline and consults a [Decisions API](/docs/capabilities/decisions-api/)
+model (`POST /v1/decisions`, advertised with `system_one`) before routing a
+plain-text chat turn.
+
+The decision model sees the generalist's description alongside each eligible
+specialist's parameter size, `domain`, `scope`, and `description`, and chooses a
+specialist **only** when the prompt clearly asks for closed-book expertise
+inside that specialist's scope. Off-domain turns, tool turns, media turns, and
+mixed prompts (for example, debugging a medical billing API in Rust) stay on the
+generalist. Multi-turn conversations keep their chosen generalist pinned across
+turns so prompt caches stay warm; a domain-specific turn detours to the
+specialist for that turn and the next general turn returns to the same
+generalist.
+
+Every `mesh` request still runs **one** generation on the chosen model. If no
+eligible `system_one` model is online, or if a decision peer is unreachable (it
+is skipped on a short 5-second timeout and cooled down for 30 seconds), `mesh`
+routes directly to the generalist without failing the request. Under
+`x-mesh-trust: receipts` or private scopes (`@private` / `x-mesh-scope: private`),
+only decision models that satisfy the same trust and scope rules are consulted.
+
+### Configuring `specialties`
+
+Known specialist families (`MedGemma`, `BioMistral`, `OpenBioLLM`, `Meditron`,
+`Saul-Instruct`, `LegalKit`, `Lawma`) are detected automatically from local
+model identity and GGUF metadata, while larger general-capable models such as
+`SaulLM-54B` remain generalists unless configured otherwise.
+
+You can declare or override specialties per model in `~/.mesh-llm/config.toml`:
+
+```toml
+[[models]]
+model = "google/gemma-4-26B-A4B-it-GGUF"
+
+[[models]]
+model = "google/medgemma-27b-it-GGUF"
+specialties = [
+  { domain = "medical", scope = "clinical medicine and calculations", description = "Biomedical and clinical case reasoning" }
+]
+
+[[models]]
+model = "ggml-org/Clef-Flash-GGUF"
+```
+
+To treat a curated specialist model as an ordinary generalist in automatic
+routing, set an explicit empty array:
+
+```toml
+[[models]]
+model = "google/medgemma-27b-it-GGUF"
+specialties = []
+```
+
+Peers advertise their resolved specialties (including `specialties = []`) over
+mesh gossip, and specialist selection dispatches only to placements that
+advertise the chosen specialty.
+
 ## Mixture-of-Agents plugin
 
 The Mixture-of-Agents (MoA) plugin is external: several placements

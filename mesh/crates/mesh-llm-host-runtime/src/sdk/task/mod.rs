@@ -3,14 +3,14 @@
 //! Every operation the native model catalog can advertise is callable as one
 //! typed request, without a loopback HTTP client. A request names only the
 //! model; the provider is resolved from the catalog using the caller's routing policy.
-//! Cancellation is structural: dropping the returned future abandons the work
-//! and releases the slot, the in-flight count and any on-demand lease.
+//! Dropping the returned future signals cancellation. Admitted decision work
+//! holds its slot, in-flight count and on-demand lease until the backend returns.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-mod decide;
+pub(crate) mod decide;
 mod schema;
 
 /// Controls where a native task can execute.
@@ -671,32 +671,6 @@ fn summarize(values: impl IntoIterator<Item = String>) -> String {
     } else {
         values.join(", ")
     }
-}
-
-/// Ask a decision model to answer `schema`, as the `Decide` task does.
-///
-/// The host-side task executor calls this so the schema compilation, answer
-/// assembly and conformance check live with the request type they serve.
-pub(crate) async fn run_decision(
-    backend: &dyn skippy_inference_api::InferenceBackend,
-    model: &str,
-    input: &str,
-    schema: &serde_json::Value,
-    steps: Option<u8>,
-    samples: Option<u8>,
-    think: Option<u32>,
-) -> Result<TaskResponse, TaskError> {
-    decide::Decision {
-        model,
-        input,
-        schema,
-        steps,
-        samples,
-        think,
-    }
-    .run(backend)
-    .await
-    .map_err(TaskError::from_anyhow)
 }
 
 /// A decision answer did not conform to the request's schema.

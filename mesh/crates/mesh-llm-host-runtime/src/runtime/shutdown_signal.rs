@@ -450,6 +450,13 @@ struct TerminationSignals {
     ctrl_c: tokio::signal::windows::CtrlC,
     #[cfg(windows)]
     ctrl_break: tokio::signal::windows::CtrlBreak,
+    /// The console window is closed. Windows then ends the process, but waits
+    /// up to 5 seconds for it when somebody listens, and `tokio` keeps it
+    /// waiting.
+    #[cfg(windows)]
+    ctrl_close: tokio::signal::windows::CtrlClose,
+    #[cfg(windows)]
+    stop_window: super::stop_window::StopWindow,
 }
 
 struct SignalRegistrationFailure {
@@ -504,6 +511,8 @@ impl TerminationSignals {
             Ok(Self {
                 ctrl_c: tokio::signal::windows::ctrl_c()?,
                 ctrl_break: tokio::signal::windows::ctrl_break()?,
+                ctrl_close: tokio::signal::windows::ctrl_close()?,
+                stop_window: super::stop_window::StopWindow::open(),
             })
         }
         #[cfg(not(any(unix, windows)))]
@@ -532,10 +541,17 @@ impl TerminationSignals {
         }
         #[cfg(windows)]
         {
-            let Self { ctrl_c, ctrl_break } = self;
+            let Self {
+                ctrl_c,
+                ctrl_break,
+                ctrl_close,
+                stop_window,
+            } = self;
             tokio::select! {
                 _ = ctrl_c.recv() => "CTRL-C",
                 _ = ctrl_break.recv() => "CTRL-BREAK",
+                _ = ctrl_close.recv() => "CTRL-CLOSE",
+                signal = stop_window.recv() => signal,
             }
         }
         #[cfg(not(any(unix, windows)))]
@@ -703,6 +719,52 @@ mod tests {
             .await
             .expect("the retained SIGINT-only observer must forward its signal");
         assert_eq!(observed, "SIGINT");
+    }
+
+    /// Closing the console window must reach a waiter and leave it time to act.
+    ///
+    /// Windows ends every process attached to a window that is closed, so the
+    /// test runs again in a window of its own, and that run leaves what it
+    /// observed in a file. `start` keeps the redirected output of the test
+    /// runner away from `conhost.exe`, which opens no real window with it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn closing_the_console_window_is_observed() {
+        use windows_sys::Win32::System::Console::GetConsoleWindow;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+
+        const OBSERVED_ENV: &str = "MESH_LLM_CLOSED_CONSOLE_OBSERVED";
+        let Some(observed_path) = std::env::var_os(OBSERVED_ENV) else {
+            let directory = tempfile::tempdir().expect("a directory for the observation");
+            let observed_path = directory.path().join("observed");
+            std::process::Command::new("cmd.exe")
+                .args(["/c", "start", "", "/wait", "conhost.exe"])
+                .arg(std::env::current_exe().expect("resolve the current test executable"))
+                .args([
+                    "--exact",
+                    "runtime::shutdown_signal::tests::closing_the_console_window_is_observed",
+                ])
+                .env(OBSERVED_ENV, &observed_path)
+                .status()
+                .expect("run the check in a console window of its own");
+            let observed = std::fs::read_to_string(&observed_path)
+                .expect("closing the window must not end the process before it can act");
+            assert_eq!(observed, "CTRL-CLOSE");
+            return;
+        };
+
+        let mut signals = TerminationSignals::register().expect("register termination signals");
+        // SAFETY: both calls only take plain values, and the window belongs to
+        // the console that was opened for this process.
+        let posted = unsafe { PostMessageW(GetConsoleWindow(), WM_CLOSE, 0, 0) };
+        assert_ne!(posted, 0, "ask the console window to close");
+        let observed = tokio::time::timeout(Duration::from_secs(10), signals.recv())
+            .await
+            .expect("a closed console window must be observed");
+        // A shutdown takes about this long, and Windows must still be waiting.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        std::fs::write(observed_path, observed).expect("leave the observation");
+        std::process::exit(0);
     }
 
     #[tokio::test]

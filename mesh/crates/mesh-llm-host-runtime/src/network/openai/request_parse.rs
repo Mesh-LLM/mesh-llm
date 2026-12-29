@@ -27,6 +27,7 @@ mod plugin_transform;
 use crate::network::http_framing::chunked::{ChunkedDecoder, try_decode_chunked_body};
 use crate::network::http_framing::{CRLF, CRLF_HEADER_TERMINATOR, http_header_terminator};
 mod responses_websocket;
+pub(super) use body_rewrite::request_for_peer;
 pub use body_rewrite::{inject_skippy_hooks_flag, rewrite_model_field};
 pub(super) use buffered_headers::buffered_head_header_capacity;
 use buffered_headers::untrimmed_header_values_from_raw;
@@ -216,7 +217,15 @@ pub(crate) struct OpenAiRequestReadError {
     context: Option<ParsedOpenAiRequestContext>,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("Local OpenAI API rejects cross-origin or foreign Host requests")]
+struct ForeignLoopbackRequest;
+
 impl OpenAiRequestReadError {
+    pub(super) fn forbidden(&self) -> bool {
+        self.error.is::<ForeignLoopbackRequest>()
+    }
+
     fn before_headers(error: anyhow::Error) -> Self {
         Self {
             error,
@@ -637,6 +646,33 @@ where
     .map_err(OpenAiRequestReadError::into_error)
 }
 
+// Check the wire headers before body resolution or plugin transforms.
+fn trusted_openai_headers(ip: std::net::IpAddr, raw: &[u8]) -> bool {
+    use mesh_llm_control_api::access::{is_trusted_local_request, request_host, request_origin};
+    if !ip.to_canonical().is_loopback() {
+        return true;
+    }
+    let (Ok(origin), Ok(host)) = (request_origin(raw), request_host(raw)) else {
+        return false;
+    };
+    let peer = Some(std::net::SocketAddr::new(ip, 0));
+    let configured = |key: &str, value: &str| {
+        std::env::var(key).is_ok_and(|list| {
+            list.split(',')
+                .map(str::trim)
+                .any(|entry| !entry.is_empty() && entry.eq_ignore_ascii_case(value))
+        })
+    };
+    let host = host.filter(|value| {
+        let docker = value
+            .parse::<http::uri::Authority>()
+            .is_ok_and(|a| a.host().eq_ignore_ascii_case("host.docker.internal"));
+        !docker && !configured("MESH_LLM_OPENAI_ALLOWED_HOSTS", value)
+    });
+    let origin = origin.filter(|value| !configured("MESH_LLM_OPENAI_ALLOWED_ORIGINS", value));
+    is_trusted_local_request(peer, origin, host)
+}
+
 async fn read_http_request_with_limits_with_context<S>(
     stream: &mut S,
     limits: HttpReadLimits,
@@ -658,6 +694,15 @@ where
     .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out reading request headers")))
     .map_err(OpenAiRequestReadError::before_headers)?;
     checked.map_err(|error| OpenAiRequestReadError::after_headers(error, &parsed))?;
+    if let Some(ip) = response_peer
+        && sender == RequestSender::Client
+        && !trusted_openai_headers(ip, &raw[..parsed.header_end])
+    {
+        return Err(OpenAiRequestReadError::after_headers(
+            ForeignLoopbackRequest.into(),
+            &parsed,
+        ));
+    }
     let body_limits = body_limits_for_path(&parsed.path, limits);
     let header_end = parsed.header_end;
     let body = read_buffered_request_body(stream, &mut raw, &parsed, header_end, body_limits)
@@ -1509,24 +1554,21 @@ pub(crate) fn internal_model_for_public_id(
     models: &[String],
     descriptors: &[mesh::ServedModelDescriptor],
 ) -> Option<String> {
-    let (requested_base, requested_profile) =
+    let (_, requested_profile) =
         crate::network::openai::ingress::parse_model_with_profile(requested);
 
-    models.iter().find_map(|model| {
-        let (model_base, model_profile) =
-            crate::network::openai::ingress::parse_model_with_profile(model);
-        let descriptor = descriptor_for_model(descriptors, model_base);
-        let public_id = public_model_id(model_base, descriptor, model_profile);
-        if public_id == requested {
-            return Some(model.clone());
+    let candidates = models.iter().map(|model| {
+        let (base, profile) = crate::network::openai::ingress::parse_model_with_profile(model);
+        let descriptor = descriptor_for_model(descriptors, base);
+        let mut id = public_model_id(base, descriptor, profile);
+        if requested_profile.is_empty()
+            && let Some(index) = id.rfind('#')
+        {
+            id.truncate(index);
         }
-        let (public_base, _public_profile) =
-            crate::network::openai::ingress::parse_model_with_profile(&public_id);
-        if public_base == requested_base && requested_profile.is_empty() {
-            return Some(model.clone());
-        }
-        None
-    })
+        (model, id)
+    });
+    mesh_llm_types::mesh::model_names::resolve_public_id(requested, candidates).cloned()
 }
 
 #[cfg(test)]

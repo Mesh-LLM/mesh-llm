@@ -25,8 +25,8 @@ use std::time::Duration;
 
 mod stage0;
 
-pub(super) const MIN_STAGE_SOURCE_LOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const STAGE_SOURCE_LOAD_ALLOWANCE: Duration = Duration::from_secs(10 * 60);
+pub(in crate::runtime) const MIN_STAGE_SOURCE_LOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub(in crate::runtime) const STAGE_SOURCE_LOAD_ALLOWANCE: Duration = Duration::from_secs(10 * 60);
 const STAGE_SOURCE_MIN_BYTES_PER_SEC: u64 = 16 * 1024 * 1024;
 const DEFAULT_STAGE_STARTUP_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub(super) const DEFAULT_STAGE_HEALTH_INTERVAL: Duration = Duration::from_secs(30);
@@ -490,6 +490,7 @@ pub(super) async fn load_split_runtime_generation_inner(
             thinking: handle.thinking().cloned(),
             receipts: super::receipts::advertised(spec, &handle, &ready_by_stage),
             inner: LocalRuntimeBackendHandle::Skippy {
+                projector: None,
                 model: Box::new(handle),
                 http,
                 _death_tx: death_tx,

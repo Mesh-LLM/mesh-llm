@@ -10,6 +10,7 @@ use super::{
 use crate::inference::skippy::{StageControlRequest, StageControlResponse, StageStatusFilter};
 use crate::proto::node as wire;
 use iroh::endpoint::{RecvStream, SendStream};
+use mesh_llm_protocol::decode_limit::MAX_MESSAGE_MEMORY;
 use prost::encoding::{WireType, encode_key, encode_varint};
 use skippy_protocol::proto::stage;
 

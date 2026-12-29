@@ -778,6 +778,14 @@ impl Node {
             .await;
         match recovery {
             ClosedConnectionRecovery::Reconnect { ticket } => {
+                // Under a verifier, do not redial a peer's advertised address
+                // unless this node would relay it: a client redials on its own
+                // when it wants back in.
+                if !self.relays_peer(remote).await {
+                    self.remove_peer(remote, MeshPeerRemovalReason::ReconnectFailed)
+                        .await;
+                    return;
+                }
                 if let Some((owner, addr)) = self.claim_redial_after_wait(remote, ticket).await {
                     self.reconnect_closed_connection_or_remove(remote, addr, owner)
                         .await;

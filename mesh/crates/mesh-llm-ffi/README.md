@@ -11,4 +11,9 @@ The legacy `MeshClientHandle` is removed.
 an optional `RuntimeCapacityNative` record with lossless unsigned fields. It
 preserves missing capacity separately from node failures, without HTTP.
 
+`MeshNodeHandle::run_task_native` forwards a typed request to the embedded
+node with the caller's routing policy. The response and structured error
+retain the information the Rust SDK exposes. Each invocation has a
+cancellation handle and also observes node shutdown.
+
 See [SDK usage](../../docs/SDK.md).
