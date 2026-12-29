@@ -790,24 +790,43 @@ function Add-InstallDirToPath {
         return $false
     }
 
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-    $parts = @()
-    if ($userPath) {
-        $parts = $userPath -split ";"
-    }
-
-    foreach ($part in $parts) {
-        if ($part.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
-            return $false
+    # Read and write the value as it is stored. [Environment]'s functions
+    # expand %USERPROFILE% and the like, then save the result as plain text.
+    $key = Open-UserEnvironmentKey
+    try {
+        $userPath = $key.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        foreach ($part in ($userPath -split ";")) {
+            $directory = [Environment]::ExpandEnvironmentVariables($part)
+            if ($directory.TrimEnd([char]'\') -ieq $InstallDir.TrimEnd([char]'\')) {
+                return $false
+            }
         }
-    }
 
-    $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
-    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+        $newPath = if ($userPath) { "$InstallDir;$userPath" } else { $InstallDir }
+        $kind = [Microsoft.Win32.RegistryValueKind]::ExpandString
+        if ($key.GetValueNames() -contains "Path") {
+            $kind = $key.GetValueKind("Path")
+        }
+        $key.SetValue("Path", $newPath, $kind)
+    } finally {
+        $key.Dispose()
+    }
+    Send-EnvironmentChange
     $env:Path = "$InstallDir;$env:Path"
     Write-Host "Added $InstallDir to your user Path."
     Write-Host "Open a new PowerShell session before running mesh-llm from PATH."
     return $true
+}
+
+function Open-UserEnvironmentKey {
+    return [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+}
+
+# Tell Explorer and other running programs to read the user's variables again,
+# so new terminals get the new Path. Writing the registry does not do it;
+# removing a variable does, even one that does not exist.
+function Send-EnvironmentChange {
+    [Environment]::SetEnvironmentVariable("MESH_LLM_INSTALL_REFRESH", [System.Management.Automation.Language.NullString]::Value, "User")
 }
 
 $ConsoleLauncherName = "mesh-llm-console.ps1"
