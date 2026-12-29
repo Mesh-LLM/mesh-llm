@@ -177,12 +177,6 @@ impl Node {
                 .redirect(reqwest::redirect::Policy::none()),
             _ => anyhow::bail!("unsupported plugin endpoint scheme"),
         };
-        let request = builder
-            .build()
-            .context("build plugin HTTP client")?
-            .post(url)
-            .header("content-type", "application/json")
-            .body(body);
         let gpu = Box::pin(plugin_gpu_handoff::acquire_lease(self, name, Some(model)))
             .await
             .map_err(anyhow::Error::msg)?;
@@ -200,6 +194,16 @@ impl Node {
         } else {
             None
         };
+        let builder = match generation {
+            Some(generation) => bind_connection(builder, manager.clone(), name.clone(), generation),
+            None => builder,
+        };
+        let request = builder
+            .build()
+            .context("build plugin HTTP client")?
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body);
         let name = name.clone();
         let streaming = call.request.stream;
         let replies = futures_util::stream::once(async move {
@@ -227,6 +231,27 @@ impl Node {
             started: false,
         }))
     }
+}
+
+/// A restarted plugin can reuse the same address. Check the generation
+/// after connecting but before handing the socket to HTTP, so a stale
+/// request cannot reach a worker that its cleanup would leave running.
+fn bind_connection(
+    builder: reqwest::ClientBuilder,
+    manager: crate::plugin::PluginManager,
+    name: String,
+    generation: u64,
+) -> reqwest::ClientBuilder {
+    builder.connector_layer(tower::ServiceBuilder::new().and_then(move |connection| {
+        let manager = manager.clone();
+        let name = name.clone();
+        async move {
+            if manager.endpoint_generation(&name).await != Some(generation) {
+                return Err(tower::BoxError::from("plugin restarted before dispatch"));
+            }
+            Ok(connection)
+        }
+    }))
 }
 
 async fn dispatch(

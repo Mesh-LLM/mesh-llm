@@ -577,3 +577,41 @@ async fn truncated_gpu_chat_holds_admission_until_disconnect() {
     assert_eq!(slots.available_permits(), available);
     assert_eq!(node.inflight_requests(), 0);
 }
+
+#[tokio::test]
+async fn prepared_chat_never_sends_to_a_replacement_at_the_same_address() {
+    use crate::mesh::request_tier::InferenceRequestTier;
+    let (address, bodies) = spawn_upstream().await;
+    let node = exclusive_gpu_node(address.clone()).await;
+    let manager = node.plugin_manager().await.unwrap();
+    // Keep the address advertised across the restart, independent of the
+    // supervisor's next health check. Only the worker generation changes.
+    manager
+        .set_test_inference_endpoints(vec![endpoint(address)])
+        .await;
+    let generation = manager.endpoint_generation("engine").await.unwrap();
+    let mut chat = restricted_chat(&node, true).await;
+    // The HTTP request is lazy. Restart the plugin with its original
+    // endpoint after selection but before the connection is established.
+    manager.stop_abandoned_chat("engine", generation).await;
+    manager.manifest("engine").await.unwrap().unwrap();
+    let replacement = manager.endpoint_generation("engine").await.unwrap();
+    assert_ne!(replacement, generation);
+
+    assert!(chat.next().await.unwrap().is_err());
+    assert!(bodies.lock().unwrap().is_empty());
+    assert_eq!(
+        manager.endpoint_generation("engine").await,
+        Some(replacement)
+    );
+    assert!(!manager.has_active_exclusive_gpu_handoff("engine"));
+    assert!(manager.private_nested_scope("engine").is_none());
+    assert_eq!(
+        manager.nested_request_tier("engine"),
+        InferenceRequestTier::Local
+    );
+
+    // A new selection can still use the replacement.
+    assert!(restricted_chat(&node, false).await.complete().await.is_ok());
+    assert_eq!(bodies.lock().unwrap().len(), 1);
+}
