@@ -44,6 +44,27 @@ describe('useConversations', () => {
     expect(saveChatState).toHaveBeenLastCalledWith('live', expect.objectContaining({ threads: result.current.threads }))
   })
 
+  it('keeps harness chats out of live history when both reads are pending during a round trip', async () => {
+    const live = { ...cloneHarness(), conversations: [], conversationGroups: [], threads: {} }
+    const harness = cloneHarness()
+    let finish!: (value: ChatState) => void
+    const history = new Promise<ChatState>((resolve) => (finish = resolve))
+    vi.mocked(loadChatState).mockImplementation((scope) => (scope === 'live' ? history : new Promise(() => {})))
+    const { result, rerender } = renderHook(
+      (scope: 'live' | 'harness') => useConversations(scope === 'live' ? live : harness, scope),
+      { initialProps: 'live' as 'live' | 'harness' }
+    )
+    rerender('harness')
+    act(() => result.current.createConversation('harness-only'))
+    rerender('live')
+    await act(async () => {
+      finish({ ...cloneHarness(), activeConversationId: 'c2' })
+    })
+    expect(result.current.threads).not.toHaveProperty('harness-only')
+    expect(result.current.activeConversationId).toBe('c2')
+    expect(saveChatState).not.toHaveBeenCalledWith('live', expect.anything())
+  })
+
   it('restores the persisted active conversation id on hydration', async () => {
     const persistedState: ChatState = {
       conversations: [...cloneHarness().conversations].reverse(),

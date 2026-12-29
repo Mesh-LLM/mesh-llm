@@ -172,14 +172,14 @@ test('a clear wins over a save waiting for the initial read', async ({ page }) =
   expect(await loadLive(page)).toBeUndefined()
 })
 
-test('a blocked database still saves chats and preserves older history on recovery', async ({ page }) => {
-  expect(await readDatabase(page, legacy)).toEqual(v1)
-  const offline = {
-    conversations: [{ ...state.conversations[0], id: 'b', title: 'Offline' }],
-    conversationGroups: [{ title: 'Today', conversationIds: ['b'] }],
-    threads: { b: state.threads.a },
-    activeConversationId: 'b'
-  }
+const offline = {
+  conversations: [{ ...state.conversations[0], id: 'b', title: 'Offline' }],
+  conversationGroups: [{ title: 'Today', conversationIds: ['b'] }],
+  threads: { b: state.threads.a },
+  activeConversationId: 'b'
+}
+
+async function blockDatabase(page: Page) {
   await page.addInitScript(() => {
     if (!localStorage.getItem('blocked')) return
     IDBFactory.prototype.open = () => {
@@ -188,11 +188,78 @@ test('a blocked database still saves chats and preserves older history on recove
   })
   await page.evaluate(() => localStorage.setItem('blocked', 'true'))
   await page.reload()
-  expect(await loadLive(page)).toBeUndefined()
-  await page.evaluate(async ({ path, offline }) => (await import(path)).saveChatState('live', offline), {
+}
+
+async function saveLive(page: Page, chat: unknown) {
+  await page.evaluate(async ({ path, chat }) => (await import(path)).saveChatState('live', chat), {
     path: storageModule,
-    offline
+    chat
   })
+}
+
+test('a new chat survives a transient open failure without replacing unread history', async ({ page }) => {
+  expect(await readDatabase(page, legacy)).toEqual(v1)
+  await page.evaluate(() => {
+    const original = IDBFactory.prototype.open
+    IDBFactory.prototype.open = () => {
+      IDBFactory.prototype.open = original
+      throw new DOMException('Transient open failure', 'UnknownError')
+    }
+  })
+  expect(await loadLive(page)).toBeUndefined()
+  await saveLive(page, offline)
+  await page.reload()
+  expect(await loadLive(page)).toMatchObject({
+    conversations: [...offline.conversations, ...state.conversations],
+    threads: { ...offline.threads, ...state.threads }
+  })
+})
+
+const both = {
+  ...state,
+  conversations: [...state.conversations, ...offline.conversations],
+  conversationGroups: [{ title: 'Today', conversationIds: ['a', 'b'] }],
+  threads: { ...state.threads, ...offline.threads }
+}
+
+const empty = { conversations: [], conversationGroups: [], threads: {}, activeConversationId: '' }
+
+test('deleting the only visible backup keeps chats that were only in IndexedDB', async ({ page }) => {
+  await saveLive(page, both)
+  await page.evaluate((backup) => localStorage.setItem('mesh-llm.chat-state.live', JSON.stringify(backup)), {
+    ...migrated,
+    recovery: true
+  })
+  await blockDatabase(page)
+  expect(await loadLive(page)).toEqual(state)
+  await saveLive(page, empty)
+  await page.evaluate(() => localStorage.removeItem('blocked'))
+  await page.reload()
+  expect(await loadLive(page)).toEqual(offline)
+})
+
+for (const last of [false, true]) {
+  test(`deleting the ${last ? 'last' : 'first'} backed-up chat while offline survives recovery`, async ({ page }) => {
+    const before = last ? state : both
+    const after = last ? empty : offline
+    await saveLive(page, before)
+    await blockDatabase(page)
+    expect(await loadLive(page)).toEqual(before)
+    await saveLive(page, after)
+    await page.reload()
+    expect(await loadLive(page)).toEqual(after)
+    await saveLive(page, after)
+    await page.evaluate(() => localStorage.removeItem('blocked'))
+    await page.reload()
+    expect(await loadLive(page)).toEqual(after)
+  })
+}
+
+test('a blocked database still saves chats and preserves older history on recovery', async ({ page }) => {
+  expect(await readDatabase(page, legacy)).toEqual(v1)
+  await blockDatabase(page)
+  expect(await loadLive(page)).toBeUndefined()
+  await saveLive(page, offline)
   await page.reload()
   expect(await loadLive(page)).toEqual(offline)
   await page.evaluate(() => localStorage.removeItem('blocked'))
