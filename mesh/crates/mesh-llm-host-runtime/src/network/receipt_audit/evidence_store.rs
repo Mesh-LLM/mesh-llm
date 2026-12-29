@@ -31,6 +31,14 @@ pub(super) const MAX_FILE_BYTES: u64 = 384 << 20;
 const DIRECTORY: &str = "receipt-evidence";
 const SUFFIX: &str = ".json";
 
+/// One writer at a time, from creating a file to pruning. A file is visible
+/// under its final name while it is written, and pruning removes the oldest
+/// files, which an audit worker's file still being written is: without this a
+/// second worker's prune could unlink it, and the first would finish and
+/// report a digest nothing can fetch. Evidence of a failed audit is rare, so
+/// the wait is short.
+static ONE_WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The directory evidence is kept in, and its bounds.
 #[derive(Clone, Debug)]
 pub(super) struct EvidenceStore {
@@ -49,7 +57,8 @@ pub(super) struct KeptEvidence {
 }
 
 impl EvidenceStore {
-    /// The store under `state_dir`, the node's identity state directory.
+    /// The store under `state_dir`, the directory the node resolved for its
+    /// evidence (its identity state directory).
     /// `None` when the node has none, or only one relative to the working
     /// directory: evidence is then not kept, never written where the
     /// process happens to run.
@@ -72,6 +81,9 @@ impl EvidenceStore {
         evidence: &T,
         now_ms: u64,
     ) -> Result<KeptEvidence> {
+        let _one_writer = ONE_WRITER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         create_private_dir(&self.directory)?;
         let (path, file) = self.create(peer, receipt_id, now_ms)?;
         let sha256 = match self
@@ -498,6 +510,68 @@ mod tests {
         let third = store.keep(&peer(1), "c", &big, 3).unwrap().path;
         assert!(!first.exists(), "300 bytes are past the bound");
         assert!(second.exists() && third.exists());
+    }
+
+    /// A file still being written is the oldest by name, and a second
+    /// worker's prune would remove it: the second worker waits instead.
+    #[test]
+    fn a_write_in_flight_is_not_pruned_by_another_worker() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        /// Serializes only when released, and says when it began.
+        struct Slow {
+            began: mpsc::Sender<()>,
+            release: std::sync::Mutex<mpsc::Receiver<()>>,
+        }
+        impl serde::Serialize for Slow {
+            fn serialize<S: serde::Serializer>(&self, out: S) -> Result<S::Ok, S::Error> {
+                self.began.send(()).unwrap();
+                self.release.lock().unwrap().recv().unwrap();
+                out.serialize_str("slow")
+            }
+        }
+
+        let state = tempfile::tempdir().unwrap();
+        // a quota of one: any second file prunes the first
+        let store = EvidenceStore {
+            max_files: 1,
+            ..store(state.path())
+        };
+        let (began_tx, began) = mpsc::channel();
+        let (release_tx, release) = mpsc::channel();
+        let slow = Slow {
+            began: began_tx,
+            release: std::sync::Mutex::new(release),
+        };
+        let first = {
+            let store = store.clone();
+            std::thread::spawn(move || store.keep(&peer(1), "a", &slow, 1))
+        };
+        began
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the first write began");
+        let (second_tx, second_done) = mpsc::channel();
+        let second = {
+            let store = store.clone();
+            std::thread::spawn(move || {
+                let kept = store.keep(&peer(2), "b", &"fast", 2);
+                second_tx.send(()).unwrap();
+                kept
+            })
+        };
+        // it must still be waiting: the first file is not whole yet. (A
+        // second write that finishes here would have pruned it.)
+        assert!(
+            second_done.recv_timeout(Duration::from_secs(1)).is_err(),
+            "the second worker wrote and pruned while the first was writing"
+        );
+        assert_eq!(names(&store).len(), 1, "only the first file exists yet");
+        release_tx.send(()).unwrap();
+        let first = first.join().unwrap().expect("the first evidence is kept");
+        let second = second.join().unwrap().expect("the second evidence is kept");
+        // the first was whole when the second pruned it, never before
+        assert!(!first.path.exists() && second.path.exists());
     }
 
     #[test]

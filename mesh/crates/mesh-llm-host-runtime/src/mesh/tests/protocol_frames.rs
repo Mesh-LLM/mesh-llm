@@ -301,6 +301,7 @@ async fn transitive_peer_update_refreshes_last_mentioned() {
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -480,6 +481,7 @@ fn proto_v1_control_frames_reject_legacy_json_and_wrong_gen() {
 
     // All migrated streams must also reject gen=0 and gen=99 where gen is checked
     let bad_gen_gossip = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: 0,
@@ -524,6 +526,7 @@ fn proto_v1_control_frames_reject_legacy_json_and_wrong_gen() {
 
     // Wrong gen (e.g. 2) also rejected
     let wrong_gen_gossip = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: 2,
@@ -577,6 +580,7 @@ fn remote_model_scans_are_ignored_after_gossip() {
     model_sizes.insert("Llama-3.3-70B-Q4_K_M".to_string(), 42_000_000_000u64);
 
     let gossip_frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -892,6 +896,7 @@ fn stale_serving_announcement(
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: Some(1_789_065_385_138),

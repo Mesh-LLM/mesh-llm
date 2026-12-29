@@ -140,8 +140,8 @@ it as an unknown key, so run it after you change this table.
 - The node tells its peers that it serves a model with receipts only when the
   loaded runtime does issue them, and all of the model runs on this node. It
   does not for a backend or a model the receipt recorder cannot run on, for a
-  backend no auditor can check (CPU, CUDA, and ROCm have rounding profiles;
-  Metal, Vulkan, and SYCL are not supported in the current Mesh release), for a
+  backend no auditor can check (CPU, CUDA, ROCm, and Metal have rounding
+  profiles, ROCm and Metal after 0.81.0; Vulkan and SYCL do not), for a
   model that does not serve chat completions, for a model served from a local
   path (its receipts name `local-gguf/sha256-...`, which no client can fetch),
   or for a split with a stage on another node. The log says why once, when

@@ -107,10 +107,10 @@ pub(super) async fn route_missing_local_model(
             let exchange_id = request.exchange_id();
             let channel = ctx.exchange_events_channel();
             if let Some(ch) = channel {
-                ch.publish(&OpenAiExchangeEnvelope::effective_remote_mesh(
-                    exchange_id.clone(),
-                    model_name,
-                ))
+                ch.publish(
+                    &OpenAiExchangeEnvelope::effective_remote_mesh(exchange_id.clone(), model_name)
+                        .with_parent_exchange_id(request.parent_exchange_id.as_deref()),
+                )
                 .await;
             }
             // Only echoed when the client asked for a specific peer via
@@ -162,6 +162,7 @@ pub(super) async fn route_missing_local_model(
                         observed_served_by_hex: served_by_node_id_sink.take(),
                         peer_served_model: peer_served_model_sink.take_served_model(),
                         request_digest,
+                        parent_exchange_id: request.parent_exchange_id.clone(),
                     },
                     &outcome,
                 );

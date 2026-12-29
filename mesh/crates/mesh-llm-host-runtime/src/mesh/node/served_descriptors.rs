@@ -240,7 +240,7 @@ impl Node {
             .collect();
         let mut descriptors = if let Some(primary_model_name) = serving_models.first() {
             let model_source = self.model_source.lock().await.clone();
-            let primary_model_path = crate::models::find_model_path(primary_model_name);
+            let primary_model_path = crate::models::served_model_path(primary_model_name);
             infer_served_model_descriptors(
                 primary_model_name,
                 &serving_models,

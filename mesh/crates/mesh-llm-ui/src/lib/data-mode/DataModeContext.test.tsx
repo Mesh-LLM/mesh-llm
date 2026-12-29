@@ -39,7 +39,7 @@ describe('DataModeProvider', () => {
     })
   })
 
-  it('defaults to harness mode in dev builds (npm run dev) for designer iteration', async () => {
+  it('defaults to harness mode in dev builds (pnpm run dev) for designer iteration', async () => {
     env.isDevelopment = true
 
     const { result } = renderHook(() => useDataMode(), { wrapper: providerWrapper() })

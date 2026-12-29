@@ -9,6 +9,7 @@ use subtle::ConstantTimeEq;
 
 pub(crate) use crate::discovery::{DiscoveryScope, MeshDiscoveryMode};
 use crate::network::nostr;
+use crate::network::receipt_audit::{hidden, printable_label, printable_text};
 
 pub const LAN_SERVICE_TYPE: &str = "_mesh-llm._tcp.local.";
 pub(crate) const LAN_DETAILS_PATH: &str = "/api/discovery/lan-details";
@@ -734,7 +735,7 @@ pub(crate) async fn build_local_mesh_listing(
         .map(String::as_str)
         .collect::<std::collections::HashSet<_>>();
     let wanted = lan_wanted_models(node, &served_set).await;
-    let available = lan_available_models(node, &peers, &served_set).await;
+    let available = nostr::collect_available_models(node, &peers, &served_set).await;
     let total_vram_bytes = lan_total_vram_bytes(node, &peers);
     let node_count = lan_serving_node_count(&peers);
 
@@ -817,8 +818,8 @@ fn lan_discovered_mesh(
         scope: MeshDiscoveryMode::Mdns.scope(),
         source: MeshDiscoveryMode::Mdns.source(),
         service_type: LAN_SERVICE_TYPE,
-        instance_name: service.get_fullname().to_string(),
-        host: service.get_hostname().to_string(),
+        instance_name: printable_text(service.get_fullname()),
+        host: printable_label(service.get_hostname()),
         port: service.get_port(),
         addresses: service
             .get_addresses()
@@ -876,27 +877,6 @@ async fn lan_wanted_models(
         }
     }
     wanted
-}
-
-async fn lan_available_models(
-    node: &crate::mesh::Node,
-    peers: &[crate::mesh::PeerInfo],
-    served_set: &std::collections::HashSet<&str>,
-) -> Vec<String> {
-    let mut available = Vec::new();
-    for model in node.available_models().await {
-        if !served_set.contains(model.as_str()) {
-            push_unique(&mut available, model);
-        }
-    }
-    for peer in peers {
-        for model in &peer.available_models {
-            if !served_set.contains(model.as_str()) {
-                push_unique(&mut available, model.clone());
-            }
-        }
-    }
-    available
 }
 
 fn lan_total_vram_bytes(node: &crate::mesh::Node, peers: &[crate::mesh::PeerInfo]) -> u64 {
@@ -964,8 +944,8 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
 
     Ok(LanMeshAdvertisement {
         mesh_id: optional_txt(props, "mesh_id"),
-        mesh_name: optional_txt(props, "name"),
-        region: optional_txt(props, "region"),
+        mesh_name: txt_label(props, "name"),
+        region: txt_label(props, "region"),
         serving_summary: unpack_txt_list(props.get("serving").copied().unwrap_or_default()),
         wanted_summary: unpack_txt_list(props.get("wanted").copied().unwrap_or_default()),
         on_disk_summary: unpack_txt_list(props.get("on_disk").copied().unwrap_or_default()),
@@ -976,7 +956,7 @@ fn parse_txt_properties(props: &HashMap<&str, &str>) -> Result<LanMeshAdvertisem
         token_fingerprint: optional_txt(props, "tok_fp"),
         details_path: optional_txt(props, "details"),
         proof_challenge: optional_txt(props, "proof_challenge"),
-        app_version: optional_txt(props, "version"),
+        app_version: txt_label(props, "version"),
         join_material: LanJoinMaterial::RequiresSuppliedToken,
         endpoint_addr_b64: optional_txt(props, "ep_addr"),
     })
@@ -1014,12 +994,24 @@ where
         .map_err(|err| anyhow::anyhow!("invalid mDNS TXT property '{key}': {err}"))
 }
 
+/// A value the node uses. One with a hidden character is left out: without the
+/// character, it would be another value.
 fn optional_txt(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
     props
         .get(key)
+        // Before the trim, which would take a line break off either end.
+        .filter(|value| !value.contains(hidden))
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
         .map(str::to_string)
+}
+
+/// A value people read, short and without its hidden characters.
+fn txt_label(props: &HashMap<&str, &str>, key: &str) -> Option<String> {
+    props
+        .get(key)
+        .map(|value| printable_label(value).trim().to_string())
+        .filter(|value| !value.is_empty())
 }
 
 fn push_optional_txt(txt: &mut Vec<(String, String)>, key: &str, value: Option<&str>) {
@@ -1055,6 +1047,7 @@ fn unpack_txt_list(value: &str) -> Vec<String> {
     }
     value
         .split(TXT_LIST_SEPARATOR)
+        .filter(|value| !value.contains(hidden))
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_string)
@@ -1199,6 +1192,42 @@ mod tests {
             decoded.join_material,
             LanJoinMaterial::RequiresSuppliedToken
         );
+    }
+
+    #[test]
+    fn a_decoded_lan_advertisement_holds_no_terminal_control_characters() {
+        let mut listing = sample_listing("tok");
+        listing.name = Some("lab\u{1b}]0;title\u{7}".to_string());
+        listing.mesh_id = Some("a\nb".to_string());
+        listing.serving = vec!["one\u{1b}[31m".to_string(), "two".to_string()];
+        let mut txt =
+            LanMeshAdvertisement::from_listing(&listing, Some("tok"), Some("1\r2"), false)
+                .to_txt_properties()
+                .expect("txt should encode");
+
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+
+        assert_eq!(decoded.mesh_name.as_deref(), Some("lab]0;title"));
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
+        assert_eq!(decoded.app_version.as_deref(), Some("12"));
+
+        // A line break at either end is not a space to trim.
+        for (key, value) in [("mesh_id", "ab\n"), ("serving", "\nthree|two")] {
+            let sent = txt.iter_mut().find(|(sent, _)| sent == key);
+            match sent {
+                Some(sent) => sent.1 = value.to_string(),
+                None => txt.push((key.to_string(), value.to_string())),
+            }
+        }
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.mesh_id, None);
+        assert_eq!(decoded.serving_summary, ["two"]);
+
+        let version = txt.iter_mut().find(|(key, _)| key == "version");
+        version.expect("a version").1 = "9".repeat(241);
+        let decoded = LanMeshAdvertisement::from_txt_properties(&txt).expect("txt should decode");
+        assert_eq!(decoded.app_version, Some("9".repeat(240)));
     }
 
     #[test]

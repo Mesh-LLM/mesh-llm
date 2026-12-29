@@ -3,6 +3,11 @@ export const statusKeys = {
   detail: () => [...statusKeys.all, 'detail'] as const
 }
 
+export const configKeys = {
+  all: ['configuration'] as const,
+  runtimeControl: () => [...configKeys.all, 'runtime-control'] as const
+}
+
 export const modelKeys = {
   all: ['models'] as const,
   catalog: () => [...modelKeys.all, 'catalog'] as const

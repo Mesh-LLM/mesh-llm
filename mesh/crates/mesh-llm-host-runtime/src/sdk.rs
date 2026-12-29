@@ -33,6 +33,7 @@ pub(crate) mod embedded_shutdown;
 mod embedded_startup;
 mod embedded_startup_config;
 pub mod native;
+pub mod runtime_metrics;
 pub mod task;
 
 pub use crate::runtime::{MeshMembershipConfig, MeshMembershipStatus};

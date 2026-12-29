@@ -58,9 +58,19 @@ function normalizedChoiceValue(value: string): string {
   return value
 }
 
-function choiceOption(value: string, presentation?: SchemaControlPresentation): ConfigurationDefaultsChoice {
-  const normalized = normalizedChoiceValue(value)
-  const presented = presentation?.choices?.find((option) => normalizedChoiceValue(option.value) === normalized)
+// Only a schema that accepts booleans shows "true"/"false" as on/off. A plain string enum keeps its literal
+// values, since the backend accepts nothing else for it.
+function choiceValueForSchema(schema: ConfigurationSettingValueSchema, value: string): string {
+  return hasSchemaKind(schema, 'boolean') ? normalizedChoiceValue(value) : value
+}
+
+function choiceOption(
+  value: string,
+  presentation?: SchemaControlPresentation,
+  normalize: (value: string) => string = normalizedChoiceValue
+): ConfigurationDefaultsChoice {
+  const normalized = normalize(value)
+  const presented = presentation?.choices?.find((option) => normalize(option.value) === normalized)
   return presented?.description
     ? { value: normalized, label: presented.label, description: presented.description }
     : { value: normalized, label: presented?.label ?? normalized }
@@ -174,9 +184,10 @@ export function createSchemaControl(input: CreateSchemaControlInput): Configurat
   const runtimeOptions = runtimeChoiceOptions(runtimeControlState)
   if (runtimeOptions.length > 0) {
     const runtimeValues = new Set(runtimeOptions.map((option) => option.value))
-    const staticOptionsAhead = Array.from(new Set(enumValues(entry.value_schema).map(normalizedChoiceValue)))
+    const normalize = (value: string) => choiceValueForSchema(entry.value_schema, value)
+    const staticOptionsAhead = Array.from(new Set(enumValues(entry.value_schema).map(normalize)))
       .filter((value) => !runtimeValues.has(value))
-      .map((value) => choiceOption(value, entry.presentation))
+      .map((value) => choiceOption(value, entry.presentation, normalize))
     return {
       kind: 'choice',
       name,
@@ -186,7 +197,8 @@ export function createSchemaControl(input: CreateSchemaControlInput): Configurat
     }
   }
 
-  const values = Array.from(new Set(enumValues(entry.value_schema).map(normalizedChoiceValue)))
+  const normalize = (value: string) => choiceValueForSchema(entry.value_schema, value)
+  const values = Array.from(new Set(enumValues(entry.value_schema).map(normalize)))
   const boolLike = hasSchemaKind(entry.value_schema, 'boolean')
   const numericLike = hasSchemaKind(entry.value_schema, 'integer') || hasSchemaKind(entry.value_schema, 'float')
   const controlHint = entry.presentation?.control_hint
@@ -203,7 +215,7 @@ export function createSchemaControl(input: CreateSchemaControlInput): Configurat
   if (values.length > 0 || boolLike) {
     const options =
       values.length > 0
-        ? values.map((value) => choiceOption(value, entry.presentation))
+        ? values.map((value) => choiceOption(value, entry.presentation, normalize))
         : ['on', 'off'].map((value) => choiceOption(value, entry.presentation))
     return {
       kind: 'choice',

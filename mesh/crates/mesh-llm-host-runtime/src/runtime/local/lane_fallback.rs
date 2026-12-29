@@ -97,7 +97,7 @@ pub(super) fn fewer_lanes_for_measured_fit(
 ) -> RuntimeResourcePlan {
     let measured_no_fit = plan
         .breakdown
-        .is_some_and(|breakdown| breakdown.measured_fit == Some(false));
+        .is_some_and(|breakdown| super::super::context_planning::measured_rejection(&breakdown));
     if !measured_no_fit || input.parallel_override.is_some() {
         return plan;
     }
@@ -111,7 +111,7 @@ pub(super) fn fewer_lanes_for_measured_fit(
             let breakdown = fewer.breakdown.as_mut()?;
             // The planner chose this lane count, not the operator.
             breakdown.slots_auto = true;
-            (breakdown.measured_fit != Some(false)).then_some(fewer)
+            (!super::super::context_planning::measured_rejection(breakdown)).then_some(fewer)
         })
         .unwrap_or(plan)
 }
@@ -129,7 +129,7 @@ fn use_one_lane(plan: &mut RuntimeResourcePlan) {
 mod tests {
     use super::*;
     use crate::runtime::context_planning::{
-        RuntimeResourcePlanBreakdown, RuntimeResourcePlanSource,
+        CostAuthority, RuntimeResourcePlanBreakdown, direct_load_fit, measured_rejection,
     };
 
     fn plan(slots: usize, slots_auto: bool) -> RuntimeResourcePlan {
@@ -145,8 +145,16 @@ mod tests {
                 planned_kv_bytes: 147_456 * 4096 * slots as u64,
                 kv_bytes_per_token: 147_456,
                 compute_charge_bytes: 455_000_000,
-                planning_source: RuntimeResourcePlanSource::StaticEstimate,
-                measured_fit: None,
+                usable_post_weight_budget_bytes: 8_062_000_000 - 5_027_783_488,
+                recurrent_bytes: 0,
+                cost_authority: CostAuthority::StaticEstimate,
+                fit: direct_load_fit(
+                    8_062_000_000,
+                    5_027_783_488,
+                    5_027_783_488 + 455_000_000,
+                    slots,
+                    4096,
+                ),
                 slots,
                 context_length: 4096,
                 slots_auto,
@@ -170,7 +178,7 @@ mod tests {
     #[test]
     fn a_measurement_from_one_lane_plans_the_auto_lanes_it_fits() {
         use crate::runtime::context_planning::{
-            MeasuredBufferFootprint, RuntimeResourcePlanSource, RuntimeResourcePlanningProfile,
+            MeasuredBufferFootprint, RuntimeResourcePlanningProfile,
         };
         const MIB: u64 = 1024 * 1024;
         let meta = crate::models::gguf::GgufCompactMeta {
@@ -197,17 +205,14 @@ mod tests {
 
         let four = plan_runtime_resources(input(None));
         assert_eq!(four.slots, 4);
-        assert_eq!(four.breakdown.unwrap().measured_fit, Some(false));
+        assert!(measured_rejection(&four.breakdown.unwrap()));
 
         let fewer = fewer_lanes_for_measured_fit(input(None), four);
         let breakdown = fewer.breakdown.unwrap();
         assert_eq!(fewer.slots, 2);
-        assert_eq!(breakdown.measured_fit, Some(true));
+        assert!(!measured_rejection(&breakdown));
         assert!(breakdown.slots_auto);
-        assert_eq!(
-            breakdown.planning_source,
-            RuntimeResourcePlanSource::MeasuredFootprint
-        );
+        assert_eq!(breakdown.cost_authority, CostAuthority::Measured);
 
         // Four lanes the operator asked for are kept, and so is their refusal.
         let asked = plan_runtime_resources(input(Some(4)));

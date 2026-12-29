@@ -80,7 +80,11 @@ pub async fn run_update(cli: &Cli) -> Result<()> {
             }
         }
         if let Some(prepared) = prepared.as_ref() {
-            autoupdate::apply_prepared_update(prepared, mesh_llm_build_info::BUILD_VERSION).await?;
+            autoupdate::apply_prepared_update(prepared, mesh_llm_build_info::BUILD_VERSION, || {
+                let config = mesh_llm_config::load_config(cli.config.as_deref())?;
+                Ok(config.runtime.native_runtime.mesh_version)
+            })
+            .await?;
         }
         Ok(())
     })

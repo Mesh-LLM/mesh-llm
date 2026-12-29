@@ -173,7 +173,8 @@ async fn captured_http_error<R: AsyncRead + Unpin>(body: &mut BodyReader<R>, sta
         bytes.extend_from_slice(&chunk);
     }
     let parsed = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
-    let error = parsed.get("error").cloned().unwrap_or_else(|| {
+    let error = parsed.get("error").filter(|error| !error.is_null());
+    let error = error.cloned().unwrap_or_else(|| {
         json!({
             "message": "Mesh Responses turn failed before streaming",
             "type": "server_error",
@@ -230,5 +231,19 @@ mod tests {
         assert_eq!(captured[2]["response"]["id"], "resp_capture");
         assert_eq!(captured[2]["response"]["status"], "failed");
         assert_eq!(captured[2]["response"]["store"], false);
+    }
+
+    #[tokio::test]
+    async fn a_failed_turn_with_a_null_error_still_says_what_went_wrong() {
+        let response = b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 14\r\n\r\n{\"error\":null}";
+        let (sender, mut events) = mpsc::channel(1);
+
+        let outcome = capture_responses_events(&response[..], sender)
+            .await
+            .unwrap();
+        assert_eq!(outcome, CapturedResponsesOutcome::Failed);
+        let event = events.recv().await.unwrap();
+        assert_eq!(event["status"], 502);
+        assert_eq!(event["error"]["code"], "mesh_responses_turn_failed");
     }
 }

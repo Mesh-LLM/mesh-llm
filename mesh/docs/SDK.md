@@ -85,6 +85,26 @@ before their model has complete capacity.
 | Swift | `try await node.runtimeCapacity(model)` | `UInt64` |
 | Kotlin | `node.runtimeCapacity(model)` | `ULong` |
 
+### Local runtime metrics
+
+Query a running embedded node with the exact serving ID. The result holds one
+observation per local instance with available data and can be empty. Poll the
+SDK for updates, including while a model is idle. Use the KV pool and decode
+timestamps to check each measurement's freshness independently.
+
+| SDK | Read |
+| --- | --- |
+| Rust | `node.runtime_metrics(model)?` |
+| Node.js | `await node.runtimeMetrics(model)` |
+| Python | `await node.runtime_metrics(model)` |
+| Swift | `try await node.runtimeMetrics(model)` |
+| Kotlin | `node.runtimeMetrics(model)` |
+
+The observations expose admitted and waiting requests and aggregate generated
+text tokens per second. An unavailable gauge is absent. A measured idle rate
+is zero. KV occupancy includes retained resident cells and is independent of
+prompt reuse. This API reads local state in process.
+
 ### Shared operations
 
 | Capability | Contract across Rust, Node.js, Python, Swift and Kotlin |
@@ -201,7 +221,9 @@ CUDA and ROCm compatibility is encoded as structured backend metadata, not as
 free-form flavor matching. CUDA runtimes declare a toolkit major and optional
 SM architectures; ROCm runtimes can declare GFX targets.
 
-Build and package one flavor:
+The packaging scripts live in [Skippy](https://github.com/Mesh-LLM/skippy), not in this Mesh checkout.
+Run [`scripts/skippy-pin.sh`](../../scripts/skippy-pin.sh) from the Mesh checkout and check out the
+commit it prints in Skippy. Build and package one flavor from that pinned checkout:
 
 ```bash
 scripts/package-native-runtime.sh \
@@ -211,10 +233,13 @@ scripts/package-native-runtime.sh \
   --out dist/native-runtimes
 ```
 
-Set `MESH_LLM_CUDA_TOOLKIT_MAJOR=13` to emit a CUDA 13 lane. Use
-`--backend cuda-blackwell` for the CUDA 13 `sm120` lane.
+For the CUDA 13 `sm120` lane, select a CUDA 13 `nvcc` (set `CUDACXX` to its path
+if needed) and use `--backend cuda-blackwell`. The backend selects the architecture,
+not the toolkit version. Mesh's
+[`scripts/build-skippy-runtime.sh`](../../scripts/build-skippy-runtime.sh) also
+invokes Skippy's packaging script from a pinned Skippy checkout.
 
-Verify produced artifacts:
+Verify produced artifacts from the same Skippy checkout:
 
 ```bash
 scripts/verify-native-runtime-package.sh dist/native-runtimes/*.tar.gz

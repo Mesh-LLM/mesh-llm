@@ -118,3 +118,40 @@ fn automatic_draft_discovery_and_pairing_match_mesh_policy() {
         }
     }
 }
+
+fn admission_timeout_for(toml: &str) -> u64 {
+    let model = temp_model_file();
+    let config = parse_config(toml);
+    resolve_skippy_config(SkippyConfigResolveRequest {
+        mesh_config: &config,
+        model_id: "model",
+        model_path: model.path(),
+        model_bytes: 1234,
+        allocatable_memory_bytes: None,
+        request_defaults: None,
+        package_generation: None,
+        compact_meta: None,
+    })
+    .unwrap()
+    .to_embedded_openai_args(0, true)
+    .unwrap()
+    .generation_admission_timeout_secs
+}
+
+#[test]
+fn generation_admission_timeout_reaches_skippy_and_a_model_overrides_the_default() {
+    assert_eq!(
+        admission_timeout_for(""),
+        skippy_serving::DEFAULT_GENERATION_ADMISSION_TIMEOUT_SECS
+    );
+    assert_eq!(
+        admission_timeout_for("[defaults.skippy]\ngeneration_admission_timeout_secs = 300\n"),
+        300
+    );
+    assert_eq!(
+        admission_timeout_for(
+            "[defaults.skippy]\ngeneration_admission_timeout_secs = 300\n\n[[models]]\nmodel = \"model\"\n[models.skippy]\ngeneration_admission_timeout_secs = 900\n",
+        ),
+        900
+    );
+}

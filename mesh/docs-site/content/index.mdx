@@ -25,6 +25,12 @@ mesh-llm setup
 mesh-llm serve --discover=my-mesh --model unsloth/gemma-4-E4B-it-GGUF:UD-Q4_K_XL
 ```
 
+On Windows, install from PowerShell instead of the `curl` line:
+
+```powershell
+irm https://meshllm.cloud/install.ps1 | iex
+```
+
 The console opens at [http://localhost:3131](http://localhost:3131) and the
 OpenAI-compatible API at [http://localhost:9337/v1](http://localhost:9337/v1).
 Send a chat message in the console, then try an agent — the

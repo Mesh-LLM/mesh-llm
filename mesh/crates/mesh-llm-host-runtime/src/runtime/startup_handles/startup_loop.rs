@@ -104,6 +104,7 @@ pub(in crate::runtime) struct StartupPrepareLaunchContext<'a> {
     pub(super) model_name: &'a str,
     pub(super) console_state: Option<&'a api::MeshApi>,
     pub(super) split: bool,
+    pub(super) ctx_size: Option<u32>,
     pub(super) survey_launch_kind: survey::SurveyLaunchKind,
 }
 
@@ -267,6 +268,9 @@ pub(in crate::runtime) async fn startup_handle_local_fallback_event(
             model_path: ctx.model_path,
             preindexed_split_package: ctx.preindexed_split_package,
             model_bytes,
+            local_only: false,
+            source_version: None,
+            recovery: None,
             mmproj_override: ctx.mmproj_path.map(PathBuf::as_path),
             ctx_size_override: ctx.ctx_size,
             pinned_gpu: ctx.pinned_gpu,
@@ -723,6 +727,7 @@ async fn prepare_startup_local_model_task(
         model_name: &params.model_name,
         console_state: params.console_state.as_ref(),
         split: params.split,
+        ctx_size: params.ctx_size,
         survey_launch_kind: params.survey_launch_kind,
     })
     .await

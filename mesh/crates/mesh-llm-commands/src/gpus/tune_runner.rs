@@ -558,4 +558,4 @@ const fn tune_apply_mode(launch_args: bool, apply: bool, replace_existing: bool)
 
 #[cfg(test)]
 #[path = "tune_runner_tests.rs"]
-mod tests;
+pub(crate) mod tests;

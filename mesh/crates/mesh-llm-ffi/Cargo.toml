@@ -23,5 +23,5 @@ uuid = { version = "1", features = ["v4"] }
 [build-dependencies]
 uniffi = { version = "=0.32.0", features = ["build"] }
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

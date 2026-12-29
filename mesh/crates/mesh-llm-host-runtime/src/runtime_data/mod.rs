@@ -20,7 +20,7 @@ mod runtime_status;
 mod snapshots;
 mod subscriptions;
 
-pub(crate) use self::api_views::{collect_views, mesh_models, status_payload};
+pub(crate) use self::api_views::{mesh_models, status_payload};
 pub(crate) use self::collector::RuntimeDataCollector;
 #[cfg(test)]
 pub(crate) use self::inventory::InventoryScanError;
@@ -48,7 +48,7 @@ pub(crate) use self::subscriptions::RuntimeDataDirty;
 #[cfg(test)]
 pub(crate) mod tests {
     mod inventory;
-    use super::api_views::{collect_views, mesh_models, status_payload};
+    use super::api_views::{mesh_models, status_payload};
     use super::processes::{RuntimeProcessSnapshot, runtime_process_payloads};
     use super::snapshots::{
         HardwareViewInput, ModelViewInput, PluginDataKey, PluginEndpointKey, StatusViewInput,
@@ -133,7 +133,8 @@ pub(crate) mod tests {
         assert!(
             producer
                 .collector()
-                .plugin_data_snapshot()
+                .snapshots()
+                .plugin_data
                 .entries
                 .is_empty()
         );
@@ -142,17 +143,8 @@ pub(crate) mod tests {
     #[test]
     fn runtime_data_collector_exposes_initial_snapshots() {
         let collector = RuntimeDataCollector::new();
-        let views = collect_views(&collector);
+        let views = collector.snapshots();
 
-        assert!(
-            collector
-                .runtime_status_snapshot()
-                .local_processes
-                .is_empty()
-        );
-        assert!(collector.local_instances_snapshot().instances.is_empty());
-        assert!(collector.plugin_data_snapshot().entries.is_empty());
-        assert!(collector.plugin_endpoints_snapshot().entries.is_empty());
         assert!(views.runtime_status.primary_model.is_none());
         assert!(views.runtime_status.primary_backend.is_none());
         assert!(!views.runtime_status.is_host);
@@ -517,6 +509,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x6B; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,
@@ -657,6 +650,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x33; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,
@@ -810,6 +804,7 @@ pub(crate) mod tests {
         let collector = RuntimeDataCollector::new();
         let peer_id = EndpointId::from(SecretKey::from_bytes(&[0x44; 32]).public());
         let peer = PeerInfo {
+            peer_rtt_ms: Default::default(),
             id: peer_id,
             addr: EndpointAddr {
                 id: peer_id,

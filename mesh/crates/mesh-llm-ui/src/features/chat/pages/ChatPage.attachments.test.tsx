@@ -13,6 +13,7 @@ import {
   FeatureFlagProvider,
   createObjectUrlMock,
   expectPartialAssistantReply,
+  loadChatState,
   queryAllByTextContent,
   renderChatPage,
   revokeObjectUrlMock,
@@ -290,6 +291,36 @@ describe('ChatPage', () => {
     const dialog = await screen.findByRole('dialog', { name: /cat\.png/i })
     expect(within(dialog).getByText('Image 1 · image/png')).toBeInTheDocument()
     expect(within(dialog).getByRole('img', { name: 'cat.png' })).toHaveAttribute('src', 'blob:preview/cat.png')
+  })
+
+  it.each([
+    ['UEsABA==', 'File 1', 'Open report.doc'],
+    ['', 'File 1 (missing)', 'Open report.doc (no longer in this browser)']
+  ])('shows the document a restored message carries (content %j)', async (value, label, name) => {
+    const user = userEvent.setup()
+    vi.mocked(loadChatState).mockResolvedValue({
+      conversations: [{ id: 'restored', title: 'Restored', subtitle: '', updatedAt: 'Now' }],
+      conversationGroups: [],
+      threads: {
+        restored: [
+          {
+            id: 'user-1',
+            messageRole: 'user',
+            timestamp: 'Now',
+            body: 'Summarize this',
+            documents: [{ value, mimeType: 'application/msword', fileName: 'report.doc' }]
+          }
+        ]
+      },
+      activeConversationId: 'restored'
+    })
+
+    renderChatPage()
+
+    const chip = await screen.findByRole('button', { name })
+    expect(chip).toHaveTextContent(label)
+    await user.click(chip)
+    expect(await screen.findByRole('dialog', { name: /report\.doc/ })).toHaveTextContent('was sent with the prompt')
   })
 
   it('shows staged attachment preparation feedback before the chat prompt is submitted', async () => {

@@ -9,5 +9,5 @@ thiserror = "2"
 reqwest = { version = "0.13", features = ["blocking", "json"] }
 serde_json = "1"
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

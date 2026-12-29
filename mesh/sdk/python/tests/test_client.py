@@ -398,6 +398,32 @@ class NodeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(caught.exception, failure)
         self.assertEqual(requested, [serving_id] * 4)
 
+    async def test_runtime_metrics_keeps_absent_gauges_distinct_from_idle(self) -> None:
+        class MetricsHandle(FakeHandle):
+            def runtime_metrics(self, model: str) -> list[SimpleNamespace]:
+                if model != "exact-serving-id":
+                    return []
+                return [SimpleNamespace(
+                    instance_id="instance", captured_at_unix_ms=123,
+                    shared_kv_pool=None, active_requests=None, waiting_requests=0,
+                    decode_tokens_per_second=0.0,
+                    decode_captured_at_unix_ms=7, l2=None,
+                    l3=SimpleNamespace(used_bytes=0, budget_bytes=4096, hits=0,
+                                       misses=1, bytes_read=None, bytes_written=23),
+                )]
+
+        node = Node(MetricsHandle())
+        sample, = await node.runtime_metrics("exact-serving-id")
+        self.assertIsNone(sample.shared_kv_pool)
+        self.assertIsNone(sample.l2)
+        self.assertEqual(sample.l3.used_bytes, 0)
+        self.assertEqual(sample.l3.bytes_written, 23)
+        self.assertIsNone(sample.active_requests)
+        self.assertEqual(sample.waiting_requests, 0)
+        self.assertEqual(sample.decode_tokens_per_second, 0.0)
+        self.assertEqual(sample.decode_captured_at_unix_ms, 7)
+        self.assertEqual(await node.runtime_metrics("unknown"), [])
+
     async def test_startup_failure_does_not_stop_a_node_that_never_started(self) -> None:
         class FailedStartHandle(FakeHandle):
             def __init__(self) -> None:

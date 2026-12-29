@@ -190,6 +190,12 @@ public final class Node: @unchecked Sendable {
         return try await runBlocking { try handle.runtimeCapacity(model: model) }.map(LaneCapacity.init)
     }
 
+    /// Latest local observations for every instance of an exact serving ID.
+    public func runtimeMetrics(_ model: String) async throws -> [RuntimeMetrics] {
+        let handle = self.handle
+        return try await runBlocking { try handle.runtimeMetrics(model: model) }.map(RuntimeMetrics.init)
+    }
+
     public func joinToken(_ token: String) async throws {
         let handle = self.handle
         try await runBlocking { try handle.joinToken(token: token) }

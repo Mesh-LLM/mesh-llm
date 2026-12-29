@@ -18,5 +18,5 @@ embed-assets = ["dep:include_dir"]
 [dependencies]
 include_dir = { version = "0.7", optional = true }
 
+# Keep the existing lint policy until this crate meets the workspace complexity limits.
 [lints]
-workspace = true

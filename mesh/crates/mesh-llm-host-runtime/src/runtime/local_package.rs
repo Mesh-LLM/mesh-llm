@@ -8,6 +8,7 @@ use crate::mesh::{self, NodeRole};
 use crate::models;
 use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
+use skippy_coordinator::topology::PairwiseRtt;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -44,13 +45,49 @@ pub(super) fn scan_layer_package_metadata(
     None
 }
 
+pub(super) async fn local_gguf_metadata(
+    path: &Path,
+    package: Option<&skippy::SkippyPackageIdentity>,
+) -> Option<models::gguf::GgufCompactMeta> {
+    let path = path.to_path_buf();
+    let package = package.cloned();
+    tokio::task::spawn_blocking(move || match package.as_ref() {
+        Some(package) => scan_layer_package_metadata(package),
+        None => models::gguf::scan_gguf_compact_meta(&path),
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
 pub(super) struct RuntimeModelSizing {
     pub(super) model_bytes: u64,
     pub(super) compact_meta: Option<models::gguf::GgufCompactMeta>,
     pub(super) is_onnx: bool,
 }
 
+impl RuntimeModelSizing {
+    pub(super) fn with_clef_context(mut self, context: Option<u32>) -> Result<Self> {
+        if let Some(meta) = self
+            .compact_meta
+            .as_ref()
+            .filter(|meta| super::local_clef::is_clef(Some(meta)))
+        {
+            self.model_bytes =
+                super::local_clef::clef_resident_bytes(self.model_bytes, meta, context)?;
+        }
+        Ok(self)
+    }
+}
+
 pub(super) fn runtime_model_sizing(model_path: &Path) -> Result<RuntimeModelSizing> {
+    if let Some(model_bytes) = super::local_synthetic::model_bytes(model_path) {
+        return Ok(RuntimeModelSizing {
+            model_bytes,
+            compact_meta: None,
+            is_onnx: false,
+        });
+    }
     if let Some(model_bytes) = super::local_onnx::bundle_bytes(model_path)? {
         return Ok(RuntimeModelSizing {
             model_bytes,
@@ -106,11 +143,16 @@ pub(super) async fn split_runtime_compact_meta(
     package: &skippy::SkippyPackageIdentity,
 ) -> Result<models::gguf::GgufCompactMeta> {
     let package = package.clone();
-    tokio::task::spawn_blocking(move || scan_layer_package_metadata(&package))
+    let meta = tokio::task::spawn_blocking(move || scan_layer_package_metadata(&package))
         .await
         .ok()
         .flatten()
-        .context("split topology planning requires GGUF metadata")
+        .context("split topology planning requires GGUF metadata")?;
+    anyhow::ensure!(
+        !super::local_clef::is_clef(Some(&meta)),
+        "Clef requires a complete local GGUF file"
+    );
+    Ok(meta)
 }
 
 pub(super) fn split_runtime_kv_bytes_per_token(
@@ -223,6 +265,53 @@ pub(super) fn split_kv_cache_quant(
 pub(super) struct SplitParticipantSnapshot {
     pub(super) participants: Vec<SplitParticipant>,
     pub(super) excluded: Vec<SplitParticipantExclusion>,
+    /// Measured round trips between node pairs: this node's own, plus what
+    /// each peer gossips about its peers. Orders split stages along the
+    /// cheapest ring when it covers every planned node.
+    pub(super) pairwise_rtt: PairwiseRtt,
+}
+
+/// Every node-pair round trip this node knows: its own measurements to its
+/// peers, and each peer's gossiped measurements to the nodes it talks to.
+pub(super) fn split_pairwise_rtt(
+    local_id: iroh::EndpointId,
+    peers: &[mesh_llm_membership::peer_state::PeerInfo],
+) -> PairwiseRtt {
+    pairwise_rtt_from(
+        &local_id.to_string(),
+        peers.iter().map(|peer| {
+            (
+                peer.id.to_string(),
+                peer.stage_path_rtt_ms(),
+                &peer.peer_rtt_ms,
+            )
+        }),
+    )
+}
+
+/// `peers` yields each peer's id, this node's RTT to it, and the RTTs it gossips.
+pub(super) fn pairwise_rtt_from<'a>(
+    local: &str,
+    peers: impl IntoIterator<
+        Item = (
+            String,
+            Option<u32>,
+            &'a std::collections::BTreeMap<String, u32>,
+        ),
+    >,
+) -> PairwiseRtt {
+    let mut rtt = PairwiseRtt::new();
+    for (id, local_ms, gossiped) in peers {
+        if let Some(ms) = local_ms.filter(|ms| *ms > 0) {
+            rtt.insert(local, &id, ms);
+        }
+        for (other, ms) in gossiped {
+            if *ms > 0 && *other != id {
+                rtt.insert(&id, other, *ms);
+            }
+        }
+    }
+    rtt
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -563,7 +652,9 @@ pub(super) async fn collect_split_participant_membership(
     )];
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
-    for peer in node.peers().await {
+    let peers = node.peers().await;
+    let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
+    for peer in peers {
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,
@@ -604,6 +695,7 @@ pub(super) async fn collect_split_participant_membership(
     SplitParticipantSnapshot {
         participants,
         excluded,
+        pairwise_rtt,
     }
 }
 
@@ -654,7 +746,9 @@ pub(super) async fn collect_split_participants(
     ];
     let mut excluded = Vec::new();
     let blocked_now_ms = crate::network::peer_blocks::now_ms();
-    for peer in node.peers().await {
+    let peers = node.peers().await;
+    let pairwise_rtt = split_pairwise_rtt(node.id(), &peers);
+    for peer in peers {
         if node.peer_blocks.is_blocked(&peer.id, blocked_now_ms) {
             excluded.push(SplitParticipantExclusion {
                 node_id: peer.id,
@@ -726,6 +820,7 @@ pub(super) async fn collect_split_participants(
     SplitParticipantSnapshot {
         participants,
         excluded,
+        pairwise_rtt,
     }
 }
 
