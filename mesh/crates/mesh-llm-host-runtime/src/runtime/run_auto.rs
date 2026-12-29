@@ -1780,7 +1780,8 @@ async fn run_auto_inner(
         lan_bootstrap_tasks,
         runtime,
     });
-    super::shutdown_signal::waited_for_by_node(runtime_loop).await;
+    let shutdown = startup_ready_reporter.shutdown_requested.clone();
+    super::shutdown_signal::waited_for_by_node(shutdown, runtime_loop).await;
     if let Some(summary) = startup_ready_reporter.fail_fast_summary() {
         anyhow::bail!("{summary}");
     }

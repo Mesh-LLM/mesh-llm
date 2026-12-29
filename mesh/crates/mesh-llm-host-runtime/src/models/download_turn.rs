@@ -196,7 +196,8 @@ mod tests {
         let [other_first, _other_second] = others;
         let download = |file| download_hf_repo_file("owner/companion-GGUF", None, file);
 
-        let downloads = shutdown_signal::waited_for_by_node(async {
+        let shutdown = tokio::sync::watch::Sender::new(false);
+        let downloads = shutdown_signal::waited_for_by_node(shutdown, async {
             tokio::join!(
                 async {
                     let first = download(first).await;

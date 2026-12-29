@@ -93,6 +93,81 @@ async fn a_stopped_load_does_not_advertise_the_model_when_its_companion_arrives(
     assert!(!hub.messages().contains("Could not download the draft"));
 }
 
+/// The control loop cannot read its queued Shutdown while it awaits this load.
+/// Keep the cache lock held until the load has released its capacity.
+#[tokio::test]
+#[serial]
+async fn fail_fast_cancels_a_companion_wait_before_the_control_loop_reads_shutdown() {
+    use crate::runtime::shutdown_signal::{node_stopping, waited_for_by_node};
+    use futures_util::FutureExt;
+    use mesh_llm_config::StartupFailurePolicy;
+
+    // A process signal from another test stays delivered permanently. Start
+    // with a fresh process so only this node's fail-fast can wake the load.
+    const CHILD: &str = "MESH_LLM_TEST_FAIL_FAST_COMPANION_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let test = concat!(
+            module_path!(),
+            "::fail_fast_cancels_a_companion_wait_before_the_control_loop_reads_shutdown"
+        );
+        let test = test.split_once("::").map_or(test, |(_, path)| path);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test, "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+
+    let hub = Hub::start(None).await;
+    let node = node(u64::MAX).await;
+    let ledger = RuntimeCapacityLedger::default();
+    let lock = hub.companion_lock(COMPANION);
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let writer = std::fs::File::create(lock).unwrap();
+    writer.lock().unwrap();
+    let reporter = StartupReadyReporter::new_with_failure_policy(
+        &[],
+        String::new(),
+        None,
+        0,
+        None,
+        StartupFailurePolicy::FailFast,
+    );
+    let startup = reporter.clone();
+    let loading = waited_for_by_node(
+        reporter.shutdown_requested.clone(),
+        load_with_ledger(&hub, &node, &ledger),
+    );
+    tokio::pin!(loading);
+    let waiting = format!("Waiting for another download of {COMPANION}");
+    tokio::select! {
+        result = &mut loading => panic!("did not wait for the companion: {:?}", result.err()),
+        () = hub.said(&waiting) => {}
+    }
+    assert!(ledger.used_bytes(&RuntimeCapacityPool::Node) > 0);
+    assert!(startup.record_terminal_failure("another-model", "launch failed"));
+    // A late subscriber sees this failure too. Other nodes remain independent.
+    let stopping = |sender| waited_for_by_node(sender, node_stopping()).now_or_never();
+    assert_eq!(stopping(reporter.shutdown_requested.clone()), Some(()));
+    assert_eq!(stopping(tokio::sync::watch::Sender::new(false)), None);
+
+    let error = tokio::time::timeout(Duration::from_secs(30), loading)
+        .await
+        .expect("fail-fast did not wake the blocked load")
+        .unwrap_err();
+    assert!(error.to_string().contains("stopping"), "{error:#}");
+    assert!(node.serving_models().await.is_empty());
+    assert_eq!(ledger.used_bytes(&RuntimeCapacityPool::Node), 0);
+    assert!(!hub.has_companion(COMPANION));
+}
+
 async fn node(capacity: u64) -> mesh::Node {
     let mut node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await

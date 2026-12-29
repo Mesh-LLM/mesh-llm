@@ -1226,7 +1226,7 @@ pub(super) fn update_startup_target(
 pub(super) struct StartupReadyReporter {
     pub(super) ready_by_model: Arc<Mutex<Vec<Option<String>>>>,
     pub(super) emitted: Arc<AtomicBool>,
-    pub(super) shutdown_requested: Arc<AtomicBool>,
+    pub(super) shutdown_requested: tokio::sync::watch::Sender<bool>,
     startup_failure_policy: mesh_llm_config::StartupFailurePolicy,
     terminal_failures: Arc<Mutex<Vec<String>>>,
     pub(super) api_url: String,
@@ -1272,7 +1272,7 @@ impl StartupReadyReporter {
         Self {
             ready_by_model: Arc::new(Mutex::new(ready_by_model)),
             emitted: Arc::new(AtomicBool::new(false)),
-            shutdown_requested: Arc::new(AtomicBool::new(false)),
+            shutdown_requested: tokio::sync::watch::Sender::new(false),
             startup_failure_policy,
             terminal_failures: Arc::new(Mutex::new(Vec::new())),
             api_url,
@@ -1299,7 +1299,15 @@ impl StartupReadyReporter {
             }
             failures.push(failure);
         }
-        self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast
+        drop(failures);
+        let fail_fast =
+            self.startup_failure_policy == mesh_llm_config::StartupFailurePolicy::FailFast;
+        if fail_fast {
+            // The control loop may be waiting on a download and unable to
+            // read the shutdown command until the download is cancelled.
+            self.mark_shutdown_requested();
+        }
+        fail_fast
     }
 
     pub(super) fn fail_fast_summary(&self) -> Option<String> {
@@ -1331,7 +1339,7 @@ impl StartupReadyReporter {
     }
 
     pub(super) fn mark_shutdown_requested(&self) {
-        self.shutdown_requested.store(true, Ordering::SeqCst);
+        self.shutdown_requested.send_replace(true);
     }
 
     pub(super) fn mark_ready_and_build_event(
@@ -1351,7 +1359,7 @@ impl StartupReadyReporter {
             (ready_by_model.len(), ready_by_model[0].as_ref()?.clone())
         };
 
-        if self.shutdown_requested.load(Ordering::SeqCst) {
+        if *self.shutdown_requested.borrow() {
             return None;
         };
 
@@ -1418,6 +1426,7 @@ mod startup_failure_policy_tests {
         let reporter = reporter(StartupFailurePolicy::BestEffort);
         assert!(!reporter.record_terminal_failure("model-a", "launch failed"));
         assert_eq!(reporter.fail_fast_summary(), None);
+        assert!(!*reporter.shutdown_requested.borrow());
     }
 
     #[test]
