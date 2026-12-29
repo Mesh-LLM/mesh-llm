@@ -77,10 +77,12 @@ a PowerShell opened as administrator, and Windows then lets only administrators
 replace or delete it. For `setup`, run `mesh-llm setup --service` once in a
 PowerShell opened as administrator with your own account: it registers the task
 anew, and a normal terminal can replace or delete that one. If Windows asks for
-another account's password, run `schtasks /Delete /TN mesh-llm /F` in that
-PowerShell instead, then `mesh-llm setup --service` in your normal terminal.
-For `uninstall`, which removes `mesh-llm.exe` all the same, the `schtasks`
-command alone is enough.
+another account's password, setup can't do that for you. In that PowerShell,
+`schtasks /Query /TN mesh-llm /V /FO LIST` shows the account the task runs as.
+Leave the task alone unless that account is yours. If it is, run
+`schtasks /End /TN mesh-llm`, then `schtasks /Delete /TN mesh-llm /F`, and
+`mesh-llm setup --service` in your normal terminal. For `uninstall`, which
+removes `mesh-llm.exe` all the same, those `schtasks` commands alone are enough.
 
 Windows keeps one task named `mesh-llm` for the whole PC, so only one account
 can have the background service. When another account has it, `setup` and
