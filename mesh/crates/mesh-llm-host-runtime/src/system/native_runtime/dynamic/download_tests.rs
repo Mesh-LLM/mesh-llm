@@ -7,6 +7,7 @@ fn linux_host_profile() -> HostRuntimeProfile {
         arch: "x86_64".to_string(),
         target_triple: None,
         glibc_version: Some("2.39".to_string()),
+        cpu_features: None,
         available_flavors: [skippy_native_runtime::NativeRuntimeBackendKind::Cpu].into(),
         gpus: Vec::new(),
         cuda: None,
