@@ -510,6 +510,9 @@ pub(super) fn classify_launch_failure(err: &anyhow::Error) -> SurveyFailureReaso
         SurveyFailureReason::BackendProxyFailed
     } else if message.contains("exit") || message.contains("exited") {
         SurveyFailureReason::ExitedBeforeHealthy
+    } else if message.contains("cudamalloc failed") {
+        // Its hint for a lost GPU says "restarted", which is no failed start.
+        SurveyFailureReason::Other
     } else if message.contains("spawn") || message.contains("start") || message.contains("launch") {
         SurveyFailureReason::SpawnFailed
     } else {
@@ -1540,6 +1543,16 @@ mod tests {
             node_id: "source-node-raw".into(),
             node_role: "client".into(),
         }
+    }
+
+    #[test]
+    fn a_refused_cuda_allocation_is_no_failed_start() {
+        let refused = anyhow::anyhow!("on device 0: cudaMalloc failed: out of memory")
+            .context("the connection to the GPU was lost and the node must be restarted");
+        let reason = |error| classify_launch_failure(&error);
+        assert!(matches!(reason(refused), SurveyFailureReason::Other));
+        let start = anyhow::anyhow!("could not start the backend");
+        assert!(matches!(reason(start), SurveyFailureReason::SpawnFailed));
     }
 
     fn assert_attrs_allowlisted(attrs: Vec<KeyValue>) {

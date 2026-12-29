@@ -290,57 +290,9 @@ fn windows_handoff_keeps_backups_when_restore_fails() -> Result<()> {
 #[test]
 fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result<()> {
     let fixture = UpdateFixture::new()?;
-    let staged = staged_files(&fixture.extracted, true)?;
-    // cmd.exe stands in for the previous version, to see that it was started.
-    let exe = fixture.install_dir.join(mesh_binary_name());
-    let cmd = std::env::var_os("ComSpec").context("missing ComSpec")?;
-    fs::copy(cmd, &exe)?;
-    let update = WindowsUpdate {
-        exe: &exe,
-        install_dir: &fixture.install_dir,
-        workspace: &fixture.workspace,
-        extracted: &fixture.extracted,
-        backup: &fixture.workspace.join("backup"),
-        staged_files: &staged,
-    };
-    let script = update.script(
-        PostInstallAction::RestartCurrentProcess,
-        exited_process_id()?,
-        &[],
-    )?;
-    let args = script
-        .lines()
-        .find(|line| line.starts_with("$args = "))
-        .context("script arguments")?;
-    let marker = Path::new(".mesh-llm-update-test").join(UPDATE_RECOVERY_MARKER);
-    let script = script.replace(
-        args,
-        &format!(
-            "$args = @('/d', '/c', 'echo previous-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& (if exist {} echo marked)& exit 7')",
-            marker.display()
-        ),
-    );
-    let script_path = fixture.workspace.join("apply-update.ps1");
-    write_script(&script_path, &script)?;
-    let stdout_path = fixture.root.path().join("updater.stdout");
-    let stderr_path = fixture.root.path().join("updater.stderr");
-    let status = UpdateChild(
-        Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&script_path)
-            .current_dir(&fixture.install_dir)
-            // Only the script may set it, or the check below proves nothing.
-            .env_remove("MESH_LLM_SELF_UPDATE_ATTEMPTED")
-            .stdout(fs::File::create(&stdout_path)?)
-            .stderr(fs::File::create(&stderr_path)?)
-            .spawn()?,
-    )
-    .wait_for_exit()?;
-    let stdout = read_captured_stderr(&stdout_path)?;
-    let stderr = read_captured_stderr(&stderr_path)?;
-    assert!(stdout.contains("previous-1"), "{stdout}{stderr}");
+    let (stdout, stderr) = fixture.run_restarting_handoff(&fixture.install_dir, true)?;
+    assert!(stdout.contains("started-1"), "{stdout}{stderr}");
     assert!(!stdout.contains("marked"), "the recovery marker was left");
-    assert_eq!(status.code(), Some(7), "{stderr}");
     assert_manifest_move_failed(&stderr);
     assert!(
         fixture
@@ -349,6 +301,44 @@ fn windows_handoff_starts_the_previous_version_after_a_failed_update() -> Result
             .exists()
     );
     assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+/// The script waits for the node it started. When both are ended together, only
+/// a workspace without the marker is removed later.
+#[test]
+fn windows_handoff_leaves_no_marker_while_the_new_version_runs() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let (stdout, stderr) = fixture.run_restarting_handoff(&fixture.extracted, false)?;
+    assert!(stdout.contains("started-1"), "{stdout}{stderr}");
+    assert!(!stdout.contains("marked"), "the recovery marker was left");
+    assert!(stderr.is_empty(), "Windows update reported: {stderr}");
+    assert!(
+        fixture
+            .install_dir
+            .join(runtime_directory(NEW_VERSION))
+            .exists()
+    );
+    assert!(!fixture.workspace.exists());
+    Ok(())
+}
+
+/// The marker is gone by then, and the backups are needed once more.
+#[test]
+fn windows_handoff_keeps_backups_when_neither_version_can_be_started() -> Result<()> {
+    let fixture = UpdateFixture::new()?;
+    let restore = "Move-Item -Force -LiteralPath $backupPath -Destination $dest";
+    // The new version is a text file, which Windows cannot run.
+    let (_, stderr, status) = fixture.run_script(false, |script| {
+        assert_eq!(script.matches(restore).count(), 1);
+        script.replace(restore, "throw 'Injected backup restore failure.'")
+    })?;
+    assert!(!status.success());
+    assert!(
+        stderr.contains("Windows update rollback failed."),
+        "{stderr}"
+    );
+    assert!(fixture.workspace.join(UPDATE_RECOVERY_MARKER).is_file());
     Ok(())
 }
 
@@ -466,6 +456,75 @@ impl UpdateFixture {
             workspace,
             extracted,
         })
+    }
+
+    /// Runs the script that updates and starts the node again. cmd.exe stands in
+    /// for the version in `stand_in`, to see that it was started. Returns what
+    /// the script printed.
+    fn run_restarting_handoff(
+        &self,
+        stand_in: &Path,
+        missing_manifest: bool,
+    ) -> Result<(String, String)> {
+        let cmd = std::env::var_os("ComSpec").context("missing ComSpec")?;
+        fs::copy(cmd, stand_in.join(mesh_binary_name()))?;
+        let marker = Path::new(".mesh-llm-update-test").join(UPDATE_RECOVERY_MARKER);
+        let (stdout, stderr, status) = self.run_script(missing_manifest, |script| {
+            let args = script
+                .lines()
+                .find(|line| line.starts_with("$args = "))
+                .expect("script arguments");
+            let probe = format!(
+                "$args = @('/d', '/c', 'echo started-%MESH_LLM_SELF_UPDATE_ATTEMPTED%& (if exist {} echo marked)& exit 7')",
+                marker.display()
+            );
+            script.replace(args, &probe)
+        })?;
+        assert_eq!(status.code(), Some(7), "{stderr}");
+        Ok((stdout, stderr))
+    }
+
+    /// Runs the script of an update that starts the node again, after `edit`.
+    fn run_script(
+        &self,
+        missing_manifest: bool,
+        edit: impl FnOnce(&str) -> String,
+    ) -> Result<(String, String, ExitStatus)> {
+        let staged = staged_files(&self.extracted, missing_manifest)?;
+        let update = WindowsUpdate {
+            exe: &self.install_dir.join(mesh_binary_name()),
+            install_dir: &self.install_dir,
+            workspace: &self.workspace,
+            extracted: &self.extracted,
+            backup: &self.workspace.join("backup"),
+            staged_files: &staged,
+        };
+        let script = update.script(
+            PostInstallAction::RestartCurrentProcess,
+            exited_process_id()?,
+            &[],
+        )?;
+        let script_path = self.workspace.join("apply-update.ps1");
+        write_script(&script_path, &edit(&script))?;
+        let stdout_path = self.root.path().join("updater.stdout");
+        let stderr_path = self.root.path().join("updater.stderr");
+        let status = UpdateChild(
+            Command::new("powershell")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                .arg(&script_path)
+                .current_dir(&self.install_dir)
+                // Only the script may set it, or the checks prove nothing.
+                .env_remove("MESH_LLM_SELF_UPDATE_ATTEMPTED")
+                .stdout(fs::File::create(&stdout_path)?)
+                .stderr(fs::File::create(&stderr_path)?)
+                .spawn()?,
+        )
+        .wait_for_exit()?;
+        Ok((
+            read_captured_stderr(&stdout_path)?,
+            read_captured_stderr(&stderr_path)?,
+            status,
+        ))
     }
 
     fn runtime_cache(&self) -> PathBuf {

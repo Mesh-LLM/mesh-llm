@@ -289,12 +289,14 @@ pub(super) async fn run_runtime_cli(
     if !native_available {
         options.max_vram = Some(0.0);
     }
+    let serves_split = options.split;
     let discovery = super::auto_join::discover_join_candidates_once_online(
         &mut options,
         has_startup_models || !native_available,
         &mut auto_join_candidates,
         config.gpu.host_ram_offload.unwrap_or(false),
-        has_startup_models && native_available,
+        // With `--split`, the node waits for peers even without `--auto`.
+        has_startup_models && native_available && !serves_split,
         super::auto_join::OFFLINE_DISCOVERY_RETRY,
         async {
             super::shutdown_signal::wait_for_shutdown_signal().await;
