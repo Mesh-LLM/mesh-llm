@@ -37,7 +37,9 @@ mod projector;
 mod resolver_host_tests;
 #[cfg(test)]
 pub(crate) use configured_draft::test_hub;
-pub(crate) use configured_draft::{drop_failed_companion, fetch_configured_draft, note_draft_use};
+pub(crate) use configured_draft::{
+    check_local_draft, drop_failed_companion, fetch_configured_draft, note_draft_use,
+};
 pub(crate) use dflash_draft::{
     default_dflash_draft_cached, materialize_default_dflash_draft, materialize_split_dflash_draft,
     plan_split_dflash_draft, refresh_dflash_pairing_index,

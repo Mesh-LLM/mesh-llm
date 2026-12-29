@@ -187,6 +187,34 @@ async fn load_with_ledger(
     node: &mesh::Node,
     ledger: &RuntimeCapacityLedger,
 ) -> Result<api::RuntimeLoadResponse> {
+    load_with_options(hub, node, ledger, Default::default()).await
+}
+
+#[tokio::test]
+#[serial]
+async fn a_local_only_load_with_a_missing_companion_never_contacts_the_hub() {
+    let hub = Hub::start(None).await;
+    let node = node(u64::MAX).await;
+    let ledger = RuntimeCapacityLedger::default();
+    let options = load::RuntimeLoadOptions {
+        local_only: true,
+        ..Default::default()
+    };
+    let error = load_with_options(&hub, &node, &ledger, options)
+        .await
+        .unwrap_err();
+    assert!(hub.requests().is_empty(), "{error:#}");
+    assert!(node.serving_models().await.is_empty());
+    assert_eq!(ledger.used_bytes(&RuntimeCapacityPool::Node), 0);
+    assert!(error.to_string().contains(COMPANION), "{error:#}");
+}
+
+async fn load_with_options(
+    hub: &Hub,
+    node: &mesh::Node,
+    ledger: &RuntimeCapacityLedger,
+    load_options: load::RuntimeLoadOptions<'_>,
+) -> Result<api::RuntimeLoadResponse> {
     let options = RuntimeOptions::default();
     let startup = companion_config("mtp", "mtp-startup-BF16.gguf");
     let config = load::effective_model_load_config(node, &options, &startup).await;
@@ -227,7 +255,7 @@ async fn load_with_ledger(
         hub.write_target().to_string_lossy().into_owned(),
         Some(MODEL.to_string()),
         String::new(),
-        load::RuntimeLoadOptions::default(),
+        load_options,
     )
     .await
 }

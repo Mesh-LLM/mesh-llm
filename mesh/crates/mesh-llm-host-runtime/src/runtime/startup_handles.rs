@@ -170,6 +170,7 @@ where
     model_bytes: u64,
     startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
     stop_rx: &'a tokio::sync::watch::Receiver<bool>,
+    shutdown_rx: &'a tokio::sync::watch::Receiver<bool>,
     launch_failure: StartupLaunchFailureContext<'a>,
     make_survey_spec: F,
     model_ref: &'a str,
@@ -418,10 +419,18 @@ where
     }
 }
 
-// Spawned startup loads have their own stop channel, independent of the
-// control loop's task-local shutdown signal.
-async fn startup_model_stopping(stop_rx: &tokio::sync::watch::Receiver<bool>) {
-    let _ = stop_rx.clone().wait_for(|stop| *stop).await;
+// A spawned startup task cannot inherit the control loop's task-local shutdown.
+// A sibling may fail fast before teardown sends this model its individual stop.
+async fn startup_model_stopping(
+    stop_rx: &tokio::sync::watch::Receiver<bool>,
+    shutdown_rx: &tokio::sync::watch::Receiver<bool>,
+) {
+    let mut stop = stop_rx.clone();
+    let mut shutdown = shutdown_rx.clone();
+    tokio::select! {
+        _ = stop.wait_for(|stop| *stop) => {}
+        _ = shutdown.wait_for(|shutdown| *shutdown) => {}
+    }
 }
 
 async fn wait_for_split_retry(
@@ -492,6 +501,7 @@ where
         model_bytes,
         startup_load_gate,
         stop_rx,
+        shutdown_rx,
         launch_failure,
         make_survey_spec,
         model_ref,
@@ -507,13 +517,13 @@ where
         make_start_spec.mesh_config,
         make_start_spec.config_model_id,
         make_start_spec.model_path,
-        startup_model_stopping(stop_rx),
+        startup_model_stopping(stop_rx, shutdown_rx),
     )
     .await
     .ok()?;
     let startup_load_guard = tokio::select! {
         biased;
-        () = startup_model_stopping(stop_rx) => return None,
+        () = startup_model_stopping(stop_rx, shutdown_rx) => return None,
         guard = startup_load_gate.lock() => guard,
     };
     let launch_started = Instant::now();
@@ -1020,6 +1030,7 @@ pub(super) async fn startup_launch_runtime(
         skippy_telemetry,
         survey_telemetry,
         console_state,
+        shutdown_rx,
         startup_load_gate,
         stop_rx,
         local_capacity,
@@ -1087,6 +1098,7 @@ pub(super) async fn startup_launch_runtime(
             model_bytes,
             startup_load_gate,
             stop_rx: &local_stop,
+            shutdown_rx: &shutdown_rx,
             launch_failure: StartupLaunchFailureContext {
                 target_tx,
                 console_state,

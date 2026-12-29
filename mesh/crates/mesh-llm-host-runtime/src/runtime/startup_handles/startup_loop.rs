@@ -5,6 +5,7 @@ use crate::runtime::model_lifecycle::LoadOperation;
 pub(in crate::runtime) struct StartupLoopContext<'a> {
     pub(super) node: &'a mesh::Node,
     pub(super) stop_rx: &'a tokio::sync::watch::Receiver<bool>,
+    pub(super) shutdown_rx: tokio::sync::watch::Receiver<bool>,
     pub(super) config: &'a plugin::MeshConfig,
     pub(super) target_tx: &'a Arc<tokio::sync::watch::Sender<election::ModelTargets>>,
     pub(super) model_path: &'a PathBuf,
@@ -146,6 +147,7 @@ pub(in crate::runtime) struct StartupLaunchRuntimeContext<'a> {
     pub(super) skippy_telemetry: &'a skippy::SkippyTelemetryOptions,
     pub(super) survey_telemetry: &'a survey::SurveyTelemetry,
     pub(super) console_state: Option<&'a api::MeshApi>,
+    pub(super) shutdown_rx: tokio::sync::watch::Receiver<bool>,
     pub(super) startup_load_gate: &'a Arc<tokio::sync::Mutex<()>>,
     pub(super) stop_rx: &'a mut tokio::sync::watch::Receiver<bool>,
     pub(super) local_capacity: u64,
@@ -265,7 +267,7 @@ pub(super) async fn startup_load_unsplit(
         ctx.config,
         ctx.config_model_id,
         ctx.model_path,
-        startup_model_stopping(ctx.stop_rx),
+        startup_model_stopping(ctx.stop_rx, &ctx.shutdown_rx),
     )
     .await
     .is_err()
@@ -693,6 +695,10 @@ pub(in crate::runtime) async fn startup_local_model_loop(params: StartupLocalMod
         .await;
         return_retry.relaunch_settled();
         let Some((launch_handles, launch_started)) = launched else {
+            // A cancelled sibling should neither retry nor report another terminal failure.
+            if *params.startup_ready_reporter.shutdown_requested.borrow() {
+                return;
+            }
             if let Some(pending) = pending_return.take() {
                 let Some(pending) = pending
                     .wait_to_retry(&params.model_name, &mut stop_rx)
@@ -911,6 +917,7 @@ async fn launch_startup_local_model_task(
         skippy_telemetry: &params.skippy_telemetry,
         survey_telemetry: &params.survey_telemetry,
         console_state: params.console_state.as_ref(),
+        shutdown_rx: params.startup_ready_reporter.shutdown_requested.subscribe(),
         startup_load_gate: &params.startup_load_gate,
         stop_rx,
         local_capacity: prepared.local_capacity,
@@ -931,6 +938,7 @@ fn startup_loop_context<'a>(
     StartupLoopContext {
         node: &params.node,
         stop_rx: &params.stop_rx,
+        shutdown_rx: params.startup_ready_reporter.shutdown_requested.subscribe(),
         config: &params.config,
         target_tx: &params.target_tx,
         model_path: &params.model_path,

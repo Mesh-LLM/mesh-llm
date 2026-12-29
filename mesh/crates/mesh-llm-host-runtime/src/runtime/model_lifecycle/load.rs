@@ -667,7 +667,7 @@ async fn size_runtime_load_admission(
     requested_model: &str,
     context: Option<u32>,
     prepared: &PreparedLoadSizing<'_>,
-    local_only: bool,
+    local_config: Option<(&plugin::MeshConfig, Option<&str>)>,
     expected: Option<&super::reconciliation::SourceVersion>,
 ) -> Result<RuntimeLoadAdmission> {
     let source_version = super::reconciliation::SourceVersion::read(path);
@@ -678,8 +678,9 @@ async fn size_runtime_load_admission(
         );
     }
     let sizing = plan_runtime_model_sizing(path, requested_model).await;
-    if local_only {
+    if let Some((config, selector)) = local_config {
         super::reconciliation::check_local_metadata(path, &sizing)?;
+        skippy::check_local_draft(config, selector, path)?;
     }
     let sizing = sizing.with_clef_context(context)?;
     let device_override = resolve_runtime_device_override(
@@ -852,12 +853,15 @@ pub(super) async fn load_runtime_model(
     load_op.resolution_completed(&runtime_model_name);
     let (ctx_size_override, parallel_override) =
         resolve_runtime_load_sizing(ctx, config, requested, model_overrides);
+    let config_selector = config_model_id
+        .as_deref()
+        .or_else(|| model_overrides.map(|model| model.model.as_str()));
     let preflight = size_runtime_load_admission(
         &model_path,
         &spec,
         ctx_size_override,
         &hardware,
-        local_only,
+        local_only.then_some((config, config_selector)),
         restore.map(|(_, sources)| &sources.model),
     )
     .await;
@@ -895,9 +899,6 @@ pub(super) async fn load_runtime_model(
     )
     .await?;
     load_op.capacity_changed(&runtime_model_name);
-    let config_selector = config_model_id
-        .as_deref()
-        .or_else(|| model_overrides.map(|model| model.model.as_str()));
     // Reconciliation and rollback must only use verified local sources.
     if !local_only {
         fetch_runtime_draft(

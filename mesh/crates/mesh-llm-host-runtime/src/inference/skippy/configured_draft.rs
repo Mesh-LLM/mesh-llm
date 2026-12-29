@@ -21,6 +21,22 @@ use crate::models::{
 };
 use crate::runtime::{local_decision::is_decision_model, local_onnx};
 
+/// A local-only replacement cannot fetch a missing draft. Detect that before
+/// capacity admission can evict the serving model. Optional drafts may be skipped.
+pub(crate) fn check_local_draft(
+    mesh_config: &MeshConfig,
+    config_model_id: Option<&str>,
+    model_path: &Path,
+) -> anyhow::Result<()> {
+    if let Some(draft) = missing_draft_source(mesh_config, config_model_id)
+        && takes_draft(model_path)
+        && load_needs_draft(mesh_config, config_model_id, model_path)
+    {
+        anyhow::bail!("local-only load requires the draft {draft} to be cached");
+    }
+    Ok(())
+}
+
 /// Downloads the draft the config names when it is not cached and the load
 /// fails without it; a load resolves its config from the cache. The download
 /// can take long. At startup, call this before the load gate and the capacity
@@ -250,6 +266,7 @@ mod tests {
             let speculative = resolve(&config, &target)
                 .unwrap_or_else(|error| panic!("{file}: {error}; hub saw {:?}", hub.requests()))
                 .speculative;
+            check_local_draft(&config, Some(MODEL), &target).unwrap();
             assert!(speculative.native_mtp_enabled, "{file}");
             let companion = speculative.draft_model_path.unwrap();
             assert!(companion.ends_with(file), "{}", companion.display());
@@ -286,6 +303,7 @@ mod tests {
         let hub = Hub::start(None).await;
         let target = hub.write_target();
         let config = companion_config("auto", COMPANION);
+        check_local_draft(&config, Some(MODEL), &target).unwrap();
 
         fetch(&config, Some(MODEL), &target).await;
 

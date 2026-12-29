@@ -11,12 +11,14 @@ async fn launch(
     startup_load_gate: &Arc<tokio::sync::Mutex<()>>,
 ) -> Option<(StartupLaunchHandles, Instant)> {
     let (_stop_tx, mut stop_rx) = tokio::sync::watch::channel(false);
+    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
     launch_until_stop(
         config,
         model_path,
         runtime_plan,
         startup_load_gate,
         &mut stop_rx,
+        shutdown_rx,
     )
     .await
 }
@@ -27,6 +29,7 @@ async fn launch_until_stop(
     runtime_plan: StartupRuntimePlan,
     startup_load_gate: &Arc<tokio::sync::Mutex<()>>,
     stop_rx: &mut tokio::sync::watch::Receiver<bool>,
+    shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Option<(StartupLaunchHandles, Instant)> {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
@@ -69,6 +72,7 @@ async fn launch_until_stop(
         survey_telemetry: &survey::SurveyTelemetry::disabled(),
         console_state: None,
         startup_load_gate,
+        shutdown_rx,
         stop_rx,
         local_capacity: 64_000_000_000,
         model_bytes: 1,
@@ -106,6 +110,7 @@ async fn a_stopped_start_does_not_wait_for_the_load_gate_when_its_companion_arri
     let gate = Arc::new(tokio::sync::Mutex::new(()));
     let _other_model = gate.lock().await;
     let (stop, mut stopping) = tokio::sync::watch::channel(false);
+    let (_shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
     let config = companion_config("mtp", COMPANION);
     let start = launch_until_stop(
         &config,
@@ -113,6 +118,7 @@ async fn a_stopped_start_does_not_wait_for_the_load_gate_when_its_companion_arri
         StartupRuntimePlan::Local,
         &gate,
         &mut stopping,
+        shutdown_rx,
     );
     tokio::pin!(start);
     tokio::select! {
@@ -124,6 +130,44 @@ async fn a_stopped_start_does_not_wait_for_the_load_gate_when_its_companion_arri
         .await
         .expect("a stopped startup load waited for the gate");
     assert!(stopped.is_none());
+}
+
+#[tokio::test]
+#[serial]
+async fn fail_fast_stops_a_sibling_startup_download_before_model_teardown() {
+    let hub = Hub::start(None).await;
+    hub.stall(true);
+    let target = hub.write_target();
+    let config = companion_config("mtp", COMPANION);
+    let gate = Arc::new(tokio::sync::Mutex::new(()));
+    let (_stop, mut stopping) = tokio::sync::watch::channel(false);
+    let reporter = StartupReadyReporter::new_with_failure_policy(
+        &[],
+        String::new(),
+        None,
+        0,
+        None,
+        mesh_llm_config::StartupFailurePolicy::FailFast,
+    );
+    let start = launch_until_stop(
+        &config,
+        &target,
+        StartupRuntimePlan::Local,
+        &gate,
+        &mut stopping,
+        reporter.shutdown_requested.subscribe(),
+    );
+    tokio::pin!(start);
+    tokio::select! {
+        _ = &mut start => panic!("startup ended before the companion arrived"),
+        () = hub.half_arrived(COMPANION) => {}
+    }
+    assert!(reporter.record_terminal_failure("other-model", "launch failed"));
+    let stopped = tokio::time::timeout(Duration::from_secs(5), start)
+        .await
+        .expect("sibling download ignored fail-fast shutdown");
+    assert!(stopped.is_none());
+    assert!(!hub.has_companion(COMPANION));
 }
 
 #[tokio::test]
@@ -153,18 +197,25 @@ async fn a_companion_is_not_served_as_a_model() {
 #[serial]
 async fn the_unsplit_load_after_a_split_downloads_its_draft_before_it_reserves_capacity() {
     let hub = Hub::start(None).await;
-    unsplit_fallback(&hub, false).await;
+    unsplit_fallback(&hub, None).await;
     assert!(hub.has_companion(COMPANION), "{}", hub.messages());
 }
 
 #[tokio::test]
 #[serial]
 async fn a_stopped_unsplit_fallback_withdraws_the_split_and_acknowledges_the_event() {
-    let hub = Hub::start(None).await;
-    hub.stall(true);
-    unsplit_fallback(&hub, true).await;
-    assert!(!hub.has_companion(COMPANION));
-    assert!(!hub.messages().contains("local fallback failed"));
+    for signal in [StopSignal::Model, StopSignal::Node] {
+        let hub = Hub::start(None).await;
+        hub.stall(true);
+        unsplit_fallback(&hub, Some(signal)).await;
+        assert!(!hub.has_companion(COMPANION));
+        assert!(!hub.messages().contains("local fallback failed"));
+    }
+}
+
+enum StopSignal {
+    Model,
+    Node,
 }
 
 async fn register_split(ctx: &startup_loop::StartupLoopContext<'_>) {
@@ -225,14 +276,16 @@ fn assert_fallback_outcome(
     }
 }
 
-async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
+async fn unsplit_fallback(hub: &Hub, stop_during_download: Option<StopSignal>) {
     let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
         .await
         .unwrap();
     let (target_tx, _targets) = tokio::sync::watch::channel(election::ModelTargets::default());
     let lifecycle = InstanceLifecycleRecord::new(InstanceLifecycleState::Serving, 8);
     let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
     let ctx = startup_loop::StartupLoopContext {
+        shutdown_rx,
         node: &node,
         stop_rx: &stop_rx,
         config: &companion_config("mtp", COMPANION),
@@ -304,9 +357,12 @@ async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
     register_split(&ctx).await;
     let fallback = startup_loop::startup_load_unsplit(&ctx, &mut state, event, true, 0, 0, 1);
     let stop = async {
-        if stop_during_download {
+        if let Some(signal) = &stop_during_download {
             hub.half_arrived(COMPANION).await;
-            stop_tx.send(true).unwrap();
+            match signal {
+                StopSignal::Model => stop_tx.send(true).unwrap(),
+                StopSignal::Node => shutdown.send(true).unwrap(),
+            }
         }
     };
     let (outcome, ()) = tokio::join!(
@@ -314,7 +370,11 @@ async fn unsplit_fallback(hub: &Hub, stop_during_download: bool) {
         stop,
     );
     let outcome = outcome.expect("unsplit fallback ignored shutdown");
-    assert_fallback_outcome(outcome, acknowledged.await.unwrap(), stop_during_download);
+    assert_fallback_outcome(
+        outcome,
+        acknowledged.await.unwrap(),
+        stop_during_download.is_some(),
+    );
     assert!(state.handle.is_none(), "loaded without capacity");
     startup_loop::startup_shutdown_local_model_loop(&ctx, &mut state, &mut None).await;
     assert_eq!(node.role().await, mesh::NodeRole::Worker);
