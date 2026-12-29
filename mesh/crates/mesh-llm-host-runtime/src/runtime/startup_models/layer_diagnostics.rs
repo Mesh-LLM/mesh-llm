@@ -6,14 +6,9 @@
 //! empty, so a node that can never announce split model interest does not read
 //! as a healthy idle peer that is merely uninterested.
 
-use mesh_llm_runtime_event_contracts::{
-    BoundedNumericSummaries, DiagnosticEventKind, DiagnosticFact, FactData, HumanSummary,
-    NumericSummary, NumericSummaryKey, NumericValue, OperationId, OperationScope, ReasonCode,
-    RuntimeEventIngress, RuntimeFact, UnknownReasonCode,
-};
+use mesh_llm_runtime_event_contracts::{DiagnosticEventKind, ReasonCode, UnknownReasonCode};
 
-use crate::runtime::tracing_writer::stable_message_id;
-use crate::runtime_events::reducer::WARNING_CORRELATION_KEY;
+use crate::runtime::tracing_writer::submit_warning;
 
 /// Reason code carried by the active warning for an unresolved model ref.
 const UNRESOLVED_MODEL_REF_REASON: &str = "model_ref_unresolvable";
@@ -37,30 +32,15 @@ pub(super) fn report_unresolved_layer_package(model_query: &str, reason: &str) {
     );
     tracing::warn!("{message}");
 
-    let Some(engine) = crate::runtime_events::runtime_event_engine() else {
-        return;
-    };
-    let fact = RuntimeFact::Diagnostic(DiagnosticFact::with_data(
+    submit_warning(
         DiagnosticEventKind::WarningRaised,
-        FactData {
-            reason: Some(ReasonCode::Unknown(
-                UnknownReasonCode::new(UNRESOLVED_MODEL_REF_REASON)
-                    .expect("the reason code is within the contract bound"),
-            )),
-            summary: HumanSummary::new(&message).ok(),
-            numeric_summaries: NumericSummaryKey::new(WARNING_CORRELATION_KEY)
-                .ok()
-                .map(|key| {
-                    NumericSummary::new(key, NumericValue::Unsigned(stable_message_id(&message)))
-                })
-                .and_then(|summary| BoundedNumericSummaries::new(vec![summary]).ok())
-                .unwrap_or_default(),
-            ..FactData::default()
-        },
-    ));
-    let _ = engine
-        .unreserved_ingress(OperationScope::root_only(OperationId::new()))
-        .try_submit(fact);
+        ReasonCode::Unknown(
+            UnknownReasonCode::new(UNRESOLVED_MODEL_REF_REASON)
+                .expect("the reason code is within the contract bound"),
+        ),
+        &message,
+        Some(&message),
+    );
 }
 
 /// Whether the ref names a Hugging Face repository that is meant to hold a
