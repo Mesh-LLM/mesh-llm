@@ -164,7 +164,6 @@ pub enum AttestationOutcome {
 
 #[derive(Debug, Deserialize)]
 struct GitHubAttestationsResponse {
-    #[serde(default)]
     attestations: Vec<GitHubAttestationRecord>,
 }
 

@@ -274,3 +274,34 @@ fn fetch_and_verify_handles_bundle_url_and_policy_modes() {
         .expect_err("404 must fail under Required");
     });
 }
+
+#[test]
+fn only_an_explicit_empty_list_counts_as_missing_on_success() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    rt.block_on(async {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        for body in ["{}", r#"{"attestations":[]}"#] {
+            let base = spawn_mock_attestation_server("200 OK", body.into(), None);
+            let target =
+                AttestationTarget::repo_any_workflow("Mesh-LLM/skippy").with_api_base_url(&base);
+            for policy in [
+                AttestationPolicy::VerifyIfPresent,
+                AttestationPolicy::Required,
+            ] {
+                let result =
+                    fetch_and_verify_github_attestation(&client, CLI_SHA256, &target, policy).await;
+                if body == "{}" {
+                    let error = result.expect_err("malformed response must fail closed");
+                    assert!(error.to_string().contains("parse GitHub attestations"));
+                } else if policy == AttestationPolicy::Required {
+                    result.expect_err("a required attestation is missing");
+                } else {
+                    assert_eq!(result.unwrap(), AttestationOutcome::Unattested);
+                }
+            }
+        }
+    });
+}
