@@ -3,12 +3,13 @@
 use super::{Announcement, decode_cache_affinity, decode_node_record, relayed_record_announcement};
 use crate::mesh::pre_admission::MAX_NAMED_RECORDS_BYTES;
 use crate::proto::node::HopObservation;
-use crate::protocol::{MAX_MESSAGE_MEMORY, sanitize_cache_affinity_for_ann};
+use crate::protocol::sanitize_cache_affinity_for_ann;
 use iroh::EndpointId;
 use mesh_llm_membership::peer_index::{PeerEntry, PeerIndex};
 use mesh_llm_membership::peer_state::PEER_STALE_SECS;
 use mesh_llm_membership::signed_record::{HeldRecords, VerifiedRecord};
 use mesh_llm_membership::state::MembershipState;
+use mesh_llm_protocol::decode_limit::MAX_MESSAGE_MEMORY;
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
 

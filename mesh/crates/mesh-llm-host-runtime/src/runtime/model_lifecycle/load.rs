@@ -903,6 +903,7 @@ pub(in crate::runtime) async fn run_auto_load_runtime_model(
             parallel_override,
             local_source_required,
             split_topology_lock: None,
+            return_retry: Default::default(),
             placement: Default::default(),
             planning_profile: runtime_resource_planning_profile(ctx.options),
             openai_guardrail_policy: ctx.openai_guardrail_policy.clone(),

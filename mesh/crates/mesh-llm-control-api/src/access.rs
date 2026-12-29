@@ -180,16 +180,21 @@ fn request_header<'a>(
     raw_request: &'a [u8],
     name: &str,
 ) -> Result<Option<&'a str>, HeaderParseError> {
-    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut headers = [httparse::EMPTY_HEADER; 128];
     let mut request = httparse::Request::new(&mut headers);
     match request.parse(raw_request).map_err(|_| HeaderParseError)? {
         httparse::Status::Complete(_) => {}
         httparse::Status::Partial => return Err(HeaderParseError),
     }
-    request
+    let mut matching = request
         .headers
         .iter()
-        .find(|header| header.name.eq_ignore_ascii_case(name))
+        .filter(|header| header.name.eq_ignore_ascii_case(name));
+    let first = matching.next();
+    if (name == "host" || name == "origin") && matching.next().is_some() {
+        return Err(HeaderParseError);
+    }
+    first
         .map(|header| std::str::from_utf8(header.value).map_err(|_| HeaderParseError))
         .transpose()
 }

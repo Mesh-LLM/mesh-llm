@@ -7,6 +7,7 @@
 //! logs or keeps about a peer goes through [`shown`]: one line, control
 //! characters written out, cut to [`SHOWN_CHARS`].
 
+pub(crate) use mesh_llm_membership::peer_text::hidden;
 use std::fmt::Write;
 
 /// The most characters of one peer-chosen text this node logs or keeps.
@@ -15,16 +16,6 @@ pub(super) const SHOWN_CHARS: usize = 240;
 /// The most characters of an error this node prints. Longer than a name: the
 /// cause that explains it comes last.
 const PRINTED_ERROR_CHARS: usize = 1_000;
-
-/// Whether a character moves the cursor, ends the line, or changes the
-/// direction text is drawn in.
-pub(crate) fn hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{61c}' | '\u{2028}' | '\u{2029}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-        )
-}
 
 /// Text from another node, without its hidden characters: this node prints
 /// it, and whoever wrote it must not get to act on the terminal.

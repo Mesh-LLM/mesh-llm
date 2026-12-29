@@ -887,10 +887,9 @@ async fn an_older_entry_does_not_keep_a_peer_that_left() {
         let pair = strict_pair_with_news(false).await;
         let [a, b] = &pair;
         b.use_clock();
-        let older = b.first_frame(a.id()).await;
-        let older = encode(&b.node, &older, a.id());
+        let mut older = b.first_frame(a.id()).await;
         advance(&pair, minute).await;
-        a.answer(b.id(), &older).await;
+        hostile::replay(b, a, &mut older).await;
         let age = last_mentioned(a, 0x20).await;
         assert!(age >= minute, "{age:?}");
 
@@ -900,7 +899,7 @@ async fn an_older_entry_does_not_keep_a_peer_that_left() {
         }
         for minutes in 2..=10 {
             advance(&pair, minute).await;
-            a.answer(b.id(), &older).await;
+            hostile::replay(b, a, &mut older).await;
             if said_goodbye {
                 // `b` also sends the older record itself.
                 exchange(b, a).await;

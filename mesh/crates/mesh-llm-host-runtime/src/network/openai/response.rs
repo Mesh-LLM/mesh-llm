@@ -52,6 +52,7 @@ pub(crate) use send::{
 };
 pub(crate) use served_model_headers::ServedModelHeaders;
 pub(super) use stream_translation::StreamedChatAssembly;
+pub(super) use stream_translation::close_incomplete_chat;
 
 #[cfg(test)]
 pub(crate) use probe::TEST_RESPONSE_FIRST_BYTE_TIMEOUT;

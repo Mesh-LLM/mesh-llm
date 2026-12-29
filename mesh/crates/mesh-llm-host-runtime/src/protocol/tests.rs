@@ -88,6 +88,7 @@ fn make_test_peer_info(peer_id: EndpointId) -> PeerInfo {
 
 mod announcements;
 mod control_frames;
+mod decode_limit;
 mod frame_reading;
 mod mesh_timestamps;
 mod peer_model_downloads;

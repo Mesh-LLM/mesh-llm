@@ -35,18 +35,6 @@ pub(crate) fn merge_public_addr_into_advertisement(
     }
 }
 
-pub(crate) fn direct_admission_attestation_hash(
-    release_attestation: Option<&crate::ReleaseBuildAttestation>,
-) -> String {
-    release_attestation
-        .map(|attestation| {
-            attestation
-                .canonical_hash_hex()
-                .unwrap_or_else(|_| "invalid-release-attestation".to_string())
-        })
-        .unwrap_or_else(|| "missing-release-attestation".to_string())
-}
-
 pub(crate) fn signed_policy_matches_owner(
     signed_policy: &crate::SignedMeshGenesisPolicy,
     policy: &crate::MeshGenesisPolicy,
@@ -409,7 +397,6 @@ impl Node {
                 if let Some(ref their_id) = ann.mesh_id {
                     self.set_mesh_id(their_id.clone()).await;
                 }
-                self.merge_remote_demand(&ann.model_demand);
                 self.add_peer(
                     remote_id,
                     ann.addr.clone(),

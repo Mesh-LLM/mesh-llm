@@ -235,6 +235,7 @@ startup_failure_policy = "best_effort"
 drain_timeout_secs = 30
 drain_timeout_max_secs = 300
 reconcile_model_targets                = false
+# Demand upgrades only count requests this node sees locally, not requests entering through a separate client node.
 reconcile_model_target_demand_upgrades = false
 model_target_demand_upgrade_min_requests = 2
 model_target_demand_upgrade_max_age_secs = 3600

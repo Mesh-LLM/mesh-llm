@@ -484,18 +484,13 @@ jobs:
           addon="mesh/sdk/node/native/$NODE_SDK_TARGET/mesh_llm_nodejs.node"
           test -s "$addon"
 
-          # Install the packed SDK as a consumer would and ask the addon its version.
-          smoke="$(mktemp -d)"
-          mkdir -p "$smoke/tarball" "$smoke/consumer"
-          (cd mesh/sdk/node && npm pack --pack-destination "$smoke/tarball")
-          tarball="$(find "$smoke/tarball" -maxdepth 1 -type f -name '*.tgz' -print -quit)"
-          (cd "$smoke/consumer" && npm init --yes >/dev/null && npm install "$tarball")
-          (cd "$smoke/consumer" && node -e "
-            const actual = require('@mesh-llm/sdk').currentMeshVersion()
-            if (actual !== process.argv[1]) throw new Error('addon reports ' + actual + ', expected ' + process.argv[1])
-          " "$version")
+          npm run build:client --prefix mesh/sdk/node
+          bash scripts/check-node-sdk-packages.sh sdk-node
+          client="mesh-llm-sdk-client-$version-$NODE_SDK_TARGET.tgz"
+          test -s "sdk-node/$client"
+          printf '%s  %s\n' "$(sha256 "sdk-node/$client")" "$client" > "sdk-node/$client.sha256"
 
-          mkdir -p "stage/$NODE_SDK_TARGET" sdk-node
+          mkdir -p "stage/$NODE_SDK_TARGET"
           cp "$addon" "stage/$NODE_SDK_TARGET/mesh_llm_nodejs.node"
           printf '{\n  "schema": "mesh-llm-node-sdk-addon-v1",\n  "version": "%s",\n  "target": "%s",\n  "file": "mesh_llm_nodejs.node",\n  "sha256": "%s"\n}\n' \
             "$version" "$NODE_SDK_TARGET" "$(sha256 "$addon")" > "stage/$NODE_SDK_TARGET/manifest.json"
@@ -576,8 +571,10 @@ jobs:
           expected=()
           for target in darwin-arm64 linux-x64 linux-arm64 win32-x64; do
             archive="mesh-llm-node-sdk-addon-$version-$target.tar.gz"
+            client="mesh-llm-sdk-client-$version-$target.tgz"
             test -s "$archive"
-            expected+=("$archive" "$archive.sha256")
+            test -s "$client"
+            expected+=("$archive" "$archive.sha256" "$client" "$client.sha256")
           done
           for id in darwin-aarch64-metal linux-x86_64-cpu linux-aarch64-cpu; do
             archive="meshllm-native-$id.tar.gz"

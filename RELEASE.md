@@ -140,7 +140,10 @@ The workflow then:
    without repeating inference.
 3. **Builds the SDKs**, each in its own job: the Swift XCFramework and
    `Package.swift`, the Kotlin native library for three targets, and the Node
-   addon for four.
+   addons for four. Each Node target installs and imports both npm packages.
+   The release includes the embedded addon archive and the exact client tarball
+   tested on that target (`mesh-llm-sdk-client-<version>-<target>.tgz`), each
+   with a SHA-256 checksum.
 4. **Publishes.** It verifies every checksum, adds the compatibility archive
    names, pushes the tag and creates the GitHub release with generated notes.
 
