@@ -82,6 +82,8 @@ mod startup_models;
 mod startup_retry;
 pub(crate) mod startup_update_check;
 mod status;
+#[cfg(windows)]
+mod stop_window;
 pub(crate) mod survey;
 #[cfg(test)]
 mod tests;

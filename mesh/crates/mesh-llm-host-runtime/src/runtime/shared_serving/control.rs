@@ -95,7 +95,11 @@ pub(super) fn router(host: Arc<SharedServingHost>, token: &str) -> Router {
 pub async fn run_shared_serving(config: SharedServingConfig, management_port: u16) -> Result<()> {
     let token_path = config.state_dir.join("management.token");
     let host = SharedServingHost::load(config).await?;
-    serve(host, token_path, management_port, shutdown_signal()).await
+    let shutdown = async {
+        crate::runtime::shutdown_signal::wait_for_shutdown_signal().await;
+        Ok(())
+    };
+    serve(host, token_path, management_port, shutdown).await
 }
 
 /// Keep operator control responsive during joins, then drain on failure or shutdown.
@@ -169,22 +173,6 @@ async fn supervise(
             }
         }
     }
-}
-
-/// Wait for Ctrl-C or, on Unix, SIGTERM before draining the shared host.
-async fn shutdown_signal() -> Result<()> {
-    #[cfg(unix)]
-    {
-        let mut terminate =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-        tokio::select! {
-            signal = tokio::signal::ctrl_c() => signal?,
-            _ = terminate.recv() => {},
-        }
-    }
-    #[cfg(not(unix))]
-    tokio::signal::ctrl_c().await?;
-    Ok(())
 }
 
 #[cfg(test)]

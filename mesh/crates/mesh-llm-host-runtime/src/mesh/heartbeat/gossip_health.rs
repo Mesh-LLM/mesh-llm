@@ -1,6 +1,8 @@
 //! Classify gossip outcomes without treating a local encoding limit as a
 //! remote failure or manufacturing evidence of peer liveness.
 
+use crate::mesh::gossip::exchange::NodeHasLeft;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GossipHealth {
     Alive,
@@ -22,6 +24,7 @@ impl GossipHealth {
                 tracing::warn!(%error, "heartbeat deferred: local gossip exceeds the frame budget");
                 Self::Deferred
             }
+            Ok(Err(error)) if error.is::<NodeHasLeft>() => Self::Deferred,
             _ => Self::Failed,
         }
     }
