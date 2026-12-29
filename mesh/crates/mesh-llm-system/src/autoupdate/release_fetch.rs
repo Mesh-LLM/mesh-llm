@@ -646,9 +646,10 @@ async fn download_url(url: &str, path: &Path, expected_sha256: &str) -> Result<(
         .with_context(|| format!("Read release asset body from {url}"))?;
     verify_release_asset_bytes(&bytes, expected_sha256)
         .with_context(|| format!("Verify release asset {url}"))?;
-    let target = crate::attestation::AttestationTarget::repo_workflow(
+    let target = crate::attestation::AttestationTarget::repo_workflow_ref(
         release_repo(),
         ".github/workflows/release.yml",
+        "refs/heads/main",
     );
     crate::attestation::fetch_and_verify_github_attestation(
         &client,

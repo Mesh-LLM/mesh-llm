@@ -147,3 +147,20 @@ fn reinstalling_from_a_renamed_repository_keeps_the_operator_state() {
     store.delete("capsules").unwrap();
     assert!(store.try_load("capsules").unwrap().is_none());
 }
+
+#[test]
+fn plugin_attestation_target_includes_trusted_rename_and_not_unrelated_repos() {
+    let former = GitHubPluginSource::from_url("https://github.com/Mesh-LLM/capsules").unwrap();
+    let target = plugin_attestation_target(&former);
+    assert_eq!(target.repo, "Mesh-LLM/capsules");
+    assert_eq!(
+        target.accepted_repos,
+        vec!["Mesh-LLM/capsules-plugin".to_string()]
+    );
+
+    let unrelated =
+        GitHubPluginSource::from_url("https://github.com/Mesh-LLM/blackboard-plugin").unwrap();
+    let unrelated_target = plugin_attestation_target(&unrelated);
+    assert_eq!(unrelated_target.repo, "Mesh-LLM/blackboard-plugin");
+    assert!(unrelated_target.accepted_repos.is_empty());
+}

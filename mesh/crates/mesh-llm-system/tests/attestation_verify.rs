@@ -77,6 +77,53 @@ fn rejects_wrong_repository_or_workflow() {
 }
 
 #[test]
+fn repo_workflow_ref_enforces_exact_ref() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+
+    let exact_ref = AttestationTarget::repo_workflow_ref(
+        "cli/cli",
+        ".github/workflows/deployment.yml",
+        "refs/tags/v2.49.2",
+    );
+    verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &exact_ref)
+        .expect("matching repo, workflow, and ref must pass");
+
+    let wrong_ref = AttestationTarget::repo_workflow_ref(
+        "cli/cli",
+        ".github/workflows/deployment.yml",
+        "refs/heads/main",
+    );
+    let err = verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &wrong_ref)
+        .expect_err("same repo and workflow on a different ref must fail");
+    assert!(
+        err.to_string().contains("does not match expected workflow"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn accepted_repo_allows_trusted_rename_and_rejects_unrelated_repo() {
+    let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
+        .expect("snappy fixture should decompress");
+
+    let renamed =
+        AttestationTarget::repo_any_workflow("cli/former-cli-name").with_accepted_repo("cli/cli");
+    verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &renamed)
+        .expect("trusted renamed repo alias must pass");
+
+    let unrelated = AttestationTarget::repo_any_workflow("cli/former-cli-name")
+        .with_accepted_repo("Mesh-LLM/unrelated");
+    let err = verify_bundle_for_sha256(CLI_SHA256, &bundle_json, &unrelated)
+        .expect_err("unrelated repo must still fail");
+    assert!(
+        err.to_string()
+            .contains("does not match expected repository"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
 fn rejects_tampered_bundle_signature() {
     let bundle_json = decode_bundle_bytes(CLI_SNAPPY_BUNDLE, Some("application/x-snappy"))
         .expect("snappy fixture should decompress");

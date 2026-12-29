@@ -60,19 +60,44 @@ impl AttestationPolicy {
 pub struct AttestationTarget {
     /// GitHub repository in `owner/repo` form (e.g. `Mesh-LLM/mesh-llm`).
     pub repo: String,
+    /// Additional accepted repository slugs in `owner/repo` form (for example,
+    /// when a trusted repository rename causes GitHub to return a certificate
+    /// under the current name for a lookup against a former alias).
+    pub accepted_repos: Vec<String>,
     /// Optional workflow path within `repo` (e.g. `.github/workflows/release.yml`).
     /// When `None`, any workflow in `repo` is accepted (useful for third-party plugins).
     pub workflow_path: Option<String>,
+    /// Optional exact git ref required after `<workflow_path>@` (e.g. `refs/heads/main`).
+    /// When `None`, any ref for `workflow_path` is accepted.
+    pub workflow_ref: Option<String>,
     /// Optional GitHub API base URL override for offline/local tests.
     pub api_base_url: Option<String>,
 }
 
 impl AttestationTarget {
-    /// Target for a repository and specific workflow path.
+    /// Target for a repository and specific workflow path (any ref).
     pub fn repo_workflow(repo: impl Into<String>, workflow_path: impl Into<String>) -> Self {
         Self {
             repo: repo.into(),
+            accepted_repos: Vec::new(),
             workflow_path: Some(workflow_path.into()),
+            workflow_ref: None,
+            api_base_url: None,
+        }
+    }
+
+    /// Target for a repository, specific workflow path, and exact git ref
+    /// (e.g. `refs/heads/main`).
+    pub fn repo_workflow_ref(
+        repo: impl Into<String>,
+        workflow_path: impl Into<String>,
+        workflow_ref: impl Into<String>,
+    ) -> Self {
+        Self {
+            repo: repo.into(),
+            accepted_repos: Vec::new(),
+            workflow_path: Some(workflow_path.into()),
+            workflow_ref: Some(workflow_ref.into()),
             api_base_url: None,
         }
     }
@@ -81,9 +106,26 @@ impl AttestationTarget {
     pub fn repo_any_workflow(repo: impl Into<String>) -> Self {
         Self {
             repo: repo.into(),
+            accepted_repos: Vec::new(),
             workflow_path: None,
+            workflow_ref: None,
             api_base_url: None,
         }
+    }
+
+    /// Allow an additional trusted repository slug (e.g. a renamed canonical
+    /// repository) when matching the Fulcio certificate SAN identity.
+    pub fn with_accepted_repo(mut self, repo: impl Into<String>) -> Self {
+        let repo = repo.into();
+        if !repo.eq_ignore_ascii_case(&self.repo)
+            && !self
+                .accepted_repos
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(&repo))
+        {
+            self.accepted_repos.push(repo);
+        }
+        self
     }
 
     /// Override the GitHub API base URL (for tests).
@@ -215,25 +257,38 @@ fn verify_bundle_with_verifier(
 
 fn validate_github_identity(identity: &str, target: &AttestationTarget) -> Result<()> {
     let identity_lower = identity.to_ascii_lowercase();
-    let repo_prefix = format!(
-        "https://github.com/{}/",
-        target.repo.trim().to_ascii_lowercase()
-    );
-    if !identity_lower.starts_with(&repo_prefix) {
+    let matched_prefix_len = std::iter::once(target.repo.as_str())
+        .chain(target.accepted_repos.iter().map(String::as_str))
+        .find_map(|repo| {
+            let prefix = format!("https://github.com/{}/", repo.trim().to_ascii_lowercase());
+            identity_lower.starts_with(&prefix).then_some(prefix.len())
+        });
+    let Some(prefix_len) = matched_prefix_len else {
         bail!(
             "attestation identity '{identity}' does not match expected repository '{}'",
             target.repo
         );
-    }
+    };
 
     if let Some(workflow_path) = target.workflow_path.as_deref() {
-        let rest = &identity[repo_prefix.len()..];
-        let expected_workflow = format!("{}@", workflow_path.trim_start_matches('/'));
-        if !rest.starts_with(&expected_workflow) {
-            bail!(
-                "attestation identity '{identity}' does not match expected workflow '{workflow_path}' in '{}'",
-                target.repo
-            );
+        let rest = &identity[prefix_len..];
+        let trimmed_path = workflow_path.trim_start_matches('/');
+        if let Some(workflow_ref) = target.workflow_ref.as_deref() {
+            let expected = format!("{trimmed_path}@{workflow_ref}");
+            if rest != expected {
+                bail!(
+                    "attestation identity '{identity}' does not match expected workflow '{trimmed_path}@{workflow_ref}' in '{}'",
+                    target.repo
+                );
+            }
+        } else {
+            let expected_workflow = format!("{trimmed_path}@");
+            if !rest.starts_with(&expected_workflow) {
+                bail!(
+                    "attestation identity '{identity}' does not match expected workflow '{workflow_path}' in '{}'",
+                    target.repo
+                );
+            }
         }
     }
 

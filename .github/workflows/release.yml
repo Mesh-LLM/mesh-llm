@@ -622,6 +622,19 @@ jobs:
             echo "skippy_release=$skippy_release"
             echo "skippy_catalog_sha256=$skippy_catalog_sha256"
           } >> "$GITHUB_OUTPUT"
+      - name: Build SLSA provenance predicate bound to prepared build commit
+        env:
+          SOURCE_SHA: ${{ needs.metadata.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          head_sha="$(git rev-parse HEAD)"
+          if [[ "$head_sha" != "$SOURCE_SHA" ]]; then
+            echo "Checked out commit $head_sha does not match prepared build SHA $SOURCE_SHA" >&2
+            exit 1
+          fi
+          python3 scripts/release-provenance-predicate.py \
+            --source-sha "$SOURCE_SHA" \
+            --output "$RUNNER_TEMP/slsa-predicate.json"
       - name: Attest build provenance for release artifacts
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -629,6 +642,8 @@ jobs:
             release-artifacts/*.tar.gz
             release-artifacts/*.zip
             release-artifacts/release-assets.sha256
+          predicate-type: https://slsa.dev/provenance/v1
+          predicate-path: ${{ runner.temp }}/slsa-predicate.json
       # Swift Package Manager and the SDK packages read these files from the
       # tagged source, so the tag is one commit past main: main plus the
       # Package.swift for this XCFramework, its binding, and the console assets.

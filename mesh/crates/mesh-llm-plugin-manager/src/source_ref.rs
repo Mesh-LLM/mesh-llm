@@ -113,6 +113,13 @@ impl GitHubPluginSource {
         format!("{}/{}", self.owner, self.repo)
     }
 
+    /// Canonical `owner/repo` slug after applying trusted repository renames.
+    /// When `self` is a former alias (e.g. `Mesh-LLM/capsules`), this returns
+    /// the current repository name (`Mesh-LLM/capsules-plugin`).
+    pub(crate) fn canonical_repo_slug(&self) -> String {
+        format!("{}/{}", self.owner, self.current_repo())
+    }
+
     pub fn url(&self) -> String {
         format!("https://github.com/{}", self.repo_slug())
     }

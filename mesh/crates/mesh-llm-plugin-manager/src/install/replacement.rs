@@ -175,9 +175,7 @@ async fn prepare_resolved_plugin(
     )
     .await?;
 
-    let attestation_target = mesh_llm_system::attestation::AttestationTarget::repo_any_workflow(
-        resolved.source.repo_slug(),
-    );
+    let attestation_target = plugin_attestation_target(&resolved.source);
     let attestation_result = mesh_llm_system::attestation::fetch_and_verify_github_attestation(
         release_client.http_client(),
         &verified_sha256,
@@ -297,6 +295,13 @@ impl PlacementWithMetadata {
             changed: true,
         }
     }
+}
+
+pub(crate) fn plugin_attestation_target(
+    source: &crate::source_ref::GitHubPluginSource,
+) -> mesh_llm_system::attestation::AttestationTarget {
+    mesh_llm_system::attestation::AttestationTarget::repo_any_workflow(source.repo_slug())
+        .with_accepted_repo(source.canonical_repo_slug())
 }
 
 #[cfg(test)]
