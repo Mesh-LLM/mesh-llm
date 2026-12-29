@@ -4634,6 +4634,8 @@ dependencies = [
  "anyhow",
  "async-trait",
  "iroh",
+ "rcgen",
+ "rustls",
  "tokio",
  "tracing",
  "webpki-root-certs",
