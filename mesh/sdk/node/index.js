@@ -24,9 +24,10 @@ function loadNativeAddon() {
   const sourceDirectory = path.join(repoRoot, 'mesh', 'sdk', 'node')
   if (path.relative(sourceDirectory, __dirname) === '' &&
       fs.existsSync(path.join(repoRoot, 'mesh', 'crates', 'mesh-llm-nodejs', 'Cargo.toml'))) {
+    const targetRoot = path.resolve(repoRoot, process.env.CARGO_TARGET_DIR || 'target')
     candidates.push(
-      path.join(repoRoot, 'target', 'release', nativeAddonName()),
-      path.join(repoRoot, 'target', 'debug', nativeAddonName())
+      path.join(targetRoot, 'release', nativeAddonName()),
+      path.join(targetRoot, 'debug', nativeAddonName())
     )
   }
 

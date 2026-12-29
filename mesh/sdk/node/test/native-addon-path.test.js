@@ -86,3 +86,17 @@ test('an npm install inside the Mesh workspace ignores its Cargo output', () => 
     directory: installed, env: { MESHLLM_NODE_NATIVE_PATH: explicit }
   }), [explicit])
 })
+
+test('only source imports follow the same Cargo target override as build:native', () => {
+  const root = path.resolve(directory, '../../..')
+  const installed = path.join(root, 'node_modules', '@mesh-llm', 'sdk')
+  for (const target of ['custom', path.join(root, 'elsewhere', 'build')]) {
+    const env = { CARGO_TARGET_DIR: target }
+    const targetRoot = path.resolve(root, target)
+    const debug = path.join(targetRoot, 'debug', 'libmesh_llm_nodejs.so')
+    assert.deepEqual(load(debug, { env }).slice(2), [
+      path.join(targetRoot, 'release', 'libmesh_llm_nodejs.so'), debug
+    ])
+    assert.equal(load(debug, { directory: installed, env, missing: true }).length, 2)
+  }
+})
