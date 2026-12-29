@@ -1170,6 +1170,10 @@ impl Node {
         if state.connections.contains_key(&dead_id) {
             return;
         }
+        // Another report's probe may have just marked the peer dead. It is not,
+        // and a record left behind would block the next redial.
+        state.dead_peers.remove(&dead_id);
+        state.departed_peers.remove(&dead_id);
         state.connections.insert(dead_id, new_conn.clone());
         state
             .redial_backoff

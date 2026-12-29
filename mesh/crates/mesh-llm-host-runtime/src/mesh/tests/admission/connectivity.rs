@@ -1373,3 +1373,41 @@ async fn a_peer_that_connected_again_survives_the_probe_of_its_old_connection() 
     assert!(state.dead_peers.contains_key(&remote.id()));
     Ok(())
 }
+
+/// Two reports about one peer are probed at once. The first fails and marks the
+/// peer dead, the second reaches it before the removal. The peer stays, without
+/// the records that would block its next redial.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_peer_reached_by_a_second_probe_is_no_longer_marked_dead() -> Result<()> {
+    let (node, remote, _, _) = connected_pair().await?;
+    let reached = crate::protocol::connect_mesh(
+        &node.endpoint,
+        remote.endpoint_addr_for_advertisement(),
+    )
+    .await?;
+    {
+        let mut state = node.state.lock().await;
+        let now = std::time::Instant::now();
+        state.dead_peers.insert(remote.id(), now);
+        state.departed_peers.insert(remote.id(), now);
+        state.connections.remove(&remote.id());
+    }
+
+    node.keep_reachable_peer_down_connection(remote.id(), reached.clone())
+        .await;
+    node.remove_peer(
+        remote.id(),
+        super::super::MeshPeerRemovalReason::PeerDownProbeFailed,
+    )
+    .await;
+
+    let state = node.state.lock().await;
+    assert!(state.peers.contains_key(&remote.id()));
+    assert_eq!(
+        state.connections[&remote.id()].stable_id(),
+        reached.stable_id()
+    );
+    assert!(!state.dead_peers.contains_key(&remote.id()));
+    assert!(!state.departed_peers.contains_key(&remote.id()));
+    Ok(())
+}
