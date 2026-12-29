@@ -81,6 +81,19 @@ pub(crate) struct OpenAiStreamArtifactCapture {
     finalized: bool,
 }
 
+impl std::fmt::Debug for OpenAiStreamArtifactCapture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Only metadata: the buffered body bytes never belong in logs.
+        f.debug_struct("OpenAiStreamArtifactCapture")
+            .field("request_id", &self.request_id)
+            .field("bytes", &self.bytes.len())
+            .field("limit", &self.limit)
+            .field("overflowed", &self.overflowed)
+            .field("finalized", &self.finalized)
+            .finish()
+    }
+}
+
 impl OpenAiStreamArtifactCapture {
     fn new(capture: Arc<dyn OpenAiArtifactCapture>, request_id: RequestId, limit: usize) -> Self {
         Self {

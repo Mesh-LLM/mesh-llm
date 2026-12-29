@@ -59,7 +59,7 @@ async fn backends(contacted: &Arc<AtomicUsize>) -> Vec<u16> {
             }
             let body = r#"{"id":"c1","model":"qwen","choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}"#;
             let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nx-exchange-id: upstream\r\nContent-Length: {}\r\n\r\n{body}",
                 body.len()
             );
             stream.write_all(response.as_bytes()).await.unwrap();
@@ -174,6 +174,12 @@ async fn peer_failover_joins_lifecycle_callbacks_and_channel_events_on_one_id() 
         .unwrap()
         .to_owned();
     assert!(!id.is_empty());
+    // The caller is told the same id, over whatever the backend claimed.
+    let named: Vec<_> = response
+        .lines()
+        .filter(|line| line.to_ascii_lowercase().starts_with("x-exchange-id:"))
+        .collect();
+    assert_eq!(named, [format!("X-Exchange-Id: {id}")], "{response}");
     let selected = phase(&lifecycle, "backend_selected");
     assert_eq!(selected.len(), 2, "one callback per peer attempt");
     assert_eq!(
@@ -443,6 +449,50 @@ async fn typed_chat_joins_lifecycle_callbacks_and_channel_events_on_one_id() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), 4, "each request is its own exchange");
+    server.abort();
+}
+
+/// The ingress and the local frontend each open an exchange for one request.
+/// The request log holds the id the caller was sent.
+#[tokio::test]
+#[serial_test::serial]
+async fn request_log_holds_the_exchange_id_the_caller_was_sent() {
+    let root = tempfile::tempdir().expect("temporary logging root");
+    crate::initialize_logging_foundation(&mesh_llm_config::LoggingConfig {
+        application_state_root: Some(root.path().to_path_buf()),
+        ..Default::default()
+    })
+    .await;
+    let (probe, _) = attempt_policy_probe(None, false).await;
+    let (base, server, _logged) = typed_server_logged(&probe, false).await;
+    let port: u16 = base.rsplit(':').next().unwrap().parse().unwrap();
+
+    let response = chat_through_ingress(&probe, &[port]).await;
+    let sent = response
+        .lines()
+        .find_map(|line| line.strip_prefix("X-Exchange-Id: "))
+        .unwrap_or_else(|| panic!("no exchange id header: {response}"));
+    let request_id = probe.lifecycle.lock().unwrap()[0]["request_id"]
+        .as_str()
+        .expect("request id")
+        .to_owned();
+    let state = crate::logging_runtime_state().expect("installed logging state");
+    let service = state.service_for_test().expect("logging service");
+    // The frontend reports its own id for the same request, as it does when
+    // its lifecycle is logged.
+    service.merge_request_metadata(
+        mesh_llm_events::logging::identifiers::RequestId::from(
+            request_id.parse::<uuid::Uuid>().expect("request uuid"),
+        ),
+        crate::logging::RequestSummaryMetadata::with_exchange_id_only("frontend-id"),
+    );
+    let store = state.store().expect("metadata store");
+    state.pump_persistence_for_test().await;
+    let found = store
+        .query_request_by_exchange_id(sent)
+        .expect("query")
+        .expect("the sent id finds the request");
+    assert_eq!(found.request.request_id, request_id);
     server.abort();
 }
 

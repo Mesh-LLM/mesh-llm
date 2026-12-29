@@ -2,6 +2,7 @@
 
 pub use mesh_llm_host_runtime::initialize_host_runtime;
 pub use mesh_llm_host_runtime::sdk::capacity;
+pub use mesh_llm_host_runtime::sdk::runtime_metrics;
 pub use mesh_llm_host_runtime::sdk::{
     EmbeddedChatMessage, EmbeddedMeshAdmissionConfig, EmbeddedMeshConfigDocument,
     EmbeddedMeshDiscoveryMode, EmbeddedMeshHttpConfig, EmbeddedMeshLogFormat,
@@ -14,6 +15,17 @@ pub use mesh_llm_host_runtime::sdk::{
     SIGNED_JOIN_TOKEN_MIN_PROTOCOL_VERSION,
 };
 pub use mesh_llm_host_runtime::sdk::{start_embedded_node, start_embedded_serve};
+
+pub mod models {
+    pub use mesh_llm_host_runtime::models::discovery::{
+        MeshModel, MeshModelAvailability, MeshModelKind, MeshModelPage, MeshModelProvider,
+        MeshModelQuery, ModelWorkloadClass,
+    };
+}
+
+pub mod plugin {
+    pub use mesh_llm_host_runtime::plugin::run_plugin_process;
+}
 
 pub mod config {
     pub use mesh_llm_host_runtime::sdk::config::*;

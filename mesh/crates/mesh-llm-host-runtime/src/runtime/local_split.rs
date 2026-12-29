@@ -3,11 +3,13 @@ mod activation_edge;
 mod attestation;
 mod auto_balance;
 mod coordinator;
+mod drain;
 mod loading;
 mod receipts;
 mod recovery;
+mod return_retry;
 #[cfg(test)]
-mod test_support;
+pub(super) mod test_support;
 #[cfg(test)]
 mod tests;
 mod topology_events;
@@ -29,8 +31,8 @@ use super::split_participant_settle::{
 use super::split_planning::{
     PlannedRuntimeSliceTopology, RuntimeSliceStagePlan, SplitTopologyResourceInputs,
     plan_locked_runtime_slice_topology_with_resources, plan_runtime_slice_topology_with_resources,
-    plan_runtime_slice_topology_with_resources_and_stage0, split_participant_exclusion_labels,
-    split_participant_labels, split_participants_for_stages, split_stage_plan_labels,
+    split_participant_exclusion_labels, split_participant_labels, split_participants_for_stages,
+    split_stage_plan_labels,
 };
 use super::split_topology_lock::{
     load_configured_split_assignments, load_locked_split_assignments,
@@ -52,7 +54,9 @@ use coordinator::{
     SplitTopologyCoordinator, SplitTopologyGeneration, spawn_split_topology_coordinator,
     stop_split_generation,
 };
+pub(super) use drain::{DrainAnswer, answer_drain};
 use recovery::split_stages_meet_minimum;
+pub(super) use return_retry::ReturnRetryGate;
 
 fn split_coordinator_lease_until_unix_ms() -> u64 {
     super::local::current_time_unix_ms()
@@ -99,6 +103,9 @@ pub(super) enum SplitCoordinatorEvent {
     Replace(Box<SplitCoordinatorReplaceEvent>),
     LocalFallback(SplitCoordinatorLocalFallbackEvent),
     Withdraw(SplitCoordinatorWithdrawEvent),
+    /// Enough peers are back after a local fallback: tear the local runtime
+    /// down and relaunch the split.
+    ReturnToSplit(SplitCoordinatorReturnEvent),
 }
 
 pub(super) struct SplitCoordinatorDrainEvent {
@@ -136,8 +143,20 @@ pub(super) struct SplitCoordinatorWithdrawEvent {
     pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
 }
 
+pub(super) struct SplitCoordinatorReturnEvent {
+    pub(super) reason: &'static str,
+    pub(super) ack: tokio::sync::oneshot::Sender<SplitCoordinatorAck>,
+}
+
 pub(super) enum SplitCoordinatorAck {
     Accepted,
+    /// The runtime loop could not carry the request out and has ended: the
+    /// coordinator has nothing left to coordinate.
+    Failed,
+    /// The runtime loop tried a split relaunch, it did not start, and the
+    /// model is served locally again: the coordinator keeps watching for a
+    /// later chance to return to the split.
+    Declined,
 }
 
 #[derive(Clone, Debug)]
@@ -261,7 +280,7 @@ pub(super) async fn start_runtime_split_model(
     let projector_path = spec
         .mmproj_override
         .map(Path::to_path_buf)
-        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path)))
+        .or_else(|| mmproj_path_for_model(&resolved_model_name(spec.model_path), spec.model_path))
         .filter(|path| path.exists())
         .map(|path| path.to_string_lossy().to_string());
     let active = SplitTopologyGeneration::new(
@@ -331,6 +350,7 @@ pub(super) async fn start_runtime_split_model(
                 placement: spec.placement,
                 final_stage_reserve_bytes: dflash.reserve_bytes,
                 final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
+                pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
             }
         },
         cache_type_k_override: spec.cache_type_k_override.map(str::to_string),
@@ -348,6 +368,9 @@ pub(super) async fn start_runtime_split_model(
         event_tx: coordinator_tx,
         stage_loss_first_seen: None,
         previously_unavailable_stage_nodes: Vec::new(),
+        fallen_back: false,
+        return_retry: spec.return_retry.clone(),
+        split_started_at: tokio::time::Instant::now(),
         auto_balance: (spec.placement.closed_loop && !topology_locked).then(|| {
             auto_balance::AutoBalanceController::new(
                 auto_balance::AutoBalanceControllerConfig::from_env(),
@@ -449,6 +472,7 @@ async fn prepare_split_runtime_start(
         placement: spec.placement,
         final_stage_reserve_bytes: dflash.reserve_bytes,
         final_stage_kv_bytes_per_token: dflash.kv_bytes_per_token,
+        pairwise_rtt: Some(participant_snapshot.pairwise_rtt.clone()),
     };
     if dflash.reserve_bytes > 0 {
         tracing::info!(
@@ -509,16 +533,22 @@ async fn prepare_split_runtime_start(
             &locked_stages,
         )?
     } else {
-        plan_runtime_slice_topology_with_resources_and_stage0(
+        plan_runtime_slice_topology_with_resources(
             topology_id,
             model_ref,
             &package,
             &participant_snapshot.participants,
             &participant_snapshot.excluded,
             resources,
-            Some(canonical_coordinator),
+            canonical_coordinator,
         )?
     };
+    // The mesh may have changed since the return to this split was decided.
+    anyhow::ensure!(
+        spec.return_retry
+            .relaunch_keeps_layers(&planned_topology.stages, spec.node.id()),
+        "the split would come back with layers its peers have not run"
+    );
     let stage_admissions = realize_split_stage_admissions(
         spec.model_path,
         model_ref,
@@ -700,6 +730,7 @@ fn canonical_split_coordinator(membership: &[SplitParticipant]) -> Option<iroh::
         .map(|participant| participant.node_id)
 }
 
+pub(super) use loading::{MIN_STAGE_SOURCE_LOAD_TIMEOUT, STAGE_SOURCE_LOAD_ALLOWANCE};
 use loading::{SplitGenerationLoadSpec, load_split_runtime_generation};
 pub(super) fn now_unix_nanos() -> i64 {
     SystemTime::now()

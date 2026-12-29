@@ -16,6 +16,7 @@ pub(crate) fn test_addr(seed: u8) -> EndpointAddr {
 
 pub(crate) fn test_announcement(ts: Option<u64>) -> PeerAnnouncement {
     PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: test_addr(0x11),
         role: NodeRole::Worker,
         first_joined_mesh_ts: ts,
@@ -118,6 +119,63 @@ fn bridge_cannot_admit_peer_or_refresh_direct_liveness() {
 }
 
 #[test]
+fn requested_models_and_interests_reach_only_direct_peers() {
+    let mut state = MembershipState::default();
+    let mut ann = test_announcement(None);
+    ann.requested_models = vec!["wanted-model".to_string()];
+    ann.explicit_model_interests = vec!["org/interesting@main:Q4".to_string()];
+    let wants = |peer: &PeerInfo| {
+        (
+            peer.requested_models.clone(),
+            peer.explicit_model_interests.clone(),
+        )
+    };
+    let announced = (
+        ann.requested_models.clone(),
+        ann.explicit_model_interests.clone(),
+    );
+    let nothing = (Vec::new(), Vec::new());
+
+    // A relay's copy sets nothing, whether it adds the peer or rewrites it.
+    let TransitivePeerUpdate::Added(peer) = apply(&mut state, &ann) else {
+        panic!("expected new peer")
+    };
+    assert_eq!(wants(&peer), nothing);
+    let stale = state.peers.get_mut(&ann.addr.id).unwrap();
+    stale.requested_models = vec!["stale-model".to_string()];
+    stale.explicit_model_interests = vec!["org/stale@main:Q4".to_string()];
+    let TransitivePeerUpdate::Updated { peer, .. } = apply(&mut state, &ann) else {
+        panic!("expected existing peer")
+    };
+    assert_eq!(wants(&peer), nothing);
+
+    // A direct peer's own lists are kept, on first contact and on update.
+    let mut direct_state = MembershipState::default();
+    let (mut direct, _) = direct_state.insert_new_direct_peer(
+        ann.addr.id,
+        ann.addr.clone(),
+        &ann,
+        OwnershipSummary::default(),
+    );
+    assert_eq!(wants(&direct), announced);
+    direct.requested_models.clear();
+    direct.explicit_model_interests.clear();
+    let (direct, ..) = crate::announcements::update_existing_direct_peer(
+        &mut direct,
+        ann.addr.clone(),
+        &ann,
+        OwnershipSummary::default(),
+        Instant::now(),
+    );
+    assert_eq!(wants(&direct), announced);
+
+    // ...but they are not passed on.
+    let relayed = crate::announcements::announcement_from_peer(&direct);
+    assert!(relayed.requested_models.is_empty());
+    assert!(relayed.explicit_model_interests.is_empty());
+}
+
+#[test]
 fn dead_peer_quarantine_expires_but_local_peer_is_always_ignored() {
     let mut state = MembershipState::default();
     let mut ann = test_announcement(None);
@@ -162,6 +220,7 @@ fn direct_admission_promotes_transitive_peer_and_clears_policy_rejection() {
         )
         .expect("existing transitive peer");
     assert!(update.peer.is_admitted());
+    assert!(update.publish_count);
     assert!(update.peer.local_gguf_content_id_supported);
     assert!(update.peer.persistent_lane_marker_supported);
     assert_eq!(update.peer.last_seen, now);
@@ -337,6 +396,33 @@ fn heartbeat_gc_expires_each_cooldown_without_removing_peer_records() {
     assert_eq!(state.direct_path_request_last_at.len(), 1);
     assert!(state.direct_path_request_last_at.contains_key(&live_id));
     assert!(state.peers.contains_key(&expired_id));
+}
+
+#[test]
+fn the_last_certificate_of_a_peer_outlives_its_entry_for_a_while() {
+    let owner = mesh_llm_identity::OwnerKeypair::generate();
+    let mut ann = test_announcement(None);
+    let id = ann.addr.id;
+    let mut state = MembershipState::default();
+    for removal in [
+        |state: &mut MembershipState, id| state.remove_peer(id).is_some(),
+        |state: &mut MembershipState, id| state.remove_disallowed_peer(id).is_some(),
+    ] {
+        let certificate =
+            mesh_llm_identity::sign_node_ownership(&owner, id.as_bytes(), u64::MAX, None, None)
+                .unwrap();
+        ann.owner_attestation = Some(certificate.clone());
+        state.insert_new_direct_peer(id, ann.addr.clone(), &ann, OwnershipSummary::default());
+        assert_eq!(state.latest_certificate(&id), Some(&certificate));
+        assert!(removal(&mut state, id));
+        state.retain_live_heartbeat_state(Duration::ZERO);
+        assert_eq!(state.latest_certificate(&id), Some(&certificate));
+    }
+
+    let left = &mut state.departed_certificates.get_mut(&id).unwrap().0;
+    *left -= DEAD_PEER_TTL;
+    state.retain_live_heartbeat_state(Duration::ZERO);
+    assert_eq!(state.latest_certificate(&id), None);
 }
 
 fn receipt_descriptors(peer: &PeerInfo) -> Vec<bool> {

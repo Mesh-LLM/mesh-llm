@@ -466,10 +466,46 @@ pub trait Plugin: Send {
                     None => Ok(None),
                 }
             }
+            proto::ServiceKind::StageSession => {
+                if request.service_name != crate::stage_session::CAPABILITY {
+                    return Err(PluginError::invalid_request(
+                        "Unknown stage session service",
+                    ));
+                }
+                let event = parse_service_input(&request.input_json)?;
+                match self.stage_session(event, context).await? {
+                    Some(decision) => Ok(Some(proto::InvokeServiceResponse {
+                        output_json: serialize_service_output(&decision)?,
+                        is_error: false,
+                    })),
+                    None => Ok(None),
+                }
+            }
+            proto::ServiceKind::ModelSource => {
+                let input = parse_service_input::<crate::model_source::ModelSourceRequest>(
+                    &request.input_json,
+                )?;
+                match self.handle_model_source(input, context).await? {
+                    Some(output) => Ok(Some(proto::InvokeServiceResponse {
+                        output_json: serialize_service_output(&output)?,
+                        is_error: false,
+                    })),
+                    None => Ok(None),
+                }
+            }
             proto::ServiceKind::Unspecified => Err(PluginError::invalid_request(
                 "Service invocation kind is required",
             )),
         }
+    }
+
+    /// Host-private stage session handler. It is not included in MCP tools.
+    async fn stage_session(
+        &mut self,
+        _event: crate::stage_session::StageSessionEvent,
+        _context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::stage_session::StageSessionDecision>> {
+        Ok(None)
     }
 
     /// Host-private request transform. It is not included in MCP tools.
@@ -478,6 +514,16 @@ pub trait Plugin: Send {
         _input: crate::request_transform::RequestTransformInput,
         _context: &mut PluginContext<'_>,
     ) -> PluginResult<Option<crate::request_transform::RequestTransformOutput>> {
+        Ok(None)
+    }
+
+    /// Host-private model source handler (`model_source.v1`). Never projected
+    /// as an MCP tool or plugin HTTP route.
+    async fn handle_model_source(
+        &mut self,
+        _input: crate::model_source::ModelSourceRequest,
+        _context: &mut PluginContext<'_>,
+    ) -> PluginResult<Option<crate::model_source::ModelSourceResponse>> {
         Ok(None)
     }
 

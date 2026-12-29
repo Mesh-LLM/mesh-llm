@@ -43,6 +43,22 @@ unavailable or incomplete capacity returns `null`; stopped nodes throw. The
 timestamp is the oldest observation in Unix milliseconds; callers choose the
 freshness policy. The total pool is not a per-request context limit.
 
+## Live runtime metrics
+
+```kotlin
+for (sample in node.runtimeMetrics("exact-serving-id")) {
+    println(listOf(sample.sharedKvPool, sample.activeRequests,
+        sample.waitingRequests, sample.decodeTokensPerSecond, sample.decodeCapturedAtUnixMs,
+        sample.l2, sample.l3))
+}
+```
+
+Each entry is a local instance. A missing gauge is `null`.
+
+Optional `l2` and `l3` snapshots report cache usage and budget in bytes and
+cumulative hits and misses. The disk tier also reports bytes read and written.
+L3 is shared by local runtimes, so use one snapshot per node for disk totals.
+
 ## Document OCR
 
 ```kotlin
@@ -102,3 +118,35 @@ omitted fields use native defaults, and unknown keys are rejected by the core.
 Full-config `mode` is `client`, `serve_only`, or `serve` (combined); the
 full-config default is combined, matching Rust. The existing `Node(...)`
 constructor keeps its client default and Kotlin convenience arguments.
+
+## Native inference tasks
+
+Run typed inference with a running node and a model ID from native discovery.
+The default routing prefers the local provider and can use a peer. Select
+local-only routing to keep the request on the current node.
+
+The request variants cover embeddings, reranking, speech synthesis,
+structured decisions, file transcription, document OCR, image similarity,
+depth estimation, and image classification. Local ONNX media tasks require
+a native build with the `onnx-task-runtime` feature and compatible ONNX
+Runtime libraries for its target platform.
+
+```kotlin
+import uniffi.mesh_ffi.TaskRequestNative
+import uniffi.mesh_ffi.TaskResponseNative
+import uniffi.mesh_ffi.TaskRoutingNative
+import uniffi.mesh_ffi.TaskUploadNative
+
+// node is a running combined node with these workload models configured.
+val vectors = node.runTask("embedder", TaskRequestNative.Embed(listOf("mesh inference")),
+    TaskRoutingNative.LOCAL_ONLY)
+if (vectors is TaskResponseNative.Embed) println(vectors.embeddings.firstOrNull())
+
+val pages = node.runTask("ocr", TaskRequestNative.Ocr(
+    TaskUploadNative(pdfBytes, "scan.pdf", "application/pdf"), "1-2", null),
+    TaskRoutingNative.LOCAL_ONLY)
+if (pages is TaskResponseNative.Ocr) println(pages.text)
+```
+
+Cancellation of the awaiting coroutine signals the native request. The
+native task exception includes its kind, model, and supported operations.

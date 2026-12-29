@@ -79,6 +79,7 @@ fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: crate::network::openai::client_nonce::ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -93,6 +94,7 @@ fn twin_bracket_header_values_keep_non_http_whitespace_for_the_parser() {
         exchange_observation_id: None,
         automatic_route: false,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
     };

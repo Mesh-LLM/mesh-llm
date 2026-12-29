@@ -21,7 +21,7 @@ pub(crate) fn endpoint_workload_class(protocol: Option<&str>) -> ModelWorkloadCl
     }
 }
 
-fn is_chat_protocol(protocol: Option<&str>) -> bool {
+pub(super) fn is_chat_protocol(protocol: Option<&str>) -> bool {
     endpoint_workload_class(protocol) == ModelWorkloadClass::CausalGeneration
 }
 
@@ -60,11 +60,19 @@ fn protocol_serves_path(protocol: Option<&str>, path: &str) -> bool {
 /// [`protocol_serves_path`] dispatches to that endpoint: descriptor-based
 /// admission runs before any request reaches the plugin, so an advertisement
 /// that outruns dispatch admits a request the provider cannot answer.
+/// `parameter_count_b` is the size the endpoint's `/v1/models` stated, if any:
+/// there are no weights to measure.
 pub(crate) fn plugin_inference_descriptor(
     model_name: &str,
     protocol: Option<&str>,
+    parameter_count_b: Option<f64>,
 ) -> ServedModelDescriptor {
     let workload_class = endpoint_workload_class(protocol);
+    let specialties = if workload_class == ModelWorkloadClass::CausalGeneration {
+        crate::models::specialties::resolve_model_specialties(model_name, None)
+    } else {
+        Vec::new()
+    };
     ServedModelDescriptor {
         identity: ServedModelIdentity {
             model_name: model_name.to_string(),
@@ -81,13 +89,54 @@ pub(crate) fn plugin_inference_descriptor(
         },
         metadata: Some(ServedModelMetadata {
             workload_class: Some(workload_class),
+            parameter_count_b,
+            specialties,
             ..Default::default()
         }),
         ..Default::default()
     }
 }
 
+pub(crate) struct ChatWorker {
+    pub(crate) generation: u64,
+    pub(super) stopped: tokio::sync::watch::Receiver<()>,
+}
+
+impl ChatWorker {
+    pub(crate) async fn wait_stopped(&mut self) {
+        // Nothing is sent. Closure signals that even a concurrent shutdown
+        // which already took this runtime has finished with it.
+        let _ = self.stopped.changed().await;
+    }
+}
+
 impl PluginManager {
+    pub(crate) async fn chat_worker(&self, route: &InferenceEndpointRoute) -> Option<ChatWorker> {
+        self.inner
+            .plugins
+            .get(&route.plugin_name)?
+            .chat_worker(route)
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn endpoint_generation(&self, name: &str) -> Option<u64> {
+        self.inner.plugins.get(name)?.current_generation().await
+    }
+
+    /// An interrupted HTTP response does not tell us whether the plugin
+    /// stopped working. Disconnect only the process that handled this chat.
+    pub(crate) async fn stop_abandoned_chat(&self, name: &str, generation: u64) {
+        if let Some(plugin) = self.inner.plugins.get(name) {
+            plugin
+                .handle_runtime_failure(
+                    Some(generation),
+                    "plugin chat ended without a reply".into(),
+                )
+                .await;
+        }
+    }
+
     pub async fn inference_models(&self) -> Result<Vec<String>> {
         let mut models = Vec::new();
         for endpoint in self.inference_endpoints().await? {
@@ -415,7 +464,7 @@ mod tests {
             Some("depth_estimation_v1"),
             Some("future_v1"),
         ] {
-            let descriptor = plugin_inference_descriptor("shared-model", protocol);
+            let descriptor = plugin_inference_descriptor("shared-model", protocol, None);
             for path in ["/v1/audio/transcriptions", "/v1/audio/translations"] {
                 assert!(
                     !descriptor_supports_audio_upload(&descriptor, path)
@@ -430,7 +479,7 @@ mod tests {
     /// its advertisement says so, so admission and dispatch agree on it.
     #[test]
     fn transcription_contract_advertises_both_audio_to_text_endpoints() {
-        let descriptor = plugin_inference_descriptor("whisper", Some("transcription_v1"));
+        let descriptor = plugin_inference_descriptor("whisper", Some("transcription_v1"), None);
         assert_eq!(
             descriptor
                 .metadata

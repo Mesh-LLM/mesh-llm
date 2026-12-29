@@ -56,9 +56,15 @@ for (const group of plugins.groups) {
   assert.match(group.id, /^[a-z][a-z-]*$/);
   assert.ok(group.plugins.length > 0, `${group.id} must contain published plugins`);
 }
+const pluginRepoSlug = (repository) =>
+  repository.includes("/") ? repository : `Mesh-LLM/${repository}`;
+
 for (const plugin of releasedPlugins) {
   assert.match(plugin.name, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-  assert.match(plugin.repository, /^[a-z0-9]+(?:-[a-z0-9]+)*-plugin$/);
+  assert.match(
+    plugin.repository,
+    /^(?:[A-Za-z0-9_.-]+\/)?[a-z0-9]+(?:-[a-z0-9]+)*-plugin$/,
+  );
   assert.match(plugin.version, /^v\d+\.\d+\.\d+$/);
   for (const field of ["title", "summary", "platforms"]) {
     assert.ok(plugin[field]?.trim(), `${plugin.name} needs ${field}`);
@@ -66,14 +72,18 @@ for (const plugin of releasedPlugins) {
 }
 assert.equal(releasedPlugins.find((plugin) => plugin.repository === "ln-payments-plugin")?.name, "pay-lightning");
 assert.equal(releasedPlugins.find((plugin) => plugin.repository === "model-price-plugin")?.name, "model-prices");
+assert.equal(releasedPlugins.find((plugin) => plugin.repository === "blender-plugin")?.name, "blender-mesh");
+assert.equal(releasedPlugins.find((plugin) => plugin.repository === "kleinbem/mesh-distill-plugin")?.name, "mesh-distill");
+assert.equal(releasedPlugins.find((plugin) => plugin.repository === "kleinbem/layerstream-plugin")?.name, "layerstream");
 
 const pluginGuide = readSite("content/plugins/index.mdx");
 const pluginDirectory = readSite("public/plugins/index.html");
 assert.match(pluginGuide, /\| Installed identifier \/ release \| Pinned GitHub reference \|\n\| --- \| --- \|/);
 for (const plugin of releasedPlugins) {
-  const releaseUrl = `https://github.com/Mesh-LLM/${plugin.repository}/releases/tag/${plugin.version}`;
+  const slug = pluginRepoSlug(plugin.repository);
+  const releaseUrl = `https://github.com/${slug}/releases/tag/${plugin.version}`;
   assert.ok(
-    pluginGuide.includes(`[\`${plugin.name}\`](https://github.com/Mesh-LLM/${plugin.repository}#readme)`),
+    pluginGuide.includes(`[\`${plugin.name}\`](https://github.com/${slug}#readme)`),
     `baked plugins table must reference ${plugin.name}`,
   );
   assert.ok(

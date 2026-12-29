@@ -5,7 +5,7 @@ A seed node starts with `--split`, a worker joins it with the seed's invite
 token, and the smoke passes only when the coordinating node, whichever one
 wins the election, places stages on two distinct nodes and a chat completion
 to the layer package comes back through it.
-Both nodes run in throwaway homes with ephemeral keys and no owner key.
+Both nodes run in throwaway homes with keys of their own and no owner key.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ def get_json(url: str, body: dict | None = None, timeout: float = 10) -> dict:
 
 def node_environment(work: Path, name: str, shared_hf: Path | None) -> dict[str, str]:
     env = os.environ.copy()
-    for variable in ("MESH_LLM_NODE_KEY_PATH", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+    for variable in ("MESH_LLM_EPHEMERAL_KEY", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
         env.pop(variable, None)
     root = work / name
     for variable, path in (
@@ -56,7 +56,9 @@ def node_environment(work: Path, name: str, shared_hf: Path | None) -> dict[str,
     # Both nodes read the layer package from one Hugging Face cache, which CI
     # restores between runs.
     env["HF_HOME"] = str(shared_hf or work / "hf")
-    env.update({"MESH_LLM_EPHEMERAL_KEY": "1", "MESH_LLM_NO_UPDATE_CHECK": "1", "DO_NOT_TRACK": "1"})
+    # A node started again under the same name keeps its identity.
+    env["MESH_LLM_NODE_KEY_PATH"] = str(root / "node.key")
+    env.update({"MESH_LLM_NO_UPDATE_CHECK": "1", "DO_NOT_TRACK": "1"})
     return env
 
 

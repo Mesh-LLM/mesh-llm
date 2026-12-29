@@ -63,6 +63,7 @@ pub struct SkippyModelLoadOptions {
     pub serving_hooks_factory: Option<SharedModelServingHooksFactory>,
     /// Issue inference receipts for the turns this model serves.
     pub receipts: Option<crate::receipts::ReceiptsLoadOptions>,
+    pub local_stream_mode: skippy_inference_api::LocalStreamMode,
 }
 
 pub use skippy_api::serving::ServingTelemetryOptions as SkippyTelemetryOptions;
@@ -117,6 +118,7 @@ impl SkippyModelLoadOptions {
             native_mtp_enabled: defaults.native_mtp_enabled,
             serving_hooks_factory: None,
             receipts: None,
+            local_stream_mode: skippy_inference_api::LocalStreamMode::Legacy,
         }
     }
 
@@ -236,6 +238,11 @@ impl SkippyModelLoadOptions {
         receipts: Option<skippy_serving::receipts::ReceiptsOptions>,
     ) -> Self {
         self.receipts = receipts.map(Into::into);
+        self
+    }
+
+    pub fn with_local_stream_mode(mut self, mode: skippy_inference_api::LocalStreamMode) -> Self {
+        self.local_stream_mode = mode;
         self
     }
 }

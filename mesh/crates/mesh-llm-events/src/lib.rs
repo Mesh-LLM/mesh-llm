@@ -3,7 +3,7 @@
 use clap::ValueEnum;
 use serde_json::Value;
 use std::future::Future;
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -21,6 +21,10 @@ pub use command_lifecycle::{
 pub use console::{
     ConsoleWriter, ReportedExit, console_err, console_out, disclosure_err, machine_out,
 };
+
+/// Part of the message of a node that waits for a peer because the model is too
+/// large for it alone. `benchmark tune` reads it as a failed trial.
+pub const WAITING_FOR_SPLIT_PEER: &str = "waiting for another node to share it";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, ValueEnum)]
 pub enum LogFormat {
@@ -263,6 +267,20 @@ pub fn emit_event(event: OutputEvent) -> io::Result<()> {
     match output_sink() {
         Some(sink) => sink.emit_event(event),
         None => Ok(()),
+    }
+}
+
+/// Warns the operator, and returns whether the warning went out. A one-shot
+/// command installs no output sink, so its warning goes to stderr.
+pub fn warn_operator(message: String) -> bool {
+    match output_sink() {
+        Some(sink) => sink
+            .emit_event(OutputEvent::Warning {
+                message,
+                context: None,
+            })
+            .is_ok(),
+        None => writeln!(io::stderr(), "warning: {message}").is_ok(),
     }
 }
 

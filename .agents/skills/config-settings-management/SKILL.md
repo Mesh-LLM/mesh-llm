@@ -114,8 +114,8 @@ Also run the UI checks when the schema export or adapter changes:
 
 ```bash
 cd mesh/crates/mesh-llm-ui
-npm test -- --run src/features/configuration/api/config-adapter.test.ts
-npm run typecheck
+pnpm test src/features/configuration/api/config-adapter
+pnpm run typecheck
 ```
 
 Use the repo build gate before publishing broad changes:

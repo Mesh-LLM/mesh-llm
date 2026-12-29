@@ -1,6 +1,7 @@
 /// Builds a minimal peer announcement for peer-state tests.
 fn peer_state_test_announcement(addr: EndpointAddr) -> super::PeerAnnouncement {
     super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr,
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -275,6 +276,7 @@ async fn incoming_peer_rejected_on_legacy_or_malformed_gossip() {
     );
 
     let bad_gen_frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: 0,
@@ -421,6 +423,7 @@ fn control_frame_rejects_oversize_or_bad_generation() {
     );
 
     let bad_gen = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: 99,
@@ -441,6 +444,7 @@ fn control_frame_rejects_oversize_or_bad_generation() {
     );
 
     let bad_id = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -519,6 +523,7 @@ fn gossip_frame_roundtrip_preserves_scanned_model_metadata() {
     };
 
     let local_ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: EndpointAddr {
             id: peer_id,
             addrs: Default::default(),
@@ -810,7 +815,7 @@ fn public_model_id_from_identity_preserves_huggingface_revision() {
 
     assert_eq!(
         public_model_id_from_identity(&identity).as_deref(),
-        Some("Qwen/Qwen3-8B-GGUF@revabc:Q4_K_M")
+        Some("Qwen/Qwen3-8B-GGUF@revabc:Qwen3-8B-Q4_K_M.gguf")
     );
 }
 
@@ -862,6 +867,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
     let peer_id_bytes = peer_id.as_bytes().to_vec();
 
     let invalid_sender_frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -883,6 +889,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
 
     let impersonator_id = EndpointId::from(SecretKey::from_bytes(&[0xbb; 32]).public());
     let mismatch_frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -890,6 +897,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
         peers: vec![PeerAnnouncement {
             endpoint_id: peer_id_bytes.clone(),
             role: NodeRole::Worker as i32,
+            serialized_addr: serde_json::to_vec(&EndpointAddr::new(peer_id)).unwrap(),
             ..Default::default()
         }],
     };
@@ -902,6 +910,7 @@ fn gossip_rejects_sender_id_mismatch_or_invalid_endpoint_len() {
     assert!(err.to_string().contains("sender_id mismatch"));
 
     let bad_endpoint_frame = GossipFrame {
+        peer_index: None,
         signed_records: Vec::new(),
         signed_cache_affinity: Vec::new(),
         r#gen: NODE_PROTOCOL_GENERATION,
@@ -935,6 +944,7 @@ fn transitive_peer_update_refreshes_metadata_fields() {
     existing.available_models = vec!["OldModel-Q4_K_M".to_string()];
     existing.models = vec!["OldModel-Q4_K_M".to_string()];
     existing.requested_models = vec!["OldModel-Q4_K_M".to_string()];
+    existing.explicit_model_interests = vec!["Org/OldModel-GGUF@main:Q4_K_M".to_string()];
 
     let meta = CompactModelMetadata {
         model_key: "NewModel-Q4_K_M".to_string(),
@@ -967,6 +977,7 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         addrs: Default::default(),
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -1020,6 +1031,13 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         claimed_log_head: None,
     };
 
+    let mut indirect = existing.clone();
+    indirect.admitted = false;
+    apply_transitive_ann(&mut indirect, &addr, &ann, make_test_endpoint_id(0xee), NOW);
+    assert!(indirect.requested_models.is_empty());
+    assert!(indirect.explicit_model_interests.is_empty());
+
+    assert!(existing.is_admitted());
     apply_transitive_ann(&mut existing, &addr, &ann, make_test_endpoint_id(0xee), NOW);
 
     assert!(
@@ -1031,15 +1049,11 @@ fn transitive_peer_update_refreshes_metadata_fields() {
         vec!["NewModel-Q4_K_M".to_string()],
         "models must be refreshed from transitive gossip"
     );
-    assert_eq!(
-        existing.requested_models,
-        vec!["NewModel-Q4_K_M".to_string()],
-        "requested_models must be refreshed from transitive gossip"
-    );
+    // Relayed values cannot replace or erase what the peer told us directly.
+    assert_eq!(existing.requested_models, ["OldModel-Q4_K_M"]);
     assert_eq!(
         existing.explicit_model_interests,
-        vec!["Org/NewModel-GGUF@main:Q4_K_M".to_string()],
-        "explicit_model_interests must be refreshed from transitive gossip"
+        ["Org/OldModel-GGUF@main:Q4_K_M"]
     );
     assert!(existing.available_model_metadata.is_empty());
     assert!(existing.available_model_sizes.is_empty());
@@ -1070,6 +1084,7 @@ fn transitive_peer_merge_preserves_richer_direct_address() {
         addrs: weak_addrs,
     };
     let ann = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: weak_addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -1145,6 +1160,7 @@ fn transitive_peer_merge_preserves_richer_direct_address() {
         addrs: richer_addrs,
     };
     let ann2 = super::PeerAnnouncement {
+        peer_rtt_ms: Default::default(),
         addr: richer_addr.clone(),
         role: super::NodeRole::Worker,
         first_joined_mesh_ts: None,
@@ -1742,7 +1758,10 @@ fn decode_gossip_payload_and_plugin_keys(
     protocol: ControlProtocol,
     remote: EndpointId,
     buf: &[u8],
-) -> anyhow::Result<crate::protocol::GossipWithPluginKeys> {
+) -> anyhow::Result<(
+    Vec<(EndpointAddr, super::PeerAnnouncement)>,
+    crate::mesh::plugin_keys::Announced,
+)> {
     crate::protocol::decode_gossip_frame_and_plugin_keys(protocol, remote, buf)
         .map(|(inbound, keys)| (inbound.announcements, keys))
 }

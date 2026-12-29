@@ -17,6 +17,11 @@ pub fn requires_trusted_local_access(method: &str, path: &str) -> bool {
     if path == "/api/logs" || path.starts_with("/api/logs/") {
         return true;
     }
+    // Synthetic runtime fault/state controls exist only in dev/verification
+    // builds, and stay strictly loopback-only when present.
+    if path == "/api/sim" || path.starts_with("/api/sim/") {
+        return true;
+    }
     // The operator's local routing blocks: reading them shows which peers
     // this node avoids, and writing them changes routing.
     if path == "/api/peer-blocks" || path.starts_with("/api/peer-blocks/") {
@@ -83,6 +88,7 @@ pub fn requires_json_content_type(method: &str, path: &str) -> bool {
         ("POST", "/api/runtime/control/kv-cache")
             | ("POST", "/api/runtime/kv-cache/prune")
             | ("DELETE", "/api/runtime/kv-cache")
+            | ("POST", "/api/sim/fault")
     )
 }
 
@@ -147,16 +153,21 @@ fn request_header<'a>(
     raw_request: &'a [u8],
     name: &str,
 ) -> Result<Option<&'a str>, HeaderParseError> {
-    let mut headers = [httparse::EMPTY_HEADER; 64];
+    let mut headers = [httparse::EMPTY_HEADER; 128];
     let mut request = httparse::Request::new(&mut headers);
     match request.parse(raw_request).map_err(|_| HeaderParseError)? {
         httparse::Status::Complete(_) => {}
         httparse::Status::Partial => return Err(HeaderParseError),
     }
-    request
+    let mut matching = request
         .headers
         .iter()
-        .find(|header| header.name.eq_ignore_ascii_case(name))
+        .filter(|header| header.name.eq_ignore_ascii_case(name));
+    let first = matching.next();
+    if (name == "host" || name == "origin") && matching.next().is_some() {
+        return Err(HeaderParseError);
+    }
+    first
         .map(|header| std::str::from_utf8(header.value).map_err(|_| HeaderParseError))
         .transpose()
 }

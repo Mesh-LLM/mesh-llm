@@ -21,7 +21,7 @@ The canonical repo-local skills live under `.agents/skills/`; the selectable rel
 
 ## Building
 
-Always use `just`. Never build manually. Bare `just` (or `just build`) builds the Skippy runtime from source at the commit pinned in `Cargo.lock` into `target/debug/native-runtimes` (or downloads a published release runtime when that commit is a release), then the MeshLLM host and its console; `just mesh` builds the host alone. Another Skippy source is selected with `scripts/skippy-source.sh`, and `MESH_LLM_RUNTIME_FROM_SOURCE=1` forces a source build. `just release-build` builds the release host and no runtime.
+Always use `just`. Never build manually. Bare `just` (or `just build`) builds the Skippy runtime from source at the commit pinned in `Cargo.lock` into `target/debug/native-runtimes` (or downloads a published release runtime when that commit is a release), then the MeshLLM host and its console; `just mesh` builds the host alone. Another Skippy source is selected with `scripts/skippy-source.sh`, and `MESH_LLM_RUNTIME_FROM_SOURCE=1` forces a source build. `just release-build` builds the release host and no runtime. For fast local verification without building Skippy or downloading models, `just build-sim` builds the debug host with `--features synthetic-runtime` (never enabled in default or release builds).
 
 `cargo check` and `cargo build` do not count as complete product builds: they skip the console, and `cargo check` produces no binary. See `mesh/AGENTS.md` for packaging commands and `CONTRIBUTING.md` for the full workflow.
 
@@ -132,6 +132,22 @@ Run Cargo commands serially. Do not run multiple Cargo commands in parallel: thi
   keeps stale results from superseded runs.
 
 Repository automation is plain `just` recipes and scripts under `scripts/`, with their tests under `scripts/tests/`. The `tools/xtask` crate and its `cargo xtool` and `cargo xtask` commands were removed with the in-tree Skippy build; do not call them or bring them back. Put logic in a script that can run locally, not in workflow YAML, and wire a new script test into `just lint`.
+
+### Synthetic runtime and virtual hardware personas
+
+When verifying changes to multi-node QUIC routing, gossip, capacity/VRAM math, hardware tiers, `--max-vram`, pinned GPUs, OpenAI streaming/tool-calling, guardrails, request logging, error handling, or the live web console, prefer the compile-gated `synthetic-runtime` build instead of waiting for Skippy builds or multi-GB GGUF downloads:
+
+```bash
+just build-sim                                 # debug binary with --features synthetic-runtime (pass ui=1 to rebuild console)
+just test-sim                                  # unit tests + 2-node live persona, routing, tool-call, and fault smoke
+just sim-cluster --preset hetero-2node --hold  # isolated cluster on ephemeral ports; prints JSON manifest, cleans up on exit
+```
+
+- **Presets (`--preset`)**: `single`, `host-client`, `hetero-2node` (`8gb-rtx4060` + `mac-64gb-unified`), `failover-2host`, or custom topologies via repeatable `--node name=ID,role=serve|client,persona=NAME,model=sim://...,join=PEER`.
+- **Virtual hardware personas (`MESH_LLM_SIM_HARDWARE`)**: `cpu-only-16gb`, `8gb-rtx4060`, `24gb-rtx4090`, `2x24gb-3090`, `mac-64gb-unified`, `mac-128gb-unified`, `rocm-gfx1151`, `mi300x-192gb`, inline JSON, or `@path.json`. Personas flow through the production `hardware::survey()` and VRAM/RAM-offload formulas, including `mesh-llm gpus --json`.
+- **Virtual zero-weight models (`--model sim://...`)**: `sim://small-1b`, `sim://qwen3-8b`, `sim://vision-7b`, `sim://coder-32b`, `sim://llama-70b`, `sim://moe-120b`, `sim://embed-small`, or custom parameterized refs like `sim://custom?size_gb=12&ctx=16384&vision=true&reasoning=true&tools=true`.
+- **Live fault injection & counters** (trusted loopback management API, `Content-Type: application/json`): `GET /api/sim/state` and `POST /api/sim/fault` (`fail_load_error`, `fail_next_requests`, `fail_error_kind`, `fail_mid_stream_after_tokens`, `stall_after_tokens`/`stall_ms`, `ttft_ms`, `token_delay_ms`, `override_reply`, `force_tool_call`, `reset`).
+- **Guardrails**: `synthetic-runtime` is never enabled in default or release builds, and active synthetic nodes hard-refuse `--publish`, `--auto`, and `--discover`. When editing synthetic-runtime code, run Clippy with both default features and `--features synthetic-runtime`. See `mesh/docs/design/TESTING.md` for full details.
 
 ### Tests in clean build environments
 

@@ -1,6 +1,6 @@
 use super::*;
 use mesh_llm_membership::adopted_membership::RequirementAwareMeshState;
-use mesh_llm_types::mesh::{DEMAND_TTL_SECS, merge_demand};
+use mesh_llm_types::mesh::DEMAND_TTL_SECS;
 use serde_json::json;
 use std::net::SocketAddr;
 
@@ -26,7 +26,9 @@ pub(crate) use routing_telemetry::InferenceAttemptReport;
 pub use startup::detect_local_fit_bytes;
 #[cfg(test)]
 pub(crate) use startup::hardware_snapshot_for_start;
+pub(super) use startup::uses_ephemeral_key;
 pub(crate) use startup::{StartupResolution, stamp_plugin_event_source, startup_transport_config};
+pub(crate) use startup::{forwarded_external_addrs, host_env_var};
 
 /// Upper bound on how long shutdown waits for one iroh endpoint to close.
 ///
@@ -95,6 +97,12 @@ pub struct Node {
     pub(crate) local_mesh_requirements: crate::MeshRequirements,
     pub(crate) state: Arc<Mutex<MembershipState>>,
     pub(crate) gossip_verification: Arc<super::signed_records::VerificationGate>,
+    /// Shared with this node's memberships, because the memory is too.
+    pub(crate) unadmitted_decodes: Arc<super::pre_admission::UnadmittedDecodes>,
+    /// Node-wide permit pool bounding concurrent inbound mesh connections.
+    pub(crate) inbound_connection_slots: Arc<tokio::sync::Semaphore>,
+    #[cfg(test)]
+    pub(crate) test_admission_deadline: Option<std::time::Duration>,
     pub(crate) gossip_encoder: Arc<crate::protocol::GossipFrameEncoder>,
     pub(crate) gossip_reply_limiter: Arc<super::gossip::reply_limit::GossipReplyLimiter>,
     pub(super) peer_discovery: Arc<Mutex<super::gossip::PendingDiscovery>>,
@@ -123,13 +131,16 @@ pub struct Node {
     /// See `Node::startup_model_may_be`.
     pub(crate) startup_models_resolving: Arc<Mutex<StartupResolution>>,
     pub(crate) explicit_model_interests: Arc<Mutex<Vec<String>>>,
-    /// Mesh-wide demand map — merged from gossip + local API requests.
-    /// This is the single source of truth for "what does the mesh want?"
+    /// Demand this node saw itself, from its API and peer requests. It is
+    /// not gossiped, so it says what this node was asked for, not the mesh.
     pub(crate) model_demand: Arc<std::sync::Mutex<HashMap<String, ModelDemand>>>,
     pub(crate) requirement_mesh_state: Arc<Mutex<Option<RequirementAwareMeshState>>>,
-    /// Tests opt into membership persistence with an explicit temporary file.
+    /// The membership file of a scoped identity, or a temporary one in a test.
+    /// Without it, `state_owner` decides.
     pub(crate) adopted_membership_file: Option<std::path::PathBuf>,
     pub(crate) identity_state_dir: Option<std::path::PathBuf>,
+    /// Whose saved state this node uses where it has no `identity_state_dir`.
+    pub(crate) state_owner: super::state_owner::StateOwner,
     /// The directory under which this node keeps `receipt-evidence/`, resolved
     /// once at construction. `None` keeps no evidence: isolated and membership
     /// nodes, and a node whose state directory cannot be resolved.
@@ -180,11 +191,7 @@ pub struct Node {
     pub(crate) runtime_data_producer: crate::runtime_data::RuntimeDataProducer,
     pub(crate) tunnel_tx:
         tokio::sync::mpsc::Sender<(iroh::endpoint::SendStream, iroh::endpoint::RecvStream)>,
-    pub(crate) tunnel_http_tx: tokio::sync::mpsc::Sender<(
-        EndpointId,
-        iroh::endpoint::SendStream,
-        iroh::endpoint::RecvStream,
-    )>,
+    pub(crate) tunnel_http_tx: tokio::sync::mpsc::Sender<crate::mesh::pre_admission::HttpTunnel>,
     pub(crate) stage_transport_tx: tokio::sync::mpsc::Sender<(
         EndpointId,
         iroh::endpoint::SendStream,
@@ -217,6 +224,7 @@ pub struct Node {
     pub(crate) owner_summary: Arc<Mutex<OwnershipSummary>>,
     pub(crate) control_listener: Arc<Mutex<Option<ControlListenerLifecycle>>>,
     pub(crate) trust_store: Arc<Mutex<TrustStore>>,
+    pub(crate) trust_store_source: Option<super::TrustStoreSource>,
     pub(crate) trust_policy: TrustPolicy,
     /// Nodes besides this one that may serve its private requests.
     pub(crate) private_nodes: super::private_nodes::PrivateNodes,
@@ -267,6 +275,8 @@ pub struct Node {
     pub(crate) drain_timeout_max_secs: u64,
     /// Whether a peer's stage request may fetch model files this node lacks.
     pub(crate) peer_stage_source_fetch: crate::inference::skippy::StageSourceFetch,
+    /// The device `serve --device` limits this node to. A peer's stage load can't name it.
+    pub(crate) stage_device: Option<skippy_protocol::StageDevice>,
     pub(crate) runtime_intents: Arc<std::sync::Mutex<Vec<crate::runtime::DesiredRuntimeIntent>>>,
     pub(crate) runtime_instance_lifecycles: Arc<
         std::sync::Mutex<
@@ -288,6 +298,43 @@ pub struct Node {
     pub(crate) local_endpoints: LocalEndpoints,
     /// A membership node: it keeps to the one mesh it was started for.
     pub(crate) is_membership: bool,
+    pub(crate) local_stream_mode: Arc<AtomicLocalStreamMode>,
+}
+
+/// Atomic wrapper around [`skippy_inference_api::LocalStreamMode`], keeping
+/// its integer representation in one place.
+pub(crate) struct AtomicLocalStreamMode(std::sync::atomic::AtomicU8);
+
+impl AtomicLocalStreamMode {
+    pub(crate) fn new(mode: skippy_inference_api::LocalStreamMode) -> Self {
+        Self(std::sync::atomic::AtomicU8::new(Self::encode(mode)))
+    }
+
+    pub(crate) fn load(&self) -> skippy_inference_api::LocalStreamMode {
+        match self.0.load(std::sync::atomic::Ordering::Acquire) {
+            1 => skippy_inference_api::LocalStreamMode::ExperimentalStreaming,
+            _ => skippy_inference_api::LocalStreamMode::Legacy,
+        }
+    }
+
+    #[cfg(any(test, feature = "bench-support"))]
+    pub(crate) fn store(&self, mode: skippy_inference_api::LocalStreamMode) {
+        self.0
+            .store(Self::encode(mode), std::sync::atomic::Ordering::Release);
+    }
+
+    fn encode(mode: skippy_inference_api::LocalStreamMode) -> u8 {
+        match mode {
+            skippy_inference_api::LocalStreamMode::Legacy => 0,
+            skippy_inference_api::LocalStreamMode::ExperimentalStreaming => 1,
+        }
+    }
+}
+
+impl Default for AtomicLocalStreamMode {
+    fn default() -> Self {
+        Self::new(skippy_inference_api::LocalStreamMode::Legacy)
+    }
 }
 
 pub(crate) struct PeerDownReport {
@@ -798,6 +845,8 @@ impl Node {
             #[cfg(test)]
             adopted_membership_file: None,
             identity_state_dir: None,
+            // A test node leaves the home folder alone unless the test says otherwise.
+            state_owner: super::state_owner::StateOwner::Nobody,
             receipt_evidence_dir: None,
             full_model_only: false,
             mesh_id: Arc::new(Mutex::new(None)),
@@ -805,6 +854,10 @@ impl Node {
             mesh_policy_hash: Arc::new(Mutex::new(None)),
             signed_genesis_policy: Arc::new(Mutex::new(None)),
             gossip_verification: Arc::default(),
+            unadmitted_decodes: Arc::default(),
+            inbound_connection_slots: Arc::new(tokio::sync::Semaphore::new(
+                super::pre_admission::MAX_INBOUND_CONNECTIONS,
+            )),
             gossip_encoder: Arc::default(),
             gossip_reply_limiter: Arc::default(),
             peer_discovery: Arc::default(),
@@ -856,6 +909,7 @@ impl Node {
             owner_summary: Arc::new(Mutex::new(OwnershipSummary::default())),
             control_listener: Arc::new(Mutex::new(None)),
             trust_store: Arc::new(Mutex::new(TrustStore::default())),
+            trust_store_source: None,
             trust_policy: TrustPolicy::Off,
             private_nodes: Default::default(),
             request_tier_owners: Default::default(),
@@ -884,10 +938,13 @@ impl Node {
             drain_timeout_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_SECS,
             drain_timeout_max_secs: mesh_llm_config::DEFAULT_DRAIN_TIMEOUT_MAX_SECS,
             peer_stage_source_fetch: Default::default(),
+            stage_device: None,
             runtime_intents: Arc::new(std::sync::Mutex::new(Vec::new())),
             runtime_instance_lifecycles: Arc::new(std::sync::Mutex::new(HashMap::new())),
             owner_lifecycle_response_cache: OwnerLifecycleResponseCache::default(),
             test_apply_config_deadline: Arc::default(),
+            #[cfg(test)]
+            test_admission_deadline: None,
             native_model_lifecycle: Arc::default(),
             model_intent_tx: Arc::new(tokio::sync::Mutex::new(None)),
             memberships: MeshMemberships::default(),
@@ -895,6 +952,7 @@ impl Node {
             unsaved_owner_attestation: Arc::default(),
             local_endpoints: LocalEndpoints::default(),
             is_membership: false,
+            local_stream_mode: Arc::new(AtomicLocalStreamMode::default()),
         }
     }
 
@@ -1007,6 +1065,16 @@ impl Node {
 impl Node {
     pub fn id(&self) -> EndpointId {
         self.endpoint.id()
+    }
+
+    pub(crate) fn local_stream_mode(&self) -> skippy_inference_api::LocalStreamMode {
+        self.local_stream_mode.load()
+    }
+
+    #[cfg(any(test, feature = "bench-support"))]
+    #[doc(hidden)]
+    pub(crate) fn set_local_stream_mode(&self, mode: skippy_inference_api::LocalStreamMode) {
+        self.local_stream_mode.store(mode);
     }
 
     pub async fn role(&self) -> NodeRole {
@@ -1201,10 +1269,7 @@ impl Node {
     }
 
     pub async fn set_plugin_manager(&self, plugin_manager: crate::plugin::PluginManager) {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
+        let peers = self.peers_for_mesh_snapshot(&plugin_manager, None).await;
         plugin_manager.expect_mesh_snapshots();
         *self.plugin_manager.lock().await = Some(plugin_manager.clone());
         self.broadcast_existing_mesh_snapshot(&plugin_manager, peers)
@@ -1227,30 +1292,6 @@ impl Node {
                 }
             }
         });
-    }
-
-    pub(crate) async fn emit_plugin_mesh_event(
-        &self,
-        kind: crate::plugin::proto::mesh_event::Kind,
-        peer: Option<&PeerInfo>,
-        detail_json: String,
-    ) {
-        let plugin_manager = self.plugin_manager.lock().await.clone();
-        if let Some(plugin_manager) = plugin_manager
-            && let Err(err) = plugin_manager
-                .broadcast_mesh_event(
-                    self.build_mesh_event(kind, peer.map(peer_info_to_mesh_peer), detail_json)
-                        .await,
-                )
-                .await
-        {
-            tracing::debug!(
-                "Failed to deliver plugin mesh event {:?} for {}: {err}",
-                kind,
-                peer.map(|p| p.id.fmt_short().to_string())
-                    .unwrap_or_else(|| self.endpoint.id().fmt_short().to_string())
-            );
-        }
     }
 
     pub(crate) async fn update_peer_rtt(&self, id: EndpointId, rtt_ms: u32) {
@@ -1325,15 +1366,7 @@ impl Node {
     }
 
     async fn regossip_connections(&self) {
-        let conns: Vec<(EndpointId, Connection)> = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .map(|(id, c)| (*id, c.clone()))
-                .collect()
-        };
-        for (peer_id, conn) in conns {
+        for (peer_id, conn) in self.mesh_data_connections().await {
             let node = self.clone();
             tokio::spawn(async move {
                 if let Err(e) = node.initiate_gossip(conn, peer_id).await {
@@ -1347,15 +1380,7 @@ impl Node {
     /// Used by: (1) passive nodes' periodic 60s heartbeat, (2) background
     /// refresh on tunnel failure so future requests have fresh routing.
     pub async fn gossip_one_peer(&self) {
-        let conn = {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .next()
-                .map(|(id, c)| (*id, c.clone()))
-        };
-        if let Some((peer_id, conn)) = conn {
+        if let Some((peer_id, conn)) = self.mesh_data_connections().await.into_iter().next() {
             let _ = self.initiate_gossip_inner(conn, peer_id, false).await;
         }
     }
@@ -1399,8 +1424,20 @@ impl Node {
     /// Requirement-aware meshes keep their policy-derived ID, and private
     /// meshes keep first-heard adoption: an SDK membership in one keeps a fixed
     /// ID and refuses peers that announce another, so moving would cut a worker
-    /// off from it.
+    /// off from it. Any peer may give this node its first ID, but only a peer
+    /// it would relay ([`Node::relays_peer`]) may move it lower.
+    pub(crate) async fn set_mesh_id_from_peer(&self, peer: EndpointId, id: String) {
+        let may_move_lower = self.relays_peer(peer).await;
+        self.apply_mesh_id(id, may_move_lower).await;
+    }
+
+    /// Adopt `id` as if a peer this node relays announced it.
+    #[cfg(test)]
     pub async fn set_mesh_id(&self, id: String) {
+        self.apply_mesh_id(id, true).await;
+    }
+
+    async fn apply_mesh_id(&self, id: String, may_move_lower: bool) {
         if let Some(state) = self.requirement_mesh_state.lock().await.clone()
             && state.mesh_id != id
         {
@@ -1411,7 +1448,7 @@ impl Node {
             );
             return;
         }
-        if self.adopt_announced_mesh_id(id).await {
+        if self.adopt_announced_mesh_id(id, may_move_lower).await {
             self.mesh_id_changed.send_replace(());
             self.emit_plugin_mesh_event(
                 crate::plugin::proto::mesh_event::Kind::MeshIdUpdated,
@@ -1424,7 +1461,7 @@ impl Node {
 
     /// Store `id` when the node has none, or when it is a lower ID of an
     /// unrestricted public mesh. Returns whether the stored ID changed.
-    async fn adopt_announced_mesh_id(&self, id: String) -> bool {
+    async fn adopt_announced_mesh_id(&self, id: String, may_move_lower: bool) -> bool {
         let converges = self.public_mesh
             && !self.is_membership
             && self.local_mesh_requirements.is_unrestricted();
@@ -1432,6 +1469,12 @@ impl Node {
         match current.as_deref() {
             None => {}
             Some(ours) if converges && id.as_str() < ours => {
+                if !may_move_lower {
+                    tracing::debug!(
+                        "ignoring mesh ID '{id}' from a peer without an accepted provider verdict"
+                    );
+                    return false;
+                }
                 tracing::info!("mesh ID converged from {ours} to {id}");
             }
             Some(_) => return false,

@@ -234,6 +234,8 @@ pub(super) fn stage_control_request_to_proto(
         r#gen: skippy_protocol::STAGE_PROTOCOL_GENERATION,
         requester_id: requester_id.as_bytes().to_vec(),
         command: Some(command),
+        traceparent: None,
+        tracestate: None,
     };
     skippy_protocol::validate_stage_control_request(&frame)
         .map_err(|error| anyhow::anyhow!("invalid outbound stage-control request: {error}"))?;
@@ -711,6 +713,9 @@ fn stage_activation_codec_to_proto(
         skippy_protocol::StageActivationCodec::Fp8E5m2RowF32RneV1 => {
             skippy_stage_proto::StageActivationCodec::Fp8E5m2RowF32RneV1
         }
+        skippy_protocol::StageActivationCodec::Turbo4Group128V1 => {
+            skippy_stage_proto::StageActivationCodec::Turbo4Group128V1
+        }
     }
 }
 
@@ -738,6 +743,9 @@ fn stage_activation_codec_from_proto(
         }
         Ok(skippy_stage_proto::StageActivationCodec::Fp8E5m2RowF32RneV1) => {
             Ok(skippy_protocol::StageActivationCodec::Fp8E5m2RowF32RneV1)
+        }
+        Ok(skippy_stage_proto::StageActivationCodec::Turbo4Group128V1) => {
+            Ok(skippy_protocol::StageActivationCodec::Turbo4Group128V1)
         }
         _ => anyhow::bail!("unsupported generation-11 activation codec {value}"),
     }

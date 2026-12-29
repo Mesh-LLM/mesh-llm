@@ -5,6 +5,8 @@ mod audio_multipart_tests;
 mod responses_retention_tests;
 #[path = "request_parse/responses_validation_tests.rs"]
 mod responses_validation_tests;
+#[path = "request_parse/routing_metadata_tests.rs"]
+mod routing_metadata_tests;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 use tokio::net::TcpStream;
@@ -130,6 +132,27 @@ async fn stalled_request_bodies_fail_after_the_body_read_deadline() {
         .expect("a stalled body must fail within the body read deadline");
         assert!(read.is_err());
         drop(client);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_continue_writes_expire_for_both_body_framings() {
+    for framing in ["Content-Length: 10", "Transfer-Encoding: chunked"] {
+        let (mut client, mut server) = tokio::io::duplex(256);
+        // Exhaust only the response direction while the headers can still arrive.
+        server.write_all(&[0; 256]).await.unwrap();
+        let head = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n{framing}\r\nExpect: 100-continue\r\n\r\n"
+        );
+        client.write_all(head.as_bytes()).await.unwrap();
+        let error = tokio::time::timeout(
+            HTTP_BODY_READ_GRACE * 2,
+            read_http_request_with_limits(&mut server, HTTP_READ_LIMITS, None),
+        )
+        .await
+        .expect("the interim write must time out")
+        .unwrap_err();
+        assert_eq!(error.to_string(), "timed out writing HTTP 100 Continue");
     }
 }
 
@@ -737,6 +760,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         path: "/v1/chat/completions".to_string(),
         client_path: "/v1/chat/completions".to_string(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: Some(body),
         body_json_attempted: true,
         body_bytes: Some(body_bytes),
@@ -750,6 +774,7 @@ fn public_model_alias_rewrites_request_to_internal_model_name() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -919,16 +944,13 @@ async fn chat_existing_template_kwargs_survive_forwarding_rewrite() {
 
     assert_eq!(forwarded["max_tokens"], serde_json::json!(32));
     assert!(forwarded.get("max_completion_tokens").is_none());
-    // Skippy 0.80.16 normalizes a forwarded Chat request with its serving
-    // policy: an explicit `reasoning_effort` is written into the template
-    // kwargs and decides `enable_thinking`, while kwargs the request did not
-    // name (here `custom`) survive untouched.
+    // Preserve the caller's opt-out and unrelated template options.
     assert_eq!(
         forwarded["chat_template_kwargs"],
         serde_json::json!({
             "custom": "kept",
-            "enable_thinking": true,
-            "reasoning_effort": "low"
+            "enable_thinking": false,
+            "reasoning_effort": "none"
         })
     );
 }
@@ -1135,24 +1157,47 @@ fn audio_upload_limits_are_path_scoped() {
 #[tokio::test]
 async fn document_ocr_upload_extracts_model_from_multipart() {
     let body = b"--ocr\r\nContent-Disposition: form-data; name=\"file\"; filename=\"page.png\"\r\n\r\nimage\r\n--ocr\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ndatalab/indra-ocr\r\n--ocr--\r\n";
-    let headers = format!(
-        "POST /mesh/v1/documents/ocr HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
-        body.len()
-    )
-    .into_bytes();
-    let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
-    assert_eq!(request.model_name.as_deref(), Some("datalab/indra-ocr"));
-    assert_eq!(request.body_len_bytes, body.len());
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/skippy/v1/documents/ocr",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/similarity",
+        "/mesh/v1/images/depth",
+        "/skippy/v1/images/depth",
+        "/skippy/v1/images/classify",
+    ] {
+        let headers = format!(
+            "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=ocr\r\nContent-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        let request = read_request_from_parts(vec![headers, body.to_vec()]).await;
+        assert_eq!(
+            request.model_name.as_deref(),
+            Some("datalab/indra-ocr"),
+            "{path}"
+        );
+        assert_eq!(request.body_len_bytes, body.len(), "{path}");
+    }
 }
 
 #[test]
 fn document_ocr_upload_limits_are_path_scoped() {
-    let limits = body_limits_for_path("/mesh/v1/documents/ocr?trace=1", HTTP_READ_LIMITS);
-    assert_eq!(limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES);
-    assert_eq!(
-        limits.max_chunked_wire_bytes,
-        MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES
-    );
+    for path in [
+        "/mesh/v1/documents/ocr?trace=1",
+        "/mesh/v1/images/similarity",
+        "/skippy/v1/images/classify",
+    ] {
+        let limits = body_limits_for_path(path, HTTP_READ_LIMITS);
+        assert_eq!(
+            limits.max_body_bytes, MAX_DOCUMENT_UPLOAD_BODY_BYTES,
+            "{path}"
+        );
+        assert_eq!(
+            limits.max_chunked_wire_bytes, MAX_DOCUMENT_UPLOAD_CHUNKED_WIRE_BYTES,
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1254,6 +1299,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             path: "/v1/chat/completions".to_string(),
             client_path: "/v1/chat/completions".to_string(),
             request_id: RequestId::default(),
+            client_nonce: ClientNonce::mint(),
             body_json: None,
             body_json_attempted: false,
             body_bytes: None,
@@ -1267,6 +1313,7 @@ fn test_rewrite_model_field_updates_body_and_content_length() {
             correlation_id: None,
             exchange_observation_id: None,
             exchange_seq: 0,
+            parent_exchange_id: None,
             automatic_repick: 0,
             automatic_route: false,
             trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1306,6 +1353,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         path: path.into(),
         client_path: path.into(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: None,
         body_json_attempted: true,
         body_bytes: body.map(ToOwned::to_owned),
@@ -1319,6 +1367,7 @@ fn artifact_media_kind_is_closed_to_parsed_openai_json_routes() {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1524,6 +1573,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         path: "/v1/chat/completions".to_owned(),
         client_path: "/v1/chat/completions".to_owned(),
         request_id: RequestId::default(),
+        client_nonce: ClientNonce::mint(),
         body_json: None,
         body_json_attempted: false,
         body_bytes: None,
@@ -1537,6 +1587,7 @@ fn request_with_raw(raw: &[u8]) -> BufferedHttpRequest {
         correlation_id: None,
         exchange_observation_id: None,
         exchange_seq: 0,
+        parent_exchange_id: None,
         automatic_repick: 0,
         automatic_route: false,
         trust: crate::network::request_trust::RequestTrust::UNRESTRICTED,
@@ -1649,4 +1700,57 @@ async fn supported_websocket_upgrades_keep_bytes_after_the_head() {
         "{:?}",
         String::from_utf8_lossy(&other.raw)
     );
+}
+
+#[test]
+fn loopback_accepts_docker_bridge_and_rejects_duplicate_authorities() {
+    let ip = std::net::Ipv4Addr::LOCALHOST.into();
+    assert!(trusted_openai_headers(
+        ip,
+        b"GET /v1/models HTTP/1.1\r\nHost: host.docker.internal:9337\r\n\r\n"
+    ));
+    for extra in ["Host: example.org", "Origin: https://example.org"] {
+        let raw = format!(
+            "GET /v1/models HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\n{extra}\r\n\r\n"
+        );
+        assert!(!trusted_openai_headers(ip, raw.as_bytes()));
+    }
+}
+
+#[tokio::test]
+async fn forwarding_preserves_opt_out_and_leaves_implicit_budgets_to_the_server() {
+    for (extra, thinking, budget) in [
+        (
+            serde_json::json!({"reasoning_effort":"high","enable_thinking":false}),
+            false,
+            None,
+        ),
+        (serde_json::json!({"reasoning_effort":"low"}), true, None),
+        (serde_json::json!({"enable_thinking":true}), true, None),
+        (
+            serde_json::json!({"reasoning_effort":"high","reasoning":{"max_tokens":512}}),
+            true,
+            Some(512),
+        ),
+    ] {
+        let mut body = serde_json::json!({
+            "model":"qwen", "messages":[{"role":"user","content":"hi"}], "max_tokens":4096
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let body = body.to_string();
+        let raw = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        );
+        let request = read_request_from_parts(vec![raw.into_bytes()]).await;
+        let forwarded = parse_json_body_from_http_request(&request.raw).unwrap();
+        assert_eq!(
+            forwarded["chat_template_kwargs"]["enable_thinking"],
+            thinking
+        );
+        assert_eq!(forwarded["reasoning"]["max_tokens"].as_u64(), budget);
+    }
 }

@@ -2,68 +2,11 @@ use crate::inference::election;
 use crate::mesh;
 use crate::network::router;
 
-pub(super) const REQUEST_TOKEN_MARGIN: u32 = 256;
-
-/// Decode headroom Skippy admission reserves, as a `u32` for token arithmetic.
-fn decode_headroom_tokens() -> u32 {
-    saturating_u32(skippy_serving::DECODE_BATCH_HEADROOM_TOKENS)
-}
-
-fn saturating_u32(value: usize) -> u32 {
-    value.try_into().unwrap_or(u32::MAX)
-}
-
-pub(super) fn ceil_div_u32(value: u32, divisor: u32) -> u32 {
-    value.saturating_add(divisor - 1) / divisor
-}
-
-#[cfg(test)]
-fn request_budget_tokens(body: &serde_json::Value) -> Option<u32> {
-    let serialized = serde_json::to_vec(body).ok()?;
-    let completion_tokens = [
-        "max_completion_tokens",
-        "max_tokens",
-        "max_output_tokens",
-        "n_predict",
-    ]
-    .into_iter()
-    .find_map(|key| body.get(key).and_then(|value| value.as_u64()))
-    .map(|value| value.min(u32::MAX as u64) as u32);
-    request_budget_tokens_from_parts(serialized.len(), completion_tokens)
-}
-
-/// Context a request needs from a target, in tokens.
-///
-/// The completion term is deliberately *not* the client's `max_tokens`. That
-/// value is an upper bound, and clients commonly send an enormous one to mean
-/// "no limit" (Buzz Agent Desktop defaults to 65,536). Skippy admission only
-/// ever reserves `min(max_tokens, DECODE_BATCH_HEADROOM_TOKENS)`, so counting
-/// the full ceiling here made routing refuse requests the server would have
-/// served — issue #1350. Both layers now apply the same bound.
-pub(crate) fn request_budget_tokens_from_parts(
-    body_len_bytes: usize,
-    completion_tokens: Option<u32>,
-) -> Option<u32> {
-    if body_len_bytes == 0 {
-        return None;
-    }
-    let prompt_tokens = ceil_div_u32(saturating_u32(body_len_bytes), 4);
-    let completion_tokens = completion_tokens.unwrap_or(0).min(decode_headroom_tokens());
-    let requested_tokens = prompt_tokens.saturating_add(completion_tokens);
-    Some(
-        prompt_tokens
-            .saturating_add(completion_tokens)
-            .saturating_add(request_token_margin(requested_tokens)),
-    )
-}
-
-pub(super) fn request_token_margin(requested_tokens: u32) -> u32 {
-    const MIN_REQUEST_TOKEN_MARGIN: u32 = 16;
-    if requested_tokens == 0 {
-        return 0;
-    }
-    ceil_div_u32(requested_tokens, 4).clamp(MIN_REQUEST_TOKEN_MARGIN, REQUEST_TOKEN_MARGIN)
-}
+pub(crate) use mesh_llm_routing::context::request_budget_tokens_from_parts;
+const _: () = assert!(
+    mesh_llm_routing::context::DECODE_BATCH_HEADROOM_TOKENS as usize
+        == skippy_serving::DECODE_BATCH_HEADROOM_TOKENS
+);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct TargetThroughputRank {
@@ -450,13 +393,15 @@ pub(super) fn descriptor_for_model<'a>(
         .iter()
         .find(|descriptor| descriptor.identity.model_name == model_name)
         .or_else(|| {
-            descriptors.iter().find(|descriptor| {
-                super::model_names::public_model_id(
+            let candidates = descriptors.iter().map(|descriptor| {
+                let id = super::model_names::public_model_id(
                     &descriptor.identity.model_name,
                     Some(descriptor),
                     "",
-                ) == model_name
-            })
+                );
+                (descriptor, id)
+            });
+            mesh_llm_types::mesh::model_names::resolve_public_id(model_name, candidates)
         })
 }
 
@@ -578,57 +523,6 @@ mod tests {
         ));
     }
     #[test]
-    fn test_request_budget_tokens_includes_output_budget_and_scaled_margin() {
-        let body = serde_json::json!({
-            "model": "qwen",
-            "max_tokens": 512,
-            "messages": [{"role": "user", "content": "hello world"}],
-        });
-
-        let budget = request_budget_tokens(&body).unwrap();
-        let prompt_tokens = ceil_div_u32(serde_json::to_vec(&body).unwrap().len() as u32, 4);
-        assert_eq!(
-            budget,
-            prompt_tokens + 512 + request_token_margin(prompt_tokens + 512)
-        );
-    }
-
-    #[test]
-    fn test_request_budget_tokens_uses_bounded_margin_for_small_requests() {
-        let budget = request_budget_tokens_from_parts(128, Some(4)).unwrap();
-
-        assert!(
-            budget <= 256,
-            "small smoke requests should fit a tiny CI context: {budget}"
-        );
-    }
-
-    #[test]
-    fn test_request_budget_tokens_keeps_full_margin_for_large_requests() {
-        let budget = request_budget_tokens_from_parts(10_000, Some(512)).unwrap();
-
-        assert_eq!(budget, 2_500 + 512 + REQUEST_TOKEN_MARGIN);
-    }
-    #[test]
-    fn test_request_budget_tokens_bounds_generous_client_ceiling() {
-        // Regression for #1350: Buzz Agent Desktop defaults max_completion_tokens
-        // to 65,536, which meant a ~35.6 KB request "needed" 74,703 tokens and was
-        // refused by every 65,536-context target, even though Skippy admission
-        // would only have reserved prompt + 512.
-        let prompt_tokens = ceil_div_u32(35_644, 4);
-        let budget = request_budget_tokens_from_parts(35_644, Some(65_536)).unwrap();
-
-        assert_eq!(
-            budget,
-            prompt_tokens + 512 + request_token_margin(prompt_tokens + 512)
-        );
-        assert!(
-            budget <= 65_536,
-            "generous client ceiling should still fit a 65,536-token target: {budget}"
-        );
-    }
-
-    #[test]
     fn test_request_budget_tokens_matches_skippy_decode_headroom() {
         // Routing and Skippy admission must apply the same completion bound or
         // routing can refuse requests the backend would serve (#1350).
@@ -640,43 +534,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(huge, headroom);
-    }
-
-    #[test]
-    fn test_request_budget_tokens_still_counts_full_prompt() {
-        // Only the completion term is bounded. An oversized prompt must still be
-        // excluded from an undersized target.
-        let budget = request_budget_tokens_from_parts(400_000, None).unwrap();
-
-        assert!(budget > 65_536, "oversized prompt must not be bounded away");
-    }
-
-    #[test]
-    fn test_request_budget_tokens_bounds_all_completion_limit_aliases() {
-        let expected = request_budget_tokens_from_parts(1_024, Some(512)).unwrap();
-        for key in [
-            "max_completion_tokens",
-            "max_tokens",
-            "max_output_tokens",
-            "n_predict",
-        ] {
-            let body = serde_json::json!({ key: 65_536u64 });
-            let padded_len = 1_024;
-            let completion = body.get(key).and_then(|v| v.as_u64()).map(|v| v as u32);
-            assert_eq!(
-                request_budget_tokens_from_parts(padded_len, completion).unwrap(),
-                expected,
-                "{key} should be bounded like every other completion alias"
-            );
-        }
-    }
-
-    #[test]
-    fn test_request_budget_tokens_absent_completion_limit_reserves_nothing() {
-        let prompt_tokens = ceil_div_u32(1_024, 4);
-        let budget = request_budget_tokens_from_parts(1_024, None).unwrap();
-
-        assert_eq!(budget, prompt_tokens + request_token_margin(prompt_tokens));
     }
 
     fn throughput(milli: u64) -> Option<TargetThroughputRank> {

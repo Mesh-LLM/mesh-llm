@@ -6,9 +6,9 @@ use super::super::KvCachePolicy;
 use super::request_defaults::resolve_request_defaults;
 use super::speculative::resolve_speculative_config;
 use super::support::{
-    bool_or_auto_value, derive_fit_target_mib, has_explicit_prefill_controls, parse_gpu_layers,
-    parse_kv_offload_string, pick_owned, pick_string, pick_string_owned, pick_value,
-    reject_unsupported_hardware_controls, reject_unsupported_model_fit_controls,
+    bool_or_auto_value, derive_fit_target_mib, has_explicit_prefill_controls, non_auto_string,
+    parse_gpu_layers, parse_kv_offload_string, pick_owned, pick_string, pick_string_owned,
+    pick_value, reject_unsupported_hardware_controls, reject_unsupported_model_fit_controls,
     resolve_bool_or_auto, resolve_field_string, resolve_field_value, resolve_prefix_cache,
 };
 use super::types::{
@@ -386,10 +386,6 @@ fn resolve_cache_type_v(context: &ResolverContext<'_>, kv_policy: KvCachePolicy)
     )
 }
 
-fn non_auto_string(value: Option<&str>) -> Option<&str> {
-    value.filter(|item| !item.eq_ignore_ascii_case("auto"))
-}
-
 fn resolve_kv_offload(context: &ResolverContext<'_>) -> String {
     let model_kv_offload = context
         .model_fit
@@ -629,6 +625,7 @@ fn resolve_throughput_config(context: &ResolverContext<'_>) -> ResolvedThroughpu
         BUILTIN_PARALLEL,
     );
     let continuous_batching = resolve_continuous_batching(context, &throughput);
+    // `0` leaves the count to the runtime, which refuses a zero.
     let threads = pick_owned(
         context
             .model_throughput
@@ -636,7 +633,8 @@ fn resolve_throughput_config(context: &ResolverContext<'_>) -> ResolvedThroughpu
         context
             .global_throughput
             .and_then(|throughput| throughput.threads),
-    );
+    )
+    .filter(|threads| *threads > 0);
     let threads_batch = pick_owned(
         context
             .model_throughput
@@ -644,7 +642,8 @@ fn resolve_throughput_config(context: &ResolverContext<'_>) -> ResolvedThroughpu
         context
             .global_throughput
             .and_then(|throughput| throughput.threads_batch),
-    );
+    )
+    .filter(|threads| *threads > 0);
 
     let last_stage_decode_batch = resolve_last_stage_decode_batch(context);
     let pipeline_decode_groups = pick_owned(
@@ -740,6 +739,7 @@ fn resolve_execution_config(context: &ResolverContext<'_>) -> ResolvedSkippyExec
         model_skippy.and_then(|skippy| skippy.prefill_chunk_size),
         global_skippy.and_then(|skippy| skippy.prefill_chunk_size),
     )
+    .filter(|size| *size > 0)
     .map(|value| value as usize)
     .unwrap_or(BUILTIN_PREFILL_CHUNK_SIZE);
     let prefill_chunk_schedule = pick_owned(

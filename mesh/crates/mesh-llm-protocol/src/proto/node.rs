@@ -41,6 +41,14 @@ pub struct GossipFrame {
     /// reading PeerAnnouncement.cache_affinity in compatibility meshes.
     #[prost(message, repeated, tag = "5")]
     pub signed_cache_affinity: ::prost::alloc::vec::Vec<SignedCacheAffinity>,
+    /// Which signed node record the sender holds for each peer it relays, without
+    /// the record: one flag byte (bit 0: every such peer is listed), then 64 bytes
+    /// per peer in strictly ascending id order. Layout and rules are in
+    /// docs/design/message_protocol.md. Presence means the sender understands
+    /// compact gossip. Additive: older nodes ignore this field, and a receiver
+    /// treats a malformed value as absent.
+    #[prost(bytes = "vec", optional, tag = "6")]
+    pub peer_index: ::core::option::Option<::prost::alloc::vec::Vec<u8>>,
 }
 /// A node's self-description, signed with its endpoint key. Relays store and
 /// forward `signed` and `signature` unchanged; they never re-encode them.
@@ -335,6 +343,11 @@ pub struct PeerAnnouncement {
     /// peer model downloads, which is the legacy behavior.
     #[prost(bool, optional, tag = "55")]
     pub refuses_peer_model_downloads: ::core::option::Option<bool>,
+    /// This node's measured direct round trip to each peer it talks to, keyed by
+    /// the peer's endpoint id in hex (self entry only). Lets a split planner see
+    /// node-to-node latency, not just its own. Additive; older nodes ignore it.
+    #[prost(map = "string, uint32", tag = "56")]
+    pub peer_rtt_ms: ::std::collections::HashMap<::prost::alloc::string::String, u32>,
 }
 /// A public key a plugin on this node signs with, bound to this node by the
 /// node's own key, so a peer's plugin can check what that plugin signed without
@@ -842,6 +855,17 @@ pub struct ServedModelMetadata {
     pub input_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "18")]
     pub output_modalities: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(message, repeated, tag = "19")]
+    pub specialties: ::prost::alloc::vec::Vec<ModelSpecialty>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ModelSpecialty {
+    #[prost(string, tag = "1")]
+    pub domain: ::prost::alloc::string::String,
+    #[prost(string, optional, tag = "2")]
+    pub scope: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(string, optional, tag = "3")]
+    pub description: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ThinkingEfforts {

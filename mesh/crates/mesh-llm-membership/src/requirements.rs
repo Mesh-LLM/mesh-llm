@@ -12,10 +12,42 @@ use crate::release_attestation::{ReleaseBuildAttestation, parse_release_signer_p
 /// default `now`; host admission callers re-export it so the host and the
 /// policy evaluate freshness against the same clock.
 pub fn current_time_unix_ms() -> u64 {
-    std::time::SystemTime::now()
+    let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as u64
+        .as_millis() as u64;
+    #[cfg(feature = "test-support")]
+    let now = now.saturating_add_signed(test_clock::offset_ms());
+    now
+}
+
+/// Moves the clock above for the current thread, so a host test can let time
+/// pass or give one node a wrong clock.
+#[cfg(feature = "test-support")]
+pub mod test_clock {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ELAPSED_MS: Cell<i64> = const { Cell::new(0) };
+        static NODE_OFFSET_MS: Cell<i64> = const { Cell::new(0) };
+    }
+
+    pub(super) fn offset_ms() -> i64 {
+        ELAPSED_MS.get() + NODE_OFFSET_MS.get()
+    }
+
+    pub fn advance_ms(by: i64) {
+        ELAPSED_MS.set(ELAPSED_MS.get() + by);
+    }
+
+    pub fn set_node_offset_ms(offset: i64) {
+        NODE_OFFSET_MS.set(offset);
+    }
+
+    pub fn reset() {
+        ELAPSED_MS.set(0);
+        NODE_OFFSET_MS.set(0);
+    }
 }
 
 const MESH_GENESIS_POLICY_VERSION: u32 = 1;
@@ -27,6 +59,7 @@ const SIGNED_BOOTSTRAP_TOKEN_DOMAIN_TAG: &[u8] = b"mesh-llm-bootstrap-token-v1:"
 const DIRECT_NODE_ADMISSION_PROOF_VERSION: u32 = 1;
 const DIRECT_NODE_ADMISSION_PROOF_DOMAIN_TAG: &[u8] = b"mesh-llm-direct-node-admission-proof-v1:";
 const ED25519_SIGNATURE_ALGORITHM: &str = "ed25519";
+mod direct_proof;
 #[cfg(test)]
 mod signed_gossip_tests;
 pub const DIRECT_NODE_ADMISSION_PROOF_MAX_CLOCK_SKEW_MS: u64 = 30_000;
@@ -1041,112 +1074,6 @@ impl SignedBootstrapToken {
         verifying_key
             .verify_strict(&self.canonical_bytes()?, &signature)
             .map_err(|_| MeshRequirementRejectReason::BootstrapTokenInvalid)
-    }
-}
-
-impl DirectNodeAdmissionProof {
-    pub fn to_proto(&self) -> proto_node::DirectNodeAdmissionProof {
-        proto_node::DirectNodeAdmissionProof {
-            version: self.version,
-            sender_id: self.sender_id.clone(),
-            mesh_id: self.mesh_id.clone(),
-            policy_hash: self.policy_hash.clone(),
-            attestation_hash: self.attestation_hash.clone(),
-            timestamp_unix_ms: self.timestamp_unix_ms,
-            signature_algorithm: self.signature_algorithm.clone(),
-            signature: self.signature.clone(),
-        }
-    }
-
-    pub fn from_proto(
-        value: &proto_node::DirectNodeAdmissionProof,
-    ) -> Result<Self, MeshRequirementRejectReason> {
-        let proof = Self {
-            version: value.version,
-            sender_id: value.sender_id.clone(),
-            mesh_id: value.mesh_id.clone(),
-            policy_hash: value.policy_hash.clone(),
-            attestation_hash: value.attestation_hash.clone(),
-            timestamp_unix_ms: value.timestamp_unix_ms,
-            signature_algorithm: value.signature_algorithm.clone(),
-            signature: value.signature.clone(),
-        };
-        proof.validate_shape()?;
-        Ok(proof)
-    }
-
-    pub fn canonical_bytes(&self) -> Result<Vec<u8>, MeshRequirementRejectReason> {
-        self.validate_unsigned_shape()?;
-        let mut buf = Vec::with_capacity(192);
-        buf.extend_from_slice(DIRECT_NODE_ADMISSION_PROOF_DOMAIN_TAG);
-        buf.extend_from_slice(&self.version.to_le_bytes());
-        write_bytes(&mut buf, &self.sender_id);
-        write_string(&mut buf, self.mesh_id.trim());
-        write_string(&mut buf, self.policy_hash.trim());
-        write_string(&mut buf, self.attestation_hash.trim());
-        buf.extend_from_slice(&self.timestamp_unix_ms.to_le_bytes());
-        write_string(&mut buf, self.signature_algorithm.trim());
-        Ok(buf)
-    }
-
-    pub fn validate_shape(&self) -> Result<(), MeshRequirementRejectReason> {
-        if self.version != DIRECT_NODE_ADMISSION_PROOF_VERSION
-            || self.sender_id.len() != 32
-            || self.mesh_id.trim().is_empty()
-            || self.policy_hash.trim().is_empty()
-            || self.attestation_hash.trim().is_empty()
-            || self.signature_algorithm.trim() != ED25519_SIGNATURE_ALGORITHM
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        if self.signature.len() != 64 {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn validate_unsigned_shape(&self) -> Result<(), MeshRequirementRejectReason> {
-        if self.version != DIRECT_NODE_ADMISSION_PROOF_VERSION
-            || self.sender_id.len() != 32
-            || self.mesh_id.trim().is_empty()
-            || self.policy_hash.trim().is_empty()
-            || self.attestation_hash.trim().is_empty()
-            || self.signature_algorithm.trim() != ED25519_SIGNATURE_ALGORITHM
-        {
-            return Err(MeshRequirementRejectReason::BuildProofInvalid);
-        }
-        Ok(())
-    }
-
-    pub fn verify_for_live_sender(
-        &self,
-        live_sender_id: &[u8],
-        now_unix_ms: u64,
-    ) -> Result<(), MeshRequirementRejectReason> {
-        self.validate_shape()?;
-        if live_sender_id.len() != 32 || self.sender_id.as_slice() != live_sender_id {
-            return Err(MeshRequirementRejectReason::DirectProofSenderIdMismatch);
-        }
-        let skew = self.timestamp_unix_ms.abs_diff(now_unix_ms);
-        if skew > DIRECT_NODE_ADMISSION_PROOF_MAX_CLOCK_SKEW_MS {
-            return Err(MeshRequirementRejectReason::DirectProofStale);
-        }
-        let verifying_key = ed25519_dalek::VerifyingKey::from_bytes(
-            &live_sender_id
-                .try_into()
-                .map_err(|_| MeshRequirementRejectReason::BuildProofInvalid)?,
-        )
-        .map_err(|_| MeshRequirementRejectReason::BuildProofInvalid)?;
-        let signature = ed25519_dalek::Signature::from_bytes(
-            &self
-                .signature
-                .as_slice()
-                .try_into()
-                .map_err(|_| MeshRequirementRejectReason::BuildProofInvalid)?,
-        );
-        verifying_key
-            .verify_strict(&self.canonical_bytes()?, &signature)
-            .map_err(|_| MeshRequirementRejectReason::BuildProofInvalid)
     }
 }
 

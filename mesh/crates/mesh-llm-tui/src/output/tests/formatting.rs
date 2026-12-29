@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn byte_formatter_uses_decimal_unit_boundaries() {
+    assert_eq!(format_display_bytes(999), "999B");
+    assert_eq!(format_display_bytes(1_000), "1KB");
+    assert_eq!(format_display_bytes(1_000_000), "1MB");
+    assert_eq!(format_display_bytes(1_000_000_000), "1.0GB");
+}
+
+#[test]
+fn compact_duration_formatter_handles_seconds_minutes_and_hours() {
+    assert_eq!(format_duration_compact(Duration::from_secs(0)), "0s");
+    assert_eq!(format_duration_compact(Duration::from_secs(59)), "59s");
+    assert_eq!(format_duration_compact(Duration::from_secs(61)), "1m01s");
+    assert_eq!(format_duration_compact(Duration::from_secs(3661)), "1h01m");
+}
+
+#[test]
 pub(super) fn layer_package_progress_message_names_artifact_and_package() {
     let message = format_model_download_progress_message(
         "layer package meshllm/demo-layers",
@@ -405,6 +421,27 @@ pub(super) async fn output_manager_reset_replaces_runtime_owned_state() {
         Some(ConsoleSessionMode::Fallback)
     );
     assert!(manager.flush().await.is_ok());
+}
+
+#[test]
+fn flush_gives_up_on_a_write_that_blocks_the_only_runtime_worker() {
+    let (flushed_tx, flushed) = std::sync::mpsc::channel();
+    // Stands in for a pipe nobody reads: it blocks until the test ends.
+    let (_pipe, full_pipe) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            tokio::spawn(async move { full_pipe.recv() });
+            let manager = OutputManager::new(LogFormat::Json, ConsoleSessionMode::None);
+            let _ = flushed_tx.send(manager.flush().await);
+        });
+    });
+    let flushed = flushed.recv_timeout(Duration::from_secs(60));
+    assert!(flushed.expect("the flush never ended").is_err());
 }
 
 #[test]

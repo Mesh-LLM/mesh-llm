@@ -34,25 +34,6 @@ impl RuntimeDataProducer {
         Self { collector, source }
     }
 
-    pub(crate) fn scope(&self) -> &'static str {
-        self.source.scope
-    }
-
-    pub(crate) fn has_plugin_data_key(&self) -> bool {
-        self.source.plugin_data_key.is_some()
-    }
-
-    pub(crate) fn has_plugin_endpoint_key(&self) -> bool {
-        self.source.plugin_endpoint_key.is_some()
-    }
-
-    pub(crate) fn initial_process_count(&self) -> usize {
-        self.collector
-            .runtime_status_snapshot()
-            .local_processes
-            .len()
-    }
-
     pub(crate) fn mark_status_dirty(&self) -> RuntimeDataSubscriptionState {
         self.collector.mark_dirty(RuntimeDataDirty::STATUS)
     }
@@ -131,6 +112,15 @@ impl RuntimeDataProducer {
         self.collector.replace_active_llama_slots_snapshot(snapshot)
     }
 
+    pub(crate) fn publish_runtime_observation(
+        &self,
+        slots: RuntimeLlamaSlotsSnapshot,
+        metrics: Option<crate::sdk::runtime_metrics::RuntimeMetrics>,
+    ) -> bool {
+        self.collector
+            .replace_active_runtime_observation(slots, metrics)
+    }
+
     pub(crate) fn publish_plugin_summary(&self, summary: PluginSummary) -> bool {
         let Some(plugin_name) = self.plugin_name() else {
             return false;
@@ -182,11 +172,19 @@ impl RuntimeDataProducer {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn publish_plugin_endpoint(&self, summary: PluginEndpointSummary) -> bool {
         let Some(key) = self.source.plugin_endpoint_key.clone() else {
             return false;
         };
         self.collector.publish_plugin_endpoint(key, summary)
+    }
+
+    pub(crate) fn replace_plugin_endpoints(&self, endpoints: Vec<PluginEndpointSummary>) -> bool {
+        let Some(name) = self.plugin_name() else {
+            return false;
+        };
+        self.collector.replace_plugin_endpoints(&name, endpoints)
     }
 
     pub(crate) fn clear_plugin_reports(&self, plugin_name: &str) -> bool {

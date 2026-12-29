@@ -361,12 +361,13 @@ impl Node {
                 plugin_id,
                 generation,
                 request,
+                context,
                 response_tx,
             } => {
                 if let Some(manager) = self.plugin_manager().await {
                     tokio::spawn(async move {
                         let result = manager
-                            .bound_operation(&plugin_id, generation, request)
+                            .bound_operation(&plugin_id, generation, request, context)
                             .await;
                         let _ = response_tx.send(result);
                     });
@@ -570,27 +571,28 @@ impl Node {
         plugin_id: &str,
         generation: u64,
     ) -> anyhow::Result<()> {
-        let peers = {
-            let state = self.state.lock().await;
-            state.peers.values().cloned().collect::<Vec<_>>()
-        };
-        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, generation)), peers)
+        let peers = self
+            .peers_for_mesh_snapshot(plugin_manager, Some(plugin_id))
+            .await;
+        self.send_mesh_snapshot(plugin_manager, Some((plugin_id, Some(generation))), peers)
             .await
     }
 
-    async fn send_mesh_snapshot(
+    /// To every plugin, to one that missed events, or to one process of a plugin.
+    pub(super) async fn send_mesh_snapshot(
         &self,
         plugin_manager: &crate::plugin::PluginManager,
-        target: Option<(&str, u64)>,
+        target: Option<(&str, Option<u64>)>,
         peers: Vec<PeerInfo>,
     ) -> anyhow::Result<()> {
         let send = |event| async move {
             match target {
-                Some((plugin_id, generation)) => {
+                Some((plugin_id, Some(generation))) => {
                     plugin_manager
                         .send_mesh_event_to(plugin_id, generation, event)
                         .await
                 }
+                Some((plugin_id, None)) => plugin_manager.send_mesh_event(plugin_id, event).await,
                 None => plugin_manager.broadcast_mesh_event(event).await,
             }
         };
@@ -612,10 +614,14 @@ impl Node {
                 .await,
             );
         }
+        let peer_kind = match target {
+            Some((plugin_id, None)) => plugin_manager.missed_peer_kind(plugin_id).await,
+            _ => crate::plugin::proto::mesh_event::Kind::PeerUp,
+        };
         for peer in peers {
             if let Err(err) = send(
                 self.build_mesh_event(
-                    crate::plugin::proto::mesh_event::Kind::PeerUp,
+                    peer_kind,
                     Some(peer_info_to_mesh_peer(&peer)),
                     String::new(),
                 )
@@ -829,6 +835,26 @@ impl Node {
             .remember(message_id, now)
     }
 
+    /// Records a received frame's message ID, unless it is a duplicate or a
+    /// frame for another peer from a `sender` this node does not relay. Such
+    /// a copy is not forwarded, so it must not use up the ID that a copy this
+    /// node forwards still needs.
+    async fn admit_plugin_message(
+        &self,
+        sender: EndpointId,
+        deliver_local: bool,
+        message_id: String,
+    ) -> bool {
+        if !deliver_local && !self.relays_peer(sender).await {
+            tracing::debug!(
+                sender = %sender.fmt_short(),
+                "not forwarding a plugin frame for a peer this node does not relay"
+            );
+            return false;
+        }
+        self.remember_plugin_message(message_id).await
+    }
+
     pub(crate) async fn broadcast_plugin_channel_frame(
         &self,
         frame: &crate::plugin::proto::MeshChannelFrame,
@@ -874,26 +900,21 @@ impl Node {
         signed: bool,
         skip_peer: Option<EndpointId>,
     ) -> Vec<(EndpointId, Connection)> {
-        {
-            let state = self.state.lock().await;
-            state
-                .connections
-                .iter()
-                .filter(|(peer_id, _)| {
-                    plugin_frame_recipient(
-                        **peer_id,
-                        skip_peer,
-                        target,
-                        signed,
-                        state
-                            .peers
-                            .get(*peer_id)
-                            .is_some_and(|peer| peer.plugin_origin_signature_supported),
-                    )
-                })
-                .map(|(peer_id, conn)| (*peer_id, conn.clone()))
-                .collect()
-        }
+        let mut conns = self.mesh_data_connections().await;
+        let state = self.state.lock().await;
+        conns.retain(|(peer_id, _)| {
+            plugin_frame_recipient(
+                *peer_id,
+                skip_peer,
+                target,
+                signed,
+                state
+                    .peers
+                    .get(peer_id)
+                    .is_some_and(|peer| peer.plugin_origin_signature_supported),
+            )
+        });
+        conns
     }
 
     pub(crate) async fn broadcast_plugin_bulk_frame(
@@ -1003,14 +1024,17 @@ impl Node {
         if message.source_peer_id.is_empty() {
             message.source_peer_id = endpoint_id_hex(remote);
         }
-        // A rejected frame never enters deduplication, so a relay cannot spend
-        // the origin's message ID with an unauthenticated claim.
-        if !self.remember_plugin_message(frame.message_id.clone()).await {
-            return Ok(());
-        }
         let local_peer_id = endpoint_id_hex(self.endpoint.id());
         let deliver_local =
             message.target_peer_id.is_empty() || message.target_peer_id == local_peer_id;
+        // A rejected frame never enters deduplication, so a relay cannot spend
+        // the origin's message ID with an unauthenticated claim.
+        if !self
+            .admit_plugin_message(remote, deliver_local, frame.message_id.clone())
+            .await
+        {
+            return Ok(());
+        }
 
         if deliver_local {
             let plugin_manager = self.plugin_manager.lock().await.clone();
@@ -1082,12 +1106,15 @@ impl Node {
         if message.source_peer_id.is_empty() {
             message.source_peer_id = endpoint_id_hex(remote);
         }
-        if !self.remember_plugin_message(frame.message_id.clone()).await {
-            return Ok(());
-        }
         let local_peer_id = endpoint_id_hex(self.endpoint.id());
         let deliver_local =
             message.target_peer_id.is_empty() || message.target_peer_id == local_peer_id;
+        if !self
+            .admit_plugin_message(remote, deliver_local, frame.message_id.clone())
+            .await
+        {
+            return Ok(());
+        }
 
         if deliver_local {
             let plugin_manager = self.plugin_manager.lock().await.clone();

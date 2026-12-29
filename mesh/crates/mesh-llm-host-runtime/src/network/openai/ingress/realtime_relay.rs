@@ -13,7 +13,8 @@
 //! Sessions draw on their own bounded budget and end after a quiet spell, so
 //! parked websockets cannot starve ordinary requests. Exchange-admission
 //! plugins (policy, metering) see request/response exchanges only, so a node
-//! that runs them refuses live sessions rather than bypassing them.
+//! that runs them refuses live sessions rather than bypassing them. A plugin
+//! that only observes does not see the session and does not stop it.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -191,12 +192,14 @@ async fn run_session(
     } else {
         None
     };
-    let opening = upgrade_request(raw, model);
     let started = Instant::now();
     tracing::info!(model, target = ?target, "realtime transcription session started");
     let result = match target {
-        InferenceTarget::Local(port) => relay_local(&mut client, &opening, port).await,
-        InferenceTarget::Remote(peer) => relay_remote(node, &mut client, &opening, peer).await,
+        InferenceTarget::Local(port) => {
+            let opening = upgrade_request(raw, model, false);
+            relay_local(&mut client, &opening, port).await
+        }
+        InferenceTarget::Remote(peer) => relay_remote(node, &mut client, raw, peer, model).await,
         InferenceTarget::None => Err(anyhow::anyhow!("no target")),
     };
     log_session_end(model, started.elapsed().as_secs(), result);
@@ -246,7 +249,7 @@ async fn admit(node: &mesh::Node, ingress_type: crate::runtime::IngressType) -> 
         return Err(format!("inference paused: {reason}"));
     }
     if let Some(manager) = node.plugin_manager().await
-        && manager.has_exchange_hooks().await
+        && manager.has_admission_hooks().await
     {
         return Err(
             "live transcription is unavailable on a node with exchange admission plugins".into(),
@@ -289,10 +292,13 @@ async fn choose_host(
         let mut hosts = node.hosts_for_model(&model).await;
         node.peer_blocks
             .retain_unblocked(&mut hosts, crate::network::peer_blocks::now_ms());
-        let remote = hosts
-            .into_iter()
-            .map(InferenceTarget::Remote)
-            .collect::<Vec<_>>();
+        let mut remote_targets = election::ModelTargets::default();
+        remote_targets.targets.insert(
+            model.clone(),
+            hosts.into_iter().map(InferenceTarget::Remote).collect(),
+        );
+        let remote_targets = node.targets_in_current_private_scope(remote_targets).await;
+        let remote = remote_targets.candidates(&model);
         candidates = eligible_targets(node, &model, REALTIME_PATH, &remote).await;
     }
     let target = nearest(node, candidates).await.ok_or_else(|| {
@@ -352,16 +358,16 @@ async fn relay_local(
 async fn relay_remote(
     node: &mesh::Node,
     client: &mut ClientStream,
-    opening: &[u8],
+    raw: &[u8],
     peer: iroh::EndpointId,
+    model: &str,
 ) -> anyhow::Result<SessionEnd> {
     let (mut send, recv) = node.open_inference_http_tunnel(peer).await?;
     // The peer serves the session no higher than this node's client.
-    let mut opening = opening.to_vec();
-    mesh::request_tier::insert_request_tier_header(
-        &mut opening,
-        mesh::request_tier::current_request_tier(),
-    );
+    let runtime =
+        super::super::model_names::peer_wire_model(node, peer, model, REALTIME_PATH).await;
+    let mut opening = upgrade_request(raw, runtime.as_deref().unwrap_or(model), true);
+    crate::network::openai::forwarded_request::stamp_peer_headers(&mut opening);
     send.write_all(&opening).await?;
     let upstream = ClientStream::from_quic_with_prefix(recv, send, Vec::new());
     relay_bytes(client, upstream, REALTIME_IDLE_TIMEOUT).await
@@ -521,7 +527,9 @@ fn percent_decode(value: &str) -> String {
 /// normalizes it for request/response forwarding), then any websocket frames
 /// the client sent together with its handshake. Ingress rebuilds every head
 /// with CRLF line ends.
-fn upgrade_request(raw: &[u8], model: &str) -> Vec<u8> {
+/// When `for_remote_peer` is true, caller credentials and hop-local routing
+/// headers are omitted (matching `prepare_peer_forwarded_request`).
+fn upgrade_request(raw: &[u8], model: &str, for_remote_peer: bool) -> Vec<u8> {
     let head_end = raw
         .windows(4)
         .position(|window| window == b"\r\n\r\n")
@@ -531,9 +539,12 @@ fn upgrade_request(raw: &[u8], model: &str) -> Vec<u8> {
     let mut head = with_model_query(lines.next().unwrap_or_default(), model);
     head.push_str("\r\nConnection: Upgrade");
     for line in lines.filter(|line| {
-        !line
-            .split_once(':')
-            .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case("connection"))
+        !line.split_once(':').is_some_and(|(key, _)| {
+            let key = key.trim();
+            key.eq_ignore_ascii_case("connection")
+                || (for_remote_peer
+                    && crate::network::openai::forwarded_request::is_omitted_on_peer_forward(key))
+        })
     }) {
         head.push_str("\r\n");
         head.push_str(line);
@@ -582,6 +593,74 @@ mod quic_tests;
 mod tests {
     use super::*;
 
+    /// Both the relayed and the embedded session refuse next to a plugin that
+    /// could have stopped an exchange, and run next to one that only observes.
+    #[tokio::test]
+    async fn only_plugins_that_can_stop_an_exchange_refuse_live_sessions() {
+        use crate::plugin::selected_attempt_test_support::{
+            declared_hooks_manager, full_hook_grant,
+        };
+
+        let node = mesh::Node::new_for_tests(mesh::NodeRole::Worker)
+            .await
+            .unwrap();
+        // Both run. The grants below withhold metadata, endpoints and phases
+        // that each declares; only `policy` declares them as required.
+        let manager = declared_hooks_manager(&[
+            ("observer", false, None),
+            ("policy", true, Some(full_hook_grant())),
+        ])
+        .await
+        .unwrap();
+        node.set_plugin_manager(manager.clone()).await;
+        let cases = [
+            ("observer", false, "best_effort", false),
+            ("observer", true, "best_effort", true),
+            ("observer", false, "required", true),
+            // Its declaration requires the admission this grant withholds, so
+            // every exchange fails closed.
+            ("policy", false, "best_effort", true),
+        ];
+        let mut refusals = Vec::new();
+        for (name, admission, failure_policy, _) in cases {
+            let plugin = serde_json::from_value(serde_json::json!({
+                "name": name,
+                "openai_exchange_grant": {
+                    "endpoints": ["chat_completions"],
+                    "phases": ["request_received"],
+                    "admission": admission,
+                    "failure_policy": failure_policy,
+                    "deadline_ms": 1000,
+                    "max_body_bytes": 1024,
+                    "max_queue_bytes": 1024,
+                    "max_in_flight": 1,
+                },
+            }))
+            .unwrap();
+            let config = crate::plugin::MeshConfig {
+                plugins: vec![plugin],
+                ..Default::default()
+            };
+            manager.apply_exchange_grants(&config).await;
+            let relayed = admit(&node, crate::runtime::IngressType::LocalOpenAi).await;
+            // Past the plugin check, a node without models still has no session.
+            let embedded = node
+                .native_live_transcription(
+                    crate::sdk::native::transcription::RealtimeTranscriptionConfig::new("none"),
+                )
+                .await
+                .err()
+                .unwrap()
+                .to_string();
+            refusals.push((
+                relayed.is_err(),
+                embedded.contains("exchange admission plugins"),
+            ));
+        }
+        assert_eq!(refusals, cases.map(|(.., refused)| (refused, refused)));
+        manager.shutdown().await;
+    }
+
     #[test]
     fn query_models_are_percent_decoded() {
         assert_eq!(
@@ -601,9 +680,47 @@ mod tests {
     fn forwarded_heads_name_the_upgrade_once_and_keep_early_frames() {
         let raw = b"GET /v1/realtime HTTP/1.1\r\nHost: x\r\nconnection: close\r\nUpgrade: websocket\r\n\r\n\x81\x05early";
         assert_eq!(
-            upgrade_request(raw, "m"),
+            upgrade_request(raw, "m", false),
             b"GET /v1/realtime?model=m HTTP/1.1\r\nConnection: Upgrade\r\nHost: x\r\nUpgrade: websocket\r\n\r\n\x81\x05early"
         );
+    }
+
+    #[test]
+    fn remote_realtime_heads_strip_caller_credentials_and_routing_headers() {
+        let raw = b"GET /v1/realtime HTTP/1.1\r\n\
+Host: localhost:9337\r\n\
+Authorization: Bearer sk-secret\r\n\
+Proxy-Authorization: Basic abc\r\n\
+X-Api-Key: secret-1\r\n\
+Api-Key: secret-2\r\n\
+X-Mesh-Target: peer-a\r\n\
+X-Mesh-Exclude: peer-b\r\n\
+X-Mesh-Scope-Nodes: peer-c\r\n\
+X-Receipt-Id: client-receipt\r\n\
+Upgrade: websocket\r\n\
+Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n";
+        let remote = String::from_utf8(upgrade_request(raw, "m", true)).unwrap();
+        for forbidden in [
+            "sk-secret",
+            "Proxy-Authorization",
+            "secret-1",
+            "secret-2",
+            "X-Mesh-Target",
+            "X-Mesh-Exclude",
+            "X-Mesh-Scope-Nodes",
+            "X-Receipt-Id",
+        ] {
+            assert!(
+                !remote.contains(forbidden),
+                "remote realtime head must not contain {forbidden}: {remote}"
+            );
+        }
+        assert!(remote.contains("Upgrade: websocket"));
+        assert!(remote.contains("Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=="));
+
+        // Local backend still receives the caller's headers.
+        let local = String::from_utf8(upgrade_request(raw, "m", false)).unwrap();
+        assert!(local.contains("Authorization: Bearer sk-secret"));
     }
 
     #[test]

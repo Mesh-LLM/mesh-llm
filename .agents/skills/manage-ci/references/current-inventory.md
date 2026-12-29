@@ -22,14 +22,18 @@ workflow.
 | Job | Runner | Command |
 |---|---|---|
 | Select Skippy revision | `ubuntu-24.04` | Parse/resolve once; share temporary manifest/lockfile for overrides |
-| Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked` |
-| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`; on Windows, also verifies portable ZIP entry names with Windows PowerShell. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
+| Lint | `ubuntu-24.04` / Depot 8 vCPU | `just lint --locked`, Node.js 24.20.0 for the SDK tests |
+| Test | `ubuntu-24.04` / Depot 8 vCPU, `macos-15` / Depot, `windows-2022` / Depot 8 vCPU | `just test-rust --locked --no-fail-fast`. Windows also verifies SDK Cargo paths containing spaces with Node.js 24.20.0 and runs Windows PowerShell checks for portable ZIP entry names, tray installation, preserving the previous version after a failed install, and retrying the Skippy build after a Git Bash crash. Windows sets `ORT_CACHE_DIR` under `RUNNER_TEMP` and prepares the ONNX Runtime build script's `examples` and `deps` output directories on the build volume. |
 | Console | `ubuntu-24.04` / Depot 4 vCPU | `just test-ui` |
 | Dependency advisories | `ubuntu-24.04` | `just deny`: RustSec vulnerabilities and yanked crates in `Cargo.lock`, policy in `deny.toml`; waits for Skippy selection and downloads the exact temporary manifest/lockfile artifact for test-only overrides. `scripts/check-dalek-exception.sh` keeps its curve25519-dalek exception to 4.1.3 |
 | Public website | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-website.sh` |
 | Inference smoke (CPU) | `ubuntu-24.04` / Depot 8 vCPU | `scripts/ci-skippy-runtime.sh` builds the runtime from the selected Skippy source; `just mesh`, `just smoke`, `scripts/ci-two-node-client-serving-smoke.sh`, `scripts/ci-host-loss-smoke.py` (two hosts and a client; the host serving a streamed answer is killed mid-stream), `scripts/ci-two-node-split-smoke.py` (a pinned public layer package split across two serving nodes, restored from the Actions cache), `scripts/ci-split-stage-loss-smoke.py` (the same split; the other stage owner is killed mid-stream and the coordinator must serve again), `just test-with-runtime --locked` |
 | CPU host smoke | `macos-15` / Depot, `windows-2022`, `windows-11-arm` | Pinned runs only: `just build backend=cpu` builds the host with its adjacent source-built CPU runtime, then `scripts/ci-cpu-host-smoke.py --adjacent-runtime` uses it with an empty cache. |
 | PR / Quality, Linux, macOS, Windows, Website | `ubuntu-24.04` | All eight prerequisite jobs succeeded, selected pin (no override), and current PR description has no override |
+
+The Linux Test job also runs `just test-sdk-task-routing` separately from the
+workspace suite. This tests the packaged SDK's peer routing and local-only
+behavior without enabling the host's default `onnx-task-runtime` feature.
 
 `just lint` is `cargo fmt --all -- --check`, Clippy on the workspace with
 warnings denied, ShellCheck on `scripts/*.sh`, `scripts/tests/*.sh` and
@@ -67,7 +71,7 @@ website job, to pass in the fresh pinned run before merging.
 | `build` | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `windows-2022`, `windows-11-arm` | Builds, stamps, packages and checks one host archive per platform |
 | `swift_sdk` | `macos-15` / Depot | Swift SDK artifact |
 | `kotlin_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU | Kotlin SDK native libraries |
-| `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Node SDK addons |
+| `node_sdk` | `macos-15` / Depot, `ubuntu-24.04` / Depot 8 vCPU, `ubuntu-24.04-arm` / Depot 4 vCPU, `windows-2022` / Depot 8 vCPU | Both Node SDK builds, installed tarball checks, embedded addon archives and client npm tarballs with per-target checksums |
 | `publish` | `ubuntu-24.04` | Publishes the GitHub release (`contents: write`); skipped for a canary |
 | `dispatch_packaging_release` | `ubuntu-24.04` | For an opted-in stable release, dispatches mesh-packaging with both release identities |
 | `await_packaging_release` | `ubuntu-24.04` | Verifies the resulting packaging receipt against the dispatched identities |
@@ -142,10 +146,13 @@ Every other checkout sets `persist-credentials: false`, including the two
 
 ## Local action
 
-`.github/actions/setup` installs stable Rust with `rustfmt`, `clippy` and
+`.github/actions/setup` installs Rust 1.100.1 with `rustfmt`, `clippy` and
 `llvm-tools-preview`, sccache v0.16.0, `just`, the Linux build packages
 (including `mold`, `lld`, `jq`), and `lld` on macOS. Windows uses the pinned
 Just package for its architecture. Windows ARM64 also verifies the Rust host target.
+
+Keep the Rust version in this action, the Skippy override step in `ci.yml`
+and the Pages build in `website-pages.yml` aligned with `rust-toolchain.toml`.
 
 ## Secrets and variables
 

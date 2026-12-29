@@ -168,7 +168,7 @@ pub(crate) fn push_batch_statuses(
     }
 }
 
-fn effective_tuning_profile<'a>(
+pub(crate) fn effective_tuning_profile<'a>(
     model_entry: Option<&'a ModelConfigEntry>,
     defaults: Option<&'a ModelConfigDefaults>,
 ) -> Option<&'a str> {

@@ -37,6 +37,11 @@ pub enum OpenAiExchangeDispatchPath {
     /// server, for the exchange this envelope describes — a downstream
     /// plugin must not treat it as the served-side event.
     RemoteMesh,
+    /// A plugin's virtual model answered this exchange. The model calls its
+    /// turn made are exchanges of their own, each naming this one in
+    /// [`OpenAiExchangeEnvelope::parent_exchange_id`], so this node must not
+    /// be taken for the server of a concrete model here.
+    VirtualModel,
 }
 
 /// Which moment in an exchange's lifecycle an [`OpenAiExchangeEnvelope`]
@@ -352,6 +357,14 @@ pub struct OpenAiExchangeEnvelope {
     /// plugin can pair the two events for one exchange even when concurrent
     /// requests on the same model are in flight.
     pub exchange_id: String,
+    /// The `exchange_id` of the virtual-model exchange whose turn made this
+    /// model call, on both envelopes of the nested exchange. The host states
+    /// it from its own record of the turn; nothing a client sends can set it.
+    /// Absent for a request no virtual-model turn made, and for a nested call
+    /// the host cannot tie to one turn (the plugin's SDK predates
+    /// `invocation_callbacks.v1`). The `TypedFrontend` path never sets it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_exchange_id: Option<String>,
     pub dispatch_path: OpenAiExchangeDispatchPath,
     pub phase: OpenAiExchangePhase,
     pub model: String,
@@ -414,7 +427,8 @@ pub struct OpenAiExchangeEnvelope {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_digest: Option<String>,
     /// Why this exchange did not complete, on a `Terminal` envelope the
-    /// raw-proxy and remote-mesh paths publish — see [`ExchangeFailureClass`].
+    /// raw-proxy, remote-mesh and virtual-model paths publish — see
+    /// [`ExchangeFailureClass`].
     /// Absent there when the exchange completed. The typed-frontend path does
     /// not set it, so on that path absence says nothing, and no other phase
     /// carries it. `status` alone cannot say this: a stream cut after its 200
@@ -449,6 +463,7 @@ impl OpenAiExchangeEnvelope {
     ) -> Self {
         Self {
             exchange_id: exchange_id.into(),
+            parent_exchange_id: None,
             dispatch_path,
             phase: OpenAiExchangePhase::EffectiveRequest,
             model: model.into(),
@@ -473,6 +488,7 @@ impl OpenAiExchangeEnvelope {
     ) -> Self {
         Self {
             exchange_id: exchange_id.into(),
+            parent_exchange_id: None,
             dispatch_path,
             phase: OpenAiExchangePhase::Terminal,
             model: model.into(),
@@ -487,6 +503,15 @@ impl OpenAiExchangeEnvelope {
             requested_by_node_id: None,
             served_by_plugin: None,
         }
+    }
+
+    /// Attach the virtual-model exchange this one is nested under (see
+    /// [`parent_exchange_id`](Self::parent_exchange_id)); `None` leaves it
+    /// absent.
+    #[must_use]
+    pub fn with_parent_exchange_id(mut self, parent_exchange_id: Option<&str>) -> Self {
+        self.parent_exchange_id = parent_exchange_id.map(str::to_string);
+        self
     }
 
     /// Attach the serving provenance the host resolved for this exchange. A
@@ -763,6 +788,9 @@ pub(crate) mod test_support {
         }
     }
 }
+
+#[cfg(test)]
+mod parent_exchange_tests;
 
 #[cfg(test)]
 mod tests {

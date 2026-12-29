@@ -22,7 +22,8 @@ impl SkippyModelHandle {
     /// no knowledge of the cache type. The backend is checked here again
     /// for a runtime that predates that rule.
     pub(crate) fn issues_receipts(&self) -> bool {
-        self.runtime
+        self.loaded
+            .runtime
             .receipts_backend()
             .is_some_and(|backend| receipts_backend_is_audited(&backend))
     }
@@ -33,7 +34,7 @@ impl SkippyModelHandle {
     /// advertises receipts owes for every turn
     /// (`network/receipt_audit/intake.rs`).
     pub(crate) fn receipts_keep_recurrent_state(&self) -> bool {
-        self.runtime.receipts_keep_recurrent_state()
+        self.loaded.runtime.receipts_keep_recurrent_state()
     }
 }
 

@@ -43,7 +43,7 @@ pub(crate) fn load_or_refresh_owner_attestation(
     // Always sign a fresh attestation on startup when the owner key is available.
     // This ensures that key rotation is always reflected immediately and no stale
     // certificate can persist across restarts.
-    let path = default_node_ownership_path()?;
+    let path = mesh_llm_membership::node_ownership_path()?;
     let ownership = sign_node_ownership(
         owner_keypair,
         endpoint_id.as_bytes(),
@@ -123,6 +123,8 @@ pub struct OwnerRuntimeConfig {
     pub control_advertise_addr: Option<std::net::SocketAddr>,
     pub node_label: Option<String>,
     pub trust_store: TrustStore,
+    /// The file `trust_store` was loaded from, read again while the node runs.
+    pub trust_store_source: Option<super::TrustStoreSource>,
     pub trust_policy: TrustPolicy,
     pub activity: mesh_llm_config::RuntimeActivityConfig,
     pub drain_timeout_secs: u64,
@@ -151,80 +153,7 @@ pub(crate) struct ControlListenerLifecycle {
     pub(crate) task: tokio::task::JoinHandle<()>,
 }
 
-/// Host-owned serving-routing projections over the neutral membership
-/// `PeerInfo`.
-///
-/// Resolving a peer's advertised raw model ids to the mesh's public model ids
-/// needs `skippy_model_ref` and the host model catalog, so these stay in the
-/// host as free functions over `&PeerInfo` instead of methods on the
-/// membership type.
-pub(crate) fn routable_models(peer: &PeerInfo) -> Vec<String> {
-    let raw = if peer.hosted_models_known {
-        &peer.hosted_models
-    } else {
-        &peer.serving_models
-    };
-    let mut models = raw
-        .iter()
-        .map(|model| public_model_id_for_routable_model(peer, model))
-        .collect::<Vec<_>>();
-    models.sort();
-    models.dedup();
-    models
-}
-
-pub(crate) fn routes_model(peer: &PeerInfo, model: &str) -> bool {
-    let raw = if peer.hosted_models_known {
-        &peer.hosted_models
-    } else {
-        &peer.serving_models
-    };
-    raw.iter().any(|candidate| {
-        candidate == model || public_model_id_for_routable_model(peer, candidate) == model
-    })
-}
-
-pub(crate) fn http_routable_models(peer: &PeerInfo) -> Vec<String> {
-    if peer.accepts_http_inference() {
-        routable_models(peer)
-    } else {
-        Vec::new()
-    }
-}
-
-pub(crate) fn routes_http_model(peer: &PeerInfo, model: &str) -> bool {
-    peer.accepts_http_inference() && routes_model(peer, model)
-}
-
-pub(crate) fn public_model_id_for_routable_model(peer: &PeerInfo, model: &str) -> String {
-    peer.served_model_descriptors
-        .iter()
-        .find(|descriptor| descriptor.identity.model_name == model)
-        .and_then(|descriptor| public_model_id_from_identity(&descriptor.identity))
-        .unwrap_or_else(|| canonical_demand_model_ref(model))
-}
-
-pub(crate) fn advertised_context_length(peer: &PeerInfo, model: &str) -> Option<u32> {
-    advertised_context_length_for_runtime_model(peer, model).or_else(|| {
-        peer.served_model_descriptors
-            .iter()
-            .filter(|descriptor| {
-                let runtime_name = descriptor.identity.model_name.as_str();
-                runtime_name != model
-                    && public_model_id_for_routable_model(peer, runtime_name) == model
-            })
-            .find_map(|descriptor| {
-                advertised_context_length_for_runtime_model(peer, &descriptor.identity.model_name)
-            })
-    })
-}
-
-fn advertised_context_length_for_runtime_model(peer: &PeerInfo, model: &str) -> Option<u32> {
-    peer.served_model_runtime
-        .iter()
-        .find(|runtime| runtime.model_name == model)
-        .and_then(ModelRuntimeDescriptor::advertised_context_length)
-}
+use super::peer_models::hosts_serving;
 
 /// Returns `true` if the given peer has completed gossip validation and is
 /// a full mesh member. Inbound unadmitted peers may be in `state.connections`
@@ -508,7 +437,15 @@ impl Node {
                 served.insert(m.clone());
             }
         }
-        let mut result: Vec<String> = served.into_iter().collect();
+        let files: std::collections::HashSet<_> =
+            mesh_llm_types::mesh::model_names::quant_replicas(served.iter().map(String::as_str))
+                .into_values()
+                .collect();
+        let mut result: Vec<String> = served
+            .iter()
+            .filter(|id| !files.contains(id.as_str()))
+            .cloned()
+            .collect();
         result.sort();
         result
     }
@@ -562,9 +499,8 @@ impl Node {
         models
             .iter()
             .map(|model| {
-                let mut remote: Vec<EndpointId> = serving
-                    .iter()
-                    .filter(|p| routes_http_model(p, model))
+                let mut remote: Vec<EndpointId> = hosts_serving(&serving, model)
+                    .into_iter()
                     .map(|p| p.id)
                     .collect();
                 self.peer_blocks.retain_unblocked(&mut remote, now_ms);
@@ -609,53 +545,39 @@ impl Node {
     pub async fn hosts_for_model(&self, model: &str) -> Vec<EndpointId> {
         let peers = self.routable_peers().await;
         let state = self.state.lock().await;
-        let mut hosts: Vec<(EndpointId, bool)> = peers
+        use crate::proto::node::InferenceAdmissionState;
+        let eligible: Vec<_> = peers
             .iter()
             .filter(|p| is_routing_eligible(p, &state))
-            .filter(|p| routes_http_model(p, model))
-            .filter_map(|p| {
-                use crate::proto::node::InferenceAdmissionState;
-                match p.inference_admission_state {
+            .filter(|p| {
+                !matches!(
+                    p.inference_admission_state,
                     Some(
-                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused,
-                    ) => None,
-                    Some(InferenceAdmissionState::AcceptingDeprioritized) => Some((p.id, true)),
-                    _ => Some((p.id, false)),
-                }
+                        InferenceAdmissionState::RemotePaused | InferenceAdmissionState::AllPaused
+                    )
+                )
             })
             .collect();
-        hosts.sort_by_key(|(id, _)| *id);
-        let mut healthy = Vec::new();
-        let mut deprioritized = Vec::new();
-        for (id, is_deprioritized) in hosts {
-            if is_deprioritized {
-                deprioritized.push(id);
-            } else {
-                healthy.push(id);
-            }
-        }
-        // Rendezvous-order each health class independently. This keeps one
-        // origin sticky to one replica for KV reuse, spreads different origins,
-        // and when a replica becomes busy removes only that replica from the
-        // healthy ordering instead of rotating every remaining peer.
+        let mut hosts: Vec<_> = hosts_serving(&eligible, model)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.id,
+                    p.inference_admission_state
+                        == Some(InferenceAdmissionState::AcceptingDeprioritized),
+                )
+            })
+            .collect();
         let origin = self.endpoint.id();
-        let affinity_score = |peer: &EndpointId| {
-            origin
-                .as_bytes()
-                .iter()
-                .chain(peer.as_bytes())
-                .fold(0xcbf29ce484222325u64, |hash, &byte| {
-                    hash.wrapping_mul(0x100000001b3) ^ u64::from(byte)
-                })
-        };
-        healthy.sort_by_key(|peer| std::cmp::Reverse(affinity_score(peer)));
-        deprioritized.sort_by_key(|peer| std::cmp::Reverse(affinity_score(peer)));
-        healthy.extend(deprioritized);
+        hosts.sort_by_key(|&(id, deprioritized)| {
+            mesh_llm_routing::affinity::replica_order_key(origin, id, deprioritized)
+        });
+        let mut ordered: Vec<_> = hosts.into_iter().map(|(id, _)| id).collect();
         // The operator's local blocks apply to every routing path that reads
         // this list; see `network::peer_blocks`.
         self.peer_blocks
-            .retain_unblocked(&mut healthy, crate::network::peer_blocks::now_ms());
-        healthy
+            .retain_unblocked(&mut ordered, crate::network::peer_blocks::now_ms());
+        ordered
     }
 
     /// Find ANY host in the mesh (fallback when no model match). Peers the
@@ -831,10 +753,12 @@ impl Node {
                         return Err(error);
                     }
                 };
-                if let Err(error) = self
-                    .initiate_gossip_inner(conn.clone(), peer_id, false)
-                    .await
-                {
+                let admitted = async {
+                    self.initiate_gossip_inner(conn.clone(), peer_id, false)
+                        .await?;
+                    self.store_admitted_connection(peer_id, &conn).await
+                };
+                if let Err(error) = admitted.await {
                     conn.close(0u32.into(), b"on-demand-gossip-failed");
                     self.finish_pending_connection(
                         owner,
@@ -845,13 +769,6 @@ impl Node {
                         "Failed to complete gossip with {} before opening mesh stream: {error}",
                         peer_id.fmt_short()
                     );
-                }
-                {
-                    let mut state = self.state.lock().await;
-                    state.connections.insert(peer_id, conn.clone());
-                    state
-                        .redial_backoff
-                        .connected(peer_id, std::time::Instant::now());
                 }
                 let node_for_dispatch = self.clone();
                 let conn_for_dispatch = conn.clone();
@@ -865,6 +782,25 @@ impl Node {
                 Ok(conn)
             }
         }
+    }
+
+    /// Fails when the peer lost its admission since it gossiped, for example
+    /// because its owner was revoked.
+    pub(super) async fn store_admitted_connection(
+        &self,
+        peer_id: EndpointId,
+        conn: &Connection,
+    ) -> Result<()> {
+        let mut state = self.state.lock().await;
+        anyhow::ensure!(
+            state.peers.get(&peer_id).is_some_and(PeerInfo::is_admitted),
+            "the peer is not admitted"
+        );
+        state.connections.insert(peer_id, conn.clone());
+        state
+            .redial_backoff
+            .connected(peer_id, std::time::Instant::now());
+        Ok(())
     }
 
     pub(crate) async fn split_stage_path_snapshot(
@@ -966,6 +902,13 @@ impl Node {
         remote: EndpointId,
         mut recv: iroh::endpoint::RecvStream,
     ) {
+        if !self.relays_peer(remote).await {
+            tracing::debug!(
+                "PeerDown from {} ignored: peer is not relayed under active verifier",
+                remote.fmt_short()
+            );
+            return;
+        }
         let Some(dead_id) = self.decode_peer_down_frame(&mut recv).await else {
             return;
         };
@@ -1089,11 +1032,12 @@ impl Node {
         dead_id: EndpointId,
         report: PeerDownReport,
     ) {
+        let probed = report.conn_opt.as_ref().map(Connection::stable_id);
         let should_remove = self
             .peer_down_probe_should_remove(dead_id, report.conn_opt, report.peer_addr)
             .await;
         if let Some(id) = resolve_peer_down(self.endpoint.id(), dead_id, should_remove) {
-            self.remove_confirmed_peer_down(remote, id).await;
+            self.remove_confirmed_peer_down(remote, id, probed).await;
         } else if dead_id != self.endpoint.id() {
             emit_mesh_info(format!(
                 "ℹ️  Peer {} reported dead by {} but still reachable, ignoring",
@@ -1111,10 +1055,16 @@ impl Node {
         peer_addr: Option<EndpointAddr>,
     ) -> bool {
         if let Some(conn) = conn_opt {
-            return !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(5), conn.open_bi()).await,
-                Ok(Ok(_))
-            );
+            // Opening a stream only asks the local QUIC state, and dropping it
+            // unused sends the peer an empty stream. Gossip instead, as a
+            // heartbeat does: an answer also counts as direct proof of life.
+            // One slow exchange is not a death while the connection is open;
+            // QUIC closes it on its own when the peer is really gone.
+            let health = self
+                .gossip_existing_heartbeat_connection(dead_id, conn.clone())
+                .await;
+            return health == super::heartbeat::GossipHealth::Failed
+                && conn.close_reason().is_some();
         }
         let Some(addr) = peer_addr else {
             return true;
@@ -1147,6 +1097,10 @@ impl Node {
         if state.connections.contains_key(&dead_id) {
             return;
         }
+        // Another report's probe may have just marked the peer dead. It is not,
+        // and a record left behind would block the next redial.
+        state.dead_peers.remove(&dead_id);
+        state.departed_peers.remove(&dead_id);
         state.connections.insert(dead_id, new_conn.clone());
         state
             .redial_backoff
@@ -1158,13 +1112,35 @@ impl Node {
         });
     }
 
-    pub(crate) async fn remove_confirmed_peer_down(&self, remote: EndpointId, id: EndpointId) {
+    /// Removes a peer whose probe failed. `probed` is the connection the probe
+    /// started from: a peer that connected again meanwhile is alive, and what
+    /// the probe found says nothing about its new connection.
+    pub(crate) async fn remove_confirmed_peer_down(
+        &self,
+        remote: EndpointId,
+        id: EndpointId,
+        probed: Option<usize>,
+    ) {
+        let mut state = self.state.lock().await;
+        let connected_again = state
+            .connections
+            .get(&id)
+            .is_some_and(|current| Some(current.stable_id()) != probed);
+        if connected_again {
+            drop(state);
+            emit_mesh_info(format!(
+                "ℹ️  Peer {} reported dead by {} but connected again, keeping",
+                id.fmt_short(),
+                remote.fmt_short()
+            ));
+            self.record_peer_down_rejection(remote, id).await;
+            return;
+        }
         emit_mesh_warning(format!(
             "⚠️  Peer {} reported dead by {}, confirmed, removing",
             id.fmt_short(),
             remote.fmt_short()
         ));
-        let mut state = self.state.lock().await;
         state.dead_peers.insert(id, std::time::Instant::now());
         state.departed_peers.insert(id, std::time::Instant::now());
         state.connections.remove(&id);
@@ -1188,12 +1164,10 @@ impl Node {
         protocol: ControlProtocol,
         mut recv: iroh::endpoint::RecvStream,
     ) -> Result<()> {
-        use prost::Message as _;
-
         let buf = read_len_prefixed(&mut recv).await?;
         let _ = protocol;
-        let frame = crate::proto::node::TunnelMap::decode(buf.as_slice())
-            .map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
+        let frame =
+            decode_tunnel_map(&buf).map_err(|e| anyhow::anyhow!("TunnelMap decode error: {e}"))?;
 
         frame
             .validate_frame()

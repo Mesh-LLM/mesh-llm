@@ -4,7 +4,13 @@
 # Format, lint, and shell checks.
 lint *ARGS:
     cargo fmt --all -- --check
-    cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets {{ ARGS }} -- -D warnings
+    CARGO_BUILD_WARNINGS=deny cargo clippy -p mesh-llm-nodejs --no-default-features --features client-only --all-targets {{ ARGS }} -- -D warnings
+    node mesh/sdk/node/scripts/check-client-deps.mjs
+    node scripts/tests/node-client-deps-test.mjs
+    scripts/tests/node-sdk-packages-test.sh
+    bash mesh/scripts/check-sdk-contract.sh
+    npm test --prefix mesh/sdk/node
     shellcheck scripts/*.sh scripts/tests/*.sh mesh/scripts/*.sh
     scripts/tests/skippy-pin-test.sh
     scripts/tests/skippy-source-test.sh
@@ -16,11 +22,14 @@ lint *ARGS:
     scripts/tests/ci-skippy-runtime-test.sh
     python3 scripts/tests/ci-cpu-host-smoke-test.py
     scripts/tests/release-skippy-runtime-test.sh
+    scripts/tests/release-version-test.sh
     python3 scripts/tests/ci-two-node-split-smoke-test.py
     python3 scripts/tests/ci-host-loss-smoke-test.py
     python3 scripts/tests/ci-split-stage-loss-smoke-test.py
     scripts/tests/install-asset-test.sh
     scripts/tests/install-setup-flag-test.sh
+    scripts/tests/install-validate-test.sh
+    scripts/tests/install-hardening-test.sh
     scripts/tests/check-host-imports-test.sh
     scripts/tests/prepare-ort-build-dirs-test.sh
     scripts/tests/check-release-readiness-test.sh
@@ -32,12 +41,19 @@ lint *ARGS:
     elif command -v pwsh >/dev/null 2>&1; then \
         pwsh -NoProfile -File scripts/tests/windows-release-zip-test.ps1; \
     fi
+    if [ "{{ os() }}" = windows ]; then \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/windows-install-rollback-test.ps1 && \
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/tests/build-skippy-windows-test.ps1; \
+    fi
+    scripts/tests/swift-toolchain-test.sh
     scripts/tests/native-sdk-package-test.sh
     scripts/tests/build-ui-staleness-test.sh
     scripts/tests/plugin-sdk-dependencies-test.sh
     scripts/tests/published-crates-test.sh
     scripts/tests/ci-website-test.sh
     scripts/tests/create-compatibility-aliases-test.sh
+    python3 scripts/tests/sim-cluster-test.py
+    python3 scripts/tests/just-model-cache-test.py
 
 # Dependencies against the RustSec advisory database; policy in deny.toml.
 deny:
@@ -47,6 +63,10 @@ deny:
 # Rust tests for the whole workspace.
 test-rust *ARGS:
     cargo test --workspace {{ ARGS }}
+
+# A separate invocation keeps the host's default ONNX feature out of SDK tests.
+test-sdk-task-routing:
+    cargo test --locked -p mesh-llm-host-runtime --lib --no-default-features --features dynamic-native-runtime native_inference::task::tests
 
 # Console lint, type check, unit tests, and build.
 test-ui:
@@ -66,3 +86,13 @@ test-with-runtime runtime *ARGS:
 
 # Everything a pull request must pass, except the smoke (it needs a runtime and a model).
 test-all: lint test-rust test-ui
+
+# Build and run the synthetic-runtime unit tests plus the live multi-node
+# hardware-persona, routing, tool-call, and fault-injection smoke suite.
+[unix]
+test-sim:
+    python3 scripts/tests/sim-cluster-test.py
+    cargo test -p mesh-llm-system --features synthetic-runtime --lib hardware::simulated
+    cargo test -p mesh-llm-host-runtime --features synthetic-runtime --lib local_synthetic
+    just build-sim
+    python3 scripts/sim-cluster.py --smoke

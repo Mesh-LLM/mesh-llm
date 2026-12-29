@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -116,12 +116,83 @@ class LaneCapacity:
 
 
 @dataclass(frozen=True, slots=True)
+class SharedKvPool:
+    """Cell occupancy and capacity of one shared native attention pool."""
+
+    used_cells: int
+    total_cells: int
+    captured_at_unix_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class CacheTier:
+    """Usage and cumulative activity for one cache tier."""
+
+    used_bytes: int | None
+    budget_bytes: int
+    hits: int
+    misses: int
+    bytes_read: int | None
+    bytes_written: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeMetrics:
+    """Latest gauges from one local serving instance."""
+
+    instance_id: str
+    captured_at_unix_ms: int
+    shared_kv_pool: SharedKvPool | None
+    active_requests: int | None
+    waiting_requests: int | None
+    decode_tokens_per_second: float | None
+    decode_captured_at_unix_ms: int | None = None
+    l2: CacheTier | None = None
+    l3: CacheTier | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Status:
     running: bool
     mode: str
     api_base_url: str
     console_url: str
     payload: dict[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
+class LiveTurnDetection:
+    """Server-side turn detection settings."""
+
+    threshold: float = 0.5
+    prefix_padding_ms: int = 300
+    silence_duration_ms: int = 500
+
+
+@dataclass(frozen=True, slots=True)
+class LiveTranscriptionOptions:
+    """Options for a live session. Use ``turn_detection=None`` for manual commits."""
+
+    model: str | None = None
+    language: str | None = None
+    prompt: str | None = None
+    sample_rate: int = 16_000
+    turn_detection: LiveTurnDetection | None = field(default_factory=LiveTurnDetection)
+    step_ms: int | None = None
+    tentative: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class LiveTranscriptionEvent:
+    """A turn boundary, transcript update, completed transcript, or session error."""
+
+    type: str
+    item_id: str | None = None
+    audio_start_ms: int | None = None
+    audio_end_ms: int | None = None
+    text: str | None = None
+    transcript: str | None = None
+    message: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
