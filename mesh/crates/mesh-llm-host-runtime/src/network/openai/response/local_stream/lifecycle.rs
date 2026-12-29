@@ -57,6 +57,21 @@ impl LocalExecution {
         }
     }
 
+    fn cancel(&self, observer: &dyn InferenceLifecycleObserver) {
+        // Release the child reservation before the request leaves the observers.
+        observer.observe(&Event::BackendTerminal {
+            context: self.context.clone(),
+            operation: self.operation,
+            result: Terminal::Failed {
+                status_code: 499,
+                failure: InferenceFailure::Cancelled,
+            },
+        });
+        observer.observe(&Event::RequestCancelled {
+            context: self.context.clone(),
+        });
+    }
+
     pub(super) fn finish(
         mut self,
         outcome: Option<&RouteAttemptResult>,
@@ -109,7 +124,7 @@ impl LocalExecution {
                 }
             }
             Some(RouteAttemptResult::ClientDisconnected) | None => {
-                observer.observe(&Event::RequestCancelled { context });
+                self.cancel(observer.as_ref());
                 return;
             }
             Some(RouteAttemptResult::RetryableTimeout) => Terminal::Failed {
@@ -144,10 +159,8 @@ impl LocalExecution {
 
 impl Drop for LocalExecution {
     fn drop(&mut self) {
-        if let Some(observer) = &self.observer {
-            observer.observe(&Event::RequestCancelled {
-                context: self.context.clone(),
-            });
+        if let Some(observer) = self.observer.as_deref() {
+            self.cancel(observer);
         }
     }
 }
@@ -160,6 +173,43 @@ mod tests {
     impl InferenceLifecycleObserver for Recorder {
         fn observe(&self, event: &Event) {
             self.0.lock().unwrap().push(event.clone());
+        }
+    }
+
+    #[test]
+    fn cancellation_ends_the_backend_before_releasing_the_request() {
+        let cancellations: [fn(LocalExecution); 3] = [
+            drop,
+            |execution| execution.finish(None, None),
+            |execution| execution.finish(Some(&RouteAttemptResult::ClientDisconnected), None),
+        ];
+        for stream in [false, true] {
+            for cancel in cancellations {
+                let recorder = Arc::new(Recorder::default());
+                cancel(LocalExecution::begin(
+                    RequestId::new(),
+                    stream,
+                    Some(recorder.clone()),
+                ));
+                let events = recorder.0.lock().unwrap();
+                assert!(matches!(
+                    events.as_slice(),
+                    [
+                        Event::Admitted { .. },
+                        Event::BackendDispatched { operation, context },
+                        Event::BackendTerminal {
+                            operation: ended,
+                            context: backend,
+                            result: Terminal::Failed {
+                                status_code: 499,
+                                failure: InferenceFailure::Cancelled,
+                            },
+                        },
+                        Event::RequestCancelled { context: request },
+                    ] if operation == ended && backend.request_id == context.request_id
+                        && request.request_id == context.request_id
+                ));
+            }
         }
     }
 
