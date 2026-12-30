@@ -303,7 +303,7 @@ jobs:
 
       - name: Restore the test model
         id: model
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: smoke-model.gguf
           key: smoke-model-${{ env.MODEL_SHA256 }}
@@ -341,7 +341,7 @@ jobs:
         run: python3 scripts/ci-host-loss-smoke.py target/debug/mesh-llm smoke-model.gguf --device CPU
 
       - name: Restore the split layer package
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: split-hf
           key: split-package-${{ env.SPLIT_MODEL }}
@@ -415,7 +415,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: model
         with:
           path: smoke-model.gguf
