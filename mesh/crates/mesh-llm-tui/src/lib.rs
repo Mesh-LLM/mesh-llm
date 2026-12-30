@@ -97,6 +97,10 @@ fn panic_context(info: &PanicHookInfo<'_>) -> Option<String> {
         .map(|location| format!("panic at {}:{}", location.file(), location.line()))
 }
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[path = "../tests/fixtures/tokio/src/runtime/io/driver.rs"]
+mod failing_io_driver;
+
 #[cfg(test)]
 mod tests {
     use super::{install_terminal_panic_hook, is_io_driver_failure};
@@ -176,25 +180,28 @@ mod tests {
     }
 
     /// Set in the child process of the two tests below.
-    #[cfg(any(windows, target_os = "linux"))]
     const CHILD_ENV: &str = "MESH_LLM_TUI_IO_DRIVER_PANIC_CHILD";
 
-    /// Makes the real driver panic under the real hook, then waits long enough
-    /// to tell a process that ends from one that stays.
-    #[cfg(any(windows, target_os = "linux"))]
+    /// Makes the driver panic under the real hook, then waits long enough to
+    /// tell a process that ends from one that stays.
     fn fail_the_tokio_io_driver() -> ! {
         install_terminal_panic_hook();
+        // `epoll_wait` refuses a batch this large, so Tokio's own driver fails.
+        // The buffer is never touched, so it takes no memory.
+        #[cfg(target_os = "linux")]
         let _runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_io()
-            .max_io_events_per_tick(0)
+            .max_io_events_per_tick(i32::MAX as usize / 12 + 1)
             .build()
             .expect("build runtime");
+        // Elsewhere, no setting makes it fail.
+        #[cfg(not(target_os = "linux"))]
+        std::thread::spawn(|| super::failing_io_driver::fail_to_poll());
         std::thread::sleep(super::ABORT_REPORT_LIMIT * 2);
         std::process::exit(0);
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
     fn run_in_child(test: &str) -> std::process::Output {
         std::process::Command::new(std::env::current_exe().expect("test executable"))
             .args(["--exact", test, "--nocapture"])
@@ -203,8 +210,6 @@ mod tests {
             .expect("run child process")
     }
 
-    // macOS accepts a poll for zero events, so the driver does not fail there.
-    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn process_ends_when_the_tokio_io_driver_panics() {
         if std::env::var_os(CHILD_ENV).is_some() {
@@ -223,7 +228,6 @@ mod tests {
         assert!(reason.contains(super::IO_DRIVER_POLL_FAILED), "{reason}");
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
     #[test]
     fn process_ends_when_the_reports_of_the_panic_block() {
         if std::env::var_os(CHILD_ENV).is_some() {
