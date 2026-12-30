@@ -818,6 +818,7 @@ mod tests {
             cuda: None,
             rocm: None,
             vulkan: None,
+            cpu_features: None,
         };
         let hardware = serving_hardware(&survey, &profile.available_flavors);
         let properties = skippy_host_profile(&profile, &survey, &hardware);
