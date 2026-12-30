@@ -120,7 +120,8 @@ impl Node {
         let owner_runtime = init_owner_runtime(
             owner_config.as_ref(),
             endpoint.id(),
-            hardware.hostname.clone(),
+            // Every peer gets the certificate, and a renewal copies its hint.
+            enumerate_host.then(|| hardware.hostname.clone()).flatten(),
             state_dir,
             startup.ephemeral,
         )?;
