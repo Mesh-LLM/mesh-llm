@@ -102,9 +102,9 @@ base64 = "0.23"
 dirs = "6.0.0"
 hex = "0.4.3"
 nostr-sdk = { version = "0.45.1", default-features = false }
-opentelemetry = { version = "0.32.0", default-features = false, features = ["metrics"] }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["metrics"] }
-opentelemetry-otlp = { version = "0.32.0", default-features = false, features = ["metrics", "http-proto", "reqwest-blocking-client"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["metrics", "http-proto", "reqwest-blocking-client"] }
 rustls = "0.23.36"
 mesh-llm-analytics = { path = "../mesh-llm-analytics", version = "0.81.0" }
 skippy-analytics.workspace = true
